@@ -73,11 +73,12 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
     try {
       const b = await createBackup(db, { dataDir: ctx.cfg.dataDir, backupDir: ctx.cfg.backupDir, key: ctx.key, storage: ctx.cfg.storage.kind, keepDays: s.backupKeepDays });
       const v = verifyBackup({ backupDir: ctx.cfg.backupDir, key: ctx.key, scratchDir: path.join(ctx.cfg.dataDir, 'tmp'), stamp: b.stamp });
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ...b, verified: v.ok, checks: v.checks }));
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ...b, ok: v.ok, verified: v.ok, checks: v.checks }));
       audit(db, { actorLabel: 'system:backup', action: v.ok ? 'backup.verified' : 'backup.verify_failed', detail: { stamp: b.stamp, docs: b.docs, checks: v.checks.filter((c) => !c.ok) } });
       if (!v.ok) problems.push(`Backup ${b.stamp} failed its trial restore: ${v.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);
     } catch (e) {
       problems.push(`Backup failed: ${(e as Error).message}`);
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ok: false, verified: false, error: (e as Error).message }));
       audit(db, { actorLabel: 'system:backup', action: 'backup.failed', detail: { error: (e as Error).message } });
     }
     const issues = openStorageIssues(db) as any[];

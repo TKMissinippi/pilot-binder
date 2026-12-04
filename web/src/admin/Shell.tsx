@@ -64,7 +64,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
-        <div className="brand"><img src="/icon.svg" width={30} height={30} alt="" /><div><b>Pilot Binder</b><div className="tiny" style={{ color: 'var(--nav-muted)' }}>Missinippi Airways</div></div></div>
+        <div className="brand"><div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b></div>
         {nav.map((n) => (
           <button key={n.path} className={active === n.path ? 'on' : ''} aria-current={active === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
             <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}

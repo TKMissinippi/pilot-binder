@@ -1,0 +1,75 @@
+# Design
+
+## Shape
+
+```
+Phone (pilot app, /pilot/)   Browser (admin app, /)
+            \                    /
+     Entra application proxy or VPN (HTTPS)
+                    |
+        Pilot Binder service (Node 22, Fastify)  ── Microsoft Graph (Sites.Selected) ──> SharePoint binder library
+          |                 |
+   SQLite database    data\mirror (encrypted server copy of documents)
+          |
+   PB_BACKUP_DIR (encrypted nightly snapshots)
+```
+
+One process serves the API (`/api/*`), the admin app and the pilot app, and runs the scheduled jobs. There is no dispatch, scheduling or other system attached.
+
+## Code map (server/src)
+
+| Folder | What |
+|---|---|
+| `rules/` | Expiry engine: recurrent (TPM 2.8.1, 1st of month N+1; TPM 2.8.2, 90-day renewal window keeps the anniversary), strict months, age-based medical (CAR 404.04), date on document, initial, evidence, to confirm. Each result carries plain-language steps. |
+| `lib/tags.ts` | Tag model (below). |
+| `lib/assignment.ts` | Works out which items each pilot needs from their tags; previews and applies the sync (assign, restore, archive). |
+| `lib/binder.ts` | A pilot's binder: items, current record, status, why it's required; crew currency. |
+| `lib/records.ts` | Records and versions; approval; corrections as new versions. |
+| `lib/documents.ts`, `storage/`, `lib/reconcile.ts` | Document flow and SharePoint sync (below). |
+| `lib/reminders.ts`, `lib/mailer.ts` | Reminder rules, planning, de-duplicated sending. |
+| `lib/auditpack.ts`, `lib/forms.ts` | Audit pack PDF; check forms and signed PDFs. |
+| `lib/importMaster.ts` | Training Master workbook import with preview. |
+| `lib/backup.ts` | Snapshots, pruning, trial restore, restore. |
+| `security/` | Sessions and sign-in, Entra OpenID Connect, TOTP, encryption, permissions, audit chain. |
+| `routes/` | HTTP endpoints; each one checks permissions through `guard(ctx).allow(...)`. |
+| `jobs/scheduler.ts` | Upload retries, nightly check and backup, daily reminders. |
+| `scripts/` | Command-line tools for IT (setup, create-admin, backup, restore, verify, rekey, import, storage). |
+
+## Tags and assignment
+
+Tags work like Cirro's: **independent** tags (an aircraft such as BE20, a seat such as Captain, a department such as Medevac, a qualification such as Right seat) and **combined** tags made of other tags (BE20 Captain = BE20 + Captain).
+
+A pilot's effective tags are:
+
+1. the tags given to them;
+2. every combined tag whose parts they all hold, repeated until nothing new appears;
+3. the parts of any combined tag they hold.
+
+Parts added in step 3 never create new combinations. So a pilot given **BE20 + C208B + F/O** holds BE20 F/O and C208B F/O. A pilot who flies **C208B Captain and BE20 F/O** is given those two positions directly; they hold C208B, BE20, Captain and F/O, but never pick up BE20 Captain or C208B F/O.
+
+A training item lists "any of" and "all of" tags. A pilot needs it when their effective tags include any of the first (or the list is empty) and all of the second. When tags or items change, the pilot's assignments are synced: new items are assigned (shown as not done), items no longer needed are archived with their records kept, and previously archived items are restored. With auto-sync off, admins preview and apply.
+
+Combined tags take their fleet from their parts, which is how a training captain's fleet access is decided.
+
+## Records
+
+A record is a completion of an item for a pilot, with a calculated expiry and the steps that explain it. New records start pending; a different person approves them (never the person who entered them, nor the pilot themselves). An approved record is never edited: a correction is a new version that replaces it once approved. Items can have alternates ("either of these satisfies").
+
+## Documents and SharePoint
+
+Writes go one way, through the app:
+
+1. **Stage:** the upload is encrypted to `data\staging\<id>.pbe` and recorded in the database with its SHA-256.
+2. **Flush:** within 5 minutes (straight away when possible) it is copied to SharePoint under `Pilot Binders\<Pilot>\<NN Section>\`, with `conflictBehavior=fail`. Large files use an upload session. 429 and 5xx are retried with back-off. The staged file then becomes the server copy in `data\mirror`.
+3. **Read:** from SharePoint, checked against the SHA-256; falls back to the server copy if SharePoint is unreachable.
+4. **Nightly reconcile:** compares the database, SharePoint (delta listing) and the server copy, and repairs or flags drift as listed in OPERATIONS.md. A rotating sample is fully re-hashed each night. Nothing unknown is ever deleted.
+
+The database is the source of truth for which documents exist; SharePoint is where people and auditors can see them; the server copy and backups are the safety net.
+
+## Data protection
+
+See SECURITY.md. In short: field-level AES-256-GCM for personal data and secrets, file-level for the server copy and backups, argon2id for passwords, a SHA-256 hash chain over the audit log, and permissions checked on every request.
+
+## Tests
+
+`server/test` covers the rules engine, permissions, the API end to end against a temporary database, SharePoint storage against an in-memory fake Graph server, backups and restore, import, reminders, Entra sign-in against a fake identity provider, and the tag model. `e2e/` drives the real apps in a browser (see e2e/README.md).
