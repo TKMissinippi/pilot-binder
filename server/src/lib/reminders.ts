@@ -4,7 +4,7 @@
 // day, or after a restart, never sends the same reminder twice.
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
-import { binderFor } from './binder.js';
+import { binderFor, loadCatalog } from './binder.js';
 import { today, fmt } from '../rules/dates.js';
 import type { Mailer } from './mailer.js';
 import { audit } from '../security/audit.js';
@@ -44,12 +44,13 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   if (!rules.length) return [];
   const pilots = db.prepare(`SELECT p.id, p.name, p.user_id, u.email, u.status AS user_status FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'`).all() as any[];
   const staff = db.prepare(`SELECT id, email, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; role: string; fleet: string | null }[];
-  const g = loadTagGraph(db);
+  const cat = loadCatalog(db);
+  const g = cat.graph;
   const assignedAt = db.prepare("SELECT assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
   const out: PlannedNotice[] = [];
 
   for (const p of pilots) {
-    const items = binderFor(db, p.id, onDate).filter((i) => i.assignment === 'active');
+    const items = binderFor(db, p.id, onDate, cat).filter((i) => i.assignment === 'active');
     const eff = pilotEffectiveTags(db, p.id, g);
     // A rule's tag is saved by name from the screen (older rules may hold the id): match either.
     const tags = new Set([...eff].flatMap((id) => [String(id), g.tags.get(id)?.name ?? '']));

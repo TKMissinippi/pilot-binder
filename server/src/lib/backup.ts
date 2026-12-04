@@ -9,6 +9,7 @@
 // check, and every document decrypted and compared with its SHA-256. The nightly job runs it on every new
 // snapshot and the result is shown on the admin dashboard. The master key is NOT in the backup: keep a copy
 // of it somewhere else (see docs/OPERATIONS.md), or the backups cannot be read.
+import { breathe } from './pace.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -52,6 +53,7 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
       if (d.state === 'staged') { src = path.join(o.dataDir, 'staging', `${d.id}.pbe`); origin = 'staging'; }
       else if (d.store === 'local') { src = path.join(o.dataDir, 'files', d.storage_ref); origin = 'files'; }
       else if (d.mirrored) { src = path.join(o.dataDir, 'mirror', `${d.id}.pbe`); origin = 'mirror'; }
+      await breathe(); // let people's requests through between documents
       if (!src || !fs.existsSync(src)) continue; // reconcile reports anything missing
       const file = `docs/${d.id}.pbe`;
       const dest = path.join(o.backupDir, file);
@@ -102,8 +104,19 @@ export function readManifest(backupDir: string, stamp: string, key: Buffer): Man
 
 export interface VerifyReport { ok: boolean; stamp: string; checks: { name: string; ok: boolean; detail: string }[] }
 
+type VerifyOpts = { backupDir: string; key: Buffer; scratchDir: string; stamp?: string };
+
 /** A full trial restore into a scratch folder, then checks. Nothing in the live data is touched. */
-export function verifyBackup(o: { backupDir: string; key: Buffer; scratchDir: string; stamp?: string }): VerifyReport {
+export function verifyBackup(o: VerifyOpts): VerifyReport {
+  const steps = verifySteps(o);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; }
+}
+/** The same, pausing between documents so the running server keeps answering people (the nightly job uses this). */
+export async function verifyBackupPaced(o: VerifyOpts): Promise<VerifyReport> {
+  const steps = verifySteps(o);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; await breathe(); }
+}
+function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
   const stamp = o.stamp ?? listSnapshots(o.backupDir).at(-1);
   if (!stamp) return { ok: false, stamp: '', checks: [{ name: 'snapshot', ok: false, detail: 'No backups found' }] };
   const checks: VerifyReport['checks'] = [];
@@ -128,6 +141,7 @@ export function verifyBackup(o: { backupDir: string; key: Buffer; scratchDir: st
       const expected = new Map((rdb.prepare('SELECT id, sha256 FROM documents').all() as { id: number; sha256: string }[]).map((d) => [d.id, d.sha256]));
       let good = 0; const bad: string[] = [];
       for (const d of m.docs) {
+        yield;
         try {
           const data = fs.readFileSync(path.join(o.backupDir, d.file));
           if (sha256(data) !== d.sha256) { bad.push(`${d.id}: copy changed`); continue; }

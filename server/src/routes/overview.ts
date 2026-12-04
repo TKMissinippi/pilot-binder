@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
-import { binderFor, currency } from '../lib/binder.js';
+import { binderFor, currency, loadCatalog } from '../lib/binder.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
@@ -23,8 +23,9 @@ export async function overviewRoutes(app: FastifyInstance) {
     const on = q.on ?? today();
     const counts = { expired: 0, due30: 0, due60: 0, due90: 0, missing: 0, pending: 0, current: 0 };
     const upcoming: any[] = []; const missing: any[] = [];
+    const cat = loadCatalog(db);
     for (const p of pilotsFor(a)) {
-      for (const i of binderFor(db, p.id, on)) {
+      for (const i of binderFor(db, p.id, on, cat)) {
         if (i.assignment !== 'active') continue;
         if (a.role === 'training_captain' && (i.personal || !ctx.policy.can(a, 'record.view', { pilotId: p.id, itemId: i.itemId }))) continue;
         if (i.status in counts) (counts as any)[i.status]++;

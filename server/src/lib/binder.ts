@@ -2,7 +2,7 @@
 import type { DB } from '../db/db.js';
 import { statusFor, type RuleKind, type Status } from '../rules/engine.js';
 import { today, daysBetween } from '../rules/dates.js';
-import { loadTagGraph, pilotEffectiveTags, positionsOf, fleetOfCombined } from './tags.js';
+import { loadTagGraph, pilotEffectiveTags, positionsOf, fleetOfCombined, type TagGraph } from './tags.js';
 
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
@@ -22,24 +22,51 @@ export function ruleLabel(rule: RuleKind, months: number | null, strict: boolean
   }
 }
 
-export function binderFor(db: DB, pilotId: number, onDate = today()): BinderItem[] {
+/** What every binder read needs about the catalogue (alternates, the tags behind each item, the tag graph).
+ *  Loaded in a handful of queries; a caller reading many binders (library, dashboard, reminders) loads it once. */
+export interface BinderCatalog {
+  graph: TagGraph;
+  alts: Map<number, { alt_item_id: number; name: string }[]>;
+  anyTags: Map<number, number[]>;
+  allTagNames: Map<number, string[]>;
+}
+function groupBy<T>(rows: T[], key: (r: T) => number) {
+  const m = new Map<number, T[]>();
+  for (const r of rows) { const k = key(r); const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); }
+  return m;
+}
+export function loadCatalog(db: DB): BinderCatalog {
+  const alts = db.prepare('SELECT a.item_id, a.alt_item_id, i.name FROM item_alternates a JOIN training_items i ON i.id = a.alt_item_id ORDER BY a.item_id, a.alt_item_id').all() as { item_id: number; alt_item_id: number; name: string }[];
+  const any = db.prepare('SELECT item_id, tag_id FROM item_any_tags ORDER BY item_id, tag_id').all() as { item_id: number; tag_id: number }[];
+  const all = db.prepare('SELECT a.item_id, t.name FROM item_all_tags a JOIN tags t ON t.id = a.tag_id ORDER BY a.item_id, a.tag_id').all() as { item_id: number; name: string }[];
+  const anyTags = new Map([...groupBy(any, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.tag_id)]));
+  const allTagNames = new Map([...groupBy(all, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.name)]));
+  return { graph: loadTagGraph(db), alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames };
+}
+
+// One query each for the pilot's items, their approved records and their pending counts (it used to be several
+// queries per item, which made the library and dashboard slow enough to hold up everyone else at 50 pilots).
+export function binderFor(db: DB, pilotId: number, onDate = today(), cat: BinderCatalog = loadCatalog(db)): BinderItem[] {
   const rows = db.prepare(`
     SELECT a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, s.num, s.name AS section_name
     FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id
     WHERE a.pilot_id = ? ORDER BY s.num, i.name`).all(pilotId) as any[];
-  const latest = db.prepare(`SELECT id, completed_on, expires_on, version, document_id, explanation FROM records
-    WHERE pilot_id = ? AND item_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on, '9999-12-31') DESC, id DESC LIMIT 1`);
-  const pendingQ = db.prepare(`SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'pending'`);
-  const alts = db.prepare(`SELECT a.alt_item_id, i.name FROM item_alternates a JOIN training_items i ON i.id = a.alt_item_id WHERE a.item_id = ?`);
-  const why = whyFor(db, pilotId);
+  // The latest approved record per item: the first row per item in this order.
+  const latest = new Map<number, any>();
+  for (const r of db.prepare(`SELECT id, item_id, completed_on, expires_on, version, document_id, explanation FROM records
+    WHERE pilot_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on, '9999-12-31') DESC, id DESC`).all(pilotId) as any[]) {
+    if (!latest.has(r.item_id)) latest.set(r.item_id, r);
+  }
+  const pendingBy = new Map((db.prepare(`SELECT item_id, COUNT(*) n FROM records WHERE pilot_id = ? AND status = 'pending' GROUP BY item_id`).all(pilotId) as { item_id: number; n: number }[]).map((r) => [r.item_id, r.n]));
+  const why = whyFor(db, pilotId, cat);
   return rows.map((r) => {
-    let rec = latest.get(pilotId, r.item_id) as any;
+    let rec = latest.get(r.item_id);
     let viaAlternate: string | undefined;
-    for (const alt of alts.all(r.item_id) as { alt_item_id: number; name: string }[]) {
-      const ar = latest.get(pilotId, alt.alt_item_id) as any;
+    for (const alt of cat.alts.get(r.item_id) ?? []) {
+      const ar = latest.get(alt.alt_item_id);
       if (ar && (!rec || (ar.expires_on ?? '9999') > (rec.expires_on ?? '9999'))) { rec = ar; viaAlternate = alt.name; }
     }
-    const pending = (pendingQ.get(pilotId, r.item_id) as { n: number }).n;
+    const pending = pendingBy.get(r.item_id) ?? 0;
     const status: Status = r.assignment === 'archived' ? 'on_file'
       : !rec ? (pending ? 'pending' : r.rule === 'confirm' ? 'confirm' : 'missing')
       : statusFor(rec.expires_on, onDate, r.rule);
@@ -53,14 +80,12 @@ export function binderFor(db: DB, pilotId: number, onDate = today()): BinderItem
 }
 
 /** "Required because of BE20 Captain + Medevac" for each item, from the pilot's tags. */
-export function whyFor(db: DB, pilotId: number) {
-  const g = loadTagGraph(db);
+export function whyFor(db: DB, pilotId: number, cat: BinderCatalog = loadCatalog(db)) {
+  const g = cat.graph;
   const tags = new Map([...pilotEffectiveTags(db, pilotId, g)].map((id) => [id, g.tags.get(id)!.name]));
-  const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
-  const allQ = db.prepare('SELECT t.name FROM item_all_tags a JOIN tags t ON t.id = a.tag_id WHERE a.item_id = ?');
   return (itemId: number) => {
-    const any = (anyQ.all(itemId) as { tag_id: number }[]).map((r) => tags.get(r.tag_id)).filter(Boolean);
-    const all = (allQ.all(itemId) as { name: string }[]).map((r) => r.name);
+    const any = (cat.anyTags.get(itemId) ?? []).map((id) => tags.get(id)).filter(Boolean);
+    const all = cat.allTagNames.get(itemId) ?? [];
     const parts = [any.join(' / '), ...all].filter(Boolean);
     return parts.length ? `Required because of ${parts.join(' + ')}` : 'No longer required by this pilot’s tags';
   };
@@ -75,9 +100,10 @@ export function overallStatus(items: BinderItem[]): Status {
 /** Crew currency: a pilot is legal on a fleet today when they hold a position (combined tag) for it and no essential item is expired or missing. */
 export function currency(db: DB, onDate = today()) {
   const pilots = db.prepare(`SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name`).all() as { id: number; name: string }[];
-  const g = loadTagGraph(db);
+  const cat = loadCatalog(db);
+  const g = cat.graph;
   return pilots.map((p) => {
-    const items = binderFor(db, p.id, onDate);
+    const items = binderFor(db, p.id, onDate, cat);
     const blockers = items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing'));
     const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
     const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)

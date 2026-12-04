@@ -11,6 +11,7 @@
 //
 // Size is checked for every document every night; a rotating sample is also downloaded and its SHA-256
 // compared, so every document gets a full content check every few weeks.
+import { breathe } from './pace.js';
 import fs from 'node:fs';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -52,6 +53,7 @@ export async function reconcile(db: DB, docs: Documents, key: Buffer, opts: { de
   const known = new Set<string>();
 
   for (const d of rows) {
+    await breathe(); // let people's requests through between documents
     r.checked++;
     known.add(d.storage_ref);
     const item = remote.get(d.storage_ref);

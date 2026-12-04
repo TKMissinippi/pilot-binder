@@ -6,11 +6,17 @@ import { totpUri } from '../security/totp.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from '../security/audit.js';
 import { requireActor, HttpError } from '../app.js';
+import { addressCeiling, signInKey, SIGNIN_PER_ACCOUNT, AUTH_PER_ADDRESS } from '../security/limits.js';
 
 export async function authRoutes(app: FastifyInstance) {
   const { db, key, cfg, entra } = app.ctx;
   const meta = (req: any) => ({ ip: req.ip, ua: req.headers['user-agent'] });
-  const strict = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+  // Each sign-in step: 10 a minute per address and account, and 300 a minute per address in all (security/limits.ts).
+  // Counted after the body is read, so the account is known.
+  const ceiling = addressCeiling();
+  const strict = { onRequest: ceiling, config: { rateLimit: { max: SIGNIN_PER_ACCOUNT, timeWindow: '1 minute', hook: 'preHandler' as const, keyGenerator: signInKey(app.cookieName) } } };
+  // Microsoft sign-in has no account until Microsoft answers, so only the per-address ceiling applies.
+  const entraLimit = { onRequest: ceiling, config: { rateLimit: { max: AUTH_PER_ADDRESS, timeWindow: '1 minute' } } };
 
   app.get('/auth/config', async () => ({
     local: cfg.authModes.includes('local'),
@@ -72,13 +78,13 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   if (entra) {
-    app.get('/auth/entra/start', strict, async (req, reply) => {
+    app.get('/auth/entra/start', entraLimit, async (req, reply) => {
       const q = z.object({ returnTo: z.string().max(200).optional() }).parse(req.query);
       const { url, cookie } = entra.begin(q.returnTo);
       reply.setCookie('pb_oidc', cookie, { httpOnly: true, secure: !cfg.devInsecureCookies, sameSite: 'lax', path: '/api/auth/entra', maxAge: 600 });
       return reply.redirect(url);
     });
-    app.get('/auth/entra/callback', strict, async (req, reply) => {
+    app.get('/auth/entra/callback', entraLimit, async (req, reply) => {
       reply.clearCookie('pb_oidc', { path: '/api/auth/entra' });
       try {
         const r = await entra.complete(db, req.query as any, req.cookies.pb_oidc, meta(req));
