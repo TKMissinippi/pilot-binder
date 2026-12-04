@@ -8,7 +8,7 @@ interface Planned { ruleName: string; pilot: string; item: string; to: string; r
 const DAYS = [120, 90, 60, 45, 30, 14, 7, 0];
 const WHO: [string, string][] = [['pilot', 'Pilot'], ['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain (same fleet)'], ['admin', 'Admin']];
 const SCOPES: [string, string][] = [['all', 'All items'], ['tag', 'A tag'], ['item', 'One item'], ['rule', 'A rule type'], ['assigned', 'Newly assigned items']];
-const BLANK = { name: 'New reminder', scope_type: 'all', scope_value: null, days_before: [30], overdue_every_days: null, recipients: ['pilot'], channels: ['email'], message: 'Hi {pilot}, your {item} expires on {expiry} ({days} days).', active: true };
+const BLANK = { name: 'New reminder', scope_type: 'all', scope_value: null, days_before: [30], overdue_every_days: null, recipients: ['pilot'], channels: ['email'], message: 'Hi {pilot}, your {item} expires on {expiry} ({days}).', active: true };
 
 export function Reminders() {
   const rules = useLoad(() => api.get<Rule[]>('/reminders'));
@@ -62,7 +62,7 @@ export function Reminders() {
             <div className="chips">{WHO.map(([k, l]) => <button key={k} type="button" className={`chip ${r.recipients!.includes(k) ? 'on' : ''}`} aria-pressed={r.recipients!.includes(k)} onClick={() => setSel({ ...r, recipients: flip(r.recipients!, k) })}>{l}</button>)}</div>
             <span className="small" style={{ fontWeight: 600 }}>How</span>
             <div className="chips">{[['email', 'Email'], ['app', 'In the app']].map(([k, l]) => <button key={k} type="button" className={`chip ${r.channels!.includes(k) ? 'on' : ''}`} aria-pressed={r.channels!.includes(k)} onClick={() => setSel({ ...r, channels: flip(r.channels!, k) })}>{l}</button>)}</div>
-            <label className="field"><span>Message <span className="hint">{'{pilot} {item} {expiry} {days}'}</span></span><textarea value={r.message} onChange={(e) => setSel({ ...r, message: e.target.value })} /></label>
+            <label className="field"><span>Message <span className="hint">{'{pilot} {item} {section} {expiry} {days}'}</span></span><textarea value={r.message} onChange={(e) => setSel({ ...r, message: e.target.value })} /></label>
             <label className="check small"><input type="checkbox" checked={!!r.active} onChange={(e) => setSel({ ...r, active: e.target.checked })} /> On</label>
             <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save</button>{r.id && r.active && <button className="btn danger" disabled={busy} onClick={turnOff}>Turn off</button>}<button className="btn" onClick={() => setSel(null)}>Close</button></div>
           </section>

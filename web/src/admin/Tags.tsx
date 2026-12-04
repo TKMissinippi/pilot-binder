@@ -33,7 +33,7 @@ export function Tags() {
   const Row = ({ x }: { x: TagInfo }) => (
     <tr>
       <td><span className="tag"><i style={{ background: x.color ?? '#98A2B3' }} />{x.name}</span></td>
-      <td className="small">{x.kind === 'combined' ? `= ${x.components.map(name).join(' + ')}` : x.category ?? '—'}{x.fleet ? ` · fleet ${x.fleet}` : ''}</td>
+      <td className="small">{x.kind === 'combined' ? `= ${x.components.map(name).join(' + ')}` : x.category ?? '—'}{x.fleet ? ` · fleet ${x.fleet}` : ''}{x.single_pilot_pax ? ' · single-pilot with passengers' : ''}</td>
       <td className="small">{x.pilots} pilots{x.kind === 'combined' && x.directly ? ` (${x.directly} set directly)` : ''}</td>
       <td className="small">{x.items} training items</td>
       <td className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><button className="btn small" onClick={() => setEdit(x)}>Edit</button><button className="btn small danger" disabled={busy} onClick={() => askDelete(x)}>Delete</button></td>
@@ -81,11 +81,12 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
   const [color, setColor] = useState(tag?.color ?? '#98A2B3');
   const [fleet, setFleet] = useState(tag?.fleet ?? '');
   const [parts, setParts] = useState<number[]>(tag?.components ?? []);
+  const [spp, setSpp] = useState<boolean>(!!tag?.single_pilot_pax);
   const [impact, setImpact] = useState<Impact[] | null>(null);
   const { busy, err, run } = useAction();
   const candidates = tags.filter((x) => x.id !== tag?.id);
   const autoName = parts.map((id) => tags.find((x) => x.id === id)?.name).join(' ');
-  const body = () => ({ name: name.trim() || autoName, category: category || null, color, fleet: fleet || null, ...(combined ? { kind: 'combined', components: parts } : tag ? {} : { kind: 'independent' }) });
+  const body = () => ({ name: name.trim() || autoName, category: category || null, color, fleet: fleet || null, singlePilotPax: spp, ...(combined ? { kind: 'combined', components: parts } : tag ? {} : { kind: 'independent' }) });
 
   async function save() {
     if (tag && !impact) {
@@ -111,6 +112,7 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
         <label className="field"><span>Fleet <span className="hint">for training captains' access</span></span><select value={fleet} onChange={(e) => setFleet(e.target.value)}><option value="">{combined ? 'From its parts' : 'None'}</option>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select></label>
         <label className="field"><span>Colour</span><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>
       </div>
+      <label className="check small"><input type="checkbox" checked={spp} onChange={(e) => { setImpact(null); setSpp(e.target.checked); }} /> Pilots with this tag fly single-pilot with passengers (6-month medical from age 40)</label>
       {impact && <><div className="small"><b>This changes training for {impact.length} pilots:</b></div><ImpactList impact={impact} /></>}
       <div className="row"><button className="btn primary" disabled={busy || (combined && parts.length < 2)} onClick={save}>{impact ? 'Save and re-sync' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>

@@ -1,6 +1,7 @@
 // Records: one per completion. A new record is 'pending' until a second person approves it.
 // Approving supersedes the previous approved record (kept forever as history), so the binder
 // shows the initial record and every recurrent after it.
+import { singlePilotTags } from './tags.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { computeExpiry, RuleError, type LicenceType, type RuleKind } from '../rules/engine.js';
@@ -9,10 +10,17 @@ import { getPilot, getProfile } from './pilots.js';
 
 export class RecordError extends Error { statusCode = 400; }
 
+/** An offboarded pilot's binder is frozen for audits: nothing new goes in until they are reinstated. */
+export function assertActivePilot(db: DB, pilotId: number) {
+  const p = db.prepare('SELECT status FROM pilots WHERE id = ?').get(pilotId) as { status: string } | undefined;
+  if (p?.status === 'offboarded') throw new RecordError('This pilot is offboarded, so the binder is read-only. Reinstate them first.');
+}
+
 export interface NewRecord {
   pilotId: number; itemId: number; completedOn?: string | null; documentExpiry?: string | null;
   documentId?: number | null; note?: string | null; formSubmissionId?: number | null;
   overrideExpiry?: string | null; overrideReason?: string | null;
+  replacesId?: number | null;   // a correction: the approved record it replaces, which is not its own "previous expiry"
 }
 
 export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
@@ -21,14 +29,24 @@ export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
   const pilot = getPilot(db, r.pilotId);
   if (!pilot) throw new RecordError('Unknown pilot.');
   const prof = getProfile(key, pilot);
-  const prev = db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on,'9999') DESC LIMIT 1`).get(r.pilotId, r.itemId) as { expires_on: string | null } | undefined;
+  // The renewal window counts from the record this one renews. A correction renews whatever came before the
+  // record it corrects, never the record itself.
+  const prev = (r.replacesId
+    ? db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status IN ('approved','superseded') AND id < ? ORDER BY id DESC LIMIT 1`).get(r.pilotId, r.itemId, r.replacesId)
+    : db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on,'9999') DESC LIMIT 1`).get(r.pilotId, r.itemId)
+  ) as { expires_on: string | null } | undefined;
+  // Set by hand on the pilot, or from a tag such as C208B Captain.
+  const fromTags = singlePilotTags(db, r.pilotId);
+  const spp = !!pilot.single_pilot_pax || fromTags.length > 0;
   try {
-    return computeExpiry({
+    const out = computeExpiry({
       item: { rule: item.rule, months: item.months, strict: !!item.strict },
-      pilot: { dob: prof.dob ?? null, licenceType: pilot.licence_type as LicenceType, singlePilotPax: !!pilot.single_pilot_pax },
+      pilot: { dob: prof.dob ?? null, licenceType: pilot.licence_type as LicenceType, singlePilotPax: spp },
       completedOn: r.completedOn ?? null, documentExpiry: r.documentExpiry ?? null, previousExpiry: prev?.expires_on ?? null,
       settings: { renewalWindowDays: getSettings(db).renewalWindowDays },
     });
+    if (item.rule === 'medical' && spp) out.steps.splice(1, 0, `Flies single-pilot with passengers${fromTags.length ? ` (${fromTags.join(', ')})` : ' (set on the pilot)'}.`);
+    return out;
   } catch (e) {
     if (e instanceof RuleError) throw new RecordError(e.message);
     throw e;
@@ -36,6 +54,7 @@ export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
 }
 
 export function createRecord(db: DB, key: Buffer, r: NewRecord, enteredBy: number) {
+  assertActivePilot(db, r.pilotId);
   const calc = previewExpiry(db, key, r);
   let expires = calc.expiresOn;
   const steps = [...calc.steps];
@@ -45,27 +64,32 @@ export function createRecord(db: DB, key: Buffer, r: NewRecord, enteredBy: numbe
     expires = r.overrideExpiry;
   }
   const prev = db.prepare(`SELECT MAX(version) v FROM records WHERE pilot_id = ? AND item_id = ?`).get(r.pilotId, r.itemId) as { v: number | null };
-  const info = db.prepare(`INSERT INTO records (pilot_id, item_id, completed_on, expires_on, explanation, status, version, document_id, form_submission_id, note, override_reason, entered_by, created_at)
-    VALUES (?,?,?,?,?,'pending',?,?,?,?,?,?,?)`).run(r.pilotId, r.itemId, r.completedOn ?? null, expires, steps.join('\n'), (prev.v ?? 0) + 1,
-      r.documentId ?? null, r.formSubmissionId ?? null, r.note ?? null, r.overrideReason ?? null, enteredBy, nowIso());
+  const info = db.prepare(`INSERT INTO records (pilot_id, item_id, completed_on, expires_on, explanation, status, version, document_id, form_submission_id, note, override_reason, entered_by, created_at, replaces_id)
+    VALUES (?,?,?,?,?,'pending',?,?,?,?,?,?,?,?)`).run(r.pilotId, r.itemId, r.completedOn ?? null, expires, steps.join('\n'), (prev.v ?? 0) + 1,
+      r.documentId ?? null, r.formSubmissionId ?? null, r.note ?? null, r.overrideReason ?? null, enteredBy, nowIso(), r.replacesId ?? null);
   return { id: Number(info.lastInsertRowid), expiresOn: expires, steps };
 }
 
-export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string) {
+export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string, o: { imported?: boolean } = {}) {
   const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
   if (!rec) throw new RecordError('Unknown record.');
   if (rec.status !== 'pending') throw new RecordError('This record has already been decided.');
-  if (rec.entered_by === deciderId) throw new RecordError('You cannot approve a record you entered.');
+  // Spreadsheet history is the one exception: the admin reviewed it in the import preview, and the import is audited.
+  if (rec.entered_by === deciderId && !o.imported) throw new RecordError('You cannot approve a record you entered.');
   if (!approve && !note?.trim()) throw new RecordError('Say why it is being sent back.');
   const now = nowIso();
+  let status = approve ? 'approved' : 'rejected';
   if (approve) {
-    // The newest approved record for this item becomes history.
-    db.prepare(`UPDATE records SET status = 'superseded' WHERE pilot_id = ? AND item_id = ? AND status = 'approved'`).run(rec.pilot_id, rec.item_id);
+    // A correction replaces the record it corrects. Otherwise the approved record becomes history only if this
+    // one is at least as recent: approving an old certificate late never pushes out a newer one.
+    const newer = rec.replaces_id ? undefined : db.prepare(`SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' AND COALESCE(completed_on, '') > COALESCE(?, '')`).get(rec.pilot_id, rec.item_id, rec.completed_on);
+    if (newer) { status = 'superseded'; note = [note, 'Filed as history: a more recent record is already on file.'].filter(Boolean).join(' '); }
+    else db.prepare(`UPDATE records SET status = 'superseded' WHERE pilot_id = ? AND item_id = ? AND status = 'approved'`).run(rec.pilot_id, rec.item_id);
   }
   db.prepare(`UPDATE records SET status = ?, decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?`)
-    .run(approve ? 'approved' : 'rejected', deciderId, now, note ?? null, recordId);
+    .run(status, deciderId, now, note ?? null, recordId);
   if (rec.form_submission_id) db.prepare('UPDATE form_submissions SET status = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', rec.form_submission_id);
-  return { ...rec, status: approve ? 'approved' : 'rejected' };
+  return { ...rec, status };
 }
 
 /** An approved record is never edited. A correction is a new pending record that replaces it once approved. */
@@ -76,7 +100,22 @@ export function correctRecord(db: DB, key: Buffer, recordId: number, patch: Part
     pilotId: rec.pilot_id, itemId: rec.item_id, completedOn: patch.completedOn ?? rec.completed_on,
     documentExpiry: patch.documentExpiry ?? (rec.expires_on ?? null), documentId: patch.documentId ?? rec.document_id,
     note: patch.note ?? `Correction of version ${rec.version}`, overrideExpiry: patch.overrideExpiry, overrideReason: patch.overrideReason,
+    replacesId: recordId,
   }, enteredBy);
-  db.prepare('UPDATE records SET replaces_id = ? WHERE id = ?').run(recordId, created.id);
   return created;
+}
+
+/** Date of birth, licence type and single-pilot flying drive the medical rule. After any of them changes, each
+ *  approved medical is worked out again; a different date is queued as a correction for someone else to approve. */
+export function recalcMedicals(db: DB, key: Buffer, pilotId: number, reason: string, enteredBy: number): number {
+  const meds = db.prepare(`SELECT r.* FROM records r JOIN training_items i ON i.id = r.item_id WHERE r.pilot_id = ? AND i.rule = 'medical' AND r.status = 'approved'`).all(pilotId) as any[];
+  let n = 0;
+  for (const m of meds) {
+    if (db.prepare(`SELECT 1 FROM records WHERE replaces_id = ? AND status = 'pending'`).get(m.id)) continue; // already queued
+    const calc = previewExpiry(db, key, { pilotId, itemId: m.item_id, completedOn: m.completed_on, replacesId: m.id });
+    if (calc.expiresOn === m.expires_on) continue;
+    createRecord(db, key, { pilotId, itemId: m.item_id, completedOn: m.completed_on, documentId: m.document_id, note: `Recalculated after ${reason} changed`, replacesId: m.id }, enteredBy);
+    n++;
+  }
+  return n;
 }

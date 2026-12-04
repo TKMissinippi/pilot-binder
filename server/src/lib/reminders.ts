@@ -51,7 +51,8 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   for (const p of pilots) {
     const items = binderFor(db, p.id, onDate).filter((i) => i.assignment === 'active');
     const eff = pilotEffectiveTags(db, p.id, g);
-    const tags = new Set([...eff].map(String));
+    // A rule's tag is saved by name from the screen (older rules may hold the id): match either.
+    const tags = new Set([...eff].flatMap((id) => [String(id), g.tags.get(id)?.name ?? '']));
     const fleets = fleetsOf(g, eff);
     for (const rule of rules) {
       for (const it of items) {
@@ -66,14 +67,17 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
           const exp = it.record?.expiresOn;
           if (!exp || it.daysLeft == null || it.pending) continue; // a renewal waiting for approval silences reminders
           const d = it.daysLeft;
-          if (d >= 0 && rule.days_before.includes(d)) mark = `d${d}`;
-          else if (d < 0 && rule.overdue_every_days && (-d) % rule.overdue_every_days === 0) mark = `over${-d}`;
+          // Thresholds fire once they are crossed, not only on the exact day, so a day the server was down (or a
+          // record approved late) doesn't skip a reminder; the dedupe key makes each threshold go out once.
+          if (d > 0) { const t = rule.days_before.filter((x) => x > 0).sort((a, b) => a - b).find((x) => d <= x); if (t != null) mark = `d${t}`; }
+          else if (rule.overdue_every_days && -d >= rule.overdue_every_days) mark = `over${Math.floor(-d / rule.overdue_every_days) * rule.overdue_every_days}`;
+          else if (rule.days_before.includes(0)) mark = 'd0'; // the expiry day: the first day it is no longer valid
           if (!mark) continue;
           mark = `${exp}:${mark}`;
         }
-        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '' };
+        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', expiry: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '' };
         const body = fill(rule.message, vars);
-        const subject = rule.scope_type === 'assigned' ? `New requirement: ${it.name}` : it.daysLeft! < 0 ? `Overdue: ${it.name} (${p.name})` : `${it.name} expires ${vars.days} (${p.name})`;
+        const subject = rule.scope_type === 'assigned' ? `New requirement: ${it.name}` : it.daysLeft! <= 0 ? `Expired: ${it.name} (${p.name})` : `${it.name} expires ${vars.days} (${p.name})`;
         const who: { id: number; email: string; role: string }[] = [];
         for (const r of rule.recipients) {
           if (r === 'pilot') { if (p.user_id && p.user_status === 'active') who.push({ id: p.user_id, email: p.email, role: 'pilot' }); }

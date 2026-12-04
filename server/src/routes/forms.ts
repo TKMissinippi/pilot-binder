@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
 import { FieldDef, validateFormData, decodeSignature, renderFormPdf, gradeOptions } from '../lib/forms.js';
-import { createRecord } from '../lib/records.js';
+import { assertActivePilot, createRecord, previewExpiry } from '../lib/records.js';
 
 export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -39,6 +39,7 @@ export async function formRoutes(app: FastifyInstance) {
     }).parse(req.body);
     const a = g.allow(req, 'form.sign', { pilotId: b.pilotId, itemId: b.itemId ?? undefined });
     if (a.pilotId === b.pilotId) throw new HttpError(403, 'You cannot sign your own check.');
+    assertActivePilot(db, b.pilotId);
     const t = db.prepare('SELECT * FROM form_templates WHERE id = ?').get(b.templateId) as any;
     if (!t) throw new HttpError(404, 'No such form');
     const itemId = b.itemId ?? t.item_id ?? null;
@@ -51,6 +52,7 @@ export async function formRoutes(app: FastifyInstance) {
     const signedAt = nowIso();
     const pdf = await renderFormPdf({ template: t.name, pilot: pilot.name, completedOn: b.completedOn, result: b.result, fields, data: v.data,
       examiner: a.name, examinerSig: decodeSignature(b.examinerSignature), candidateSig: b.candidateSignature ? decodeSignature(b.candidateSignature) : null, signedAt });
+    if (itemId != null && b.result === 'pass') previewExpiry(db, key, { pilotId: b.pilotId, itemId, completedOn: b.completedOn });
     const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any).section_id : null;
     const out = db.transaction(() => {
       const doc = ctx.docs.stage({ pilotId: b.pilotId, sectionId, filename: `${t.name} ${b.completedOn}.pdf`, data: pdf, uploadedBy: a.id });

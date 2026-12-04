@@ -11,8 +11,8 @@ import { binderFor, overallStatus, whyFor } from '../lib/binder.js';
 import { previewSync, applySync } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
-import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources } from '../lib/tags.js';
-import { createRecord, previewExpiry } from '../lib/records.js';
+import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
+import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -65,7 +65,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     return rows.filter((p) => !vis || vis.has(p.id)).map((p) => {
       const items = binderView(a, p.id);
       const active = items.filter((i) => i.assignment === 'active');
-      const next = active.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
+      const next = active.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
         ...p, tags: tagQ.all(p.id), positions: posQ(p.id), effectiveTags: effQ(p.id), status: p.status, overall: overallStatus(items),
         // Sections with something to act on, for the library's section filter.
@@ -179,14 +179,19 @@ export async function pilotRoutes(app: FastifyInstance) {
     const id = idParam(req);
     g.allow(req, 'pilots.editTags', { pilotId: id });
     pilotOr404(id);
+    assertActivePilot(db, id);
     const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
     const before = pilotTagIds(db, id);
+    let recalculated = 0;
     const changes = db.transaction(() => {
+      const sppBefore = singlePilotTags(db, id).length > 0;
       setPilotTags(db, id, b.tagIds);
+      // Gaining or losing a single-pilot tag (C208B Captain) changes the medical rule.
+      if ((singlePilotTags(db, id).length > 0) !== sppBefore) recalculated = recalcMedicals(db, key, id, 'single-pilot flying (tags)', req.actor!.id);
       return getSettings(db).autoSync ? applySync(db, id, 'Tags changed') : [];
     })();
-    g.log(req, 'pilot.tags_changed', 'pilot', id, { before, after: b.tagIds, changes });
-    return { changes };
+    g.log(req, 'pilot.tags_changed', 'pilot', id, { before, after: b.tagIds, changes, recalculatedMedicals: recalculated });
+    return { changes, recalculated };
   });
   app.post('/pilots/:id/sync', async (req) => {
     const id = idParam(req);
@@ -204,7 +209,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const shown: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(prof)) shown[k] = !full && MASKED_FIELDS.has(k) ? mask(v as string) : v;
     const pending = db.prepare("SELECT id, field, requested_at FROM profile_changes WHERE pilot_id = ? AND status = 'pending'").all(pilotId) as any[];
-    return { ...shown, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, name: p.name, pendingFields: pending.map((x) => x.field) };
+    return { ...shown, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, singlePilotFromTags: singlePilotTags(db, pilotId), name: p.name, pendingFields: pending.map((x) => x.field) };
   }
   async function updateProfile(req: FastifyRequest, pilotId: number) {
     const a = g.allow(req, 'pilot.editProfile', { pilotId });
@@ -212,7 +217,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const b = ProfileBody.parse(req.body);
     const self = a.role === 'pilot';
     if (self && !getSettings(db).pilotsCanEditProfile) throw new HttpError(403, 'Profile changes are turned off. Ask an admin.');
-    const now: Partial<Profile> = {}; const queued: string[] = [];
+    const now: Partial<Profile> = {}; const queued: string[] = []; let recalculated = 0;
     const current = { ...getProfile(key, p), licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax } as Record<string, unknown>;
     db.transaction(() => {
       for (const [k, v] of Object.entries(b)) {
@@ -227,10 +232,13 @@ export async function pilotRoutes(app: FastifyInstance) {
         else (now as any)[k] = v;
       }
       if (Object.keys(now).length) setProfile(db, key, pilotId, now);
+      // Staff edits apply at once, so the medical dates follow at once too (queued for someone else to approve).
+      const changed = Object.keys(b).filter((k) => APPROVAL_FIELDS.has(k) && !queued.includes(k) && b[k as keyof typeof b] !== undefined && current[k] !== b[k as keyof typeof b]);
+      if (changed.length) recalculated = recalcMedicals(db, key, pilotId, changed.join(' and '), a.id);
     })();
     // Field names only: values are personal and stay out of the audit log.
-    g.log(req, 'profile.updated', 'pilot', pilotId, { changed: Object.keys(now), queuedForApproval: queued });
-    return { saved: Object.keys(now), waitingForApproval: queued };
+    g.log(req, 'profile.updated', 'pilot', pilotId, { changed: Object.keys(now), queuedForApproval: queued, recalculatedMedicals: recalculated });
+    return { saved: Object.keys(now), waitingForApproval: queued, recalculated };
   }
   app.get('/pilots/:id/profile', async (req) => { const id = idParam(req); const a = g.allow(req, 'pilot.viewProfile', { pilotId: id }); return profileFor(a, id); });
   app.patch('/pilots/:id/profile', async (req) => updateProfile(req, idParam(req)));
@@ -260,16 +268,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       if (c.field === 'licenceType') db.prepare('UPDATE pilots SET licence_type = ? WHERE id = ?').run(value, c.pilot_id);
       else if (c.field === 'singlePilotPax') db.prepare('UPDATE pilots SET single_pilot_pax = ? WHERE id = ?').run(value ? 1 : 0, c.pilot_id);
       else setProfile(db, key, c.pilot_id, { [c.field]: value });
-      // These facts drive the medical rule: recalculate any current medical and queue the corrected date for approval.
-      const meds = db.prepare(`SELECT r.* FROM records r JOIN training_items i ON i.id = r.item_id WHERE r.pilot_id = ? AND i.rule = 'medical' AND r.status = 'approved'`).all(c.pilot_id) as any[];
-      for (const m of meds) {
-        const calc = previewExpiry(db, key, { pilotId: c.pilot_id, itemId: m.item_id, completedOn: m.completed_on });
-        if (calc.expiresOn !== m.expires_on) {
-          const r = createRecord(db, key, { pilotId: c.pilot_id, itemId: m.item_id, completedOn: m.completed_on, documentId: m.document_id, note: `Recalculated after ${c.field} changed` }, c.requested_by);
-          db.prepare('UPDATE records SET replaces_id = ? WHERE id = ?').run(m.id, r.id);
-          recalculated++;
-        }
-      }
+      recalculated = recalcMedicals(db, key, c.pilot_id, c.field, c.requested_by);
     })();
     g.log(req, b.approve ? 'profile.change_approved' : 'profile.change_declined', 'pilot', c.pilot_id, { field: c.field, recalculatedMedicals: recalculated });
     return { ok: true, recalculated };
@@ -306,6 +305,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const id = idParam(req);
     g.allow(req, 'document.upload', { pilotId: id });
     pilotOr404(id);
+    assertActivePilot(db, id);
     const up = await readUpload(req);
     const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
     const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
@@ -357,6 +357,9 @@ export async function pilotRoutes(app: FastifyInstance) {
     g.allow(req, 'document.upload', { pilotId, itemId: f.itemId });
     if (!getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
     if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, f.itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
+    // Check the file and the dates before keeping anything, so a refused submission leaves no stray document behind.
+    ctx.docs.screen(up.data);
+    previewExpiry(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry });
     const sectionId = (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(f.itemId) as any).section_id;
     const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
     const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);

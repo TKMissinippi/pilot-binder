@@ -3,7 +3,7 @@ import type { Status } from './api';
 
 export interface TagInfo {
   id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null;
-  components: number[]; pilots: number; items: number; directly: number;
+  components: number[]; pilots: number; items: number; directly: number; single_pilot_pax?: number;
 }
 /** A tag a pilot holds, and how: given directly, combined from given tags, or implied by a position given directly. */
 export interface HeldTag { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; how: 'given' | 'combined' | 'implied'; components: string[] }

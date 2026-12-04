@@ -21,6 +21,26 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | Security review | The Microsoft sign-in code and state were written to the server log. | Redacted. |
 | Security review | Locking an account through wrong authenticator codes left no `auth.locked` audit entry. | Audited like a password lockout. |
 | Security review | The program folder could be changed by any signed-in Windows user on a D: drive. | `install.ps1` gives the service account read and run only. |
+| Loop 1 (02-security) | Signed-out requests for a document got "not found" for missing ids and "sign in" for real ones, so a stranger could tell which documents exist. | Every API call outside sign-in now needs a session before anything is looked up (app.ts). |
+| Loop 1 (04-binder) | After onboarding a pilot, the app opened the new binder but dropped the confirmation, so with email not set up the admin never saw the invite link to send. | The message now carries over to the binder page (web ui.tsx, Library, Binder). |
+| Loop 1 (04-binder) | An offboarded pilot's binder showed as frozen, but the server still accepted new records, uploads, tag changes and check forms for it. | The server refuses all of those until the pilot is reinstated (records.ts assertActivePilot, pilots.ts, forms.ts). |
+| Loop 1 (16-pilot-app) | A pilot's submission that failed the date check (e.g. no completion date) still kept the uploaded file and sent it to SharePoint, with no record pointing at it. Reported by the security review. | The file and the dates are checked first; the file is only kept once both pass (documents.ts screen, pilots.ts /my/submit, forms.ts). |
+| Loop 1 (07-training) | The training list said "Everyone" for an item with no tags, but no pilot was ever given it (the server needs at least one tag). | The list now says "Nobody yet (no tags)" and the editor explains it; the server rule is unchanged (Training.tsx). |
+| Loop 1 (09-reminders) | Reminders limited to a tag never went out: the screen saved the tag's name and the server compared it with tag ids. | The server matches the tag by name or id (reminders.ts). |
+| Loop 1 (09-reminders) | The reminder screen offered an {expiry} placeholder that the server never filled in, and the new-reminder message read "in 14 days days". | {expiry} is filled in, and the starting message is fixed (reminders.ts, Reminders.tsx). |
+| Loop 1 (11-import) | The import screen said past records go in "as approved history", but they went into the approval queue as entered by the admin who imported them, who then could not approve them. | Imported rows go in as approved history, noted as imported after the preview; a row older than what is already approved goes in behind it as history (importMaster.ts, records.ts). |
+| Assessment | A scanned PDF was sometimes refused as "contains scripts" (about 1 in 200 per megabyte): the two letters "/JS" turn up by chance in picture data. The same thing made the large-upload server test fail about one run in eight. | The check now relies on the `JavaScript` name every script action must carry and no longer flags a bare `/JS`; the storage tests use filler that cannot look like a PDF name (scan.ts, security.test.ts, storage.test.ts). |
+| Loop 1 | The phone app's notification tables were created when the server started rather than by a migration, so a backup restored into an older build could miss them. Raised by the phone app thread. | Moved into migration 3 (`IF NOT EXISTS`, so installs that already have them are unaffected). |
+
+| Fable review | A certificate counted as valid on its expiry date and turned Expired the next day. Flight Ops decided it is expired from that date (TPM 2.8.1 "valid to the 1st"). | Expired from the expiry date in the binder, dashboard, crew currency and reminders (engine.ts statusFor). |
+| Fable review | Single-pilot passenger flying was a checkbox that defaulted to No and the import never set it, so a 40+ Caravan captain got a 12-month medical instead of 6. | Tags can carry it; C208B Captain does by default (migration 4). The medical rule uses the tag or the checkbox, and says which. |
+| Fable review | An admin changing date of birth, licence type or single-pilot flying didn't recalculate approved medicals (only a pilot's approved request did). Same for gaining or losing a single-pilot tag. | All of these queue a recalculated medical for someone else to approve (records.ts recalcMedicals). |
+| Fable review | A correction used the record it corrected as its own "previous expiry" for the renewal window. | The renewal window counts from the record before it. |
+| Fable review | Approving an older record (e.g. one approved late) pushed a newer approved record into history. | The older one is filed as history behind the newer one. |
+| Fable review | The import matched pilots by name only. | Email first, then name; two pilots with the same name and no email is reported, not guessed. Records sheet takes an optional Email column. |
+| Fable review | Reminders went out only on the exact day of a threshold, so a day the server was down skipped them. | A threshold fires once it is crossed (still once each). |
+| Fable review | "Today" was the UTC date, which turns over at 6 or 7 PM in Winnipeg. | Calendar dates use PB_TIMEZONE. |
+| Fable review | A scanned PDF was refused as "contains scripts" about 1 in 200 times per megabyte, which also made a storage test flaky. | The two-letter name /JS alone no longer counts (a real script action always also names /JavaScript). PR 10. |
 
 ### Added
 
@@ -29,4 +49,5 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - Deployment: configuration example, Windows service (WinSW), install and upgrade script, admin command wrapper (`pb.ps1`), Docker, Windows release package with checksums, CI.
 - `rekey` (change the master key), `find-sharepoint` (look up site and library IDs).
 - Docs: INSTALL, OPERATIONS, DESIGN, GO-LIVE, SECURITY.
+- End-to-end test suite (`e2e/`, `npm run test:e2e`): 60 tests across 16 areas, run against a real HTTPS server with demo data. Loop result: round 1 found the 9 bugs above; round 2 and a confirming round 3 passed 60 of 60.
 - Security review: optional virus scan of uploads (`PB_AV_SCAN`), security alerts to admins every 15 minutes, `Permissions-Policy` header, Dependabot and a Security workflow (secret scan, full `npm audit`), docs SECURITY-REVIEW and INCIDENT-RESPONSE.

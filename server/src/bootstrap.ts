@@ -12,6 +12,7 @@ import { seedTags } from './lib/tags.js';
 import type { AppContext } from './context.js';
 import { makeScanner } from './lib/scan.js';
 import path from 'node:path';
+import { setTimeZone } from './rules/dates.js';
 import type { DocumentStore } from './storage/types.js';
 
 /** Tags every install needs, plus default reminder rules and check forms. Safe to run on every start. */
@@ -22,6 +23,7 @@ export function seedDefaults(db: DB) {
 }
 
 export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store?: DocumentStore } = {}): AppContext {
+  setTimeZone(cfg.timezone);
   const db = over.db ?? openDb(cfg.dataDir);
   seedDefaults(db);
   const store = over.store ?? makeStore(cfg);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, SyncChange, TagInfo } from '../types';
-import { fmt, fmtTime, daysText, Flash, Loading, Modal, StatusBadge, useAction, useLoad, todayIso } from '../ui';
+import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, StatusBadge, useAction, useLoad, todayIso } from '../ui';
 import { TagPicker } from '../TagPicker';
 
 type Tab = 'binder' | 'profile' | 'forms';
@@ -10,7 +10,7 @@ type Tab = 'binder' | 'profile' | 'forms';
 export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`), [pilotId]);
   const [tab, setTab] = useState<Tab>('binder');
-  const [flash, setFlash] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(takeFlash);
   const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' }>(null);
   const admin = me.role === 'admin';
   const canEnter = me.role !== 'auditor';
@@ -269,7 +269,7 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
       <div className="split">
         {PROFILE_FIELDS.map(([k, label, type]) => (
           <label key={k} className="field"><span>{label}</span>
-            {!edit ? <div style={{ minHeight: 30 }}>{k === 'singlePilotPax' ? (p.data![k] ? 'Yes' : 'No') : type === 'date' ? fmt(p.data![k]) : p.data![k] || <span className="muted">—</span>}</div>
+            {!edit ? <div style={{ minHeight: 30 }}>{k === 'singlePilotPax' ? (p.data!.singlePilotFromTags?.length ? `Yes (${p.data!.singlePilotFromTags.join(', ')})` : p.data![k] ? 'Yes' : 'No') : type === 'date' ? fmt(p.data![k]) : p.data![k] || <span className="muted">—</span>}</div>
               : k === 'singlePilotPax' ? <select value={edit[k] ? 'yes' : 'no'} onChange={(e) => setEdit({ ...edit, [k]: e.target.value === 'yes' })}><option value="no">No</option><option value="yes">Yes</option></select>
               : k === 'licenceType' ? <select value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select>
               : <input type={type ?? 'text'} value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />}

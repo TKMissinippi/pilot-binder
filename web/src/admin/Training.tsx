@@ -38,7 +38,7 @@ export function Training() {
             <tr key={i.id} className="click" onClick={() => setEdit(i)}>
               <td><b>{i.name}</b>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal (hidden from training captains)</div>}</td>
               <td className="small">{i.section_num} {i.section_name}</td><td className="small">{i.ruleLabel}</td>
-              <td className="small">{i.anyTags.length ? `Any of ${i.anyTags.map(tn).join(', ')}` : 'Everyone'}{i.allTags.length ? ` + all of ${i.allTags.map(tn).join(', ')}` : ''}</td>
+              <td className="small">{i.anyTags.length + i.allTags.length === 0 ? <span className="muted">Nobody yet (no tags)</span> : <>{i.anyTags.length ? `Any of ${i.anyTags.map(tn).join(', ')}` : 'Everyone'}{i.allTags.length ? ` with all of ${i.allTags.map(tn).join(', ')}` : ''}</>}</td>
               <td>{i.assigned}</td>
             </tr>
           ))}</tbody>
@@ -82,7 +82,7 @@ function ItemEditor({ item, all, tags, sections, onClose, onDone }: { item: Trai
       <label className="check small"><input type="checkbox" checked={b.personal} onChange={(e) => setB({ ...b, personal: e.target.checked })} /> Personal (medical or identity): hidden from training captains</label>
       <label className="check small"><input type="checkbox" checked={b.active} onChange={(e) => setB({ ...b, active: e.target.checked })} /> In use</label>
       <h3>Who needs it</h3>
-      <div className="small muted">Any of these tags (leave empty for everyone)</div>
+      <div className="small muted">Any of these tags. With no tags at all, nobody gets the item.</div>
       <div className="chips">{tags.map((t) => <button key={t.id} type="button" className={`chip ${b.anyTags.includes(t.id) ? 'on' : ''}`} aria-pressed={b.anyTags.includes(t.id)} onClick={() => flip('anyTags', t.id)}>{t.name}</button>)}</div>
       <div className="small muted">And all of these</div>
       <div className="chips">{tags.map((t) => <button key={t.id} type="button" className={`chip ${b.allTags.includes(t.id) ? 'on' : ''}`} aria-pressed={b.allTags.includes(t.id)} onClick={() => flip('allTags', t.id)}>{t.name}</button>)}</div>

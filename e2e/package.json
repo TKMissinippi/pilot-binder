@@ -1,0 +1,15 @@
+{
+  "name": "@pilot-binder/e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "End-to-end tests: a real server with demo data, driven through the browser and the API",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report .state/report",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
