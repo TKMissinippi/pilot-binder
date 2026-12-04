@@ -1,0 +1,101 @@
+import { useState } from 'react';
+import { api, type Me } from '../api';
+import { navigate } from '../router';
+import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+
+interface Pending {
+  id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null;
+  version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
+  form_submission_id: number | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean;
+}
+interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
+
+export function Approvals({ me }: { me: Me }) {
+  const q = useLoad(() => api.get<Pending[]>('/approvals'));
+  const pc = useLoad(() => (me.role === 'admin' || me.role === 'chief_pilot' ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
+  const [selId, setSelId] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  const [checked, setChecked] = useState<number[]>([]);
+  const [flash, setFlash] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  if (!q.data) return <Loading error={q.error} />;
+  const mine = q.data.filter((r) => r.canApprove);
+  const others = q.data.filter((r) => !r.canApprove);
+  const sel = q.data.find((r) => r.id === selId) ?? mine[0] ?? null;
+
+  async function decide(r: Pending, approve: boolean) {
+    if (!approve && !note.trim()) return setFlash('Add a note so the pilot knows what to fix.');
+    const ok = await run(() => api.post(`/records/${r.id}/decide`, { approve, note: note || undefined }));
+    if (ok) { setFlash(approve ? `${r.item} approved and filed in ${r.pilot}'s binder.` : `${r.item} sent back to ${r.pilot} with your note.`); setNote(''); setSelId(null); q.reload(); }
+  }
+  async function batch() {
+    const r = await run(() => api.post<{ approved: number; skipped: { id: number; why: string }[] }>('/records/approve-batch', { ids: checked }));
+    if (r) { setFlash(`${r.approved} approved.${r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s) => s.why).join(', ')}).` : ''}`); setChecked([]); q.reload(); }
+  }
+  async function decideProfile(c: ProfileChange, approve: boolean) {
+    const r = await run(() => api.post<{ recalculated: number }>(`/profile-changes/${c.id}/decide`, { approve }));
+    if (r) { setFlash(approve ? `${label(c.field)} change approved for ${c.pilot}.${r.recalculated ? ` ${r.recalculated} medical date recalculated and waiting for approval.` : ''}` : 'Change declined.'); pc.reload(); q.reload(); }
+  }
+
+  return (
+    <>
+      <div><h1>Approval queue</h1><div className="muted small">Nobody approves a record they entered. Approving files it in the binder; sending back tells the pilot why.</div></div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      {(pc.data?.length ?? 0) > 0 && (
+        <section className="card">
+          <h2>Personal details to approve</h2>
+          <p className="small muted" style={{ marginTop: 4 }}>These change how medical expiry is worked out, so they need a second person.</p>
+          <table className="list"><thead><tr><th>Pilot</th><th>Field</th><th>From</th><th>To</th><th /></tr></thead>
+            <tbody>{pc.data!.map((c) => (
+              <tr key={c.id}><td>{c.pilot}</td><td>{label(c.field)}</td><td>{show(c.from)}</td><td><b>{show(c.to)}</b></td>
+                <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve</button><button className="btn small" disabled={busy} onClick={() => decideProfile(c, false)}>Decline</button></td></tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+      {mine.length === 0 && <div className="card muted">Nothing waiting for you.</div>}
+      {mine.length > 0 && (
+        <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
+          <section className="card" style={{ flex: '1 1 340px' }}>
+            <div className="row between"><h2>Waiting for you ({mine.length})</h2>{checked.length > 0 && <button className="btn small primary" disabled={busy} onClick={batch}>Approve {checked.length} selected</button>}</div>
+            {mine.map((r) => (
+              <div key={r.id} className="item-row" style={{ paddingLeft: 0, background: sel?.id === r.id ? '#F0F5FF' : undefined }}>
+                <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} style={{ width: 20, height: 20 }} />
+                <button className="grow" style={{ border: 0, background: 'none', textAlign: 'left', cursor: 'pointer', padding: 0, color: 'var(--ink)' }} onClick={() => setSelId(r.id)}>
+                  <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section} · from {r.entered_by}, {fmtTime(r.created_at)}{r.replaces_id ? ' · correction' : ''}</div>
+                </button>
+              </div>
+            ))}
+          </section>
+          {sel && (
+            <section className="card col" style={{ flex: '2 1 420px' }}>
+              <h2>{sel.item}</h2>
+              <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
+              {sel.document_id ? <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /> : <div className="muted small">{sel.canSeeDocument ? 'No document attached.' : 'You cannot see this document.'}</div>}
+              <div className="split small">
+                <div><b>Completed</b><div>{fmt(sel.completed_on)}</div></div>
+                <div><b>New expiry</b><div>{fmt(sel.expires_on)}{sel.current_expires_on && <span className="muted"> (now {fmt(sel.current_expires_on)})</span>}</div></div>
+              </div>
+              {sel.explanation && <div className="small muted">{sel.explanation}</div>}
+              {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
+              {sel.note && <div className="small">Note: {sel.note}</div>}
+              <label className="field"><span>Note to the pilot <span className="hint">needed when sending back</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+              <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>Approve and file</button><button className="btn danger" disabled={busy} onClick={() => decide(sel, false)}>Send back</button></div>
+            </section>
+          )}
+        </div>
+      )}
+      {others.length > 0 && (
+        <section className="card">
+          <h2>Waiting for someone else ({others.length})</h2>
+          <p className="small muted" style={{ marginTop: 4 }}>You entered these, or they're outside what you can approve.</p>
+          <table className="list"><tbody>{others.map((r) => <tr key={r.id}><td>{r.pilot}</td><td>{r.item}</td><td className="small muted">from {r.entered_by}, {fmtTime(r.created_at)}</td></tr>)}</tbody></table>
+        </section>
+      )}
+    </>
+  );
+}
+const LABELS: Record<string, string> = { dob: 'Date of birth', licenceType: 'Licence type', singlePilotPax: 'Single-pilot with passengers' };
+const label = (f: string) => LABELS[f] ?? f;
+const show = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : v == null || v === '' ? '—' : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? fmt(v) : String(v));

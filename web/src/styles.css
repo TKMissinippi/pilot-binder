@@ -79,3 +79,15 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 canvas.sign { width: 100%; height: 160px; border: 1px dashed #98A2B3; border-radius: 8px; touch-action: none; background: #fff; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
 iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid #C9CFD8; background: #fff; color: var(--ink); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.chip.on { background: var(--nav); border-color: var(--nav); color: #fff; }
+.chip.implied { background: #E6EEFB; border: 1px dashed var(--accent); color: #173B8A; }
+.chip .x { font-weight: 700; }
+.filterbar { display: flex; flex-direction: column; gap: 12px; }
+.filters-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.pilot-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 8px; border-top: 1px solid var(--soft); cursor: pointer; background: none; border-left: 0; border-right: 0; border-bottom: 0; width: 100%; text-align: left; color: var(--ink); font-size: 14px; }
+.pilot-row:hover { background: #F8F9FB; }
+.avatar { width: 44px; height: 44px; border-radius: 22px; background: var(--nav); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+@media (max-width: 640px) { .pilot-row { grid-template-columns: 36px minmax(0, 1fr); } .pilot-row .end { grid-column: 2; } .avatar { width: 36px; height: 36px; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

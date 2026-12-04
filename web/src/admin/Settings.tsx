@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import { api, type Me } from '../api';
+import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; retentionNote: string }
+interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
+
+const SWITCHES: [keyof S, string, string][] = [
+  ['autoSync', 'Auto-sync training when tags change', 'On: assign and archive straight away. Off: preview first, then sync from the binder.'],
+  ['pilotsCanSeeDocs', 'Pilots can open their own documents', 'Off: pilots see only what is due and when, never the files.'],
+  ['pilotsCanUpload', 'Pilots can send documents from their phone', 'Uploads go to the approval queue.'],
+  ['pilotsCanEditProfile', 'Pilots can edit their personal details', 'Date of birth, licence type and single-pilot flying still need approval.'],
+  ['twoStepStaff', 'Two-step sign-in for staff', 'Admins, chief pilots, training captains and auditors.'],
+  ['twoStepPilots', 'Two-step sign-in for pilots', ''],
+];
+const NUMBERS: [keyof S, string, number, number][] = [
+  ['idleMinutes', 'Sign out after idle (minutes)', 5, 240], ['absoluteHours', 'Longest session (hours)', 1, 72], ['maxFailedAttempts', 'Lock after failed sign-ins', 3, 20],
+  ['minPasswordLength', 'Shortest password', 10, 128], ['renewalWindowDays', 'Renewal window (days, TPM 2.8.2)', 0, 365], ['reminderHour', 'Send reminders at (hour)', 0, 23],
+  ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep backups (days)', 7, 3650],
+];
+
+export function Settings({ me }: { me: Me }) {
+  const s = useLoad(() => api.get<S>('/settings'));
+  const st = useLoad(() => api.get<Storage>('/storage'));
+  const [flash, setFlash] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  if (!s.data) return <Loading error={s.error} />;
+  const save = async (patch: Partial<S>) => { const r = await run(() => api.patch<S>('/settings', patch)); if (r) { s.setData(r); setFlash('Saved.'); } };
+  return (
+    <>
+      <div><h1>Admin settings</h1><div className="muted small">Only admins see this page. Every change is recorded in the audit log.</div></div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
+        <section className="card col" style={{ flex: '1 1 380px' }}>
+          <h2>What people can do</h2>
+          {SWITCHES.map(([k, label, note]) => (
+            <label key={k} className="check" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
+              <span><b style={{ fontWeight: 500 }}>{label}</b>{note && <span className="tiny muted" style={{ display: 'block' }}>{note}</span>}</span>
+              <input type="checkbox" role="switch" checked={!!s.data![k]} disabled={busy} onChange={(e) => save({ [k]: e.target.checked } as Partial<S>)} />
+            </label>
+          ))}
+        </section>
+        <section className="card col" style={{ flex: '1 1 380px' }}>
+          <h2>Security and schedule</h2>
+          <div className="split">{NUMBERS.map(([k, label, min, max]) => <NumberField key={k} label={label} min={min} max={max} value={s.data![k] as number} onSave={(v) => save({ [k]: v } as Partial<S>)} />)}</div>
+        </section>
+      </div>
+      <section className="card col">
+        <div className="row between"><h2>Document storage</h2>
+          <button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.post('/storage/reconcile')); if (r) { setFlash('Check finished.'); st.reload(); } }}>Check now</button></div>
+        {!st.data ? <Loading error={st.error} /> : <>
+          <div className="small">Stored in <b>{st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'}</b>. Connection: {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}.</div>
+          <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
+          {st.data.stuck.length > 0 && <div className="flash err">{st.data.stuck.length} documents keep failing to copy: {st.data.stuck.map((x) => `${x.filename} (${x.last_error})`).join('; ')}</div>}
+          {st.data.issues.length > 0 && (
+            <table className="list"><thead><tr><th>Issue</th><th>Document</th><th>Found</th><th /></tr></thead>
+              <tbody>{st.data.issues.map((i) => <tr key={i.id}><td className="small">{i.kind.replace(/_/g, ' ')}<div className="tiny muted">{i.detail}</div></td><td className="small">{i.filename ?? '—'}{i.pilot_name && <div className="tiny muted">{i.pilot_name}</div>}</td><td className="small">{fmtTime(i.created_at)}</td>
+                <td><button className="btn small" onClick={async () => { const note = window.prompt('What did you do about it?'); if (note && await run(() => api.post(`/storage/issues/${i.id}/resolve`, { note }))) st.reload(); }}>Mark resolved</button></td></tr>)}</tbody>
+            </table>
+          )}
+        </>}
+      </section>
+      <section className="card col">
+        <h2>Records retention note</h2>
+        <RetentionNote value={s.data.retentionNote} onSave={(v) => save({ retentionNote: v })} />
+        <div className="tiny muted">Signed in as {me.name}. Backups and restores are run by IT on the server; see OPERATIONS.md.</div>
+      </section>
+    </>
+  );
+}
+
+function NumberField({ label, value, min, max, onSave }: { label: string; value: number; min: number; max: number; onSave: (v: number) => void }) {
+  const [v, setV] = useState(String(value));
+  return (
+    <label className="field"><span className="small">{label}</span>
+      <input type="number" min={min} max={max} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { const n = Number(v); if (n !== value && n >= min && n <= max) onSave(n); else setV(String(value)); }} />
+    </label>
+  );
+}
+function RetentionNote({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  return <><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. Keep offboarded pilots' records at least 5 years for Transport Canada." style={{ minHeight: 80, padding: 10, borderRadius: 8, border: '1px solid #C9CFD8' }} /><div><button className="btn small" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
+}

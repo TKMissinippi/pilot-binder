@@ -60,12 +60,15 @@ export async function pilotRoutes(app: FastifyInstance) {
     const graph = loadTagGraph(db);
     const tagQ = { all: (pid: number) => directTagIds(db, pid).map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })) };
     const posQ = (pid: number) => positionsOf(graph, pilotEffectiveTags(db, pid, graph)).map((t) => t.name).sort();
+    const effQ = (pid: number) => [...pilotEffectiveTags(db, pid, graph)].map((id) => graph.tags.get(id)!.name).sort();
     return rows.filter((p) => !vis || vis.has(p.id)).map((p) => {
       const items = binderView(a, p.id);
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
-        ...p, tags: tagQ.all(p.id), positions: posQ(p.id), status: p.status, overall: overallStatus(items),
+        ...p, tags: tagQ.all(p.id), positions: posQ(p.id), effectiveTags: effQ(p.id), status: p.status, overall: overallStatus(items),
+        // Sections with something to act on, for the library's section filter.
+        attention: [...new Set(active.filter((i) => ['expired', 'missing', 'due30', 'pending'].includes(i.status) || i.pending > 0).map((i) => `${i.sectionNum} ${i.sectionName}`))],
         counts: { items: active.length, expired: active.filter((i) => i.status === 'expired').length, missing: active.filter((i) => i.status === 'missing').length, due: active.filter((i) => i.status === 'due30').length, pending: active.reduce((n, i) => n + i.pending, 0) },
         next: next ? { item: next.name, on: next.record?.expiresOn, daysLeft: next.daysLeft } : null,
       };
@@ -306,7 +309,9 @@ export async function pilotRoutes(app: FastifyInstance) {
     reply.header('content-type', d!.mime);
     reply.header('content-disposition', `${(req.query as any).download ? 'attachment' : 'inline'}; filename="${d!.filename.replace(/"/g, '')}"`);
     reply.header('x-content-type-options', 'nosniff');
-    reply.header('content-security-policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox");
+    // Browsers refuse to show a PDF in a sandboxed frame, so PDFs get the strict policy without "sandbox";
+    // anything else (images) keeps the sandbox too.
+    reply.header('content-security-policy', `default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'${d!.mime === 'application/pdf' ? '' : '; sandbox'}`);
     reply.header('cross-origin-resource-policy', 'same-origin');
     return reply.send(d!.data);
   });

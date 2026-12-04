@@ -25,7 +25,7 @@ import { VERSION } from './version.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
 
-export async function buildApp(ctx: AppContext, opts: { webDir?: string; logger?: boolean } = {}): Promise<FastifyInstance> {
+export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDir?: string; logger?: boolean } = {}): Promise<FastifyInstance> {
   const { cfg } = ctx;
   const https = cfg.tlsCert && cfg.tlsKey ? { cert: fs.readFileSync(cfg.tlsCert), key: fs.readFileSync(cfg.tlsKey) } : null;
   const app = Fastify({
@@ -101,15 +101,21 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; logger?
   await app.register(formRoutes, { prefix: '/api' });
   await app.register(importRoutes, { prefix: '/api' });
 
-  // The web app (built React PWA). Any non-API path serves index.html so client routing works.
-  const webDir = opts.webDir ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
-  if (fs.existsSync(path.join(webDir, 'index.html'))) {
-    await app.register(fstatic, { root: webDir, wildcard: false, index: ['index.html'] });
-    app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(404).send({ error: 'Not found' });
-      return reply.sendFile('index.html');
-    });
-  }
+  // The web app (built React PWA) at /, and the pilot phone app (its own build) at /pilot/.
+  // Any other non-API path serves the matching index.html so client routing works.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const webDir = opts.webDir ?? path.resolve(here, '../../web/dist');
+  const pilotDir = opts.pilotDir ?? path.resolve(here, '../../pilot/dist');
+  const hasWeb = fs.existsSync(path.join(webDir, 'index.html'));
+  const hasPilot = fs.existsSync(path.join(pilotDir, 'index.html'));
+  if (hasWeb) await app.register(fstatic, { root: webDir, wildcard: false, index: ['index.html'] });
+  if (hasPilot) await app.register(fstatic, { root: pilotDir, prefix: '/pilot/', wildcard: false, index: ['index.html'], decorateReply: !hasWeb });
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(404).send({ error: 'Not found' });
+    if (hasPilot && (req.url === '/pilot' || req.url.startsWith('/pilot/'))) return reply.sendFile('index.html', pilotDir);
+    if (hasWeb) return reply.sendFile('index.html', webDir);
+    return reply.code(404).send({ error: 'Not found' });
+  });
   return app;
 }
 
