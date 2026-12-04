@@ -9,7 +9,7 @@ export const daysText = (n: number | null | undefined) => (n == null ? '' : n ==
 
 export const STATUS_LABEL: Record<Status, string> = {
   expired: 'Expired', due30: 'Due in 30 days', due60: 'Due in 60 days', due90: 'Due in 90 days', current: 'Current',
-  on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Waiting for approval',
+  on_file: 'On file', confirm: 'Rule to confirm', missing: 'Not done', pending: 'Waiting for approval',
 };
 export const StatusBadge = ({ s, label }: { s: Status; label?: string }) => <span className={`badge b-${s}`}>{label ?? STATUS_LABEL[s]}</span>;
 export const Tag = ({ name, color }: { name: string; color?: string | null }) => <span className="tag"><i style={{ background: color ?? '#98A2B3' }} />{name}</span>;

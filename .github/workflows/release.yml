@@ -1,0 +1,31 @@
+# Builds the Windows release package on Windows (so the database and password-hashing modules are Windows builds),
+# bundles a checksum-verified Node.js and the WinSW service wrapper, and publishes the zip with its SHA-256.
+# Start it by pushing a tag such as v1.0.0.
+name: Release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: write }
+env:
+  NODE_WIN: v22.23.5
+  WINSW_VERSION: v2.12.0
+  # SHA-256 of WinSW-x64.exe v2.12.0 as downloaded from the WinSW GitHub release on 2026-12-04.
+  WINSW_SHA256: 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm prune --omit=dev
+      - name: Package
+        shell: pwsh
+        run: node scripts/package-release.mjs --node $env:NODE_WIN --winsw $env:WINSW_VERSION --winsw-sha256 $env:WINSW_SHA256 --out release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.zip
+            release/*.sha256
