@@ -1,0 +1,82 @@
+// Records: one per completion. A new record is 'pending' until a second person approves it.
+// Approving supersedes the previous approved record (kept forever as history), so the binder
+// shows the initial record and every recurrent after it.
+import type { DB } from '../db/db.js';
+import { nowIso } from '../db/db.js';
+import { computeExpiry, RuleError, type LicenceType, type RuleKind } from '../rules/engine.js';
+import { getSettings } from './settings.js';
+import { getPilot, getProfile } from './pilots.js';
+
+export class RecordError extends Error { statusCode = 400; }
+
+export interface NewRecord {
+  pilotId: number; itemId: number; completedOn?: string | null; documentExpiry?: string | null;
+  documentId?: number | null; note?: string | null; formSubmissionId?: number | null;
+  overrideExpiry?: string | null; overrideReason?: string | null;
+}
+
+export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
+  const item = db.prepare('SELECT rule, months, strict FROM training_items WHERE id = ?').get(r.itemId) as { rule: RuleKind; months: number | null; strict: number } | undefined;
+  if (!item) throw new RecordError('Unknown training item.');
+  const pilot = getPilot(db, r.pilotId);
+  if (!pilot) throw new RecordError('Unknown pilot.');
+  const prof = getProfile(key, pilot);
+  const prev = db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on,'9999') DESC LIMIT 1`).get(r.pilotId, r.itemId) as { expires_on: string | null } | undefined;
+  try {
+    return computeExpiry({
+      item: { rule: item.rule, months: item.months, strict: !!item.strict },
+      pilot: { dob: prof.dob ?? null, licenceType: pilot.licence_type as LicenceType, singlePilotPax: !!pilot.single_pilot_pax },
+      completedOn: r.completedOn ?? null, documentExpiry: r.documentExpiry ?? null, previousExpiry: prev?.expires_on ?? null,
+      settings: { renewalWindowDays: getSettings(db).renewalWindowDays },
+    });
+  } catch (e) {
+    if (e instanceof RuleError) throw new RecordError(e.message);
+    throw e;
+  }
+}
+
+export function createRecord(db: DB, key: Buffer, r: NewRecord, enteredBy: number) {
+  const calc = previewExpiry(db, key, r);
+  let expires = calc.expiresOn;
+  const steps = [...calc.steps];
+  if (r.overrideExpiry) {
+    if (!r.overrideReason?.trim()) throw new RecordError('An override needs a reason.');
+    steps.push(`Overridden to ${r.overrideExpiry}: ${r.overrideReason.trim()}`);
+    expires = r.overrideExpiry;
+  }
+  const prev = db.prepare(`SELECT MAX(version) v FROM records WHERE pilot_id = ? AND item_id = ?`).get(r.pilotId, r.itemId) as { v: number | null };
+  const info = db.prepare(`INSERT INTO records (pilot_id, item_id, completed_on, expires_on, explanation, status, version, document_id, form_submission_id, note, override_reason, entered_by, created_at)
+    VALUES (?,?,?,?,?,'pending',?,?,?,?,?,?,?)`).run(r.pilotId, r.itemId, r.completedOn ?? null, expires, steps.join('\n'), (prev.v ?? 0) + 1,
+      r.documentId ?? null, r.formSubmissionId ?? null, r.note ?? null, r.overrideReason ?? null, enteredBy, nowIso());
+  return { id: Number(info.lastInsertRowid), expiresOn: expires, steps };
+}
+
+export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string) {
+  const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
+  if (!rec) throw new RecordError('Unknown record.');
+  if (rec.status !== 'pending') throw new RecordError('This record has already been decided.');
+  if (rec.entered_by === deciderId) throw new RecordError('You cannot approve a record you entered.');
+  if (!approve && !note?.trim()) throw new RecordError('Say why it is being sent back.');
+  const now = nowIso();
+  if (approve) {
+    // The newest approved record for this item becomes history.
+    db.prepare(`UPDATE records SET status = 'superseded' WHERE pilot_id = ? AND item_id = ? AND status = 'approved'`).run(rec.pilot_id, rec.item_id);
+  }
+  db.prepare(`UPDATE records SET status = ?, decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?`)
+    .run(approve ? 'approved' : 'rejected', deciderId, now, note ?? null, recordId);
+  if (rec.form_submission_id) db.prepare('UPDATE form_submissions SET status = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', rec.form_submission_id);
+  return { ...rec, status: approve ? 'approved' : 'rejected' };
+}
+
+/** An approved record is never edited. A correction is a new pending record that replaces it once approved. */
+export function correctRecord(db: DB, key: Buffer, recordId: number, patch: Partial<NewRecord>, enteredBy: number) {
+  const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
+  if (!rec) throw new RecordError('Unknown record.');
+  const created = createRecord(db, key, {
+    pilotId: rec.pilot_id, itemId: rec.item_id, completedOn: patch.completedOn ?? rec.completed_on,
+    documentExpiry: patch.documentExpiry ?? (rec.expires_on ?? null), documentId: patch.documentId ?? rec.document_id,
+    note: patch.note ?? `Correction of version ${rec.version}`, overrideExpiry: patch.overrideExpiry, overrideReason: patch.overrideReason,
+  }, enteredBy);
+  db.prepare('UPDATE records SET replaces_id = ? WHERE id = ?').run(recordId, created.id);
+  return created;
+}

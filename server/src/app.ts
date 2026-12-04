@@ -1,0 +1,130 @@
+// The HTTP layer. Every /api route goes through the same chain:
+//   rate limit -> security headers -> CSRF check (state-changing requests) -> session lookup
+//   -> the route's own permission check (permissions.ts) -> zod validation -> audit entry.
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import multipart from '@fastify/multipart';
+import fstatic from '@fastify/static';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ZodError } from 'zod';
+import type { AppContext } from './context.js';
+import { getSession, actorFor } from './security/auth.js';
+import { MAX_BYTES } from './lib/documents.js';
+import { authRoutes } from './routes/auth.js';
+import { adminRoutes } from './routes/admin.js';
+import { pilotRoutes } from './routes/pilots.js';
+import { recordRoutes } from './routes/records.js';
+import { overviewRoutes } from './routes/overview.js';
+import { formRoutes } from './routes/forms.js';
+import { importRoutes } from './routes/import.js';
+import { VERSION } from './version.js';
+
+export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
+
+export async function buildApp(ctx: AppContext, opts: { webDir?: string; logger?: boolean } = {}): Promise<FastifyInstance> {
+  const { cfg } = ctx;
+  const https = cfg.tlsCert && cfg.tlsKey ? { cert: fs.readFileSync(cfg.tlsCert), key: fs.readFileSync(cfg.tlsKey) } : null;
+  const app = Fastify({
+    ...(https ? { https } : {}),
+    logger: opts.logger === false ? false : { level: process.env.PB_LOG_LEVEL ?? 'info', redact: ['req.headers.cookie', 'req.headers.authorization'] },
+    trustProxy: cfg.trustProxy,
+    bodyLimit: 2 * 1024 * 1024,
+  }) as unknown as FastifyInstance;
+
+  const secureCookies = !cfg.devInsecureCookies;
+  const cookieName = SESSION_COOKIE(secureCookies);
+  const publicOrigin = new URL(cfg.publicUrl).origin;
+
+  await app.register(cookie);
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], fontSrc: ["'self'"], objectSrc: ["'none'"],
+        frameSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'", 'https://login.microsoftonline.com'],
+        workerSrc: ["'self'"], manifestSrc: ["'self'"],
+      },
+    },
+    hsts: { maxAge: 31536000, includeSubDomains: true },
+    referrerPolicy: { policy: 'no-referrer' },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
+  });
+  await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
+  await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
+
+  app.decorate('ctx', ctx);
+  app.decorate('cookieName', cookieName);
+  app.decorate('setSessionCookie', (reply: FastifyReply, token: string | null) => {
+    if (token) reply.setCookie(cookieName, token, { httpOnly: true, secure: secureCookies, sameSite: 'lax', path: '/' });
+    else reply.clearCookie(cookieName, { path: '/' });
+  });
+
+  // CSRF: a state-changing request must carry our custom header (forces a CORS preflight, which we never
+  // grant) and, when the browser sends one, an Origin matching our own address.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/')) return;
+    reply.header('cache-control', 'no-store');
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
+    const origin = req.headers.origin;
+    if (req.headers['x-pb-request'] !== '1' || (origin && origin !== publicOrigin && !cfg.devInsecureCookies)) {
+      return reply.code(403).send({ error: 'Request blocked (cross-site check).' });
+    }
+  });
+
+  // Session lookup for every API call. Routes that need a signed-in user call requireActor().
+  app.addHook('preHandler', async (req) => {
+    if (!req.url.startsWith('/api/')) return;
+    const token = req.cookies[cookieName];
+    const sess = getSession(ctx.db, token);
+    if (sess) { req.actor = actorFor(ctx.db, sess.user_id); req.sessionToken = token; }
+  });
+
+  app.setErrorHandler((err: any, req, reply) => {
+    if (err instanceof ZodError) return reply.code(400).send({ error: 'Some fields are not valid.', issues: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
+    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    if (status >= 500) req.log.error(err);
+    reply.code(status).send({ error: status >= 500 ? 'Something went wrong on the server. It has been logged.' : err.message });
+  });
+
+  app.get('/healthz', async () => ({ ok: true, version: VERSION }));
+
+  await app.register(authRoutes, { prefix: '/api' });
+  await app.register(adminRoutes, { prefix: '/api' });
+  await app.register(pilotRoutes, { prefix: '/api' });
+  await app.register(recordRoutes, { prefix: '/api' });
+  await app.register(overviewRoutes, { prefix: '/api' });
+  await app.register(formRoutes, { prefix: '/api' });
+  await app.register(importRoutes, { prefix: '/api' });
+
+  // The web app (built React PWA). Any non-API path serves index.html so client routing works.
+  const webDir = opts.webDir ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+  if (fs.existsSync(path.join(webDir, 'index.html'))) {
+    await app.register(fstatic, { root: webDir, wildcard: false, index: ['index.html'] });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(404).send({ error: 'Not found' });
+      return reply.sendFile('index.html');
+    });
+  }
+  return app;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    ctx: AppContext;
+    cookieName: string;
+    setSessionCookie(reply: FastifyReply, token: string | null): void;
+  }
+}
+
+export class HttpError extends Error { constructor(public statusCode: number, message: string) { super(message); } }
+
+export function requireActor(req: FastifyRequest) {
+  if (!req.actor) throw new HttpError(401, 'Please sign in.');
+  return req.actor;
+}
+export const ip = (req: FastifyRequest) => req.ip;

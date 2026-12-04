@@ -1,0 +1,61 @@
+// Tag-driven assignment. A pilot needs an item when they have ANY of its "any" tags and ALL of its "all" tags.
+// sync() materialises that into the assignments table: new needs become active assignments, items no longer
+// needed are archived (never deleted), and an item needed again is restored with its history intact.
+import type { DB } from '../db/db.js';
+import { nowIso } from '../db/db.js';
+
+export interface SyncChange { itemId: number; itemName: string; change: 'assigned' | 'restored' | 'archived'; }
+
+export function requiredItemIds(db: DB, pilotId: number, tagIdsOverride?: number[]): Set<number> {
+  const tagIds = new Set(tagIdsOverride ?? (db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?').all(pilotId) as { tag_id: number }[]).map((r) => r.tag_id));
+  const items = db.prepare('SELECT id FROM training_items WHERE active = 1').all() as { id: number }[];
+  const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
+  const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
+  const out = new Set<number>();
+  for (const { id } of items) {
+    const any = (anyQ.all(id) as { tag_id: number }[]).map((r) => r.tag_id);
+    const all = (allQ.all(id) as { tag_id: number }[]).map((r) => r.tag_id);
+    if (any.length + all.length === 0) continue;
+    if ((any.length === 0 || any.some((t) => tagIds.has(t))) && all.every((t) => tagIds.has(t))) out.add(id);
+  }
+  return out;
+}
+
+/** What would change for this pilot with these tags. Pure: writes nothing. */
+export function previewSync(db: DB, pilotId: number, tagIds?: number[]): SyncChange[] {
+  const need = requiredItemIds(db, pilotId, tagIds);
+  const current = db.prepare('SELECT item_id, status FROM assignments WHERE pilot_id = ?').all(pilotId) as { item_id: number; status: string }[];
+  const byItem = new Map(current.map((r) => [r.item_id, r.status]));
+  const name = db.prepare('SELECT name FROM training_items WHERE id = ?');
+  const changes: SyncChange[] = [];
+  for (const id of need) {
+    const st = byItem.get(id);
+    if (st === 'active') continue;
+    changes.push({ itemId: id, itemName: (name.get(id) as { name: string }).name, change: st === 'archived' ? 'restored' : 'assigned' });
+  }
+  for (const [id, st] of byItem) {
+    if (st === 'active' && !need.has(id)) changes.push({ itemId: id, itemName: (name.get(id) as { name: string }).name, change: 'archived' });
+  }
+  return changes.sort((a, b) => a.change.localeCompare(b.change) || a.itemName.localeCompare(b.itemName));
+}
+
+/** Applies the sync for one pilot. Call inside a transaction with the tag change that caused it. */
+export function applySync(db: DB, pilotId: number, reason: string): SyncChange[] {
+  const changes = previewSync(db, pilotId);
+  const now = nowIso();
+  const upsert = db.prepare(`INSERT INTO assignments (pilot_id, item_id, status, assigned_at, reason) VALUES (?, ?, 'active', ?, ?)
+    ON CONFLICT(pilot_id, item_id) DO UPDATE SET status = 'active', archived_at = NULL, reason = excluded.reason`);
+  const archive = db.prepare(`UPDATE assignments SET status = 'archived', archived_at = ?, reason = ? WHERE pilot_id = ? AND item_id = ?`);
+  for (const c of changes) {
+    if (c.change === 'archived') archive.run(now, reason, pilotId, c.itemId);
+    else upsert.run(pilotId, c.itemId, now, reason);
+  }
+  return changes;
+}
+
+export function syncAllPilots(db: DB, reason: string): Map<number, SyncChange[]> {
+  const pilots = db.prepare(`SELECT id FROM pilots WHERE status = 'active'`).all() as { id: number }[];
+  const out = new Map<number, SyncChange[]>();
+  for (const p of pilots) { const c = applySync(db, p.id, reason); if (c.length) out.set(p.id, c); }
+  return out;
+}

@@ -1,0 +1,1805 @@
+[
+{
+"name": "Pilot licence",
+"section": "01",
+"rule": "document",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Permits and ratings",
+"section": "01",
+"rule": "document",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Signature",
+"section": "01",
+"rule": "evidence",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Competency record",
+"section": "01",
+"rule": "evidence",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Medical certificate",
+"section": "01",
+"rule": "medical",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": true
+},
+{
+"name": "Radio licence",
+"section": "01",
+"rule": "document",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CPR / First Aid",
+"section": "02",
+"rule": "recurrent",
+"months": 36,
+"strict": true,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "WHMIS CCOHS",
+"section": "02",
+"rule": "recurrent",
+"months": 24,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Heavy lifting course certificate",
+"section": "02",
+"rule": "recurrent",
+"months": 24,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Work Place Emergency & Fire protection",
+"section": "02",
+"rule": "recurrent",
+"months": 24,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Work Place – YWG course certificate",
+"section": "02",
+"rule": "recurrent",
+"months": 24,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CASAP",
+"section": "02",
+"rule": "recurrent",
+"months": 60,
+"strict": true,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Harassment",
+"section": "02",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Primary Security Line",
+"section": "02",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Aeromedical licence",
+"section": "03",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": true
+},
+{
+"name": "Aeromedical certificate and exam",
+"section": "03",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": true
+},
+{
+"name": "Respirator",
+"section": "03",
+"rule": "recurrent",
+"months": 24,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "G1 Critical Incident Reporting",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "G2 Critical Occurrence Reporting",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "G3 Internal Disclosure",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "G4 Occurrence Reporting",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "G5 Aviation Occurrence Reporting",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "Blaze 200 aircraft heater",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "Oxygen Booster OB-30",
+"section": "03",
+"rule": "confirm",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [
+"Medevac"
+],
+"personal": false
+},
+{
+"name": "Child abuse check",
+"section": "03",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Criminal record check",
+"section": "03",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Company Indoctrination certificate",
+"section": "04",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Survival course certificate",
+"section": "04",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Disabilities course certificate",
+"section": "04",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Safety Reporting System certificate",
+"section": "04",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Pilot ERM course certificate",
+"section": "04",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Fatigue Management course certificate",
+"section": "04",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Safe movement of passengers course certificate",
+"section": "04",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 gravel runway operations",
+"section": "04",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B gravel runway operations",
+"section": "04",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Surface Contamination course certificate",
+"section": "05",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Airborne Icing course certificate",
+"section": "05",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 de-ice training",
+"section": "05",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 de-ice training",
+"section": "05",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B de-ice training",
+"section": "05",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "MCM course certificate",
+"section": "06",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CARS course certificate",
+"section": "06",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 MEL course certificate",
+"section": "06",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 MEL course certificate",
+"section": "06",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B MEL course certificate",
+"section": "06",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Dangerous Goods Certificate",
+"section": "07",
+"rule": "recurrent",
+"months": 24,
+"strict": true,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Dangerous Goods course certificate",
+"section": "07",
+"rule": "recurrent",
+"months": 24,
+"strict": true,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Dangerous Goods wallet card",
+"section": "07",
+"rule": "recurrent",
+"months": 24,
+"strict": true,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "High Altitude course certificate",
+"section": "08",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Northern Domestic Airspace (NDA)",
+"section": "08",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "RVSM",
+"section": "08",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CMNPS & RNPC",
+"section": "08",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 AS&GH ground course certificate",
+"section": "09",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 AS&GH practical training insert",
+"section": "09",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 towing training",
+"section": "09",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 AS&GH ground course certificate",
+"section": "09",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 AS&GH practical training insert",
+"section": "09",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 towing training",
+"section": "09",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B AS&GH ground course certificate",
+"section": "09",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B AS&GH practical training insert",
+"section": "09",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B towing training",
+"section": "09",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Human Performance course certificate",
+"section": "10",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Elementary ground practical training insert",
+"section": "10",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Elementary ground practical training insert",
+"section": "10",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B Elementary ground practical training insert",
+"section": "10",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Technical Ground School",
+"section": "11",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Emergency course certificate",
+"section": "11",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Emergency Procedures practical training insert",
+"section": "11",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Current Limiter Training",
+"section": "11",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "1300 Differences",
+"section": "11",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Technical Ground School",
+"section": "13",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Emergency course certificate",
+"section": "13",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Emergency Procedures practical training insert",
+"section": "13",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "RNP-C, RNAV, UNS-1K & GTN650",
+"section": "13",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "US & Canada Differences",
+"section": "13",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Caravan Technical Ground School",
+"section": "14",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B Emergency course certificate",
+"section": "14",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B Emergency Procedures practical training insert",
+"section": "14",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "TKS Training",
+"section": "14",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Line Indoc & Log Sheets",
+"section": "15",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Initial Flight Training",
+"section": "15",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Recurrent Training and PPC/PCC",
+"section": "15",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Line Indoc & Log Sheets",
+"section": "17",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Initial Flight Training",
+"section": "17",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Recurrent Training and PPC",
+"section": "17",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B Line Indoc & Log Sheets",
+"section": "18",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B Initial Flight Training",
+"section": "18",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B Recurrent Training and PPC/PCC",
+"section": "18",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C208B VFR Minimums (PDM)",
+"section": "18",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Electronic Flight Bag course certificate",
+"section": "19",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "RNAV / RNP Training course certificate",
+"section": "20",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Garmin TXI 600 certificate",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Fly Garmin GTN Essential",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Fly Garmin TXI Essential",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Fly Garmin Weather Radar",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Garmin GFC 600 autopilot",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Garmin TXi 600 EIS training",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "ADS-B (Trainingport.net)",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "RNP 1 / RNP 2 Continental Ground",
+"section": "20",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "C550 Proline 21 / Universal Conversion",
+"section": "20",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "BE20 Right Seat Conversion",
+"section": "21",
+"rule": "recurrent",
+"months": 12,
+"strict": true,
+"any": [
+"BE20 Captain"
+],
+"all": [
+"Right seat"
+],
+"personal": false
+},
+{
+"name": "C550 Right Seat Conversion",
+"section": "21",
+"rule": "recurrent",
+"months": 12,
+"strict": true,
+"any": [
+"C550 Garmin Captain",
+"C550 Proline Captain"
+],
+"all": [
+"Right seat"
+],
+"personal": false
+},
+{
+"name": "C208B Right Seat Conversion",
+"section": "21",
+"rule": "recurrent",
+"months": 12,
+"strict": true,
+"any": [
+"C208B Captain"
+],
+"all": [
+"Right seat"
+],
+"personal": false
+},
+{
+"name": "CFIT course certificate",
+"section": "22",
+"rule": "recurrent",
+"months": 24,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CRM certificate – initial syllabus",
+"section": "23",
+"rule": "recurrent",
+"months": 36,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CRM certificate – annual syllabus",
+"section": "23",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "CRM Group Discussion",
+"section": "23",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Grace Lake AVOP",
+"section": "24",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Thompson AVOP",
+"section": "24",
+"rule": "initial",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": false
+},
+{
+"name": "Driver’s licence",
+"section": "25",
+"rule": "document",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": true
+},
+{
+"name": "Passport",
+"section": "25",
+"rule": "document",
+"months": null,
+"strict": false,
+"any": [
+"BE20 Captain",
+"BE20 F/O",
+"C550 Garmin Captain",
+"C550 Garmin F/O",
+"C550 Proline Captain",
+"C550 Proline F/O",
+"C208B Captain",
+"C208B F/O"
+],
+"all": [],
+"personal": true
+}
+]

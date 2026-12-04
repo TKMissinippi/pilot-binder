@@ -1,0 +1,81 @@
+// Dashboard (who and what expires on which day), crew currency, notifications and the audit pack.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { guard, idParam, HttpError } from './util.js';
+import { binderFor, currency } from '../lib/binder.js';
+import { today, daysBetween } from '../rules/dates.js';
+import { openStorageIssues } from '../lib/reconcile.js';
+import { buildAuditPack } from '../lib/auditpack.js';
+import type { Actor } from '../security/permissions.js';
+import { nowIso } from '../db/db.js';
+
+export async function overviewRoutes(app: FastifyInstance) {
+  const ctx = app.ctx;
+  const { db } = ctx;
+  const g = guard(ctx);
+
+  const pilotsFor = (a: Actor) => (db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[])
+    .filter((p) => ctx.policy.can(a, 'pilot.view', { pilotId: p.id }));
+
+  app.get('/dashboard', async (req) => {
+    const a = g.allow(req, 'dashboard.view');
+    const q = z.object({ days: z.coerce.number().int().min(7).max(400).default(90), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    const on = q.on ?? today();
+    const counts = { expired: 0, due30: 0, due60: 0, due90: 0, missing: 0, pending: 0, current: 0 };
+    const upcoming: any[] = []; const missing: any[] = [];
+    for (const p of pilotsFor(a)) {
+      for (const i of binderFor(db, p.id, on)) {
+        if (i.assignment !== 'active') continue;
+        if (a.role === 'training_captain' && (i.personal || !ctx.policy.can(a, 'record.view', { pilotId: p.id, itemId: i.itemId }))) continue;
+        if (i.status in counts) (counts as any)[i.status]++;
+        counts.pending += i.pending;
+        if (i.status === 'missing') missing.push({ pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, essential: i.essential });
+        const exp = i.record?.expiresOn;
+        if (exp && daysBetween(on, exp) <= q.days) {
+          upcoming.push({ date: exp, days: daysBetween(on, exp), pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, status: i.status, pending: i.pending > 0, essential: i.essential });
+        }
+      }
+    }
+    upcoming.sort((x, y) => x.date.localeCompare(y.date) || x.pilot.localeCompare(y.pilot));
+    const pendingProfile = ctx.policy.can(a, 'pilot.approveProfile') ? (db.prepare("SELECT COUNT(*) n FROM profile_changes WHERE status = 'pending'").get() as { n: number }).n : 0;
+    const admin = a.role === 'admin';
+    const backup = admin ? db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined : undefined;
+    return {
+      on, counts, upcoming, missing, pendingProfile,
+      storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
+      lastBackup: backup ? JSON.parse(backup.value) : undefined,
+    };
+  });
+
+  app.get('/currency', async (req) => {
+    const a = g.allow(req, 'currency.view');
+    const vis = new Set(pilotsFor(a).map((p) => p.id));
+    return currency(db).filter((c) => vis.has(c.pilotId));
+  });
+
+  app.get('/my/notifications', async (req) => {
+    if (!req.actor) throw new HttpError(401, 'Please sign in.');
+    return db.prepare("SELECT id, subject, body, created_at, read_at FROM notifications WHERE user_id = ? AND channel = 'app' ORDER BY id DESC LIMIT 100").all(req.actor.id);
+  });
+  app.post('/notifications/:id/read', async (req) => {
+    if (!req.actor) throw new HttpError(401, 'Please sign in.');
+    db.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL').run(nowIso(), idParam(req), req.actor.id);
+    return { ok: true };
+  });
+
+  // Audit pack: one PDF per pilot for a Transport Canada inspection (summary, every record and its history,
+  // approvals, and optionally the documents themselves appended).
+  app.get('/pilots/:id/audit-pack.pdf', async (req, reply) => {
+    const id = idParam(req);
+    const a = g.allow(req, 'auditpack.export', { pilotId: id });
+    g.allow(req, 'pilot.view', { pilotId: id });
+    const q = z.object({ documents: z.enum(['0', '1']).default('1') }).parse(req.query);
+    const withDocs = q.documents === '1' && ctx.policy.can(a, 'document.view', { pilotId: id });
+    const pdf = await buildAuditPack(ctx, id, { withDocuments: withDocs, generatedBy: a.name, actor: a });
+    g.log(req, 'auditpack.exported', 'pilot', id, { withDocuments: withDocs, bytes: pdf.length });
+    const name = (db.prepare('SELECT folder FROM pilots WHERE id = ?').get(id) as { folder: string }).folder;
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', `attachment; filename="Audit pack ${name} ${today()}.pdf"`);
+    return reply.send(Buffer.from(pdf));
+  });
+}

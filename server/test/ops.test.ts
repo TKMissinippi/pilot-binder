@@ -1,0 +1,149 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import ExcelJS from 'exceljs';
+import { openDb, openMemoryDb } from '../src/db/db.js';
+import { seedDefaults } from '../src/bootstrap.js';
+import { createBackup, verifyBackup, restoreBackup, listSnapshots } from '../src/lib/backup.js';
+import { makeDocuments } from '../src/lib/documents.js';
+import { LocalStore } from '../src/storage/local.js';
+import { parseWorkbook, previewImport, applyImport } from '../src/lib/importMaster.js';
+import { planReminders, runReminders } from '../src/lib/reminders.js';
+import { memoryMailer } from '../src/lib/mailer.js';
+import { seedDemo } from '../src/lib/demo.js';
+import { makeEntra, linkUser } from '../src/security/entra.js';
+import { verifyAuditChain } from '../src/security/audit.js';
+
+const key = crypto.randomBytes(32);
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pb-ops-'));
+
+describe('backups', () => {
+  it('backs up, passes a trial restore, catches tampering, and restores', async () => {
+    const dir = tmp(); const data = path.join(dir, 'data'); const backups = path.join(dir, 'backups');
+    const db = openDb(data); seedDefaults(db);
+    db.prepare("INSERT INTO users (id, email, name, role, status) VALUES (1, 'a@x', 'A', 'admin', 'active')").run();
+    db.prepare("INSERT INTO pilots (id, name, folder) VALUES (1, 'P', 'P')").run();
+    const docs = makeDocuments({ db, dataDir: data, key, store: new LocalStore(data) });
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(3000)]);
+    const { id } = docs.stage({ pilotId: 1, sectionId: null, filename: 'a.pdf', data: file, uploadedBy: 1 });
+    await docs.flush(id);
+    const b = await createBackup(db, { dataDir: data, backupDir: backups, key, storage: 'local', keepDays: 35 });
+    expect(b.docs).toBe(1);
+    const v = verifyBackup({ backupDir: backups, key, scratchDir: path.join(data, 'tmp'), stamp: b.stamp });
+    expect(v.ok, JSON.stringify(v.checks)).toBe(true);
+    // Wrong key: refused.
+    expect(verifyBackup({ backupDir: backups, key: crypto.randomBytes(32), scratchDir: path.join(data, 'tmp'), stamp: b.stamp }).ok).toBe(false);
+    // A document copy changed on the backup disk: caught.
+    const docFile = path.join(backups, 'docs', `${id}.pbe`);
+    const orig = fs.readFileSync(docFile);
+    const bad = Buffer.from(orig); bad[bad.length - 1] ^= 1; fs.writeFileSync(docFile, bad);
+    expect(verifyBackup({ backupDir: backups, key, scratchDir: path.join(data, 'tmp'), stamp: b.stamp }).ok).toBe(false);
+    fs.writeFileSync(docFile, orig);
+    // Disaster: data folder lost. Restore and read the document back.
+    db.close();
+    fs.rmSync(path.join(data, 'binder.db')); fs.rmSync(path.join(data, 'files'), { recursive: true });
+    for (const f of ['binder.db-wal', 'binder.db-shm']) fs.rmSync(path.join(data, f), { force: true });
+    const r = restoreBackup({ backupDir: backups, dataDir: data, key, stamp: listSnapshots(backups)[0] });
+    expect(r.documentsRestored).toBe(1);
+    const db2 = openDb(data);
+    const docs2 = makeDocuments({ db: db2, dataDir: data, key, store: new LocalStore(data) });
+    expect((await docs2.read(id))!.data.equals(file)).toBe(true);
+    expect(verifyAuditChain(db2).ok).toBe(true);
+    db2.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('spreadsheet import', () => {
+  it('reads Role requirements and Pilot roles, previews, then applies', async () => {
+    const wb = new ExcelJS.Workbook();
+    const rr = wb.addWorksheet('Role requirements');
+    rr.addRow(['Role requirements']);
+    rr.addRow(['PTR section', 'Licence', 'Validity', 'Months', 'Rule', 'BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O', 'Strict']);
+    rr.addRow(['03  Aeromedical', 'Medical certificate', 'Per document', 0, 'Per document', 1, 1, 1, 1, 1, 1, 1, 1, 'No']);
+    rr.addRow(['15  BE20 Flight Training', 'BE20 Recurrent Training and PPC/PCC', '12 months', 12, 'Recurrent', 1, 1, 0, 0, 0, 0, 0, 0, 'No']);
+    rr.addRow(['03  Aeromedical', 'Respirator', '24 months', 24, 'Recurrent', 'MED', 'MED', 0, 0, 0, 0, 0, 0, 'Yes']);
+    rr.addRow(['25  Miscellaneous', 'Not used anywhere', '12 months', 12, 'Recurrent', 0, 0, 0, 0, 0, 0, 0, 0, 'No']);
+    const pr = wb.addWorksheet('Pilot roles');
+    pr.addRow(['Pilot', 'Department', 'Crew status', 'BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O', 'Right seat']);
+    pr.addRow(['Test Pilot', 'Medevac', 'Active', '✓', '', '', '', '', '', '', '', '']);
+    const rs = wb.addWorksheet('Records');
+    rs.addRow(['Pilot', 'Item', 'Completed on', 'Document expiry']);
+    rs.addRow(['Test Pilot', 'BE20 Recurrent Training and PPC/PCC', new Date('2026-06-15T00:00:00Z'), null]);
+    rs.addRow(['Ghost', 'BE20 Recurrent Training and PPC/PCC', '2026-06-15', null]);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await parseWorkbook(buf);
+    expect(parsed.items.map((i) => i.name)).toEqual(['Medical certificate', 'BE20 Recurrent Training and PPC/PCC', 'Respirator']);
+    expect(parsed.items[0]).toMatchObject({ rule: 'medical', personal: true });
+    expect(parsed.items[2]).toMatchObject({ rule: 'recurrent', months: 24, strict: true, all: ['Medevac'] });
+    const db = openMemoryDb(); seedDefaults(db);
+    db.prepare("INSERT INTO users (id, email, name, role, status) VALUES (1, 'a@x', 'A', 'admin', 'active')").run();
+    const p = previewImport(db, parsed);
+    expect(p.items.add).toHaveLength(3);
+    expect(p.pilots.add[0]).toMatchObject({ name: 'Test Pilot', tags: ['BE20 Captain', 'Medevac'] });
+    expect(p.records).toMatchObject({ add: 1, problems: ['Row 3: unknown pilot "Ghost"'] });
+    expect(db.prepare('SELECT COUNT(*) n FROM training_items').get()).toEqual({ n: 0 }); // preview writes nothing
+    const r = applyImport(db, key, parsed, 1, { items: true, pilots: true, records: true });
+    expect(r).toMatchObject({ itemsAdded: 3, pilotsAdded: 1, recordsAdded: 1 });
+    const assigned = db.prepare("SELECT i.name FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.status = 'active' ORDER BY i.name").all().map((x: any) => x.name);
+    expect(assigned).toEqual(['BE20 Recurrent Training and PPC/PCC', 'Medical certificate', 'Respirator']);
+    expect((db.prepare('SELECT status, expires_on FROM records').get() as any)).toEqual({ status: 'pending', expires_on: '2027-07-01' });
+    expect(previewImport(db, parsed).items.unchanged).toBe(3);
+  });
+});
+
+describe('reminders and demo data', () => {
+  it('plans reminders on the configured days, sends each once, and skips items waiting for approval', async () => {
+    const db = openMemoryDb(); seedDefaults(db);
+    const today = '2026-12-04';
+    await seedDemo(db, key, { today });
+    const plan = planReminders(db, today);
+    expect(plan.every((n) => n.body.includes('{') === false)).toBe(true);
+    const mailer = memoryMailer();
+    const first = await runReminders(db, mailer, today);
+    const second = await runReminders(db, mailer, today);
+    expect(second.new).toBe(0);
+    expect(mailer.sent.length).toBe(first.emailed);
+    // Each notice's item is due on a configured day, or overdue on a 7-day beat, or newly assigned.
+    for (const n of plan) expect(['Coming due', 'Overdue', 'New requirement']).toContain(n.ruleName);
+    // Training captains never get reminders about medical or identity documents.
+    const personal = new Set((db.prepare('SELECT id FROM training_items WHERE personal = 1').all() as any[]).map((x) => x.id));
+    expect(plan.filter((n) => n.recipientRole === 'training_captain' && personal.has(n.itemId))).toHaveLength(0);
+    expect(verifyAuditChain(db).ok).toBe(true);
+  });
+});
+
+describe('Microsoft sign-in', () => {
+  it('accepts only a correctly signed token from the right tenant, for this app, with the right nonce', async () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' } as any;
+    const http = await import('node:http');
+    const server = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ keys: [jwk] })); });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as any).port}`;
+    const e = makeEntra({ tenantId: 'tid1', clientId: 'app1', clientSecret: 's', authorityHost: base, redirectUri: 'https://binder.test/api/auth/entra/callback' }, key);
+    const now = Math.floor(Date.now() / 1000);
+    const sign = (claims: any, k = privateKey) => {
+      const h = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1', typ: 'JWT' })).toString('base64url');
+      const p = Buffer.from(JSON.stringify(claims)).toString('base64url');
+      return `${h}.${p}.${crypto.sign('RSA-SHA256', Buffer.from(`${h}.${p}`), k).toString('base64url')}`;
+    };
+    const good = { iss: `${base}/tid1/v2.0`, tid: 'tid1', aud: 'app1', exp: now + 600, nbf: now - 10, nonce: 'n1', oid: 'oid-1', preferred_username: 'Pilot@X.ca', name: 'Pilot' };
+    expect(await e.verifyIdToken(sign(good), 'n1')).toMatchObject({ oid: 'oid-1', email: 'pilot@x.ca' });
+    await expect(e.verifyIdToken(sign({ ...good, tid: 'other' }), 'n1')).rejects.toThrow(/another organisation/);
+    await expect(e.verifyIdToken(sign({ ...good, aud: 'other-app' }), 'n1')).rejects.toThrow(/not meant for this app/);
+    await expect(e.verifyIdToken(sign({ ...good, exp: now - 3600 }), 'n1')).rejects.toThrow(/expired/);
+    await expect(e.verifyIdToken(sign(good), 'n2')).rejects.toThrow(/did not match/);
+    const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+    await expect(e.verifyIdToken(sign(good, other), 'n1')).rejects.toThrow(/signature/);
+    // Links to an existing binder account by email; never creates one.
+    const db = openMemoryDb();
+    db.prepare("INSERT INTO users (email, name, role, status) VALUES ('pilot@x.ca', 'P', 'pilot', 'invited')").run();
+    expect(linkUser(db, { oid: 'oid-1', tid: 'tid1', email: 'pilot@x.ca', name: 'P' })).toBe(1);
+    expect(linkUser(db, { oid: 'oid-1', tid: 'tid1', email: 'changed@x.ca', name: 'P' })).toBe(1); // by object id from now on
+    expect(() => linkUser(db, { oid: 'oid-2', tid: 'tid1', email: 'stranger@x.ca', name: 'S' })).toThrow(/do not have a binder account/);
+    server.close();
+  });
+});

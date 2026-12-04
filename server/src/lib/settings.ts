@@ -1,0 +1,32 @@
+import type { DB } from '../db/db.js';
+import { z } from 'zod';
+
+export const SettingsSchema = z.object({
+  renewalWindowDays: z.number().int().min(0).max(365).default(90),
+  autoSync: z.boolean().default(true),
+  pilotsCanSeeDocs: z.boolean().default(false),
+  pilotsCanUpload: z.boolean().default(true),
+  pilotsCanEditProfile: z.boolean().default(true),
+  idleMinutes: z.number().int().min(5).max(240).default(30),
+  absoluteHours: z.number().int().min(1).max(72).default(12),
+  maxFailedAttempts: z.number().int().min(3).max(20).default(5),
+  minPasswordLength: z.number().int().min(10).max(128).default(12),
+  twoStepStaff: z.boolean().default(true),
+  twoStepPilots: z.boolean().default(false),
+  reminderHour: z.number().int().min(0).max(23).default(7),
+  backupHour: z.number().int().min(0).max(23).default(2),
+  backupKeepDays: z.number().int().min(7).max(3650).default(35),
+  retentionNote: z.string().default(''),
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+export function getSettings(db: DB): Settings {
+  const row = db.prepare(`SELECT value FROM settings WHERE key = 'app'`).get() as { value: string } | undefined;
+  return SettingsSchema.parse(row ? JSON.parse(row.value) : {});
+}
+
+export function updateSettings(db: DB, patch: Partial<Settings>): Settings {
+  const next = SettingsSchema.parse({ ...getSettings(db), ...patch });
+  db.prepare(`INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(next));
+  return next;
+}

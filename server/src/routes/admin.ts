@@ -1,0 +1,307 @@
+// Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { guard, idParam, HttpError } from './util.js';
+import { nowIso } from '../db/db.js';
+import { issueLink, revokeAllSessions } from '../security/auth.js';
+import { verifyAuditChain } from '../security/audit.js';
+import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
+import { syncAllPilots } from '../lib/assignment.js';
+import { ruleLabel } from '../lib/binder.js';
+import { reconcile, openStorageIssues } from '../lib/reconcile.js';
+import { previewReminders } from '../lib/reminders.js';
+import { FLEETS } from '../lib/sections.js';
+
+const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
+const Fleet = z.enum(FLEETS).nullable().optional();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export async function adminRoutes(app: FastifyInstance) {
+  const ctx = app.ctx;
+  const { db, cfg } = ctx;
+  const g = guard(ctx);
+  const resync = (reason: string) => (getSettings(db).autoSync ? syncAllPilots(db, reason) : new Map());
+
+  // ---------- Users and access ----------
+  app.get('/users', async (req) => {
+    g.allow(req, 'users.manage');
+    return db.prepare(`SELECT u.id, u.email, u.name, u.role, u.fleet, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id
+      FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all();
+  });
+
+  const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
+  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset') {
+    if (!ctx.mailer.enabled) return false;
+    const subject = kind === 'invite' ? 'Your Pilot Binder account' : 'Reset your Pilot Binder password';
+    const body = kind === 'invite'
+      ? `Hello ${name},\n\nAn account has been made for you in the Pilot Binder. Set your password here (link works for 7 days):\n${link}\n${cfg.authModes.includes('entra') ? '\nYou can also sign in with your Microsoft work account.\n' : ''}`
+      : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
+    await ctx.mailer.send(email, subject, body).catch(() => {});
+    return true;
+  }
+
+  app.post('/users', async (req) => {
+    g.allow(req, 'users.manage');
+    const b = z.object({ email: z.string().email().max(200), name: z.string().min(1).max(120), role: Role, fleet: Fleet, accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
+    if (b.role === 'training_captain' && !b.fleet) throw new HttpError(400, 'A training captain needs a fleet.');
+    if (b.role === 'auditor' && !b.accessExpiresAt) throw new HttpError(400, 'Auditor access needs an end date.');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(b.email)) throw new HttpError(409, 'Someone already uses that email.');
+    const id = Number(db.prepare('INSERT INTO users (email, name, role, fleet, access_expires_at) VALUES (?,?,?,?,?)')
+      .run(b.email, b.name, b.role, b.fleet ?? null, b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null).lastInsertRowid);
+    const link = inviteLink(issueLink(db, id, 'invite'));
+    g.log(req, 'user.invited', 'user', id, { role: b.role, fleet: b.fleet });
+    const emailed = await sendLink(b.email, b.name, link, 'invite');
+    return { id, link: emailed ? undefined : link, emailed };
+  });
+
+  app.patch('/users/:id', async (req) => {
+    const a = g.allow(req, 'users.manage');
+    const id = idParam(req);
+    const b = z.object({ name: z.string().min(1).max(120).optional(), role: Role.optional(), fleet: Fleet, status: z.enum(['active', 'disabled']).optional(), accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
+    if (!u) throw new HttpError(404, 'No such user');
+    if (id === a.id && (b.role && b.role !== 'admin' || b.status === 'disabled')) throw new HttpError(400, 'You cannot remove your own admin access.');
+    if (b.role && u.role === 'admin' && b.role !== 'admin' || b.status === 'disabled' && u.role === 'admin') {
+      const admins = (db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND status = 'active'").get() as { n: number }).n;
+      if (admins <= 1) throw new HttpError(400, 'There must always be at least one active admin.');
+    }
+    const role = b.role ?? u.role;
+    const fleet = b.fleet === undefined ? u.fleet : b.fleet;
+    if (role === 'training_captain' && !fleet) throw new HttpError(400, 'A training captain needs a fleet.');
+    db.prepare('UPDATE users SET name = ?, role = ?, fleet = ?, status = CASE WHEN ? IS NULL THEN status WHEN status = \'invited\' AND ? = \'active\' THEN status ELSE ? END, access_expires_at = ? WHERE id = ?')
+      .run(b.name ?? u.name, role, role === 'training_captain' ? fleet : null, b.status ?? null, b.status ?? null, b.status ?? null,
+        b.accessExpiresAt === undefined ? u.access_expires_at : b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null, id);
+    if (b.status === 'disabled' || (b.role && b.role !== u.role)) revokeAllSessions(db, id); // takes effect immediately
+    g.log(req, 'user.updated', 'user', id, b);
+    return { ok: true };
+  });
+
+  app.post('/users/:id/reset-password', async (req) => {
+    g.allow(req, 'users.manage');
+    const id = idParam(req);
+    const u = db.prepare('SELECT email, name FROM users WHERE id = ?').get(id) as any;
+    if (!u) throw new HttpError(404, 'No such user');
+    const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${issueLink(db, id, 'reset')}`;
+    revokeAllSessions(db, id);
+    g.log(req, 'user.password_reset_issued', 'user', id);
+    const emailed = await sendLink(u.email, u.name, link, 'reset');
+    return { link: emailed ? undefined : link, emailed };
+  });
+
+  app.post('/users/:id/reset-two-step', async (req) => {
+    g.allow(req, 'users.manage');
+    const id = idParam(req);
+    db.prepare('UPDATE users SET totp_secret_enc = NULL, totp_enabled = 0 WHERE id = ?').run(id);
+    revokeAllSessions(db, id);
+    g.log(req, 'user.two_step_reset', 'user', id);
+    return { ok: true };
+  });
+
+  app.post('/users/:id/unlock', async (req) => {
+    g.allow(req, 'users.manage');
+    const id = idParam(req);
+    db.prepare("UPDATE users SET status = 'active', failed_attempts = 0 WHERE id = ? AND status = 'locked'").run(id);
+    g.log(req, 'user.unlocked', 'user', id);
+    return { ok: true };
+  });
+
+  app.post('/users/:id/sign-out-everywhere', async (req) => {
+    g.allow(req, 'users.manage');
+    const id = idParam(req);
+    revokeAllSessions(db, id);
+    g.log(req, 'user.sessions_revoked', 'user', id);
+    return { ok: true };
+  });
+
+  // ---------- Sections, tags, training descriptors ----------
+  app.get('/sections', async (req) => { g.allow(req, 'pilots.list'); return db.prepare('SELECT * FROM sections ORDER BY num').all(); });
+
+  app.get('/tags', async (req) => {
+    g.allow(req, 'pilots.list');
+    return db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM pilot_tags pt JOIN pilots p ON p.id = pt.pilot_id WHERE pt.tag_id = t.id AND p.status = 'active') AS pilots,
+      (SELECT COUNT(*) FROM item_any_tags WHERE tag_id = t.id) + (SELECT COUNT(*) FROM item_all_tags WHERE tag_id = t.id) AS items FROM tags t ORDER BY t.name`).all();
+  });
+  const TagBody = z.object({ name: z.string().min(1).max(60), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet });
+  app.post('/tags', async (req) => {
+    g.allow(req, 'tags.manage');
+    const b = TagBody.parse(req.body);
+    if (db.prepare('SELECT 1 FROM tags WHERE name = ?').get(b.name)) throw new HttpError(409, 'That tag already exists.');
+    const id = Number(db.prepare('INSERT INTO tags (name, color, fleet) VALUES (?,?,?)').run(b.name, b.color ?? null, b.fleet ?? null).lastInsertRowid);
+    g.log(req, 'tag.created', 'tag', id, b);
+    return { id };
+  });
+  app.patch('/tags/:id', async (req) => {
+    g.allow(req, 'tags.manage');
+    const id = idParam(req);
+    const b = TagBody.partial().parse(req.body);
+    const t = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
+    if (!t) throw new HttpError(404, 'No such tag');
+    db.prepare('UPDATE tags SET name = ?, color = ?, fleet = ? WHERE id = ?').run(b.name ?? t.name, b.color === undefined ? t.color : b.color, b.fleet === undefined ? t.fleet : b.fleet, id);
+    g.log(req, 'tag.updated', 'tag', id, b);
+    return { ok: true };
+  });
+  // Deleting a tag shows its impact first (?confirm=1 to go ahead). Assignments it drove are archived, not lost.
+  app.delete('/tags/:id', async (req) => {
+    g.allow(req, 'tags.manage');
+    const id = idParam(req);
+    const t = db.prepare('SELECT name FROM tags WHERE id = ?').get(id) as { name: string } | undefined;
+    if (!t) throw new HttpError(404, 'No such tag');
+    const pilots = (db.prepare('SELECT COUNT(*) n FROM pilot_tags WHERE tag_id = ?').get(id) as { n: number }).n;
+    const items = (db.prepare('SELECT COUNT(*) n FROM item_any_tags WHERE tag_id = ?').get(id) as { n: number }).n + (db.prepare('SELECT COUNT(*) n FROM item_all_tags WHERE tag_id = ?').get(id) as { n: number }).n;
+    if ((req.query as any).confirm !== '1') return { needsConfirm: true, pilots, items };
+    const changes = db.transaction(() => {
+      db.prepare('DELETE FROM tags WHERE id = ?').run(id);
+      return resync(`Tag "${t.name}" deleted`);
+    })();
+    g.log(req, 'tag.deleted', 'tag', id, { name: t.name, pilots, items, pilotsChanged: changes.size });
+    return { ok: true, pilotsChanged: changes.size };
+  });
+
+  app.get('/training', async (req) => {
+    g.allow(req, 'pilots.list');
+    const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name,
+      (SELECT COUNT(*) FROM assignments a WHERE a.item_id = i.id AND a.status = 'active') AS assigned
+      FROM training_items i JOIN sections s ON s.id = i.section_id ORDER BY s.num, i.name`).all() as any[];
+    const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
+    const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
+    const altQ = db.prepare('SELECT alt_item_id FROM item_alternates WHERE item_id = ?');
+    return items.map((i) => ({
+      ...i, strict: !!i.strict, essential: !!i.essential, personal: !!i.personal, active: !!i.active, ruleLabel: ruleLabel(i.rule, i.months, !!i.strict),
+      anyTags: (anyQ.all(i.id) as any[]).map((r) => r.tag_id), allTags: (allQ.all(i.id) as any[]).map((r) => r.tag_id),
+      alternates: (altQ.all(i.id) as any[]).map((r) => r.alt_item_id),
+    }));
+  });
+
+  const ItemBody = z.object({
+    name: z.string().min(1).max(160), sectionId: z.number().int(), rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']),
+    months: z.number().int().min(1).max(240).nullable().optional(), strict: z.boolean().default(false), essential: z.boolean().default(true), personal: z.boolean().default(false),
+    manualRef: z.string().max(200).nullable().optional(), notes: z.string().max(2000).nullable().optional(), active: z.boolean().default(true),
+    anyTags: z.array(z.number().int()).default([]), allTags: z.array(z.number().int()).default([]), alternates: z.array(z.number().int()).default([]),
+  }).refine((b) => b.rule !== 'recurrent' || !!b.months, { message: 'A recurrent item needs a number of months', path: ['months'] });
+
+  function saveItem(id: number | null, b: z.infer<typeof ItemBody>) {
+    return db.transaction(() => {
+      if (id == null) {
+        id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active) VALUES (?,?,?,?,?,?,?,?,?,?)')
+          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active).lastInsertRowid);
+      } else {
+        db.prepare('UPDATE training_items SET name=?, section_id=?, rule=?, months=?, strict=?, essential=?, personal=?, manual_ref=?, notes=?, active=? WHERE id=?')
+          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, id);
+        for (const t of ['item_any_tags', 'item_all_tags', 'item_alternates']) db.prepare(`DELETE FROM ${t} WHERE item_id = ?`).run(id);
+      }
+      const ins = (t: string, col: string, vals: number[]) => { const s = db.prepare(`INSERT OR IGNORE INTO ${t} (item_id, ${col}) VALUES (?, ?)`); for (const v of vals) if (v !== id) s.run(id, v); };
+      ins('item_any_tags', 'tag_id', b.anyTags); ins('item_all_tags', 'tag_id', b.allTags); ins('item_alternates', 'alt_item_id', b.alternates);
+      const changes = resync(`Training item "${b.name}" ${id == null ? 'created' : 'changed'}`);
+      return { id: id!, pilotsChanged: changes.size };
+    })();
+  }
+  app.post('/training', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = ItemBody.parse(req.body);
+    if (db.prepare('SELECT 1 FROM training_items WHERE name = ?').get(b.name)) throw new HttpError(409, 'An item with that name exists.');
+    const r = saveItem(null, b);
+    g.log(req, 'training.created', 'training_item', r.id, b);
+    return r;
+  });
+  app.put('/training/:id', async (req) => {
+    g.allow(req, 'training.manage');
+    const id = idParam(req);
+    if (!db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(id)) throw new HttpError(404, 'No such item');
+    const b = ItemBody.parse(req.body);
+    const r = saveItem(id, b);
+    g.log(req, 'training.updated', 'training_item', id, b);
+    return r;
+  });
+  // Who would get / lose an item with these tags, before saving.
+  app.post('/training/preview', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = z.object({ itemId: z.number().int().nullable(), anyTags: z.array(z.number().int()), allTags: z.array(z.number().int()) }).parse(req.body);
+    const pilots = db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[];
+    const tagsOf = db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?');
+    const has = db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
+    const gain: string[] = [], lose: string[] = [], keep: string[] = [];
+    for (const p of pilots) {
+      const t = new Set((tagsOf.all(p.id) as any[]).map((r) => r.tag_id));
+      const need = b.anyTags.length + b.allTags.length > 0 && (b.anyTags.length === 0 || b.anyTags.some((x) => t.has(x))) && b.allTags.every((x) => t.has(x));
+      const now = b.itemId != null && !!has.get(p.id, b.itemId);
+      (need && !now ? gain : !need && now ? lose : need ? keep : []).push(p.name);
+    }
+    return { gain, lose, keep: keep.length };
+  });
+
+  // ---------- Settings ----------
+  app.get('/settings', async (req) => { g.allow(req, 'settings.manage'); return getSettings(db); });
+  app.patch('/settings', async (req) => {
+    g.allow(req, 'settings.manage');
+    const patch = SettingsSchema.partial().strict().parse(req.body);
+    const before = getSettings(db);
+    const next = updateSettings(db, patch);
+    const changed = Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify((before as any)[k]) !== JSON.stringify((next as any)[k])).map((k) => [k, { from: (before as any)[k], to: (next as any)[k] }]));
+    g.log(req, 'settings.updated', 'settings', 'app', changed);
+    if (patch.autoSync === true && !before.autoSync) syncAllPilots(db, 'Auto-sync turned on');
+    return next;
+  });
+
+  // ---------- Reminders ----------
+  const ReminderBody = z.object({
+    name: z.string().min(1).max(120),
+    scopeType: z.enum(['all', 'tag', 'item', 'rule', 'assigned']), scopeValue: z.string().max(60).nullable().optional(),
+    daysBefore: z.array(z.number().int().min(0).max(365)).max(10),
+    overdueEveryDays: z.number().int().min(1).max(90).nullable().optional(),
+    recipients: z.array(z.enum(['pilot', 'chief_pilot', 'training_captain', 'admin'])).min(1),
+    channels: z.array(z.enum(['email', 'app'])).min(1),
+    message: z.string().min(1).max(2000), active: z.boolean().default(true),
+  });
+  const reminderRow = (r: any) => ({ ...r, days_before: JSON.parse(r.days_before), recipients: JSON.parse(r.recipients), channels: JSON.parse(r.channels), active: !!r.active });
+  app.get('/reminders', async (req) => { g.allow(req, 'reminders.manage'); return (db.prepare('SELECT * FROM reminder_rules ORDER BY name').all() as any[]).map(reminderRow); });
+  const saveReminder = (id: number | null, b: z.infer<typeof ReminderBody>) => {
+    const vals = [b.name, b.scopeType, b.scopeValue ?? null, JSON.stringify([...new Set(b.daysBefore)].sort((x, y) => y - x)), b.overdueEveryDays ?? null, JSON.stringify(b.recipients), JSON.stringify(b.channels), b.message, +b.active];
+    if (id == null) return Number(db.prepare('INSERT INTO reminder_rules (name, scope_type, scope_value, days_before, overdue_every_days, recipients, channels, message, active) VALUES (?,?,?,?,?,?,?,?,?)').run(...vals).lastInsertRowid);
+    db.prepare('UPDATE reminder_rules SET name=?, scope_type=?, scope_value=?, days_before=?, overdue_every_days=?, recipients=?, channels=?, message=?, active=? WHERE id=?').run(...vals, id);
+    return id;
+  };
+  app.post('/reminders', async (req) => { g.allow(req, 'reminders.manage'); const b = ReminderBody.parse(req.body); const id = saveReminder(null, b); g.log(req, 'reminder.created', 'reminder', id, b); return { id }; });
+  app.put('/reminders/:id', async (req) => { g.allow(req, 'reminders.manage'); const id = idParam(req); const b = ReminderBody.parse(req.body); saveReminder(id, b); g.log(req, 'reminder.updated', 'reminder', id, b); return { ok: true }; });
+  app.delete('/reminders/:id', async (req) => { g.allow(req, 'reminders.manage'); const id = idParam(req); db.prepare('UPDATE reminder_rules SET active = 0 WHERE id = ?').run(id); g.log(req, 'reminder.disabled', 'reminder', id); return { ok: true }; });
+  app.get('/reminders/preview', async (req) => {
+    g.allow(req, 'reminders.manage');
+    const q = z.object({ date: isoDate.optional() }).parse(req.query);
+    return previewReminders(db, q.date);
+  });
+
+  // ---------- Audit log ----------
+  app.get('/audit', async (req) => {
+    g.allow(req, 'audit.view');
+    const q = z.object({ before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), action: z.string().max(60).optional(), entity: z.string().max(40).optional(), entityId: z.string().max(40).optional() }).parse(req.query);
+    const where: string[] = []; const args: unknown[] = [];
+    if (q.before) { where.push('id < ?'); args.push(q.before); }
+    if (q.action) { where.push('action LIKE ?'); args.push(`${q.action}%`); }
+    if (q.entity) { where.push('entity = ?'); args.push(q.entity); }
+    if (q.entityId) { where.push('entity_id = ?'); args.push(q.entityId); }
+    return db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit);
+  });
+  app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return verifyAuditChain(db); });
+
+  // ---------- Storage health (SharePoint + server copy) ----------
+  app.get('/storage', async (req) => {
+    g.allow(req, 'settings.manage');
+    const counts = db.prepare("SELECT state, COUNT(*) n FROM documents GROUP BY state").all();
+    const last = db.prepare("SELECT value FROM settings WHERE key = 'reconcile.last'").get() as { value: string } | undefined;
+    return { kind: cfg.storage.kind, check: await ctx.docs.store.check(), counts, stuck: ctx.docs.stuck(), lastReconcile: last ? JSON.parse(last.value) : null, issues: openStorageIssues(db) };
+  });
+  app.post('/storage/reconcile', { config: { rateLimit: { max: 3, timeWindow: '10 minutes' } } }, async (req) => {
+    g.allow(req, 'settings.manage');
+    await ctx.docs.flushPending();
+    const r = await reconcile(db, ctx.docs, ctx.key);
+    g.log(req, 'storage.reconcile_run', 'storage', undefined, r);
+    return r;
+  });
+  app.post('/storage/issues/:id/resolve', async (req) => {
+    const a = g.allow(req, 'settings.manage');
+    const id = idParam(req);
+    const b = z.object({ note: z.string().min(1).max(500) }).parse(req.body);
+    db.prepare('UPDATE storage_issues SET resolved_at = ?, resolved_by = ?, action = COALESCE(action || \'; \', \'\') || ? WHERE id = ? AND resolved_at IS NULL').run(nowIso(), a.id, b.note, id);
+    g.log(req, 'storage.issue_resolved', 'storage_issue', id, b);
+    return { ok: true };
+  });
+}

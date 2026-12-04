@@ -1,0 +1,15 @@
+{
+  "name": "pilot-binder",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Self-hosted pilot records, training assignment and expiry tracking",
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run start -w server",
+    "dev": "npm run dev -w server",
+    "test": "npm test -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+  },
+  "engines": { "node": ">=22" }
+}

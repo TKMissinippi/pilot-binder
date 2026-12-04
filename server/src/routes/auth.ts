@@ -1,0 +1,100 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import QRCode from 'qrcode';
+import { signInPassword, signInCode, startTotpEnrolment, revokeSession, redeemLink, getSession, AuthError } from '../security/auth.js';
+import { totpUri } from '../security/totp.js';
+import { getSettings } from '../lib/settings.js';
+import { audit } from '../security/audit.js';
+import { requireActor, HttpError } from '../app.js';
+
+export async function authRoutes(app: FastifyInstance) {
+  const { db, key, cfg, entra } = app.ctx;
+  const meta = (req: any) => ({ ip: req.ip, ua: req.headers['user-agent'] });
+  const strict = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+
+  app.get('/auth/config', async () => ({
+    local: cfg.authModes.includes('local'),
+    microsoft: cfg.authModes.includes('entra') && !!entra,
+  }));
+
+  app.post('/auth/signin', strict, async (req, reply) => {
+    if (!cfg.authModes.includes('local')) throw new HttpError(400, 'Sign in with your Microsoft account.');
+    const b = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(256) }).parse(req.body);
+    const r = await signInPassword(db, key, b.email, b.password, meta(req));
+    app.setSessionCookie(reply, r.token);
+    return { stage: r.stage, enrolNeeded: r.enrolNeeded };
+  });
+
+  // Mid sign-in only: show the authenticator QR code the first time.
+  app.get('/auth/enrol', strict, async (req) => {
+    const sess = getSession(db, req.cookies[app.cookieName], { allowPartial: true });
+    if (!sess || sess.stage !== 'password') throw new AuthError('Start again from your email and password.');
+    const user = db.prepare('SELECT email FROM users WHERE id = ?').get(sess.user_id) as { email: string };
+    const secret = startTotpEnrolment(db, key, sess.user_id);
+    const uri = totpUri(secret, user.email, 'Pilot Binder');
+    return { secret, uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 220 }) };
+  });
+
+  app.post('/auth/code', strict, async (req, reply) => {
+    const b = z.object({ code: z.string().regex(/^\d{6}$/, 'Six digits') }).parse(req.body);
+    const r = signInCode(db, key, req.cookies[app.cookieName] ?? '', b.code, meta(req));
+    app.setSessionCookie(reply, r.token);
+    return { ok: true };
+  });
+
+  app.post('/auth/signout', async (req, reply) => {
+    const token = req.cookies[app.cookieName];
+    if (token) {
+      if (req.actor) audit(db, { actorId: req.actor.id, actorLabel: req.actor.name, action: 'auth.signout', ip: req.ip });
+      revokeSession(db, token);
+    }
+    app.setSessionCookie(reply, null);
+    return { ok: true };
+  });
+
+  // Invite and password-reset links land here.
+  app.post('/auth/redeem', strict, async (req) => {
+    const b = z.object({ token: z.string().min(20).max(200), password: z.string().min(1).max(256) }).parse(req.body);
+    await redeemLink(db, b.token, b.password);
+    return { ok: true };
+  });
+
+  app.get('/me', async (req) => {
+    const a = requireActor(req);
+    const s = getSettings(db);
+    const u = db.prepare('SELECT email, totp_enabled FROM users WHERE id = ?').get(a.id) as { email: string; totp_enabled: number };
+    const unread = (db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND channel = \'app\' AND read_at IS NULL').get(a.id) as { n: number }).n;
+    return {
+      ...a, email: u.email, twoStep: !!u.totp_enabled, unread,
+      settings: { idleMinutes: s.idleMinutes, pilotsCanSeeDocs: s.pilotsCanSeeDocs, pilotsCanUpload: s.pilotsCanUpload, pilotsCanEditProfile: s.pilotsCanEditProfile },
+      storage: cfg.storage.kind,
+    };
+  });
+
+  if (entra) {
+    app.get('/auth/entra/start', strict, async (req, reply) => {
+      const q = z.object({ returnTo: z.string().max(200).optional() }).parse(req.query);
+      const { url, cookie } = entra.begin(q.returnTo);
+      reply.setCookie('pb_oidc', cookie, { httpOnly: true, secure: !cfg.devInsecureCookies, sameSite: 'lax', path: '/api/auth/entra', maxAge: 600 });
+      return reply.redirect(url);
+    });
+    app.get('/auth/entra/callback', strict, async (req, reply) => {
+      reply.clearCookie('pb_oidc', { path: '/api/auth/entra' });
+      try {
+        const r = await entra.complete(db, req.query as any, req.cookies.pb_oidc, meta(req));
+        app.setSessionCookie(reply, r.token);
+        return reply.redirect(r.returnTo);
+      } catch (e) {
+        const msg = e instanceof AuthError ? e.message : 'Microsoft sign-in failed.';
+        if (!(e instanceof AuthError)) req.log.error(e);
+        return reply.redirect(`/signin?error=${encodeURIComponent(msg)}`);
+      }
+    });
+  }
+
+  // Sessions of the signed-in user (to see and end other devices).
+  app.get('/me/sessions', async (req) => {
+    const a = requireActor(req);
+    return db.prepare('SELECT substr(id,1,8) AS id, created_at, last_seen_at, ip, user_agent FROM sessions WHERE user_id = ? AND revoked_at IS NULL AND stage = \'full\' AND expires_at > ? ORDER BY last_seen_at DESC').all(a.id, new Date().toISOString());
+  });
+}

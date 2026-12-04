@@ -1,0 +1,196 @@
+// The whole schema. Each migration runs once, in order, inside a transaction.
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin','chief_pilot','training_captain','pilot','auditor')),
+    fleet TEXT,                          -- training captains: BE20 | C550 | C208B
+    status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited','active','locked','disabled')),
+    password_hash TEXT,
+    entra_oid TEXT UNIQUE,               -- Microsoft Entra object id, linked on first Microsoft sign-in
+    totp_secret_enc TEXT,                -- encrypted with the master key
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    access_expires_at TEXT,              -- auditors: access ends automatically
+    invite_token_hash TEXT, invite_expires_at TEXT,
+    reset_token_hash TEXT, reset_expires_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    last_login_at TEXT
+  );
+
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,                 -- SHA-256 of the cookie token; the token itself is never stored
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    stage TEXT NOT NULL CHECK (stage IN ('password','full')),
+    created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+    ip TEXT, user_agent TEXT, revoked_at TEXT
+  );
+  CREATE INDEX sessions_user ON sessions(user_id);
+
+  CREATE TABLE pilots (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER UNIQUE REFERENCES users(id),
+    name TEXT NOT NULL,
+    folder TEXT NOT NULL UNIQUE,         -- folder name on disk
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','offboarded')),
+    licence_type TEXT NOT NULL DEFAULT 'CPL' CHECK (licence_type IN ('ATPL','CPL','MPL','PPL')),
+    single_pilot_pax INTEGER NOT NULL DEFAULT 0,
+    profile_enc TEXT,                    -- encrypted JSON: dob, phone, email, address, emergency, licence no., passport no.
+    onboarded_at TEXT NOT NULL DEFAULT (date('now')),
+    offboarded_at TEXT
+  );
+
+  CREATE TABLE tags (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    color TEXT,
+    fleet TEXT                           -- BE20 | C550 | C208B for position tags; used by Training Captain scope and crew currency
+  );
+  CREATE TABLE pilot_tags (pilot_id INTEGER NOT NULL REFERENCES pilots(id), tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (pilot_id, tag_id));
+
+  CREATE TABLE sections (id INTEGER PRIMARY KEY, num TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+
+  CREATE TABLE training_items (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    section_id INTEGER NOT NULL REFERENCES sections(id),
+    rule TEXT NOT NULL CHECK (rule IN ('recurrent','medical','document','initial','evidence','confirm')),
+    months INTEGER,
+    strict INTEGER NOT NULL DEFAULT 0,
+    essential INTEGER NOT NULL DEFAULT 1,  -- an expired essential item makes the pilot not current
+    personal INTEGER NOT NULL DEFAULT 0,   -- medical / identity documents: hidden from training captains and auditors' personal view
+    manual_ref TEXT,
+    notes TEXT,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE item_any_tags (item_id INTEGER NOT NULL REFERENCES training_items(id), tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (item_id, tag_id));
+  CREATE TABLE item_all_tags (item_id INTEGER NOT NULL REFERENCES training_items(id), tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (item_id, tag_id));
+  -- "either of these satisfies": a record for an alternate item counts for this item
+  CREATE TABLE item_alternates (item_id INTEGER NOT NULL REFERENCES training_items(id), alt_item_id INTEGER NOT NULL REFERENCES training_items(id), PRIMARY KEY (item_id, alt_item_id));
+
+  CREATE TABLE assignments (
+    id INTEGER PRIMARY KEY,
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    status TEXT NOT NULL CHECK (status IN ('active','archived')),
+    assigned_at TEXT NOT NULL, archived_at TEXT, reason TEXT,
+    UNIQUE (pilot_id, item_id)
+  );
+
+  CREATE TABLE documents (
+    id INTEGER PRIMARY KEY,
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    section_id INTEGER REFERENCES sections(id),
+    filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,                -- of the plain file, for integrity checks
+    store TEXT NOT NULL CHECK (store IN ('local','sharepoint')),
+    -- 'staged': held encrypted on the server until SharePoint accepts it; 'stored': in its final store
+    state TEXT NOT NULL CHECK (state IN ('staged','stored')),
+    storage_ref TEXT NOT NULL DEFAULT '',  -- local: path under dataDir/files; sharepoint: drive item id
+    remote_path TEXT,                     -- sharepoint: folder path shown to administrators
+    remote_url TEXT,                      -- sharepoint: webUrl (only shown to admins and chief pilots)
+    encrypted INTEGER NOT NULL DEFAULT 1, -- 1 if the stored bytes are AES-256-GCM encrypted by this app
+    stored_size INTEGER,                  -- bytes as held by the store (differs from size when encrypted)
+    mirrored INTEGER NOT NULL DEFAULT 0,  -- 1 when an encrypted backup copy is kept on the server (SharePoint mode)
+    verified_at TEXT,                     -- last time the nightly reconcile downloaded it and checked its SHA-256
+    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+    uploaded_by INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL, stored_at TEXT
+  );
+  CREATE INDEX documents_state ON documents(state);
+
+  -- Problems found by the nightly reconcile between the database, SharePoint and the server copy.
+  CREATE TABLE storage_issues (
+    id INTEGER PRIMARY KEY,
+    document_id INTEGER REFERENCES documents(id),
+    kind TEXT NOT NULL CHECK (kind IN ('missing_remote','changed_remote','missing_mirror','lost','unknown_remote','stuck_upload','check_failed')),
+    detail TEXT NOT NULL,
+    action TEXT,                          -- what the reconcile did about it, if anything
+    found_at TEXT NOT NULL, resolved_at TEXT, resolved_by INTEGER REFERENCES users(id)
+  );
+  CREATE INDEX storage_issues_open ON storage_issues(resolved_at);
+
+  CREATE TABLE records (
+    id INTEGER PRIMARY KEY,
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    completed_on TEXT,                   -- YYYY-MM-DD
+    expires_on TEXT,                     -- YYYY-MM-DD, computed by the rules engine (or from the document)
+    explanation TEXT,                    -- the engine's steps, kept with the record
+    status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','superseded')),
+    version INTEGER NOT NULL DEFAULT 1,
+    replaces_id INTEGER REFERENCES records(id),
+    document_id INTEGER REFERENCES documents(id),
+    form_submission_id INTEGER,
+    note TEXT,
+    override_reason TEXT,
+    entered_by INTEGER NOT NULL REFERENCES users(id),
+    decided_by INTEGER REFERENCES users(id), decided_at TEXT, decision_note TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX records_pilot_item ON records(pilot_id, item_id, status);
+
+  CREATE TABLE profile_changes (
+    id INTEGER PRIMARY KEY,
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    field TEXT NOT NULL, new_value_enc TEXT NOT NULL,
+    requested_by INTEGER NOT NULL REFERENCES users(id), requested_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','declined')),
+    decided_by INTEGER REFERENCES users(id), decided_at TEXT
+  );
+
+  CREATE TABLE reminder_rules (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    scope_type TEXT NOT NULL CHECK (scope_type IN ('all','tag','item','rule','assigned')),
+    scope_value TEXT,
+    days_before TEXT NOT NULL DEFAULT '[]',   -- JSON array of integers; 0 = expiry day
+    overdue_every_days INTEGER,               -- null = no overdue repeats
+    recipients TEXT NOT NULL,                 -- JSON array: pilot, chief_pilot, training_captain, admin, auditor
+    channels TEXT NOT NULL,                   -- JSON array: email, app
+    message TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE notifications (
+    id INTEGER PRIMARY KEY,
+    rule_id INTEGER REFERENCES reminder_rules(id),
+    user_id INTEGER REFERENCES users(id),
+    recipient TEXT NOT NULL, channel TEXT NOT NULL,
+    subject TEXT NOT NULL, body TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL, sent_at TEXT, status TEXT NOT NULL, error TEXT, read_at TEXT
+  );
+
+  CREATE TABLE form_templates (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    item_id INTEGER REFERENCES training_items(id),
+    fields TEXT NOT NULL                       -- JSON field definitions
+  );
+  CREATE TABLE form_submissions (
+    id INTEGER PRIMARY KEY,
+    template_id INTEGER NOT NULL REFERENCES form_templates(id),
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    data TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('draft','signed','approved','rejected')),
+    signed_by INTEGER REFERENCES users(id), signed_at TEXT, signature_name TEXT,
+    record_id INTEGER REFERENCES records(id),
+    created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
+  );
+
+  -- Append-only. Each row's hash covers the previous row's hash, so any edit or deletion breaks the chain.
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    actor_id INTEGER, actor_label TEXT NOT NULL,
+    action TEXT NOT NULL, entity TEXT, entity_id TEXT,
+    detail TEXT, ip TEXT,
+    prev_hash TEXT NOT NULL, hash TEXT NOT NULL
+  );
+  CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+  CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+  `,
+];

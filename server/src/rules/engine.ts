@@ -1,0 +1,118 @@
+import { ISODate, addMonthsClamped, ageOn, birthday, daysBetween, firstOfMonth, fmt } from './dates.js';
+
+export type RuleKind = 'recurrent' | 'medical' | 'document' | 'initial' | 'evidence' | 'confirm';
+export type LicenceType = 'ATPL' | 'CPL' | 'MPL' | 'PPL';
+
+export interface ItemRule { rule: RuleKind; months?: number | null; strict?: boolean; }
+export interface PilotFacts { dob?: ISODate | null; licenceType: LicenceType; singlePilotPax: boolean; }
+export interface Settings { renewalWindowDays: number; }
+
+export interface ExpiryInput {
+  item: ItemRule;
+  pilot: PilotFacts;
+  completedOn?: ISODate | null;          // course date, check date or medical exam date
+  documentExpiry?: ISODate | null;       // the date printed on a passport, licence, etc.
+  previousExpiry?: ISODate | null;       // the current approved record's expiry, for the renewal window
+  settings: Settings;
+}
+export interface ExpiryResult { expiresOn: ISODate | null; steps: string[]; needsReview?: boolean; privateExpiresOn?: ISODate | null; }
+
+export class RuleError extends Error {}
+
+/**
+ * Computes an expiry date and explains it. Sources:
+ *  - Recurrent items: TPM 2.8.1 (valid to the 1st of the month after the cycle) and 2.8.2 (renewal within
+ *    the window keeps the anniversary). "Strict" items (STRICT EXPIRE = Yes) expire on the same day N months on.
+ *  - Medical: CAR 404.04 (6), (6.1), (6.2), (7), current to 2026-11-12.
+ */
+export function computeExpiry(input: ExpiryInput): ExpiryResult {
+  const { item } = input;
+  switch (item.rule) {
+    case 'initial': return { expiresOn: null, steps: ['Initial only: does not expire.'] };
+    case 'evidence': return { expiresOn: null, steps: ['Evidence only: kept on file, no expiry.'] };
+    case 'confirm': return { expiresOn: null, needsReview: true, steps: ['The cycle for this item is still to be confirmed, so no expiry is set.'] };
+    case 'document': {
+      if (!input.documentExpiry) return { expiresOn: null, steps: ['No expiry printed on the document was entered.'], needsReview: true };
+      return { expiresOn: input.documentExpiry, steps: [`Expiry taken from the document: ${fmt(input.documentExpiry)}.`] };
+    }
+    case 'recurrent': return recurrent(input);
+    case 'medical': return medical(input);
+  }
+}
+
+function recurrent(input: ExpiryInput): ExpiryResult {
+  const months = input.item.months;
+  if (!months || months < 1) throw new RuleError('A recurrent item needs a cycle in months.');
+  if (!input.completedOn) throw new RuleError('A completion date is needed.');
+  const done = input.completedOn;
+  const steps = [`Completed ${fmt(done)}; cycle ${months} months${input.item.strict ? ', strict' : ''}.`];
+  const prev = input.previousExpiry;
+  const window = input.settings.renewalWindowDays;
+  if (prev) {
+    const before = daysBetween(done, prev);
+    if (before >= 0 && before <= window) {
+      const out = addMonthsClamped(prev, months);
+      steps.push(`Renewed ${before} days before the current expiry (${fmt(prev)}), inside the ${window}-day window, so the anniversary is kept (TPM 2.8.2).`);
+      steps.push(`New expiry ${fmt(out)}.`);
+      return { expiresOn: out, steps };
+    }
+    steps.push(before > window ? `Renewed ${before} days early, outside the ${window}-day window, so the cycle restarts.` : `Renewed after the previous expiry (${fmt(prev)}), so the cycle restarts.`);
+  }
+  const out = input.item.strict ? addMonthsClamped(done, months) : firstOfMonth(done, months + 1);
+  steps.push(input.item.strict ? `Strict: expires ${months} months to the day, ${fmt(out)}.` : `Valid to the 1st of month ${months + 1} after completion (TPM 2.8.1): ${fmt(out)}.`);
+  return { expiresOn: out, steps };
+}
+
+function medical(input: ExpiryInput): ExpiryResult {
+  const { pilot } = input;
+  const exam = input.completedOn;
+  if (!exam) throw new RuleError('The medical exam date is needed.');
+  if (!pilot.dob) throw new RuleError('The pilot\'s date of birth is needed for the medical rule. Add it to their profile.');
+  const start = firstOfMonth(exam, 1);
+  const age = ageOn(pilot.dob, exam);
+  const steps = [`Exam ${fmt(exam)}, so validity counts from ${fmt(start)}, the first day of the next month (404.04(7)).`, `Age on the exam date: ${age}.`];
+  const pplMonths = age < 40 ? 60 : 24;
+  const privateEnd = firstOfMonth(start, pplMonths);
+  if (pilot.licenceType === 'PPL') {
+    steps.push(`Private pilot licence: ${pplMonths} months (404.04(6)), until ${fmt(privateEnd)}.`);
+    return { expiresOn: privateEnd, privateExpiresOn: privateEnd, steps };
+  }
+  const reduced = age >= 60 || (age >= 40 && pilot.singlePilotPax);
+  const months = reduced ? 6 : 12;
+  steps.push(age >= 60 ? 'Age 60 or older: 6 months (404.04(6.2)(b)).'
+    : reduced ? 'Age 40 or older on single-pilot flights with passengers: 6 months (404.04(6.2)(a)).'
+    : 'Flying for hire or reward: 12 months (404.04(6.1)).');
+  let end = firstOfMonth(start, months);
+  if (!reduced) {
+    // Conservative reading: once the pilot turns 60 (or 40 on single-pilot passenger flights) the 6-month limit
+    // applies, so validity ends at the later of that birthday and the 6-month date, if that is sooner.
+    const thresholds: [number, string][] = [[60, '60th']];
+    if (pilot.singlePilotPax) thresholds.push([40, '40th']);
+    for (const [n, label] of thresholds) {
+      const b = birthday(pilot.dob, n);
+      if (b > exam && b < end) {
+        const six = firstOfMonth(start, 6);
+        const cut = six > b ? six : b;
+        if (cut < end) { end = cut; steps.push(`The ${label} birthday (${fmt(b)}) falls inside the period, so the 6-month limit applies from then: ${fmt(cut)}.`); }
+      }
+    }
+  }
+  steps.push(`Commercial privileges valid until ${fmt(end)}.`);
+  steps.push(`Private pilot privileges continue until ${fmt(privateEnd)} (404.04(6.3)).`);
+  return { expiresOn: end, privateExpiresOn: privateEnd, steps };
+}
+
+export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending';
+export function statusFor(expiresOn: string | null, onDate: ISODate, rule: RuleKind): Status {
+  if (rule === 'confirm') return 'confirm';
+  if (!expiresOn) return 'on_file';
+  const d = daysBetween(onDate, expiresOn);
+  if (d < 0) return 'expired';   // expires_on is the first day it is no longer valid? See note below.
+  if (d <= 30) return 'due30';
+  if (d <= 60) return 'due60';
+  if (d <= 90) return 'due90';
+  return 'current';
+}
+// Note: an item is treated as valid up to and including the day before expires_on when expires_on is the 1st of a
+// month under TPM 2.8.1 ("valid to the 1st"). statusFor marks it expired from expires_on onward only when d < 0,
+// i.e. the day after. Confirm the exact cut-over with the TPM wording; it is one setting in one place.

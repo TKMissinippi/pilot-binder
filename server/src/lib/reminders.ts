@@ -1,0 +1,129 @@
+// Reminders. Each rule picks which items it watches (all, one tag, one item, one rule kind, or new
+// assignments), when it fires (days before expiry, plus an optional repeat while overdue), who hears about
+// it and how (email and/or in the app). Every notification has a dedupe key, so running the job twice in a
+// day, or after a restart, never sends the same reminder twice.
+import type { DB } from '../db/db.js';
+import { nowIso } from '../db/db.js';
+import { binderFor } from './binder.js';
+import { today, fmt } from '../rules/dates.js';
+import type { Mailer } from './mailer.js';
+import { audit } from '../security/audit.js';
+
+export interface ReminderRule {
+  id: number; name: string; scope_type: 'all' | 'tag' | 'item' | 'rule' | 'assigned'; scope_value: string | null;
+  days_before: number[]; overdue_every_days: number | null; recipients: string[]; channels: ('email' | 'app')[]; message: string;
+}
+export interface PlannedNotice {
+  ruleId: number; ruleName: string; pilotId: number; pilot: string; itemId: number; item: string;
+  userId: number; to: string; recipientRole: string; channel: 'email' | 'app'; subject: string; body: string; dedupeKey: string;
+}
+
+export const DEFAULT_RULES = [
+  { name: 'Coming due', scope_type: 'all', days_before: [90, 60, 30, 7, 0], overdue_every_days: null, recipients: ['pilot', 'chief_pilot'], channels: ['email', 'app'],
+    message: '{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through the Pilot Binder.' },
+  { name: 'Overdue', scope_type: 'all', days_before: [], overdue_every_days: 7, recipients: ['chief_pilot', 'admin'], channels: ['email', 'app'],
+    message: '{item} for {pilot} expired on {date} ({days}). The pilot may not be current.' },
+  { name: 'New requirement', scope_type: 'assigned', days_before: [], overdue_every_days: null, recipients: ['pilot'], channels: ['app'],
+    message: '{item} has been added to your requirements ({section}). Upload it when you have it.' },
+] as const;
+
+export function seedDefaultReminders(db: DB) {
+  if ((db.prepare('SELECT COUNT(*) n FROM reminder_rules').get() as { n: number }).n) return;
+  const ins = db.prepare('INSERT INTO reminder_rules (name, scope_type, scope_value, days_before, overdue_every_days, recipients, channels, message) VALUES (?,?,?,?,?,?,?,?)');
+  for (const r of DEFAULT_RULES) ins.run(r.name, r.scope_type, null, JSON.stringify(r.days_before), r.overdue_every_days, JSON.stringify(r.recipients), JSON.stringify(r.channels), r.message);
+}
+
+const fill = (tpl: string, v: Record<string, string>) => tpl.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+const daysText = (d: number) => (d === 0 ? 'today' : d > 0 ? `in ${d} day${d === 1 ? '' : 's'}` : `${-d} day${d === -1 ? '' : 's'} ago`);
+
+export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
+  const rules = (db.prepare('SELECT * FROM reminder_rules WHERE active = 1').all() as any[]).map((r) => ({
+    ...r, days_before: JSON.parse(r.days_before), recipients: JSON.parse(r.recipients), channels: JSON.parse(r.channels),
+  })) as ReminderRule[];
+  if (!rules.length) return [];
+  const pilots = db.prepare(`SELECT p.id, p.name, p.user_id, u.email, u.status AS user_status FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'`).all() as any[];
+  const staff = db.prepare(`SELECT id, email, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; role: string; fleet: string | null }[];
+  const tagsOf = db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?');
+  const fleetsOf = db.prepare('SELECT DISTINCT t.fleet FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? AND t.fleet IS NOT NULL');
+  const assignedAt = db.prepare("SELECT assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
+  const out: PlannedNotice[] = [];
+
+  for (const p of pilots) {
+    const items = binderFor(db, p.id, onDate).filter((i) => i.assignment === 'active');
+    const tags = new Set((tagsOf.all(p.id) as { tag_id: number }[]).map((r) => String(r.tag_id)));
+    const fleets = new Set((fleetsOf.all(p.id) as { fleet: string }[]).map((r) => r.fleet));
+    for (const rule of rules) {
+      for (const it of items) {
+        if (rule.scope_type === 'tag' && !tags.has(String(rule.scope_value))) continue;
+        if (rule.scope_type === 'item' && String(it.itemId) !== String(rule.scope_value)) continue;
+        if (rule.scope_type === 'rule' && it.rule !== rule.scope_value) continue;
+        let mark: string | null = null;
+        if (rule.scope_type === 'assigned') {
+          if (it.record || it.pending) continue;
+          mark = `assigned:${(assignedAt.get(p.id, it.itemId) as { assigned_at: string } | undefined)?.assigned_at ?? ''}`;
+        } else {
+          const exp = it.record?.expiresOn;
+          if (!exp || it.daysLeft == null || it.pending) continue; // a renewal waiting for approval silences reminders
+          const d = it.daysLeft;
+          if (d >= 0 && rule.days_before.includes(d)) mark = `d${d}`;
+          else if (d < 0 && rule.overdue_every_days && (-d) % rule.overdue_every_days === 0) mark = `over${-d}`;
+          if (!mark) continue;
+          mark = `${exp}:${mark}`;
+        }
+        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '' };
+        const body = fill(rule.message, vars);
+        const subject = rule.scope_type === 'assigned' ? `New requirement: ${it.name}` : it.daysLeft! < 0 ? `Overdue: ${it.name} (${p.name})` : `${it.name} expires ${vars.days} (${p.name})`;
+        const who: { id: number; email: string; role: string }[] = [];
+        for (const r of rule.recipients) {
+          if (r === 'pilot') { if (p.user_id && p.user_status === 'active') who.push({ id: p.user_id, email: p.email, role: 'pilot' }); }
+          else if (r === 'training_captain') { if (!it.personal) who.push(...staff.filter((s) => s.role === r && s.fleet && fleets.has(s.fleet))); }
+          else who.push(...staff.filter((s) => s.role === r));
+        }
+        const seen = new Set<number>();
+        for (const u of who) {
+          if (seen.has(u.id)) continue;
+          seen.add(u.id);
+          for (const ch of rule.channels) {
+            out.push({ ruleId: rule.id, ruleName: rule.name, pilotId: p.id, pilot: p.name, itemId: it.itemId, item: it.name, userId: u.id, to: u.email, recipientRole: u.role, channel: ch,
+              subject, body, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function previewReminders(db: DB, onDate?: string) {
+  const planned = planReminders(db, onDate);
+  const already = db.prepare('SELECT 1 FROM notifications WHERE dedupe_key = ?');
+  return planned.map((n) => ({ ...n, alreadySent: !!already.get(n.dedupeKey) }));
+}
+
+/** The daily job. Records every notice first (so a crash never double-sends), then emails. */
+export async function runReminders(db: DB, mailer: Mailer, onDate = today()) {
+  const planned = planReminders(db, onDate);
+  const ins = db.prepare(`INSERT OR IGNORE INTO notifications (rule_id, user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,?,?,?,?,?,?,?)`);
+  const fresh: { id: number; n: PlannedNotice }[] = [];
+  db.transaction(() => {
+    for (const n of planned) {
+      const r = ins.run(n.ruleId, n.userId, n.to, n.channel, n.subject, n.body, n.dedupeKey, nowIso(), n.channel === 'app' ? 'delivered' : 'queued');
+      if (r.changes) fresh.push({ id: Number(r.lastInsertRowid), n });
+    }
+  })();
+  let sent = 0, failed = 0;
+  for (const f of fresh.filter((x) => x.n.channel === 'email')) {
+    try {
+      if (!mailer.enabled) throw new Error('Email not configured');
+      await mailer.send(f.n.to, f.n.subject, `${f.n.body}\n\n— Pilot Binder`);
+      db.prepare("UPDATE notifications SET status = 'sent', sent_at = ? WHERE id = ?").run(nowIso(), f.id);
+      sent++;
+    } catch (e) {
+      db.prepare("UPDATE notifications SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 300), f.id);
+      failed++;
+    }
+  }
+  const result = { planned: planned.length, new: fresh.length, emailed: sent, failed };
+  audit(db, { actorLabel: 'system:reminders', action: 'reminders.run', detail: { date: onDate, ...result } });
+  return result;
+}

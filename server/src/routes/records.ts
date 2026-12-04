@@ -1,0 +1,98 @@
+// Records and the approval queue. Nobody approves a record they entered, and an approved record is never
+// edited: a correction is a new pending record that replaces it once someone else approves it.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { guard, idParam, HttpError } from './util.js';
+import { createRecord, previewExpiry, decideRecord, correctRecord } from '../lib/records.js';
+import type { Actor } from '../security/permissions.js';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const RecordBody = z.object({
+  pilotId: z.number().int(), itemId: z.number().int(), completedOn: isoDate.nullable().optional(), documentExpiry: isoDate.nullable().optional(),
+  documentId: z.number().int().nullable().optional(), note: z.string().max(1000).nullable().optional(),
+  overrideExpiry: isoDate.nullable().optional(), overrideReason: z.string().max(500).nullable().optional(),
+});
+
+export async function recordRoutes(app: FastifyInstance) {
+  const ctx = app.ctx;
+  const { db, key } = ctx;
+  const g = guard(ctx);
+
+  app.post('/records/preview', async (req) => {
+    const b = RecordBody.parse(req.body);
+    g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
+    return previewExpiry(db, key, b);
+  });
+
+  app.post('/records', async (req) => {
+    const b = RecordBody.parse(req.body);
+    const a = g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
+    if (b.overrideExpiry) g.allow(req, 'record.override', { pilotId: b.pilotId, itemId: b.itemId });
+    if (b.documentId) {
+      const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(b.documentId) as { pilot_id: number } | undefined;
+      if (!d || d.pilot_id !== b.pilotId) throw new HttpError(400, 'That document belongs to someone else.');
+    }
+    const r = createRecord(db, key, b, a.id);
+    g.log(req, 'record.created', 'record', r.id, { pilotId: b.pilotId, itemId: b.itemId, completedOn: b.completedOn, expiresOn: r.expiresOn, override: b.overrideReason ?? undefined });
+    return r;
+  });
+
+  const recordCtx = (id: number) => {
+    const r = db.prepare('SELECT * FROM records WHERE id = ?').get(id) as any;
+    if (!r) throw new HttpError(404, 'No such record');
+    return { r, c: { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } } };
+  };
+
+  app.post('/records/:id/decide', async (req) => {
+    const id = idParam(req);
+    const { r, c } = recordCtx(id);
+    g.allow(req, 'record.view', c);
+    if (r.entered_by === req.actor!.id) throw new HttpError(403, 'You entered this record, so someone else must approve it.');
+    const a = g.allow(req, 'record.approve', c);
+    const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional() }).parse(req.body);
+    const out = db.transaction(() => decideRecord(db, id, a.id, b.approve, b.note))();
+    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: r.expires_on, note: b.note });
+    return { status: out.status };
+  });
+
+  app.post('/records/approve-batch', async (req) => {
+    const b = z.object({ ids: z.array(z.number().int()).min(1).max(500) }).parse(req.body);
+    const done: number[] = []; const skipped: { id: number; why: string }[] = [];
+    for (const id of b.ids) {
+      try {
+        const { r, c } = recordCtx(id);
+        if (!req.actor || !ctx.policy.can(req.actor, 'record.approve', c)) { skipped.push({ id, why: r.entered_by === req.actor?.id ? 'you entered it' : 'not allowed' }); continue; }
+        db.transaction(() => decideRecord(db, id, req.actor!.id, true))();
+        g.log(req, 'record.approved', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, batch: true });
+        done.push(id);
+      } catch (e) { skipped.push({ id, why: (e as Error).message }); }
+    }
+    return { approved: done.length, skipped };
+  });
+
+  app.post('/records/:id/correct', async (req) => {
+    const id = idParam(req);
+    const { r, c } = recordCtx(id);
+    const a = g.allow(req, 'record.create', c);
+    const b = RecordBody.omit({ pilotId: true, itemId: true }).partial().parse(req.body);
+    if (b.overrideExpiry) g.allow(req, 'record.override', c);
+    const out = db.transaction(() => correctRecord(db, key, id, b, a.id))();
+    g.log(req, 'record.correction_created', 'record', out.id, { replaces: id, pilotId: r.pilot_id, itemId: r.item_id });
+    return out;
+  });
+
+  // The approval queue: what this person can act on, and what is waiting for someone else.
+  app.get('/approvals', async (req) => {
+    const a: Actor = g.allow(req, 'pilots.list');
+    const rows = db.prepare(`SELECT r.id, r.pilot_id, p.name AS pilot, r.item_id, i.name AS item, s.num || ' ' || s.name AS section, i.rule, r.completed_on, r.expires_on, r.explanation,
+      r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
+      (SELECT expires_on FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY id DESC LIMIT 1) AS current_expires_on
+      FROM records r JOIN pilots p ON p.id = r.pilot_id JOIN training_items i ON i.id = r.item_id JOIN sections s ON s.id = i.section_id JOIN users u ON u.id = r.entered_by
+      WHERE r.status = 'pending' ORDER BY r.created_at`).all() as any[];
+    const visible = rows.filter((r) => ctx.policy.can(a, 'record.view', { pilotId: r.pilot_id, itemId: r.item_id }));
+    return visible.map((r) => {
+      const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
+      return { ...r, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null };
+    });
+  });
+}

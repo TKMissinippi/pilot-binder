@@ -1,0 +1,162 @@
+import argon2 from 'argon2';
+import type { DB } from '../db/db.js';
+import { nowIso } from '../db/db.js';
+import { randomToken, sha256, encryptText, decryptText } from './crypto.js';
+import { verifyTotp, newTotpSecret } from './totp.js';
+import { getSettings } from '../lib/settings.js';
+import { audit } from './audit.js';
+import type { Actor, Role } from './permissions.js';
+
+// argon2id with OWASP-recommended parameters (19 MiB, 2 passes) or stronger.
+const ARGON = { type: argon2.argon2id, memoryCost: 19456, timeCost: 3, parallelism: 1 } as const;
+export const hashPassword = (pw: string) => argon2.hash(pw, ARGON);
+
+// A fixed dummy hash so an unknown email takes as long as a wrong password (no account probing by timing).
+let dummyHash: string | null = null;
+
+export class AuthError extends Error { statusCode = 401; }
+
+export function passwordProblems(pw: string, minLen: number): string | null {
+  if (pw.length < minLen) return `Use at least ${minLen} characters.`;
+  if (pw.length > 256) return 'That password is too long.';
+  if (/^(.)\1+$/.test(pw)) return 'Use something less predictable.';
+  if (['password', 'pilotbinder', 'missinippi', '123456789'].some((w) => pw.toLowerCase().includes(w))) return 'Avoid common words and the company or app name.';
+  return null;
+}
+
+export interface UserRow {
+  id: number; email: string; name: string; role: Role; fleet: string | null; status: string;
+  password_hash: string | null; totp_secret_enc: string | null; totp_enabled: number; failed_attempts: number;
+  access_expires_at: string | null;
+}
+
+export function actorFor(db: DB, userId: number): Actor {
+  const u = db.prepare('SELECT u.id, u.role, u.fleet, u.name, p.id AS pilot_id FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.id = ?').get(userId) as any;
+  return { id: u.id, role: u.role, fleet: u.fleet, name: u.name, pilotId: u.pilot_id ?? null };
+}
+
+export const needsTwoStep = (db: DB, role: Role) => {
+  const s = getSettings(db);
+  return role === 'pilot' ? s.twoStepPilots : s.twoStepStaff;
+};
+
+/** Step 1: email + password. Returns a session at stage 'password' (two-step pending) or 'full'. */
+export async function signInPassword(db: DB, key: Buffer, email: string, password: string, meta: { ip?: string; ua?: string }) {
+  const s = getSettings(db);
+  const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email.trim()) as UserRow | undefined;
+  dummyHash ??= await hashPassword(randomToken());
+  const ok = await argon2.verify(u?.password_hash ?? dummyHash, password).catch(() => false);
+  const fail = (why: string) => {
+    audit(db, { actorId: u?.id ?? null, actorLabel: email, action: 'auth.signin_failed', detail: { why }, ip: meta.ip });
+    return new AuthError('Email or password is not right.');
+  };
+  if (!u || !u.password_hash) throw fail('unknown or no password');
+  if (u.status === 'locked') throw fail('locked');
+  if (u.status === 'disabled') throw fail('disabled');
+  if (u.access_expires_at && u.access_expires_at < nowIso()) throw fail('access expired');
+  if (!ok) {
+    const attempts = u.failed_attempts + 1;
+    const lock = attempts >= s.maxFailedAttempts;
+    db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
+    if (lock) audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts }, ip: meta.ip });
+    throw fail('wrong password');
+  }
+  db.prepare('UPDATE users SET failed_attempts = 0 WHERE id = ?').run(u.id);
+  const twoStepRequired = needsTwoStep(db, u.role);
+  const stage = twoStepRequired || u.totp_enabled ? 'password' : 'full';
+  const token = createSession(db, u.id, stage, meta);
+  audit(db, { actorId: u.id, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', ip: meta.ip });
+  if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
+  return { token, stage, enrolNeeded: stage === 'password' && !u.totp_enabled };
+}
+
+/** Step 2: the six-digit code. Upgrades the same session to 'full' (the token is rotated). */
+export function signInCode(db: DB, key: Buffer, oldToken: string, code: string, meta: { ip?: string; ua?: string }) {
+  const sess = getSession(db, oldToken, { allowPartial: true });
+  if (!sess || sess.stage !== 'password') throw new AuthError('Start again from your email and password.');
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id) as UserRow;
+  if (!u.totp_secret_enc) throw new AuthError('Set up your authenticator first.');
+  const secret = decryptText(key, u.totp_secret_enc);
+  if (!verifyTotp(secret, code)) {
+    const attempts = u.failed_attempts + 1;
+    const lock = attempts >= getSettings(db).maxFailedAttempts;
+    db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
+    audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.code_failed', ip: meta.ip });
+    if (lock) { revokeAllSessions(db, u.id); throw new AuthError('Too many wrong codes. Your account is locked; ask an admin.'); }
+    throw new AuthError('That code is not right.');
+  }
+  revokeSession(db, oldToken);
+  const token = createSession(db, u.id, 'full', meta);
+  db.prepare('UPDATE users SET failed_attempts = 0, totp_enabled = 1, last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
+  audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.signin', detail: { twoStep: true }, ip: meta.ip });
+  return { token };
+}
+
+/** Creates (or replaces) the pending authenticator secret for a user mid sign-in. */
+export function startTotpEnrolment(db: DB, key: Buffer, userId: number): string {
+  const u = db.prepare('SELECT totp_enabled FROM users WHERE id = ?').get(userId) as { totp_enabled: number };
+  if (u.totp_enabled) throw new AuthError('An authenticator is already set up. An admin can reset it.');
+  const secret = newTotpSecret();
+  db.prepare('UPDATE users SET totp_secret_enc = ? WHERE id = ?').run(encryptText(key, secret), userId);
+  return secret;
+}
+
+export function createSession(db: DB, userId: number, stage: 'password' | 'full', meta: { ip?: string; ua?: string }): string {
+  const s = getSettings(db);
+  const token = randomToken(32);
+  const now = new Date();
+  const expires = new Date(now.getTime() + (stage === 'full' ? s.absoluteHours * 3600_000 : 10 * 60_000));
+  db.prepare('INSERT INTO sessions (id, user_id, stage, created_at, last_seen_at, expires_at, ip, user_agent) VALUES (?,?,?,?,?,?,?,?)')
+    .run(sha256(token), userId, stage, now.toISOString(), now.toISOString(), expires.toISOString(), meta.ip ?? null, meta.ua?.slice(0, 200) ?? null);
+  return token;
+}
+
+export interface SessionRow { id: string; user_id: number; stage: 'password' | 'full'; last_seen_at: string; expires_at: string; revoked_at: string | null; }
+
+/** Looks up a session and enforces idle timeout, absolute expiry, revocation and the user's status. */
+export function getSession(db: DB, token: string | undefined, opts: { allowPartial?: boolean; touch?: boolean } = {}): SessionRow | null {
+  if (!token) return null;
+  const sess = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sha256(token)) as SessionRow | undefined;
+  if (!sess || sess.revoked_at) return null;
+  const now = Date.now();
+  const idleMs = getSettings(db).idleMinutes * 60_000;
+  if (Date.parse(sess.expires_at) < now || now - Date.parse(sess.last_seen_at) > idleMs) { revokeSession(db, token); return null; }
+  if (sess.stage !== 'full' && !opts.allowPartial) return null;
+  const u = db.prepare('SELECT status, access_expires_at FROM users WHERE id = ?').get(sess.user_id) as { status: string; access_expires_at: string | null };
+  if (u.status !== 'active' || (u.access_expires_at && u.access_expires_at < nowIso())) { revokeSession(db, token); return null; }
+  if (opts.touch !== false) db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(new Date(now).toISOString(), sess.id);
+  return sess;
+}
+
+export const revokeSession = (db: DB, token: string) => db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(nowIso(), sha256(token));
+export const revokeAllSessions = (db: DB, userId: number, exceptUserId?: number) =>
+  exceptUserId == null
+    ? db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(nowIso(), userId)
+    : db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id != ? AND revoked_at IS NULL').run(nowIso(), exceptUserId);
+
+/** One-time links for invites and password resets: only the hash is stored; 24 h (reset) or 7 days (invite). */
+export function issueLink(db: DB, userId: number, kind: 'invite' | 'reset'): string {
+  const token = randomToken(32);
+  const hours = kind === 'invite' ? 24 * 7 : 24;
+  const exp = new Date(Date.now() + hours * 3600_000).toISOString();
+  if (kind === 'invite') db.prepare('UPDATE users SET invite_token_hash = ?, invite_expires_at = ? WHERE id = ?').run(sha256(token), exp, userId);
+  else db.prepare('UPDATE users SET reset_token_hash = ?, reset_expires_at = ? WHERE id = ?').run(sha256(token), exp, userId);
+  return token;
+}
+
+export async function redeemLink(db: DB, token: string, newPassword: string): Promise<number> {
+  const h = sha256(token);
+  const u = db.prepare(`SELECT id, status, invite_expires_at, reset_expires_at, invite_token_hash FROM users WHERE invite_token_hash = ? OR reset_token_hash = ?`).get(h, h) as any;
+  if (!u) throw new AuthError('This link is not valid. Ask an admin for a new one.');
+  const exp = u.invite_token_hash === h ? u.invite_expires_at : u.reset_expires_at;
+  if (!exp || exp < nowIso()) throw new AuthError('This link has expired. Ask an admin for a new one.');
+  if (u.status === 'disabled') throw new AuthError('This account is disabled.');
+  const problem = passwordProblems(newPassword, getSettings(db).minPasswordLength);
+  if (problem) throw Object.assign(new Error(problem), { statusCode: 400 });
+  const hash = await hashPassword(newPassword);
+  db.prepare(`UPDATE users SET password_hash = ?, status = CASE WHEN status = 'invited' THEN 'active' ELSE status END,
+    invite_token_hash = NULL, invite_expires_at = NULL, reset_token_hash = NULL, reset_expires_at = NULL, failed_attempts = 0 WHERE id = ?`).run(hash, u.id);
+  revokeAllSessions(db, u.id);
+  audit(db, { actorId: u.id, actorLabel: `user:${u.id}`, action: 'auth.password_set' });
+  return u.id;
+}

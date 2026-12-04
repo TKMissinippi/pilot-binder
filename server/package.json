@@ -1,0 +1,48 @@
+{
+  "name": "@pilot-binder/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "setup": "node dist/scripts/setup.js",
+    "create-admin": "node dist/scripts/create-admin.js",
+    "import-master": "node dist/scripts/import-master.js",
+    "backup": "node dist/scripts/backup.js",
+    "restore": "node dist/scripts/restore.js",
+    "verify-backup": "node dist/scripts/verify-backup.js",
+    "verify-audit": "node dist/scripts/verify-audit.js",
+    "seed-demo": "node dist/scripts/seed-demo.js",
+    "check-storage": "node dist/scripts/check-storage.js",
+    "dev:seed": "tsx src/scripts/seed-demo.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "argon2": "^0.45.2",
+    "better-sqlite3": "^13.2.0",
+    "exceljs": "^4.4.0",
+    "fastify": "^5.12.8",
+    "nodemailer": "^10.6.3",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,90 @@
+// Background jobs, checked once a minute. Each daily job remembers the local date it last ran, so a restart
+// never runs it twice and a server that was off at the scheduled hour catches up when it comes back.
+//   every 5 min   send queued uploads to SharePoint
+//   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> alert admins if needed
+//   daily         reminders at the configured hour; clean up expired sessions
+import type { AppContext } from '../context.js';
+import { getSettings } from '../lib/settings.js';
+import { runReminders } from '../lib/reminders.js';
+import { reconcile, openStorageIssues } from '../lib/reconcile.js';
+import { createBackup, verifyBackup } from '../lib/backup.js';
+import { audit } from '../security/audit.js';
+import path from 'node:path';
+
+export function localNow(tz: string, d = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+}
+
+export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string) => void; error: (o: any, m?: string) => void }) {
+  const { db } = ctx;
+  const last = (k: string) => (db.prepare('SELECT value FROM settings WHERE key = ?').get(`job.${k}`) as { value: string } | undefined)?.value;
+  const mark = (k: string, v: string) => db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(`job.${k}`, v);
+  let running = false;
+  let lastFlush = 0;
+
+  async function tick() {
+    if (running) return;
+    running = true;
+    try {
+      const s = getSettings(db);
+      const { date, hour } = localNow(ctx.cfg.timezone);
+      if (Date.now() - lastFlush > 5 * 60_000) {
+        lastFlush = Date.now();
+        const r = await ctx.docs.flushPending();
+        if (r.tried) log.info(r, 'upload queue');
+      }
+      if (hour >= s.backupHour && last('nightly') !== date) {
+        mark('nightly', date);
+        await nightly(date);
+      }
+      if (hour >= s.reminderHour && last('reminders') !== date) {
+        mark('reminders', date);
+        log.info(await runReminders(db, ctx.mailer), 'reminders');
+        db.prepare('DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)').run(new Date(Date.now() - 30 * 86_400_000).toISOString(), new Date(Date.now() - 30 * 86_400_000).toISOString());
+      }
+    } catch (e) {
+      log.error(e, 'scheduled job failed');
+    } finally {
+      running = false;
+    }
+  }
+
+  async function nightly(date: string) {
+    const s = getSettings(db);
+    const problems: string[] = [];
+    try {
+      await ctx.docs.flushPending();
+      const r = await reconcile(db, ctx.docs, ctx.key);
+      log.info(r, 'reconcile');
+      if (r.listError) problems.push(`Storage check could not run: ${r.listError}`);
+    } catch (e) { problems.push(`Reconcile failed: ${(e as Error).message}`); }
+    try {
+      const b = await createBackup(db, { dataDir: ctx.cfg.dataDir, backupDir: ctx.cfg.backupDir, key: ctx.key, storage: ctx.cfg.storage.kind, keepDays: s.backupKeepDays });
+      const v = verifyBackup({ backupDir: ctx.cfg.backupDir, key: ctx.key, scratchDir: path.join(ctx.cfg.dataDir, 'tmp'), stamp: b.stamp });
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ...b, verified: v.ok, checks: v.checks }));
+      audit(db, { actorLabel: 'system:backup', action: v.ok ? 'backup.verified' : 'backup.verify_failed', detail: { stamp: b.stamp, docs: b.docs, checks: v.checks.filter((c) => !c.ok) } });
+      if (!v.ok) problems.push(`Backup ${b.stamp} failed its trial restore: ${v.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);
+    } catch (e) {
+      problems.push(`Backup failed: ${(e as Error).message}`);
+      audit(db, { actorLabel: 'system:backup', action: 'backup.failed', detail: { error: (e as Error).message } });
+    }
+    const issues = openStorageIssues(db) as any[];
+    if (issues.length) problems.push(`${issues.length} document storage issue(s) need a look (Admin settings > Storage).`);
+    if (problems.length) await alertAdmins(`Pilot Binder nightly check ${date}: action needed`, problems.join('\n\n'));
+  }
+
+  async function alertAdmins(subject: string, body: string) {
+    const admins = db.prepare("SELECT id, email FROM users WHERE role = 'admin' AND status = 'active'").all() as { id: number; email: string }[];
+    for (const a of admins) {
+      db.prepare("INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,?,?,?,?,?, 'delivered')")
+        .run(a.id, a.email, 'app', subject, body, `alert|${subject}|${a.id}`, new Date().toISOString());
+      if (ctx.mailer.enabled) await ctx.mailer.send(a.email, subject, body).catch((e) => log.error(e, 'alert email failed'));
+    }
+  }
+
+  const timer = setInterval(() => void tick(), 60_000);
+  timer.unref();
+  setTimeout(() => void tick(), 5_000).unref();
+  return { stop: () => clearInterval(timer), tick, nightly };
+}

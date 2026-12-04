@@ -1,0 +1,259 @@
+// Spreadsheet import with preview. Reads the Training Master workbook (or any workbook with the same sheets):
+//   "Role requirements"  -> training descriptors, their PTR section, rule, months, strict, and tags
+//   "Skyline tracker"    -> manual reference and notes for each item (optional)
+//   "Pilot roles"        -> pilots and their position tags, Medevac and Right seat (optional)
+//   "Records"            -> existing completions: Pilot, Item, Completed on, Document expiry (optional)
+// Nothing is written until the previewed import is applied; records arrive as pending, for a second person.
+import ExcelJS from 'exceljs';
+import crypto from 'node:crypto';
+import type { DB } from '../db/db.js';
+import { nowIso } from '../db/db.js';
+import { POSITION_TAGS, EXTRA_TAGS } from './sections.js';
+import { folderName, setPilotTags } from './pilots.js';
+import { syncAllPilots } from './assignment.js';
+import { createRecord } from './records.js';
+import type { RuleKind } from '../rules/engine.js';
+
+export interface ParsedItem { section: string; name: string; rule: RuleKind; months: number | null; strict: boolean; any: string[]; all: string[]; manualRef?: string; notes?: string; personal: boolean }
+export interface ParsedPilot { name: string; email?: string; tags: string[] }
+export interface ParsedRecord { pilot: string; item: string; completedOn?: string; documentExpiry?: string; row: number }
+export interface Parsed { items: ParsedItem[]; pilots: ParsedPilot[]; records: ParsedRecord[]; warnings: string[] }
+
+const text = (v: ExcelJS.CellValue): string => {
+  if (v == null) return '';
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === 'object') {
+    const o = v as any;
+    if ('result' in o) return text(o.result);
+    if ('richText' in o) return o.richText.map((t: any) => t.text).join('');
+    if ('text' in o) return String(o.text);
+    return '';
+  }
+  return String(v).trim();
+};
+const asDate = (v: ExcelJS.CellValue): string | undefined => {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  const s = text(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s); // dd/mm/yyyy (Canadian forms)
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return undefined;
+};
+/** A cell's value, or null when the column is not in this sheet. */
+const val = (row: ExcelJS.Row, col: number | undefined): ExcelJS.CellValue => (col ? row.getCell(col).value : null);
+const sectionNum = (s: string) => /^(\d{2})/.exec(s.trim())?.[1] ?? '';
+const PERSONAL = /medical|passport|driver|aeromedical/i;
+
+function headerRow(ws: ExcelJS.Worksheet, first: string): { row: number; cols: Map<string, number> } | null {
+  for (let r = 1; r <= Math.min(ws.rowCount, 30); r++) {
+    if (text(ws.getRow(r).getCell(1).value) === first) {
+      const cols = new Map<string, number>();
+      ws.getRow(r).eachCell((c, i) => cols.set(text(c.value), i));
+      return { row: r, cols };
+    }
+  }
+  return null;
+}
+
+export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as any);
+  const out: Parsed = { items: [], pilots: [], records: [], warnings: [] };
+  const positions = POSITION_TAGS.map((p) => p.name as string);
+
+  const rr = wb.getWorksheet('Role requirements');
+  if (rr) {
+    const h = headerRow(rr, 'PTR section');
+    if (!h) out.warnings.push('Role requirements: header row with "PTR section" not found.');
+    else {
+      const c = (n: string) => h.cols.get(n);
+      const missing = ['Licence', 'Validity', 'Months', 'Rule', ...positions].filter((n) => !c(n));
+      if (missing.length) out.warnings.push(`Role requirements: missing columns ${missing.join(', ')}.`);
+      for (let r = h.row + 1; r <= rr.rowCount; r++) {
+        const row = rr.getRow(r);
+        const section = text(val(row, 1));
+        const name = text(val(row, c('Licence') ?? 2));
+        if (!section || !name || section === 'PTR section') continue;
+        const marks = positions.map((p) => text(val(row, c(p) ?? 0)));
+        if (marks.every((m) => !m || m === '0')) continue;
+        const ruleText = text(val(row, c('Rule') ?? 5));
+        const validity = text(val(row, c('Validity') ?? 3));
+        const months = Number(text(val(row, c('Months') ?? 4))) || null;
+        let rule: RuleKind;
+        if (/medical certificate/i.test(name)) rule = 'medical';
+        else if (/recurrent/i.test(ruleText) && months) rule = 'recurrent';
+        else if (/initial/i.test(ruleText) || /initial/i.test(validity)) rule = 'initial';
+        else if (/per document/i.test(ruleText) || /per document/i.test(validity)) rule = 'document';
+        else if (/evidence/i.test(ruleText) || /evidence/i.test(validity)) rule = 'evidence';
+        else rule = 'confirm';
+        const any = positions.filter((_, i) => ['1', '✓', 'MED', 'RS'].includes(marks[i]));
+        const all: string[] = [];
+        if (marks.includes('MED')) all.push('Medevac');
+        if (marks.includes('RS')) all.push('Right seat');
+        if (!sectionNum(section)) { out.warnings.push(`Row ${r}: section "${section}" has no number; skipped.`); continue; }
+        out.items.push({ section: sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name) || sectionNum(section) === '03' && rule !== 'recurrent' });
+      }
+    }
+  } else out.warnings.push('No "Role requirements" sheet: training descriptors will not change.');
+
+  const st = wb.getWorksheet('Skyline tracker');
+  const sh = st && headerRow(st, 'PTR section');
+  if (st && sh) {
+    const nameCol = sh.cols.get('Course or document') ?? 2;
+    for (let r = sh.row + 1; r <= st.rowCount; r++) {
+      const row = st.getRow(r);
+      const sec = sectionNum(text(val(row, 1)));
+      const name = text(val(row, nameCol));
+      const it = out.items.find((i) => i.section === sec && i.name === name);
+      if (!it) continue;
+      it.manualRef = text(val(row, sh.cols.get('Manual ref') ?? 0)) || undefined;
+      it.notes = text(val(row, sh.cols.get('Notes') ?? 0)) || undefined;
+    }
+  }
+
+  const pr = wb.getWorksheet('Pilot roles') ?? wb.getWorksheet('Pilots');
+  const ph = pr && headerRow(pr, 'Pilot');
+  if (pr && ph) {
+    for (let r = ph.row + 1; r <= pr.rowCount; r++) {
+      const row = pr.getRow(r);
+      const name = text(val(row, 1));
+      if (!name) continue;
+      const status = text(val(row, ph.cols.get('Crew status') ?? 0));
+      if (status && !/active/i.test(status)) continue;
+      const tags = positions.filter((p) => ['✓', '1', 'yes', 'x'].includes(text(val(row, ph.cols.get(p) ?? 0)).toLowerCase()));
+      if (/medevac/i.test(text(val(row, ph.cols.get('Department') ?? 0)))) tags.push('Medevac');
+      if (['✓', '1', 'yes', 'x'].includes(text(val(row, ph.cols.get('Right seat') ?? 0)).toLowerCase())) tags.push('Right seat');
+      const email = text(val(row, ph.cols.get('Email') ?? 0)) || undefined;
+      out.pilots.push({ name, email, tags });
+    }
+  }
+
+  const rs = wb.getWorksheet('Records');
+  const rh = rs && headerRow(rs, 'Pilot');
+  if (rs && rh) {
+    for (let r = rh.row + 1; r <= rs.rowCount; r++) {
+      const row = rs.getRow(r);
+      const pilot = text(val(row, 1)); const item = text(val(row, rh.cols.get('Item') ?? 2));
+      if (!pilot || !item) continue;
+      out.records.push({ pilot, item, completedOn: asDate(val(row, rh.cols.get('Completed on') ?? 3)), documentExpiry: asDate(val(row, rh.cols.get('Document expiry') ?? 4)), row: r });
+    }
+  }
+  return out;
+}
+
+export function previewImport(db: DB, p: Parsed) {
+  const sections = new Map((db.prepare('SELECT id, num FROM sections').all() as { id: number; num: string }[]).map((s) => [s.num, s.id]));
+  const existing = new Map((db.prepare('SELECT * FROM training_items').all() as any[]).map((i) => [i.name, i]));
+  const tagNames = new Set((db.prepare('SELECT name FROM tags').all() as { name: string }[]).map((t) => t.name.toLowerCase()));
+  const items = { add: [] as string[], update: [] as { name: string; changes: string[] }[], unchanged: 0, notInFile: [] as string[] };
+  for (const it of p.items) {
+    const ex = existing.get(it.name);
+    if (!sections.has(it.section)) { p.warnings.push(`"${it.name}": section ${it.section} unknown.`); continue; }
+    if (!ex) { items.add.push(it.name); continue; }
+    const ch: string[] = [];
+    if (ex.rule !== it.rule) ch.push(`rule ${ex.rule} → ${it.rule}`);
+    if ((ex.months ?? null) !== it.months) ch.push(`months ${ex.months ?? '—'} → ${it.months ?? '—'}`);
+    if (!!ex.strict !== it.strict) ch.push(`strict ${!!ex.strict} → ${it.strict}`);
+    if (ex.section_id !== sections.get(it.section)) ch.push('section');
+    ch.length ? items.update.push({ name: it.name, changes: ch }) : items.unchanged++;
+  }
+  const inFile = new Set(p.items.map((i) => i.name));
+  if (p.items.length) for (const name of existing.keys()) if (!inFile.has(name)) items.notInFile.push(name);
+  const newTags = [...new Set(p.items.flatMap((i) => [...i.any, ...i.all]).concat(p.pilots.flatMap((x) => x.tags)))].filter((t) => !tagNames.has(t.toLowerCase()));
+  const pilotNames = new Map((db.prepare('SELECT id, name FROM pilots').all() as { id: number; name: string }[]).map((x) => [x.name.toLowerCase(), x.id]));
+  const pilots = { add: p.pilots.filter((x) => !pilotNames.has(x.name.toLowerCase())).map((x) => ({ name: x.name, tags: x.tags, email: x.email })), existing: p.pilots.filter((x) => pilotNames.has(x.name.toLowerCase())).map((x) => x.name) };
+  const willExist = new Set([...existing.keys(), ...p.items.map((i) => i.name)]);
+  const records = { add: 0, problems: [] as string[] };
+  const newPilots = new Set(pilots.add.map((x) => x.name.toLowerCase()));
+  for (const r of p.records) {
+    if (!pilotNames.has(r.pilot.toLowerCase()) && !newPilots.has(r.pilot.toLowerCase())) records.problems.push(`Row ${r.row}: unknown pilot "${r.pilot}"`);
+    else if (!willExist.has(r.item)) records.problems.push(`Row ${r.row}: unknown item "${r.item}"`);
+    else if (!r.completedOn && !r.documentExpiry) records.problems.push(`Row ${r.row}: no date`);
+    else records.add++;
+  }
+  return { items, newTags, pilots, records, warnings: p.warnings };
+}
+
+const pending = new Map<string, { parsed: Parsed; at: number; by: number }>();
+export function holdPreview(parsed: Parsed, userId: number) {
+  for (const [k, v] of pending) if (Date.now() - v.at > 15 * 60_000) pending.delete(k);
+  const token = crypto.randomBytes(16).toString('hex');
+  pending.set(token, { parsed, at: Date.now(), by: userId });
+  return token;
+}
+export function takePreview(token: string, userId: number) {
+  const p = pending.get(token);
+  if (!p || p.by !== userId || Date.now() - p.at > 15 * 60_000) return null;
+  pending.delete(token);
+  return p.parsed;
+}
+
+export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts: { items: boolean; pilots: boolean; records: boolean }) {
+  return db.transaction(() => {
+    const result = { itemsAdded: 0, itemsUpdated: 0, tagsAdded: 0, pilotsAdded: 0, recordsAdded: 0, recordProblems: [] as string[] };
+    const tagId = (name: string) => {
+      const t = db.prepare('SELECT id FROM tags WHERE name = ?').get(name) as { id: number } | undefined;
+      if (t) return t.id;
+      const fleet = POSITION_TAGS.find((x) => x.name === name)?.fleet ?? null;
+      result.tagsAdded++;
+      return Number(db.prepare('INSERT INTO tags (name, fleet) VALUES (?, ?)').run(name, fleet).lastInsertRowid);
+    };
+    for (const t of [...POSITION_TAGS.map((x) => x.name), ...EXTRA_TAGS]) tagId(t);
+    if (opts.items) {
+      const sections = new Map((db.prepare('SELECT id, num FROM sections').all() as { id: number; num: string }[]).map((s) => [s.num, s.id]));
+      for (const it of p.items) {
+        const sid = sections.get(it.section); if (!sid) continue;
+        const ex = db.prepare('SELECT id FROM training_items WHERE name = ?').get(it.name) as { id: number } | undefined;
+        let id: number;
+        if (ex) {
+          id = ex.id;
+          db.prepare('UPDATE training_items SET section_id=?, rule=?, months=?, strict=?, personal=?, manual_ref=COALESCE(?, manual_ref), notes=COALESCE(?, notes) WHERE id=?').run(sid, it.rule, it.months, +it.strict, +it.personal, it.manualRef ?? null, it.notes ?? null, id);
+          db.prepare('DELETE FROM item_any_tags WHERE item_id = ?').run(id); db.prepare('DELETE FROM item_all_tags WHERE item_id = ?').run(id);
+          result.itemsUpdated++;
+        } else {
+          id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, personal, manual_ref, notes) VALUES (?,?,?,?,?,?,?,?)').run(it.name, sid, it.rule, it.months, +it.strict, +it.personal, it.manualRef ?? null, it.notes ?? null).lastInsertRowid);
+          result.itemsAdded++;
+        }
+        for (const t of it.any) db.prepare('INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) VALUES (?,?)').run(id, tagId(t));
+        for (const t of it.all) db.prepare('INSERT OR IGNORE INTO item_all_tags (item_id, tag_id) VALUES (?,?)').run(id, tagId(t));
+      }
+    }
+    if (opts.pilots) {
+      for (const x of p.pilots) {
+        if (db.prepare('SELECT 1 FROM pilots WHERE name = ? COLLATE NOCASE').get(x.name)) continue;
+        let userId: number | null = null;
+        if (x.email && !db.prepare('SELECT 1 FROM users WHERE email = ?').get(x.email)) userId = Number(db.prepare("INSERT INTO users (email, name, role) VALUES (?, ?, 'pilot')").run(x.email, x.name).lastInsertRowid);
+        const pid = Number(db.prepare('INSERT INTO pilots (user_id, name, folder) VALUES (?,?,?)').run(userId, x.name, folderName(db, x.name)).lastInsertRowid);
+        setPilotTags(db, pid, x.tags.map(tagId));
+        result.pilotsAdded++;
+      }
+    }
+    syncAllPilots(db, 'Spreadsheet import');
+    if (opts.records) {
+      for (const r of p.records) {
+        const pilot = db.prepare('SELECT id FROM pilots WHERE name = ? COLLATE NOCASE').get(r.pilot) as { id: number } | undefined;
+        const item = db.prepare('SELECT id FROM training_items WHERE name = ?').get(r.item) as { id: number } | undefined;
+        if (!pilot || !item) { result.recordProblems.push(`Row ${r.row}: unknown pilot or item`); continue; }
+        try {
+          createRecord(db, key, { pilotId: pilot.id, itemId: item.id, completedOn: r.completedOn, documentExpiry: r.documentExpiry, note: `Imported from spreadsheet row ${r.row}` }, userId);
+          result.recordsAdded++;
+        } catch (e) { result.recordProblems.push(`Row ${r.row}: ${(e as Error).message}`); }
+      }
+    }
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('import.last', ?)").run(JSON.stringify({ at: nowIso(), by: userId, ...result, recordProblems: result.recordProblems.length }));
+    return result;
+  })();
+}
+
+/** A blank workbook with the Pilots and Records sheets, for bringing over data from the old tracker. */
+export async function templateWorkbook() {
+  const wb = new ExcelJS.Workbook();
+  const ps = wb.addWorksheet('Pilots');
+  ps.addRow(['Pilot', 'Email', 'Department', 'Crew status', ...POSITION_TAGS.map((p) => p.name), 'Right seat']);
+  ps.addRow(['Example Pilot', 'example@company.ca', 'Medevac', 'Active', '✓', '', '', '', '', '', '', '', '']);
+  const rs = wb.addWorksheet('Records');
+  rs.addRow(['Pilot', 'Item', 'Completed on', 'Document expiry']);
+  rs.addRow(['Example Pilot', 'Medical certificate', '2026-05-14', '']);
+  for (const ws of [ps, rs]) { ws.getRow(1).font = { bold: true }; ws.columns.forEach((c) => (c.width = 22)); }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

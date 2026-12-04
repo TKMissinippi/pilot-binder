@@ -1,0 +1,148 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+// All settings come from environment variables (or a .env-style file the service manager loads).
+// Nothing secret has a default: the server refuses to start without a master key.
+export interface Config {
+  dataDir: string;          // database, encrypted documents, logs
+  backupDir: string;        // nightly backups land here (ideally another disk)
+  port: number;
+  host: string;
+  publicUrl: string;        // https://binder.example.local, used in emails and cookies
+  masterKey: Buffer;        // 32 bytes, AES-256-GCM key for documents and sensitive fields
+  trustProxy: boolean;      // true when behind the company's reverse proxy / gateway
+  tlsCert?: string;         // optional: serve HTTPS directly
+  tlsKey?: string;
+  smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
+  timezone: string;
+  devInsecureCookies: boolean; // only for local testing over http
+  storage: StorageConfig;
+  entra?: EntraConfig;      // optional: sign in with the company's Microsoft 365 accounts (their MFA applies)
+  authModes: ('local' | 'entra')[];
+}
+
+// Where documents go. SharePoint is the primary store in production; 'local' keeps encrypted files on the
+// server and is meant for development, testing and as a fallback if Microsoft 365 is not approved.
+export type StorageConfig =
+  | { kind: 'local' }
+  | { kind: 'sharepoint'; graph: GraphCredentials; siteId: string; driveId: string; rootFolder: string; encryptFiles: boolean };
+
+export interface GraphCredentials {
+  tenantId: string;
+  clientId: string;
+  clientSecret?: string;       // simplest; rotate before it expires
+  certPath?: string;           // preferred: PEM private key of the certificate uploaded to the app registration
+  certThumbprint?: string;     // SHA-1 thumbprint of that certificate (hex, as shown in Entra)
+  authorityHost: string;       // https://login.microsoftonline.com
+  graphBase: string;           // https://graph.microsoft.com/v1.0
+}
+
+export interface EntraConfig {
+  tenantId: string;
+  clientId: string;
+  clientSecret?: string;
+  certPath?: string;
+  certThumbprint?: string;
+  authorityHost: string;
+  redirectUri: string;         // <publicUrl>/api/auth/entra/callback
+}
+
+function env(name: string): string | undefined {
+  const v = process.env[name];
+  return v === undefined || v === '' ? undefined : v;
+}
+function required(name: string): string {
+  const v = env(name);
+  if (!v) throw new Error(`${name} must be set.`);
+  return v;
+}
+
+function loadStorage(): StorageConfig {
+  const kind = env('PB_STORAGE') ?? 'local';
+  if (kind === 'local') return { kind };
+  if (kind !== 'sharepoint') throw new Error('PB_STORAGE must be "sharepoint" or "local".');
+  const graph: GraphCredentials = {
+    tenantId: required('PB_GRAPH_TENANT_ID'),
+    clientId: required('PB_GRAPH_CLIENT_ID'),
+    clientSecret: env('PB_GRAPH_CLIENT_SECRET'),
+    certPath: env('PB_GRAPH_CERT_KEY_FILE'),
+    certThumbprint: env('PB_GRAPH_CERT_THUMBPRINT'),
+    authorityHost: env('PB_GRAPH_AUTHORITY') ?? 'https://login.microsoftonline.com',
+    graphBase: env('PB_GRAPH_BASE') ?? 'https://graph.microsoft.com/v1.0',
+  };
+  if (!graph.clientSecret && !(graph.certPath && graph.certThumbprint))
+    throw new Error('SharePoint storage needs PB_GRAPH_CERT_KEY_FILE + PB_GRAPH_CERT_THUMBPRINT (preferred) or PB_GRAPH_CLIENT_SECRET.');
+  return {
+    kind,
+    graph,
+    siteId: required('PB_SHAREPOINT_SITE_ID'),
+    driveId: required('PB_SHAREPOINT_DRIVE_ID'),
+    rootFolder: (env('PB_SHAREPOINT_ROOT') ?? 'Pilot Binders').replace(/^\/+|\/+$/g, ''),
+    encryptFiles: env('PB_SHAREPOINT_ENCRYPT') === 'true',
+  };
+}
+
+function loadEntra(publicUrl: string): EntraConfig | undefined {
+  const clientId = env('PB_ENTRA_CLIENT_ID');
+  if (!clientId) return undefined;
+  const e: EntraConfig = {
+    tenantId: required('PB_ENTRA_TENANT_ID'),
+    clientId,
+    clientSecret: env('PB_ENTRA_CLIENT_SECRET'),
+    certPath: env('PB_ENTRA_CERT_KEY_FILE'),
+    certThumbprint: env('PB_ENTRA_CERT_THUMBPRINT'),
+    authorityHost: env('PB_ENTRA_AUTHORITY') ?? 'https://login.microsoftonline.com',
+    redirectUri: env('PB_ENTRA_REDIRECT_URI') ?? `${publicUrl.replace(/\/$/, '')}/api/auth/entra/callback`,
+  };
+  if (!e.clientSecret && !(e.certPath && e.certThumbprint))
+    throw new Error('Entra sign-in needs PB_ENTRA_CERT_KEY_FILE + PB_ENTRA_CERT_THUMBPRINT or PB_ENTRA_CLIENT_SECRET.');
+  return e;
+}
+
+function readKey(): Buffer {
+  const fromEnv = process.env.PB_MASTER_KEY;
+  const file = process.env.PB_MASTER_KEY_FILE;
+  const raw = fromEnv ?? (file ? fs.readFileSync(file, 'utf8').trim() : undefined);
+  if (!raw) throw new Error('PB_MASTER_KEY or PB_MASTER_KEY_FILE must be set (32 random bytes, base64). Run `npm run setup` to create one.');
+  const key = Buffer.from(raw, 'base64');
+  if (key.length !== 32) throw new Error('The master key must be exactly 32 bytes (base64-encoded).');
+  return key;
+}
+
+export function loadConfig(overrides: Partial<Config> = {}): Config {
+  const dataDir = path.resolve(process.env.PB_DATA_DIR ?? './data');
+  const cfg: Config = {
+    dataDir,
+    backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
+    port: Number(process.env.PB_PORT ?? 8443),
+    host: process.env.PB_HOST ?? '127.0.0.1',
+    publicUrl: process.env.PB_PUBLIC_URL ?? 'https://localhost:8443',
+    masterKey: overrides.masterKey ?? readKey(),
+    trustProxy: process.env.PB_TRUST_PROXY === 'true',
+    tlsCert: process.env.PB_TLS_CERT,
+    tlsKey: process.env.PB_TLS_KEY,
+    smtp: process.env.PB_SMTP_HOST ? {
+      host: process.env.PB_SMTP_HOST,
+      port: Number(process.env.PB_SMTP_PORT ?? 587),
+      secure: process.env.PB_SMTP_SECURE === 'true',
+      user: process.env.PB_SMTP_USER,
+      pass: process.env.PB_SMTP_PASS,
+      from: process.env.PB_SMTP_FROM ?? 'Pilot Binder <no-reply@localhost>',
+    } : undefined,
+    timezone: process.env.PB_TIMEZONE ?? 'America/Winnipeg',
+    devInsecureCookies: process.env.PB_DEV_INSECURE_COOKIES === 'true',
+    storage: overrides.storage ?? loadStorage(),
+    entra: undefined,
+    authModes: ['local'],
+    ...overrides,
+  };
+  if (!('entra' in overrides)) cfg.entra = loadEntra(cfg.publicUrl);
+  if (!overrides.authModes) {
+    const modes = (env('PB_AUTH_MODES') ?? (cfg.entra ? 'entra,local' : 'local')).split(',').map((m) => m.trim());
+    cfg.authModes = modes.filter((m): m is 'local' | 'entra' => m === 'local' || m === 'entra');
+    if (cfg.authModes.includes('entra') && !cfg.entra) throw new Error('PB_AUTH_MODES includes entra but PB_ENTRA_CLIENT_ID is not set.');
+    if (cfg.authModes.length === 0) throw new Error('PB_AUTH_MODES must include local and/or entra.');
+  }
+  fs.mkdirSync(cfg.dataDir, { recursive: true });
+  return cfg;
+}

@@ -1,0 +1,343 @@
+// Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
+// and the pilot's own phone screens (/my/...).
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { guard, idParam, HttpError } from './util.js';
+import { nowIso } from '../db/db.js';
+import { issueLink, revokeAllSessions } from '../security/auth.js';
+import { encryptText, decryptText } from '../security/crypto.js';
+import { binderFor, overallStatus, whyFor } from '../lib/binder.js';
+import { previewSync, applySync } from '../lib/assignment.js';
+import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
+import { getSettings } from '../lib/settings.js';
+import { createRecord, previewExpiry } from '../lib/records.js';
+import type { Actor } from '../security/permissions.js';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const ProfileBody = z.object({
+  dob: isoDate.optional(), phone: z.string().max(40).optional(), email: z.string().email().max(200).or(z.literal('')).optional(),
+  address: z.string().max(300).optional(), emergencyName: z.string().max(120).optional(), emergencyPhone: z.string().max(40).optional(),
+  licenceNumber: z.string().max(40).optional(), passportNumber: z.string().max(40).optional(), base: z.string().max(60).optional(),
+  licenceType: z.enum(['ATPL', 'CPL', 'MPL', 'PPL']).optional(), singlePilotPax: z.boolean().optional(),
+}).strict();
+
+export async function pilotRoutes(app: FastifyInstance) {
+  const ctx = app.ctx;
+  const { db, key, cfg } = ctx;
+  const g = guard(ctx);
+
+  /** Which pilots this person may see at all. */
+  function visiblePilotIds(a: Actor): Set<number> | null {
+    if (a.role === 'admin' || a.role === 'chief_pilot' || a.role === 'auditor') return null; // all
+    if (a.role === 'training_captain') return new Set((db.prepare('SELECT DISTINCT pt.pilot_id FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.fleet = ?').all(a.fleet) as any[]).map((r) => r.pilot_id));
+    return new Set(a.pilotId ? [a.pilotId] : []);
+  }
+  const pilotOr404 = (id: number) => { const p = getPilot(db, id); if (!p) throw new HttpError(404, 'No such pilot'); return p; };
+
+  /** Binder items as this person may see them. */
+  function binderView(a: Actor, pilotId: number) {
+    const s = getSettings(db);
+    const own = a.pilotId === pilotId && a.role === 'pilot';
+    return binderFor(db, pilotId)
+      .filter((i) => !(a.role === 'training_captain' && i.personal))
+      .filter((i) => a.role !== 'training_captain' || ctx.policy.can(a, 'record.view', { pilotId, itemId: i.itemId }))
+      .map((i) => ({
+        ...i,
+        record: i.record && { ...i.record, documentId: own && !s.pilotsCanSeeDocs ? null : i.record.documentId },
+      }));
+  }
+
+  // ---------- List ----------
+  app.get('/pilots', async (req) => {
+    const a = g.allow(req, 'pilots.list');
+    const q = z.object({ status: z.enum(['active', 'offboarded', 'all']).default('active') }).parse(req.query);
+    const vis = visiblePilotIds(a);
+    const rows = db.prepare(`SELECT id, name, status, licence_type, onboarded_at, offboarded_at, user_id FROM pilots ${q.status === 'all' ? '' : 'WHERE status = ?'} ORDER BY name`).all(...(q.status === 'all' ? [] : [q.status])) as any[];
+    const tagQ = db.prepare('SELECT t.id, t.name, t.color FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? ORDER BY t.name');
+    return rows.filter((p) => !vis || vis.has(p.id)).map((p) => {
+      const items = binderView(a, p.id);
+      const active = items.filter((i) => i.assignment === 'active');
+      const next = active.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
+      return {
+        ...p, tags: tagQ.all(p.id), status: p.status, overall: overallStatus(items),
+        counts: { items: active.length, expired: active.filter((i) => i.status === 'expired').length, missing: active.filter((i) => i.status === 'missing').length, due: active.filter((i) => i.status === 'due30').length, pending: active.reduce((n, i) => n + i.pending, 0) },
+        next: next ? { item: next.name, on: next.record?.expiresOn, daysLeft: next.daysLeft } : null,
+      };
+    });
+  });
+
+  // ---------- Onboarding ----------
+  const OnboardBody = z.object({
+    name: z.string().min(1).max(120), email: z.string().email().max(200), tagIds: z.array(z.number().int()).default([]),
+    licenceType: z.enum(['ATPL', 'CPL', 'MPL', 'PPL']).default('CPL'), singlePilotPax: z.boolean().default(false), dob: isoDate.optional(),
+    onboardedAt: isoDate.optional(),
+  });
+  app.post('/pilots/onboard-preview', async (req) => {
+    g.allow(req, 'pilots.onboard');
+    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    // Preview for a pilot who has nothing yet (id 0 never exists).
+    return previewSync(db, 0, b.tagIds).filter((c) => c.change !== 'archived');
+  });
+  app.post('/pilots', async (req) => {
+    g.allow(req, 'pilots.onboard');
+    const b = OnboardBody.parse(req.body);
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(b.email)) throw new HttpError(409, 'Someone already uses that email.');
+    const r = db.transaction(() => {
+      const userId = Number(db.prepare("INSERT INTO users (email, name, role) VALUES (?, ?, 'pilot')").run(b.email, b.name).lastInsertRowid);
+      const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')
+        .run(userId, b.name, folderName(db, b.name), b.licenceType, +b.singlePilotPax, b.onboardedAt ?? nowIso().slice(0, 10)).lastInsertRowid);
+      if (b.dob) setProfile(db, key, pilotId, { dob: b.dob });
+      setPilotTags(db, pilotId, b.tagIds);
+      const changes = applySync(db, pilotId, 'Onboarded');
+      return { userId, pilotId, assigned: changes.length, token: issueLink(db, userId, 'invite') };
+    })();
+    g.log(req, 'pilot.onboarded', 'pilot', r.pilotId, { tags: b.tagIds, assigned: r.assigned });
+    const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${r.token}`;
+    let emailed = false;
+    if (ctx.mailer.enabled) {
+      emailed = await ctx.mailer.send(b.email, 'Your Pilot Binder account', `Hello ${b.name},\n\nYour Pilot Binder account is ready. Set your password here (link works for 7 days):\n${link}\n\nAfter that, add the app to your phone's home screen to scan and send documents.`).then(() => true, () => false);
+    }
+    return { pilotId: r.pilotId, assigned: r.assigned, emailed, link: emailed ? undefined : link };
+  });
+
+  // ---------- Offboarding (nothing is deleted: the binder is frozen and kept for audits) ----------
+  app.post('/pilots/:id/offboard', async (req) => {
+    g.allow(req, 'pilots.offboard');
+    const id = idParam(req);
+    const p = pilotOr404(id);
+    if (p.status === 'offboarded') throw new HttpError(400, 'Already offboarded.');
+    const b = z.object({ reason: z.string().min(1).max(500), date: isoDate.optional() }).parse(req.body);
+    db.transaction(() => {
+      db.prepare("UPDATE pilots SET status = 'offboarded', offboarded_at = ? WHERE id = ?").run(b.date ?? nowIso().slice(0, 10), id);
+      if (p.user_id) { db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(p.user_id); revokeAllSessions(db, p.user_id); }
+    })();
+    let archived = true;
+    try { await ctx.docs.archivePilot(id); } catch (e) { archived = false; req.log.warn(e, 'archive folder move failed; will show in storage check'); }
+    g.log(req, 'pilot.offboarded', 'pilot', id, { reason: b.reason, foldersMoved: archived });
+    return { ok: true, foldersMoved: archived };
+  });
+  app.post('/pilots/:id/reinstate', async (req) => {
+    g.allow(req, 'pilots.onboard');
+    const id = idParam(req);
+    const p = pilotOr404(id);
+    db.transaction(() => {
+      db.prepare("UPDATE pilots SET status = 'active', offboarded_at = NULL WHERE id = ?").run(id);
+      if (p.user_id) db.prepare("UPDATE users SET status = 'active' WHERE id = ? AND status = 'disabled'").run(p.user_id);
+      applySync(db, id, 'Reinstated');
+    })();
+    g.log(req, 'pilot.reinstated', 'pilot', id);
+    return { ok: true };
+  });
+
+  // ---------- Binder ----------
+  app.get('/pilots/:id', async (req) => {
+    const id = idParam(req);
+    const a = g.allow(req, 'pilot.view', { pilotId: id });
+    const p = pilotOr404(id);
+    const items = binderView(a, id);
+    const tags = db.prepare('SELECT t.id, t.name, t.color, t.fleet FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? ORDER BY t.name').all(id);
+    const sections = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
+    return {
+      id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
+      tags, overall: overallStatus(items),
+      sections: sections.map((s) => ({ ...s, items: items.filter((i) => i.sectionNum === s.num) })).filter((s) => s.items.length),
+      canSeeDocuments: ctx.policy.can(a, 'document.view', { pilotId: id }),
+    };
+  });
+
+  // Every version of one item, oldest first (the initial and each recurrent).
+  app.get('/pilots/:id/items/:itemId/history', async (req) => {
+    const id = idParam(req);
+    const itemId = Number((req.params as any).itemId);
+    const a = g.allow(req, 'record.view', { pilotId: id, itemId });
+    const docs = ctx.policy.can(a, 'document.view', { pilotId: id, itemId });
+    const rows = db.prepare(`SELECT r.id, r.completed_on, r.expires_on, r.explanation, r.status, r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.decided_at, r.decision_note,
+      e.name AS entered_by, d.name AS decided_by FROM records r JOIN users e ON e.id = r.entered_by LEFT JOIN users d ON d.id = r.decided_by
+      WHERE r.pilot_id = ? AND r.item_id = ? ORDER BY r.id`).all(id, itemId) as any[];
+    return rows.map((r) => ({ ...r, document_id: docs ? r.document_id : null }));
+  });
+
+  // ---------- Tags (with auto-sync) ----------
+  app.post('/pilots/:id/tags/preview', async (req) => {
+    const id = idParam(req);
+    g.allow(req, 'pilots.editTags', { pilotId: id });
+    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    return previewSync(db, id, b.tagIds);
+  });
+  app.put('/pilots/:id/tags', async (req) => {
+    const id = idParam(req);
+    g.allow(req, 'pilots.editTags', { pilotId: id });
+    pilotOr404(id);
+    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    const before = pilotTagIds(db, id);
+    const changes = db.transaction(() => {
+      setPilotTags(db, id, b.tagIds);
+      return getSettings(db).autoSync ? applySync(db, id, 'Tags changed') : [];
+    })();
+    g.log(req, 'pilot.tags_changed', 'pilot', id, { before, after: b.tagIds, changes });
+    return { changes };
+  });
+  app.post('/pilots/:id/sync', async (req) => {
+    const id = idParam(req);
+    g.allow(req, 'pilots.editTags', { pilotId: id });
+    const changes = db.transaction(() => applySync(db, id, 'Manual sync'))();
+    g.log(req, 'pilot.synced', 'pilot', id, { changes });
+    return { changes };
+  });
+
+  // ---------- Profile ----------
+  function profileFor(a: Actor, pilotId: number) {
+    const p = pilotOr404(pilotId);
+    const prof = getProfile(key, p);
+    const full = a.role === 'admin' || a.pilotId === pilotId;
+    const shown: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(prof)) shown[k] = !full && MASKED_FIELDS.has(k) ? mask(v as string) : v;
+    const pending = db.prepare("SELECT id, field, requested_at FROM profile_changes WHERE pilot_id = ? AND status = 'pending'").all(pilotId) as any[];
+    return { ...shown, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, name: p.name, pendingFields: pending.map((x) => x.field) };
+  }
+  async function updateProfile(req: FastifyRequest, pilotId: number) {
+    const a = g.allow(req, 'pilot.editProfile', { pilotId });
+    const p = pilotOr404(pilotId);
+    const b = ProfileBody.parse(req.body);
+    const self = a.role === 'pilot';
+    if (self && !getSettings(db).pilotsCanEditProfile) throw new HttpError(403, 'Profile changes are turned off. Ask an admin.');
+    const now: Partial<Profile> = {}; const queued: string[] = [];
+    const current = { ...getProfile(key, p), licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax } as Record<string, unknown>;
+    db.transaction(() => {
+      for (const [k, v] of Object.entries(b)) {
+        if (v === undefined || current[k] === v) continue;
+        if (self && APPROVAL_FIELDS.has(k)) {
+          // Moves expiry dates, so it waits for an admin or chief pilot.
+          db.prepare("UPDATE profile_changes SET status = 'declined', decided_at = ? WHERE pilot_id = ? AND field = ? AND status = 'pending'").run(nowIso(), pilotId, k);
+          db.prepare('INSERT INTO profile_changes (pilot_id, field, new_value_enc, requested_by, requested_at) VALUES (?,?,?,?,?)').run(pilotId, k, encryptText(key, JSON.stringify(v)), a.id, nowIso());
+          queued.push(k);
+        } else if (k === 'licenceType') db.prepare('UPDATE pilots SET licence_type = ? WHERE id = ?').run(v, pilotId);
+        else if (k === 'singlePilotPax') db.prepare('UPDATE pilots SET single_pilot_pax = ? WHERE id = ?').run(v ? 1 : 0, pilotId);
+        else (now as any)[k] = v;
+      }
+      if (Object.keys(now).length) setProfile(db, key, pilotId, now);
+    })();
+    // Field names only: values are personal and stay out of the audit log.
+    g.log(req, 'profile.updated', 'pilot', pilotId, { changed: Object.keys(now), queuedForApproval: queued });
+    return { saved: Object.keys(now), waitingForApproval: queued };
+  }
+  app.get('/pilots/:id/profile', async (req) => { const id = idParam(req); const a = g.allow(req, 'pilot.viewProfile', { pilotId: id }); return profileFor(a, id); });
+  app.patch('/pilots/:id/profile', async (req) => updateProfile(req, idParam(req)));
+
+  app.get('/profile-changes', async (req) => {
+    g.allow(req, 'pilot.approveProfile');
+    const rows = db.prepare(`SELECT c.id, c.pilot_id, p.name AS pilot, c.field, c.new_value_enc, c.requested_at, u.name AS requested_by FROM profile_changes c
+      JOIN pilots p ON p.id = c.pilot_id JOIN users u ON u.id = c.requested_by WHERE c.status = 'pending' ORDER BY c.requested_at`).all() as any[];
+    return rows.map(({ new_value_enc, ...r }) => {
+      const p = getPilot(db, r.pilot_id)!;
+      const cur = { ...getProfile(key, p), licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax } as any;
+      return { ...r, from: cur[r.field] ?? null, to: JSON.parse(decryptText(key, new_value_enc)) };
+    });
+  });
+  app.post('/profile-changes/:id/decide', async (req) => {
+    const a = g.allow(req, 'pilot.approveProfile');
+    const id = idParam(req);
+    const b = z.object({ approve: z.boolean() }).parse(req.body);
+    const c = db.prepare("SELECT * FROM profile_changes WHERE id = ? AND status = 'pending'").get(id) as any;
+    if (!c) throw new HttpError(404, 'Nothing pending with that id.');
+    if (c.requested_by === a.id) throw new HttpError(403, 'You cannot approve your own change.');
+    const value = JSON.parse(decryptText(key, c.new_value_enc));
+    let recalculated = 0;
+    db.transaction(() => {
+      db.prepare('UPDATE profile_changes SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?').run(b.approve ? 'approved' : 'declined', a.id, nowIso(), id);
+      if (!b.approve) return;
+      if (c.field === 'licenceType') db.prepare('UPDATE pilots SET licence_type = ? WHERE id = ?').run(value, c.pilot_id);
+      else if (c.field === 'singlePilotPax') db.prepare('UPDATE pilots SET single_pilot_pax = ? WHERE id = ?').run(value ? 1 : 0, c.pilot_id);
+      else setProfile(db, key, c.pilot_id, { [c.field]: value });
+      // These facts drive the medical rule: recalculate any current medical and queue the corrected date for approval.
+      const meds = db.prepare(`SELECT r.* FROM records r JOIN training_items i ON i.id = r.item_id WHERE r.pilot_id = ? AND i.rule = 'medical' AND r.status = 'approved'`).all(c.pilot_id) as any[];
+      for (const m of meds) {
+        const calc = previewExpiry(db, key, { pilotId: c.pilot_id, itemId: m.item_id, completedOn: m.completed_on });
+        if (calc.expiresOn !== m.expires_on) {
+          const r = createRecord(db, key, { pilotId: c.pilot_id, itemId: m.item_id, completedOn: m.completed_on, documentId: m.document_id, note: `Recalculated after ${c.field} changed` }, c.requested_by);
+          db.prepare('UPDATE records SET replaces_id = ? WHERE id = ?').run(m.id, r.id);
+          recalculated++;
+        }
+      }
+    })();
+    g.log(req, b.approve ? 'profile.change_approved' : 'profile.change_declined', 'pilot', c.pilot_id, { field: c.field, recalculatedMedicals: recalculated });
+    return { ok: true, recalculated };
+  });
+
+  // ---------- Documents ----------
+  async function readUpload(req: FastifyRequest) {
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No file was sent.');
+    const data = await file.toBuffer();
+    if (file.file.truncated) throw new HttpError(413, 'Files must be 25 MB or smaller.');
+    const fields: Record<string, string> = {};
+    for (const [k, v] of Object.entries(file.fields)) { const f = v as any; if (f && f.type === 'field') fields[k] = String(f.value); }
+    return { data, filename: file.filename, fields };
+  }
+
+  app.post('/pilots/:id/documents', async (req) => {
+    const id = idParam(req);
+    pilotOr404(id);
+    const up = await readUpload(req);
+    const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
+    const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
+    const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any)?.section_id ?? null : up.fields.sectionId ? Number(up.fields.sectionId) : null;
+    const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
+    g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
+    const stored = await ctx.docs.flush(doc.id);
+    return { ...doc, stored };
+  });
+
+  app.get('/documents/:id', async (req, reply) => {
+    const id = idParam(req);
+    const meta = db.prepare('SELECT d.pilot_id, d.uploaded_by, (SELECT item_id FROM records WHERE document_id = d.id LIMIT 1) AS item_id FROM documents d WHERE d.id = ?').get(id) as any;
+    if (!meta) throw new HttpError(404, 'No such document');
+    const a = g.allow(req, 'document.view', { pilotId: meta.pilot_id, itemId: meta.item_id ?? undefined });
+    if (a.role === 'training_captain' && meta.item_id == null && meta.uploaded_by !== a.id) throw new HttpError(403, 'Not allowed: document.view');
+    const d = await ctx.docs.read(id);
+    g.log(req, 'document.viewed', 'document', id, { pilotId: meta.pilot_id, source: d!.source });
+    reply.header('content-type', d!.mime);
+    reply.header('content-disposition', `${(req.query as any).download ? 'attachment' : 'inline'}; filename="${d!.filename.replace(/"/g, '')}"`);
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('content-security-policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox");
+    reply.header('cross-origin-resource-policy', 'same-origin');
+    return reply.send(d!.data);
+  });
+
+  // ---------- The pilot's own screens ----------
+  app.get('/my/binder', async (req) => {
+    const a = g.allow(req, 'pilot.view', { pilotId: req.actor?.pilotId ?? -1 });
+    const items = binderView(a, a.pilotId!).filter((i) => i.assignment === 'active');
+    const why = whyFor(db, a.pilotId!);
+    return {
+      overall: overallStatus(items),
+      items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: why(i.itemId), documentId: i.record?.documentId ?? null }))
+        .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
+      canUpload: getSettings(db).pilotsCanUpload,
+    };
+  });
+  app.post('/my/submit', async (req) => {
+    const pilotId = req.actor?.pilotId ?? -1;
+    const up = await readUpload(req);
+    const f = z.object({ itemId: z.coerce.number().int(), completedOn: isoDate.optional(), documentExpiry: isoDate.optional(), note: z.string().max(500).optional() }).parse(up.fields);
+    const a = g.allow(req, 'record.create', { pilotId, itemId: f.itemId });
+    g.allow(req, 'document.upload', { pilotId, itemId: f.itemId });
+    if (!getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
+    if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, f.itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
+    const sectionId = (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(f.itemId) as any).section_id;
+    const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
+    const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);
+    g.log(req, 'record.submitted', 'record', rec.id, { pilotId, itemId: f.itemId, documentId: doc.id });
+    await ctx.docs.flush(doc.id);
+    // The pilot sees the date the rules give, but not the document once it is sent.
+    return { recordId: rec.id, expiresOn: rec.expiresOn, steps: rec.steps, status: 'pending' };
+  });
+  app.post('/my/preview', async (req) => {
+    const pilotId = req.actor?.pilotId ?? -1;
+    const b = z.object({ itemId: z.number().int(), completedOn: isoDate.optional(), documentExpiry: isoDate.optional() }).parse(req.body);
+    g.allow(req, 'record.create', { pilotId, itemId: b.itemId });
+    return previewExpiry(db, key, { pilotId, ...b });
+  });
+  app.get('/my/profile', async (req) => { const pilotId = req.actor?.pilotId ?? -1; const a = g.allow(req, 'pilot.viewProfile', { pilotId }); return profileFor(a, pilotId); });
+  app.patch('/my/profile', async (req) => updateProfile(req, req.actor?.pilotId ?? -1));
+}

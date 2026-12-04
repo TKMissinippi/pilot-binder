@@ -1,0 +1,38 @@
+// Service entry point. Started by the Windows service wrapper (or Docker); see docs/DEPLOYMENT.md.
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadConfig } from './config.js';
+import { makeContext } from './bootstrap.js';
+import { buildApp } from './app.js';
+import { startScheduler } from './jobs/scheduler.js';
+import { VERSION } from './version.js';
+
+async function main() {
+  const cfg = loadConfig();
+  if (!cfg.tlsCert && !cfg.trustProxy && !cfg.devInsecureCookies && cfg.host !== '127.0.0.1' && cfg.host !== 'localhost')
+    throw new Error('Refusing to listen on a network address without TLS. Set PB_TLS_CERT/PB_TLS_KEY, or put the reverse proxy in front (PB_TRUST_PROXY=true, PB_HOST=127.0.0.1).');
+  const ctx = makeContext(cfg);
+  const app = await buildApp(ctx);
+  const check = await ctx.docs.store.check();
+  app.log.info({ version: VERSION, storage: cfg.storage.kind, storeCheck: check, auth: cfg.authModes }, 'Pilot Binder starting');
+  if (!check.ok) app.log.error(check, 'Document store is not reachable. Uploads will queue on the server until it is.');
+  const pidFile = path.join(cfg.dataDir, 'server.pid');
+  fs.writeFileSync(pidFile, String(process.pid));
+  const jobs = startScheduler(ctx, app.log);
+  await app.listen({ port: cfg.port, host: cfg.host });
+  const stop = async (sig: string) => {
+    app.log.info(`${sig}: shutting down`);
+    jobs.stop();
+    await app.close();
+    ctx.db.close();
+    fs.rmSync(pidFile, { force: true });
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void stop('SIGINT'));
+  process.on('SIGTERM', () => void stop('SIGTERM'));
+}
+
+main().catch((e) => {
+  console.error(`Pilot Binder failed to start: ${e.message}`);
+  process.exit(1);
+});
