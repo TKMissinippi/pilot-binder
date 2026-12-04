@@ -5,14 +5,16 @@
   "description": "Self-hosted pilot records, training assignment and expiry tracking",
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "pilot"
   ],
   "scripts": {
-    "build": "npm run build -w web && npm run build -w server",
+    "build": "npm run build -w web && npm run build -w pilot && npm run build -w server",
     "start": "npm run start -w server",
     "dev": "npm run dev -w server",
-    "test": "npm test -w server",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+    "test": "npm test -w server && npm test -w pilot",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web && npm run typecheck -w pilot",
+    "e2e:pilot": "npm run e2e -w pilot"
   },
   "engines": {
     "node": ">=22"

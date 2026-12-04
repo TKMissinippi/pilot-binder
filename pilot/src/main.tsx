@@ -1,0 +1,126 @@
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { api, ApiError, goToSignIn, type Me, type MyBinder, type Submission } from './api';
+import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
+import { navigate, usePath } from './router';
+import { Loading, errText } from './ui';
+import { StatusScreen } from './screens/Status';
+import { ItemScreen } from './screens/Item';
+import { ScanScreen } from './screens/Scan';
+import { AlertsScreen } from './screens/Alerts';
+import { ProfileScreen } from './screens/Profile';
+import './styles.css';
+
+function App() {
+  const path = usePath();
+  const [me, setMe] = useState<Me | null>(null);
+  const [binder, setBinder] = useState<MyBinder | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [subs, setSubs] = useState<Submission[]>([]);
+  const [hasDraft, setHasDraft] = useState(false);
+  // When there is no signal: the last dates this phone saw, and when.
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const m = await api.get<Me>('/me');
+      if (m.role !== 'pilot' || !m.pilotId) { location.replace('/'); return; } // staff use the main app
+      const b = await api.get<MyBinder>('/my/binder');
+      setMe(m); setBinder(b); setError(null); setOfflineSince(null);
+      saveBinder(m.id, m.name, b);
+      api.get<Submission[]>('/my/submissions').then(setSubs, () => {});
+      loadDraft(m.id).then((d) => setHasDraft(!!d));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return;
+      const cached = e instanceof ApiError && e.status === 0 ? loadBinder() : null;
+      if (cached) {
+        setMe((cur) => cur ?? ({ id: cached.userId, name: cached.name, email: '', role: 'pilot', pilotId: -1, unread: 0, settings: { idleMinutes: 0, pilotsCanSeeDocs: false, pilotsCanUpload: true, pilotsCanEditProfile: false } }));
+        setBinder((cur) => cur ?? cached.b);
+        setOfflineSince(cached.at);
+      } else setError(errText(e));
+    }
+  }, []);
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener('online', on);
+    return () => window.removeEventListener('online', on);
+  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+
+  // Fresh dates whenever the pilot comes back to the app.
+  useEffect(() => {
+    const f = () => { if (document.visibilityState === 'visible') void load(); };
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, [load]);
+
+  const signOut = useCallback(async () => {
+    await clearAll(); // nothing of the pilot's stays on the phone after signing out
+    await api.post('/auth/signout').catch(() => {});
+    goToSignIn();
+  }, []);
+  useIdleSignOut(me?.settings.idleMinutes ?? null, signOut);
+
+  if (!me || !binder) {
+    return <div className="boot"><img className="boot-logo" src="/pilot/missinippi-logo-600.png" alt="Missinippi Airways" />{error ? <Loading error={error} onRetry={() => void load()} /> : <Loading />}</div>;
+  }
+
+  const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/me') ? 'me' : 'status';
+  const itemMatch = path.match(/^\/item\/(\d+)/);
+  const scanItem = new URLSearchParams(location.search).get('item');
+  let screen;
+  if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} />;
+  else if (tab === 'scan') screen = <ScanScreen binder={binder} userId={me.id} itemId={scanItem ? Number(scanItem) : null} onSent={() => void load()} />;
+  else if (tab === 'alerts') screen = <AlertsScreen onRead={() => void load()} />;
+  else if (tab === 'me') screen = <ProfileScreen me={me} onSignOut={signOut} />;
+  else screen = <StatusScreen binder={binder} name={me.name} subs={subs} hasDraft={hasDraft} offlineSince={offlineSince} />;
+
+  return (
+    <div className="app">
+      <main>{screen}</main>
+      <nav className="tabs" aria-label="Main">
+        <Tab on={tab === 'status'} to="/" icon="◉" label="Status" />
+        <Tab on={tab === 'scan'} to="/scan" icon="⎙" label="Scan" />
+        <Tab on={tab === 'alerts'} to="/alerts" icon="🔔" label="Reminders" badge={me.unread} />
+        <Tab on={tab === 'me'} to="/me" icon="☺" label="My info" />
+      </nav>
+    </div>
+  );
+}
+
+function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: string; label: string; badge?: number }) {
+  return (
+    <a href={`/pilot${to === '/' ? '/' : to}`} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
+      onClick={(e) => { e.preventDefault(); navigate(to); }}>
+      <span className="tab-icon" aria-hidden="true">{icon}{badge ? <i className="tab-badge">{badge > 9 ? '9+' : badge}</i> : null}</span>
+      <span>{label}</span>
+    </a>
+  );
+}
+
+/** Signs out after the idle time the admin set (the server enforces the same limit). */
+function useIdleSignOut(minutes: number | null, signOut: () => void) {
+  const last = useRef(Date.now());
+  useEffect(() => {
+    if (!minutes) return;
+    const bump = () => { last.current = Date.now(); };
+    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
+    const check = () => { if (Date.now() - last.current > minutes * 60_000) signOut(); };
+    const t = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check); // phones pause timers in the background
+    return () => { evs.forEach((e) => window.removeEventListener(e, bump)); window.clearInterval(t); document.removeEventListener('visibilitychange', check); };
+  }, [minutes, signOut]);
+}
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  navigator.serviceWorker.register('/pilot/sw.js', { scope: '/pilot/' })
+    .then(() => navigator.serviceWorker.ready)
+    .then((reg) => {
+      const files = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src], link[rel=stylesheet], link[rel=modulepreload]')].map((e) => ('src' in e ? e.src : e.href));
+      reg.active?.postMessage({ cache: files });
+    })
+    .catch(() => { /* the app still works without it */ });
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

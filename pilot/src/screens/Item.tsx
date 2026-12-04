@@ -1,0 +1,36 @@
+import type { MyBinder } from '../api';
+import { navigate } from '../router';
+import { Header, STATUS_LABEL, daysText, fmt, tone } from '../ui';
+
+const RULE_TEXT: Record<string, string> = {
+  recurrent: 'Renewed on a fixed cycle from the date you complete it.',
+  medical: 'Set by your medical exam date, your age and your licence type (CAR 404.04).',
+  document: 'Expires on the date printed on the document.',
+  initial: 'Done once. It does not expire.',
+  evidence: 'Kept on file. It does not expire.',
+  confirm: 'The office is still confirming the renewal cycle for this item.',
+};
+
+export function ItemScreen({ binder, itemId }: { binder: MyBinder; itemId: number }) {
+  const i = binder.items.find((x) => x.itemId === itemId);
+  if (!i) return <div className="screen"><Header title="Not found" back={() => navigate('/')} /><p>This item is not in your binder.</p></div>;
+  return (
+    <div className="screen">
+      <Header title={i.name} back={() => history.length > 1 ? history.back() : navigate('/')} />
+      <section className={`hero small t-${tone(i.status)}`}>
+        <div className="hero-title">{STATUS_LABEL[i.status]}</div>
+        {i.expiresOn && <div className="hero-next">Expires <b>{fmt(i.expiresOn)}</b> · {daysText(i.daysLeft)}</div>}
+      </section>
+      <dl className="facts">
+        <div><dt>Section</dt><dd>{i.section}</dd></div>
+        <div><dt>Last completed</dt><dd>{fmt(i.completedOn)}</dd></div>
+        <div><dt>Expires</dt><dd>{i.expiresOn ? fmt(i.expiresOn) : 'No expiry'}</dd></div>
+        <div><dt>How the date is set</dt><dd>{RULE_TEXT[i.rule] ?? i.rule}</dd></div>
+        {i.why && <div><dt>Why you have this</dt><dd>{Array.isArray(i.why) ? i.why.join(', ') : i.why}</dd></div>}
+        {i.pending > 0 && <div><dt>Sent</dt><dd>{i.pending} document{i.pending === 1 ? '' : 's'} waiting for approval. The date above changes once it is approved.</dd></div>}
+      </dl>
+      <p className="muted small">Your documents are kept in your binder at the office. For privacy, they are not shown in this app.</p>
+      {binder.canUpload && <button className="btn primary block big" onClick={() => navigate(`/scan?item=${i.itemId}`)}>Scan and send a new document</button>}
+    </div>
+  );
+}

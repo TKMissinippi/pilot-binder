@@ -1,0 +1,342 @@
+// End-to-end check of the pilot phone app against the REAL server (same code as production: Fastify app,
+// SQLite database, rules engine, local document store), in a phone-sized Chromium with touch and a fake camera.
+//
+//   npm run e2e -w pilot          (builds the phone app first; builds the admin app too if it is missing)
+//   E2E_HEADED=1 npm run e2e -w pilot   to watch it
+//
+// Each check prints PASS/FAIL; the process exits 1 if any failed. Screenshots go to pilot/e2e/screenshots/.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Page, type BrowserContext } from 'playwright';
+import { PDFDocument } from 'pdf-lib';
+import { loadConfig } from '../../server/src/config.js';
+import { openDb, nowIso } from '../../server/src/db/db.js';
+import { makeContext } from '../../server/src/bootstrap.js';
+import { buildApp } from '../../server/src/app.js';
+import { memoryMailer } from '../../server/src/lib/mailer.js';
+import { LocalStore } from '../../server/src/storage/local.js';
+import { seedDemo } from '../../server/src/lib/demo.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '../..');
+const shots = path.join(here, 'screenshots');
+fs.rmSync(shots, { recursive: true, force: true });
+fs.mkdirSync(shots, { recursive: true });
+
+if (!fs.existsSync(path.join(root, 'web/dist/index.html'))) execSync('npm run build -w web', { cwd: root, stdio: 'inherit' });
+if (!fs.existsSync(path.join(root, 'pilot/dist/index.html'))) execSync('npm run build -w pilot', { cwd: root, stdio: 'inherit' });
+
+// ---------- A real server on a free port, with demo data ----------
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-e2e-'));
+const port = 18000 + Math.floor(Math.random() * 1000);
+const base = `http://127.0.0.1:${port}`;
+const cfg = loadConfig({ dataDir: dir, backupDir: path.join(dir, 'backups'), masterKey: crypto.randomBytes(32), publicUrl: base, storage: { kind: 'local' }, authModes: ['local'], entra: undefined, devInsecureCookies: true, port, host: '127.0.0.1' });
+const db = openDb(dir);
+const ctx = makeContext(cfg, { db, mailer: memoryMailer(), store: new LocalStore(dir) });
+const demo = await seedDemo(db, cfg.masterKey);
+const app = await buildApp(ctx, { logger: false, webDir: path.join(root, 'web/dist'), pilotDir: path.join(root, 'pilot/dist') });
+const pushed: unknown[] = [];
+app.push.setSender(async (_s, payload) => { pushed.push(JSON.parse(payload)); return { statusCode: 201 }; });
+await app.listen({ port, host: '127.0.0.1' });
+
+const PILOT = 'pilot1@demo.local';
+const pilot = db.prepare('SELECT u.id AS uid, p.id AS pid, p.name FROM users u JOIN pilots p ON p.user_id = u.id WHERE u.email = ?').get(PILOT) as { uid: number; pid: number; name: string };
+
+// ---------- Tiny runner ----------
+let failed = 0;
+const results: string[] = [];
+async function check(name: string, fn: () => Promise<void>) {
+  try { await fn(); results.push(`PASS  ${name}`); console.log(`PASS  ${name}`); }
+  catch (e) { failed++; results.push(`FAIL  ${name}: ${(e as Error).message.split('\n')[0]}`); console.log(`FAIL  ${name}\n      ${(e as Error).stack?.split('\n').slice(0, 4).join('\n      ')}`); }
+}
+const shot = (page: Page, name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: false });
+
+const browser = await chromium.launch({
+  headless: !process.env.E2E_HEADED,
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+});
+const phone = devices['iPhone 13'];
+async function newPhone(): Promise<{ c: BrowserContext; page: Page; errors: string[] }> {
+  // Chromium with an iPhone-sized screen, touch and a mobile user agent (WebKit-only quirks are covered in the notes).
+  const c = await browser.newContext({ ...phone, userAgent: devices['Pixel 7'].userAgent, baseURL: base, permissions: ['camera', 'notifications'] });
+  const page = await c.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  return { c, page, errors };
+}
+async function signIn(page: Page, email = PILOT) {
+  await page.goto('/pilot/');
+  await page.waitForURL(/\/signin/);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(demo.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/** A photo of a white page with "text" lines, tilted on a dark table, made in the browser as a JPEG. */
+async function pagePhoto(page: Page): Promise<Buffer> {
+  const b64 = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 1600;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#3a3329'; x.fillRect(0, 0, 1200, 1600);
+    x.save(); x.translate(600, 800); x.rotate(-0.08);
+    x.fillStyle = '#f4f1ea'; x.fillRect(-430, -580, 860, 1160);
+    x.fillStyle = '#222';
+    for (let i = 0; i < 22; i++) x.fillRect(-370, -520 + i * 48, 500 + ((i * 97) % 220), 12);
+    x.restore();
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+  });
+  return Buffer.from(b64, 'base64');
+}
+
+// ---------- The checks ----------
+const { c: ctxA, page, errors } = await newPhone();
+
+await check('opening the app signed out goes to the sign-in page, and signing in comes back to the phone app', async () => {
+  await signIn(page);
+  await page.waitForURL(`${base}/pilot/`);
+  await page.getByTestId('overall').waitFor();
+  await shot(page, '01-status');
+});
+
+await check('status screen shows the same items and dates as the server', async () => {
+  const binder = await (await page.request.get('/api/my/binder')).json();
+  assert.ok(binder.items.length > 0, 'demo pilot has items');
+  const rows = page.locator('.list-row');
+  assert.equal(await rows.count(), binder.items.length);
+  const soonest = binder.items.find((i: any) => i.expiresOn);
+  if (soonest) await page.getByText(soonest.name, { exact: true }).first().waitFor();
+  assert.equal(await page.locator('a[href*="/documents/"], iframe, embed').count(), 0, 'no documents shown to pilots');
+});
+
+await check('item detail opens, explains the date and goes back', async () => {
+  await page.locator('.list-row').first().click();
+  await page.waitForURL(/\/pilot\/item\/\d+/);
+  await page.getByText('How the date is set').waitFor();
+  await shot(page, '02-item');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForURL(`${base}/pilot/`);
+});
+
+let recurrentItem: { itemId: number; name: string };
+await check('scanner: camera photo, edge adjust, second page from photos, one PDF sent to the approval queue', async () => {
+  const binder = await (await page.request.get('/api/my/binder')).json();
+  recurrentItem = binder.items.find((i: any) => i.rule === 'recurrent');
+  assert.ok(recurrentItem, 'a recurrent item to send');
+  await page.getByRole('link', { name: 'Scan' }).click();
+  await page.waitForURL(/\/pilot\/scan/);
+  await shot(page, '03-scan-empty');
+  // Page 1: the live camera (Chromium's fake camera).
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  const shutter = page.getByRole('button', { name: 'Take photo' });
+  await shutter.waitFor();
+  await page.waitForFunction(() => !(document.querySelector('.shutter') as HTMLButtonElement)?.disabled);
+  await shot(page, '04-camera');
+  await shutter.click();
+  await page.getByRole('button', { name: 'Use page' }).waitFor();
+  // Drag the top-left corner inwards with a touch-style pointer.
+  const svg = page.getByTestId('crop-svg');
+  const box = (await svg.boundingBox())!;
+  const tl = await page.evaluate(() => { const c = document.querySelector('[data-testid=crop-svg] circle')!; return { x: Number(c.getAttribute('cx')), y: Number(c.getAttribute('cy')) }; });
+  await page.mouse.move(box.x + tl.x, box.y + tl.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + tl.x + 30, box.y + tl.y + 30, { steps: 5 });
+  await page.mouse.up();
+  const tl2 = await page.evaluate(() => Number(document.querySelector('[data-testid=crop-svg] circle')!.getAttribute('cx')));
+  assert.ok(Math.abs(tl2 - (tl.x + 30)) < 3, `corner moved (${tl.x} -> ${tl2})`);
+  await shot(page, '05-crop');
+  await page.getByRole('button', { name: 'Use page' }).click();
+  // Back at the camera, with one page; finish.
+  await page.getByText('1 page').waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  // Page 2: a photo of a tilted page, picked from the phone's photos. The page finder should find its edges.
+  const photo = await pagePhoto(page);
+  await page.getByTestId('pick-photos').setInputFiles({ name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: photo });
+  await page.getByRole('button', { name: 'Use page' }).waitFor();
+  const found = await page.evaluate(() => [...document.querySelectorAll('[data-testid=crop-svg] circle')].map((c) => [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))]));
+  const w = (await svg.boundingBox())!.width;
+  // A default crop is an exact 6% inset; a detected page is tilted, so its top corners differ in height.
+  assert.ok(Math.abs(found[0][1] - found[1][1]) > w * 0.02, `page edges detected (corners ${JSON.stringify(found)})`);
+  // The corner overlay must sit exactly on the photo (same size and place).
+  const ib = (await page.locator('.crop-img img').boundingBox())!, sb = (await svg.boundingBox())!;
+  assert.ok(Math.abs(ib.x - sb.x) < 1 && Math.abs(ib.width - sb.width) < 1 && Math.abs(ib.height - sb.height) < 1, `overlay aligned with photo (${JSON.stringify(ib)} vs ${JSON.stringify(sb)})`);
+  await shot(page, '06-crop-detected');
+  await page.getByRole('button', { name: 'Use page' }).click();
+  await page.getByText('2 pages').waitFor();
+  await shot(page, '07-pages');
+  await page.getByRole('button', { name: 'Next: choose what this is' }).click();
+  await page.getByTestId('item-select').selectOption(String(recurrentItem.itemId));
+  await page.getByTestId('date').fill(new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
+  await page.getByTestId('preview-date').waitFor();
+  await shot(page, '08-send');
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor({ timeout: 30_000 });
+  await shot(page, '09-sent');
+  // On the server: a pending record with a 2-page PDF in the document store.
+  const rec = db.prepare("SELECT id, document_id, status FROM records WHERE pilot_id = ? AND item_id = ? ORDER BY id DESC LIMIT 1").get(pilot.pid, recurrentItem.itemId) as any;
+  assert.equal(rec.status, 'pending');
+  const doc = await ctx.docs.read(rec.document_id);
+  assert.equal(doc!.mime, 'application/pdf');
+  const pdf = await PDFDocument.load(doc!.data);
+  assert.equal(pdf.getPageCount(), 2);
+  assert.ok(doc!.data.length < 6 * 1024 * 1024, `PDF is a sensible size (${doc!.data.length} bytes)`);
+  fs.writeFileSync(path.join(shots, 'sent.pdf'), doc!.data);
+});
+
+await check('the sent item shows as waiting for approval, and the admin approval queue has it', async () => {
+  await page.getByRole('button', { name: 'Back to my status' }).click();
+  await page.getByText('sent, waiting for approval').first().waitFor();
+  const queue = db.prepare("SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND status = 'pending'").get(pilot.pid) as { n: number };
+  assert.ok(queue.n >= 1);
+});
+
+await check('an unsent scan survives closing the app, and is offered again', async () => {
+  await page.goto('/pilot/scan');
+  await page.getByTestId('pick-photos').setInputFiles({ name: 'IMG_0002.jpg', mimeType: 'image/jpeg', buffer: await pagePhoto(page) });
+  await page.getByRole('button', { name: 'Use page' }).click();
+  await page.getByText('1 page', { exact: true }).waitFor();
+  await page.waitForTimeout(300); // saved in the background
+  await page.goto('/pilot/');
+  await page.getByText('You have a scan that was not sent yet').click();
+  await page.getByText('saved on this phone and have not been sent yet').waitFor();
+  await page.getByText('1 page', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Remove page 1' }).click(); // leave nothing behind for the next checks
+  await page.waitForTimeout(300);
+});
+
+await check('a rejected document shows the reason and a way to send it again', async () => {
+  const rec = db.prepare("SELECT id FROM records WHERE pilot_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").get(pilot.pid) as { id: number };
+  const admin = db.prepare("SELECT id FROM users WHERE email = 'admin@demo.local'").get() as { id: number };
+  db.prepare("UPDATE records SET status = 'rejected', decided_by = ?, decided_at = ?, decision_note = 'Page 2 is blurry, please rescan' WHERE id = ?").run(admin.id, nowIso(), rec.id);
+  await page.goto('/pilot/');
+  await page.getByText('Reason: Page 2 is blurry, please rescan').waitFor();
+  await page.getByRole('button', { name: 'Send again' }).first().click();
+  await page.waitForURL(/\/pilot\/scan\?item=\d+/);
+});
+
+await check('with no signal, the app still opens and shows the last dates it saw', async () => {
+  await page.goto('/pilot/');
+  await page.getByTestId('overall').waitFor();
+  await page.waitForTimeout(1500); // service worker caches the app files
+  await ctxA.setOffline(true);
+  await page.reload();
+  await page.getByText(/No connection\. Showing your dates as of/).waitFor({ timeout: 10_000 });
+  assert.ok(await page.locator('.brand img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), 'logo shows offline');
+  await shot(page, '12-offline');
+  await ctxA.setOffline(false);
+  await page.reload();
+  await page.getByTestId('overall').waitFor();
+  assert.equal(await page.getByText(/No connection/).count(), 0);
+});
+
+await check('a PDF file can be sent instead of scanning', async () => {
+  await page.goto(`/pilot/scan?item=${recurrentItem.itemId}`); // deep link + reload works
+  const pdf = await PDFDocument.create(); pdf.addPage([612, 792]);
+  await page.getByTestId('pick-pdf').setInputFiles({ name: 'certificate.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+  assert.equal(await page.getByTestId('item-select').inputValue(), String(recurrentItem.itemId), 'item from the link is preselected');
+  await page.getByTestId('preview-date').waitFor();
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();
+});
+
+await check('a document-type item asks for the printed expiry and refuses to send without it', async () => {
+  const binder = await (await page.request.get('/api/my/binder')).json();
+  const docItem = binder.items.find((i: any) => i.rule === 'document');
+  if (!docItem) return; // demo catalogue without one
+  await page.goto(`/pilot/scan?item=${docItem.itemId}`);
+  const pdf = await PDFDocument.create(); pdf.addPage([612, 792]);
+  await page.getByTestId('pick-pdf').setInputFiles({ name: 'passport.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+  await page.getByText('Expiry date printed on it').waitFor();
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await page.getByText('Enter the expiry date printed on the document.').waitFor();
+});
+
+await check('my information: a phone number saves at once; date of birth goes to approval', async () => {
+  await page.goto('/pilot/me');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Phone', { exact: true }).fill('306-555-0142');
+  await page.getByLabel(/Date of birth/).fill('1980-05-17');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText(/sent to the office for approval/).waitFor();
+  await page.getByText('306-555-0142').waitFor();
+  await page.getByText('Change waiting for approval').waitFor();
+  await shot(page, '10-profile');
+  const pend = db.prepare("SELECT field FROM profile_changes WHERE pilot_id = ? AND status = 'pending'").all(pilot.pid) as { field: string }[];
+  assert.deepEqual(pend.map((p) => p.field), ['dob']);
+});
+
+await check('reminders: unread badge, open one, mark all read', async () => {
+  const add = db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, 'x', 'app', ?, ?, ?, ?, 'delivered')");
+  add.run(pilot.uid, 'Medical expires in 30 days', 'Your medical expires on Jan 3, 2027. Book your exam.', `e2e-1-${Date.now()}`, nowIso());
+  add.run(pilot.uid, 'PPC due in 60 days', 'Your PPC expires on Feb 2, 2027.', `e2e-2-${Date.now()}`, nowIso());
+  await page.goto('/pilot/');
+  await page.locator('.tab-badge').waitFor();
+  await page.getByRole('link', { name: /Reminders/ }).click();
+  await page.getByText('Medical expires in 30 days').click();
+  await page.getByRole('button', { name: 'Mark all read' }).click();
+  await page.waitForFunction(() => !document.querySelector('.notices li.unread'));
+  await page.waitForFunction(() => !document.querySelector('.tab-badge'));
+  await page.getByTestId('push-state').waitFor();
+  await shot(page, '11-reminders');
+});
+
+await check('reminders reach a phone with notifications on (server push sweep)', async () => {
+  // Real push services are not reachable from the test machine, so subscribe through the API as a phone would.
+  const r = await page.request.post('/api/my/push', { headers: { 'x-pb-request': '1', origin: base }, data: { endpoint: 'https://push.example.com/e2e', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } } });
+  assert.equal(r.status(), 200);
+  db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, 'x', 'app', 'Passport expires in 90 days', 'Renew it soon.', ?, ?, 'delivered')").run(pilot.uid, `e2e-3-${Date.now()}`, nowIso());
+  await app.push.sweep();
+  assert.ok(pushed.some((p: any) => p.title === 'Passport expires in 90 days'));
+});
+
+await check('signing out removes the saved dates from the phone', async () => {
+  await page.goto('/pilot/me');
+  assert.ok(await page.evaluate(() => !!localStorage.getItem('pb.pilot.binder')));
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL(/\/signin/);
+  assert.equal(await page.evaluate(() => localStorage.getItem('pb.pilot.binder')), null);
+  await signIn(page);
+  await page.waitForURL(`${base}/pilot/`);
+});
+
+await check('when the session ends, the app sends the pilot back to sign in', async () => {
+  await page.getByTestId('overall').waitFor();
+  db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ?').run(nowIso(), pilot.uid);
+  await page.getByRole('link', { name: /Reminders/ }).click(); // its next request gets "please sign in"
+  await page.waitForURL(/\/signin/);
+});
+
+await check('staff who open /pilot/ are sent to the admin app', async () => {
+  const { c, page: p2 } = await newPhone();
+  await signIn(p2, 'admin@demo.local');
+  await p2.goto('/pilot/');
+  await p2.waitForURL((u) => !u.pathname.startsWith('/pilot'));
+  await c.close();
+});
+
+await check('the app installs: manifest, icons and service worker are served', async () => {
+  const m = await (await page.request.get('/pilot/manifest.webmanifest')).json();
+  assert.equal(m.start_url, '/pilot/');
+  for (const i of m.icons) assert.equal((await page.request.get(i.src)).status(), 200, i.src);
+  const sw = await page.request.get('/pilot/sw.js');
+  assert.equal(sw.status(), 200);
+  assert.match(sw.headers()['content-type'] ?? '', /javascript/);
+});
+
+await check('no script errors on any screen', async () => {
+  assert.deepEqual(errors, []);
+});
+
+await ctxA.close();
+await browser.close();
+await app.close();
+db.close();
+fs.rmSync(dir, { recursive: true, force: true });
+fs.writeFileSync(path.join(shots, 'results.txt'), results.join('\n') + '\n');
+console.log(`\n${results.length - failed} passed, ${failed} failed. Screenshots: ${path.relative(root, shots)}`);
+process.exit(failed ? 1 : 0);

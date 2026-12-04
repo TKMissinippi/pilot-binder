@@ -1,0 +1,125 @@
+// The pilot phone app's own endpoints (routes/me.ts, lib/push.ts): phone notifications, mark-all-read and
+// "what I sent". The browser side is covered by pilot/e2e (npm run e2e -w pilot).
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { testApp, pdfBytes } from './helpers/app.js';
+import { nowIso } from '../src/db/db.js';
+
+type T = Awaited<ReturnType<typeof testApp>>;
+let t: T;
+let sent: { endpoint: string; payload: any }[];
+beforeEach(async () => {
+  t = await testApp();
+  sent = [];
+  t.app.push.setSender(async (sub, payload) => {
+    if (sub.endpoint.includes('gone')) throw Object.assign(new Error('Gone'), { statusCode: 410 });
+    sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) });
+    return { statusCode: 201 };
+  });
+});
+afterEach(async () => { await t.close(); });
+
+const SUB = (name: string) => ({ endpoint: `https://push.example.com/${name}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+const notify = (userId: number, subject: string, key = subject) =>
+  t.db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, 'x', 'app', ?, 'Body text', ?, ?, 'delivered')").run(userId, subject, key, nowIso());
+
+describe('phone notifications', () => {
+  it('gives a stable public key and keeps the private key encrypted in settings', async () => {
+    const p = t.addPilot('Ann Air', ['BE20']);
+    const c = await t.login(p.email);
+    const k1 = (await c.get('/api/my/push/key')).body.publicKey;
+    const k2 = (await c.get('/api/my/push/key')).body.publicKey;
+    expect(k1).toMatch(/^[A-Za-z0-9_-]{80,}$/);
+    expect(k2).toBe(k1);
+    const row = JSON.parse((t.db.prepare("SELECT value FROM settings WHERE key = 'push.vapid'").get() as { value: string }).value);
+    expect(row.publicKey).toBe(k1);
+    expect(typeof row.enc).toBe('string'); // the rekey script re-encrypts any setting with an "enc" field
+    expect(JSON.stringify(row)).not.toContain('privateKey');
+  });
+
+  it('pushes each in-app reminder once to every phone of that user, and forgets phones that are gone', async () => {
+    const p = t.addPilot('Ann Air', ['BE20']);
+    const other = t.addPilot('Bob Base', ['BE20']);
+    const c = await t.login(p.email);
+    expect((await c.post('/api/my/push', SUB('phone1'))).status).toBe(200);
+    expect((await c.post('/api/my/push', SUB('gone'))).status).toBe(200);
+    notify(p.uid, 'Medical expires in 30 days');
+    notify(other.uid, 'Not for Ann');
+    const r1 = await t.app.push.sweep();
+    expect(r1).toEqual({ notifications: 1, phones: 1 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ endpoint: 'https://push.example.com/phone1', payload: { title: 'Medical expires in 30 days', body: 'Body text', url: '/pilot/alerts' } });
+    expect(await t.app.push.sweep()).toEqual({ notifications: 0, phones: 0 }); // never twice
+    expect(t.app.push.count(p.uid)).toBe(1); // the 410 phone was removed
+    // Audit records counts only, never the text.
+    const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'push.sent'").all() as { detail: string }[];
+    expect(log).toHaveLength(1);
+    expect(log[0].detail).not.toContain('Medical');
+  });
+
+  it('does not push to someone who was offboarded', async () => {
+    const p = t.addPilot('Ann Air', ['BE20']);
+    const c = await t.login(p.email);
+    await c.post('/api/my/push', SUB('phone1'));
+    t.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(p.uid);
+    notify(p.uid, 'Reminder');
+    expect((await t.app.push.sweep()).notifications).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('unsubscribes, refuses non-https endpoints, needs sign-in and rate-limits test pushes', async () => {
+    const p = t.addPilot('Ann Air', ['BE20']);
+    const c = await t.login(p.email);
+    expect((await c.post('/api/my/push', { ...SUB('x'), endpoint: 'http://evil.example/x' })).status).toBe(400);
+    await c.post('/api/my/push', SUB('phone1'));
+    expect((await c.post('/api/my/push/test')).body).toEqual({ sent: 1 });
+    expect((await c.post('/api/my/push/test')).status).toBe(200);
+    expect((await c.post('/api/my/push/test')).status).toBe(200);
+    expect((await c.post('/api/my/push/test')).status).toBe(429);
+    const del = await t.app.inject({ method: 'DELETE', url: '/api/my/push', headers: { cookie: c.cookie, 'x-pb-request': '1' }, payload: { endpoint: SUB('phone1').endpoint } });
+    expect(del.statusCode).toBe(200);
+    expect(t.app.push.count(p.uid)).toBe(0);
+    expect((await t.app.inject({ method: 'GET', url: '/api/my/push/key' })).statusCode).toBe(401);
+    expect((await t.app.inject({ method: 'POST', url: '/api/my/push', headers: { 'x-pb-request': '1' }, payload: SUB('y') })).statusCode).toBe(401);
+  });
+
+  it('moves a phone to whoever signs in on it last', async () => {
+    const a = t.addPilot('Ann Air', ['BE20']);
+    const b = t.addPilot('Bob Base', ['BE20']);
+    await (await t.login(a.email)).post('/api/my/push', SUB('shared'));
+    await (await t.login(b.email)).post('/api/my/push', SUB('shared'));
+    expect(t.app.push.count(a.uid)).toBe(0);
+    expect(t.app.push.count(b.uid)).toBe(1);
+  });
+});
+
+describe('reminders list and my submissions', () => {
+  it('marks all my reminders read, and only mine', async () => {
+    const a = t.addPilot('Ann Air', ['BE20']);
+    const b = t.addPilot('Bob Base', ['BE20']);
+    notify(a.uid, 'One'); notify(a.uid, 'Two'); notify(b.uid, 'Bobs');
+    const c = await t.login(a.email);
+    expect((await c.get('/api/me')).body.unread).toBe(2);
+    expect((await c.post('/api/my/notifications/read-all')).body).toEqual({ ok: true, marked: 2 });
+    expect((await c.get('/api/me')).body.unread).toBe(0);
+    expect((await (await t.login(b.email)).get('/api/me')).body.unread).toBe(1);
+  });
+
+  it('shows what I sent and the decision, without documents, and only to me', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const a = t.addPilot('Ann Air', ['BE20 Captain']);
+    const b = t.addPilot('Bob Base', ['BE20 Captain']);
+    const item = t.addItem('PPC test', { any: ['BE20'] });
+    t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(a.pid, item);
+    const c = await t.login(a.email);
+    const sub = await c.upload('/api/my/submit', pdfBytes(), 'ppc.pdf', { itemId: String(item), completedOn: '2026-11-20' });
+    expect(sub.status).toBe(200);
+    const admin = await t.login('admin@x.ca');
+    expect((await admin.post(`/api/records/${sub.body.recordId}/decide`, { approve: false, note: 'Page 2 is missing' })).status).toBe(200);
+    const mine = (await c.get('/api/my/submissions')).body;
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ item: 'PPC test', status: 'rejected', decisionNote: 'Page 2 is missing', completedOn: '2026-11-20' });
+    expect(JSON.stringify(mine)).not.toMatch(/document/i);
+    expect((await (await t.login(b.email)).get('/api/my/submissions')).body).toEqual([]);
+    expect((await admin.get('/api/my/submissions')).body).toEqual([]); // staff have no binder of their own
+  });
+});
