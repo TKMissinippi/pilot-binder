@@ -41,6 +41,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | Fable review | Reminders went out only on the exact day of a threshold, so a day the server was down skipped them. | A threshold fires once it is crossed (still once each). |
 | Fable review | "Today" was the UTC date, which turns over at 6 or 7 PM in Winnipeg. | Calendar dates use PB_TIMEZONE. |
 | Fable review | A scanned PDF was refused as "contains scripts" about 1 in 200 times per megabyte, which also made a storage test flaky. | The two-letter name /JS alone no longer counts (a real script action always also names /JavaScript). PR 10. |
+| Fable review | A reminder email that failed (mail server down, sign-in refused) was never tried again, and nobody was told. | Failed emails are retried hourly, up to 4 tries; the nightly check tells admins about any that never went, with the last error (migration 5). |
+| Fable review | Uploads could sit in the approval queue for weeks without anyone noticing, leaving pilots' dates stale. | The nightly check tells admins about uploads and profile changes waiting more than 3 days. |
 
 ### Added
 

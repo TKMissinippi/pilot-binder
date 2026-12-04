@@ -10,7 +10,7 @@ import { createBackup, verifyBackup, restoreBackup, listSnapshots } from '../src
 import { makeDocuments } from '../src/lib/documents.js';
 import { LocalStore } from '../src/storage/local.js';
 import { parseWorkbook, previewImport, applyImport } from '../src/lib/importMaster.js';
-import { planReminders, runReminders } from '../src/lib/reminders.js';
+import { planReminders, runReminders, retryFailedEmails, undeliveredEmails, staleApprovals, EMAIL_MAX_ATTEMPTS } from '../src/lib/reminders.js';
 import { memoryMailer } from '../src/lib/mailer.js';
 import { seedDemo } from '../src/lib/demo.js';
 import { makeEntra, linkUser } from '../src/security/entra.js';
@@ -112,6 +112,40 @@ describe('reminders and demo data', () => {
     const personal = new Set((db.prepare('SELECT id FROM training_items WHERE personal = 1').all() as any[]).map((x) => x.id));
     expect(plan.filter((n) => n.recipientRole === 'training_captain' && personal.has(n.itemId))).toHaveLength(0);
     expect(verifyAuditChain(db).ok).toBe(true);
+  });
+
+  it('retries failed reminder emails, then reports the ones that never went', async () => {
+    const db = openMemoryDb(); seedDefaults(db);
+    const today = '2026-12-04';
+    await seedDemo(db, key, { today });
+    let down = true;
+    const sent: string[] = [];
+    const flaky = { enabled: true, async send(to: string) { if (down) throw new Error('535 Authentication unsuccessful'); sent.push(to); } };
+    const first = await runReminders(db, flaky, today);
+    expect(first.failed).toBeGreaterThan(0);
+    expect(first.emailed).toBe(0);
+    // Server still down for two more hourly retries, then back.
+    for (let i = 0; i < 2; i++) expect((await retryFailedEmails(db, flaky)).sent).toBe(0);
+    down = false;
+    const back = await retryFailedEmails(db, flaky);
+    expect(back.sent).toBe(first.failed);
+    expect(undeliveredEmails(db).n).toBe(0);
+    // A notice that used up its tries is not retried again and is reported to admins.
+    db.prepare("UPDATE notifications SET status = 'failed', attempts = ?, error = 'mailbox full' WHERE id = (SELECT MIN(id) FROM notifications WHERE channel = 'email')").run(EMAIL_MAX_ATTEMPTS);
+    expect((await retryFailedEmails(db, flaky)).retried).toBe(0);
+    expect(undeliveredEmails(db)).toMatchObject({ n: 1, error: 'mailbox full' });
+    expect(verifyAuditChain(db).ok).toBe(true);
+  });
+
+  it('finds uploads waiting in the approval queue for more than 3 days', async () => {
+    const db = openMemoryDb(); seedDefaults(db);
+    await seedDemo(db, key, { today: '2026-12-04' });
+    const pending = (db.prepare("SELECT COUNT(*) AS n FROM records WHERE status = 'pending'").get() as { n: number }).n;
+    expect(pending).toBeGreaterThan(0);
+    db.prepare("UPDATE records SET created_at = ? WHERE status = 'pending'").run(new Date().toISOString());
+    expect(staleApprovals(db).records).toBe(0);
+    db.prepare("UPDATE records SET created_at = ? WHERE status = 'pending'").run(new Date(Date.now() - 5 * 86_400_000).toISOString());
+    expect(staleApprovals(db).records).toBe(pending);
   });
 });
 

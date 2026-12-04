@@ -225,4 +225,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE tags ADD COLUMN single_pilot_pax INTEGER NOT NULL DEFAULT 0;
   UPDATE tags SET single_pilot_pax = 1 WHERE name = 'C208B Captain';
   `,
+  // 5: failed reminder emails are retried a few times before the admins are told.
+  `
+  ALTER TABLE notifications ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+  UPDATE notifications SET attempts = 1 WHERE channel = 'email' AND status IN ('sent','failed');
+  `,
 ];
