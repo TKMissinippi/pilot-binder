@@ -20,7 +20,8 @@
     "seed-demo": "node dist/scripts/seed-demo.js",
     "check-storage": "node dist/scripts/check-storage.js",
     "dev:seed": "tsx src/scripts/seed-demo.ts",
-    "rekey": "node dist/scripts/rekey.js"
+    "rekey": "node dist/scripts/rekey.js",
+    "find-sharepoint": "node dist/scripts/find-sharepoint.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

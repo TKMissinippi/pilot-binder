@@ -1,4 +1,4 @@
-// Service entry point. Started by the Windows service wrapper (or Docker); see docs/DEPLOYMENT.md.
+// Service entry point. Started by the Windows service wrapper (or Docker); see docs/INSTALL.md.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.js';

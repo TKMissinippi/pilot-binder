@@ -1,0 +1,93 @@
+# Running Pilot Binder
+
+For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` with `.\pb.ps1 <command>` (it uses the service's configuration). On Docker, use `docker exec <container> node dist/scripts/<command>.js`.
+
+## What runs by itself
+
+| When | What | If it fails |
+|---|---|---|
+| Every 5 minutes | Copies new documents from the server to SharePoint; retries failed copies. | After 5 failed attempts a document shows as stuck in Admin settings, Document storage. It stays safe on the server meanwhile. |
+| Nightly (default 02:00) | Storage check (reconcile), then backup, then a trial restore of that backup. | Admins get an in-app notice and email saying what failed. The dashboard shows it too. |
+| Daily (default 07:00) | Reminders by email and in the app, by the rules on the Reminders page. | Each notice is recorded before sending, so a crash never sends it twice. Bounces show on the Reminders page. |
+
+Times follow `PB_TIMEZONE` and Admin settings.
+
+## Logs
+
+`D:\PilotBinder\data\logs`, JSON lines, rotated at 10 MB, 30 files kept. They contain request lines and errors, never document contents or personal values. The audit log (who did what) is in the database, not in these files: see it in the app or with `verify-audit`.
+
+## Health checks
+
+- `https://<server>:8443/healthz` returns `{"ok":true,"version":"…"}`. Point monitoring at it.
+- `.\pb.ps1 check-storage` checks SharePoint (or local storage). Add `--write-test` to write and read back a small file in `_healthcheck`.
+- `.\pb.ps1 verify-audit` checks the audit log's hash chain end to end.
+
+## Backups
+
+Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encrypted database and a signed manifest; documents are kept once each in `PB_BACKUP_DIR\docs`, encrypted. Snapshots older than the keep period (35 days by default) are pruned; documents still referenced are kept.
+
+- Take one now: `.\pb.ps1 backup` (also runs the trial restore).
+- Trial-restore the newest, or all: `.\pb.ps1 verify-backup` / `.\pb.ps1 verify-backup --all`. Nothing live is touched.
+- Copy `PB_BACKUP_DIR` off the server as well (the company's normal backup or a second site). The files are encrypted, so they can sit on ordinary storage.
+
+### Restoring
+
+1. Stop the service: `Stop-Service PilotBinder`.
+2. `.\pb.ps1 restore --list`, pick a stamp, then `.\pb.ps1 restore --stamp <stamp> --yes`. The current data folder is moved aside (`data.before-restore-<time>`), not deleted.
+3. Start the service. The next nightly check re-copies any documents SharePoint is missing and flags anything it finds there that the restored database does not know about (it never deletes it).
+4. Test a restore at least every quarter on the staging server, and write the result down.
+
+## The master key
+
+One file (`config\master.key`) unlocks the database fields, the server copy of documents and every backup.
+
+- Keep a copy in the company password vault, and a second copy wherever the backups' recovery plan says.
+- If the server is lost: install fresh, put the key back in `config\master.key`, restore the latest backup.
+
+### Changing the master key
+
+Do this if the key may have been exposed, or on the company's rotation schedule.
+
+1. `.\pb.ps1 backup`, then `Stop-Service PilotBinder`.
+2. `.\pb.ps1 rekey --new-key-file D:\PilotBinder\config\master-<year>.key`. It creates the new key if the file doesn't exist, saves a copy of the database, re-encrypts every protected field and file, and records the change in the audit log. If interrupted, run it again: it continues where it stopped.
+3. Point `PB_MASTER_KEY_FILE` at the new file, start the service, run `.\pb.ps1 backup`.
+4. Put the new key in the vault. **Keep the old key** next to the older backups: they stay encrypted with it until they are pruned.
+5. Delete the `before-rekey-*.db` copy in the data folder once all is well.
+
+## Certificates and secrets to renew
+
+| What | Where | Effect if it lapses |
+|---|---|---|
+| TLS certificate | `config\tls` | Browsers refuse the site. |
+| Sign-in app credential (certificate or secret) | Entra app "Pilot Binder sign-in" | Microsoft sign-in fails; email and password still work if enabled. |
+| Storage app credential | Entra app "Pilot Binder storage" | Uploads queue on the server and the nightly check alerts; nothing is lost. |
+| SMTP password | `pilot-binder.env` | Reminders and invites stop; in-app notices continue. |
+
+Restart the service after changing any of them.
+
+## Storage issues (Admin settings, Document storage)
+
+| Issue | Meaning | What the app already did | What to do |
+|---|---|---|---|
+| missing remote | A file was deleted from SharePoint. | Uploaded it again from the server copy. | Find out who deleted it; nothing else. |
+| changed remote | A file was edited in SharePoint. | Put the original back as the newest version (SharePoint keeps the edit in its version history). | Check the edit. Changes must come through the app so they are approved. |
+| missing mirror | The server copy was missing. | Rebuilt it from SharePoint. | Check the data disk. |
+| lost | Neither copy could be read. | Flagged it. | Restore from backup, or ask the pilot for the document again. |
+| unknown remote | A file in the binder library the app didn't write. | Nothing (it never deletes). | Move it out, or add it through the app. |
+| stuck upload | A copy keeps failing. | Kept it on the server, retrying. | Read the error; usually credentials or permissions. |
+
+Mark each issue resolved with a note once handled.
+
+## People
+
+- **Someone leaves:** Library, open their binder, Offboard. Their sign-in stops at once, and their binder is frozen and kept for audits. Their SharePoint folder moves to `_Offboarded`.
+- **Lost phone or leaked password:** Users and access, "Sign out everywhere", then "Reset password" (and "Reset two-step" if their authenticator was on that phone).
+- **Locked out:** Users and access, Unlock.
+- **Transport Canada inspection:** invite an Auditor with an end date. They see binders read-only. Or export an audit pack PDF from each binder.
+
+## Incidents
+
+1. Contain: turn off affected accounts (Users and access) or stop the service.
+2. Keep evidence: copy `data\logs` and run `.\pb.ps1 verify-audit` (save the output). Don't restore over the data until a copy is kept.
+3. If the master key may be exposed, change it (above) after containment.
+4. Record what happened and what was done, and tell the Flight Ops manager.

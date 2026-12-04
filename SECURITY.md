@@ -1,0 +1,73 @@
+# Security
+
+This is the security write-up for Pilot Binder: what it protects, how, and what the company still has to do. The install steps are in [docs/INSTALL.md](docs/INSTALL.md).
+
+## What it holds
+
+| Data | Where | Protection |
+|---|---|---|
+| Certificates and documents (medicals, licences, passports, training) | SharePoint document library, plus a copy on the server | SharePoint: Microsoft 365 encryption and the library's permissions. Server copy: AES-256-GCM per file. Optional app-level encryption in SharePoint too (`PB_SHAREPOINT_ENCRYPT`). |
+| Personal details (date of birth, phone, address, licence and passport numbers, emergency contact) | Server database | AES-256-GCM per field (`profile_enc`), shown masked to anyone but admins and the pilot. |
+| Training records, assignments, tags, users | Server database (SQLite) | Server disk encryption (BitLocker, the company's to turn on) and folder permissions limited to the service account and administrators. |
+| Two-step sign-in secrets | Server database | AES-256-GCM per field. |
+| Passwords | Server database | argon2id hashes only. |
+| Backups | Backup folder (a different disk or share) | Database and documents encrypted with the master key; manifest signed (HMAC) so a changed backup is refused. |
+
+The **master key** (32 random bytes) encrypts all of the above. It sits in a file only the service account and administrators can read. A copy must be kept in the company password vault: without it, data and backups cannot be read. It can be changed with `rekey` (see [docs/OPERATIONS.md](docs/OPERATIONS.md)).
+
+## Who can see what
+
+Every request is checked on the server (`server/src/security/permissions.ts`), whatever the screen shows.
+
+| Role | Can |
+|---|---|
+| Admin | Everything, including settings, users, tags, training, onboarding and offboarding. Cannot approve a record they entered. |
+| Chief Pilot | Every binder, including medical documents. Enters and approves records (never their own entries or their own record). No settings. |
+| Training Captain | Pilots who fly their fleet, and only items for that fleet or general items. Never medical or identity documents. |
+| Auditor | Read-only binders, documents and audit packs for an inspection, until an end date. No personal details. |
+| Pilot | Their own dates and status, sending documents for approval, their own personal details. Not their documents (an admin switch, off by default). |
+
+Any change to an approved record creates a new version that someone else must approve; the old one is kept.
+
+## Sign-in and sessions
+
+- **Microsoft work accounts** (Entra ID, OpenID Connect with PKCE, state and nonce, tokens checked against the tenant's signing keys, issuer locked to the tenant). The company's own MFA and conditional access apply. Accounts are linked to existing users only; signing in with Microsoft never creates an account.
+- **Email and password** for anyone without a Microsoft account: argon2id, minimum length set by the admin (12 by default), lockout after repeated failures (5 by default), and an authenticator code (TOTP) required for staff by default and optionally for pilots.
+- Sessions: random 256-bit tokens stored only as hashes; cookie `__Host-pb_session` (HttpOnly, Secure, SameSite=Lax); idle timeout (30 minutes by default) and a maximum length (12 hours); turning someone off, changing their role or resetting their password ends their sessions at once.
+- Invite and reset links work once and expire (7 days and 24 hours). The token is in the part of the address after `#`, so it never reaches server logs.
+
+## Web protections
+
+- HTTPS only: the server refuses to listen on a network address without TLS, and sends HSTS.
+- Content Security Policy (scripts and styles from the app only, no framing), `X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Resource-Policy`.
+- Cross-site request forgery: every state-changing request needs a custom header and a same-origin `Origin`.
+- Rate limits on sign-in and sensitive endpoints; uploads capped at 25 MB; documents are served with a strict policy and `nosniff`.
+- The phone app caches only its own files. Records, documents and personal details are never cached on the device.
+
+## Tamper-evident audit log
+
+Every sign-in, sign-out, record, approval, document view, tag or setting change, export, backup and restore is written to `audit_log`. Each entry includes the hash of the one before (SHA-256 chain), so editing or deleting an entry breaks the chain. Admins can check it in the app (Audit log, "Check the chain") and IT with `verify-audit`. Personal values are never written to the log, only which fields changed.
+
+## Outside access
+
+The app is not exposed directly to the internet. Pilots and staff reach it from outside through **Microsoft Entra application proxy** (Entra ID pre-authentication, so only signed-in company accounts reach the server), or through the company VPN. The choice and its configuration belong to the security team; see [docs/INSTALL.md](docs/INSTALL.md), step 7.
+
+## SharePoint access
+
+The app uses its own Entra app registration with the **Sites.Selected** application permission, granted to one site only. It cannot see any other site. Certificate credentials are recommended over client secrets. Writes go one way: the app writes, the database records each file's ID and checksum, failed copies queue and retry, and a nightly check repairs or flags any drift (it never deletes anything it does not recognise). See [docs/DESIGN.md](docs/DESIGN.md).
+
+## Backups
+
+Nightly encrypted snapshots of the database and new documents, kept for 35 days by default, each one trial-restored automatically and the result recorded. Admins are told if a backup or its trial restore fails. Restoring is a separate, deliberate step that moves current data aside rather than deleting it.
+
+## What the company must do
+
+1. Turn on BitLocker (or equivalent) on the server's data and backup disks.
+2. Keep the master key in the password vault, and the backup disk or share away from the server.
+3. Choose application proxy or VPN for outside access and keep it to company accounts with MFA.
+4. Patch Windows and update Pilot Binder releases (each release has a SHA-256 checksum to check before installing).
+5. Review users each quarter (Users and access), and end auditor access after inspections.
+
+## Reporting a problem
+
+Tell the Flight Ops administrator and IT security. Do not post details in public channels. Include what you saw, when, and which account.

@@ -38,7 +38,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="center-page">
       <div className="auth-card">
-        <div className="row"><img src="/icon.svg" width={36} height={36} alt="" /><div><h1 style={{ fontSize: 22 }}>Pilot Binder</h1><div className="muted small">Missinippi Airways flight operations</div></div></div>
+        <div className="col" style={{ alignItems: 'center', gap: 6 }}><img src="/missinippi-logo.png" alt="Missinippi Airways" style={{ width: '100%', maxWidth: 300, height: 'auto' }} /><h1 style={{ fontSize: 20 }}>Pilot Binder</h1><div className="muted small">Flight Operations</div></div>
         {err && <div className="flash err" role="alert">{err}</div>}
 
         {step === 'password' && (
