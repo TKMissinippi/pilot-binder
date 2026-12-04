@@ -9,6 +9,7 @@ on:
   pull_request:
   schedule: [{ cron: "17 11 * * 1" }]   # Mondays, 05:17 Winnipeg time: catches new advisories on unchanged code
   workflow_dispatch:
+  workflow_call:   # the scheduled full run (scheduled.yml) reuses these jobs
 permissions: { contents: read }
 jobs:
   secrets:
