@@ -119,17 +119,51 @@ export async function runReminders(db: DB, mailer: Mailer, onDate = today()) {
   })();
   let sent = 0, failed = 0;
   for (const f of fresh.filter((x) => x.n.channel === 'email')) {
-    try {
-      if (!mailer.enabled) throw new Error('Email not configured');
-      await mailer.send(f.n.to, f.n.subject, `${f.n.body}\n\n— Pilot Binder`);
-      db.prepare("UPDATE notifications SET status = 'sent', sent_at = ? WHERE id = ?").run(nowIso(), f.id);
-      sent++;
-    } catch (e) {
-      db.prepare("UPDATE notifications SET status = 'failed', error = ? WHERE id = ?").run(String((e as Error).message).slice(0, 300), f.id);
-      failed++;
-    }
+    if (await deliver(db, mailer, f.id, f.n.to, f.n.subject, f.n.body)) sent++; else failed++;
   }
   const result = { planned: planned.length, new: fresh.length, emailed: sent, failed };
   audit(db, { actorLabel: 'system:reminders', action: 'reminders.run', detail: { date: onDate, ...result } });
   return result;
+}
+
+/** One email attempt for a stored notice; records the outcome and counts the attempt. */
+async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: string, body: string) {
+  try {
+    if (!mailer.enabled) throw new Error('Email not configured');
+    await mailer.send(to, subject, `${body}\n\n— Pilot Binder`);
+    db.prepare("UPDATE notifications SET status = 'sent', sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(nowIso(), id);
+    return true;
+  } catch (e) {
+    db.prepare("UPDATE notifications SET status = 'failed', error = ?, attempts = attempts + 1 WHERE id = ?").run(String((e as Error).message).slice(0, 300), id);
+    return false;
+  }
+}
+
+export const EMAIL_MAX_ATTEMPTS = 4;
+
+/** Hourly: tries again any reminder email that failed in the last 7 days, up to EMAIL_MAX_ATTEMPTS in all. */
+export async function retryFailedEmails(db: DB, mailer: Mailer) {
+  if (!mailer.enabled) return { retried: 0, sent: 0 };
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const rows = db.prepare("SELECT id, recipient, subject, body FROM notifications WHERE channel = 'email' AND status = 'failed' AND attempts < ? AND created_at >= ? ORDER BY id")
+    .all(EMAIL_MAX_ATTEMPTS, since) as { id: number; recipient: string; subject: string; body: string }[];
+  let sent = 0;
+  for (const r of rows) if (await deliver(db, mailer, r.id, r.recipient, r.subject, r.body)) sent++;
+  if (rows.length) audit(db, { actorLabel: 'system:reminders', action: 'reminders.retry', detail: { retried: rows.length, sent } });
+  return { retried: rows.length, sent };
+}
+
+/** Reminder emails that have used up their tries in the last 7 days: told to admins in the nightly check. */
+export function undeliveredEmails(db: DB) {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  return db.prepare("SELECT COUNT(*) AS n, MAX(error) AS error FROM notifications WHERE channel = 'email' AND status = 'failed' AND (attempts >= ? OR created_at < ?) AND created_at >= ?")
+    .get(EMAIL_MAX_ATTEMPTS, new Date(Date.now() - 86_400_000).toISOString(), since) as { n: number; error: string | null };
+}
+
+/** Uploads and profile changes waiting for approval longer than `days`. */
+export function staleApprovals(db: DB, days = 3) {
+  const before = new Date(Date.now() - days * 86_400_000).toISOString();
+  const records = (db.prepare("SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM records WHERE status = 'pending' AND created_at < ?").get(before) as { n: number; oldest: string | null });
+  const profile = (db.prepare("SELECT COUNT(*) AS n FROM profile_changes WHERE status = 'pending' AND requested_at < ?").get(before) as { n: number }).n;
+  return { records: records.n, profile, oldest: records.oldest, days };
 }
