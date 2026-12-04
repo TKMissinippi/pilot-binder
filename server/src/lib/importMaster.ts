@@ -2,7 +2,7 @@
 //   "Role requirements"  -> training descriptors, their PTR section, rule, months, strict, and tags
 //   "Skyline tracker"    -> manual reference and notes for each item (optional)
 //   "Pilot roles"        -> pilots and their position tags, Medevac and Right seat (optional)
-//   "Records"            -> existing completions: Pilot, Item, Completed on, Document expiry (optional)
+//   "Records"            -> existing completions: Pilot, Item, Completed on, Document expiry (optional), Email (optional, tells same-name pilots apart)
 // Nothing is written until the previewed import is applied; records arrive as pending, for a second person.
 import ExcelJS from 'exceljs';
 import crypto from 'node:crypto';
@@ -17,7 +17,7 @@ import type { RuleKind } from '../rules/engine.js';
 
 export interface ParsedItem { section: string; name: string; rule: RuleKind; months: number | null; strict: boolean; any: string[]; all: string[]; manualRef?: string; notes?: string; personal: boolean }
 export interface ParsedPilot { name: string; email?: string; tags: string[] }
-export interface ParsedRecord { pilot: string; item: string; completedOn?: string; documentExpiry?: string; row: number }
+export interface ParsedRecord { pilot: string; email?: string; item: string; completedOn?: string; documentExpiry?: string; row: number }
 export interface Parsed { items: ParsedItem[]; pilots: ParsedPilot[]; records: ParsedRecord[]; warnings: string[] }
 
 const text = (v: ExcelJS.CellValue): string => {
@@ -136,10 +136,24 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
       const row = rs.getRow(r);
       const pilot = text(val(row, 1)); const item = text(val(row, rh.cols.get('Item') ?? 2));
       if (!pilot || !item) continue;
-      out.records.push({ pilot, item, completedOn: asDate(val(row, rh.cols.get('Completed on') ?? 3)), documentExpiry: asDate(val(row, rh.cols.get('Document expiry') ?? 4)), row: r });
+      out.records.push({ pilot, email: text(val(row, rh.cols.get('Email') ?? 0)) || undefined, item, completedOn: asDate(val(row, rh.cols.get('Completed on') ?? 3)), documentExpiry: asDate(val(row, rh.cols.get('Document expiry') ?? 4)), row: r });
     }
   }
   return out;
+}
+
+/** Finds a pilot by email first (unique), then by name. Two pilots with the same name and no email to tell
+ *  them apart is reported, never guessed. */
+export function findPilot(db: DB, name: string, email?: string): { id: number } | 'ambiguous' | null {
+  if (email) {
+    const byEmail = db.prepare('SELECT p.id FROM pilots p JOIN users u ON u.id = p.user_id WHERE u.email = ? COLLATE NOCASE').get(email) as { id: number } | undefined;
+    if (byEmail) return byEmail;
+  }
+  const byName = db.prepare(`SELECT p.id, u.email FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.name = ? COLLATE NOCASE`).all(name) as { id: number; email: string | null }[];
+  // Same name but a different email on file: a different person.
+  const same = email ? byName.filter((x) => !x.email || x.email.toLowerCase() === email.toLowerCase()) : byName;
+  if (same.length > 1) return 'ambiguous';
+  return same[0] ? { id: same[0].id } : null;
 }
 
 export function previewImport(db: DB, p: Parsed) {
@@ -161,13 +175,15 @@ export function previewImport(db: DB, p: Parsed) {
   const inFile = new Set(p.items.map((i) => i.name));
   if (p.items.length) for (const name of existing.keys()) if (!inFile.has(name)) items.notInFile.push(name);
   const newTags = [...new Set(p.items.flatMap((i) => [...i.any, ...i.all]).concat(p.pilots.flatMap((x) => x.tags)))].filter((t) => !tagNames.has(t.toLowerCase()));
-  const pilotNames = new Map((db.prepare('SELECT id, name FROM pilots').all() as { id: number; name: string }[]).map((x) => [x.name.toLowerCase(), x.id]));
-  const pilots = { add: p.pilots.filter((x) => !pilotNames.has(x.name.toLowerCase())).map((x) => ({ name: x.name, tags: x.tags, email: x.email })), existing: p.pilots.filter((x) => pilotNames.has(x.name.toLowerCase())).map((x) => x.name) };
+  const found = (x: { name: string; email?: string }) => findPilot(db, x.name, x.email);
+  const pilots = { add: p.pilots.filter((x) => found(x) === null).map((x) => ({ name: x.name, tags: x.tags, email: x.email })), existing: p.pilots.filter((x) => found(x) !== null).map((x) => x.name) };
   const willExist = new Set([...existing.keys(), ...p.items.map((i) => i.name)]);
   const records = { add: 0, problems: [] as string[] };
   const newPilots = new Set(pilots.add.map((x) => x.name.toLowerCase()));
   for (const r of p.records) {
-    if (!pilotNames.has(r.pilot.toLowerCase()) && !newPilots.has(r.pilot.toLowerCase())) records.problems.push(`Row ${r.row}: unknown pilot "${r.pilot}"`);
+    const f = findPilot(db, r.pilot, r.email);
+    if (f === 'ambiguous') records.problems.push(`Row ${r.row}: more than one pilot is called "${r.pilot}"; add an Email column to say which`);
+    else if (!f && !newPilots.has(r.pilot.toLowerCase())) records.problems.push(`Row ${r.row}: unknown pilot "${r.pilot}"`);
     else if (!willExist.has(r.item)) records.problems.push(`Row ${r.row}: unknown item "${r.item}"`);
     else if (!r.completedOn && !r.documentExpiry) records.problems.push(`Row ${r.row}: no date`);
     else records.add++;
@@ -220,7 +236,7 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
     }
     if (opts.pilots) {
       for (const x of p.pilots) {
-        if (db.prepare('SELECT 1 FROM pilots WHERE name = ? COLLATE NOCASE').get(x.name)) continue;
+        if (findPilot(db, x.name, x.email) !== null) continue;
         let userId: number | null = null;
         if (x.email && !db.prepare('SELECT 1 FROM users WHERE email = ?').get(x.email)) userId = Number(db.prepare("INSERT INTO users (email, name, role) VALUES (?, ?, 'pilot')").run(x.email, x.name).lastInsertRowid);
         const pid = Number(db.prepare('INSERT INTO pilots (user_id, name, folder) VALUES (?,?,?)').run(userId, x.name, folderName(db, x.name)).lastInsertRowid);
@@ -232,16 +248,16 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
     syncAllPilots(db, 'Spreadsheet import');
     if (opts.records) {
       for (const r of p.records) {
-        const pilot = db.prepare('SELECT id FROM pilots WHERE name = ? COLLATE NOCASE').get(r.pilot) as { id: number } | undefined;
+        const f = findPilot(db, r.pilot, r.email);
+        if (f === 'ambiguous') { result.recordProblems.push(`Row ${r.row}: more than one pilot is called "${r.pilot}"`); continue; }
+        const pilot = f ?? undefined;
         const item = db.prepare('SELECT id FROM training_items WHERE name = ?').get(r.item) as { id: number } | undefined;
         if (!pilot || !item) { result.recordProblems.push(`Row ${r.row}: unknown pilot or item`); continue; }
         try {
           const rec = createRecord(db, key, { pilotId: pilot.id, itemId: item.id, completedOn: r.completedOn, documentExpiry: r.documentExpiry, note: `Imported from spreadsheet row ${r.row}` }, userId);
-          // Past records go in as approved history (the screen promises that). A row older than what is already
-          // approved goes in as history behind it instead of replacing it.
-          const newer = db.prepare(`SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' AND COALESCE(completed_on, '') >= ?`).get(pilot.id, item.id, r.completedOn ?? '');
-          if (newer) db.prepare(`UPDATE records SET status = 'superseded', decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?`).run(userId, nowIso(), 'Imported history (older than the current record)', rec.id);
-          else decideRecord(db, rec.id, userId, true, 'Imported from the spreadsheet after the import preview', { imported: true });
+          // Past records go in as approved history (the screen promises that). One older than what is already
+          // approved is filed as history behind it (decideRecord never lets an older record push out a newer one).
+          decideRecord(db, rec.id, userId, true, 'Imported from the spreadsheet after the import preview', { imported: true });
           result.recordsAdded++;
         } catch (e) { result.recordProblems.push(`Row ${r.row}: ${(e as Error).message}`); }
       }

@@ -9,7 +9,12 @@ export function parse(d: ISODate): Date {
   return dt;
 }
 export const iso = (dt: Date): ISODate => dt.toISOString().slice(0, 10);
-export const today = (): ISODate => iso(new Date());
+// "Today" is the calendar day at the company (PB_TIMEZONE), not in UTC: in Winnipeg the UTC date turns over
+// at 6 or 7 PM, which made items expire, and reminders count, a day early every evening.
+let zone = 'America/Winnipeg';
+export function setTimeZone(tz: string) { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); zone = tz; }
+export const today = (at = new Date()): ISODate =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 
 /** First day of the month, `add` months after the month of `d` (add = 1 → next month). */
 export const firstOfMonth = (d: ISODate, add: number): ISODate => {

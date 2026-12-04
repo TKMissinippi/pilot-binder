@@ -80,7 +80,7 @@ export function currency(db: DB, onDate = today()) {
     const items = binderFor(db, p.id, onDate);
     const blockers = items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing'));
     const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
-    const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && i.record?.expiresOn && i.daysLeft != null && i.daysLeft >= 0)
+    const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)
       .sort((a, b) => (a.daysLeft! - b.daysLeft!))[0];
     return {
       pilotId: p.id, name: p.name, positions: positions.map((x) => x.name),

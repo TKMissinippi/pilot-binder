@@ -153,7 +153,7 @@ describe('permissions on the server', () => {
   it('pilot edits to date of birth wait for approval; other fields save straight away', async () => {
     const pilot = await t.login(p1.email);
     const r = await pilot.patch('/api/my/profile', { phone: '204-555-0100', dob: '1970-05-05' });
-    expect(r.body).toEqual({ saved: ['phone'], waitingForApproval: ['dob'] });
+    expect(r.body).toEqual({ saved: ['phone'], waitingForApproval: ['dob'], recalculated: 0 });
     const admin = await t.login('admin@x.ca');
     const pend = await admin.get('/api/profile-changes');
     expect(pend.body[0]).toMatchObject({ field: 'dob', to: '1970-05-05' });

@@ -45,6 +45,13 @@ test('make a reminder, see what would go out on a date, edit it, turn it off', a
   }
   expect(found).toBe(true);
 
+  // A threshold that was crossed on a day nothing ran (server down, record approved late) still goes out once.
+  const sam = pilots.find((p) => p.name === 'Sam Okafor');
+  const it2 = (await api.get(`/pilots/${sam.id}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.assignment === 'active' && i.record?.expiresOn && i.record.expiresOn > today(60));
+  const dayAfter = new Date(Date.parse(`${it2.record.expiresOn}T12:00:00Z`) - 25 * 86_400_000).toISOString().slice(0, 10);
+  const late = await api.get<any[]>(`/reminders/preview?date=${dayAfter}`);
+  expect(late.some((n) => n.ruleName === 'Coming due' && n.pilotId === sam.id && n.itemId === it2.itemId)).toBe(true);
+
   // Edit the message, then turn it off.
   await page.locator('.pilot-row', { hasText: name }).click();
   await page.getByLabel(/Message/).fill('{pilot}: {item} expires {expiry} ({days}).');
