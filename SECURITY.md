@@ -1,6 +1,6 @@
 # Security
 
-This is the security write-up for Pilot Binder: what it protects, how, and what the company still has to do. The install steps are in [docs/INSTALL.md](docs/INSTALL.md).
+This is the security write-up for Pilot Binder: what it protects, how, and what the company still has to do. The install steps are in [docs/INSTALL.md](docs/INSTALL.md). The independent security review (findings, fixes, the full IT checklist, privacy and the penetration test) is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), and what to do if something goes wrong is in [docs/INCIDENT-RESPONSE.md](docs/INCIDENT-RESPONSE.md).
 
 ## What it holds
 
@@ -32,7 +32,7 @@ Any change to an approved record creates a new version that someone else must ap
 ## Sign-in and sessions
 
 - **Microsoft work accounts** (Entra ID, OpenID Connect with PKCE, state and nonce, tokens checked against the tenant's signing keys, issuer locked to the tenant). The company's own MFA and conditional access apply. Accounts are linked to existing users only; signing in with Microsoft never creates an account.
-- **Email and password** for anyone without a Microsoft account: argon2id, minimum length set by the admin (12 by default), lockout after repeated failures (5 by default), and an authenticator code (TOTP) required for staff by default and optionally for pilots.
+- **Email and password** for anyone without a Microsoft account: argon2id, minimum length set by the admin (12 by default), lockout after repeated failures (5 by default), and an authenticator code (TOTP) required for staff by default and optionally for pilots. Each code works only once.
 - Sessions: random 256-bit tokens stored only as hashes; cookie `__Host-pb_session` (HttpOnly, Secure, SameSite=Lax); idle timeout (30 minutes by default) and a maximum length (12 hours); turning someone off, changing their role or resetting their password ends their sessions at once.
 - Invite and reset links work once and expire (7 days and 24 hours). The token is in the part of the address after `#`, so it never reaches server logs.
 
@@ -41,12 +41,19 @@ Any change to an approved record creates a new version that someone else must ap
 - HTTPS only: the server refuses to listen on a network address without TLS, and sends HSTS.
 - Content Security Policy (scripts and styles from the app only, no framing), `X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Resource-Policy`.
 - Cross-site request forgery: every state-changing request needs a custom header and a same-origin `Origin`.
-- Rate limits on sign-in and sensitive endpoints; uploads capped at 25 MB; documents are served with a strict policy and `nosniff`.
+- Rate limits on sign-in and sensitive endpoints, keyed on the visitor's real address: only the configured proxy hop(s) may report it (`PB_TRUST_PROXY`), so it cannot be faked.
+- `Permissions-Policy`: the camera (the pilot app's scanner) for this site only; microphone, location, payment and USB off.
+- Uploads: signed-in users only (checked before the file is read), 30 a minute, 25 MB, PDF, JPEG or PNG judged by the file's own bytes. PDFs with scripts, launch actions, attachments or forms that submit data are refused. With `PB_AV_SCAN=defender` every file is scanned by Microsoft Defender before it is accepted; if the scanner is not working, uploads are refused and admins are alerted.
+- Documents are served with a strict policy and `nosniff`.
 - The phone app caches only its own files. Records, documents and personal details are never cached on the device.
 
 ## Tamper-evident audit log
 
 Every sign-in, sign-out, record, approval, document view, tag or setting change, export, backup and restore is written to `audit_log`. Each entry includes the hash of the one before (SHA-256 chain), so editing or deleting an entry breaks the chain. Admins can check it in the app (Audit log, "Check the chain") and IT with `verify-audit`. Personal values are never written to the log, only which fields changed.
+
+## Security alerts
+
+Every 15 minutes the app reads the new audit-log entries and emails the admins (and shows it in the app) when it sees: an account locked, a burst of failed sign-ins, one person opening 40 or more documents or exporting 5 or more audit packs, someone given admin rights, security settings changed, a file blocked by the virus scan, the virus scanner not working, or the audit log's chain broken. Thresholds are in `server/src/lib/securityAlerts.ts`.
 
 ## Outside access
 
@@ -62,12 +69,17 @@ Nightly encrypted snapshots of the database and new documents, kept for 35 days 
 
 ## What the company must do
 
+The full checklist is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md#what-it-must-do-before-go-live). The essentials:
+
+
 1. Turn on BitLocker (or equivalent) on the server's data and backup disks.
 2. Keep the master key in the password vault, and the backup disk or share away from the server.
 3. Choose application proxy or VPN for outside access and keep it to company accounts with MFA.
 4. Patch Windows and update Pilot Binder releases (each release has a SHA-256 checksum to check before installing).
 5. Review users each quarter (Users and access), and end auditor access after inspections.
+6. Set App Proxy pre-authentication to Microsoft Entra ID, and turn on the upload virus scan (`PB_AV_SCAN=defender`).
+7. Have an outside penetration test done before real pilot data goes in.
 
 ## Reporting a problem
 
-Tell the Flight Ops administrator and IT security. Do not post details in public channels. Include what you saw, when, and which account.
+Tell the Flight Ops administrator and IT security. Do not post details in public channels. Include what you saw, when, and which account. The steps that follow are in [docs/INCIDENT-RESPONSE.md](docs/INCIDENT-RESPONSE.md).
