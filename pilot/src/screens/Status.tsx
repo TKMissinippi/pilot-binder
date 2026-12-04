@@ -18,7 +18,7 @@ const HEADLINE: Partial<Record<Status, string>> = {
 
 const SUB_TEXT: Record<Submission['status'], string> = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not accepted', superseded: 'Replaced' };
 
-export function StatusScreen({ binder, name, subs, hasDraft, offlineSince }: { binder: MyBinder; name: string; subs: Submission[]; hasDraft: boolean; offlineSince: string | null }) {
+export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; subs: Submission[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
   // Recent: anything not accepted in the last 60 days stays visible until it is re-sent and approved.
@@ -82,7 +82,7 @@ export function StatusScreen({ binder, name, subs, hasDraft, offlineSince }: { b
             <ul className="list">
               {list.map((i) => (
                 <li key={i.itemId}>
-                  <button className="list-row" onClick={() => navigate(`/item/${i.itemId}`)}>
+                  <button className={`list-row ${selected === i.itemId ? 'selected' : ''}`} aria-current={selected === i.itemId ? 'true' : undefined} onClick={() => navigate(`/item/${i.itemId}`)}>
                     <span className="grow">
                       <span className="row-title">{i.name}</span>
                       <span className="row-sub">

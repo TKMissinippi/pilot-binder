@@ -11,12 +11,12 @@ const RULE_TEXT: Record<string, string> = {
   confirm: 'The office is still confirming the renewal cycle for this item.',
 };
 
-export function ItemScreen({ binder, itemId }: { binder: MyBinder; itemId: number }) {
+export function ItemScreen({ binder, itemId, embedded }: { binder: MyBinder; itemId: number; embedded?: boolean }) {
   const i = binder.items.find((x) => x.itemId === itemId);
   if (!i) return <div className="screen"><Header title="Not found" back={() => navigate('/')} /><p>This item is not in your binder.</p></div>;
   return (
     <div className="screen">
-      <Header title={i.name} back={() => history.length > 1 ? history.back() : navigate('/')} />
+      <Header title={i.name} back={embedded ? undefined : () => (history.length > 1 ? history.back() : navigate('/'))} />
       <section className={`hero small t-${tone(i.status)}`}>
         <div className="hero-title">{STATUS_LABEL[i.status]}</div>
         {i.expiresOn && <div className="hero-next">Expires <b>{fmt(i.expiresOn)}</b> · {daysText(i.daysLeft)}</div>}

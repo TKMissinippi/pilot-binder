@@ -43,6 +43,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | Fable review | A scanned PDF was refused as "contains scripts" about 1 in 200 times per megabyte, which also made a storage test flaky. | The two-letter name /JS alone no longer counts (a real script action always also names /JavaScript). PR 10. |
 | Fable review | A reminder email that failed (mail server down, sign-in refused) was never tried again, and nobody was told. | Failed emails are retried hourly, up to 4 tries; the nightly check tells admins about any that never went, with the last error (migration 5). |
 | Fable review | Uploads could sit in the approval queue for weeks without anyone noticing, leaving pilots' dates stale. | The nightly check tells admins about uploads and profile changes waiting more than 3 days. |
+| CI | The Security workflow's signature check (`npm audit signatures`) failed now and then with "invalid attestation" on a different package each time (@fastify/busboy, toad-cache, @fastify/accept-negotiator). The same run verified every package's registry signature. Cause: on a fresh runner npm downloads Sigstore's newer trusted root while checking 20 packages at once, and a check can read the file half-written (sigstore/sigstore-js#1752). | A step fetches the trusted root once before the check (scripts/warm-sigstore-cache.mjs), using npm's own Sigstore library and cache. The check itself is unchanged and still fails on a real problem. |
 
 ### Added
 

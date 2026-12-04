@@ -60,6 +60,7 @@ function App() {
     goToSignIn();
   }, []);
   useIdleSignOut(me?.settings.idleMinutes ?? null, signOut);
+  const split = useMedia('(min-width: 1000px)');
 
   if (!me || !binder) {
     return <div className="boot"><img className="boot-logo" src="/pilot/missinippi-logo-600.png" alt="Missinippi Airways" />{error ? <Loading error={error} onRetry={() => void load()} /> : <Loading />}</div>;
@@ -68,22 +69,33 @@ function App() {
   const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/me') ? 'me' : 'status';
   const itemMatch = path.match(/^\/item\/(\d+)/);
   const scanItem = new URLSearchParams(location.search).get('item');
+  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} subs={subs} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
   let screen;
-  if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} />;
+  if (split && (tab === 'status' || itemMatch)) {
+    // Tablet landscape: the list stays on the left, the chosen item opens on the right.
+    const id = itemMatch ? Number(itemMatch[1]) : null;
+    screen = (
+      <div className="split">
+        <div className="split-list">{statusScreen(id ?? undefined)}</div>
+        <div className="split-detail">{id ? <ItemScreen binder={binder} itemId={id} embedded /> : <div className="split-empty">Choose an item to see its dates and details.</div>}</div>
+      </div>
+    );
+  } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} />;
   else if (tab === 'scan') screen = <ScanScreen binder={binder} userId={me.id} itemId={scanItem ? Number(scanItem) : null} onSent={() => void load()} />;
   else if (tab === 'alerts') screen = <AlertsScreen onRead={() => void load()} />;
   else if (tab === 'me') screen = <ProfileScreen me={me} onSignOut={signOut} />;
-  else screen = <StatusScreen binder={binder} name={me.name} subs={subs} hasDraft={hasDraft} offlineSince={offlineSince} />;
+  else screen = statusScreen();
 
   return (
     <div className="app">
-      <main>{screen}</main>
       <nav className="tabs" aria-label="Main">
+        <img className="rail-logo" src="/pilot/missinippi-mark-128.png" alt="" />
         <Tab on={tab === 'status'} to="/" icon="◉" label="Status" />
         <Tab on={tab === 'scan'} to="/scan" icon="⎙" label="Scan" />
         <Tab on={tab === 'alerts'} to="/alerts" icon="🔔" label="Reminders" badge={me.unread} />
         <Tab on={tab === 'me'} to="/me" icon="☺" label="My info" />
       </nav>
+      <main>{screen}</main>
     </div>
   );
 }
@@ -96,6 +108,18 @@ function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: st
       <span>{label}</span>
     </a>
   );
+}
+
+/** True while a CSS media query matches (follows rotation). */
+function useMedia(q: string) {
+  const [m, setM] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const mq = matchMedia(q);
+    const f = () => setM(mq.matches);
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  }, [q]);
+  return m;
 }
 
 /** Signs out after the idle time the admin set (the server enforces the same limit). */
