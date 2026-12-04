@@ -10,6 +10,8 @@ import { seedDefaultReminders } from './lib/reminders.js';
 import { seedFormTemplates } from './lib/forms.js';
 import { seedTags } from './lib/tags.js';
 import type { AppContext } from './context.js';
+import { makeScanner } from './lib/scan.js';
+import path from 'node:path';
 import type { DocumentStore } from './storage/types.js';
 
 /** Tags every install needs, plus default reminder rules and check forms. Safe to run on every start. */
@@ -28,6 +30,7 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
     docs: makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store }),
     policy: makePolicy(db, { pilotsCanSeeDocs: () => getSettings(db).pilotsCanSeeDocs }),
     mailer: over.mailer ?? makeMailer(cfg),
+    scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),
     entra: cfg.entra && cfg.authModes.includes('entra') ? makeEntra(cfg.entra, cfg.masterKey) : undefined,
   };
 }

@@ -25,6 +25,10 @@ foreach ($d in 'config', 'data') {
   $p = Join-Path $Root $d
   icacls $p /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' 'svc-pilotbinder:(OI)(CI)M' | Out-Null
 }
+# The program itself: the service account may run it but not change it, so a compromised service (or any other
+# user on this server) cannot plant code that runs at the next start. Folders on a D: drive otherwise let every
+# signed-in user create and change files.
+icacls $app /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' 'svc-pilotbinder:(OI)(CI)RX' | Out-Null
 
 if ($FirstInstall) {
   & "$app\node\node.exe" "$app\server\dist\scripts\setup.js" --dir (Join-Path $Root 'config')

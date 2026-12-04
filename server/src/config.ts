@@ -10,7 +10,7 @@ export interface Config {
   host: string;
   publicUrl: string;        // https://binder.example.local, used in emails and cookies
   masterKey: Buffer;        // 32 bytes, AES-256-GCM key for documents and sensitive fields
-  trustProxy: boolean;      // true when behind the company's reverse proxy / gateway
+  trustProxy: boolean | number | string; // behind a reverse proxy: number of proxy hops, or the proxy's IP/CIDR list (see parseTrustProxy)
   tlsCert?: string;         // optional: serve HTTPS directly
   tlsKey?: string;
   smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
@@ -19,6 +19,7 @@ export interface Config {
   storage: StorageConfig;
   entra?: EntraConfig;      // optional: sign in with the company's Microsoft 365 accounts (their MFA applies)
   authModes: ('local' | 'entra')[];
+  avScan: { mode: 'off' | 'defender' | 'command'; command?: string }; // virus scan of uploads (lib/scan.ts)
 }
 
 // Where documents go. SharePoint is the primary store in production; 'local' keeps encrypted files on the
@@ -99,6 +100,13 @@ function loadEntra(publicUrl: string): EntraConfig | undefined {
   return e;
 }
 
+function loadAvScan(): Config['avScan'] {
+  const mode = (env('PB_AV_SCAN') ?? 'off').toLowerCase();
+  if (mode !== 'off' && mode !== 'defender' && mode !== 'command') throw new Error('PB_AV_SCAN must be off, defender or command.');
+  if (mode === 'command' && !env('PB_AV_COMMAND')) throw new Error('PB_AV_SCAN=command needs PB_AV_COMMAND, for example: "C:\\ClamAV\\clamdscan.exe" --no-summary {file}');
+  return { mode, command: env('PB_AV_COMMAND') };
+}
+
 function readKey(): Buffer {
   const fromEnv = process.env.PB_MASTER_KEY;
   const file = process.env.PB_MASTER_KEY_FILE;
@@ -107,6 +115,22 @@ function readKey(): Buffer {
   const key = Buffer.from(raw, 'base64');
   if (key.length !== 32) throw new Error('The master key must be exactly 32 bytes (base64-encoded).');
   return key;
+}
+
+/**
+ * Which proxy addresses may tell us the visitor's real IP (X-Forwarded-For). Trusting every hop would let anyone
+ * type a fake address into that header and slip past the sign-in rate limits and the audit log's IP column.
+ *   unset / "false"         -> no proxy; the socket address is the visitor
+ *   "true" or "1"           -> exactly one proxy in front (the App Proxy connector or a local reverse proxy)
+ *   "2", "3"                -> that many proxies in a chain
+ *   "127.0.0.1,10.0.0.5/32" -> only these proxy addresses are trusted
+ */
+export function parseTrustProxy(v: string | undefined): boolean | number | string {
+  const t = (v ?? '').trim().toLowerCase();
+  if (t === '' || t === 'false' || t === '0') return false;
+  if (t === 'true') return 1;
+  if (/^\d+$/.test(t)) return Number(t);
+  return t;
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -118,7 +142,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     host: process.env.PB_HOST ?? '127.0.0.1',
     publicUrl: process.env.PB_PUBLIC_URL ?? 'https://localhost:8443',
     masterKey: overrides.masterKey ?? readKey(),
-    trustProxy: process.env.PB_TRUST_PROXY === 'true',
+    trustProxy: parseTrustProxy(process.env.PB_TRUST_PROXY),
     tlsCert: process.env.PB_TLS_CERT,
     tlsKey: process.env.PB_TLS_KEY,
     smtp: process.env.PB_SMTP_HOST ? {
@@ -134,6 +158,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     storage: overrides.storage ?? loadStorage(),
     entra: undefined,
     authModes: ['local'],
+    avScan: overrides.avScan ?? loadAvScan(),
     ...overrides,
   };
   if (!('entra' in overrides)) cfg.entra = loadEntra(cfg.publicUrl);

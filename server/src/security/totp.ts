@@ -38,14 +38,19 @@ export function totpAt(secret: string, timeMs: number, step = 30): string {
 }
 
 // Accepts the current code and one step either side for clock drift. Constant-time compare.
-export function verifyTotp(secret: string, code: string, timeMs = Date.now()): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
+// Returns the matching 30-second step number, or null.
+export function matchTotp(secret: string, code: string, timeMs = Date.now(), step = 30): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  const now = Math.floor(timeMs / 1000 / step);
+  let found: number | null = null;
   for (const d of [-1, 0, 1]) {
-    const expected = Buffer.from(totpAt(secret, timeMs + d * 30_000));
-    if (crypto.timingSafeEqual(expected, Buffer.from(code))) return true;
+    const expected = Buffer.from(totpAt(secret, (now + d) * step * 1000, step));
+    if (crypto.timingSafeEqual(expected, Buffer.from(code)) && found === null) found = now + d;
   }
-  return false;
+  return found;
 }
+
+export const verifyTotp = (secret: string, code: string, timeMs = Date.now()) => matchTotp(secret, code, timeMs) !== null;
 
 export const totpUri = (secret: string, account: string, issuer = 'Pilot Binder') =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;

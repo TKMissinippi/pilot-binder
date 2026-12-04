@@ -16,6 +16,12 @@ async function main() {
   const check = await ctx.docs.store.check();
   app.log.info({ version: VERSION, storage: cfg.storage.kind, storeCheck: check, auth: cfg.authModes }, 'Pilot Binder starting');
   if (!check.ok) app.log.error(check, 'Document store is not reachable. Uploads will queue on the server until it is.');
+  if (ctx.scanner.mode !== 'off') {
+    // Prove the virus scanner runs under this service account now, rather than at a pilot's first upload.
+    await ctx.scanner.scan(Buffer.from('Pilot Binder scanner self-test'))
+      .then((r) => app.log.info({ engine: r.engine, clean: r.clean }, 'virus scanner ready'))
+      .catch((e) => app.log.error(e, 'Virus scanner is not working: uploads will be refused until it is fixed.'));
+  }
   const pidFile = path.join(cfg.dataDir, 'server.pid');
   fs.writeFileSync(pidFile, String(process.pid));
   const jobs = startScheduler(ctx, app.log);
