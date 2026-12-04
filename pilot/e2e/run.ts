@@ -70,6 +70,22 @@ async function newPhone(): Promise<{ c: BrowserContext; page: Page; errors: stri
   page.on('console', (m) => { if (m.type() === 'error' && !/401|Failed to load resource/.test(m.text())) errors.push(m.text()); });
   return { c, page, errors };
 }
+/** iPad mini (6th generation): 744 x 1133 points in portrait, touch, Retina. */
+async function newTablet(landscape = false): Promise<{ c: BrowserContext; page: Page; errors: string[] }> {
+  const viewport = landscape ? { width: 1133, height: 744 } : { width: 744, height: 1133 };
+  const c = await browser.newContext({ viewport, screen: viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: devices['Galaxy Tab S4'].userAgent, baseURL: base, permissions: ['camera', 'notifications'] });
+  const page = await c.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  return { c, page, errors };
+}
+/** Nothing sticks out sideways (no horizontal scrolling on a phone or tablet). */
+async function noSidewaysScroll(page: Page, where: string) {
+  const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
+  assert.ok(o.sw <= o.w + 1, `${where}: page is ${o.sw}px wide on a ${o.w}px screen`);
+}
+
 async function signIn(page: Page, email = PILOT) {
   await page.goto('/pilot/');
   await page.waitForURL(/\/signin/);
@@ -328,9 +344,86 @@ await check('the app installs: manifest, icons and service worker are served', a
   assert.match(sw.headers()['content-type'] ?? '', /javascript/);
 });
 
-await check('no script errors on any screen', async () => {
-  assert.deepEqual(errors, []);
+// ---------- iPad mini (used for flight tests) ----------
+const tablet = await newTablet();
+await check('iPad mini portrait: side navigation, wide readable screens, nothing cut off', async () => {
+  const { page: t } = tablet;
+  await signIn(t);
+  await t.waitForURL(`${base}/pilot/`);
+  await t.getByTestId('overall').waitFor();
+  const nav = (await t.locator('nav.tabs').boundingBox())!;
+  assert.ok(nav.x === 0 && nav.width < 140 && nav.height > 1000, `navigation runs down the left side (${JSON.stringify(nav)})`);
+  const main = (await t.locator('main .screen').first().boundingBox())!;
+  assert.ok(main.width > 560, `content uses the width (${main.width}px)`);
+  await noSidewaysScroll(t, 'status');
+  await shot(t, 'ipad-01-status-portrait');
+  await t.locator('.list-row').first().click();
+  await t.getByText('How the date is set').waitFor();
+  await noSidewaysScroll(t, 'item');
+  await shot(t, 'ipad-02-item-portrait');
+  for (const [tab, name] of [['Scan', 'scan'], ['Reminders', 'reminders'], ['My info', 'me']] as const) {
+    await t.getByRole('link', { name: new RegExp(tab) }).click();
+    await t.waitForURL(new RegExp(`/pilot/${name === 'me' ? 'me' : name === 'reminders' ? 'alerts' : 'scan'}`));
+    await t.waitForTimeout(300);
+    await noSidewaysScroll(t, name);
+    await shot(t, `ipad-03-${name}-portrait`);
+  }
 });
+
+await check('iPad mini landscape: the list and the chosen item side by side, and it follows rotation', async () => {
+  const { page: t } = tablet;
+  await t.setViewportSize({ width: 1133, height: 744 });
+  await t.goto('/pilot/');
+  await t.getByTestId('overall').waitFor();
+  await t.getByText('Choose an item to see its dates and details.').waitFor();
+  const first = t.locator('.list-row').first();
+  const name = (await first.locator('.row-title').textContent())!;
+  await first.click();
+  await t.waitForURL(/\/pilot\/item\/\d+/);
+  await t.locator('.split-detail').getByRole('heading', { name }).waitFor();
+  assert.equal(await t.locator('.split-list .list-row.selected').count(), 1, 'chosen row is highlighted');
+  const l = (await t.locator('.split-list').boundingBox())!, d = (await t.locator('.split-detail').boundingBox())!;
+  assert.ok(d.x >= l.x + l.width - 1 && d.width > 500, 'detail pane is to the right of the list');
+  await noSidewaysScroll(t, 'split');
+  await shot(t, 'ipad-04-split-landscape');
+  // Turn back to portrait: the item fills the screen with a Back button.
+  await t.setViewportSize({ width: 744, height: 1133 });
+  await t.getByRole('button', { name: 'Back' }).waitFor();
+  assert.equal(await t.locator('.split').count(), 0);
+});
+
+await check('iPad mini landscape: scanning with the camera works and the edges line up', async () => {
+  const { page: t } = tablet;
+  await t.setViewportSize({ width: 1133, height: 744 });
+  await t.goto('/pilot/scan');
+  await t.getByRole('button', { name: 'Open camera' }).click();
+  await t.waitForFunction(() => !(document.querySelector('.shutter') as HTMLButtonElement)?.disabled);
+  await shot(t, 'ipad-05-camera-landscape');
+  await t.getByRole('button', { name: 'Take photo' }).click();
+  await t.getByRole('button', { name: 'Use page' }).waitFor();
+  const ib = (await t.locator('.crop-img img').boundingBox())!, sb = (await t.getByTestId('crop-svg').boundingBox())!;
+  assert.ok(Math.abs(ib.width - sb.width) < 1 && Math.abs(ib.height - sb.height) < 1 && ib.height <= 744, 'overlay matches the photo and fits the screen');
+  await shot(t, 'ipad-06-crop-landscape');
+  await t.getByRole('button', { name: 'Use page' }).click();
+  await t.getByRole('button', { name: 'Done' }).click();
+  await t.getByText('1 page', { exact: true }).waitFor();
+  await noSidewaysScroll(t, 'pages');
+  await t.getByRole('button', { name: 'Remove page 1' }).click();
+});
+
+await check('the phone layout is unchanged by the tablet styles', async () => {
+  await signIn(page); // the earlier check ended this phone's session
+  await page.getByTestId('overall').waitFor();
+  const nav = (await page.locator('nav.tabs').boundingBox())!;
+  const vh = page.viewportSize()!.height;
+  assert.ok(Math.abs(nav.y + nav.height - vh) < 2 && nav.width > 380 && nav.height < 100, `tab bar along the bottom on a phone (${JSON.stringify(nav)})`);
+  await noSidewaysScroll(page, 'phone status');
+});
+
+await check('no script errors on any screen', async () => {
+  assert.deepEqual([...errors, ...tablet.errors], []);
+});
+await tablet.c.close();
 
 await ctxA.close();
 await browser.close();

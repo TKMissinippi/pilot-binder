@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeZone } from './rules/dates.js';
 
 // All settings come from environment variables (or a .env-style file the service manager loads).
 // Nothing secret has a default: the server refuses to start without a master key.
@@ -169,5 +170,6 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     if (cfg.authModes.length === 0) throw new Error('PB_AUTH_MODES must include local and/or entra.');
   }
   fs.mkdirSync(cfg.dataDir, { recursive: true });
+  setTimeZone(cfg.timezone);
   return cfg;
 }

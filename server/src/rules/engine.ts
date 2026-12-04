@@ -107,12 +107,11 @@ export function statusFor(expiresOn: string | null, onDate: ISODate, rule: RuleK
   if (rule === 'confirm') return 'confirm';
   if (!expiresOn) return 'on_file';
   const d = daysBetween(onDate, expiresOn);
-  if (d < 0) return 'expired';   // expires_on is the first day it is no longer valid? See note below.
+  if (d <= 0) return 'expired';  // expires_on is the first day it is no longer valid (TPM 2.8.1 "valid to the 1st")
   if (d <= 30) return 'due30';
   if (d <= 60) return 'due60';
   if (d <= 90) return 'due90';
   return 'current';
 }
-// Note: an item is treated as valid up to and including the day before expires_on when expires_on is the 1st of a
-// month under TPM 2.8.1 ("valid to the 1st"). statusFor marks it expired from expires_on onward only when d < 0,
-// i.e. the day after. Confirm the exact cut-over with the TPM wording; it is one setting in one place.
+// Decided with Flight Ops (Dec 2026): an item is valid up to and including the day before expires_on, and expired
+// on expires_on itself. The binder, dashboard, crew currency and reminders all follow this one function.

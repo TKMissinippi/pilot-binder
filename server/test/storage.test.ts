@@ -12,7 +12,9 @@ import { verifyAuditChain } from '../src/security/audit.js';
 import { startFakeGraph } from './helpers/fakeGraph.js';
 
 const key = crypto.randomBytes(32);
-const pdf = (n = 2000) => Buffer.concat([Buffer.from('%PDF-1.7\n'), crypto.randomBytes(n)]);
+// Random filler with every "/" removed, so no run can contain something that looks like a PDF name by chance
+// (that made the large-file test fail about one run in eight).
+const pdf = (n = 2000) => { const body = crypto.randomBytes(n); for (let i = 0; i < n; i++) if (body[i] === 0x2f) body[i] = 0x20; return Buffer.concat([Buffer.from('%PDF-1.7\n'), body]); };
 const noSleep = async () => {};
 
 function seed(db: DB) {

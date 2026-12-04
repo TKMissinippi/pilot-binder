@@ -192,7 +192,7 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
         <label className="field"><span>Date of birth <span className="hint">sets the medical validity</span></span><input type="date" value={b.dob} onChange={(e) => setB({ ...b, dob: e.target.value })} /></label>
         <label className="field"><span>Licence</span><select value={b.licenceType} onChange={(e) => setB({ ...b, licenceType: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select></label>
         <label className="field"><span>Start date</span><input type="date" value={b.onboardedAt} onChange={(e) => setB({ ...b, onboardedAt: e.target.value })} /></label>
-        <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers</label>
+        <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers <span className="hint">C208B Captains are counted automatically</span></label>
       </div>
       <h3>Tags</h3>
       <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />

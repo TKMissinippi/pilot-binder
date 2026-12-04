@@ -269,7 +269,7 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
       <div className="split">
         {PROFILE_FIELDS.map(([k, label, type]) => (
           <label key={k} className="field"><span>{label}</span>
-            {!edit ? <div style={{ minHeight: 30 }}>{k === 'singlePilotPax' ? (p.data![k] ? 'Yes' : 'No') : type === 'date' ? fmt(p.data![k]) : p.data![k] || <span className="muted">—</span>}</div>
+            {!edit ? <div style={{ minHeight: 30 }}>{k === 'singlePilotPax' ? (p.data!.singlePilotFromTags?.length ? `Yes (${p.data!.singlePilotFromTags.join(', ')})` : p.data![k] ? 'Yes' : 'No') : type === 'date' ? fmt(p.data![k]) : p.data![k] || <span className="muted">—</span>}</div>
               : k === 'singlePilotPax' ? <select value={edit[k] ? 'yes' : 'no'} onChange={(e) => setEdit({ ...edit, [k]: e.target.value === 'yes' })}><option value="no">No</option><option value="yes">Yes</option></select>
               : k === 'licenceType' ? <select value={edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select>
               : <input type={type ?? 'text'} value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />}

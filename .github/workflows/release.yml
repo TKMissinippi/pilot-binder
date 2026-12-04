@@ -14,7 +14,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -24,7 +24,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: node scripts/package-release.mjs --node $env:NODE_WIN --winsw $env:WINSW_VERSION --winsw-sha256 $env:WINSW_SHA256 --out release
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             release/*.zip
