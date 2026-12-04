@@ -27,5 +27,9 @@ jobs:
       - run: npm ci
       - name: Known vulnerabilities (all dependencies)
         run: npm audit --audit-level=moderate
+      # Loads Sigstore's trusted root once first, so the check's parallel reads never see it half-written
+      # (a false "invalid attestation" on a random package; see the script).
+      - name: Sigstore trusted root
+        run: node scripts/warm-sigstore-cache.mjs
       - name: Registry signatures
         run: npm audit signatures
