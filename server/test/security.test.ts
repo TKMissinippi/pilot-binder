@@ -29,14 +29,20 @@ describe('PDF active content', () => {
     expect(pdfActiveContent(Buffer.from(await doc.save()))).toEqual([]);
     expect(pdfActiveContent(pdfWith('<< /Type /Catalog /Pages 2 0 R >>'))).toEqual([]);
   });
+  it('does not refuse a scan because its picture data happens to contain "/JS"', () => {
+    // Picture data inside a scanned PDF is close to random bytes, so short names appear in it by chance.
+    const picture = Buffer.concat([Buffer.from([0xff, 0xd8, 0x11]), Buffer.from('/JS '), Buffer.from([0x00, 0x9c, 0xff, 0xd9])]);
+    const scan = Buffer.concat([Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /XObject /Subtype /Image /Filter /DCTDecode >>\nstream\n'), picture, Buffer.from('\nendstream\nendobj\n%%EOF\n')]);
+    expect(pdfActiveContent(scan)).toEqual([]);
+  });
   it('finds scripts, launch actions and attachments, even escaped or compressed', () => {
-    expect(pdfActiveContent(pdfWith('<< /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>'))).toEqual(['JS', 'JavaScript']);
+    expect(pdfActiveContent(pdfWith('<< /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>'))).toEqual(['JavaScript']);
     expect(pdfActiveContent(pdfWith('<< /S /Launch /F (cmd.exe) >>'))).toEqual(['Launch']);
     expect(pdfActiveContent(pdfWith('<< /Names << /EmbeddedFiles 3 0 R >> >>'))).toEqual(['EmbeddedFiles']);
     expect(pdfActiveContent(pdfWith('<< /S /J#61vaScript >>'))).toEqual(['JavaScript']);
     const hidden = zlib.deflateSync(Buffer.from('<< /S /JavaScript /JS (x) >>'));
     const objStm = Buffer.concat([Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /ObjStm /Filter /FlateDecode >>\nstream\n'), hidden, Buffer.from('\nendstream\nendobj\n%%EOF\n')]);
-    expect(pdfActiveContent(objStm)).toEqual(['JS', 'JavaScript']);
+    expect(pdfActiveContent(objStm)).toEqual(['JavaScript']);
   });
   it('refuses such a PDF at upload, with a message a pilot can act on', async () => {
     t = await testApp();
