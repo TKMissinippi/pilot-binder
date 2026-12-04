@@ -7,7 +7,8 @@ import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { verifyAuditChain } from '../security/audit.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
-import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined } from '../lib/tags.js';
+import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags } from '../lib/tags.js';
+import { recalcMedicals } from '../lib/records.js';
 import { ruleLabel } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders } from '../lib/reminders.js';
@@ -19,7 +20,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export async function adminRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
-  const { db, cfg } = ctx;
+  const { db, cfg, key } = ctx;
   const g = guard(ctx);
   const resync = (reason: string) => (getSettings(db).autoSync ? syncAllPilots(db, reason) : new Map());
 
@@ -132,7 +133,7 @@ export async function adminRoutes(app: FastifyInstance) {
   });
   const TagBody = z.object({
     name: z.string().min(1).max(60), kind: z.enum(['independent', 'combined']).default('independent'),
-    category: z.string().max(40).nullable().optional(), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet,
+    category: z.string().max(40).nullable().optional(), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, singlePilotPax: z.boolean().optional(),
     components: z.array(z.number().int()).max(10).default([]),
   });
   function saveComponents(id: number, kind: string, components: number[]) {
@@ -163,7 +164,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const b = TagBody.parse(req.body);
     if (db.prepare('SELECT 1 FROM tags WHERE name = ?').get(b.name)) throw new HttpError(409, 'That tag already exists.');
     const r = db.transaction(() => {
-      const id = Number(db.prepare('INSERT INTO tags (name, kind, category, color, fleet) VALUES (?,?,?,?,?)').run(b.name, b.kind, b.category ?? null, b.color ?? null, b.fleet ?? null).lastInsertRowid);
+      const id = Number(db.prepare('INSERT INTO tags (name, kind, category, color, fleet, single_pilot_pax) VALUES (?,?,?,?,?,?)').run(b.name, b.kind, b.category ?? null, b.color ?? null, b.fleet ?? null, b.singlePilotPax ? 1 : 0).lastInsertRowid);
       saveComponents(id, b.kind, b.components);
       return { id, pilotsChanged: resync(`Tag "${b.name}" created`).size };
     })();
@@ -177,6 +178,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const b = z.object({
       name: z.string().min(1).max(60).optional(), kind: z.enum(['independent', 'combined']).optional(), category: z.string().max(40).nullable().optional(),
       color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, components: z.array(z.number().int()).max(10).optional(),
+      singlePilotPax: z.boolean().optional(),
     }).strict().parse(req.body);
     const t = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
     if (!t) throw new HttpError(404, 'No such tag');
@@ -185,11 +187,22 @@ export async function adminRoutes(app: FastifyInstance) {
     const apply = () => {
       db.prepare('UPDATE tags SET name = ?, kind = ?, category = ?, color = ?, fleet = ? WHERE id = ?').run(b.name ?? t.name, kind, b.category === undefined ? t.category : b.category, b.color === undefined ? t.color : b.color, b.fleet === undefined ? t.fleet : b.fleet, id);
       if (b.components !== undefined || b.kind !== undefined) saveComponents(id, kind, b.components ?? (loadTagGraph(db).comps.get(id) ?? []));
+      if (b.singlePilotPax !== undefined) db.prepare('UPDATE tags SET single_pilot_pax = ? WHERE id = ?').run(b.singlePilotPax ? 1 : 0, id);
     };
     if ((req.query as any).preview === '1') return { impact: tagImpact(apply) };
-    const r = db.transaction(() => { apply(); return resync(`Tag "${t.name}" changed`).size; })();
-    g.log(req, 'tag.updated', 'tag', id, b);
-    return { ok: true, pilotsChanged: r };
+    const holders = (db.prepare("SELECT id FROM pilots WHERE status = 'active'").all() as { id: number }[]).map((p) => p.id);
+    const spp = (pid: number) => singlePilotTags(db, pid).length > 0;
+    let recalculated = 0;
+    const r = db.transaction(() => {
+      const before = new Map(holders.map((pid) => [pid, spp(pid)]));
+      apply();
+      const n = resync(`Tag "${t.name}" changed`).size;
+      // Medicals follow when the single-pilot flag (or which pilots hold the tag) changes.
+      for (const pid of holders) if (spp(pid) !== before.get(pid)) recalculated += recalcMedicals(db, key, pid, `single-pilot flying (tag "${t.name}")`, req.actor!.id);
+      return n;
+    })();
+    g.log(req, 'tag.updated', 'tag', id, { ...b, recalculatedMedicals: recalculated });
+    return { ok: true, pilotsChanged: r, recalculated };
   });
   // Deleting shows its impact first (?confirm=1 to go ahead). Assignments it drove are archived, not lost.
   app.delete('/tags/:id', async (req) => {

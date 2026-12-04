@@ -14,7 +14,7 @@
 import type { DB } from '../db/db.js';
 import { AIRCRAFT_TAGS, SEAT_TAGS, POSITION_TAGS, EXTRA_TAGS } from './sections.js';
 
-export interface TagRow { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null }
+export interface TagRow { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; single_pilot_pax: number }
 
 export function loadTagGraph(db: DB) {
   const tags = new Map((db.prepare('SELECT * FROM tags').all() as TagRow[]).map((t) => [t.id, t]));
@@ -141,6 +141,12 @@ export function seedTags(db: DB) {
     for (const p of POSITION_TAGS) {
       const fresh = ins.run(p.name, 'combined', 'Position', p.fleet, colours[p.fleet]).changes > 0;
       if (fresh) for (const c of [p.aircraft, p.seat]) db.prepare('INSERT OR IGNORE INTO tag_components (tag_id, component_id) VALUES (?, ?)').run(id(p.name), id(c));
+      if (fresh && p.name === 'C208B Captain') db.prepare('UPDATE tags SET single_pilot_pax = 1 WHERE id = ?').run(id(p.name));
     }
   })();
+}
+
+/** The tags that make this pilot fly single-pilot with passengers (C208B Captain by default), for the medical rule. */
+export function singlePilotTags(db: DB, pilotId: number, g = loadTagGraph(db)): string[] {
+  return [...pilotEffectiveTags(db, pilotId, g)].map((id) => g.tags.get(id)!).filter((t) => t?.single_pilot_pax).map((t) => t.name);
 }

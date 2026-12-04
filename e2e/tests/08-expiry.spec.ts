@@ -107,3 +107,64 @@ test('the record screen explains the date step by step before saving', async ({ 
   await expect(dlg.locator('ol.steps li').first()).toContainText('first day of the next month');
   await dlg.getByRole('button', { name: 'Cancel' }).click();
 });
+
+test('a record is expired on its expiry date, not the day after', async () => {
+  const { admin, chief, mk, onboard } = await setup();
+  const pid = await onboard();
+  const doc = await mk({ name: 'Expires today', rule: 'document' });
+  const r = await admin.post('/records', { pilotId: pid, itemId: doc, completedOn: today(-300), documentExpiry: today(0) });
+  await chief.post(`/records/${r.id}/decide`, { approve: true });
+  const it = (await admin.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.itemId === doc);
+  expect(it.status).toBe('expired');
+});
+
+test('C208B Captains count as single-pilot with passengers without anyone ticking a box', async () => {
+  const { admin, medical } = await setup();
+  const tags = await admin.get<any[]>('/tags');
+  const id = (n: string) => tags.find((t) => t.name === n)!.id;
+  expect(tags.find((t) => t.name === 'C208B Captain')!.single_pilot_pax).toBe(1);
+  const name = uniq('Caravan Captain');
+  const pid = (await admin.post('/pilots', { name, email: `${name.replace(/\W+/g, '.').toLowerCase()}@demo.local`, dob: '1980-02-01', licenceType: 'CPL', tagIds: [id('C208B'), id('Captain')] })).pilotId;
+  const p = await admin.post('/records/preview', { pilotId: pid, itemId: medical, completedOn: '2026-03-10' });
+  expect(p.expiresOn).toBe('2026-10-01');
+  expect(p.steps.join(' ')).toMatch(/single-pilot with passengers \(C208B Captain\)/);
+  expect((await admin.get(`/pilots/${pid}/profile`)).singlePilotFromTags).toEqual(['C208B Captain']);
+});
+
+test('changing tags or date of birth recalculates an approved medical, for someone else to approve', async () => {
+  const { admin, chief, onboard, medical } = await setup();
+  const tags = await admin.get<any[]>('/tags');
+  const id = (n: string) => tags.find((t) => t.name === n)!.id;
+  const pid = await onboard({ dob: '1980-02-01', licenceType: 'CPL' });
+  const r = await admin.post('/records', { pilotId: pid, itemId: medical, completedOn: '2026-03-10' });
+  await chief.post(`/records/${r.id}/decide`, { approve: true });
+  const queued = async () => (await chief.get<any[]>('/approvals')).filter((x) => x.pilot_id === pid && x.item_id === medical);
+  // Becomes a Caravan captain: the 12-month medical becomes 6 months, waiting for approval.
+  const put = await admin.put(`/pilots/${pid}/tags`, { tagIds: [id('C208B'), id('Captain')] });
+  expect(put.recalculated).toBe(1);
+  let q = await queued();
+  expect(q).toHaveLength(1);
+  expect(q[0]).toMatchObject({ expires_on: '2026-10-01', replaces_id: r.id });
+  await chief.post(`/records/${q[0].id}/decide`, { approve: true });
+  // An admin corrects the date of birth to someone under 40: back to 12 months.
+  const edit = await admin.patch(`/pilots/${pid}/profile`, { dob: '1995-02-01' });
+  expect(edit.recalculated).toBe(1);
+  q = await queued();
+  expect(q[0].expires_on).toBe('2027-04-01');
+  expect((await admin.call('POST', `/records/${q[0].id}/decide`, { approve: true })).status).toBe(403);
+});
+
+test('approving an older certificate late never replaces a newer one', async () => {
+  const { admin, chief, mk, onboard } = await setup();
+  const pid = await onboard();
+  const item = await mk({ name: 'Late approval', rule: 'recurrent', months: 12 });
+  const older = await admin.post('/records', { pilotId: pid, itemId: item, completedOn: '2025-05-01' });
+  const newer = await admin.post('/records', { pilotId: pid, itemId: item, completedOn: '2026-05-01' });
+  await chief.post(`/records/${newer.id}/decide`, { approve: true });
+  await chief.post(`/records/${older.id}/decide`, { approve: true });
+  const it = (await admin.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.itemId === item);
+  expect(it.record.completedOn).toBe('2026-05-01');
+  const hist = await admin.get<any[]>(`/pilots/${pid}/items/${item}/history`);
+  expect(hist.find((h) => h.id === older.id).status).toBe('superseded');
+  expect(hist.find((h) => h.id === newer.id).status).toBe('approved');
+});
