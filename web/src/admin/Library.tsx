@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { PilotRow, SyncChange, TagInfo } from '../types';
-import { fmt, daysText, Loading, Modal, StatusBadge, useAction, useLoad, Flash } from '../ui';
+import { fmt, daysText, Loading, Modal, StatusBadge, useAction, useLoad, Flash, flashNext } from '../ui';
 import { TagPicker } from '../TagPicker';
 
 // The library starts simple: a short list of pilots, most urgent first, with one line on what needs doing.
@@ -137,7 +137,7 @@ export function Library({ me }: { me: Me }) {
           </>
         )}
       </section>
-      {onboarding && tags.data && <Onboard tags={tags.data} onClose={() => setOnboarding(false)} onDone={(msg, id) => { setOnboarding(false); setFlash(msg); pilots.reload(); if (id) navigate(`/pilots/${id}`); }} />}
+      {onboarding && tags.data && <Onboard tags={tags.data} onClose={() => setOnboarding(false)} onDone={(msg, id) => { setOnboarding(false); if (id) { flashNext(msg); navigate(`/pilots/${id}`); } else { setFlash(msg); pilots.reload(); } }} />}
     </>
   );
 }

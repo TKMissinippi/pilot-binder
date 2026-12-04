@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, SyncChange, TagInfo } from '../types';
-import { fmt, fmtTime, daysText, Flash, Loading, Modal, StatusBadge, useAction, useLoad, todayIso } from '../ui';
+import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, StatusBadge, useAction, useLoad, todayIso } from '../ui';
 import { TagPicker } from '../TagPicker';
 
 type Tab = 'binder' | 'profile' | 'forms';
@@ -10,7 +10,7 @@ type Tab = 'binder' | 'profile' | 'forms';
 export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`), [pilotId]);
   const [tab, setTab] = useState<Tab>('binder');
-  const [flash, setFlash] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(takeFlash);
   const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' }>(null);
   const admin = me.role === 'admin';
   const canEnter = me.role !== 'auditor';

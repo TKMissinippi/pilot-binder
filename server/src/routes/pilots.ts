@@ -12,7 +12,7 @@ import { previewSync, applySync } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources } from '../lib/tags.js';
-import { createRecord, previewExpiry } from '../lib/records.js';
+import { assertActivePilot, createRecord, previewExpiry } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -179,6 +179,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const id = idParam(req);
     g.allow(req, 'pilots.editTags', { pilotId: id });
     pilotOr404(id);
+    assertActivePilot(db, id);
     const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
     const before = pilotTagIds(db, id);
     const changes = db.transaction(() => {
@@ -306,6 +307,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const id = idParam(req);
     g.allow(req, 'document.upload', { pilotId: id });
     pilotOr404(id);
+    assertActivePilot(db, id);
     const up = await readUpload(req);
     const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
     const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
@@ -357,6 +359,9 @@ export async function pilotRoutes(app: FastifyInstance) {
     g.allow(req, 'document.upload', { pilotId, itemId: f.itemId });
     if (!getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
     if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, f.itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
+    // Check the file and the dates before keeping anything, so a refused submission leaves no stray document behind.
+    ctx.docs.screen(up.data);
+    previewExpiry(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry });
     const sectionId = (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(f.itemId) as any).section_id;
     const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
     const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);

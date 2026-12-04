@@ -55,6 +55,10 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   );
 }
 
+/** A message to show on the next page, for actions that end by opening another page (e.g. onboarding opens the binder). */
+export const flashNext = (msg: string) => sessionStorage.setItem('pb.flash', msg);
+export const takeFlash = () => { const m = sessionStorage.getItem('pb.flash'); sessionStorage.removeItem('pb.flash'); return m; };
+
 export function Flash({ msg, kind = 'ok', onClose }: { msg: string | null; kind?: 'ok' | 'err'; onClose: () => void }) {
   if (!msg) return null;
   return <div className={`flash ${kind}`} role="status"><span>{msg}</span><button className="btn link" onClick={onClose}>Dismiss</button></div>;

@@ -9,6 +9,12 @@ import { getPilot, getProfile } from './pilots.js';
 
 export class RecordError extends Error { statusCode = 400; }
 
+/** An offboarded pilot's binder is frozen for audits: nothing new goes in until they are reinstated. */
+export function assertActivePilot(db: DB, pilotId: number) {
+  const p = db.prepare('SELECT status FROM pilots WHERE id = ?').get(pilotId) as { status: string } | undefined;
+  if (p?.status === 'offboarded') throw new RecordError('This pilot is offboarded, so the binder is read-only. Reinstate them first.');
+}
+
 export interface NewRecord {
   pilotId: number; itemId: number; completedOn?: string | null; documentExpiry?: string | null;
   documentId?: number | null; note?: string | null; formSubmissionId?: number | null;
@@ -36,6 +42,7 @@ export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
 }
 
 export function createRecord(db: DB, key: Buffer, r: NewRecord, enteredBy: number) {
+  assertActivePilot(db, r.pilotId);
   const calc = previewExpiry(db, key, r);
   let expires = calc.expiresOn;
   const steps = [...calc.steps];
@@ -51,11 +58,12 @@ export function createRecord(db: DB, key: Buffer, r: NewRecord, enteredBy: numbe
   return { id: Number(info.lastInsertRowid), expiresOn: expires, steps };
 }
 
-export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string) {
+export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string, o: { imported?: boolean } = {}) {
   const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
   if (!rec) throw new RecordError('Unknown record.');
   if (rec.status !== 'pending') throw new RecordError('This record has already been decided.');
-  if (rec.entered_by === deciderId) throw new RecordError('You cannot approve a record you entered.');
+  // Spreadsheet history is the one exception: the admin reviewed it in the import preview, and the import is audited.
+  if (rec.entered_by === deciderId && !o.imported) throw new RecordError('You cannot approve a record you entered.');
   if (!approve && !note?.trim()) throw new RecordError('Say why it is being sent back.');
   const now = nowIso();
   if (approve) {

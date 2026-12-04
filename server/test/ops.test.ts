@@ -89,7 +89,7 @@ describe('spreadsheet import', () => {
     expect(r).toMatchObject({ itemsAdded: 3, pilotsAdded: 1, recordsAdded: 1 });
     const assigned = db.prepare("SELECT i.name FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.status = 'active' ORDER BY i.name").all().map((x: any) => x.name);
     expect(assigned).toEqual(['BE20 Recurrent Training and PPC/PCC', 'Medical certificate', 'Respirator']);
-    expect((db.prepare('SELECT status, expires_on FROM records').get() as any)).toEqual({ status: 'pending', expires_on: '2027-07-01' });
+    expect((db.prepare('SELECT status, expires_on FROM records').get() as any)).toEqual({ status: 'approved', expires_on: '2027-07-01' });
     expect(previewImport(db, parsed).items.unchanged).toBe(3);
   });
 });

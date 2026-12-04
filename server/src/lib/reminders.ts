@@ -51,7 +51,8 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   for (const p of pilots) {
     const items = binderFor(db, p.id, onDate).filter((i) => i.assignment === 'active');
     const eff = pilotEffectiveTags(db, p.id, g);
-    const tags = new Set([...eff].map(String));
+    // A rule's tag is saved by name from the screen (older rules may hold the id): match either.
+    const tags = new Set([...eff].flatMap((id) => [String(id), g.tags.get(id)?.name ?? '']));
     const fleets = fleetsOf(g, eff);
     for (const rule of rules) {
       for (const it of items) {
@@ -71,7 +72,7 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
           if (!mark) continue;
           mark = `${exp}:${mark}`;
         }
-        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '' };
+        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', expiry: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '' };
         const body = fill(rule.message, vars);
         const subject = rule.scope_type === 'assigned' ? `New requirement: ${it.name}` : it.daysLeft! < 0 ? `Overdue: ${it.name} (${p.name})` : `${it.name} expires ${vars.days} (${p.name})`;
         const who: { id: number; email: string; role: string }[] = [];

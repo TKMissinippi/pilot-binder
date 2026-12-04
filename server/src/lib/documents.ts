@@ -60,15 +60,21 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
     return [safeName(pilot.folder), section ? safeName(`${section.num} ${section.name}`) : '00 Unsorted'];
   }
 
-  function stage(o: { pilotId: number; sectionId: number | null; filename: string; data: Buffer; uploadedBy: number }) {
-    if (o.data.length === 0) throw new UploadError('The file is empty.');
-    if (o.data.length > MAX_BYTES) throw new UploadError('Files must be 25 MB or smaller.');
-    const mime = sniffMime(o.data);
+  /** The file checks on their own (size, real type, PDF active content), so callers can run them before other checks. */
+  function screen(data: Buffer): string {
+    if (data.length === 0) throw new UploadError('The file is empty.');
+    if (data.length > MAX_BYTES) throw new UploadError('Files must be 25 MB or smaller.');
+    const mime = sniffMime(data);
     if (!mime) throw new UploadError('Only PDF, JPEG and PNG files are accepted.');
     if (mime === 'application/pdf') {
-      const active = pdfActiveContent(o.data);
+      const active = pdfActiveContent(data);
       if (active.length) throw Object.assign(new UploadError('This PDF contains scripts, attachments or other active content, so it was not accepted. Print it to PDF (or scan the paper copy) and send that instead.'), { active });
     }
+    return mime;
+  }
+
+  function stage(o: { pilotId: number; sectionId: number | null; filename: string; data: Buffer; uploadedBy: number }) {
+    const mime = screen(o.data);
     let name = safeName(path.basename(o.filename || 'document'));
     if (!name.toLowerCase().endsWith(EXT[mime])) name = name.replace(/\.[a-z0-9]{1,5}$/i, '') + EXT[mime];
     return db.transaction(() => {
@@ -168,6 +174,6 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
     for (const id of ids) await flush(id);
   }
 
-  return { stage, flush, flushPending, stuck, read, readPrimary, readMirror, archivePilot, store, mirrorPath, keepMirror, folderFor };
+  return { screen, stage, flush, flushPending, stuck, read, readPrimary, readMirror, archivePilot, store, mirrorPath, keepMirror, folderFor };
 }
 export type Documents = ReturnType<typeof makeDocuments>;

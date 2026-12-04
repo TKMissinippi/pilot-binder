@@ -12,7 +12,7 @@ import { POSITION_TAGS } from './sections.js';
 import { folderName, setPilotTags } from './pilots.js';
 import { seedTags, tagsForPositions } from './tags.js';
 import { syncAllPilots } from './assignment.js';
-import { createRecord } from './records.js';
+import { createRecord, decideRecord } from './records.js';
 import type { RuleKind } from '../rules/engine.js';
 
 export interface ParsedItem { section: string; name: string; rule: RuleKind; months: number | null; strict: boolean; any: string[]; all: string[]; manualRef?: string; notes?: string; personal: boolean }
@@ -236,7 +236,12 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
         const item = db.prepare('SELECT id FROM training_items WHERE name = ?').get(r.item) as { id: number } | undefined;
         if (!pilot || !item) { result.recordProblems.push(`Row ${r.row}: unknown pilot or item`); continue; }
         try {
-          createRecord(db, key, { pilotId: pilot.id, itemId: item.id, completedOn: r.completedOn, documentExpiry: r.documentExpiry, note: `Imported from spreadsheet row ${r.row}` }, userId);
+          const rec = createRecord(db, key, { pilotId: pilot.id, itemId: item.id, completedOn: r.completedOn, documentExpiry: r.documentExpiry, note: `Imported from spreadsheet row ${r.row}` }, userId);
+          // Past records go in as approved history (the screen promises that). A row older than what is already
+          // approved goes in as history behind it instead of replacing it.
+          const newer = db.prepare(`SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' AND COALESCE(completed_on, '') >= ?`).get(pilot.id, item.id, r.completedOn ?? '');
+          if (newer) db.prepare(`UPDATE records SET status = 'superseded', decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?`).run(userId, nowIso(), 'Imported history (older than the current record)', rec.id);
+          else decideRecord(db, rec.id, userId, true, 'Imported from the spreadsheet after the import preview', { imported: true });
           result.recordsAdded++;
         } catch (e) { result.recordProblems.push(`Row ${r.row}: ${(e as Error).message}`); }
       }

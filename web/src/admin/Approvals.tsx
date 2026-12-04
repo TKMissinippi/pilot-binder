@@ -80,7 +80,7 @@ export function Approvals({ me }: { me: Me }) {
               {sel.explanation && <div className="small muted">{sel.explanation}</div>}
               {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
               {sel.note && <div className="small">Note: {sel.note}</div>}
-              <label className="field"><span>Note to the pilot <span className="hint">needed when sending back</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+              <label className="field"><span>Note to the pilot <span className="hint">needed when sending back; the pilot sees it in the phone app</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
               <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>Approve and file</button><button className="btn danger" disabled={busy} onClick={() => decide(sel, false)}>Send back</button></div>
             </section>
           )}
