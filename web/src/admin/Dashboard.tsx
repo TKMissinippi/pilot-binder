@@ -76,7 +76,7 @@ function AdminAlerts({ d }: { d: Dash }) {
   if (d.storage?.issues) notes.push(`${d.storage.issues} storage issue${d.storage.issues === 1 ? '' : 's'} to look at (Admin settings).`);
   if (d.storage?.staged) notes.push(`${d.storage.staged} document${d.storage.staged === 1 ? '' : 's'} not yet copied to SharePoint; they retry automatically.`);
   if (!d.lastBackup) notes.push('No nightly backup has run yet.');
-  else if (!d.lastBackup.ok || d.lastBackup.verified === false) notes.push(`Last backup (${fmtTime(d.lastBackup.at)}) failed: ${d.lastBackup.error ?? 'check the server log'}.`);
+  else if (d.lastBackup.ok === false || d.lastBackup.verified === false) notes.push(`Last backup (${fmtTime(d.lastBackup.at)}) failed: ${d.lastBackup.error ?? 'check the server log'}.`);
   if (!notes.length) return null;
   return <div className="card" style={{ borderColor: '#F4B5AE' }}><ul style={{ margin: 0, paddingLeft: 18 }}>{notes.map((n) => <li key={n} className="small">{n}</li>)}</ul></div>;
 }
