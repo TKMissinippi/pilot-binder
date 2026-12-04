@@ -5,7 +5,7 @@
 //
 // The VAPID key pair is generated on first use and kept in the settings table as {"enc": ...}, encrypted with
 // the master key (the rekey script re-encrypts it), so no extra setup is needed.
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptText, decryptText } from '../security/crypto.js';
