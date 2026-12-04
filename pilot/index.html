@@ -9,7 +9,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="My Binder" />
-  <link rel="manifest" href="/pilot/manifest.webmanifest" />
+  <!-- use-credentials: behind Entra application proxy pre-authentication the manifest needs the sign-in cookie -->
+  <link rel="manifest" href="/pilot/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/pilot/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/pilot/apple-touch-icon.png" />
   <title>My Binder</title>

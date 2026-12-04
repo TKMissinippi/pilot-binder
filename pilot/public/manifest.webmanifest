@@ -5,7 +5,7 @@
   "start_url": "/pilot/",
   "scope": "/pilot/",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#FFFFFF",
   "theme_color": "#0F2233",
   "icons": [
