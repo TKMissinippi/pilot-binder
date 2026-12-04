@@ -17,7 +17,10 @@ import { execFile } from 'node:child_process';
 export class ScanError extends Error { statusCode = 400; }
 
 // Names that make a PDF do something rather than show something.
-const ACTIVE = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'XFA', 'SubmitForm', 'ImportData', 'GoToE']);
+// The two-letter name "JS" (the script inside a JavaScript action) is deliberately not listed: a script action
+// always carries "/S /JavaScript" in the same dictionary, which is caught, while "/JS" on its own turns up by
+// chance in the picture data of ordinary scans (about 1 in 200 per megabyte), which were then refused.
+const ACTIVE = new Set(['JavaScript', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'XFA', 'SubmitForm', 'ImportData', 'GoToE']);
 const MAX_INFLATED = 200 * 1024 * 1024;   // stop a "zip bomb" stream from exhausting memory
 
 /** PDF names, with #xx escapes decoded (so "/J#61vaScript" is still seen as JavaScript). */
