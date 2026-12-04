@@ -5,6 +5,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { hashPassword } from '../security/auth.js';
 import { folderName, setPilotTags, setProfile } from './pilots.js';
+import { tagsForPositions } from './tags.js';
 import { syncAllPilots } from './assignment.js';
 import { createRecord, decideRecord } from './records.js';
 import { binderFor } from './binder.js';
@@ -59,7 +60,8 @@ export async function seedDemo(db: DB, key: Buffer, o: { today?: string } = {}) 
       const pid = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')
         .run(uid, name, folderName(db, name), n % 3 === 0 ? 'ATPL' : 'CPL', tags.some((t) => t.startsWith('C208B Captain')) ? 1 : 0, addDays(today, -400 - Math.floor(r() * 2000))).lastInsertRowid);
       setProfile(db, key, pid, { dob, phone: `204-555-01${String(n).padStart(2, '0')}`, base: n % 2 ? 'Winnipeg' : 'Thompson', emergencyName: 'Emergency Contact', emergencyPhone: '204-555-0199' });
-      setPilotTags(db, pid, tags.map(tag));
+      const positions = tags.filter((t) => / (Captain|F\/O)$/.test(t));
+      setPilotTags(db, pid, tagsForPositions(db, positions, tags.filter((t) => !positions.includes(t))));
     }
     syncAllPilots(db, 'Demo data');
     // Approved history for every assigned item, with a few coming due, expired or missing so the dashboard is realistic.

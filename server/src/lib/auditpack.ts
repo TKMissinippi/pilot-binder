@@ -7,6 +7,7 @@ import type { Actor } from '../security/permissions.js';
 import { binderFor, ruleLabel } from './binder.js';
 import { verifyAuditChain } from '../security/audit.js';
 import { fmt, today } from '../rules/dates.js';
+import { loadTagGraph, directTagIds, pilotEffectiveTags, positionsOf } from './tags.js';
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 42;
@@ -74,7 +75,9 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new Writer(doc, font, bold, `Pilot Binder audit pack · ${p.name} · generated ${fmt(today())} by ${o.generatedBy}`);
 
-  const tags = (db.prepare('SELECT t.name FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? ORDER BY t.name').all(pilotId) as any[]).map((t) => t.name);
+  const g = loadTagGraph(db);
+  const given = directTagIds(db, pilotId).map((id) => g.tags.get(id)!.name).sort();
+  const positions = positionsOf(g, pilotEffectiveTags(db, pilotId, g)).map((t) => t.name).sort();
   const chain = verifyAuditChain(db);
   const lastHash = (db.prepare('SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1').get() as any) ?? { id: 0, hash: '' };
   const items = binderFor(db, pilotId).filter((i) => !(o.actor.role === 'training_captain' && i.personal));
@@ -85,7 +88,8 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     ['Status', p.status === 'active' ? 'Active' : `Offboarded ${d(p.offboarded_at)}`],
     ['Onboarded', d(p.onboarded_at)],
     ['Licence', p.licence_type],
-    ['Tags', tags.join(', ') || '—'],
+    ['Tags given', given.join(', ') || '—'],
+    ['Positions', positions.join(', ') || '—'],
     ['Items tracked', `${items.filter((i) => i.assignment === 'active').length} required, ${items.filter((i) => i.assignment === 'archived').length} no longer required (kept on file)`],
     ['Generated', `${new Date().toISOString().replace('T', ' ').slice(0, 16)} UTC by ${o.generatedBy}`],
     ['Audit log check', chain.ok ? `Intact: ${chain.checked} entries verified. Last entry #${lastHash.id}, hash ${String(lastHash.hash).slice(0, 16)}…` : `BROKEN at entry ${chain.brokenAt}. Report this to the administrator.`],

@@ -8,6 +8,7 @@ import { binderFor } from './binder.js';
 import { today, fmt } from '../rules/dates.js';
 import type { Mailer } from './mailer.js';
 import { audit } from '../security/audit.js';
+import { loadTagGraph, pilotEffectiveTags, fleetsOf } from './tags.js';
 
 export interface ReminderRule {
   id: number; name: string; scope_type: 'all' | 'tag' | 'item' | 'rule' | 'assigned'; scope_value: string | null;
@@ -43,15 +44,15 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   if (!rules.length) return [];
   const pilots = db.prepare(`SELECT p.id, p.name, p.user_id, u.email, u.status AS user_status FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'`).all() as any[];
   const staff = db.prepare(`SELECT id, email, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; role: string; fleet: string | null }[];
-  const tagsOf = db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?');
-  const fleetsOf = db.prepare('SELECT DISTINCT t.fleet FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? AND t.fleet IS NOT NULL');
+  const g = loadTagGraph(db);
   const assignedAt = db.prepare("SELECT assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
   const out: PlannedNotice[] = [];
 
   for (const p of pilots) {
     const items = binderFor(db, p.id, onDate).filter((i) => i.assignment === 'active');
-    const tags = new Set((tagsOf.all(p.id) as { tag_id: number }[]).map((r) => String(r.tag_id)));
-    const fleets = new Set((fleetsOf.all(p.id) as { fleet: string }[]).map((r) => r.fleet));
+    const eff = pilotEffectiveTags(db, p.id, g);
+    const tags = new Set([...eff].map(String));
+    const fleets = fleetsOf(g, eff);
     for (const rule of rules) {
       for (const it of items) {
         if (rule.scope_type === 'tag' && !tags.has(String(rule.scope_value))) continue;

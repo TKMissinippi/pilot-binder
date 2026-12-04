@@ -27,11 +27,12 @@ export const SECTIONS = [
   { num: '25', name: 'Miscellaneous' },
 ] as const;
 
-export const POSITION_TAGS = [
-  { name: 'BE20 Captain', fleet: 'BE20' }, { name: 'BE20 F/O', fleet: 'BE20' },
-  { name: 'C550 Garmin Captain', fleet: 'C550' }, { name: 'C550 Garmin F/O', fleet: 'C550' },
-  { name: 'C550 Proline Captain', fleet: 'C550' }, { name: 'C550 Proline F/O', fleet: 'C550' },
-  { name: 'C208B Captain', fleet: 'C208B' }, { name: 'C208B F/O', fleet: 'C208B' },
+// Independent tags given to pilots, and the positions (combined tags) they make. Positions match the
+// Training Master's role columns, so its requirements import unchanged.
+export const AIRCRAFT_TAGS = [
+  { name: 'BE20', fleet: 'BE20' }, { name: 'C550 Garmin', fleet: 'C550' }, { name: 'C550 Proline', fleet: 'C550' }, { name: 'C208B', fleet: 'C208B' },
 ] as const;
+export const SEAT_TAGS = ['Captain', 'F/O'] as const;
+export const POSITION_TAGS = AIRCRAFT_TAGS.flatMap((a) => SEAT_TAGS.map((seat) => ({ name: `${a.name} ${seat}`, fleet: a.fleet, aircraft: a.name, seat })));
 export const EXTRA_TAGS = ['Medevac', 'Right seat'] as const;
 export const FLEETS = ['BE20', 'C550', 'C208B'] as const;

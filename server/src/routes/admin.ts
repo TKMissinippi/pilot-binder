@@ -6,7 +6,8 @@ import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { verifyAuditChain } from '../security/audit.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
-import { syncAllPilots } from '../lib/assignment.js';
+import { syncAllPilots, previewSync } from '../lib/assignment.js';
+import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined } from '../lib/tags.js';
 import { ruleLabel } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders } from '../lib/reminders.js';
@@ -118,37 +119,89 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.get('/tags', async (req) => {
     g.allow(req, 'pilots.list');
-    return db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM pilot_tags pt JOIN pilots p ON p.id = pt.pilot_id WHERE pt.tag_id = t.id AND p.status = 'active') AS pilots,
-      (SELECT COUNT(*) FROM item_any_tags WHERE tag_id = t.id) + (SELECT COUNT(*) FROM item_all_tags WHERE tag_id = t.id) AS items FROM tags t ORDER BY t.name`).all();
+    const graph = loadTagGraph(db);
+    const pilots = db.prepare("SELECT id FROM pilots WHERE status = 'active'").all() as { id: number }[];
+    const counts = new Map<number, number>();
+    for (const p of pilots) for (const t of pilotEffectiveTags(db, p.id, graph)) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const items = db.prepare('SELECT tag_id, COUNT(*) n FROM (SELECT tag_id FROM item_any_tags UNION ALL SELECT tag_id FROM item_all_tags) GROUP BY tag_id').all() as { tag_id: number; n: number }[];
+    const itemCount = new Map(items.map((r) => [r.tag_id, r.n]));
+    return [...graph.tags.values()].sort((x, y) => (x.category ?? 'z').localeCompare(y.category ?? 'z') || x.name.localeCompare(y.name)).map((t) => ({
+      ...t, components: graph.comps.get(t.id) ?? [], pilots: counts.get(t.id) ?? 0, items: itemCount.get(t.id) ?? 0,
+      directly: (db.prepare("SELECT COUNT(*) n FROM pilot_tags pt JOIN pilots p ON p.id = pt.pilot_id WHERE pt.tag_id = ? AND p.status = 'active'").get(t.id) as { n: number }).n,
+    }));
   });
-  const TagBody = z.object({ name: z.string().min(1).max(60), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet });
+  const TagBody = z.object({
+    name: z.string().min(1).max(60), kind: z.enum(['independent', 'combined']).default('independent'),
+    category: z.string().max(40).nullable().optional(), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet,
+    components: z.array(z.number().int()).max(10).default([]),
+  });
+  function saveComponents(id: number, kind: string, components: number[]) {
+    db.prepare('DELETE FROM tag_components WHERE tag_id = ?').run(id);
+    if (kind !== 'combined') return;
+    if (components.length < 2) throw new HttpError(400, 'A combined tag needs at least two tags to combine.');
+    const graph = loadTagGraph(db);
+    if (components.some((c) => !graph.tags.has(c))) throw new HttpError(400, 'Unknown tag in the combination.');
+    if (wouldCycle(graph, id, components)) throw new HttpError(400, 'That combination would loop back on itself.');
+    for (const c of new Set(components)) db.prepare('INSERT INTO tag_components (tag_id, component_id) VALUES (?, ?)').run(id, c);
+    // A combined tag takes its fleet from its parts (e.g. BE20 + Captain -> BE20) unless one was set.
+    const fleets = new Set(components.map((c) => fleetOfCombined(loadTagGraph(db), c)).filter(Boolean));
+    if (fleets.size === 1) db.prepare('UPDATE tags SET fleet = COALESCE(fleet, ?) WHERE id = ?').run([...fleets][0], id);
+  }
+  // Tag changes ask for confirmation first (?confirm=1) and say which pilots' training would change.
+  function tagImpact(apply: () => void) {
+    const before = new Map((db.prepare("SELECT id FROM pilots WHERE status = 'active'").all() as { id: number }[]).map((p) => [p.id, null]));
+    let changes = new Map<number, unknown[]>();
+    const sp = 'tag_preview';
+    db.exec(`SAVEPOINT ${sp}`);
+    try { apply(); changes = new Map([...before.keys()].map((id) => [id, previewSync(db, id)]).filter(([, c]) => (c as unknown[]).length) as [number, unknown[]][]); }
+    finally { db.exec(`ROLLBACK TO ${sp}`); db.exec(`RELEASE ${sp}`); }
+    const names = db.prepare('SELECT name FROM pilots WHERE id = ?');
+    return [...changes].map(([id, c]) => ({ pilot: (names.get(id) as { name: string }).name, changes: c }));
+  }
   app.post('/tags', async (req) => {
     g.allow(req, 'tags.manage');
     const b = TagBody.parse(req.body);
     if (db.prepare('SELECT 1 FROM tags WHERE name = ?').get(b.name)) throw new HttpError(409, 'That tag already exists.');
-    const id = Number(db.prepare('INSERT INTO tags (name, color, fleet) VALUES (?,?,?)').run(b.name, b.color ?? null, b.fleet ?? null).lastInsertRowid);
-    g.log(req, 'tag.created', 'tag', id, b);
-    return { id };
+    const r = db.transaction(() => {
+      const id = Number(db.prepare('INSERT INTO tags (name, kind, category, color, fleet) VALUES (?,?,?,?,?)').run(b.name, b.kind, b.category ?? null, b.color ?? null, b.fleet ?? null).lastInsertRowid);
+      saveComponents(id, b.kind, b.components);
+      return { id, pilotsChanged: resync(`Tag "${b.name}" created`).size };
+    })();
+    g.log(req, 'tag.created', 'tag', r.id, b);
+    return r;
   });
   app.patch('/tags/:id', async (req) => {
     g.allow(req, 'tags.manage');
     const id = idParam(req);
-    const b = TagBody.partial().parse(req.body);
+    // Its own schema: no defaults, so a field left out stays as it is.
+    const b = z.object({
+      name: z.string().min(1).max(60).optional(), kind: z.enum(['independent', 'combined']).optional(), category: z.string().max(40).nullable().optional(),
+      color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, components: z.array(z.number().int()).max(10).optional(),
+    }).strict().parse(req.body);
     const t = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
     if (!t) throw new HttpError(404, 'No such tag');
-    db.prepare('UPDATE tags SET name = ?, color = ?, fleet = ? WHERE id = ?').run(b.name ?? t.name, b.color === undefined ? t.color : b.color, b.fleet === undefined ? t.fleet : b.fleet, id);
+    const kind = b.kind ?? t.kind;
+    if (kind === 'independent' && t.kind === 'combined' && db.prepare('SELECT 1 FROM tag_components WHERE tag_id = ?').get(id) && b.components === undefined) b.components = [];
+    const apply = () => {
+      db.prepare('UPDATE tags SET name = ?, kind = ?, category = ?, color = ?, fleet = ? WHERE id = ?').run(b.name ?? t.name, kind, b.category === undefined ? t.category : b.category, b.color === undefined ? t.color : b.color, b.fleet === undefined ? t.fleet : b.fleet, id);
+      if (b.components !== undefined || b.kind !== undefined) saveComponents(id, kind, b.components ?? (loadTagGraph(db).comps.get(id) ?? []));
+    };
+    if ((req.query as any).preview === '1') return { impact: tagImpact(apply) };
+    const r = db.transaction(() => { apply(); return resync(`Tag "${t.name}" changed`).size; })();
     g.log(req, 'tag.updated', 'tag', id, b);
-    return { ok: true };
+    return { ok: true, pilotsChanged: r };
   });
-  // Deleting a tag shows its impact first (?confirm=1 to go ahead). Assignments it drove are archived, not lost.
+  // Deleting shows its impact first (?confirm=1 to go ahead). Assignments it drove are archived, not lost.
   app.delete('/tags/:id', async (req) => {
     g.allow(req, 'tags.manage');
     const id = idParam(req);
     const t = db.prepare('SELECT name FROM tags WHERE id = ?').get(id) as { name: string } | undefined;
     if (!t) throw new HttpError(404, 'No such tag');
+    const usedIn = (db.prepare('SELECT t.name FROM tag_components c JOIN tags t ON t.id = c.tag_id WHERE c.component_id = ?').all(id) as { name: string }[]).map((r) => r.name);
+    if (usedIn.length) throw new HttpError(400, `"${t.name}" is part of ${usedIn.join(', ')}. Change or delete ${usedIn.length > 1 ? 'those' : 'that'} first.`);
     const pilots = (db.prepare('SELECT COUNT(*) n FROM pilot_tags WHERE tag_id = ?').get(id) as { n: number }).n;
     const items = (db.prepare('SELECT COUNT(*) n FROM item_any_tags WHERE tag_id = ?').get(id) as { n: number }).n + (db.prepare('SELECT COUNT(*) n FROM item_all_tags WHERE tag_id = ?').get(id) as { n: number }).n;
-    if ((req.query as any).confirm !== '1') return { needsConfirm: true, pilots, items };
+    if ((req.query as any).confirm !== '1') return { needsConfirm: true, pilots, items, impact: tagImpact(() => db.prepare('DELETE FROM tags WHERE id = ?').run(id)) };
     const changes = db.transaction(() => {
       db.prepare('DELETE FROM tags WHERE id = ?').run(id);
       return resync(`Tag "${t.name}" deleted`);
@@ -217,11 +270,11 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'training.manage');
     const b = z.object({ itemId: z.number().int().nullable(), anyTags: z.array(z.number().int()), allTags: z.array(z.number().int()) }).parse(req.body);
     const pilots = db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[];
-    const tagsOf = db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?');
+    const graph = loadTagGraph(db);
     const has = db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
     const gain: string[] = [], lose: string[] = [], keep: string[] = [];
     for (const p of pilots) {
-      const t = new Set((tagsOf.all(p.id) as any[]).map((r) => r.tag_id));
+      const t = pilotEffectiveTags(db, p.id, graph);
       const need = b.anyTags.length + b.allTags.length > 0 && (b.anyTags.length === 0 || b.anyTags.some((x) => t.has(x))) && b.allTags.every((x) => t.has(x));
       const now = b.itemId != null && !!has.get(p.id, b.itemId);
       (need && !now ? gain : !need && now ? lose : need ? keep : []).push(p.name);
@@ -233,7 +286,10 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/settings', async (req) => { g.allow(req, 'settings.manage'); return getSettings(db); });
   app.patch('/settings', async (req) => {
     g.allow(req, 'settings.manage');
-    const patch = SettingsSchema.partial().strict().parse(req.body);
+    // zod fills defaults even under .partial(), so keep only the fields that were actually sent.
+    const parsed = SettingsSchema.partial().strict().parse(req.body);
+    const sent = new Set(Object.keys((req.body ?? {}) as object));
+    const patch = Object.fromEntries(Object.entries(parsed).filter(([k]) => sent.has(k))) as typeof parsed;
     const before = getSettings(db);
     const next = updateSettings(db, patch);
     const changed = Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify((before as any)[k]) !== JSON.stringify((next as any)[k])).map((k) => [k, { from: (before as any)[k], to: (next as any)[k] }]));

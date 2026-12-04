@@ -1,13 +1,16 @@
-// Tag-driven assignment. A pilot needs an item when they have ANY of its "any" tags and ALL of its "all" tags.
+// Tag-driven assignment. A pilot needs an item when their effective tags include ANY of its "any" tags and ALL of
+// its "all" tags.
 // sync() materialises that into the assignments table: new needs become active assignments, items no longer
 // needed are archived (never deleted), and an item needed again is restored with its history intact.
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
+import { effectiveTags, loadTagGraph, directTagIds } from './tags.js';
 
 export interface SyncChange { itemId: number; itemName: string; change: 'assigned' | 'restored' | 'archived'; }
 
 export function requiredItemIds(db: DB, pilotId: number, tagIdsOverride?: number[]): Set<number> {
-  const tagIds = new Set(tagIdsOverride ?? (db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?').all(pilotId) as { tag_id: number }[]).map((r) => r.tag_id));
+  // Effective tags: what the pilot was given plus the positions those combine into (lib/tags.ts).
+  const tagIds = effectiveTags(loadTagGraph(db), tagIdsOverride ?? directTagIds(db, pilotId));
   const items = db.prepare('SELECT id FROM training_items WHERE active = 1').all() as { id: number }[];
   const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
   const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');

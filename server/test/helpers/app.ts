@@ -10,6 +10,7 @@ import { memoryMailer } from '../../src/lib/mailer.js';
 import { LocalStore } from '../../src/storage/local.js';
 import { hashPassword } from '../../src/security/auth.js';
 import { updateSettings } from '../../src/lib/settings.js';
+import { tagsForPositions } from '../../src/lib/tags.js';
 
 export const PW = 'correct horse battery staple';
 
@@ -31,7 +32,9 @@ export async function testApp(over: Partial<Config> = {}) {
   function addPilot(name: string, tags: string[], email = `${name.toLowerCase().replace(/\W/g, '')}@x.ca`) {
     const uid = addUser(email, 'pilot');
     const pid = Number(db.prepare('INSERT INTO pilots (user_id, name, folder) VALUES (?,?,?)').run(uid, name, name.replace(/\W/g, '_')).lastInsertRowid);
-    for (const t of tags) db.prepare('INSERT INTO pilot_tags VALUES (?,?)').run(pid, tagId(t));
+    // Positions ("BE20 Captain") are given as their parts when that is exact, like the importer does.
+    const positions = tags.filter((t) => / (Captain|F\/O)$/.test(t));
+    for (const t of tagsForPositions(db, positions, tags.filter((t) => !positions.includes(t)))) db.prepare('INSERT INTO pilot_tags VALUES (?,?)').run(pid, t);
     return { uid, pid, email };
   }
   function addItem(name: string, o: { section?: string; rule?: string; months?: number | null; any?: string[]; all?: string[]; personal?: boolean } = {}) {

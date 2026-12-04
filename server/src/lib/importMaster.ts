@@ -8,8 +8,9 @@ import ExcelJS from 'exceljs';
 import crypto from 'node:crypto';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
-import { POSITION_TAGS, EXTRA_TAGS } from './sections.js';
+import { POSITION_TAGS } from './sections.js';
 import { folderName, setPilotTags } from './pilots.js';
+import { seedTags, tagsForPositions } from './tags.js';
 import { syncAllPilots } from './assignment.js';
 import { createRecord } from './records.js';
 import type { RuleKind } from '../rules/engine.js';
@@ -194,11 +195,10 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
     const tagId = (name: string) => {
       const t = db.prepare('SELECT id FROM tags WHERE name = ?').get(name) as { id: number } | undefined;
       if (t) return t.id;
-      const fleet = POSITION_TAGS.find((x) => x.name === name)?.fleet ?? null;
       result.tagsAdded++;
-      return Number(db.prepare('INSERT INTO tags (name, fleet) VALUES (?, ?)').run(name, fleet).lastInsertRowid);
+      return Number(db.prepare("INSERT INTO tags (name, kind) VALUES (?, 'independent')").run(name).lastInsertRowid);
     };
-    for (const t of [...POSITION_TAGS.map((x) => x.name), ...EXTRA_TAGS]) tagId(t);
+    seedTags(db);
     if (opts.items) {
       const sections = new Map((db.prepare('SELECT id, num FROM sections').all() as { id: number; num: string }[]).map((s) => [s.num, s.id]));
       for (const it of p.items) {
@@ -224,7 +224,8 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
         let userId: number | null = null;
         if (x.email && !db.prepare('SELECT 1 FROM users WHERE email = ?').get(x.email)) userId = Number(db.prepare("INSERT INTO users (email, name, role) VALUES (?, ?, 'pilot')").run(x.email, x.name).lastInsertRowid);
         const pid = Number(db.prepare('INSERT INTO pilots (user_id, name, folder) VALUES (?,?,?)').run(userId, x.name, folderName(db, x.name)).lastInsertRowid);
-        setPilotTags(db, pid, x.tags.map(tagId));
+        const positionNames = new Set(POSITION_TAGS.map((t) => t.name));
+        setPilotTags(db, pid, tagsForPositions(db, x.tags.filter((t) => positionNames.has(t)), x.tags.filter((t) => !positionNames.has(t))));
         result.pilotsAdded++;
       }
     }

@@ -1,0 +1,74 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { ApiError, type Status } from './api';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const fmt = (d?: string | null) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}` : '—');
+export const fmtTime = (d?: string | null) => (d ? new Date(d).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export const daysText = (n: number | null | undefined) => (n == null ? '' : n === 0 ? 'today' : n > 0 ? `in ${n} day${n === 1 ? '' : 's'}` : `${-n} day${n === -1 ? '' : 's'} ago`);
+
+export const STATUS_LABEL: Record<Status, string> = {
+  expired: 'Expired', due30: 'Due in 30 days', due60: 'Due in 60 days', due90: 'Due in 90 days', current: 'Current',
+  on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Waiting for approval',
+};
+export const StatusBadge = ({ s, label }: { s: Status; label?: string }) => <span className={`badge b-${s}`}>{label ?? STATUS_LABEL[s]}</span>;
+export const Tag = ({ name, color }: { name: string; color?: string | null }) => <span className="tag"><i style={{ background: color ?? '#98A2B3' }} />{name}</span>;
+
+export function errText(e: unknown) {
+  if (e instanceof ApiError) return e.issues?.length ? `${e.message} ${e.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}` : e.message;
+  return (e as Error)?.message ?? String(e);
+}
+
+/** Loads data and re-loads on demand. */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    fn().then((d) => live && setData(d), (e) => live && setError(errText(e)));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, n]);
+  return { data, error, reload: () => setN((x) => x + 1), setData };
+}
+
+export function Loading({ error, children }: { error?: string | null; children?: ReactNode }) {
+  if (error) return <div className="flash err">{error}</div>;
+  return <div className="muted small">{children ?? 'Loading…'}</div>;
+}
+
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="row between"><h2>{title}</h2><button className="btn small" onClick={onClose}>Close</button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Flash({ msg, kind = 'ok', onClose }: { msg: string | null; kind?: 'ok' | 'err'; onClose: () => void }) {
+  if (!msg) return null;
+  return <div className={`flash ${kind}`} role="status"><span>{msg}</span><button className="btn link" onClick={onClose}>Dismiss</button></div>;
+}
+
+/** Runs an async action with a busy flag and an error message. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function run<T>(f: () => Promise<T>): Promise<T | undefined> {
+    setBusy(true); setErr(null);
+    try { return await f(); } catch (e) { setErr(errText(e)); return undefined; } finally { setBusy(false); }
+  }
+  return { busy, err, setErr, run };
+}
+
+export const ROLE_LABEL: Record<string, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Pilot', auditor: 'Auditor' };

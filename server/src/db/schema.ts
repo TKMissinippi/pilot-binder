@@ -44,11 +44,22 @@ export const MIGRATIONS: string[] = [
     offboarded_at TEXT
   );
 
+  -- Tags work like Cirro's: independent tags (an aircraft type, a seat, a department, a qualification) are
+  -- given to pilots, and combined tags (positions such as "BE20 Captain") apply automatically when a pilot holds
+  -- every one of their component tags. A combined tag can also be given directly, for a pilot whose seat differs
+  -- by aircraft (Captain on the C208B, F/O on the BE20): see lib/tags.ts for the exact rule.
   CREATE TABLE tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind TEXT NOT NULL DEFAULT 'independent' CHECK (kind IN ('independent','combined')),
+    category TEXT,                       -- Aircraft | Seat | Position | Department | Qualification | other (for grouping on screen)
     color TEXT,
-    fleet TEXT                           -- BE20 | C550 | C208B for position tags; used by Training Captain scope and crew currency
+    fleet TEXT                           -- BE20 | C550 | C208B on aircraft tags; combined tags take it from their components
+  );
+  CREATE TABLE tag_components (
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,       -- the combined tag
+    component_id INTEGER NOT NULL REFERENCES tags(id),                   -- a tag it is made of (deleting one in use is refused)
+    PRIMARY KEY (tag_id, component_id)
   );
   CREATE TABLE pilot_tags (pilot_id INTEGER NOT NULL REFERENCES pilots(id), tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (pilot_id, tag_id));
 

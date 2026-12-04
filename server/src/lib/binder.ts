@@ -2,6 +2,7 @@
 import type { DB } from '../db/db.js';
 import { statusFor, type RuleKind, type Status } from '../rules/engine.js';
 import { today, daysBetween } from '../rules/dates.js';
+import { loadTagGraph, pilotEffectiveTags, positionsOf, fleetOfCombined } from './tags.js';
 
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
@@ -53,7 +54,8 @@ export function binderFor(db: DB, pilotId: number, onDate = today()): BinderItem
 
 /** "Required because of BE20 Captain + Medevac" for each item, from the pilot's tags. */
 export function whyFor(db: DB, pilotId: number) {
-  const tags = new Map((db.prepare('SELECT t.id, t.name FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ?').all(pilotId) as { id: number; name: string }[]).map((t) => [t.id, t.name]));
+  const g = loadTagGraph(db);
+  const tags = new Map([...pilotEffectiveTags(db, pilotId, g)].map((id) => [id, g.tags.get(id)!.name]));
   const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
   const allQ = db.prepare('SELECT t.name FROM item_all_tags a JOIN tags t ON t.id = a.tag_id WHERE a.item_id = ?');
   return (itemId: number) => {
@@ -70,14 +72,14 @@ export function overallStatus(items: BinderItem[]): Status {
   return WORST.find((w) => active.some((i) => i.status === w)) ?? 'current';
 }
 
-/** Crew currency: a pilot is legal on a fleet today when they hold a position tag for it and no essential item is expired or missing. */
+/** Crew currency: a pilot is legal on a fleet today when they hold a position (combined tag) for it and no essential item is expired or missing. */
 export function currency(db: DB, onDate = today()) {
   const pilots = db.prepare(`SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name`).all() as { id: number; name: string }[];
-  const posQ = db.prepare(`SELECT t.name, t.fleet FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? AND t.fleet IS NOT NULL`);
+  const g = loadTagGraph(db);
   return pilots.map((p) => {
     const items = binderFor(db, p.id, onDate);
     const blockers = items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing'));
-    const positions = posQ.all(p.id) as { name: string; fleet: string }[];
+    const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
     const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && i.record?.expiresOn && i.daysLeft != null && i.daysLeft >= 0)
       .sort((a, b) => (a.daysLeft! - b.daysLeft!))[0];
     return {

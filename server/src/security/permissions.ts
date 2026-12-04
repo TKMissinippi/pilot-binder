@@ -1,6 +1,7 @@
 // Every request is checked here, on the server. The web app hides buttons a user can't use,
 // but hiding is convenience only: this module is what actually enforces access.
 import type { DB } from '../db/db.js';
+import { loadTagGraph, pilotEffectiveTags, fleetsOf } from '../lib/tags.js';
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
 export interface Actor { id: number; role: Role; fleet: string | null; pilotId: number | null; name: string; }
@@ -21,12 +22,15 @@ const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 
 export class Forbidden extends Error { statusCode = 403; }
 
 export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
-  const pilotFleets = db.prepare(`SELECT DISTINCT t.fleet FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? AND t.fleet IS NOT NULL`);
+
   const itemFleets = db.prepare(`SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL`);
   const itemInfo = db.prepare('SELECT personal FROM training_items WHERE id = ?');
 
-  const captainCoversPilot = (a: Actor, pilotId?: number) =>
-    !!a.fleet && pilotId != null && (pilotFleets.all(pilotId) as { fleet: string }[]).some((r) => r.fleet === a.fleet);
+  const captainCoversPilot = (a: Actor, pilotId?: number) => {
+    if (!a.fleet || pilotId == null) return false;
+    const g = loadTagGraph(db);
+    return fleetsOf(g, pilotEffectiveTags(db, pilotId, g)).has(a.fleet);
+  };
   const captainCoversItem = (a: Actor, itemId?: number) => {
     if (itemId == null) return false;
     const info = itemInfo.get(itemId) as { personal: number } | undefined;

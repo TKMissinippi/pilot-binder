@@ -210,3 +210,14 @@ describe('permissions on the server', () => {
     expect(d.body.counts.missing).toBeGreaterThan(0);
   });
 });
+
+describe('settings', () => {
+  it('changes only the settings that were sent', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const a = await t.login('admin@x.ca');
+    await a.patch('/api/settings', { renewalWindowDays: 60, pilotsCanSeeDocs: true });
+    const r = await a.patch('/api/settings', { idleMinutes: 20 });
+    expect(r.body).toMatchObject({ idleMinutes: 20, renewalWindowDays: 60, pilotsCanSeeDocs: true, twoStepStaff: false });
+    expect((await a.patch('/api/settings', { notASetting: 1 })).status).toBe(400);
+  });
+});

@@ -10,6 +10,7 @@ import { binderFor, overallStatus, whyFor } from '../lib/binder.js';
 import { previewSync, applySync } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
+import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources } from '../lib/tags.js';
 import { createRecord, previewExpiry } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 
@@ -29,7 +30,10 @@ export async function pilotRoutes(app: FastifyInstance) {
   /** Which pilots this person may see at all. */
   function visiblePilotIds(a: Actor): Set<number> | null {
     if (a.role === 'admin' || a.role === 'chief_pilot' || a.role === 'auditor') return null; // all
-    if (a.role === 'training_captain') return new Set((db.prepare('SELECT DISTINCT pt.pilot_id FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.fleet = ?').all(a.fleet) as any[]).map((r) => r.pilot_id));
+    if (a.role === 'training_captain') {
+      const graph = loadTagGraph(db);
+      return new Set((db.prepare('SELECT id FROM pilots').all() as { id: number }[]).filter((p) => fleetsOf(graph, pilotEffectiveTags(db, p.id, graph)).has(a.fleet!)).map((p) => p.id));
+    }
     return new Set(a.pilotId ? [a.pilotId] : []);
   }
   const pilotOr404 = (id: number) => { const p = getPilot(db, id); if (!p) throw new HttpError(404, 'No such pilot'); return p; };
@@ -53,13 +57,15 @@ export async function pilotRoutes(app: FastifyInstance) {
     const q = z.object({ status: z.enum(['active', 'offboarded', 'all']).default('active') }).parse(req.query);
     const vis = visiblePilotIds(a);
     const rows = db.prepare(`SELECT id, name, status, licence_type, onboarded_at, offboarded_at, user_id FROM pilots ${q.status === 'all' ? '' : 'WHERE status = ?'} ORDER BY name`).all(...(q.status === 'all' ? [] : [q.status])) as any[];
-    const tagQ = db.prepare('SELECT t.id, t.name, t.color FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? ORDER BY t.name');
+    const graph = loadTagGraph(db);
+    const tagQ = { all: (pid: number) => directTagIds(db, pid).map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })) };
+    const posQ = (pid: number) => positionsOf(graph, pilotEffectiveTags(db, pid, graph)).map((t) => t.name).sort();
     return rows.filter((p) => !vis || vis.has(p.id)).map((p) => {
       const items = binderView(a, p.id);
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
-        ...p, tags: tagQ.all(p.id), status: p.status, overall: overallStatus(items),
+        ...p, tags: tagQ.all(p.id), positions: posQ(p.id), status: p.status, overall: overallStatus(items),
         counts: { items: active.length, expired: active.filter((i) => i.status === 'expired').length, missing: active.filter((i) => i.status === 'missing').length, due: active.filter((i) => i.status === 'due30').length, pending: active.reduce((n, i) => n + i.pending, 0) },
         next: next ? { item: next.name, on: next.record?.expiresOn, daysLeft: next.daysLeft } : null,
       };
@@ -135,7 +141,8 @@ export async function pilotRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'pilot.view', { pilotId: id });
     const p = pilotOr404(id);
     const items = binderView(a, id);
-    const tags = db.prepare('SELECT t.id, t.name, t.color, t.fleet FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.pilot_id = ? ORDER BY t.name').all(id);
+    // Every tag the pilot holds and how: given directly, combined from given tags, or implied by a position.
+    const tags = tagSources(loadTagGraph(db), directTagIds(db, id));
     const sections = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
