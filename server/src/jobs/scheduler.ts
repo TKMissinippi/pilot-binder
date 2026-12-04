@@ -3,10 +3,12 @@
 //   every 5 min   send queued uploads to SharePoint
 //   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> alert admins if needed
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
+//   hourly        retry reminder emails that failed (up to 4 tries in all)
 //   daily         reminders at the configured hour; clean up expired sessions
+//   nightly also  tells admins about undelivered emails and approvals waiting more than 3 days
 import type { AppContext } from '../context.js';
 import { getSettings } from '../lib/settings.js';
-import { runReminders } from '../lib/reminders.js';
+import { runReminders, retryFailedEmails, undeliveredEmails, staleApprovals } from '../lib/reminders.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { createBackup, verifyBackup } from '../lib/backup.js';
 import { audit } from '../security/audit.js';
@@ -25,6 +27,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
   let running = false;
   let lastFlush = 0;
   let lastSecurity = 0;
+  let lastRetry = Date.now();
 
   async function tick() {
     if (running) return;
@@ -44,6 +47,11 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
           log.info({ alerts: alerts.length }, 'security alerts');
           await alertAdmins(`Pilot Binder security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
         }
+      }
+      if (Date.now() - lastRetry > 60 * 60_000) {
+        lastRetry = Date.now();
+        const r = await retryFailedEmails(db, ctx.mailer);
+        if (r.retried) log.info(r, 'email retry');
       }
       if (hour >= s.backupHour && last('nightly') !== date) {
         mark('nightly', date);
@@ -83,6 +91,10 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
     }
     const issues = openStorageIssues(db) as any[];
     if (issues.length) problems.push(`${issues.length} document storage issue(s) need a look (Admin settings > Storage).`);
+    const mail = undeliveredEmails(db);
+    if (mail.n) problems.push(`${mail.n} reminder email(s) could not be sent after several tries${mail.error ? ` (last error: ${mail.error})` : ''}. The reminders still show in the app. Check the email settings with IT.`);
+    const stale = staleApprovals(db);
+    if (stale.records || stale.profile) problems.push(`The approval queue has ${[stale.records && `${stale.records} upload(s)`, stale.profile && `${stale.profile} profile change(s)`].filter(Boolean).join(' and ')} waiting more than ${stale.days} days${stale.oldest ? ` (oldest from ${stale.oldest.slice(0, 10)})` : ''}. Pilots' expiry dates are not updated until they are approved (Approvals).`);
     if (problems.length) await alertAdmins(`Pilot Binder nightly check ${date}: action needed`, problems.join('\n\n'));
   }
 
