@@ -21,6 +21,8 @@ import { recordRoutes } from './routes/records.js';
 import { overviewRoutes } from './routes/overview.js';
 import { formRoutes } from './routes/forms.js';
 import { importRoutes } from './routes/import.js';
+import { meRoutes } from './routes/me.js';
+import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
@@ -100,6 +102,8 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(overviewRoutes, { prefix: '/api' });
   await app.register(formRoutes, { prefix: '/api' });
   await app.register(importRoutes, { prefix: '/api' });
+  app.decorate('push', makePush(ctx.db, ctx.key, cfg.publicUrl));
+  await app.register(meRoutes, { prefix: '/api' });
 
   // The web app (built React PWA) at /, and the pilot phone app (its own build) at /pilot/.
   // Any other non-API path serves the matching index.html so client routing works.

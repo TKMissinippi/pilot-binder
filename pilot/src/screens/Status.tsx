@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import type { BinderItem, MyBinder, Status, Submission } from '../api';
+import { isIos, isStandalone } from '../push';
+import { navigate } from '../router';
+import { Badge, STATUS_LABEL, daysText, fmt, fmtWhen, tone } from '../ui';
+
+const GROUPS: { title: string; test: (i: BinderItem) => boolean }[] = [
+  { title: 'Needs attention', test: (i) => i.status === 'expired' || i.status === 'missing' || i.status === 'due30' },
+  { title: 'Coming up', test: (i) => i.status === 'due60' || i.status === 'due90' },
+  { title: 'Being checked', test: (i) => i.status === 'pending' || i.status === 'confirm' },
+  { title: 'Current', test: (i) => i.status === 'current' || i.status === 'on_file' },
+];
+
+const HEADLINE: Partial<Record<Status, string>> = {
+  expired: 'Something has expired', missing: 'Something is missing', due30: 'Something expires within 30 days',
+  pending: 'Waiting for approval', due60: 'All current, renewals coming up', due90: 'All current', current: 'All current', on_file: 'All current', confirm: 'All current',
+};
+
+const SUB_TEXT: Record<Submission['status'], string> = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not accepted', superseded: 'Replaced' };
+
+export function StatusScreen({ binder, name, subs, hasDraft, offlineSince }: { binder: MyBinder; name: string; subs: Submission[]; hasDraft: boolean; offlineSince: string | null }) {
+  const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
+  const showInstall = isIos() && !isStandalone() && !installHidden;
+  // Recent: anything not accepted in the last 60 days stays visible until it is re-sent and approved.
+  const recent = subs.filter((x) => Date.now() - Date.parse(x.sentAt) < 60 * 86_400_000 && x.status !== 'superseded').slice(0, 5);
+  const items = binder.items;
+  const next = items.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((a, b) => a.daysLeft! - b.daysLeft!)[0];
+  const n = (f: (i: BinderItem) => boolean) => items.filter(f).length;
+  const shown = new Set<number>();
+  return (
+    <div className="screen">
+      <div className="brand"><img src="/pilot/missinippi-mark-128.png" alt="" /><span>Missinippi Airways · My Binder</span></div>
+      {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
+      {hasDraft && !offlineSince && (
+        <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
+      )}
+      <section className={`hero t-${tone(binder.overall)}`} style={{ marginTop: 0 }} aria-label="Overall status">
+        <div className="hero-hi">Hi {name.split(' ')[0]}</div>
+        <div className="hero-title" data-testid="overall">{HEADLINE[binder.overall] ?? STATUS_LABEL[binder.overall]}</div>
+        {next && <div className="hero-next">Next: <b>{next.name}</b> on {fmt(next.expiresOn)} ({daysText(next.daysLeft).toLowerCase()})</div>}
+        <div className="hero-counts">
+          <span><b>{n((i) => i.status === 'expired')}</b> expired</span>
+          <span><b>{n((i) => i.status === 'missing')}</b> missing</span>
+          <span><b>{n((i) => i.status === 'due30')}</b> due in 30 days</span>
+          <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
+        </div>
+      </section>
+      {binder.canUpload && !offlineSince && (
+        <button className="btn primary block big" onClick={() => navigate('/scan')}>Scan and send a document</button>
+      )}
+      {showInstall && (
+        <section className="card tip">
+          <h2>Add My Binder to your Home Screen</h2>
+          <p className="small">Tap the Share button <span aria-hidden="true">⎋</span> in Safari, then <b>Add to Home Screen</b>. Open it from there to get reminders on your phone.</p>
+          <button className="btn small" onClick={() => { localStorage.setItem('pb.pilot.installTip', 'hidden'); setInstallHidden(true); }}>Got it</button>
+        </section>
+      )}
+      {recent.length > 0 && (
+        <section className="group">
+          <h2>Recently sent</h2>
+          <ul className="list">
+            {recent.map((x) => (
+              <li key={x.id} className="sent-row">
+                <span className="grow">
+                  <span className="row-title">{x.item}</span>
+                  <span className="row-sub">Sent {fmtWhen(x.sentAt)} · <span className={`sent-${x.status}`}>{SUB_TEXT[x.status]}</span></span>
+                  {x.status === 'rejected' && x.decisionNote && <span className="reason">Reason: {x.decisionNote}</span>}
+                </span>
+                {x.status === 'rejected' && binder.canUpload && <button className="btn small" onClick={() => navigate(`/scan?item=${x.itemId}`)}>Send again</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {GROUPS.map((g) => {
+        const list = items.filter((i) => !shown.has(i.itemId) && g.test(i));
+        list.forEach((i) => shown.add(i.itemId));
+        if (!list.length) return null;
+        return (
+          <section key={g.title} className="group">
+            <h2>{g.title} <span className="muted">({list.length})</span></h2>
+            <ul className="list">
+              {list.map((i) => (
+                <li key={i.itemId}>
+                  <button className="list-row" onClick={() => navigate(`/item/${i.itemId}`)}>
+                    <span className="grow">
+                      <span className="row-title">{i.name}</span>
+                      <span className="row-sub">
+                        {i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
+                        {i.pending > 0 && <> · <span className="pending-dot">sent, waiting for approval</span></>}
+                      </span>
+                    </span>
+                    <Badge s={i.status} />
+                    <span className="chev" aria-hidden="true">›</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {!items.length && <p className="muted center">Nothing has been assigned to you yet.</p>}
+    </div>
+  );
+}

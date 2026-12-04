@@ -13,3 +13,4 @@ coverage/
 .DS_Store
 *.xlsx
 !server/test/fixtures/*.xlsx
+pilot/e2e/screenshots/

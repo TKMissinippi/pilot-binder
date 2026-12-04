@@ -1,0 +1,59 @@
+// Client for the binder API (same origin, cookie session). Every state-changing call sends the X-PB-Request
+// header the server's cross-site check requires. A 401 means the session ended (signed out, idle timeout or
+// access removed): the pilot is sent to the shared sign-in page, which brings them back here afterwards.
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public issues?: { path: string; message: string }[]) { super(message); }
+}
+
+export const SIGNIN_URL = '/signin'; // the shared sign-in page sends a pilot back to /pilot/ afterwards
+export function goToSignIn() {
+  location.assign(SIGNIN_URL);
+}
+
+async function call<T>(method: string, url: string, body?: unknown, opts: { noRedirect?: boolean } = {}): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', headers: {} };
+  if (method !== 'GET') (init.headers as Record<string, string>)['x-pb-request'] = '1';
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
+  let res: Response;
+  try {
+    res = await fetch(`/api${url}`, init);
+  } catch {
+    throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach the server. Try again in a moment.');
+  }
+  if (res.status === 401 && !opts.noRedirect) { goToSignIn(); throw new ApiError(401, 'Please sign in again.'); }
+  const type = res.headers.get('content-type') ?? '';
+  const data = type.includes('json') ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.issues);
+  return data as T;
+}
+
+export const api = {
+  get: <T = unknown>(u: string, o?: { noRedirect?: boolean }) => call<T>('GET', u, undefined, o),
+  post: <T = unknown>(u: string, b?: unknown) => call<T>('POST', u, b ?? {}),
+  patch: <T = unknown>(u: string, b: unknown) => call<T>('PATCH', u, b),
+  del: <T = unknown>(u: string, b?: unknown) => call<T>('DELETE', u, b ?? {}),
+  upload: <T = unknown>(u: string, form: FormData) => call<T>('POST', u, form),
+};
+
+export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending';
+
+export interface Me {
+  id: number; name: string; email: string; role: string; pilotId: number | null; unread: number;
+  settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean };
+}
+export interface BinderItem {
+  itemId: number; name: string; section: string; rule: string; status: Status;
+  expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; why: string | string[] | null;
+}
+export interface MyBinder { overall: Status; items: BinderItem[]; canUpload: boolean; }
+export interface Profile {
+  name: string; dob?: string; phone?: string; email?: string; address?: string; emergencyName?: string; emergencyPhone?: string;
+  licenceNumber?: string; passportNumber?: string; base?: string; licenceType: string; singlePilotPax: boolean; pendingFields: string[];
+}
+export interface Notice { id: number; subject: string; body: string; created_at: string; read_at: string | null; }
+export interface Preview { expiresOn: string | null; steps?: string[]; explanation?: string; [k: string]: unknown }
+export interface Submission {
+  id: number; itemId: number; item: string; status: 'pending' | 'approved' | 'rejected' | 'superseded';
+  completedOn: string | null; expiresOn: string | null; sentAt: string; decidedAt: string | null; decisionNote: string | null;
+}
