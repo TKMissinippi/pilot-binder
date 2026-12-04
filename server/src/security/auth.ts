@@ -2,7 +2,7 @@ import argon2 from 'argon2';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { randomToken, sha256, encryptText, decryptText } from './crypto.js';
-import { verifyTotp, newTotpSecret } from './totp.js';
+import { matchTotp, newTotpSecret } from './totp.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from './audit.js';
 import type { Actor, Role } from './permissions.js';
@@ -26,7 +26,7 @@ export function passwordProblems(pw: string, minLen: number): string | null {
 
 export interface UserRow {
   id: number; email: string; name: string; role: Role; fleet: string | null; status: string;
-  password_hash: string | null; totp_secret_enc: string | null; totp_enabled: number; failed_attempts: number;
+  password_hash: string | null; totp_secret_enc: string | null; totp_enabled: number; totp_last_step: number | null; failed_attempts: number;
   access_expires_at: string | null;
 }
 
@@ -77,17 +77,19 @@ export function signInCode(db: DB, key: Buffer, oldToken: string, code: string, 
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(sess.user_id) as UserRow;
   if (!u.totp_secret_enc) throw new AuthError('Set up your authenticator first.');
   const secret = decryptText(key, u.totp_secret_enc);
-  if (!verifyTotp(secret, code)) {
+  // A code works once: a code seen over someone's shoulder or captured in transit cannot be replayed (ASVS 2.8.4).
+  const step = matchTotp(secret, code);
+  if (step === null || (u.totp_last_step != null && step <= u.totp_last_step)) {
     const attempts = u.failed_attempts + 1;
     const lock = attempts >= getSettings(db).maxFailedAttempts;
     db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
     audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.code_failed', ip: meta.ip });
-    if (lock) { revokeAllSessions(db, u.id); throw new AuthError('Too many wrong codes. Your account is locked; ask an admin.'); }
+    if (lock) { audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts, via: 'code' }, ip: meta.ip }); revokeAllSessions(db, u.id); throw new AuthError('Too many wrong codes. Your account is locked; ask an admin.'); }
     throw new AuthError('That code is not right.');
   }
   revokeSession(db, oldToken);
   const token = createSession(db, u.id, 'full', meta);
-  db.prepare('UPDATE users SET failed_attempts = 0, totp_enabled = 1, last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
+  db.prepare('UPDATE users SET failed_attempts = 0, totp_enabled = 1, totp_last_step = ?, last_login_at = ? WHERE id = ?').run(step, nowIso(), u.id);
   audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.signin', detail: { twoStep: true }, ip: meta.ip });
   return { token };
 }

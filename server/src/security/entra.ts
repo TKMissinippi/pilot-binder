@@ -18,6 +18,12 @@ export interface EntraClaims { oid: string; tid: string; email: string; name: st
 interface Jwk { kid: string; kty: string; n: string; e: string; use?: string }
 const SKEW_S = 300;
 
+/** Only a path on this site: "//evil" and "/\evil" are treated by browsers as other sites, so they become "/". */
+export function safeReturnTo(r: string | undefined): string {
+  if (!r || !r.startsWith('/') || r.startsWith('//') || /[\\\u0000-\u001f]/.test(r)) return '/';
+  return r;
+}
+
 export function makeEntra(cfg: EntraConfig, key: Buffer) {
   const authority = `${cfg.authorityHost.replace(/\/$/, '')}/${encodeURIComponent(cfg.tenantId)}`;
   const issuer = `${authority}/v2.0`;
@@ -42,7 +48,7 @@ export function makeEntra(cfg: EntraConfig, key: Buffer) {
       client_id: cfg.clientId, response_type: 'code', response_mode: 'query', redirect_uri: cfg.redirectUri,
       scope: 'openid profile email', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
     }).toString();
-    const cookie = encryptJson(key, { state, nonce, verifier, returnTo: returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/', exp: Date.now() + 10 * 60_000 });
+    const cookie = encryptJson(key, { state, nonce, verifier, returnTo: safeReturnTo(returnTo), exp: Date.now() + 10 * 60_000 });
     return { url: url.toString(), cookie };
   }
 

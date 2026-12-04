@@ -18,6 +18,7 @@ import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
 import type { DocumentStore } from '../storage/types.js';
 import { safeName } from '../storage/types.js';
+import { pdfActiveContent } from './scan.js';
 
 export const ALLOWED_MIME = new Map([
   ['application/pdf', [0x25, 0x50, 0x44, 0x46]],     // %PDF
@@ -64,6 +65,10 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
     if (o.data.length > MAX_BYTES) throw new UploadError('Files must be 25 MB or smaller.');
     const mime = sniffMime(o.data);
     if (!mime) throw new UploadError('Only PDF, JPEG and PNG files are accepted.');
+    if (mime === 'application/pdf') {
+      const active = pdfActiveContent(o.data);
+      if (active.length) throw Object.assign(new UploadError('This PDF contains scripts, attachments or other active content, so it was not accepted. Print it to PDF (or scan the paper copy) and send that instead.'), { active });
+    }
     let name = safeName(path.basename(o.filename || 'document'));
     if (!name.toLowerCase().endsWith(EXT[mime])) name = name.replace(/\.[a-z0-9]{1,5}$/i, '') + EXT[mime];
     return db.transaction(() => {

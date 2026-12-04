@@ -1,0 +1,17 @@
+# Dependabot: opens a pull request when a library this app uses has a security fix or a new version.
+# Security fixes arrive as soon as GitHub publishes the advisory; routine updates are grouped weekly so
+# there is one PR to review, not twenty. Every PR runs CI (tests, typecheck, build, audit) before merging.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: America/Winnipeg }
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    labels: [dependencies]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    labels: [dependencies]

@@ -1,0 +1,31 @@
+# Security checks, alongside ci.yml (which already runs `npm audit --omit=dev --audit-level=high`).
+#   secrets     scans every commit for passwords, keys and tokens committed by mistake (gitleaks)
+#   audit       all dependencies, dev tools included, at moderate and above, weekly as well as on each change
+#   lockfile    the packages installed match what the registry signed (npm audit signatures)
+# CodeQL code scanning needs GitHub Code Security on a private repository; see SECURITY.md for how to turn it on.
+name: Security
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "17 11 * * 1" }]   # Mondays, 05:17 Winnipeg time: catches new advisories on unchanged code
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Scan history for secrets
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --verbose --exit-code 1
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Known vulnerabilities (all dependencies)
+        run: npm audit --audit-level=moderate
+      - name: Registry signatures
+        run: npm audit signatures

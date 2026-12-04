@@ -204,4 +204,8 @@ export const MIGRATIONS: string[] = [
   CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
   CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
   `,
+  // 2: security review. The last authenticator time-step used, so each six-digit code works only once.
+  `
+  ALTER TABLE users ADD COLUMN totp_last_step INTEGER;
+  `,
 ];

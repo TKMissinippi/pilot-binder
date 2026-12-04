@@ -30,8 +30,14 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   const https = cfg.tlsCert && cfg.tlsKey ? { cert: fs.readFileSync(cfg.tlsCert), key: fs.readFileSync(cfg.tlsKey) } : null;
   const app = Fastify({
     ...(https ? { https } : {}),
-    logger: opts.logger === false ? false : { level: process.env.PB_LOG_LEVEL ?? 'info', redact: ['req.headers.cookie', 'req.headers.authorization'] },
-    trustProxy: cfg.trustProxy,
+    logger: opts.logger === false ? false : {
+      level: process.env.PB_LOG_LEVEL ?? 'info',
+      redact: ['req.headers.cookie', 'req.headers.authorization'],
+      // The Microsoft sign-in reply carries a one-time code and state in its address: keep them out of the logs.
+      serializers: { req: (r: any) => ({ method: r.method, url: redactUrl(r.url), host: r.host, remoteAddress: r.ip, remotePort: r.socket?.remotePort }) },
+    },
+    // A hop count or the proxy's addresses, never "trust everyone" (see parseTrustProxy in config.ts).
+    trustProxy: trustProxyOption(cfg.trustProxy),
     bodyLimit: 2 * 1024 * 1024,
   }) as unknown as FastifyInstance;
 
@@ -53,6 +59,10 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     hsts: { maxAge: 31536000, includeSubDomains: true },
     referrerPolicy: { policy: 'no-referrer' },
     crossOriginResourcePolicy: { policy: 'same-origin' },
+  });
+  // Features the pages may use: only the camera (the pilot app's document scanner), and only on this site.
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()');
   });
   await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
   await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
@@ -134,3 +144,15 @@ export function requireActor(req: FastifyRequest) {
   return req.actor;
 }
 export const ip = (req: FastifyRequest) => req.ip;
+
+/** n proxies in front: trust the socket peer and the n-1 addresses it appended, so the visitor's address is the
+ *  one the outermost proxy saw. (Fastify's own number means something else, so this is spelled out.) */
+export function trustProxyOption(v: boolean | number | string): boolean | string | ((addr: string, i: number) => boolean) {
+  if (typeof v === 'number') return v > 0 ? (_addr: string, i: number) => i < v : false;
+  return v;
+}
+
+/** Hides sign-in codes, state and tokens in a logged URL. */
+export function redactUrl(url: string | undefined): string | undefined {
+  return url?.replace(/([?&](?:code|state|session_state|id_token|token)=)[^&#]*/gi, '$1[redacted]');
+}

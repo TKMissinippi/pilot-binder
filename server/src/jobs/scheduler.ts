@@ -2,6 +2,7 @@
 // never runs it twice and a server that was off at the scheduled hour catches up when it comes back.
 //   every 5 min   send queued uploads to SharePoint
 //   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> alert admins if needed
+//   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
 //   daily         reminders at the configured hour; clean up expired sessions
 import type { AppContext } from '../context.js';
 import { getSettings } from '../lib/settings.js';
@@ -10,6 +11,7 @@ import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { createBackup, verifyBackup } from '../lib/backup.js';
 import { audit } from '../security/audit.js';
 import path from 'node:path';
+import { collectSecurityAlerts } from '../lib/securityAlerts.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -22,6 +24,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
   const mark = (k: string, v: string) => db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(`job.${k}`, v);
   let running = false;
   let lastFlush = 0;
+  let lastSecurity = 0;
 
   async function tick() {
     if (running) return;
@@ -33,6 +36,14 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         lastFlush = Date.now();
         const r = await ctx.docs.flushPending();
         if (r.tried) log.info(r, 'upload queue');
+      }
+      if (Date.now() - lastSecurity > 15 * 60_000) {
+        lastSecurity = Date.now();
+        const { alerts } = collectSecurityAlerts(db);
+        if (alerts.length) {
+          log.info({ alerts: alerts.length }, 'security alerts');
+          await alertAdmins(`Pilot Binder security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
+        }
       }
       if (hour >= s.backupHour && last('nightly') !== date) {
         mark('nightly', date);

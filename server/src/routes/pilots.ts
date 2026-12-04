@@ -3,6 +3,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
+import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { encryptText, decryptText } from '../security/crypto.js';
@@ -275,23 +276,43 @@ export async function pilotRoutes(app: FastifyInstance) {
   });
 
   // ---------- Documents ----------
+  // Uploads: signed-in users only (checked before the body is read, so nobody else can make the server
+  // buffer 25 MB), at most 30 a minute per address, and every file goes through the virus scan when one is set up.
+  const uploadLimit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
   async function readUpload(req: FastifyRequest) {
+    requireActor(req);
     const file = await req.file();
     if (!file) throw new HttpError(400, 'No file was sent.');
     const data = await file.toBuffer();
     if (file.file.truncated) throw new HttpError(413, 'Files must be 25 MB or smaller.');
     const fields: Record<string, string> = {};
     for (const [k, v] of Object.entries(file.fields)) { const f = v as any; if (f && f.type === 'field') fields[k] = String(f.value); }
+    try {
+      const r = await ctx.scanner.scan(data);
+      if (!r.clean) {
+        g.log(req, 'security.malware_blocked', 'upload', undefined, { filename: file.filename, size: data.length, engine: r.engine, threat: r.threat });
+        throw new HttpError(400, 'The virus scan flagged this file, so it was not accepted. If you think that is wrong, tell an admin.');
+      }
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      g.log(req, 'security.scan_failed', 'upload', undefined, { filename: file.filename, error: (e as Error).message.slice(0, 300) });
+      req.log.error(e, 'virus scan failed');
+      throw new HttpError(503, 'The file could not be checked for viruses right now. Try again in a few minutes.');
+    }
     return { data, filename: file.filename, fields };
   }
 
-  app.post('/pilots/:id/documents', async (req) => {
+  app.post('/pilots/:id/documents', uploadLimit, async (req) => {
     const id = idParam(req);
+    g.allow(req, 'document.upload', { pilotId: id });
     pilotOr404(id);
     const up = await readUpload(req);
     const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
     const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
-    const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any)?.section_id ?? null : up.fields.sectionId ? Number(up.fields.sectionId) : null;
+    const asId = z.coerce.number().int().positive().optional();
+    const fieldSection = asId.parse(up.fields.sectionId || undefined);
+    if (itemId !== undefined) asId.parse(itemId);
+    const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any)?.section_id ?? null : fieldSection ?? null;
     const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
     g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
     const stored = await ctx.docs.flush(doc.id);
@@ -328,7 +349,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       canUpload: getSettings(db).pilotsCanUpload,
     };
   });
-  app.post('/my/submit', async (req) => {
+  app.post('/my/submit', uploadLimit, async (req) => {
     const pilotId = req.actor?.pilotId ?? -1;
     const up = await readUpload(req);
     const f = z.object({ itemId: z.coerce.number().int(), completedOn: isoDate.optional(), documentExpiry: isoDate.optional(), note: z.string().max(500).optional() }).parse(up.fields);
