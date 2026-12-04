@@ -46,6 +46,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | CI | The Security workflow's signature check (`npm audit signatures`) failed now and then with "invalid attestation" on a different package each time (@fastify/busboy, toad-cache, @fastify/accept-negotiator). The same run verified every package's registry signature. Cause: on a fresh runner npm downloads Sigstore's newer trusted root while checking 20 packages at once, and a check can read the file half-written (sigstore/sigstore-js#1752). | A step fetches the trusted root once before the check (scripts/warm-sigstore-cache.mjs), using npm's own Sigstore library and cache. The check itself is unchanged and still fails on a real problem. |
 
 ### Added
+- Hosted beta for showing and testing (docs/BETA.md): made-up demo data with sample PDF certificates, an access code before anything else, a BETA banner on every page, demo sign-ins for every role, and a reset for the demo admin. Render Blueprint (render.yaml) and a CI job that builds and checks the beta image.
 
 - Admin web app: dashboard, library with quick filters, more filters and saved views, binder by section, approval queue, crew currency, training, tags and positions, reminders, users, import, settings and storage health, audit log, check forms with signatures.
 - Missinippi Airways logo in the apps; home-screen icons.
