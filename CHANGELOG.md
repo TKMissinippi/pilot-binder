@@ -22,6 +22,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Binder**: Reinstate showed nothing when it failed; it now shows why.
 - "Not allowed: pilot.view" and similar permission codes read "You don't have access to this. Ask an admin if you need it."
 
+### Fixed (pilot app, scanner and OCR sweep, 5 December)
+- **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
+- **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.
+- **Reading dates from documents**: Canadian passports print the month in both languages ("14 MAR /MARS 2034"), and those dates were not read, so the approval queue showed no printed expiry for a passport. Dates written "March 14th, 2026", "14th March 2026", "the 2nd day of May, 2026" and "1er mars 2026" (common on course certificates) are read too.
+
 ### Fixed (training, expiry and reminders sweep, 5 December)
 - **Training Master import: manual references.** 44 of the 111 items came in without their manual reference and notes, because the Skyline tracker names them differently ("Towing training" once per fleet, "Right seat currency / conversion training record"). Each item is now linked by the workbook's own Tracker row (Role requirements and Template build), so 110 of 111 have one; the last has none in the tracker either.
 - **Imported records filed oldest first.** A Records sheet listing a pilot's newer completion above the older one gave the newer one a restarted cycle instead of keeping its anniversary (TPM 2.8.2), up to a month short. The import now files each pilot's records in date order, whatever order the sheet is in.
