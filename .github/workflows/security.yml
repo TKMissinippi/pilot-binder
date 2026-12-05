@@ -1,7 +1,8 @@
 # Security checks, alongside ci.yml (which already runs `npm audit --omit=dev --audit-level=high`).
 #   secrets     scans every commit for passwords, keys and tokens committed by mistake (gitleaks)
 #   audit       all dependencies, dev tools included, at moderate and above, weekly as well as on each change
-#   lockfile    the packages installed match what the registry signed (npm audit signatures)
+#   lockfile    every package in package-lock.json is what the registry signed, checked against pinned registry
+#               keys (the gate), plus npm's own provenance check reported as a warning (it fails on stale registry caches)
 # CodeQL code scanning needs GitHub Code Security on a private repository; see SECURITY.md for how to turn it on.
 name: Security
 on:
@@ -27,8 +28,11 @@ jobs:
       - run: npm ci
       - name: Known vulnerabilities (all dependencies)
         run: npm audit --audit-level=moderate
-      # npm audit signatures, guarded against two registry-side faults that fail it on packages that are fine
-      # (a half-written Sigstore trusted root, a stale cached attestation). A real problem still fails the job.
-      # See scripts/audit-signatures.mjs.
-      - name: Registry signatures
-        run: node scripts/audit-signatures.mjs
+      # The gate: each package's registry signature, verified with the keys pinned in scripts/npm-registry-keys.json,
+      # and the signed integrity equal to the lockfile's (npm ci has already checked every tarball against it).
+      - name: Registry signatures (pinned keys)
+        run: node scripts/verify-registry-signatures.mjs
+      # npm audit signatures also checks provenance attestations, but reads them through registry caches that are
+      # sometimes stale (npm/cli#10300), failing packages that are fine. It runs and reports; it does not fail the job.
+      - name: Provenance attestations (report only)
+        run: node scripts/audit-signatures.mjs --report-only

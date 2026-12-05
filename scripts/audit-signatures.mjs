@@ -10,16 +10,18 @@
 // So each attempt uses a fresh, empty npm cache, warms the trusted root into it, and runs the full check. A real
 // problem (a tampered package, a bad signature) fails every attempt and fails the job; a registry hiccup
 // passes on a later attempt, and the earlier failure is still printed and flagged as a warning.
-// The stale copy can stay at an edge for over a minute (Dec 5: lru-cache@11.5.4 failed three tries 20 s apart on
-// one run and passed on runs a minute either side, same lockfile), so the pauses grow: about 4 minutes in all.
+//
+// With --report-only (how the Security workflow runs it now) a failure after every attempt is a warning, not a
+// failed job: the gate is scripts/verify-registry-signatures.mjs, which checks the same registry signatures
+// against pinned keys without the stale caches. This step still adds npm's provenance check and says when it fails.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PAUSES_MS = [20_000, 40_000, 60_000, 90_000]; // between attempts
-const ATTEMPTS = PAUSES_MS.length + 1;
+const ATTEMPTS = 3;
+const PAUSE_MS = 20_000;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const shell = process.platform === 'win32';
@@ -43,7 +45,8 @@ for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
   } finally {
     fs.rmSync(cache, { recursive: true, force: true });
   }
-  if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, PAUSES_MS[attempt - 1]));
+  if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, PAUSE_MS));
 }
-console.log(`::error title=npm audit signatures::Failed ${ATTEMPTS} times in a row, each with a fresh cache. Treat this as real until shown otherwise: check the package named above.`);
-process.exit(1);
+const reportOnly = process.argv.includes('--report-only');
+console.log(`::${reportOnly ? 'warning' : 'error'} title=npm audit signatures::Failed ${ATTEMPTS} times in a row, each with a fresh cache.${reportOnly ? ' Report only: the pinned-key signature check is the gate. If the package named above also fails that check, or this repeats on later runs for the same package, look into it.' : ' Treat this as real until shown otherwise: check the package named above.'}`);
+process.exit(reportOnly ? 0 : 1);
