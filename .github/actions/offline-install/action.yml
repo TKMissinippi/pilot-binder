@@ -1,0 +1,42 @@
+# Shared by the installer test jobs (windows-installer.yml): on this clean Windows Server runner, cut the internet
+# off for everything the installer runs or installs, prepare the folders IT would, install the program silently
+# and wait until it answers. Expects env ROOT and VERSION, and the test installers in .\kit (from the build job).
+name: Install Pilot Binder offline
+description: Block the internet for the installed program, install it silently and wait for it to answer.
+runs:
+  using: composite
+  steps:
+    - name: Cut the internet off for everything the installer runs or installs
+      shell: pwsh
+      run: |
+        Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
+        $progs = @("$env:ROOT\app\node\node.exe", "$env:ROOT\app.incoming\node\node.exe", "$env:ROOT\app.previous\node\node.exe",
+                   "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe") + (Get-ChildItem kit\*.exe | ForEach-Object FullName)
+        # Every address except this machine itself (127.x and ::1), so the browser test can still reach the service.
+        $notLocal = '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+        $i = 0; foreach ($p in $progs) { $i++; New-NetFirewallRule -Name "pb-offline-$i" -DisplayName "PB offline test $i" -Direction Outbound -Program $p -RemoteAddress $notLocal -Action Block | Out-Null }
+        # The check that the block works: Windows PowerShell 5.1 must not reach the internet now.
+        $ok = powershell.exe -NoProfile -Command "try { Invoke-WebRequest https://registry.npmjs.org -UseBasicParsing -TimeoutSec 15 | Out-Null; 'reached' } catch { 'blocked' }"
+        "Windows PowerShell -> internet: $ok"
+        if ($ok -ne 'blocked') { throw 'The firewall block does not work on this runner, so the offline test would prove nothing.' }
+    - name: Folders IT would prepare (backup disk, off-site share)
+      shell: pwsh
+      run: New-Item -ItemType Directory -Force D:\PBBackups, C:\PBOffsite | Out-Null
+    - name: Install (silent, as a deployment tool would)
+      shell: pwsh
+      run: |
+        $p = Start-Process "kit\PilotBinder-Setup-$env:VERSION.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$env:ROOT", '/PORT=8443', '/CODEFILE=D:\code.txt', '/LOG=D:\install-1.log' -Wait -PassThru
+        "Installer exit code: $($p.ExitCode)"
+        Get-Content "$env:ROOT\install.log"
+        if ($p.ExitCode -ne 0) { exit 1 }
+        # The installer already waits for the service; allow a slow runner a little longer before the checks.
+        $until = (Get-Date).AddSeconds(90)
+        do { $h = curl.exe -sk --max-time 5 https://localhost:8443/healthz; if ($h) { break }; Start-Sleep 3 } while ((Get-Date) -lt $until)
+        "healthz: $h"
+        if (-not $h) { throw 'The service did not answer within 90 seconds of the install.' }
+    - name: Development packages for the browser test (the installed program does not need them)
+      shell: pwsh
+      run: |
+        npm ci --ignore-scripts
+        npm rebuild argon2 esbuild tesseract.js
+        npx playwright install chromium

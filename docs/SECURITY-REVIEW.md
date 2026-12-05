@@ -124,7 +124,7 @@ Tick each line and keep this list with the go-live sign-off.
 ### GitHub
 - [ ] Dependabot alerts and security updates on (Settings > Code security). The `dependabot.yml` in this repo
       opens weekly update PRs.
-- [ ] Branch protection on `main`: pull request required, CI and Security checks must pass.
+- [x] Branch protection on `main`: CI, Security and Windows installer checks must pass on an up-to-date branch; no force-pushes (docs/MERGING.md).
 - [ ] Optional, paid: **GitHub Code Security** turns on CodeQL code scanning and push protection for secrets on a
       private repository. The free `Security` workflow already scans for secrets and vulnerable packages.
 - [ ] Two-factor authentication on every GitHub account with access.

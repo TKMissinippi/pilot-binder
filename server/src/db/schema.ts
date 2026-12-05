@@ -375,7 +375,12 @@ export const MIGRATIONS: string[] = [
     WHERE name = 'RNP-C, RNAV, UNS-1K & GTN650' AND section_id = (SELECT id FROM sections WHERE num = '13')
       AND EXISTS (SELECT 1 FROM sections WHERE num = '20');
   `,
-  // 14: validity rules checked against the Training Programs Manual, Edition 2 Amendment 3 (December 2026).
+  // 14: speed. Who may open a document is checked for every record on a binder, by the document's records; without
+  // this index each check read the whole records table, and binders took seconds to open under load (stress test).
+  `
+  CREATE INDEX IF NOT EXISTS records_document ON records(document_id);
+  `,
+  // 15: validity rules checked against the Training Programs Manual, Edition 2 Amendment 3 (December 2026).
   // First Aid is a 36-month TPM program (10.1), so it runs to the 1st of the 37th month (2.8.1), not to the day.
   // Two import mistakes: "Aeromedical certificate and exam" was read as the pilot's CAR 404 medical (it is a
   // one-time medevac course, TPM 6.2 and 10.1), and the medevac modules in 03 were marked personal documents.

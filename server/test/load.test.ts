@@ -94,3 +94,16 @@ describe('the same thing twice at the same moment', () => {
     expect((t.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'record.approved'").get() as { n: number }).n).toBe(1);
   });
 });
+
+describe('opening a binder under load', () => {
+  // Who may open each document is checked by the document's records, for every record on a binder. Without an index
+  // each check read the whole records table: at three times the real crew, binders took seconds (stress, 5 Dec 2026).
+  it('a document\'s records are found by index, not by reading the whole table', () => {
+    for (const sql of ['SELECT DISTINCT item_id FROM records WHERE document_id = ?',
+      "SELECT pilot_id, item_id, entered_by FROM records WHERE document_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1"]) {
+      const plan = (t.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(1) as { detail: string }[]).map((r) => r.detail).join(' | ');
+      expect(plan).toMatch(/USING (COVERING )?INDEX records_document/);
+      expect(plan).not.toMatch(/SCAN records\b(?! USING)/);
+    }
+  });
+});
