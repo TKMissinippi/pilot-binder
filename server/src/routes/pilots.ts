@@ -348,7 +348,10 @@ export async function pilotRoutes(app: FastifyInstance) {
   async function receive(req: FastifyRequest) {
     const file = await req.file();
     if (!file) throw new HttpError(400, 'No file was sent.');
-    const data = await file.toBuffer();
+    const data = await file.toBuffer().catch((e) => {
+      if ((e as any).code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, 'Files must be 25 MB or smaller.');
+      throw e;
+    });
     if (file.file.truncated) throw new HttpError(413, 'Files must be 25 MB or smaller.');
     const fields: Record<string, string> = {};
     for (const [k, v] of Object.entries(file.fields)) { const f = v as any; if (f && f.type === 'field') fields[k] = String(f.value); }

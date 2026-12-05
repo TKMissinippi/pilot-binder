@@ -83,6 +83,8 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 canvas.sign { width: 100%; height: 160px; border: 1px dashed #98A2B3; border-radius: 8px; touch-action: none; background: #fff; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
 iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 8px; }
+.doc-img { display: flex; align-items: center; justify-content: center; width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 8px; background: #F4F6F8; overflow: hidden; }
+.doc-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid #C9CFD8; background: #fff; color: var(--ink); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .chip.on { background: var(--nav); border-color: var(--nav); color: #fff; }

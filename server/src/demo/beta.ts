@@ -16,6 +16,7 @@ import { seedDemo, DEMO_PASSWORD } from '../lib/demo.js';
 import { addSampleDocuments } from './sampleDocs.js';
 import { getSession, actorFor } from '../security/auth.js';
 import { audit } from '../security/audit.js';
+import { localNow } from '../jobs/scheduler.js';
 
 export const BETA_LOGINS = [
   { email: 'admin@demo.local', role: 'Admin', what: 'everything: settings, tags, users, approvals, reminders, import, audit log' },
@@ -26,7 +27,7 @@ export const BETA_LOGINS = [
 ];
 
 const GATE_COOKIE = (secure: boolean) => (secure ? '__Host-pb_beta' : 'pb_beta');
-const OPEN = ['/healthz', '/beta/access', '/missinippi-logo.png', '/favicon.ico'];
+const OPEN = ['/healthz', '/beta/access', '/missinippi-logo.png', '/favicon.ico', '/robots.txt'];
 
 // ---------- demo data ----------
 
@@ -87,6 +88,11 @@ async function seed(ctx: AppContext) {
   await addSampleDocuments(ctx);
   await ctx.docs.flushPending(1000);
   m365Admin(ctx);
+  // The scheduler catches up on any daily job with no record of today's run, so a fresh or reset demo would send
+  // today's reminders by itself seconds later, and "Send today's reminders now" (step 6 of the help) would find
+  // nothing new. Mark today's reminders as done without running them: the button sends them, and tomorrow's run is
+  // automatic as usual.
+  ctx.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('job.reminders', ?)").run(localNow(ctx.cfg.timezone).date);
   ctx.text?.kick(); // read the sample documents' text, so searching inside documents works in the demo
 }
 
@@ -112,7 +118,8 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
     const p = req.url.split('?')[0];
     if (OPEN.includes(p) || hasPass(req)) return;
     if (req.method === 'GET' && !p.startsWith('/api/')) return reply.redirect(`/beta/access?next=${encodeURIComponent(req.url)}`);
-    return reply.code(401).send({ error: 'This beta needs its access code. Open the beta link in your browser first.' });
+    // The header tells the apps to reload, which takes them to the access page (the cookie lapsed or the code changed).
+    return reply.code(401).header('x-pb-beta-gate', '1').send({ error: 'This beta needs its access code. Open the beta link in your browser first.' });
   });
 
   // Banner on every page of both apps, added to the HTML as it is sent (no script, so the CSP is unchanged).
@@ -141,6 +148,9 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
     reply.setCookie(gateName, gateValue, { httpOnly: true, secure: o.secureCookies, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 30 });
     return reply.redirect(next);
   });
+
+  // Search engines: the access page is public, so ask them to stay out of the whole beta.
+  app.get('/robots.txt', async (_req, reply) => reply.type('text/plain; charset=utf-8').header('x-robots-tag', 'noindex, nofollow').send('User-agent: *\nDisallow: /\n'));
 
   app.get('/beta/help', async (_req, reply) => page(reply, 'Beta: demo sign-ins and things to try', HELP));
 
@@ -191,7 +201,7 @@ function accessForm(next: string, error: string) {
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
     <form method="post" action="/beta/access">
       <input type="hidden" name="next" value="${esc(next)}">
-      <label>Access code<br><input name="code" type="password" autocomplete="current-password" required autofocus></label>
+      <label>Access code<br><input name="code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required autofocus></label>
       <button class="btn primary" type="submit">Open the beta</button>
     </form>`;
 }
@@ -203,11 +213,11 @@ const HELP = `
   </tbody></table>
   <h2>Things to try</h2>
   <ol>
-    <li><b>Dashboard</b> (admin or chief): who is current, what expires in the next 30, 60 and 90 days, and what is overdue.</li>
+    <li><b>Dashboard</b> (admin or chief): who is current, what expires in the next 30 days up to a year, and what is overdue.</li>
     <li><b>A pilot's binder</b>: open a pilot, see the 25 PTR sections, each item's status, how its expiry was worked out, and the sample documents.</li>
-    <li><b>Phone app</b>: on your phone or iPad, open this same link and sign in as <b>pilot1@demo.local</b>. The pilot sees only their expiry dates. Send a document with the scanner, then approve it as the admin under <b>Approvals</b>.</li>
-    <li><b>Approvals</b>: two uploads are already waiting. Approve one, reject the other with a reason, and see the pilot's dates change.</li>
-    <li><b>Tags and training sync</b>: under <b>Tags</b>, give a pilot a new position (for example C208B Captain) and watch the training items they need appear in their binder.</li>
+    <li><b>Phone app</b>: on your phone or iPad, open this same link and sign in as <b>pilot1@demo.local</b>. The pilot sees only their expiry dates. Send a document with the scanner, then approve it as the admin under <b>Approval queue</b>.</li>
+    <li><b>Approval queue</b>: a few uploads are already waiting. Approve one, reject the other with a reason, and see the pilot's dates change.</li>
+    <li><b>Tags and training sync</b>: under <b>Admin tools</b>, <b>Tags and positions</b>, give a pilot a new position (for example C208B Captain) and watch the training items they need appear in their binder.</li>
     <li><b>Reminders</b>: preview who would be reminded about what, and when, then press <b>Send today's reminders now</b>. The beta doesn't send real email: each email is kept in the <b>Email log</b> on that page so you can read it, and in-app reminders reach the pilots' phones.</li>
     <li><b>Crew currency and audit pack</b>: export an audit pack for a pilot as an inspector would ask for it.</li>
     <li><b>Training captain view</b>: sign in as <b>tc.be20@demo.local</b> and check you see only BE20 pilots and no medical documents.</li>
@@ -217,8 +227,8 @@ const HELP = `
   <p><a class="btn primary" href="/">Go to the beta</a></p>`;
 
 function page(reply: FastifyReply, title: string, body: string) {
-  return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(`<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
+  return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow').send(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}</title>
 <style>
 body{margin:0;background:#0f2233;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1b2733}
 main{max-width:760px;margin:0 auto;padding:24px 16px}
