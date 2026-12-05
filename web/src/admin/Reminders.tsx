@@ -45,8 +45,8 @@ export function Reminders() {
       <div className="row between"><div><h1>Reminders</h1><div className="muted small">Who gets told, when, and how. Sent each morning; nobody gets the same notice twice.</div></div><div className="row" style={{ gap: 8 }}><button className="btn" disabled={busy} onClick={runNow} title="Runs the morning job now. Nobody gets the same notice twice.">Send today's reminders now</button><button className="btn primary" onClick={() => setSel({ ...BLANK })}>New reminder</button></div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
-        <section className="card" style={{ flex: '1 1 320px' }}>
+      <div className="panes list-detail">
+        <section className="card">
           {rules.data.map((x) => (
             <button key={x.id} className="pilot-row" style={{ gridTemplateColumns: '1fr auto' }} onClick={() => setSel({ ...x })}>
               <span><b>{x.name}</b><span className="tiny muted" style={{ display: 'block' }}>{[...x.days_before.map((d) => (d === 0 ? 'on the day' : `${d} days before`)), x.overdue_every_days ? `every ${x.overdue_every_days} days overdue` : ''].filter(Boolean).join(', ')} · {x.recipients.map((w) => WHO.find((p) => p[0] === w)?.[1]).join(', ')}</span></span>

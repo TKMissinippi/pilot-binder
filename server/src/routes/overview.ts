@@ -10,6 +10,7 @@ import type { Actor } from '../security/permissions.js';
 import { nowIso } from '../db/db.js';
 import { backupHealth, getJson } from '../lib/backupRun.js';
 import { keyFingerprint } from '../security/crypto.js';
+import { adminToolStatus } from '../lib/toolStatus.js';
 
 /** The master key's stored copies: never confirmed, confirmed for an older key, or not checked for over a year. */
 function keyCopiesNote(c: { at: string; fingerprint: string } | undefined, now: string): string | null {
@@ -61,6 +62,12 @@ export async function overviewRoutes(app: FastifyInstance) {
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
       keyCopies: admin && !ctx.cfg.beta ? keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)) : undefined,
     };
+  });
+
+  // A status line for each screen on the Admin tools page (admins only).
+  app.get('/admin-tools/status', async (req) => {
+    g.allow(req, 'settings.manage');
+    return adminToolStatus(db, ctx.cfg, ctx.cfg.beta ? null : keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)));
   });
 
   app.get('/currency', async (req) => {
