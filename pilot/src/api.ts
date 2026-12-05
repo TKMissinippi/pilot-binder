@@ -47,6 +47,8 @@ export interface BinderItem {
   expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; why: string | string[] | null; documentId?: number | null;
   /** Who files it: the pilot sends it, or the office / a training captain does. */
   by?: 'pilot' | 'office'; naReason?: string | null;
+  /** What it is and what to send, written by the office. */
+  description?: string | null;
 }
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 /** A record for an item the pilot no longer needs (an aircraft or seat they left): kept on file, read-only. */

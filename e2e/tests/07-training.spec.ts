@@ -6,12 +6,12 @@ test('a new training item shows who will get it, assigns on save, and archives w
   const name = uniq('Caravan icing refresher');
   const c208 = (await api.get<any[]>('/pilots')).filter((p) => p.effectiveTags.includes('C208B')).map((p) => p.name).sort();
   await page.goto('/training');
-  await page.getByRole('button', { name: 'New training item' }).click();
-  const dlg = page.getByRole('dialog', { name: 'New training item' });
+  await page.getByRole('button', { name: 'New licence, certificate or training item' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New licence, certificate or training item' });
   await dlg.getByLabel('Name', { exact: true }).fill(name);
   await dlg.getByRole('combobox', { name: 'Expiry rule' }).selectOption('recurrent');
   await dlg.getByRole('spinbutton', { name: 'Months' }).fill('24');
-  await dlg.locator('.chips').first().getByRole('button', { name: 'C208B', exact: true }).click();
+  await dlg.getByTestId('who-needs').getByRole('button', { name: /^C208B/ }).click();
   await expect(dlg.getByText(/Will be assigned to/)).toBeVisible();
   for (const n of c208) await expect(dlg.getByText(/Will be assigned to/)).toContainText(n);
   await dlg.getByRole('button', { name: 'Save and re-sync' }).click();
@@ -71,5 +71,54 @@ test('choose essential certificates: the CARs suggestion ticks licence and medic
   // Nothing is saved until Save is pressed: cancel leaves the demo data as it was for the other tests.
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   await expect(dlg).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('licences, certificates and training: a kind fills in the defaults, the description reaches the pilot, and a scope change is reviewed', async ({ browser }) => {
+  const { pilotEmail, signIn } = await import('../lib');
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const name = uniq('Float endorsement');
+  await page.goto('/training');
+  await expect(page.getByRole('heading', { name: 'Licences, certificates and training' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Kind' })).toBeVisible();
+  await page.getByRole('button', { name: 'New licence, certificate or training item' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New licence, certificate or training item' });
+  await dlg.getByLabel('Name', { exact: true }).fill(name);
+  await dlg.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Licence or permit' });
+  // Licence or permit: dated document, sent by the pilot.
+  await expect(dlg.getByRole('combobox', { name: 'Expiry rule' })).toHaveValue('document');
+  await expect(dlg.getByRole('combobox', { name: /Who files it/ })).toHaveValue('pilot');
+  const text = 'Your float endorsement. Send the page of your licence that shows it.';
+  await dlg.getByLabel(/^Description/).fill(text);
+  await dlg.getByTestId('who-needs').getByRole('button', { name: /^C208B/ }).click();
+  await expect(dlg.getByTestId('who-preview')).toContainText('Will be assigned to');
+  await dlg.getByRole('button', { name: 'Save and re-sync' }).click();
+  await expect(page.getByText(`"${name}" saved.`)).toBeVisible();
+  const item = (await api.get<any[]>('/training')).find((i) => i.name === name)!;
+  expect(item).toMatchObject({ kind_name: 'Licence or permit', description: text, rule: 'document', suppliedBy: 'pilot' });
+  await page.getByRole('searchbox').fill(name);
+  await expect(page.locator('tr', { hasText: name })).toContainText('Licence or permit');
+
+  // A C208B pilot sees the description in the app.
+  const c208 = (await api.get<any[]>('/pilots')).find((p) => p.effectiveTags.includes('C208B'))!;
+  const n = (await api.get<any[]>('/users')).find((u) => u.name === c208.name)?.email?.match(/^pilot(\d+)@/)?.[1];
+  if (n) {
+    const pilot = await signIn(pilotEmail(Number(n)));
+    expect((await pilot.get('/my/binder')).items.find((i: any) => i.itemId === item.id)?.description).toBe(text);
+  }
+
+  // Changing who needs an existing item goes through the same review as "What each tag requires".
+  await page.locator('tr', { hasText: name }).click();
+  const ed = page.getByRole('dialog', { name });
+  await ed.getByTestId('who-needs').getByRole('button', { name: /^BE20/ }).click();
+  await ed.getByRole('button', { name: 'Review and save' }).click();
+  const rv = page.getByRole('dialog', { name: 'Review before saving' });
+  await expect(rv.getByTestId('review-item')).toContainText(name);
+  await expect(rv).toContainText('Nothing is deleted');
+  await rv.getByRole('button', { name: 'Save and re-sync' }).click();
+  await expect(page.getByText(`"${name}" saved.`)).toBeVisible();
+  const after = (await api.get<any[]>('/training')).find((i) => i.id === item.id)!;
+  expect(after.anyTags.length).toBeGreaterThan(item.anyTags.length);
+  expect(after.description).toBe(text);
   expect(errors).toEqual([]);
 });

@@ -10,6 +10,7 @@ import { seedDefaultReminders } from './lib/reminders.js';
 import { seedFormTemplates } from './lib/forms.js';
 import { seedTags } from './lib/tags.js';
 import { applyCatalogUpdates } from './lib/catalogUpdates.js';
+import { fillKinds } from './lib/itemKinds.js';
 import type { AppContext } from './context.js';
 import { makeScanner } from './lib/scan.js';
 import { makeBatchFiles } from './lib/backscan.js';
@@ -23,6 +24,7 @@ export function seedDefaults(db: DB) {
   seedDefaultReminders(db);
   seedFormTemplates(db);
   applyCatalogUpdates(db);
+  fillKinds(db);
 }
 
 export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store?: DocumentStore } = {}): AppContext {
