@@ -13,6 +13,7 @@ import { today, fmt } from '../rules/dates.js';
 import type { Mailer } from './mailer.js';
 import { audit } from '../security/audit.js';
 import { makePolicy } from '../security/permissions.js';
+import { accessOf } from '../security/access.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf } from './tags.js';
 
 export interface ReminderRule {
@@ -59,14 +60,16 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   })) as ReminderRule[];
   if (!rules.length) return [];
   const pilots = db.prepare(`SELECT p.id, p.name, p.user_id, u.email, u.name AS user_name, u.status AS user_status FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'`).all() as any[];
-  const staff = db.prepare(`SELECT id, email, name, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; name: string; role: string; fleet: string | null }[];
+  // Everyone holding a staff role, with all they hold: a chief pilot who is also a training captain hears as both.
+  const staff = (db.prepare(`SELECT id, email, name, role FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; name: string; role: string }[])
+    .map((s) => ({ ...s, ...accessOf(db, s.id) }));
   const cat = loadCatalog(db);
   const g = cat.graph;
   // A training captain hears only about what they may open: their fleet's pilots (checked below) and, of those,
   // their fleet's and general items, never personal ones (the same rule as record.view, the binder and the dashboard).
   const policy = makePolicy(db);
-  const captainSees = new Map(staff.filter((s) => s.role === 'training_captain' && s.fleet)
-    .map((s) => [s.id, policy.captainItems({ id: s.id, role: 'training_captain', fleet: s.fleet, pilotId: null, name: s.name })]));
+  const captainSees = new Map(staff.filter((s) => s.fleets.length)
+    .map((s) => [s.id, policy.captainItems({ id: s.id, role: 'training_captain', roles: ['training_captain'], fleets: s.fleets, pilotId: null, name: s.name })]));
   const binders = bindersFor(db, pilots.map((p: { id: number }) => p.id), onDate, cat);
   const assignedAt = db.prepare("SELECT assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
   const out: PlannedNotice[] = [];
@@ -106,8 +109,9 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
         const who: { id: number; email: string; name: string; role: string }[] = [];
         for (const r of rule.recipients) {
           if (r === 'pilot') { if (p.user_id && p.user_status === 'active') who.push({ id: p.user_id, email: p.email, name: p.user_name ?? p.name, role: 'pilot' }); }
-          else if (r === 'training_captain') who.push(...staff.filter((s) => s.role === r && s.fleet && fleets.has(s.fleet) && captainSees.get(s.id)!(it.itemId)));
-          else who.push(...staff.filter((s) => s.role === r));
+          // (Not about their own record: that reaches them as the pilot, if the rule tells pilots.)
+          else if (r === 'training_captain') who.push(...staff.filter((s) => s.id !== p.user_id && s.fleets.some((f) => fleets.has(f)) && captainSees.get(s.id)!(it.itemId)));
+          else who.push(...staff.filter((s) => (s.roles as string[]).includes(r)));
         }
         const seen = new Set<number>();
         for (const u of who) {

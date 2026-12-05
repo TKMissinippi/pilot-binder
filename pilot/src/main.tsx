@@ -26,7 +26,7 @@ function App() {
   const load = useCallback(async () => {
     try {
       const m = await api.get<Me>('/me');
-      if (m.role !== 'pilot' || !m.pilotId) { location.replace('/'); return; } // staff use the main app
+      if (!m.pilotId) { location.replace('/'); return; } // staff without a binder of their own use the main app
       const b = await api.get<MyBinder>('/my/binder');
       setMe(m); setBinder(b); setError(null); setOfflineSince(null);
       saveBinder(m.id, m.name, b);

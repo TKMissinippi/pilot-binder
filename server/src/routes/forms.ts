@@ -15,7 +15,7 @@ import { brandFor } from '../lib/branding.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
 import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
-import type { Actor } from '../security/permissions.js';
+import { hatFor, type Actor } from '../security/permissions.js';
 import nodeCrypto from 'node:crypto';
 import { randomToken, sha256 } from '../security/crypto.js';
 import { sniffMime } from '../lib/documents.js';
@@ -462,7 +462,7 @@ export async function formRoutes(app: FastifyInstance) {
     const why = whyNotSign(db, ctx.policy, a, wf, sub, sub.step);
     if (why) throw new HttpError(403, why);
     // A pilot signing their own candidate step signs under the name on their binder, not their login.
-    const name = a.role === 'pilot'
+    const name = hatFor(a, sub.pilot_id) === 'pilot'
       ? ((db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string } | undefined)?.name ?? a.name)
       : a.name;
     return signStep(req, { sub, t, wf, data: b.data, png: decodeSignature(b.signature), candidatePng: b.candidateSignature ? decodeSignature(b.candidateSignature) : null,

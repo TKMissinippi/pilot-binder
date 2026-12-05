@@ -178,7 +178,7 @@ describe('reminders and demo data', () => {
     // pilots, their fleet's and general items), the same rule as the binder and the dashboard.
     const policy = makePolicy(db);
     const captains = new Map((db.prepare("SELECT id, name, fleet FROM users WHERE role = 'training_captain'").all() as any[])
-      .map((u) => [u.id, { id: u.id, role: 'training_captain' as const, fleet: u.fleet, pilotId: null, name: u.name }]));
+      .map((u) => [u.id, { id: u.id, role: 'training_captain' as const, roles: ['training_captain' as const], fleets: [u.fleet], pilotId: null, name: u.name }]));
     db.prepare(`UPDATE reminder_rules SET recipients = '["pilot","training_captain"]'`).run();
     const tcNotices = planReminders(db, today).filter((n) => n.recipientRole === 'training_captain');
     expect(tcNotices.length).toBeGreaterThan(0);

@@ -16,7 +16,7 @@ import { buildAuditPack } from './auditpack.js';
 import { breathe } from './pace.js';
 import { makePolicy, type Actor } from '../security/permissions.js';
 
-const SYSTEM: Actor = { id: 0, role: 'admin', fleet: null, pilotId: null, name: 'Pilot Binder (monthly export)' };
+const SYSTEM: Actor = { id: 0, role: 'admin', roles: ['admin'], fleets: [], pilotId: null, name: 'Pilot Binder (monthly export)' };
 
 export async function exportBinders(ctx: Pick<AppContext, 'db' | 'docs'> & { policy?: AppContext['policy'] }, dir: string, month: string, keepMonths = 3) {
   // The command-line export has no app context: documents are checked with the same rules (as an admin).

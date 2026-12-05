@@ -55,6 +55,10 @@ A training item lists "any of" and "all of" tags. A pilot needs it when their ef
 
 Combined tags take their fleet from their parts, which is how a training captain's fleet access is decided.
 
+## Access
+
+Access is kept apart from tags on purpose: tags are edited freely and decide training, while access decides who sees a medical, so it is a fixed set given only on Users and access, with every change in the audit log. A person can hold several kinds at once (`security/access.ts`): `users.role` is the highest one they hold, `user_roles` any others, and `user_fleets` every aircraft a training captain trains on. Anyone with a binder is also its pilot. `security/permissions.ts` allows what any one held role allows, and each role keeps its own limits inside it, so combining never loosens one: the training captain role never opens a personal item, no role approves a record its holder entered or their own, and a training captain's own binder is theirs as a pilot only (`hatFor`). An auditor is never combined with anything.
+
 ## Records
 
 A record is a completion of an item for a pilot, with a calculated expiry and the steps that explain it. New records start pending; a different person approves them (never the person who entered them, nor the pilot themselves). An approved record is never edited: a correction is a new version that replaces it once approved. Items can have alternates ("either of these satisfies").
