@@ -68,12 +68,12 @@ function ocr(img: Buffer): Promise<{ words: OcrWord[]; confidence: number }> {
 type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 let pdfjsP: Promise<Pdfjs> | null = null;
 const pdfjs = () => (pdfjsP ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
-type M = [number, number, number, number, number, number];
+export type M = [number, number, number, number, number, number];
 const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 const apply = (m: M, u: number, v: number) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
 
 /** A decoded pdf.js image as an 8-bit greyscale PNM (P5), which tesseract reads directly. Halved if very large. */
-export function toPgm(img: { width: number; height: number; kind: number; data: Uint8Array | Uint8ClampedArray }): { pgm: Buffer; w: number; h: number } {
+export function toPgm(img: { width: number; height: number; kind: number; data: Uint8Array | Uint8ClampedArray }): { pgm: Buffer; gray: Buffer; w: number; h: number } {
   const { width: W, height: H, kind, data } = img;
   const step = W * H > MAX_OCR_PIXELS ? 2 : 1;
   const w = Math.floor(W / step), h = Math.floor(H / step);
@@ -89,7 +89,7 @@ export function toPgm(img: { width: number; height: number; kind: number; data: 
       out[y * w + x] = g;
     }
   }
-  return { pgm: Buffer.concat([Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1'), out]), w, h };
+  return { pgm: Buffer.concat([Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1'), out]), gray: out, w, h };
 }
 
 function getObj(page: any, id: string): Promise<any> {
@@ -109,59 +109,92 @@ function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
   });
 }
 
-async function readPdf(data: Buffer): Promise<DocText> {
+export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
+export interface PdfPage {
+  n: number; total: number; w: number; h: number;
+  /** The words of a page that has its own text (made on a computer), or null for a scanned page. */
+  pdfWords: Word[] | null;
+  /** The page's large images (scans), decoded to greyscale. Logos and stamps are left out. */
+  images: () => Promise<PageImage[]>;
+}
+
+/** Calls fn for each page of a PDF in turn, from page `from`; fn returning false stops early. Returns the page count. */
+export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void | boolean>, o: { from?: number; maxPages?: number } = {}): Promise<number> {
   const lib = await pdfjs();
   const task = lib.getDocument({ data: new Uint8Array(data), isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 } as any);
   const doc = await task.promise;
-  const pages: PageText[] = [];
-  const conf: number[] = [];
   try {
-    for (let n = 1; n <= Math.min(doc.numPages, MAX_PAGES); n++) {
+    const total = doc.numPages;
+    for (let n = o.from ?? 1; n <= Math.min(total, o.maxPages ?? MAX_PAGES); n++) {
       const page = await doc.getPage(n);
       const [x0, y0, x1, y1] = page.view;
       const pw = x1 - x0, ph = y1 - y0;
       const tc = await page.getTextContent();
       const items = tc.items.filter((i: any) => typeof i.str === 'string') as { str: string; transform: number[]; width: number; height: number }[];
       const chars = items.reduce((s, i) => s + i.str.replace(/\s/g, '').length, 0);
+      let pdfWords: Word[] | null = null;
       if (chars >= MIN_PDF_CHARS) {
-        // The PDF has its own text: keep the words (for search). No text layer is added to these pages.
-        const words: Word[] = [];
+        pdfWords = [];
         for (const it of items) {
           const len = it.str.length || 1;
-          for (const m of it.str.matchAll(/\S+/g)) words.push({ t: m[0], x: it.transform[4] + (it.width * m.index!) / len, y: it.transform[5], w: (it.width * m[0].length) / len, h: it.height || Math.abs(it.transform[3]) });
+          for (const m of it.str.matchAll(/\S+/g)) pdfWords.push({ t: m[0], x: it.transform[4] + (it.width * m.index!) / len, y: it.transform[5], w: (it.width * m[0].length) / len, h: it.height || Math.abs(it.transform[3]) });
         }
-        pages.push({ w: pw, h: ph, source: 'pdf', words });
-      } else {
+      }
+      const images = async () => {
         const ops = await page.getOperatorList();
         const O = lib.OPS;
         let ctm: M = [1, 0, 0, 1, 0, 0];
         const stack: M[] = [];
-        const imgs: { id: string; ctm: M }[] = [];
+        const found: { id: string; ctm: M }[] = [];
         for (let i = 0; i < ops.fnArray.length; i++) {
           const fn = ops.fnArray[i], args = ops.argsArray[i];
           if (fn === O.save) stack.push(ctm);
           else if (fn === O.restore) ctm = stack.pop() ?? ctm;
           else if (fn === O.transform) ctm = mul(ctm, args as M);
-          else if (fn === O.paintImageXObject) imgs.push({ id: args[0], ctm });
+          else if (fn === O.paintImageXObject) found.push({ id: args[0], ctm });
         }
-        const words: Word[] = [];
-        for (const im of imgs) {
+        const out: PageImage[] = [];
+        for (const im of found) {
           const area = Math.abs(im.ctm[0] * im.ctm[3] - im.ctm[1] * im.ctm[2]);
           if (area < MIN_IMAGE_SHARE * pw * ph) continue;
           const obj = await getObj(page, im.id);
           if (!obj?.data || ![1, 2, 3].includes(obj.kind)) continue;
-          const { pgm, w, h } = toPgm(obj);
-          const r = await ocr(pgm);
-          if (r.words.length) conf.push(r.confidence);
-          words.push(...placeWords(r.words, im.ctm, w, h));
+          out.push({ ...toPgm(obj), ctm: im.ctm });
         }
-        pages.push({ w: pw, h: ph, source: words.length ? 'ocr' : 'none', words });
-      }
+        return out;
+      };
+      const go = await fn({ n, total, w: pw, h: ph, pdfWords, images });
       page.cleanup();
+      if (go === false) break;
     }
+    return total;
   } finally {
     await task.destroy();
   }
+}
+
+/** OCR of a page's images, with the words placed on the page. */
+export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; confidence: number | null }> {
+  const words: Word[] = [];
+  const conf: number[] = [];
+  for (const im of images) {
+    const r = await ocr(im.pgm);
+    if (r.words.length) conf.push(r.confidence);
+    words.push(...placeWords(r.words, im.ctm, im.w, im.h));
+  }
+  return { words, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
+}
+
+async function readPdf(data: Buffer): Promise<DocText> {
+  const pages: PageText[] = [];
+  const conf: number[] = [];
+  await eachPdfPage(data, async (p) => {
+    // A page with its own text keeps those words (for search); no text layer is added to it.
+    if (p.pdfWords) { pages.push({ w: p.w, h: p.h, source: 'pdf', words: p.pdfWords }); return; }
+    const r = await ocrImages(await p.images());
+    if (r.confidence != null) conf.push(r.confidence);
+    pages.push({ w: p.w, h: p.h, source: r.words.length ? 'ocr' : 'none', words: r.words });
+  });
   return { pages, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
 }
 

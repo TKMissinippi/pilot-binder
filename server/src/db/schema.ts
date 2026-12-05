@@ -251,4 +251,41 @@ export const MIGRATIONS: string[] = [
   -- Every document already on file is read too, oldest first, in the background.
   INSERT INTO document_text (document_id, state) SELECT id, 'pending' FROM documents;
   `,
+  // 7: back-scanning the paper binders. A scanned binder (one large PDF, kept encrypted on disk until filed), what
+  // was found on each page, and the documents it is split into.
+  `
+  CREATE TABLE backscan_batches (
+    id INTEGER PRIMARY KEY,
+    filename TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    pages INTEGER, read_pages INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL CHECK (state IN ('reading','ready','failed','done')),
+    pilot_id INTEGER REFERENCES pilots(id),                -- chosen at upload; pilot sheets in the scan take over
+    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+    uploaded_by INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL, read_at TEXT, done_at TEXT
+  );
+  CREATE TABLE backscan_pages (
+    id INTEGER PRIMARY KEY,
+    batch_id INTEGER NOT NULL REFERENCES backscan_batches(id),
+    n INTEGER NOT NULL,                                    -- page number in the scan, from 1
+    kind TEXT NOT NULL CHECK (kind IN ('pilot','section','break','blank','content')),
+    pilot_id INTEGER, section_id INTEGER,                  -- as named on a separator sheet (checked when splitting)
+    words INTEGER NOT NULL DEFAULT 0, confidence REAL,
+    text_enc TEXT,                                         -- encrypted, gzipped JSON: the page's words and positions
+    thumb_enc TEXT,                                        -- encrypted greyscale PNG, about 180 x 240
+    UNIQUE (batch_id, n)
+  );
+  CREATE TABLE backscan_parts (
+    id INTEGER PRIMARY KEY,
+    batch_id INTEGER NOT NULL REFERENCES backscan_batches(id),
+    seq INTEGER NOT NULL,
+    pages TEXT NOT NULL,                                   -- JSON array of page numbers
+    pilot_id INTEGER REFERENCES pilots(id), section_id INTEGER REFERENCES sections(id),
+    state TEXT NOT NULL CHECK (state IN ('proposed','filed','skipped')),
+    item_id INTEGER REFERENCES training_items(id), completed_on TEXT, expires_on TEXT,
+    document_id INTEGER REFERENCES documents(id), record_id INTEGER REFERENCES records(id),
+    decided_by INTEGER REFERENCES users(id), decided_at TEXT
+  );
+  CREATE INDEX backscan_parts_batch ON backscan_parts(batch_id, seq);
+  `,
 ];

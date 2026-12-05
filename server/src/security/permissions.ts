@@ -7,7 +7,7 @@ export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'aud
 export interface Actor { id: number; role: Role; fleet: string | null; pilotId: number | null; name: string; }
 
 export type Action =
-  | 'settings.manage' | 'users.manage' | 'tags.manage' | 'training.manage' | 'reminders.manage' | 'import.run'
+  | 'settings.manage' | 'users.manage' | 'tags.manage' | 'training.manage' | 'reminders.manage' | 'import.run' | 'backscan.run'
   | 'pilots.list' | 'pilots.onboard' | 'pilots.offboard' | 'pilots.editTags'
   | 'pilot.view' | 'pilot.viewProfile' | 'pilot.editProfile' | 'pilot.approveProfile'
   | 'record.view' | 'record.create' | 'record.approve' | 'record.override'
@@ -17,7 +17,7 @@ export type Action =
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
 
-const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'audit.view'];
+const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'audit.view'];
 
 export class Forbidden extends Error { statusCode = 403; }
 

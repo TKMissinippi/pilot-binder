@@ -46,7 +46,8 @@ await db.backup(copy);
 console.log(`Saved a copy of the database (old key) to ${copy}. Delete it once the service runs well on the new key.`);
 
 let fields = 0, files = 0;
-const COLUMNS: [string, string, string][] = [['users', 'id', 'totp_secret_enc'], ['pilots', 'id', 'profile_enc'], ['profile_changes', 'id', 'new_value_enc']];
+const COLUMNS: [string, string, string][] = [['users', 'id', 'totp_secret_enc'], ['pilots', 'id', 'profile_enc'], ['profile_changes', 'id', 'new_value_enc'],
+  ['backscan_pages', 'id', 'text_enc'], ['backscan_pages', 'id', 'thumb_enc']];
 db.transaction(() => {
   for (const [table, idCol, col] of COLUMNS) {
     const rows = db.prepare(`SELECT ${idCol} AS id, ${col} AS v FROM ${table} WHERE ${col} IS NOT NULL`).all() as { id: number; v: string }[];
@@ -76,7 +77,7 @@ function walk(dir: string) {
     }
   }
 }
-for (const sub of ['staging', 'mirror', 'files']) walk(path.join(cfg.dataDir, sub));
+for (const sub of ['staging', 'mirror', 'files', 'backscan']) walk(path.join(cfg.dataDir, sub));
 
 audit(db, { actorLabel: 'system:rekey', action: 'security.master_key_changed', detail: { fields, files } });
 db.close();

@@ -90,6 +90,15 @@ Every upload is read on this server with tesseract.js, an open-source OCR engine
 - **Suggestions:** the approval queue shows what each document looks like and the dates printed on it, beside what was entered, with the line each came from. They are only suggestions: approvers check the page, and a differing date is sent back to the pilot rather than changed by the approver (two people still see every record).
 - **Changing the master key** (`rekey`) also re-encrypts the stored text and rebuilds the search index.
 
+## Back-scanning the paper binders
+
+A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and split on the server. Print separator sheets for a pilot (`/api/backscan/sheets?pilotId=N&breaks=5` for now; the Admin Back-scan page comes with the confirm screen): a pilot sheet goes on top, a section sheet in front of each section, and a break sheet between two documents in the same section. Scan at 200 to 300 dpi, greyscale or black and white; duplex is fine, because blank backs are left out.
+
+- **Reading** runs in the background, one page at a time, also with `PB_OCR=off` (separators and blank pages are still found; there is just no text). It carries on where it stopped after a restart. A page that cannot be read is kept, with no text, to be checked by eye.
+- **Separators** are found by their QR code; if a code is smudged, the code printed under it is read instead. A sheet from another installation (unknown pilot) leaves the pilot blank for the administrator to choose.
+- **Nothing is filed by itself**: the split is a proposal that an administrator confirms.
+- **Storage:** the scan is kept encrypted in `<data>\backscan\` until its documents are filed, with each page's text and a small thumbnail encrypted in the database. These waiting scans are **not** in the nightly backup, so keep the paper until its documents show in the binders. `rekey` re-encrypts them.
+
 
 ## People
 
