@@ -1,10 +1,12 @@
 // Browser side of the scanner: decoding photos, running the page finder, straightening and making the PDF.
 import { PDFDocument } from 'pdf-lib';
-import { detectPage, enhance, insetQuad, outputSize, warp, type Quad } from './geometry';
+import { enhance, insetQuad, outputSize, warp, type Quad } from './geometry';
+import { detectDocument, refineQuad } from './detect';
 
 export const MAX_PHOTO_SIDE = 2600; // big enough for small print, small enough for a phone's memory
 
-export interface Photo { canvas: HTMLCanvasElement; w: number; h: number }
+/** hint: where the live camera saw the document, in this photo's pixels (used if the photo itself gives nothing). */
+export interface Photo { canvas: HTMLCanvasElement; w: number; h: number; hint?: Quad | null }
 export interface Page { id: string; blob: Blob; url: string; w: number; h: number }
 
 const canvasOf = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -40,20 +42,44 @@ export async function photoFromFile(file: Blob): Promise<Photo> {
   }
 }
 
-export function photoFromVideo(v: HTMLVideoElement): Photo {
-  return toPhoto(v, v.videoWidth, v.videoHeight);
+export function photoFromVideo(v: HTMLVideoElement, seen?: Quad | null): Photo {
+  const p = toPhoto(v, v.videoWidth, v.videoHeight);
+  const k = p.w / v.videoWidth;
+  return { ...p, hint: seen ? (seen.map((pt) => ({ x: pt.x * k, y: pt.y * k })) as Quad) : null };
 }
 
-/** Looks for the page on a small copy of the photo and scales the corners back up. */
-export function findPage(p: Photo): Quad {
-  const k = Math.min(1, 360 / Math.max(p.w, p.h));
-  const sw = Math.max(1, Math.round(p.w * k)), sh = Math.max(1, Math.round(p.h * k));
-  const small = canvasOf(sw, sh);
-  const c = ctx2d(small);
-  c.drawImage(p.canvas, 0, 0, sw, sh);
-  const q = detectPage(c.getImageData(0, 0, sw, sh).data, sw, sh);
-  if (!q) return insetQuad(p.w, p.h);
-  return q.map((pt) => ({ x: Math.min(p.w, pt.x / k), y: Math.min(p.h, pt.y / k) })) as Quad;
+/** A copy of an image source no larger than `side` pixels on its long side, as RGBA pixels. */
+function smallCopy(src: CanvasImageSource, w: number, h: number, side: number) {
+  const k = Math.min(1, side / Math.max(w, h));
+  const sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+  const c = ctx2d(canvasOf(sw, sh));
+  c.drawImage(src, 0, 0, sw, sh);
+  return { data: c.getImageData(0, 0, sw, sh).data, w: sw, h: sh, k };
+}
+
+/** The document's corners in a photo: found on a small copy, then fitted again on a larger one. Null if not found. */
+export function detectIn(p: Photo): Quad | null {
+  const s = smallCopy(p.canvas, p.w, p.h, 400);
+  const d = detectDocument(s.data, s.w, s.h);
+  if (!d) return null;
+  const m = smallCopy(p.canvas, p.w, p.h, 1200);
+  const q = refineQuad(m.data, m.w, m.h, d.quad.map((pt) => ({ x: (pt.x * m.k) / s.k, y: (pt.y * m.k) / s.k })) as Quad, d.lighter);
+  return q.map((pt) => ({ x: Math.min(p.w, pt.x / m.k), y: Math.min(p.h, pt.y / m.k) })) as Quad;
+}
+
+/** The corners to start from: the document if found (in the photo, else where the live camera saw it), else a
+ *  default crop just inside the photo. */
+export function findPage(p: Photo): { quad: Quad; found: boolean } {
+  const q = detectIn(p) ?? p.hint ?? null;
+  return q ? { quad: q, found: true } : { quad: insetQuad(p.w, p.h), found: false };
+}
+
+/** For the live camera: the document's corners in the video frame's pixels, from a quick small copy. */
+export function detectInVideo(v: HTMLVideoElement): Quad | null {
+  if (!v.videoWidth) return null;
+  const s = smallCopy(v, v.videoWidth, v.videoHeight, 400);
+  const d = detectDocument(s.data, s.w, s.h);
+  return d ? (d.quad.map((pt) => ({ x: pt.x / s.k, y: pt.y / s.k })) as Quad) : null;
 }
 
 export function rotatePhoto(p: Photo): Photo {
@@ -66,12 +92,12 @@ export function rotatePhoto(p: Photo): Photo {
 
 const toBlob = (c: HTMLCanvasElement, q = 0.82) => new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not save the page.'))), 'image/jpeg', q));
 
-/** Straightens the chosen area into a flat page (optionally the clean black-and-white look) as a JPEG. */
+/** Straightens the chosen area into a flat page with white paper (black-and-white document look, or colour) as a JPEG. */
 export async function makePage(p: Photo, q: Quad, clean: boolean): Promise<Page> {
   const { w, h } = outputSize(q);
   const src = ctx2d(p.canvas).getImageData(0, 0, p.w, p.h).data;
   let px = warp(src, p.w, p.h, q, w, h);
-  if (clean) px = enhance(px);
+  px = enhance(px, w, h, clean ? 'document' : 'colour');
   const out = canvasOf(w, h);
   ctx2d(out).putImageData(new ImageData(px as unknown as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
   const blob = await toBlob(out, clean ? 0.78 : 0.82);

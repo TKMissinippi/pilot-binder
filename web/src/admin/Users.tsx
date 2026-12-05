@@ -1,75 +1,225 @@
 import { useState } from 'react';
-import { api, type Me } from '../api';
-import { fmtTime, Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
+import { api, type Me, type Role } from '../api';
+import { navigate } from '../router';
+import { fmt as fmtDate, fmtTime, Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
 
-interface User { id: number; email: string; name: string; role: string; fleet: string | null; status: string; totp_enabled: number; access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null }
-const ROLES = ['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor'];
-const FLEETS = ['BE20', 'C550', 'C208B'];
+interface User {
+  id: number; email: string; name: string; role: Role; roles: Role[]; fleets: string[]; positions: string[]; status: string; totp_enabled: number;
+  access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null;
+}
+type LinkResult = { emailed?: boolean; link?: string; why?: string };
+/** Access that is given here, in the order it is offered. Pilot comes with a binder; auditors are invited. */
+const STAFF: Role[] = ['training_captain', 'chief_pilot', 'admin'];
+const FILTERS: Role[] = ['admin', 'chief_pilot', 'training_captain', 'auditor', 'pilot'];
+const list = (x: string[]) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} or ${x[x.length - 1]}`);
 
-/** Who can sign in, with what role, and controls to lock, reset and sign people out. */
+/** What someone holding this access can and cannot do, in plain words: the same rules the server enforces
+ *  (server/src/security/permissions.ts), shown before the change is saved. */
+export function accessSummary(roles: Role[], fleets: string[]): { can: string[]; cannot: string[] } {
+  const has = (r: Role) => roles.includes(r);
+  const can: string[] = []; const cannot: string[] = [];
+  const noSelfApproval = 'Approve their own records, or anything they entered themselves.';
+  if (has('auditor')) return { can: ['Read every binder and its documents and export audit packs, until the end date.'], cannot: ['Change anything.', "See pilots' personal profile details."] };
+  if (has('admin')) can.push('Everything: every binder and document, users, settings, tags, training and reminders.');
+  else if (has('chief_pilot')) {
+    can.push("See every pilot's binder, medicals and passports included.", "Enter records and approve other people's.");
+    cannot.push('Change users, settings, tags or training rules.');
+  }
+  if (has('training_captain')) {
+    const on = fleets.length ? `the ${list(fleets)}` : 'the aircraft you choose';
+    if (has('admin') || has('chief_pilot')) can.push(`Gets the training captain's reminders and check-form steps for ${on}.`);
+    else {
+      can.push(`See and enter training and checks for pilots flying ${on}.`, 'Fill and sign check forms for them, and approve records other people entered for them.');
+      cannot.push("Open anyone else's medical, passport or other personal document.", 'See pilots who fly only other aircraft.');
+    }
+  }
+  if (has('pilot')) {
+    can.push('See their own binder and send in their own documents from the pilot app.');
+    if (!has('admin') && !has('chief_pilot')) {
+      if (!has('training_captain')) cannot.push("See anyone else's binder.");
+      cannot.push('Open the documents the office files about them (checks and flight training): they see the status and dates.');
+    }
+  }
+  cannot.push(noSelfApproval);
+  return { can, cannot };
+}
+
+/** One chip per kind of access, with the aircraft on a training captain's. */
+function AccessChips({ u }: { u: User }) {
+  return (
+    <div className="access-tags">
+      {[...u.roles].sort((a, b) => Number(b === 'pilot') - Number(a === 'pilot')).map((r) => (r === 'training_captain' && u.fleets.length
+        ? u.fleets.map((f) => <span key={r + f} className={`access-tag ${r}`}>{ROLE_LABEL[r]} · {f}</span>)
+        : <span key={r} className={`access-tag ${r}`}>{ROLE_LABEL[r]}{r === 'auditor' && u.access_expires_at ? ` · until ${fmtDate(u.access_expires_at.slice(0, 10))}` : ''}</span>))}
+      {u.positions.length > 0 && <span className="tiny muted">{u.positions.join(', ')}</span>}
+    </div>
+  );
+}
+
+/** Who can sign in and what each person may see. Tap a person to change their access or manage their sign-in. */
 export function Users({ me }: { me: Me }) {
   const u = useLoad(() => api.get<User[]>('/users'));
+  const opts = useLoad(() => api.get<{ fleets: string[] }>('/users/access-options'));
   const [flash, setFlash] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
   const [q, setQ] = useState('');
-  const [role, setRole] = useState('');
-  const { busy, err, run } = useAction();
-  if (!u.data) return <Loading error={u.error} />;
-  const act = async (label: string, f: () => Promise<any>) => { const r = await run(f); if (r) { setFlash(r.link ? `${label} ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}` : r.emailed ? `${label} Emailed to them.` : label); u.reload(); } };
-  const list = u.data.filter((x) => (!q || `${x.name} ${x.email}`.toLowerCase().includes(q.toLowerCase())) && (!role || x.role === role));
+  const [role, setRole] = useState<Role | ''>('');
+  if (!u.data || !opts.data) return <Loading error={u.error ?? opts.error} />;
+  const shown = u.data.filter((x) => (!q || `${x.name} ${x.email}`.toLowerCase().includes(q.toLowerCase())) && (!role || x.roles.includes(role)));
+  const editing = u.data.find((x) => x.id === open);
   return (
     <>
-      <div className="row between"><div><h1>Users and access</h1><div className="muted small">Changing a role or turning someone off signs them out at once.</div></div>
+      <div className="row between"><div><h1>Users and access</h1><div className="muted small">Choose a person to change their access. A change signs them out at once and is kept in the audit log.</div></div>
         <button className="btn primary" onClick={() => setInviting(true)}>Invite staff or auditor</button></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err">{err}</div>}
       <section className="card row">
-        <label className="field grow"><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <label className="field"><span className="small">Role</span><select value={role} onChange={(e) => setRole(e.target.value)}><option value="">All roles</option>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
+        <label className="field grow" style={{ maxWidth: 360 }}><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <div className="chips" role="group" aria-label="Show">
+          <button type="button" className={`chip ${role === '' ? 'on' : ''}`} aria-pressed={role === ''} onClick={() => setRole('')}>Everyone</button>
+          {FILTERS.map((r) => { const n = u.data!.filter((x) => x.roles.includes(r)).length; return n > 0 && (
+            <button type="button" key={r} className={`chip ${role === r ? 'on' : ''}`} aria-pressed={role === r} onClick={() => setRole(role === r ? '' : r)}>{ROLE_LABEL[r]} · {n}</button>); })}
+        </div>
       </section>
       <section className="card" style={{ overflowX: 'auto' }}>
         <table className="list users">
-          <thead><tr><th>Person</th><th>Role</th><th>Sign-in</th><th /></tr></thead>
-          <tbody>{list.map((x) => (
-            <tr key={x.id}>
-              <td><b>{x.name}</b><div className="tiny muted">{x.email}{x.microsoft ? ' · Microsoft account linked' : ''}</div></td>
-              <td>
-                <div className="cell-row">
-                {x.id === me.id || x.role === 'pilot' ? <span>{ROLE_LABEL[x.role]}{x.role === 'training_captain' && x.fleet ? ` · ${x.fleet}` : ''}</span> : (
-                <select className="cell-select" aria-label={`Role for ${x.name}`} value={x.role} disabled={busy} onChange={(e) => {
-                  const r = e.target.value;
-                  if (r === 'training_captain') return act(`${x.name} is now a training captain (BE20). Change the fleet if needed.`, () => api.patch(`/users/${x.id}`, { role: r, fleet: x.fleet ?? 'BE20' }));
-                  if (r === 'auditor') return setFlash('Invite auditors with an end date instead.');
-                  act(`${x.name} is now ${ROLE_LABEL[r]}.`, () => api.patch(`/users/${x.id}`, { role: r }));
-                }}>{ROLES.map((r) => <option key={r} value={r} disabled={r === 'pilot'}>{ROLE_LABEL[r]}</option>)}</select>
-                )}
-                {x.role === 'training_captain' && x.id !== me.id && <select className="cell-select" aria-label="Fleet" value={x.fleet ?? ''} onChange={(e) => act('Fleet changed.', () => api.patch(`/users/${x.id}`, { fleet: e.target.value }))}>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select>}
-                </div>
-                {x.access_expires_at && <div className="tiny muted">Access ends {fmtTime(x.access_expires_at)}</div>}
-              </td>
+          <thead><tr><th>Person</th><th>Access</th><th>Sign-in</th><th /></tr></thead>
+          <tbody>{shown.map((x) => (
+            <tr key={x.id} className="click" tabIndex={0} onClick={() => setOpen(x.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setOpen(x.id); }}>
+              <td><b>{x.name}</b>{x.id === me.id && <span className="tiny muted"> (you)</span>}<div className="tiny muted">{x.email}{x.microsoft ? ' · Microsoft account linked' : ''}</div></td>
+              <td><AccessChips u={x} /></td>
               <td className="small"><SignInState u={x} /></td>
-              <td className="actions"><div>
-                {x.status === 'locked' && <button className="btn small" onClick={() => act(`${x.name} unlocked.`, () => api.post(`/users/${x.id}/unlock`))}>Unlock</button>}
-                {x.id !== me.id && x.status !== 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned off and signed out.`, () => api.patch(`/users/${x.id}`, { status: 'disabled' }))}>Turn off</button>}
-                {x.status === 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned back on.`, () => api.patch(`/users/${x.id}`, { status: 'active' }))}>Turn on</button>}
-                <button className="btn small" onClick={() => act(x.status === 'invited' ? `New invite link issued for ${x.name}.` : `Password reset link issued for ${x.name}.`, () => api.post(`/users/${x.id}/reset-password`))}>{x.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
-                {!!x.totp_enabled && <button className="btn small" onClick={() => act(`Two-step reset for ${x.name}. They set it up again at next sign-in.`, () => api.post(`/users/${x.id}/reset-two-step`))}>Reset two-step</button>}
-                <button className="btn small" onClick={() => act(`${x.name} signed out of every device.`, () => api.post(`/users/${x.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out</button>
-              </div></td>
+              <td className="actions"><div><button className="btn small" aria-label={`Change ${x.name}`} onClick={(e) => { e.stopPropagation(); setOpen(x.id); }}>Change</button></div></td>
             </tr>
           ))}</tbody>
         </table>
+        {!shown.length && <div className="muted small" style={{ padding: 12 }}>Nobody matches.</div>}
       </section>
-      {inviting && <Invite onClose={() => setInviting(false)} onDone={(m) => { setInviting(false); setFlash(m); u.reload(); }} />}
+      {inviting && <Invite fleets={opts.data.fleets} onClose={() => setInviting(false)} onDone={(m) => { setInviting(false); setFlash(m); u.reload(); }} />}
+      {editing && <Person key={editing.id} u={editing} me={me} fleets={opts.data.fleets} onClose={() => setOpen(null)}
+        onDone={(m) => { setFlash(m); u.reload(); setOpen(null); }} />}
     </>
   );
 }
 
-function Invite({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
-  const [b, setB] = useState({ name: '', email: '', role: 'chief_pilot', fleet: 'BE20', accessExpiresAt: '' });
+/** Chips for the access given here, the aircraft for a training captain, and what it adds up to. */
+function AccessPicker({ roles, fleets, allFleets, hasBinder, lockAdmin, name, onChange }: {
+  roles: Role[]; fleets: string[]; allFleets: string[]; hasBinder: boolean; lockAdmin?: boolean; name: string; onChange: (roles: Role[], fleets: string[]) => void;
+}) {
+  const toggle = (r: Role) => onChange(roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r], fleets);
+  const toggleFleet = (f: string) => onChange(roles, fleets.includes(f) ? fleets.filter((x) => x !== f) : [...fleets, f]);
+  const tc = roles.includes('training_captain');
+  const sum = accessSummary(hasBinder ? [...roles, 'pilot'] : roles, tc ? fleets : []);
+  const first = name.trim().split(/\s+/)[0] || 'this person';
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="tiny muted" style={{ fontWeight: 600 }}>Access</span>
+      <div className="chips" role="group" aria-label="Access">
+        {hasBinder && <button type="button" className="chip on" aria-pressed disabled title="Comes with their binder">Pilot</button>}
+        {STAFF.map((r) => (
+          <button type="button" key={r} className={`chip ${roles.includes(r) ? 'on' : ''}`} aria-pressed={roles.includes(r)} disabled={r === 'admin' && lockAdmin}
+            title={r === 'admin' && lockAdmin ? 'You cannot remove your own admin access' : undefined} onClick={() => toggle(r)}>{ROLE_LABEL[r]}</button>
+        ))}
+      </div>
+      {hasBinder && <div className="tiny muted">Pilot comes with their binder and stays on.</div>}
+      {tc && (
+        <div className="access-sub">
+          <div className="small" style={{ fontWeight: 600 }}>Training Captain on which aircraft?</div>
+          <div className="chips" role="group" aria-label="Aircraft">
+            {allFleets.map((f) => <button type="button" key={f} className={`chip ${fleets.includes(f) ? 'on' : ''}`} aria-pressed={fleets.includes(f)} onClick={() => toggleFleet(f)}>{f}</button>)}
+          </div>
+          {!fleets.length ? <div className="tiny warn-text">Choose at least one aircraft.</div> : <div className="tiny muted">These are the fleets set on your aircraft tags.</div>}
+        </div>
+      )}
+      <span className="tiny muted" style={{ fontWeight: 600, marginTop: 6 }}>What this means for {first}</span>
+      {roles.length === 0 && !hasBinder ? <div className="tiny warn-text">Choose at least one kind of access.</div> : (
+        <>
+          <div className="access-box can" data-testid="access-can"><b>Can</b>{sum.can.map((s) => <div key={s}>{s}</div>)}</div>
+          <div className="access-box cannot" data-testid="access-cannot"><b>Cannot</b>{sum.cannot.map((s) => <div key={s}>{s}</div>)}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One person: their access, and their sign-in (reset, unlock, turn off, sign out). */
+function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: string[]; onClose: () => void; onDone: (msg: string) => void }) {
+  const hasBinder = u.pilot_id != null;
+  const auditor = u.roles.includes('auditor');
+  const self = u.id === me.id;
+  const held = u.roles.filter((r) => r !== 'pilot');
+  const [roles, setRoles] = useState<Role[]>(held);
+  const [picked, setPicked] = useState<string[]>(u.fleets);
+  const [ends, setEnds] = useState(u.access_expires_at?.slice(0, 10) ?? '');
   const { busy, err, run } = useAction();
+  const first = u.name.trim().split(/\s+/)[0];
+  const tc = roles.includes('training_captain');
+  const key = (r: Role[], f: string[]) => `${[...r].sort().join()}|${r.includes('training_captain') ? [...f].sort().join() : ''}`;
+  const changed = key(roles, picked) !== key(held, u.fleets);
+  const valid = (roles.length > 0 || hasBinder) && (!tc || picked.length > 0);
+  // Every action closes the panel, so what happened (and a link to pass on, if it was not emailed) is in plain view.
+  const act = async (label: string, f: () => Promise<LinkResult>) => {
+    const r = await run(f);
+    if (r) onDone(r.link ? `${label} ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}` : r.emailed ? `${label} Emailed to them.` : label);
+  };
+  return (
+    <Modal title={u.name} onClose={onClose}>
+      <div className="muted small" style={{ marginTop: -8 }}>
+        {u.email}
+        {hasBinder && <> · {u.positions.length ? u.positions.join(', ') : 'has a binder'} · <button className="btn link" onClick={() => navigate(`/pilots/${u.pilot_id}`)}>Change position in their binder</button></>}
+      </div>
+      {err && <div className="flash err">{err}</div>}
+      {auditor ? (
+        <>
+          <div className="access-tags"><span className="access-tag auditor">Auditor</span></div>
+          <div className="access-box can"><b>Can</b>{accessSummary(['auditor'], []).can.map((s) => <div key={s}>{s}</div>)}</div>
+          <div className="access-box cannot"><b>Cannot</b>{accessSummary(['auditor'], []).cannot.map((s) => <div key={s}>{s}</div>)}</div>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label className="field"><span>Access ends</span><input type="date" value={ends} onChange={(e) => setEnds(e.target.value)} /></label>
+            <button className="btn primary" disabled={busy || !ends || ends === u.access_expires_at?.slice(0, 10)} onClick={() => act(`${u.name}'s access now ends ${fmtDate(ends)}.`, () => api.patch(`/users/${u.id}`, { accessExpiresAt: ends }))}>Save end date</button>
+          </div>
+          <div className="tiny muted">Auditor access only reads and always has an end date, so it is not combined with other access.</div>
+        </>
+      ) : (
+        <>
+          <AccessPicker roles={roles} fleets={picked} allFleets={fleets} hasBinder={hasBinder} lockAdmin={self} name={u.name} onChange={(r, f) => { setRoles(r); setPicked(f); }} />
+          <div className="row">
+            <button className="btn primary" disabled={busy || !changed || !valid}
+              onClick={() => act(`${u.name}'s access changed.${self ? '' : ` ${first} was signed out and signs in again with the new access.`}`, () => api.patch(`/users/${u.id}`, { roles, fleets: tc ? picked : [] }))}>
+              {self ? 'Save access' : `Save and sign ${first} out`}</button>
+            <button className="btn" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      )}
+      <div className="col" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+        <span className="tiny muted" style={{ fontWeight: 600 }}>Sign-in</span>
+        <div className="small"><SignInState u={u} /></div>
+        <div className="row" style={{ gap: 6 }}>
+          {u.status === 'locked' && <button className="btn small" disabled={busy} onClick={() => act(`${u.name} unlocked.`, () => api.post(`/users/${u.id}/unlock`))}>Unlock</button>}
+          <button className="btn small" disabled={busy} onClick={() => act(u.status === 'invited' ? `New invite link issued for ${u.name}.` : `Password reset link issued for ${u.name}.`, () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
+          {!!u.totp_enabled && <button className="btn small" disabled={busy} onClick={() => act(`Two-step reset for ${u.name}. They set it up again at next sign-in.`, () => api.post(`/users/${u.id}/reset-two-step`))}>Reset two-step</button>}
+          <button className="btn small" disabled={busy} onClick={() => act(`${u.name} signed out of every device.`, () => api.post(`/users/${u.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out everywhere</button>
+          {!self && u.status !== 'disabled' && !hasBinder && <button className="btn small danger" disabled={busy} onClick={() => act(`${u.name} turned off and signed out.`, () => api.patch(`/users/${u.id}`, { status: 'disabled' }))}>Turn off</button>}
+          {u.status === 'disabled' && !hasBinder && <button className="btn small" disabled={busy} onClick={() => act(`${u.name} turned back on.`, () => api.patch(`/users/${u.id}`, { status: 'active' }))}>Turn on</button>}
+        </div>
+        {hasBinder && <div className="tiny muted">A pilot's account is turned off by offboarding them from their binder, which keeps the binder for audits.</div>}
+      </div>
+    </Modal>
+  );
+}
+
+function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [b, setB] = useState({ name: '', email: '', accessExpiresAt: '' });
+  const [kind, setKind] = useState<'staff' | 'auditor'>('staff');
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const { busy, err, run } = useAction();
+  const tc = roles.includes('training_captain');
+  const ready = !!b.name && !!b.email && (kind === 'auditor' ? !!b.accessExpiresAt : roles.length > 0 && (!tc || picked.length > 0));
   async function go() {
-    const r = await run(() => api.post<{ emailed: boolean; link?: string; why?: string }>('/users', { name: b.name, email: b.email, role: b.role, fleet: b.role === 'training_captain' ? b.fleet : null, accessExpiresAt: b.role === 'auditor' ? b.accessExpiresAt : null }));
+    const r = await run(() => api.post<LinkResult>('/users', kind === 'auditor'
+      ? { name: b.name, email: b.email, roles: ['auditor'], accessExpiresAt: b.accessExpiresAt }
+      : { name: b.name, email: b.email, roles, fleets: tc ? picked : [] }));
     if (r) onDone(r.emailed ? `Invite emailed to ${b.email}. The link works once and expires in 7 days.` : `Invite created. ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}`);
   }
   return (
@@ -77,11 +227,21 @@ function Invite({ onClose, onDone }: { onClose: () => void; onDone: (m: string) 
       {err && <div className="flash err">{err}</div>}
       <label className="field"><span>Name</span><input value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>
       <label className="field"><span>Email</span><input type="email" value={b.email} onChange={(e) => setB({ ...b, email: e.target.value })} /></label>
-      <label className="field"><span>Role</span><select value={b.role} onChange={(e) => setB({ ...b, role: e.target.value })}>{ROLES.filter((r) => r !== 'pilot').map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
-      {b.role === 'training_captain' && <label className="field"><span>Fleet</span><select value={b.fleet} onChange={(e) => setB({ ...b, fleet: e.target.value })}>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select></label>}
-      {b.role === 'auditor' && <label className="field"><span>Access ends</span><input type="date" value={b.accessExpiresAt} onChange={(e) => setB({ ...b, accessExpiresAt: e.target.value })} /></label>}
-      <p className="small muted" style={{ margin: 0 }}>Pilots are added from the Library with Onboard pilot, so their binder is made at the same time.</p>
-      <div className="row"><button className="btn primary" disabled={busy || !b.name || !b.email || (b.role === 'auditor' && !b.accessExpiresAt)} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="seg" role="group" aria-label="Kind of account" style={{ alignSelf: 'flex-start' }}>
+        <button type="button" aria-pressed={kind === 'staff'} onClick={() => setKind('staff')}>Staff</button>
+        <button type="button" aria-pressed={kind === 'auditor'} onClick={() => setKind('auditor')}>Auditor</button>
+      </div>
+      {kind === 'staff'
+        ? <AccessPicker roles={roles} fleets={picked} allFleets={fleets} hasBinder={false} name={b.name} onChange={(r, f) => { setRoles(r); setPicked(f); }} />
+        : (
+          <>
+            <label className="field"><span>Access ends</span><input type="date" value={b.accessExpiresAt} onChange={(e) => setB({ ...b, accessExpiresAt: e.target.value })} /></label>
+            <div className="access-box can"><b>Can</b>{accessSummary(['auditor'], []).can.map((s) => <div key={s}>{s}</div>)}</div>
+            <div className="access-box cannot"><b>Cannot</b>{accessSummary(['auditor'], []).cannot.map((s) => <div key={s}>{s}</div>)}</div>
+          </>
+        )}
+      <p className="small muted" style={{ margin: 0 }}>Pilots are added from the Library with Onboard pilot, so their binder is made at the same time. A pilot who becomes a training captain or chief pilot is given that here afterwards.</p>
+      <div className="row"><button className="btn primary" disabled={busy || !ready} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }

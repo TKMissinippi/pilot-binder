@@ -13,6 +13,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (check forms on a tablet)
 - The "Renews this binder item" drop-down ran past the right edge of the card on an iPad when an item's name was long. Drop-downs now stay inside their box and cut the name short with "…".
 
+### Changed (access as chips: several kinds of access and several aircraft per person)
+- **Users and access** shows each person's access as chips ("Pilot · Training Captain BE20 · Training Captain C208B") instead of one dropdown per row, with filter chips and counts. Choosing a person opens one panel: switch Training Captain, Chief Pilot and Admin on or off, pick the aircraft for a training captain, and read a plain "Can / Cannot" summary before saving. Reset password, sign out, unlock and turn off are in the same panel.
+- **A person can hold more than one kind of access.** Until now an account had exactly one role and a training captain exactly one aircraft, and a pilot's account could never be given a staff role. A line pilot can now be made a training captain (on one aircraft or several) or chief pilot and keeps their own binder and the pilot app; a chief pilot can also be a training captain. Taking it away puts them back to a plain pilot.
+- **What each role refuses, it still refuses when combined.** A person gets what any one of their roles allows; the training captain role never opens a medical, passport or other personal document; nobody approves their own record or one they entered; a training captain sees their own binder as its pilot (their own medical, not the scores on their own checks). Auditor access stays read-only with an end date and cannot be combined with anything. The last admin cannot be removed.
+- Every access change is in the audit log with what the person held before and after, and signs them out at once. An admin adding to their own access stays signed in.
+- Each pilot's position (BE20 Captain, C208B F/O) shows beside their chips, with a link to change it in their binder, where a seat or aircraft upgrade also changes the training they need.
+- Reminders and check-form steps for "Training Captain" or "Chief Pilot" reach everyone holding that access, whatever else they hold.
+- Fixed: an auditor's end date stayed on the account if they were later given a staff role, and would have cut them off on that day.
+
 ### Fixed (Render beta test, 5 December)
 - **Beta reminders**: on a fresh or reset beta the scheduler sent the day's reminders five seconds after start, so "Send today's reminders now" (step 6 of the beta help) sent nothing. The demo seed now leaves today's reminders for the button; tomorrow's run is automatic.
 - **Staff app install**: its manifest link now sends cookies (`crossorigin="use-credentials"`, as the pilot app's already did), so it loads behind the beta access code and Microsoft App Proxy.
@@ -41,6 +50,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Flip-through on a phone**: the section tabs were squeezed and cut off ("Cove…").
 - **Binder**: Reinstate showed nothing when it failed; it now shows why.
 - "Not allowed: pilot.view" and similar permission codes read "You don't have access to this. Ask an admin if you need it."
+
+### Changed (phone scanner: finds the page like a scanner app, clean white scans)
+- **The page is found from its edges, not only its brightness.** The first finder looked for "the biggest bright patch on a darker table", so a white card or certificate on a white or light desk was not found: the whole photo was kept, uncropped and unstraightened (Taiyo's business card on the beta). It now finds straight edges, tries the four-sided shapes they make, and keeps the one whose outline really runs along an edge on all four sides, with the page lighter than what is around it (so a photo printed on the page, a printed frame or the page's shadow is not taken for its edge). The corners are then fitted again on a larger copy. In tests: white on white with and without a shadow, wood, beige, grey under strong uneven light, a card with a photo on it, a form with a printed frame, a page turned 40°, all within 5 pixels; an empty desk gives no outline.
+- **Live outline and automatic photo**: the camera outlines the page it sees, a few times a second, and takes the photo by itself once the outline has held still for about a second (the shutter's ring fills as it waits). **Auto** turns this off; the shutter button always works.
+- **Clean scans**: "Document" made the page grey and washed out, because it set black and white from the whole crop at once, so any shadow, a photo on the page or a bit of desk set the levels for everything. It now measures the paper's brightness across the page and divides it out, so the paper is white everywhere and text is dark. "Colour" gets the same white paper and keeps colours (a blue signature stays blue).
+- The crop screen says whether the edges were found or need dragging.
 
 ### Fixed (pilot app, scanner and OCR sweep, 5 December)
 - **Phone app tab bar floated mid-screen on iPhone** (Status, Scan, Reminders, My info), with the list showing below it. iPhone Safari moves `position: fixed` bars when its toolbar or the keyboard changes the screen height. The page itself no longer scrolls: the list scrolls inside the app and the tab bar is part of the layout, so it cannot come loose. Content also no longer slides under the clock and battery.

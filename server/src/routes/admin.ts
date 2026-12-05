@@ -10,16 +10,19 @@ import { verifyAuditChain } from '../security/audit.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
-import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags } from '../lib/tags.js';
+import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags, positionsOf } from '../lib/tags.js';
 import { recalcMedicals } from '../lib/records.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
 import { FLEETS } from '../lib/sections.js';
+import { accessOf, setAccess, fleetChoices, type Access } from '../security/access.js';
+import { makeActor, primaryRole, ROLE_RANK } from '../security/permissions.js';
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
 import path from 'node:path';
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
+type Role = z.infer<typeof Role>;
 const Fleet = z.enum(FLEETS).nullable().optional();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -32,9 +35,47 @@ export async function adminRoutes(app: FastifyInstance) {
   // ---------- Users and access ----------
   app.get('/users', async (req) => {
     g.allow(req, 'users.manage');
-    return db.prepare(`SELECT u.id, u.email, u.name, u.role, u.fleet, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.invite_expires_at, u.password_hash IS NOT NULL AS has_password, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id
-      FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all();
+    const rows = db.prepare(`SELECT u.id, u.email, u.name, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.invite_expires_at, u.password_hash IS NOT NULL AS has_password, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id, p.status AS pilot_status
+      FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all() as any[];
+    const graph = loadTagGraph(db);
+    return rows.map(({ pilot_status, ...u }) => {
+      const acc = accessOf(db, u.id);
+      const actor = makeActor({ id: u.id, name: u.name, ...acc, pilotId: u.pilot_id });
+      return {
+        ...u, role: actor.role, roles: actor.roles, fleets: actor.fleets, fleet: actor.fleets[0] ?? null,
+        // What a pilot flies, from their tags: changed in their binder, where it also changes what training they need.
+        positions: u.pilot_id != null && pilot_status === 'active' ? positionsOf(graph, pilotEffectiveTags(db, u.pilot_id, graph)).map((t) => t.name).sort() : [],
+      };
+    });
   });
+  /** The aircraft a training captain can be given. */
+  app.get('/users/access-options', async (req) => {
+    g.allow(req, 'users.manage');
+    return { fleets: fleetChoices(db) };
+  });
+
+  /** What an account will hold after a change, or why that combination is refused. `roles` is every role wanted
+   *  (the older single `role` and `fleet` still work and mean exactly that one). */
+  function resolveAccess(want: { roles?: Role[]; role?: Role; fleets?: string[]; fleet?: string | null }, now: Access, hasBinder: boolean): Access {
+    const asked = want.roles ?? (want.role ? [want.role] : null);
+    if (asked?.includes('pilot') && !hasBinder) throw new HttpError(400, 'Pilots are added from the Library with Onboard pilot, so their binder is made at the same time.');
+    let roles: Role[] = asked ? [...new Set(asked.filter((r) => r !== 'pilot'))] : now.roles.filter((r) => r !== 'pilot');
+    if (roles.includes('auditor') && (roles.length > 1 || hasBinder)) throw new HttpError(400, 'An auditor only reads, for a set time, so auditor access cannot be combined with anything else. Invite them as a separate auditor account.');
+    if (!roles.length) {
+      if (!hasBinder) throw new HttpError(400, 'Everyone needs at least one kind of access. To take it all away, turn the account off.');
+      roles = ['pilot'];
+    }
+    let fleets: string[] = [];
+    if (roles.includes('training_captain')) {
+      fleets = [...new Set(want.fleets ?? (want.fleet !== undefined ? (want.fleet ? [want.fleet] : []) : now.fleets))];
+      if (!fleets.length) throw new HttpError(400, 'A training captain needs a fleet: choose at least one aircraft.');
+      const known = new Set<string>([...FLEETS, ...fleetChoices(db)]);
+      const odd = fleets.find((f) => !known.has(f));
+      if (odd) throw new HttpError(400, `${odd} is not one of your aircraft.`);
+    }
+    return { roles: ROLE_RANK.filter((r) => roles.includes(r)), fleets };
+  }
+  const sameAccess = (x: Access, y: Access) => x.roles.join() === y.roles.join() && [...x.fleets].sort().join() === [...y.fleets].sort().join();
 
   const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
   /** Emails a sign-in link. Says honestly whether it was delivered: if not, the admin is shown the link to pass on. */
@@ -50,16 +91,24 @@ export async function adminRoutes(app: FastifyInstance) {
     return { emailed: true, link };
   }
 
+  const AccessBody = { role: Role.optional(), roles: z.array(Role).max(5).optional(), fleet: Fleet, fleets: z.array(z.string().max(20)).max(20).optional() };
   app.post('/users', async (req) => {
     g.allow(req, 'users.manage');
-    const b = z.object({ email: z.string().email().max(200), name: z.string().min(1).max(120), role: Role, fleet: Fleet, accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
-    if (b.role === 'training_captain' && !b.fleet) throw new HttpError(400, 'A training captain needs a fleet.');
-    if (b.role === 'auditor' && !b.accessExpiresAt) throw new HttpError(400, 'Auditor access needs an end date.');
+    const b = z.object({ email: z.string().email().max(200), name: z.string().min(1).max(120), ...AccessBody, accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
+    if (!b.role && !b.roles?.length) throw new HttpError(400, 'Choose what access they get.');
+    const acc = resolveAccess(b, { roles: [], fleets: [] }, false);
+    const auditor = acc.roles.includes('auditor');
+    if (auditor && !b.accessExpiresAt) throw new HttpError(400, 'Auditor access needs an end date.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(b.email)) throw new HttpError(409, 'Someone already uses that email.');
-    const id = Number(db.prepare('INSERT INTO users (email, name, role, fleet, access_expires_at) VALUES (?,?,?,?,?)')
-      .run(b.email, b.name, b.role, b.fleet ?? null, b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null).lastInsertRowid);
+    const id = db.transaction(() => {
+      const id = Number(db.prepare('INSERT INTO users (email, name, role, access_expires_at) VALUES (?,?,?,?)')
+        .run(b.email, b.name, primaryRole(acc.roles), b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null).lastInsertRowid);
+      setAccess(db, id, acc.roles, acc.fleets);
+      return id;
+    })();
     const link = inviteLink(issueLink(db, id, 'invite'));
-    g.log(req, 'user.invited', 'user', id, { role: b.role, fleet: b.fleet });
+    // `role: 'admin'` is what the security alert looks for (lib/securityAlerts.ts).
+    g.log(req, 'user.invited', 'user', id, { role: acc.roles.includes('admin') ? 'admin' : acc.roles[0], roles: acc.roles, fleets: acc.fleets, fleet: acc.fleets[0] });
     const s = await sendLink(b.email, b.name, link, 'invite');
     return { id, link: s.emailed ? undefined : s.link, emailed: s.emailed, why: s.why };
   });
@@ -67,23 +116,34 @@ export async function adminRoutes(app: FastifyInstance) {
   app.patch('/users/:id', async (req) => {
     const a = g.allow(req, 'users.manage');
     const id = idParam(req);
-    const b = z.object({ name: z.string().min(1).max(120).optional(), role: Role.optional(), fleet: Fleet, status: z.enum(['active', 'disabled']).optional(), accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
+    const b = z.object({ name: z.string().min(1).max(120).optional(), ...AccessBody, status: z.enum(['active', 'disabled']).optional(), accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
     if (!u) throw new HttpError(404, 'No such user');
-    if (id === a.id && (b.role && b.role !== 'admin' || b.status === 'disabled')) throw new HttpError(400, 'You cannot remove your own admin access.');
-    if (b.role && u.role === 'admin' && b.role !== 'admin' || b.status === 'disabled' && u.role === 'admin') {
+    const before = accessOf(db, id);
+    const hasBinder = !!db.prepare('SELECT 1 FROM pilots WHERE user_id = ?').get(id);
+    const after = resolveAccess(b, before, hasBinder);
+    const wasAdmin = before.roles.includes('admin'); const staysAdmin = after.roles.includes('admin');
+    if (id === a.id && (!staysAdmin || b.status === 'disabled')) throw new HttpError(400, 'You cannot remove your own admin access.');
+    if (wasAdmin && (!staysAdmin || b.status === 'disabled')) {
       const admins = (db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND status = 'active'").get() as { n: number }).n;
       if (admins <= 1) throw new HttpError(400, 'There must always be at least one active admin.');
     }
-    const role = b.role ?? u.role;
-    const fleet = b.fleet === undefined ? u.fleet : b.fleet;
-    if (role === 'training_captain' && !fleet) throw new HttpError(400, 'A training captain needs a fleet.');
-    db.prepare('UPDATE users SET name = ?, role = ?, fleet = ?, status = CASE WHEN ? IS NULL THEN status WHEN status = \'invited\' AND ? = \'active\' THEN status ELSE ? END, access_expires_at = ? WHERE id = ?')
-      .run(b.name ?? u.name, role, role === 'training_captain' ? fleet : null, b.status ?? null, b.status ?? null, b.status ?? null,
-        b.accessExpiresAt === undefined ? u.access_expires_at : b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null, id);
-    if (b.status === 'disabled' || (b.role && b.role !== u.role)) revokeAllSessions(db, id); // takes effect immediately
-    g.log(req, 'user.updated', 'user', id, b);
-    return { ok: true };
+    const changed = !sameAccess(before, after);
+    const auditor = after.roles.includes('auditor');
+    // An end date belongs to auditor access only: it must not cut off someone who has since been given a staff role.
+    const ends = !auditor ? null : b.accessExpiresAt === undefined ? u.access_expires_at : b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null;
+    db.transaction(() => {
+      db.prepare('UPDATE users SET name = ?, status = CASE WHEN ? IS NULL THEN status WHEN status = \'invited\' AND ? = \'active\' THEN status ELSE ? END, access_expires_at = ? WHERE id = ?')
+        .run(b.name ?? u.name, b.status ?? null, b.status ?? null, b.status ?? null, ends, id);
+      if (changed) setAccess(db, id, after.roles, after.fleets);
+    })();
+    // Takes effect immediately. (An admin adding to their own access stays signed in: they cannot lower it.)
+    const signedOut = b.status === 'disabled' || (changed && id !== a.id);
+    if (signedOut) revokeAllSessions(db, id);
+    // `role: 'admin'` only when admin access was newly given: the security alert looks for it (lib/securityAlerts.ts).
+    const { role: _r, fleet: _f, roles: _rs, fleets: _fs, ...rest } = b;
+    g.log(req, 'user.updated', 'user', id, changed ? { ...rest, ...(staysAdmin && !wasAdmin ? { role: 'admin' } : {}), access: { before, after } } : rest);
+    return { ok: true, signedOut };
   });
 
   app.post('/users/:id/reset-password', async (req) => {

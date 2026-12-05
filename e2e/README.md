@@ -26,7 +26,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 07-training | New items with "any" tags, the preview, turning an item off, items with no tags |
 | 08-expiry | Recurrent (to the 1st, strict, renewal window), medicals by age and type of flying, printed document dates, overrides, status by date, the step-by-step explanation |
 | 09-reminders | Default rules, a tag-limited rule, what would go out on a date, editing, turning off, validation |
-| 10-users | Inviting staff and auditors, role changes and turning off signing people out, last-admin guard, auditor access ending |
+| 10-users | Inviting staff (several kinds of access, several aircraft) and auditors, a line pilot made training captain and put back, access changes and turning off signing people out, last-admin guard, auditor access ending |
 | 11-import | Template, preview without changes, apply, positions, past records as history, problems reported |
 | 12-forms | Tablet check form with a drawn signature, signed PDF, approval by someone else, failed checks |
 | 13-dashboard | Tile numbers against every binder, filtering, look-ahead, backup notes, training captain view, crew currency |

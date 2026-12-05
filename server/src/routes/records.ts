@@ -7,7 +7,7 @@ import { suggest } from '../lib/suggest.js';
 import { today } from '../rules/dates.js';
 import { guard, idParam, HttpError } from './util.js';
 import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates } from '../lib/records.js';
-import type { Actor } from '../security/permissions.js';
+import { hatFor, type Actor } from '../security/permissions.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 import { suppliedByOf } from '../lib/binder.js';
 
@@ -40,7 +40,7 @@ export async function recordRoutes(app: FastifyInstance) {
   app.post('/records', async (req) => {
     const b = RecordBody.parse(req.body);
     const a = g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
-    if (a.role === 'pilot' && suppliedByOf(db, b.itemId) !== 'pilot') throw new HttpError(403, 'The office files this item, so it is entered by the office.');
+    if (hatFor(a, b.pilotId) === 'pilot' && suppliedByOf(db, b.itemId) !== 'pilot') throw new HttpError(403, 'The office files this item, so it is entered by the office.');
     if (b.overrideExpiry) g.allow(req, 'record.override', { pilotId: b.pilotId, itemId: b.itemId });
     if (b.documentId) attachable(a, b.documentId, b.pilotId);
     const r = createRecord(db, key, b, a.id);
@@ -94,7 +94,7 @@ export async function recordRoutes(app: FastifyInstance) {
     const { r, c } = recordCtx(id);
     const a = g.allow(req, 'record.create', c);
     // A pilot corrects only what they send themselves; checks and training the office files are corrected by staff.
-    if (a.role === 'pilot' && suppliedByOf(db, r.item_id) !== 'pilot') throw new HttpError(403, 'The office files this item, so ask the office to correct it.');
+    if (hatFor(a, r.pilot_id) === 'pilot' && suppliedByOf(db, r.item_id) !== 'pilot') throw new HttpError(403, 'The office files this item, so ask the office to correct it.');
     const b = RecordBody.omit({ pilotId: true, itemId: true }).partial().parse(req.body);
     if (b.overrideExpiry) g.allow(req, 'record.override', c);
     if (r.status !== 'approved') throw new HttpError(400, 'Only an approved record can be corrected. A pending one can be sent back instead.');

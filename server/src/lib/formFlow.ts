@@ -6,7 +6,7 @@
 // counts as the record's approval when that person may approve records for the pilot and item.
 import { z } from 'zod';
 import type { DB } from '../db/db.js';
-import type { Actor, Policy } from '../security/permissions.js';
+import { hatFor, type Actor, type Policy } from '../security/permissions.js';
 import { pilotEffectiveTags } from './tags.js';
 import type { FieldDef } from './forms.js';
 
@@ -63,7 +63,7 @@ export function checkWorkflow(db: DB, wf: Workflow, fields: FieldDef[]): string[
 
 /** Whether this person is one of the people a step (or the view list) names. */
 export function whoMatches(db: DB, a: Actor, who: Who): boolean {
-  if ((who.roles as string[]).includes(a.role)) return true;
+  if (a.roles.some((r) => (who.roles as string[]).includes(r))) return true;
   if (who.users.includes(a.id)) return true;
   if (who.tags.length && a.pilotId != null) {
     const held = pilotEffectiveTags(db, a.pilotId);
@@ -92,7 +92,8 @@ export function whyNotSign(db: DB, policy: Policy, a: Actor, wf: Workflow, sub: 
   const s = wf.steps[step];
   if (!s) return 'This form has no such step.';
   // The candidate's own step, from the pilot app: only the pilot the form is about.
-  if (a.role === 'pilot') return s.who.candidate && a.pilotId === sub.pilot_id ? null : 'This step is signed by someone else.';
+  // (A training captain who is the candidate signs it the same way: on their own binder they are its pilot.)
+  if (hatFor(a, sub.pilot_id) === 'pilot') return s.who.candidate && a.pilotId === sub.pilot_id ? null : 'This step is signed by someone else.';
   if (a.role === 'auditor') return 'Only staff sign check forms here.';
   if (s.who.outside) return `Step ${step + 1} (${s.name}) is signed by an outside person: invite them, or have them sign here in person.`;
   if (!whoMatches(db, a, s.who)) return `Step ${step + 1} (${s.name}) is signed by ${s.who.candidate ? 'the pilot, in their app' : 'someone else'}.`;
