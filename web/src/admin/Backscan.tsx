@@ -63,7 +63,7 @@ function BatchList() {
 
   return (
     <>
-      <div><h1>Back-scan paper binders</h1><div className="muted small">Scan a whole paper binder as one PDF. The server splits it into documents at the separator sheets, reads them, and you check and file each one.</div></div>
+      <div><h1>Back-scan paper binders</h1><div className="muted small">Scan a whole paper binder as one PDF, then check and file each document.</div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <div className="row" style={{ alignItems: 'stretch', gap: 20, flexWrap: 'wrap' }}>

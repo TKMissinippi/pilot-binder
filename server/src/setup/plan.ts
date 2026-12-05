@@ -24,7 +24,11 @@ export interface Answers {
   };
   mail?: { mode: 'graph' | 'smtp' | 'off'; from?: string; smtpHost?: string; smtpPort?: number; smtpSecure?: boolean; smtpUser?: string; smtpFrom?: string };
   backups?: { dir: string; offsiteDir?: string; appendOnly?: boolean; spFolder?: string; spDriveId?: string; tested?: Record<string, { ok: boolean; detail: string; at: string }> };
-  access?: { mode: 'appproxy' | 'vpn' | 'later'; test?: { ok: boolean; detail: string; at: string } };
+  access?: {
+    mode: 'appproxy' | 'vpn' | 'later'; test?: { ok: boolean; detail: string; at: string };
+    signIn?: 'microsoft' | 'both';           // Microsoft accounts only, or Microsoft or a binder password (when the sign-in app is set up)
+    signUrl?: string; signPort?: number;     // the signing address for outside examiners (INSTALL.md, D2), and its port here
+  };
   av?: { mode: 'defender' | 'off' };
 }
 
@@ -113,6 +117,12 @@ export function buildEnv(current: Map<string, string>, a: Answers, configDir: st
       env.set('PB_OFFSITE_SHAREPOINT_FOLDER', a.backups.spFolder);
       if (a.backups.spDriveId) env.set('PB_OFFSITE_SHAREPOINT_DRIVE_ID', a.backups.spDriveId); else del(env, 'PB_OFFSITE_SHAREPOINT_DRIVE_ID');
     } else del(env, 'PB_OFFSITE_SHAREPOINT_FOLDER', 'PB_OFFSITE_SHAREPOINT_DRIVE_ID');
+  }
+
+  if (a.access) {
+    if (a.access.signIn === 'microsoft' && env.get('PB_ENTRA_CLIENT_ID')) env.set('PB_AUTH_MODES', 'entra');
+    if (a.access.signUrl && a.access.signPort) { env.set('PB_SIGN_URL', a.access.signUrl.replace(/\/+$/, '')); env.set('PB_SIGN_PORT', String(a.access.signPort)); }
+    else del(env, 'PB_SIGN_URL', 'PB_SIGN_PORT');
   }
 
   if (a.av) { env.set('PB_AV_SCAN', a.av.mode); del(env, 'PB_AV_COMMAND'); }

@@ -97,3 +97,22 @@ export function ProgressBar({ p, compact, label = 'on file' }: { p: { total: num
     </div>
   );
 }
+
+/** The working behind an expiry date, folded away: most people only need the date. The audit pack prints it in full. */
+export function HowWorkedOut({ steps, text }: { steps?: string[]; text?: string | null }) {
+  const list = steps?.length ? steps : text ? [text] : [];
+  if (!list.length) return null;
+  return (
+    <details className="how">
+      <summary>How was this worked out?</summary>
+      {list.length === 1 ? <div className="small muted">{list[0]}</div> : <ol className="steps">{list.map((s) => <li key={s}>{s}</li>)}</ol>}
+    </details>
+  );
+}
+
+/** Profile field names as people read them ("dob" is "date of birth"). */
+export const FIELD_LABEL: Record<string, string> = {
+  dob: 'date of birth', licenceType: 'licence type', singlePilotPax: 'single-pilot with passengers', licenceNumber: 'licence number', base: 'home base',
+  phone: 'mobile phone', email: 'personal email', address: 'home address', emergencyName: 'emergency contact', emergencyPhone: 'emergency phone', passportNumber: 'passport number', name: 'name',
+};
+export const fieldLabel = (k: string) => FIELD_LABEL[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase();

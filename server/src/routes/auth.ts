@@ -22,6 +22,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/auth/config', async () => ({
     local: cfg.authModes.includes('local'),
     microsoft: cfg.authModes.includes('entra') && !!entra,
+    breakGlass: !cfg.authModes.includes('local'), // Microsoft only: the administrator's emergency password sign-in
     forgot: forgotMode(cfg, db, mailer),
     microsoftReset: MICROSOFT_RESET_URL,
   }));
@@ -38,9 +39,12 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.post('/auth/signin', strict, async (req, reply) => {
-    if (!cfg.authModes.includes('local')) throw new HttpError(400, 'Sign in with your Microsoft account.');
-    const b = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(256) }).parse(req.body);
-    const r = await signInPassword(db, key, b.email, b.password, meta(req));
+    const b = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(256), breakGlass: z.boolean().optional() }).parse(req.body);
+    // Microsoft accounts only: a password works only as the administrator's emergency way in, for when Microsoft
+    // sign-in is down (docs/SECURITY-REVIEW.md: one break-glass admin, password in the vault, with two-step).
+    const breakGlass = !cfg.authModes.includes('local');
+    if (breakGlass && !b.breakGlass) throw new HttpError(400, 'Sign in with your Microsoft account.');
+    const r = await signInPassword(db, key, b.email, b.password, meta(req), { breakGlass });
     app.setSessionCookie(reply, r.token);
     return { stage: r.stage, enrolNeeded: r.enrolNeeded };
   });

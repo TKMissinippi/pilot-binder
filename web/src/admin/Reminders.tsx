@@ -4,7 +4,9 @@ import type { TagInfo, TrainingItem } from '../types';
 import { Flash, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 
 interface Rule { id: number; name: string; scope_type: string; scope_value: string | null; days_before: number[]; overdue_every_days: number | null; recipients: string[]; channels: string[]; message: string; active: boolean }
-interface Planned { ruleName: string; pilot: string; item: string; to: string; recipientRole: string; channel: string; subject: string; alreadySent: boolean }
+interface Person { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null }
+const ROLE: Record<string, string> = { pilot: 'Pilot', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', admin: 'Admin' };
+const nItems = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
 interface EmailRow { id: number; recipient: string; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null }
 interface EmailLog { demo: boolean; configured: boolean; emails: EmailRow[] }
 const DAYS = [120, 90, 60, 45, 30, 14, 7, 0];
@@ -18,7 +20,8 @@ export function Reminders() {
   const items = useLoad(() => api.get<TrainingItem[]>('/training'));
   const [sel, setSel] = useState<Partial<Rule> | null>(null);
   const [date, setDate] = useState(todayIso());
-  const preview = useLoad(() => api.get<Planned[]>(`/reminders/preview?date=${date}`), [date]);
+  const preview = useLoad(() => api.get<Person[]>(`/reminders/people?date=${date}`), [date]);
+  const [openPerson, setOpenPerson] = useState<number | null>(null);
   const emails = useLoad(() => api.get<EmailLog>('/reminders/emails'));
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
@@ -26,7 +29,7 @@ export function Reminders() {
     const x = await run(() => api.post<{ planned: number; new: number; emailed: number; failed: number }>('/reminders/run'));
     if (x) {
       setFlash(x.new === 0 ? 'Nothing new to send today: everyone due a reminder has already had it.'
-        : `Sent ${x.new} new reminder${x.new === 1 ? '' : 's'}${x.emailed + x.failed ? ` (${x.emailed} email${x.emailed === 1 ? '' : 's'} ${emails.data?.demo ? 'kept in the beta outbox' : 'sent'}${x.failed ? `, ${x.failed} failed` : ''})` : ''}. In-app reminders show on the pilots' phones now.`);
+        : `Done. ${x.emailed + x.failed ? `${x.emailed} summary email${x.emailed === 1 ? '' : 's'} ${emails.data?.demo ? 'kept in the beta outbox' : 'sent'}${x.failed ? `, ${x.failed} failed` : ''}. ` : ''}In-app reminders show on the pilots' phones now.`);
       preview.reload(); emails.reload();
     }
   }
@@ -42,14 +45,14 @@ export function Reminders() {
 
   return (
     <>
-      <div className="row between"><div><h1>Reminders</h1><div className="muted small">Who gets told, when, and how. Sent each morning; nobody gets the same notice twice.</div></div><div className="row" style={{ gap: 8 }}><button className="btn" disabled={busy} onClick={runNow} title="Runs the morning job now. Nobody gets the same notice twice.">Send today's reminders now</button><button className="btn primary" onClick={() => setSel({ ...BLANK })}>New reminder</button></div></div>
+      <div className="row between"><div><h1>Reminders</h1><div className="muted small">Each person gets one summary email a morning. Nobody hears about the same thing twice.</div></div><div className="row" style={{ gap: 8 }}><button className="btn" disabled={busy} onClick={runNow} title="Runs the morning job now. Nobody gets the same notice twice.">Send today's reminders now</button><button className="btn primary" onClick={() => setSel({ ...BLANK })}>New reminder</button></div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <div className="panes list-detail">
         <section className="card">
           {rules.data.map((x) => (
             <button key={x.id} className="pilot-row" style={{ gridTemplateColumns: '1fr auto' }} onClick={() => setSel({ ...x })}>
-              <span><b>{x.name}</b><span className="tiny muted" style={{ display: 'block' }}>{[...x.days_before.map((d) => (d === 0 ? 'on the day' : `${d} days before`)), x.overdue_every_days ? `every ${x.overdue_every_days} days overdue` : ''].filter(Boolean).join(', ')} · {x.recipients.map((w) => WHO.find((p) => p[0] === w)?.[1]).join(', ')}</span></span>
+              <span><b>{x.name}</b><span className="tiny muted" style={{ display: 'block' }}>{[[...x.days_before.map((d) => (d === 0 ? 'on the day' : `${d} days before`)), x.overdue_every_days ? `every ${x.overdue_every_days} days overdue` : ''].filter(Boolean).join(', '), x.recipients.map((w) => WHO.find((p) => p[0] === w)?.[1]).join(', ')].filter(Boolean).join(' · ')}</span></span>
               <span className={`badge ${x.active ? 'b-current' : 'b-on_file'}`}>{x.active ? 'On' : 'Off'}</span>
             </button>
           ))}
@@ -73,17 +76,24 @@ export function Reminders() {
             <div className="chips">{WHO.map(([k, l]) => <button key={k} type="button" className={`chip ${r.recipients!.includes(k) ? 'on' : ''}`} aria-pressed={r.recipients!.includes(k)} onClick={() => setSel({ ...r, recipients: flip(r.recipients!, k) })}>{l}</button>)}</div>
             <span className="small" style={{ fontWeight: 600 }}>How</span>
             <div className="chips">{[['email', 'Email'], ['app', 'In the app']].map(([k, l]) => <button key={k} type="button" className={`chip ${r.channels!.includes(k) ? 'on' : ''}`} aria-pressed={r.channels!.includes(k)} onClick={() => setSel({ ...r, channels: flip(r.channels!, k) })}>{l}</button>)}</div>
-            <label className="field"><span>Message <span className="hint">{'{pilot} {item} {section} {expiry} {days}'}</span></span><textarea value={r.message} onChange={(e) => setSel({ ...r, message: e.target.value })} /></label>
+            <label className="field"><span>Message in the app <span className="hint">{'{pilot} {item} {section} {expiry} {days} {todo}'}</span></span><textarea value={r.message} onChange={(e) => setSel({ ...r, message: e.target.value })} /></label>
             <label className="check small"><input type="checkbox" checked={!!r.active} onChange={(e) => setSel({ ...r, active: e.target.checked })} /> On</label>
             <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save</button>{r.id && r.active && <button className="btn danger" disabled={busy} onClick={turnOff}>Turn off</button>}<button className="btn" onClick={() => setSel(null)}>Close</button></div>
           </section>
         )}
       </div>
       <section className="card">
-        <div className="row between"><h2>What would go out</h2><label className="field"><span className="small">On</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label></div>
+        <div className="row between"><h2>Who hears what</h2><label className="field"><span className="small">On</span><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setOpenPerson(null); }} /></label></div>
         {!preview.data ? <Loading error={preview.error} /> : preview.data.length === 0 ? <p className="muted small">Nothing on {fmt(date)}.</p> : (
-          <table className="list"><thead><tr><th>Reminder</th><th>Pilot</th><th>Item</th><th>To</th><th /></tr></thead>
-            <tbody>{preview.data.slice(0, 200).map((p, i) => <tr key={i}><td className="small">{p.ruleName}</td><td>{p.pilot}</td><td className="small">{p.item}</td><td className="small">{p.recipientRole} ({p.channel})</td><td className="tiny muted">{p.alreadySent ? 'Already sent' : ''}</td></tr>)}</tbody>
+          <table className="list"><thead><tr><th>Person</th><th>Email</th><th>In the app</th></tr></thead>
+            <tbody>{preview.data.map((p) => [
+              <tr key={p.userId} className={p.email ? 'click' : ''} onClick={() => p.email && setOpenPerson(openPerson === p.userId ? null : p.userId)} aria-expanded={p.email ? openPerson === p.userId : undefined}>
+                <td>{p.name}<div className="tiny muted">{ROLE[p.role] ?? p.role}</div></td>
+                <td className="small">{p.email ? `1 summary, ${nItems(p.emailItems)}` : p.alreadySent ? 'Already sent' : '-'}</td>
+                <td className="small">{p.appItems ? nItems(p.appItems) : '-'}</td>
+              </tr>,
+              openPerson === p.userId && p.email && <tr key={`${p.userId}-mail`}><td colSpan={3}><div className="small" style={{ fontWeight: 600 }}>{p.email.subject}</div><pre className="small" style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0', fontFamily: 'inherit' }}>{p.email.body}</pre></td></tr>,
+            ])}</tbody>
           </table>
         )}
       </section>

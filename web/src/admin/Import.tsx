@@ -26,7 +26,7 @@ export function Import() {
   const List = ({ title, xs }: { title: string; xs: string[] }) => xs.length ? <details><summary className="small">{title} ({xs.length})</summary><ul className="small">{xs.slice(0, 300).map((x) => <li key={x}>{x}</li>)}</ul></details> : null;
   return (
     <>
-      <div><h1>Import spreadsheet</h1><div className="muted small">Load training items, pilots and past records from the training master workbook. Nothing changes until you press Apply.</div></div>
+      <div><h1>Import spreadsheet</h1><div className="muted small">Load pilots and past records from the training master workbook. Nothing changes until you press Apply.</div></div>
       {err && <div className="flash err">{err}</div>}
       <section className="card col">
         <label className="field"><span>Workbook (.xlsx)</span><input type="file" accept=".xlsx" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} /></label>

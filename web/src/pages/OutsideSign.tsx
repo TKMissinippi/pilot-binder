@@ -4,6 +4,8 @@ import { fmtTime, Loading, useAction } from '../ui';
 import type { FormField } from '../types';
 import { FieldInput, SignaturePad, type SignatureHandle } from '../admin/CheckForm';
 
+const BAD_LINK = 'This signing link does not work. It may have been cut short when it was copied. Open it again from your email, or ask the person who sent it for a new one.';
+
 /** What the link shows: who it is for until the code is confirmed, then the form itself. */
 interface Head { name: string; email: string; template: string; pilot: string; stepName: string; codeSent: boolean; verified: boolean }
 interface Full extends Head {
@@ -26,7 +28,12 @@ export function OutsideSign() {
 
   async function load() {
     try { const f = await api.post<Head | Full>('/outside/form', { token }); setForm(f); if (f.verified) setData({ ...(f as Full).data }); }
-    catch (e) { if (e instanceof ApiError && e.status === 410) setGone(e.message); else setErr((e as Error).message); }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 410) setGone(e.message);
+      // A link cut short or changed in copying: the server can't read the token at all.
+      else if (e instanceof ApiError && (e.status === 400 || e.status === 404)) setGone(BAD_LINK);
+      else setErr((e as Error).message);
+    }
   }
   useEffect(() => { if (token) void load(); }, [token]);
 
@@ -60,7 +67,7 @@ export function OutsideSign() {
     </div></div>
   );
   if (done) return shell(<><h1 style={{ fontSize: 22 }}>Signed</h1><div className="flash ok" role="status">{done}</div><p className="small muted" style={{ margin: 0 }}>You can close this page. The link no longer works.</p></>);
-  if (!token) return shell(<div className="flash err">This link is incomplete. Open it again from your email.</div>);
+  if (!token) return shell(<><h1 style={{ fontSize: 22 }}>Link not working</h1><div className="flash err" role="alert">{BAD_LINK}</div></>);
   if (gone) return shell(<><h1 style={{ fontSize: 22 }}>Link not working</h1><div className="flash err" role="alert">{gone}</div></>);
   if (!form) return shell(<Loading error={err} />);
 

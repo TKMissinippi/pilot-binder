@@ -1,7 +1,11 @@
 // Reminders. Each rule picks which items it watches (all, one tag, one item, one rule kind, or new
 // assignments), when it fires (days before expiry, plus an optional repeat while overdue), who hears about
-// it and how (email and/or in the app). Every notification has a dedupe key, so running the job twice in a
-// day, or after a restart, never sends the same reminder twice.
+// it and how (email and/or in the app). Every notice has a dedupe key, so running the job twice in a day, or
+// after a restart, never sends the same reminder twice.
+// In-app notices go out one per item. Email does not: each person gets ONE summary email a day listing every
+// item that came due or went overdue for them that day (the chief pilot's lists every pilot). The per-item
+// email notices are still recorded, as 'email_item' rows, so each threshold is counted only once.
+import crypto from 'node:crypto';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { bindersFor, loadCatalog } from './binder.js';
@@ -16,19 +20,30 @@ export interface ReminderRule {
 }
 export interface PlannedNotice {
   ruleId: number; ruleName: string; pilotId: number; pilot: string; itemId: number; item: string;
-  userId: number; to: string; recipientRole: string; channel: 'email' | 'app'; subject: string; body: string; dedupeKey: string;
+  userId: number; to: string; recipientName: string; recipientRole: string; channel: 'email' | 'app'; subject: string; body: string; dedupeKey: string;
+  /** due: expires soon; overdue: expired; new: newly added requirement. by: who gets it into the binder. */
+  kind: 'due' | 'overdue' | 'new'; by: 'pilot' | 'office'; expiresOn: string | null; daysLeft: number | null;
 }
+
+/** What to do next, by who files the item. Office-filed checks never tell the pilot to upload anything. */
+const TODO = { pilot: 'Send it through the Pilot Binder app once you have it.', office: 'The office books and files this one.' };
+const OLD_MESSAGES: [string, number][] = [
+  ['{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through the Pilot Binder.', 0],
+  ['{item} has been added to your requirements ({section}). Upload it when you have it.', 2],
+];
 
 export const DEFAULT_RULES = [
   { name: 'Coming due', scope_type: 'all', days_before: [90, 60, 30, 7, 0], overdue_every_days: null, recipients: ['pilot', 'chief_pilot'], channels: ['email', 'app'],
-    message: '{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through the Pilot Binder.' },
+    message: '{item} for {pilot} expires on {date} ({days}). {todo}' },
   { name: 'Overdue', scope_type: 'all', days_before: [], overdue_every_days: 7, recipients: ['chief_pilot', 'admin'], channels: ['email', 'app'],
     message: '{item} for {pilot} expired on {date} ({days}). The pilot may not be current.' },
   { name: 'New requirement', scope_type: 'assigned', days_before: [], overdue_every_days: null, recipients: ['pilot'], channels: ['app'],
-    message: '{item} has been added to your requirements ({section}). Upload it when you have it.' },
+    message: '{item} has been added to your requirements ({section}). {todo}' },
 ] as const;
 
 export function seedDefaultReminders(db: DB) {
+  // Installs from before {todo}: the old default told pilots to upload even checks the office files.
+  for (const [old, i] of OLD_MESSAGES) db.prepare('UPDATE reminder_rules SET message = ? WHERE message = ?').run(DEFAULT_RULES[i].message, old);
   if ((db.prepare('SELECT COUNT(*) n FROM reminder_rules').get() as { n: number }).n) return;
   const ins = db.prepare('INSERT INTO reminder_rules (name, scope_type, scope_value, days_before, overdue_every_days, recipients, channels, message) VALUES (?,?,?,?,?,?,?,?)');
   for (const r of DEFAULT_RULES) ins.run(r.name, r.scope_type, null, JSON.stringify(r.days_before), r.overdue_every_days, JSON.stringify(r.recipients), JSON.stringify(r.channels), r.message);
@@ -42,8 +57,8 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
     ...r, days_before: JSON.parse(r.days_before), recipients: JSON.parse(r.recipients), channels: JSON.parse(r.channels),
   })) as ReminderRule[];
   if (!rules.length) return [];
-  const pilots = db.prepare(`SELECT p.id, p.name, p.user_id, u.email, u.status AS user_status FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'`).all() as any[];
-  const staff = db.prepare(`SELECT id, email, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; role: string; fleet: string | null }[];
+  const pilots = db.prepare(`SELECT p.id, p.name, p.user_id, u.email, u.name AS user_name, u.status AS user_status FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'`).all() as any[];
+  const staff = db.prepare(`SELECT id, email, name, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; name: string; role: string; fleet: string | null }[];
   const cat = loadCatalog(db);
   const g = cat.graph;
   const binders = bindersFor(db, pilots.map((p: { id: number }) => p.id), onDate, cat);
@@ -78,12 +93,13 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
           if (!mark) continue;
           mark = `${exp}:${mark}`;
         }
-        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', expiry: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '' };
+        const vars = { pilot: p.name, item: it.name, section: `${it.sectionNum} ${it.sectionName}`, date: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', expiry: it.record?.expiresOn ? fmt(it.record.expiresOn) : '', days: it.daysLeft != null ? daysText(it.daysLeft) : '', todo: TODO[it.by] };
         const body = fill(rule.message, vars);
         const subject = rule.scope_type === 'assigned' ? `New requirement: ${it.name}` : it.daysLeft! <= 0 ? `Expired: ${it.name} (${p.name})` : `${it.name} expires ${vars.days} (${p.name})`;
-        const who: { id: number; email: string; role: string }[] = [];
+        const kind: PlannedNotice['kind'] = rule.scope_type === 'assigned' ? 'new' : it.daysLeft! <= 0 ? 'overdue' : 'due';
+        const who: { id: number; email: string; name: string; role: string }[] = [];
         for (const r of rule.recipients) {
-          if (r === 'pilot') { if (p.user_id && p.user_status === 'active') who.push({ id: p.user_id, email: p.email, role: 'pilot' }); }
+          if (r === 'pilot') { if (p.user_id && p.user_status === 'active') who.push({ id: p.user_id, email: p.email, name: p.user_name ?? p.name, role: 'pilot' }); }
           else if (r === 'training_captain') { if (!it.personal) who.push(...staff.filter((s) => s.role === r && s.fleet && fleets.has(s.fleet))); }
           else who.push(...staff.filter((s) => s.role === r));
         }
@@ -92,8 +108,8 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
           if (seen.has(u.id)) continue;
           seen.add(u.id);
           for (const ch of rule.channels) {
-            out.push({ ruleId: rule.id, ruleName: rule.name, pilotId: p.id, pilot: p.name, itemId: it.itemId, item: it.name, userId: u.id, to: u.email, recipientRole: u.role, channel: ch,
-              subject, body, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
+            out.push({ ruleId: rule.id, ruleName: rule.name, pilotId: p.id, pilot: p.name, itemId: it.itemId, item: it.name, userId: u.id, to: u.email, recipientName: u.name, recipientRole: u.role, channel: ch,
+              subject, body, kind, by: it.by, expiresOn: it.record?.expiresOn ?? null, daysLeft: it.daysLeft ?? null, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
           }
         }
       }
@@ -108,20 +124,86 @@ export function previewReminders(db: DB, onDate?: string) {
   return planned.map((n) => ({ ...n, alreadySent: !!already.get(n.dedupeKey) }));
 }
 
-/** The daily job. Records every notice first (so a crash never double-sends), then emails. */
-export async function runReminders(db: DB, mailer: Mailer, onDate = today()) {
+export interface Summary { userId: number; to: string; name: string; role: string; items: PlannedNotice[]; subject: string; body: string }
+
+const bullet = (x: PlannedNotice, staff: boolean) => {
+  const what = staff ? `${x.pilot}: ${x.item}` : x.item;
+  if (x.kind === 'new' || !x.expiresOn) return `  - ${what}${x.kind === 'new' ? ' (new requirement)' : ''}`;
+  return `  - ${what}, ${x.kind === 'overdue' ? 'expired' : 'expires'} ${fmt(x.expiresOn)} (${daysText(x.daysLeft ?? 0)})`;
+};
+
+/** One email per person: everything that came due, went overdue or was newly required for them today.
+ *  Pilots read about their own items; the chief pilot, training captains and admins get one roll-up. */
+export function buildSummaries(notices: PlannedNotice[], onDate = today(), baseUrl?: string): Summary[] {
+  const base = baseUrl?.replace(/\/$/, '');
+  const byUser = new Map<number, PlannedNotice[]>();
+  for (const n of notices) if (n.channel === 'email') byUser.set(n.userId, [...(byUser.get(n.userId) ?? []), n]);
+  const out: Summary[] = [];
+  for (const [userId, all] of byUser) {
+    // The same item can be picked by two rules (say "Coming due" and a BE20 rule): list it once.
+    const seen = new Set<string>();
+    const items = all.filter((n) => { const k = `${n.pilotId}|${n.itemId}|${n.kind}`; if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => (a.daysLeft ?? 1e9) - (b.daysLeft ?? 1e9) || a.pilot.localeCompare(b.pilot) || a.item.localeCompare(b.item));
+    const first = all[0];
+    const staff = first.recipientRole !== 'pilot';
+    const of = (k: PlannedNotice['kind']) => items.filter((x) => x.kind === k);
+    const counts = ([['overdue', of('overdue')], ['coming due', of('due')], ['new', of('new')]] as const).filter(([, l]) => l.length).map(([h, l]) => `${l.length} ${h}`);
+    // Staff read by urgency; a pilot reads by what they have to do, so office-filed checks never ask them to send anything.
+    const groups: [string, PlannedNotice[]][] = staff
+      ? [['Overdue', of('overdue')], ['Coming due', of('due')], ['New requirements', of('new')]]
+      : [['For you to send', items.filter((x) => x.by === 'pilot')], ['The office books and files these', items.filter((x) => x.by === 'office')]];
+    const pilots = new Set(items.map((x) => x.pilotId)).size;
+    const lines = [`Hi ${(first.recipientName || '').split(' ')[0] || 'there'},`, ''];
+    lines.push(staff ? `Summary for ${fmt(onDate)}: ${items.length} item${items.length === 1 ? '' : 's'} for ${pilots} pilot${pilots === 1 ? '' : 's'}.` : 'Here is what is coming up.', '');
+    for (const [h, l] of groups) {
+      if (!l.length) continue;
+      lines.push(`${h} (${l.length}):`, ...l.map((x) => bullet(x, staff)));
+      if (h === 'For you to send') lines.push(`Send them through the Pilot Binder app${base ? `: ${base}/pilot/` : '.'}`);
+      lines.push('');
+    }
+    if (staff && base) lines.push(`Open the dashboard: ${base}/`);
+    out.push({ userId, to: first.to, name: first.recipientName, role: first.recipientRole, items,
+      subject: `Pilot Binder${staff ? ' daily summary' : ''}: ${counts.join(', ')}`, body: lines.join('\n').trim() });
+  }
+  return out.sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
+}
+
+/** The Reminders page: per person, what today's run would send them, and the summary email itself. */
+export function previewByPerson(db: DB, onDate = today(), baseUrl?: string) {
+  const planned = previewReminders(db, onDate);
+  const fresh = planned.filter((n) => !n.alreadySent);
+  const emails = new Map(buildSummaries(fresh, onDate, baseUrl).map((s) => [s.userId, s]));
+  const people = new Map<number, { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null }>();
+  for (const n of planned) {
+    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: 0, appItems: 0, alreadySent: 0, email: null };
+    if (n.alreadySent) p.alreadySent++;
+    else if (n.channel === 'app') p.appItems++;
+    people.set(n.userId, p);
+  }
+  for (const [id, s] of emails) Object.assign(people.get(id)!, { emailItems: s.items.length, email: { subject: s.subject, body: s.body } });
+  return [...people.values()].sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
+}
+
+/** The daily job. Records every notice first (so a crash never double-sends), then emails one summary each. */
+export async function runReminders(db: DB, mailer: Mailer, onDate = today(), baseUrl?: string) {
   const planned = planReminders(db, onDate);
   const ins = db.prepare(`INSERT OR IGNORE INTO notifications (rule_id, user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,?,?,?,?,?,?,?)`);
-  const fresh: { id: number; n: PlannedNotice }[] = [];
+  const fresh: PlannedNotice[] = [];
+  const summaries: { id: number; s: Summary }[] = [];
   db.transaction(() => {
     for (const n of planned) {
-      const r = ins.run(n.ruleId, n.userId, n.to, n.channel, n.subject, n.body, n.dedupeKey, nowIso(), n.channel === 'app' ? 'delivered' : 'queued');
-      if (r.changes) fresh.push({ id: Number(r.lastInsertRowid), n });
+      // Email notices are only a ledger (status 'in_summary'): what is emailed is the summary below.
+      const r = ins.run(n.ruleId, n.userId, n.to, n.channel === 'app' ? 'app' : 'email_item', n.subject, n.body, n.dedupeKey, nowIso(), n.channel === 'app' ? 'delivered' : 'in_summary');
+      if (r.changes) fresh.push(n);
+    }
+    for (const s of buildSummaries(fresh, onDate, baseUrl)) {
+      const r = ins.run(null, s.userId, s.to, 'email', s.subject, s.body, `summary|${s.userId}|${onDate}|${crypto.randomUUID()}`, nowIso(), 'queued');
+      summaries.push({ id: Number(r.lastInsertRowid), s });
     }
   })();
   let sent = 0, failed = 0;
-  for (const f of fresh.filter((x) => x.n.channel === 'email')) {
-    if (await deliver(db, mailer, f.id, f.n.to, f.n.subject, f.n.body)) sent++; else failed++;
+  for (const { id, s } of summaries) {
+    if (await deliver(db, mailer, id, s.to, s.subject, s.body)) sent++; else failed++;
   }
   const result = { planned: planned.length, new: fresh.length, emailed: sent, failed };
   audit(db, { actorLabel: 'system:reminders', action: 'reminders.run', detail: { date: onDate, ...result } });

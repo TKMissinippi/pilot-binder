@@ -125,3 +125,29 @@ export function probePublicUrl(publicUrl: string): Promise<ProbeResult> {
     req.on('error', (e) => resolve({ ok: false, warn: true, detail: `This server cannot open ${u.origin}: ${(e as Error).message}. That can be normal if the address only works from outside or from people's computers; check it from one.` }));
   });
 }
+
+/**
+ * Opens the signing address (INSTALL.md, D2) from this server. It must reach the signing door itself, with no
+ * Microsoft sign-in in front: an outside examiner has no company account.
+ */
+export function probeSignDoor(signUrl: string): Promise<ProbeResult> {
+  return new Promise((resolve) => {
+    let u: URL;
+    try { u = new URL('/healthz', signUrl); } catch { return resolve({ ok: false, detail: 'The signing address is not a valid URL.' }); }
+    const req = https.get(u, { timeout: 10_000, rejectUnauthorized: false }, (res) => {
+      const loc = String(res.headers.location ?? '');
+      let body = '';
+      res.on('data', (c) => { if (body.length < 2000) body += c; });
+      res.on('end', () => {
+        if (res.statusCode === 200 && body.includes('"door":"sign"')) return resolve({ ok: true, detail: `${u.origin} reaches the signing door, with no Microsoft sign-in in front.` });
+        if (/login\.microsoftonline\.com|login\.microsoft\.com/.test(loc))
+          return resolve({ ok: false, detail: `${u.origin} sends visitors to Microsoft sign-in, so an outside examiner cannot open their link. In Entra, set this application's Pre-authentication to Passthrough.` });
+        if (res.statusCode === 200 && body.includes('"ok":true'))
+          return resolve({ ok: false, detail: `${u.origin} reaches the main app, not the signing door. In Entra, its Internal URL must end in the signing port.` });
+        resolve({ ok: false, detail: `${u.origin} answered ${res.statusCode}${loc ? ` (to ${loc.slice(0, 80)})` : ''}, not the signing door.` });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('no answer within 10 seconds')));
+    req.on('error', (e) => resolve({ ok: false, warn: true, detail: `This server cannot open ${u.origin}: ${(e as Error).message}. That can be normal if the address only works from outside; open ${u.origin}/healthz on a phone on mobile data instead.` }));
+  });
+}

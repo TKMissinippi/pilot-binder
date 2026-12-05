@@ -6,6 +6,7 @@ import './styles.css';
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
 
 // Lets the app be added to a phone's home screen. Only the app's own files are cached (see sw.js).
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+// Not on an outside signer's link: the signing address serves nothing but that page (no offline app to install).
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.pathname.startsWith('/outside-sign')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
 }

@@ -309,7 +309,7 @@ function Divider({ sec, book, onItem }: { sec: BookSection | null; book: Book; o
         <thead><tr><th>Item</th><th>Status</th><th>Expires</th></tr></thead>
         <tbody>{sec.items.map((i) => (
           <tr key={i.itemId} className="click" onClick={() => onItem(i.itemId)}>
-            <td><button className="btn link" onClick={(e) => { e.stopPropagation(); onItem(i.itemId); }}>{i.name}</button>{!i.essential && <span className="tiny muted"> · not essential</span>}</td>
+            <td><button className="btn link" onClick={(e) => { e.stopPropagation(); onItem(i.itemId); }}>{i.name}</button>{!i.essential && <span className="tiny muted"> · doesn't ground the pilot</span>}</td>
             <td><StatusBadge s={i.status} /></td>
             <td className="small">{i.expiresOn ? <>{fmt(i.expiresOn)}<div className="tiny muted">{daysText(i.daysLeft)}</div></> : <span className="muted">—</span>}</td>
           </tr>

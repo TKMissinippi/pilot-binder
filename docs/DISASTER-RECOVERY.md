@@ -38,7 +38,7 @@ Without it, no backup can be read. With it, anyone holding a backup can read it.
 3. Never in the same place as the off-site backups.
 4. After changing the key (`rekey`), store the new one the same way, and keep the old one until the backups made with it have aged out.
 
-Check both copies once a year with `.\pb.ps1 key-check --key-file <the stored copy>`: it compares the copy with the server's key and prints only a short fingerprint (write it on the copy's label), never the key. Then record it in Admin settings, **Master key copies** (where the copies are and who can get to them). The dashboard reminds admins when nobody has confirmed, when the key has changed since, or after a year.
+Check both copies once a year with `.\pb.ps1 key-check --key-file <the stored copy>`: it compares the copy with the server's key and prints only a short fingerprint (write it on the copy's label), never the key. Then record it in Admin settings, **Master key copies** (where the copies are and who can get to them), and have a **second, different person** (another admin or the chief pilot) check the copies and confirm it on the Go-live checklist, so no single person is the only one who knows where the key is. The dashboard reminds admins when nobody has confirmed, when the second check is missing, when the key has changed since, or after a year.
 
 ## Setting up the off-site copy
 
@@ -121,7 +121,7 @@ Backups and the server copy of documents can't be read without it. Get a stored 
 | Every quarter | On a spare PC: `offsite --pull`, `verify-backup --from`, look at a binder | Date, snapshot, result, who |
 | Every year | **Full rebuild**: install on a clean machine from INSTALL.md, restore from the off-site copy only, using the vault's master key; time it against the 1 business day target; check both stored key copies | Date, time taken, problems found, what was changed in this plan |
 
-Keep the records with the company's SMS records: an inspector may ask how records are protected.
+Record each drill in the app too: Admin tools, **Go-live checklist**, "Restore drill on a spare computer" has the steps in plain words and keeps the date, how long it took and who did it. It turns amber a year after the last one. Keep the records with the company's SMS records as well: an inspector may ask how records are protected.
 
 ## Known limits
 

@@ -5,7 +5,6 @@ import { fmtTime, Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '
 interface User { id: number; email: string; name: string; role: string; fleet: string | null; status: string; totp_enabled: number; access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null }
 const ROLES = ['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor'];
 const FLEETS = ['BE20', 'C550', 'C208B'];
-const STATUS: Record<string, string> = { active: 'b-current', locked: 'b-expired', invited: 'b-pending', disabled: 'b-on_file' };
 
 /** Who can sign in, with what role, and controls to lock, reset and sign people out. */
 export function Users({ me }: { me: Me }) {
@@ -20,7 +19,7 @@ export function Users({ me }: { me: Me }) {
   const list = u.data.filter((x) => (!q || `${x.name} ${x.email}`.toLowerCase().includes(q.toLowerCase())) && (!role || x.role === role));
   return (
     <>
-      <div className="row between"><div><h1>Users and access</h1><div className="muted small">Pilots get accounts when onboarded. Changing someone's role or turning them off signs them out everywhere at once.</div></div>
+      <div className="row between"><div><h1>Users and access</h1><div className="muted small">Changing a role or turning someone off signs them out at once.</div></div>
         <button className="btn primary" onClick={() => setInviting(true)}>Invite staff or auditor</button></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
@@ -30,7 +29,7 @@ export function Users({ me }: { me: Me }) {
       </section>
       <section className="card" style={{ overflowX: 'auto' }}>
         <table className="list users">
-          <thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Two-step</th><th>Last sign-in</th><th /></tr></thead>
+          <thead><tr><th>Person</th><th>Role</th><th>Sign-in</th><th /></tr></thead>
           <tbody>{list.map((x) => (
             <tr key={x.id}>
               <td><b>{x.name}</b><div className="tiny muted">{x.email}{x.microsoft ? ' · Microsoft account linked' : ''}</div></td>
@@ -48,9 +47,7 @@ export function Users({ me }: { me: Me }) {
                 </div>
                 {x.access_expires_at && <div className="tiny muted">Access ends {fmtTime(x.access_expires_at)}</div>}
               </td>
-              <td><span className={`badge ${STATUS[x.status] ?? ''}`}>{x.status}</span><InviteState u={x} /></td>
-              <td className="small">{x.totp_enabled ? 'On' : 'Off'}</td>
-              <td className="small">{fmtTime(x.last_login_at)}</td>
+              <td className="small"><SignInState u={x} /></td>
               <td className="actions"><div>
                 {x.status === 'locked' && <button className="btn small" onClick={() => act(`${x.name} unlocked.`, () => api.post(`/users/${x.id}/unlock`))}>Unlock</button>}
                 {x.id !== me.id && x.status !== 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned off and signed out.`, () => api.patch(`/users/${x.id}`, { status: 'disabled' }))}>Turn off</button>}
@@ -89,13 +86,15 @@ function Invite({ onClose, onDone }: { onClose: () => void; onDone: (m: string) 
   );
 }
 
-/** Whether the invite was taken up: waiting (until when), expired, or accepted and not yet signed in. */
-function InviteState({ u }: { u: User }) {
+/** One plain line about signing in: last sign-in, or why they can't yet. A badge only when something is off. */
+function SignInState({ u }: { u: User }) {
+  const two = u.totp_enabled ? <div className="tiny muted">Two-step on</div> : null;
+  if (u.status === 'locked') return <><span className="badge b-expired">Locked</span><div className="tiny muted">Too many wrong passwords</div></>;
+  if (u.status === 'disabled') return <span className="badge b-on_file">Turned off</span>;
   if (u.status === 'invited') {
     const expired = !u.invite_expires_at || u.invite_expires_at < new Date().toISOString();
-    return <div className={`tiny ${expired ? 'warn-text' : 'muted'}`} data-testid="invite-state">{expired ? 'Invite expired: send it again' : `Invite not accepted yet · link works until ${fmtTime(u.invite_expires_at)}`}</div>;
+    return <div className={expired ? 'warn-text' : 'muted'} data-testid="invite-state">{expired ? 'Invite expired: send it again' : `Invite sent, link works until ${fmtTime(u.invite_expires_at)}`}</div>;
   }
-  if (u.status === 'active' && !u.last_login_at) return <div className="tiny muted" data-testid="invite-state">{u.has_password || u.microsoft ? 'Invite accepted · not signed in yet' : 'Not signed in yet'}</div>;
-  if (u.status === 'active') return <div className="tiny muted" data-testid="invite-state">Invite accepted</div>;
-  return null;
+  if (!u.last_login_at) return <><div className="muted" data-testid="invite-state">Not signed in yet</div>{two}</>;
+  return <><div>{fmtTime(u.last_login_at)}</div>{two}</>;
 }

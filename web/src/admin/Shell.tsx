@@ -20,6 +20,7 @@ import { AuditLog } from './AuditLog';
 import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
 import { Health } from './Health';
+import { GoLive } from './GoLive';
 import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 
@@ -37,7 +38,7 @@ const ALL: Screen[] = [
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
-  { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Onboard and offboard pilots, invite staff and auditors, set roles.' },
+  { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
@@ -47,6 +48,9 @@ const ALL: Screen[] = [
   { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
   { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
   { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System', blurb: 'Put back one deleted or changed setting, tag or training rule from a backup.' },
+  { path: '/go-live', label: 'Go-live checklist', roles: ADMIN, group: 'System', blurb: 'What must be in place before real pilot records go in: backups, key copies, the outside security test, tests on real phones.' },
+  // The chief pilot sees it too (in the menu, having no Admin tools), to be the second person who checks the master key copies.
+  { path: '/go-live', label: 'Go-live checklist', roles: ['chief_pilot'] },
   { path: '/health', label: 'Server health', roles: ADMIN, group: 'System', blurb: 'Every part of the install tested, with what to do when something is not green.' },
 ];
 const TOOLS_PATH = '/admin-tools';
@@ -59,6 +63,9 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const nav = [...screens.filter((n) => !n.group), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
+  // On a phone the menu folds into one "Menu" button, so a page starts at the top of the screen.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => { setMenuOpen(false); }, [path]);
   useEffect(() => {
     if (me.role === 'auditor') return;
     api.get<{ canApprove: boolean }[]>('/approvals').then((r) => setWaiting(r.filter((x) => x.canApprove).length), () => {});
@@ -91,6 +98,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/recover': page = <Recover />; break;
     case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
     case '/health': page = <Health />; break;
+    case '/go-live': page = <GoLive />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
@@ -98,13 +106,21 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
 
   return (
     <div className="shell">
-      <nav className="nav" aria-label="Main">
-        <div className="brand"><div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b></div>
-        {nav.map((n) => (
-          <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-            <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}
+      <nav className={`nav${menuOpen ? ' open' : ''}`} aria-label="Main">
+        <div className="brand">
+          <div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b>
+          <button className="menu-btn" aria-expanded={menuOpen} aria-controls="main-menu" onClick={() => setMenuOpen((o) => !o)} data-testid="menu-btn">
+            <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign > 0 && <span className="count">{waiting + toSign}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
           </button>
-        ))}
+        </div>
+        <div className="nav-items" id="main-menu">
+          {nav.map((n) => (
+            <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
+              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}
+            </button>
+          ))}
+          <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>
+        </div>
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>
           <div style={{ color: 'var(--nav-ink)' }}>{me.name}</div>
           <div>{ROLE_LABEL[me.role]}{me.fleet ? ` · ${me.fleet}` : ''}</div>

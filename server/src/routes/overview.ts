@@ -11,12 +11,14 @@ import { nowIso } from '../db/db.js';
 import { backupHealth, getJson } from '../lib/backupRun.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { adminToolStatus } from '../lib/toolStatus.js';
+import { goLiveItems, goLiveSummary } from '../lib/golive.js';
 
 /** The master key's stored copies: never confirmed, confirmed for an older key, or not checked for over a year. */
-function keyCopiesNote(c: { at: string; fingerprint: string } | undefined, now: string): string | null {
+function keyCopiesNote(c: { at: string; fingerprint: string; by: string; second?: unknown } | undefined, now: string): string | null {
   if (!c) return 'Nobody has confirmed where the copies of the master key are kept (Admin settings, Master key copies). Without the key, no backup can be read.';
   if (c.fingerprint !== now) return 'The master key has changed since its copies were confirmed. Store the new key and confirm again (Admin settings, Master key copies).';
   if (Date.now() - Date.parse(c.at) > 366 * 86_400_000) return 'The master key copies were last checked over a year ago. Check them (key-check) and confirm again (Admin settings).';
+  if (!c.second) return `${c.by} confirmed the master key copies. A second person (another admin or the chief pilot) still has to check them (Admin tools, Go-live checklist).`;
   return null;
 }
 
@@ -78,7 +80,10 @@ export async function overviewRoutes(app: FastifyInstance) {
   // A status line for each screen on the Admin tools page (admins only).
   app.get('/admin-tools/status', async (req) => {
     g.allow(req, 'settings.manage');
-    return adminToolStatus(db, ctx.cfg, ctx.cfg.beta ? null : keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)));
+    const out = adminToolStatus(db, ctx.cfg, ctx.cfg.beta ? null : keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)));
+    const golive = goLiveSummary(goLiveItems(db, ctx.cfg, { scanOn: ctx.scanner.mode !== 'off', mailOn: ctx.mailer.enabled, fingerprint: keyFingerprint(ctx.key) }));
+    out['/go-live'] = golive.readyForRealRecords ? { text: 'All done', tone: 'ok' } : { text: `${golive.done} of ${golive.total} done`, tone: ctx.cfg.beta ? null : 'warn' };
+    return out;
   });
 
   app.get('/currency', async (req) => {

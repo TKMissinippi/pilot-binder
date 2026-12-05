@@ -53,12 +53,19 @@ async function main() {
   ctx.backscan = startBackscanWorker({ db: ctx.db, key: ctx.key, files: ctx.batches, log: app.log, ocr: cfg.ocr });
   const aero = startAeroSync(() => aeroDeps(ctx), loadAeroConfig().syncMinutes, app.log); // AeroStudies training, while connected
   await app.listen({ port: cfg.port, host: cfg.host });
+  // The signing door (INSTALL.md, D2): outside examiners' emailed links only, on its own port.
+  const signDoor = cfg.signDoor ? await buildApp(ctx, { door: 'sign' }) : null;
+  if (signDoor) {
+    await signDoor.listen({ port: cfg.signDoor!.port, host: cfg.host });
+    app.log.info({ port: cfg.signDoor!.port, url: cfg.signDoor!.url }, 'signing door open (outside-signing links only)');
+  }
   const stop = async (sig: string) => {
     app.log.info(`${sig}: shutting down`);
     jobs.stop();
     aero.stop();
     await ctx.backscan?.stop();
     await ctx.text?.stop();
+    await signDoor?.close();
     await app.close();
     ctx.db.close();
     fs.rmSync(pidFile, { force: true });

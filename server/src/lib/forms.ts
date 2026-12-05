@@ -8,6 +8,7 @@ import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import nodeCrypto from 'node:crypto';
 
 import { fmt } from '../rules/dates.js';
+import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 
 export const BINDS = ['pilot.name', 'pilot.licenceType', 'pilot.licenceNumber', 'pilot.base', 'examiner.name', 'today'] as const;
 export const FieldDef = z.object({
@@ -104,7 +105,7 @@ export interface Signer { step: number; stepName: string; candidate?: boolean; n
 export const signerLabel = (s: Signer) => (s.candidate ? 'Pilot' : s.stepName);
 
 export async function renderFormPdf(o: {
-  template: string; pilot: string; completedOn: string; result: 'pass' | 'fail'; fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[];
+  template: string; pilot: string; completedOn: string; result: 'pass' | 'fail'; fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[]; brand?: Brand;
 }) {
   const doc = await PDFDocument.create();
   doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('Pilot Binder');
@@ -120,6 +121,7 @@ export async function renderFormPdf(o: {
     lines.forEach((l, i) => page.drawText(l, { x: 230, y: y - i * 12, size: 9, font }));
     y -= Math.max(1, lines.length) * 12 + 4;
   };
+  if (o.brand) { drawBrand(page, await embedLogo(doc, o.brand), o.brand.name, bold); y -= 30; }
   page.drawText(clean(o.template), { x: 42, y, size: 18, font: bold }); y -= 26;
   line('Pilot', o.pilot); line('Date', fmt(o.completedOn)); line('Result', o.result.toUpperCase()); y -= 6;
   for (const f of o.fields) line(f.label, typeof o.data[f.key] === 'boolean' ? (o.data[f.key] ? 'Yes' : 'No') : String(o.data[f.key] || '—'));
@@ -136,7 +138,7 @@ export async function renderFormPdf(o: {
     page.drawText(clean(signerLabel(sg)), { x, y, size: 9, font: bold });
     page.drawImage(img, { x, y: y - 78, width: img.width * k, height: img.height * k });
     page.drawLine({ start: { x, y: y - 82 }, end: { x: x + 228, y: y - 82 }, thickness: 0.5, color: rgb(0.4, 0.4, 0.4) });
-    page.drawText(clean(`${sg.name}, ${sg.at.replace('T', ' ').slice(0, 16)} UTC`), { x, y: y - 94, size: 8, font });
+    page.drawText(clean(`${sg.name}, ${localStamp(sg.at)}`), { x, y: y - 94, size: 8, font });
     if (sg.how) page.drawText(clean(sg.how).slice(0, 70), { x, y: y - 104, size: 7, font });
   }
   return Buffer.from(await doc.save());

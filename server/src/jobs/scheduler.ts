@@ -71,7 +71,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
       }
       if (hour >= s.reminderHour && last('reminders') !== date) {
         mark('reminders', date);
-        log.info(await runReminders(db, ctx.mailer), 'reminders');
+        log.info(await runReminders(db, ctx.mailer, undefined, ctx.cfg.publicUrl), 'reminders');
         db.prepare('DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)').run(new Date(Date.now() - 30 * 86_400_000).toISOString(), new Date(Date.now() - 30 * 86_400_000).toISOString());
       }
     } catch (e) {
