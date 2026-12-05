@@ -375,4 +375,9 @@ export const MIGRATIONS: string[] = [
     WHERE name = 'RNP-C, RNAV, UNS-1K & GTN650' AND section_id = (SELECT id FROM sections WHERE num = '13')
       AND EXISTS (SELECT 1 FROM sections WHERE num = '20');
   `,
+  // 14: speed. Who may open a document is checked for every record on a binder, by the document's records; without
+  // this index each check read the whole records table, and binders took seconds to open under load (stress test).
+  `
+  CREATE INDEX IF NOT EXISTS records_document ON records(document_id);
+  `,
 ];
