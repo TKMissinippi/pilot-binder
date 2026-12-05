@@ -83,9 +83,27 @@ function datesByLabel(lines: string[]) {
 }
 
 const STOP = new Set(['and', 'the', 'of', 'for', 'or', 'to', 'in', 'on', 'a', 'an', 'de', 'du', 'des', 'la', 'le', 'et']);
-/** The training item whose name the document matches best: every word of a short name, or most of a long one. */
+/** Whether the words appear one after another in the text (stop words between them allowed). */
+function asPhrase(seq: string[], words: string[]) {
+  if (words.length < 2) return false;
+  outer: for (let i = 0; i < seq.length; i++) {
+    let j = i;
+    for (const w of words) {
+      while (j < seq.length && STOP.has(seq[j]) && seq[j] !== w) j++;
+      if (seq[j] !== w) continue outer;
+      j++;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** The training item whose name the document matches best: every word of a short name, or most of a long one.
+ *  A name printed as a phrase ("MEDICAL CERTIFICATE") beats the same words scattered over the page ("pilot" in
+ *  one sentence and "licence" in another). */
 export function bestItem(t: DocText, items: { id: number; name: string }[]): ItemHit | null {
-  const have = new Set(wordsOf(t.pages.map((p) => p.words.map((w) => w.t).join(' ')).join(' ')));
+  const seq = wordsOf(t.pages.map((p) => p.words.map((w) => w.t).join(' ')).join(' '));
+  const have = new Set(seq);
   let best: ItemHit | null = null, bestScore = 0, tie = false;
   for (const it of items) {
     const need = [...new Set(wordsOf(it.name).filter((w) => !STOP.has(w)))];
@@ -93,7 +111,7 @@ export function bestItem(t: DocText, items: { id: number; name: string }[]): Ite
     const matched = need.filter((w) => have.has(w));
     const share = matched.length / need.length;
     if (share < (need.length <= 2 ? 1 : 0.75)) continue;
-    const score = share * 10 + matched.length;
+    const score = share * 10 + matched.length + (share === 1 && asPhrase(seq, need) ? 5 : 0);
     if (score > bestScore) { best = { id: it.id, name: it.name, matched }; bestScore = score; tie = false; }
     else if (score === bestScore) tie = true;
   }

@@ -132,7 +132,8 @@ async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: 
   try {
     if (!mailer.enabled) throw new Error('Email not configured');
     await mailer.send(to, subject, `${body}\n\n— Pilot Binder`);
-    db.prepare("UPDATE notifications SET status = 'sent', sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(nowIso(), id);
+    // 'demo': the beta keeps the message in its outbox and delivers nothing, so it is never shown as sent.
+    db.prepare("UPDATE notifications SET status = ?, sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(mailer.demo ? 'demo' : 'sent', nowIso(), id);
     return true;
   } catch (e) {
     db.prepare("UPDATE notifications SET status = 'failed', error = ?, attempts = attempts + 1 WHERE id = ?").run(String((e as Error).message).slice(0, 300), id);
@@ -152,6 +153,13 @@ export async function retryFailedEmails(db: DB, mailer: Mailer) {
   for (const r of rows) if (await deliver(db, mailer, r.id, r.recipient, r.subject, r.body)) sent++;
   if (rows.length) audit(db, { actorLabel: 'system:reminders', action: 'reminders.retry', detail: { retried: rows.length, sent } });
   return { retried: rows.length, sent };
+}
+
+/** The latest emails (reminders and their outcome), newest first, for the Reminders page's email log. */
+export function emailLog(db: DB, limit = 200) {
+  return db.prepare(`SELECT n.id, n.recipient, n.subject, n.body, n.created_at, n.sent_at, n.status, n.error, n.attempts, r.name AS rule
+    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id WHERE n.channel = 'email' ORDER BY n.id DESC LIMIT ?`).all(limit) as
+    { id: number; recipient: string; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null }[];
 }
 
 /** Reminder emails that have used up their tries in the last 7 days: told to admins in the nightly check. */

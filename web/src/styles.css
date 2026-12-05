@@ -106,3 +106,13 @@ iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-ra
 .read-from { border: 1px solid #E4E7EC; border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; background: #FAFBFC; }
 .warn-text { color: #B54708; }
 .ok-text { color: #067647; font-weight: 600; }
+/* Back-scan: page thumbnails grouped by document */
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 12px; }
+.thumb { margin: 0; width: 132px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.thumb img, .thumb .thumb-none { width: 132px; height: 170px; object-fit: contain; background: #fff; border: 1px solid #D0D5DD; border-radius: 6px; }
+.thumb .thumb-none { display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.thumb figcaption { color: var(--muted); }
+.thumb.k-pilot img, .thumb.k-section img, .thumb.k-break img { border-color: #2f6fd6; }
+.thumb .btn.small { padding: 4px 8px; font-size: 12px; min-height: 0; }
+a.btn.disabled { opacity: .5; pointer-events: none; }

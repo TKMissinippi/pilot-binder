@@ -12,6 +12,7 @@ import { Integrations } from './Integrations';
 import { Tags } from './Tags';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
+import { Backscan } from './Backscan';
 import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
@@ -28,6 +29,7 @@ const ALL = [
   { path: '/reminders', label: 'Reminders', roles: ['admin'] },
   { path: '/users', label: 'Users and access', roles: ['admin'] },
   { path: '/import', label: 'Import spreadsheet', roles: ['admin'] },
+  { path: '/backscan', label: 'Back-scan paper binders', roles: ['admin'] },
   { path: '/settings', label: 'Admin settings', roles: ['admin'] },
   { path: '/audit', label: 'Audit log', roles: ['admin'] },
 ];
@@ -58,6 +60,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;
     case '/import': page = <Import />; break;
+    case '/backscan': page = <Backscan path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
     default: page = <Dashboard me={me} />;

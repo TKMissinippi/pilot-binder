@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api';
 import type { TagInfo, TrainingItem } from '../types';
-import { Flash, Loading, useAction, useLoad, todayIso, fmt } from '../ui';
+import { Flash, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 
 interface Rule { id: number; name: string; scope_type: string; scope_value: string | null; days_before: number[]; overdue_every_days: number | null; recipients: string[]; channels: string[]; message: string; active: boolean }
 interface Planned { ruleName: string; pilot: string; item: string; to: string; recipientRole: string; channel: string; subject: string; alreadySent: boolean }
+interface EmailRow { id: number; recipient: string; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null }
+interface EmailLog { demo: boolean; configured: boolean; emails: EmailRow[] }
 const DAYS = [120, 90, 60, 45, 30, 14, 7, 0];
 const WHO: [string, string][] = [['pilot', 'Pilot'], ['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain (same fleet)'], ['admin', 'Admin']];
 const SCOPES: [string, string][] = [['all', 'All items'], ['tag', 'A tag'], ['item', 'One item'], ['rule', 'A rule type'], ['assigned', 'Newly assigned items']];
@@ -17,8 +19,17 @@ export function Reminders() {
   const [sel, setSel] = useState<Partial<Rule> | null>(null);
   const [date, setDate] = useState(todayIso());
   const preview = useLoad(() => api.get<Planned[]>(`/reminders/preview?date=${date}`), [date]);
+  const emails = useLoad(() => api.get<EmailLog>('/reminders/emails'));
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
+  async function runNow() {
+    const x = await run(() => api.post<{ planned: number; new: number; emailed: number; failed: number }>('/reminders/run'));
+    if (x) {
+      setFlash(x.new === 0 ? 'Nothing new to send today: everyone due a reminder has already had it.'
+        : `Sent ${x.new} new reminder${x.new === 1 ? '' : 's'}${x.emailed + x.failed ? ` (${x.emailed} email${x.emailed === 1 ? '' : 's'} ${emails.data?.demo ? 'kept in the beta outbox' : 'sent'}${x.failed ? `, ${x.failed} failed` : ''})` : ''}. In-app reminders show on the pilots' phones now.`);
+      preview.reload(); emails.reload();
+    }
+  }
   if (!rules.data) return <Loading error={rules.error} />;
   const r = sel;
   const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -31,7 +42,7 @@ export function Reminders() {
 
   return (
     <>
-      <div className="row between"><div><h1>Reminders</h1><div className="muted small">Who gets told, when, and how. Sent each morning; nobody gets the same notice twice.</div></div><button className="btn primary" onClick={() => setSel({ ...BLANK })}>New reminder</button></div>
+      <div className="row between"><div><h1>Reminders</h1><div className="muted small">Who gets told, when, and how. Sent each morning; nobody gets the same notice twice.</div></div><div className="row" style={{ gap: 8 }}><button className="btn" disabled={busy} onClick={runNow} title="Runs the morning job now. Nobody gets the same notice twice.">Send today's reminders now</button><button className="btn primary" onClick={() => setSel({ ...BLANK })}>New reminder</button></div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
@@ -76,6 +87,41 @@ export function Reminders() {
           </table>
         )}
       </section>
+      <EmailLogCard log={emails.data} error={emails.error} />
     </>
+  );
+}
+
+const EMAIL_STATUS: Record<string, [string, string]> = {
+  sent: ['Sent', 'b-current'], demo: ['Beta outbox (not delivered)', 'b-on_file'], queued: ['Sending', 'b-pending'], failed: ['Failed', 'b-expired'],
+};
+function EmailLogCard({ log, error }: { log: EmailLog | null; error: string | null }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <section className="card">
+      <h2>Email log</h2>
+      {!log ? <Loading error={error} /> : <>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          {log.demo ? 'This is the beta: it sends no real email, so each email is kept here instead. Open one to read exactly what would be sent.'
+            : log.configured ? 'Every reminder email and what happened to it. Failed emails are tried again every hour, up to 4 times.'
+            : 'Email is not set up on this server (PB_MAIL_FROM_GRAPH or PB_SMTP_HOST), so reminder emails fail and only in-app reminders reach people.'}
+        </p>
+        {log.emails.length === 0 ? <p className="muted small">No emails yet.</p> : (
+          <table className="list"><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th></tr></thead>
+            <tbody>{log.emails.map((e) => {
+              const [label, cls] = EMAIL_STATUS[e.status] ?? [e.status, ''];
+              return [
+                <tr key={e.id} className="click" onClick={() => setOpen(open === e.id ? null : e.id)} aria-expanded={open === e.id}>
+                  <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtTime(e.sent_at ?? e.created_at)}</td><td className="small">{e.recipient}</td>
+                  <td className="small">{e.subject}{e.rule && <div className="tiny muted">{e.rule}</div>}</td>
+                  <td><span className={`badge ${cls}`}>{label}</span>{e.error && <div className="tiny muted">{e.error}{e.attempts > 1 ? ` (${e.attempts} tries)` : ''}</div>}</td>
+                </tr>,
+                open === e.id && <tr key={`${e.id}-body`}><td colSpan={4}><pre className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{e.body}</pre></td></tr>,
+              ];
+            })}</tbody>
+          </table>
+        )}
+      </>}
+    </section>
   );
 }
