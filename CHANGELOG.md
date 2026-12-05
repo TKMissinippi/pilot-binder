@@ -8,6 +8,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 | Found in | Problem | Fix |
 |---|---|---|
+| CI | The registry-signature check failed on PR 18 three times in 50 seconds on lru-cache@11.5.4, then passed a minute later with the same lockfile: the stale attestations copy (npm/cli#10300) can outlast the short retry window. | Five tries over about four minutes, pauses growing from 20 s to 90 s, each with a fresh cache. A real fault still fails every try. |
 | CI | A dashboard test failed every evening from 6 PM to midnight Winnipeg time: it worked out "10 days from now" from the UTC date, while the app (correctly) counts from the company's date. The app was right. | The test counts from the company's date. The once-a-day audit-chain alert now also uses the company's date. |
 | Build | Saving a tag without every field silently turned a combined tag back into an independent one (zod `.partial()` still applied defaults). | Tag updates use their own schema with no defaults. |
 | Build | Saving one setting reset every other setting to its default, for the same reason. | Only the settings actually sent are changed; test added. |
