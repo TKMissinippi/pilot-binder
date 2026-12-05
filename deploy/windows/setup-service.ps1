@@ -66,6 +66,17 @@ function Stop-PB {
     Start-Sleep 2 # let node release its files
   }
 }
+# Moving or deleting a program folder fails while anything still has a file in it open: node.exe for a few seconds
+# after the service stops, the service wrapper, or a virus scanner reading the new files. Try again for a minute.
+function Retry([string]$what, [scriptblock]$action) {
+  $until = (Get-Date).AddSeconds(60)
+  while ($true) {
+    try { & $action; return } catch {
+      if ((Get-Date) -gt $until) { throw "$what failed: $($_.Exception.Message)" }
+      Start-Sleep 2
+    }
+  }
+}
 function Write-ServiceXml([string]$appDir) {
   # The service definition, with this install's real paths (WinSW reads it at every start).
   $x = @"
@@ -144,9 +155,9 @@ try {
 
   # ---- 3. Swap the program folders ----
   Stop-PB
-  if (Test-Path $previous) { Remove-Item -Recurse -Force $previous }
-  if (Test-Path $app) { Rename-Item $app $previous }
-  Rename-Item $incoming $app
+  if (Test-Path $previous) { Retry "Removing $previous" { Remove-Item -Recurse -Force $previous -ErrorAction Stop } }
+  if (Test-Path $app) { Retry "Moving $app to $previous" { Rename-Item $app $previous -ErrorAction Stop } }
+  Retry "Moving $incoming to $app" { Rename-Item $incoming $app -ErrorAction Stop }
   if (-not (Test-Path "$app\deploy\windows\pilot-binder.exe")) { Fail 'The service wrapper (pilot-binder.exe) is missing from the package.' }
 
   # ---- 4. Configuration (first install: key, certificate, settings, setup code; upgrade: kept as it is) ----
@@ -195,9 +206,9 @@ try {
       Stop-PB
       Start-Sleep 3
       $failed = Join-Path $Root 'app.failed'
-      if (Test-Path $failed) { Remove-Item -Recurse -Force $failed }
-      Rename-Item $app $failed
-      Rename-Item $previous $app
+      if (Test-Path $failed) { Retry "Removing $failed" { Remove-Item -Recurse -Force $failed -ErrorAction Stop } }
+      Retry "Moving $app to $failed" { Rename-Item $app $failed -ErrorAction Stop }
+      Retry "Moving $previous to $app" { Rename-Item $previous $app -ErrorAction Stop }
       Write-ServiceXml $app
       if ($stamp) {
         Log "Restoring backup $stamp (taken just before the upgrade, with the service stopped since)."

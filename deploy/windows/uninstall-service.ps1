@@ -18,7 +18,9 @@ if ($svc) {
 Remove-NetFirewallRule -Name 'PilotBinder-HTTPS' -ErrorAction SilentlyContinue
 foreach ($d in 'app', 'app.previous', 'app.failed', 'app.incoming') {
   $p = Join-Path $Root $d
-  if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+  # node.exe may hold files for a few seconds after the service stops: try again for up to a minute.
+  $until = (Get-Date).AddSeconds(60)
+  while ((Test-Path $p) -and (Get-Date) -lt $until) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue; if (Test-Path $p) { Start-Sleep 2 } }
 }
 if ($DeleteData) {
   foreach ($d in 'config', 'data', 'backups') { $p = Join-Path $Root $d; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
