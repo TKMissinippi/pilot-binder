@@ -12,6 +12,7 @@ import { Integrations } from './Integrations';
 import { Tags } from './Tags';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
+import { AccessLevels } from './AccessLevels';
 import { Backscan } from './Backscan';
 import { FormTemplates } from './FormTemplates';
 import { Import } from './Import';
@@ -39,6 +40,7 @@ const ALL: Screen[] = [
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
+  { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access', blurb: 'What each kind of access can do: who approves what, who enters records, who onboards pilots.' },
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
@@ -89,6 +91,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/tags': page = <Tags />; break;
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;
+    case '/access-levels': page = <AccessLevels />; break;
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;
@@ -123,7 +126,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>
           <div style={{ color: 'var(--nav-ink)' }}>{me.name}</div>
-          <div>{ROLE_LABEL[me.role]}{me.fleet ? ` · ${me.fleet}` : ''}</div>
+          <div>{me.roles.filter((r) => r !== 'pilot' || me.roles.length === 1).map((r) => ROLE_LABEL[r] + (r === 'training_captain' && me.fleets.length ? ` · ${me.fleets.join(', ')}` : '')).join(', ')}</div>
+          {me.pilotId != null && <a href="/pilot/" style={{ color: 'var(--nav-muted)', display: 'block', padding: '6px 0' }}>My own binder (pilot app)</a>}
           <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline' }} onClick={onSignOut}>Sign out</button>
         </div>
       </nav>

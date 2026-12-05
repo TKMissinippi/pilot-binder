@@ -11,6 +11,7 @@ import { LocalStore } from '../../src/storage/local.js';
 import { hashPassword } from '../../src/security/auth.js';
 import { updateSettings } from '../../src/lib/settings.js';
 import { tagsForPositions } from '../../src/lib/tags.js';
+import { setLevels } from '../../src/security/levels.js';
 
 export const PW = 'correct horse battery staple';
 
@@ -67,7 +68,9 @@ export async function testApp(over: Partial<Config> = {}, opts: { mailer?: Maile
       },
     };
   }
-  return { app, ctx, db, cfg, dir, mailer, addUser, addPilot, addItem, login, tagId, close: async () => { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  /** Admins approve their own entries by default (Access levels). This sets "needs someone else" for a test of that. */
+  const twoPeopleForAdmins = () => { setLevels(db, 'admin', { approveOwn: 'no' }); };
+  return { app, ctx, db, cfg, dir, mailer, addUser, addPilot, addItem, login, tagId, twoPeopleForAdmins, close: async () => { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 export const pdfBytes = (n = 500) => Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(n)]);

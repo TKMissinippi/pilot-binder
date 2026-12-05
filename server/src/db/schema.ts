@@ -391,4 +391,19 @@ export const MIGRATIONS: string[] = [
   UPDATE training_items SET personal = 0 WHERE name IN ('Respirator', 'G1 Critical Incident Reporting', 'G2 Critical Occurrence Reporting',
     'G3 Internal Disclosure', 'G4 Occurrence Reporting', 'G5 Aviation Occurrence Reporting', 'Blaze 200 aircraft heater', 'Oxygen Booster OB-30');
   `,
+  // 16: a person can hold several kinds of access. users.role stays their highest one (so every "who is an
+  // admin" query still works) and users.fleet their first aircraft; these two tables hold what they hold besides:
+  // further roles (a chief pilot who is also a training captain) and every aircraft a training captain trains on.
+  // Anyone with a binder is also its pilot, without a row here. Read and written only through security/access.ts.
+  `
+  CREATE TABLE user_roles (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('admin','chief_pilot','training_captain')), PRIMARY KEY (user_id, role));
+  CREATE TABLE user_fleets (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, fleet TEXT NOT NULL, PRIMARY KEY (user_id, fleet));
+  INSERT INTO user_fleets (user_id, fleet) SELECT id, fleet FROM users WHERE role = 'training_captain' AND fleet IS NOT NULL;
+  `,
+  // 17: a record approved by the person who entered it, where their access is set to allow that (Access levels).
+  // Kept on the record so the binder and the audit pack say so for as long as the record exists.
+  `
+  ALTER TABLE records ADD COLUMN self_approved INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

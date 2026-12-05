@@ -3,9 +3,31 @@
 import type { DB } from '../db/db.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf } from '../lib/tags.js';
 import { suppliedByOf } from '../lib/binder.js';
+import { levelReader } from './levels.js';
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
-export interface Actor { id: number; role: Role; fleet: string | null; pilotId: number | null; name: string; }
+/** A person can hold several kinds of access at once (a line pilot who is also a training captain on two aircraft,
+ *  a chief pilot who also trains). `roles` is everything they hold, `role` the highest of them, `fleets` the
+ *  aircraft they are a training captain on. Anyone with a binder holds 'pilot' for that binder. */
+export interface Actor { id: number; role: Role; roles: Role[]; fleets: string[]; pilotId: number | null; name: string; }
+
+/** Highest first. An auditor is never combined with anything else (routes/admin.ts refuses it). */
+export const ROLE_RANK: Role[] = ['admin', 'chief_pilot', 'auditor', 'training_captain', 'pilot'];
+export const primaryRole = (roles: Role[]): Role => ROLE_RANK.find((r) => roles.includes(r)) ?? 'pilot';
+
+export function makeActor(o: { id: number; name: string; roles: Role[]; fleets?: string[]; pilotId?: number | null }): Actor {
+  const pilotId = o.pilotId ?? null;
+  const held = new Set<Role>(o.roles);
+  if (pilotId != null) held.add('pilot');
+  const roles = ROLE_RANK.filter((r) => held.has(r));
+  return { id: o.id, name: o.name, role: primaryRole(roles), roles, fleets: held.has('training_captain') ? [...new Set(o.fleets ?? [])] : [], pilotId };
+}
+
+/** Which of their roles decides what this person sees in one pilot's binder. It differs from `role` in one case:
+ *  a training captain looking at their own binder sees it as its pilot does (their own medical, but not the
+ *  scores and comments on their own checks), never as the training captain of their own records. */
+export const hatFor = (a: Actor, pilotId: number | null | undefined): Role =>
+  a.role === 'training_captain' && a.pilotId != null && a.pilotId === pilotId ? 'pilot' : a.role;
 
 export type Action =
   | 'settings.manage' | 'users.manage' | 'tags.manage' | 'training.manage' | 'reminders.manage' | 'import.run' | 'backscan.run'
@@ -26,41 +48,72 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
 
   const itemFleets = db.prepare(`SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL`);
   const itemInfo = db.prepare('SELECT personal FROM training_items WHERE id = ?');
+  // What an admin has chosen on the Access levels page, for the rules that are a choice (security/levels.ts).
+  const level = levelReader(db);
 
   const captainCoversPilot = (a: Actor, pilotId?: number) => {
-    if (!a.fleet || pilotId == null) return false;
+    if (!a.fleets.length || pilotId == null) return false;
     const g = loadTagGraph(db);
-    return fleetsOf(g, pilotEffectiveTags(db, pilotId, g)).has(a.fleet);
+    const flown = fleetsOf(g, pilotEffectiveTags(db, pilotId, g));
+    return a.fleets.some((f) => flown.has(f));
   };
   const captainCoversItem = (a: Actor, itemId?: number) => {
     if (itemId == null) return false;
     const info = itemInfo.get(itemId) as { personal: number } | undefined;
     if (!info || info.personal) return false;                     // never medical or identity documents
     const fleets = (itemFleets.all(itemId) as { fleet: string }[]).map((r) => r.fleet);
-    return fleets.length === 0 || fleets.includes(a.fleet!);      // general items (no fleet) or their own fleet
+    return fleets.length === 0 || fleets.some((f) => a.fleets.includes(f)); // general items (no fleet) or their own fleets
   };
   const own = (a: Actor, pilotId?: number) => a.pilotId != null && a.pilotId === pilotId;
 
+  /** Everything any one of their roles allows. Each role's own limits hold inside it, so holding more roles never
+   *  loosens one: no role lets anyone approve their own record, only a role set to allow it on the Access levels
+   *  page approves what its holder entered (never a training captain or a pilot), and the training captain role
+   *  never opens a personal document, whoever holds it. */
   function can(a: Actor, action: Action, ctx: Ctx = {}): boolean {
-    if (a.role === 'admin') {
-      // Nobody approves a record they entered, admins included.
-      if ((action === 'record.approve' || action === 'form.approve') && ctx.record && ctx.record.entered_by === a.id) return false;
+    return a.roles.some((role) => canAs(role, a, action, ctx));
+  }
+
+  function canAs(role: Role, a: Actor, action: Action, ctx: Ctx): boolean {
+    const approving = action === 'record.approve' || action === 'form.approve';
+    // A record about themselves always needs someone else, whatever they hold. One they entered needs someone
+    // else unless their access is set to approve its own entries.
+    const aboutSelf = !!ctx.record && a.pilotId != null && ctx.record.pilot_id === a.pilotId;
+    const ownEntry = !!ctx.record && ctx.record.entered_by === a.id;
+    if (role === 'admin') {
+      if (approving && ctx.record) return !aboutSelf && (!ownEntry || level('admin', 'approveOwn') === 'yes');
       return true;
     }
+    if (role === 'chief_pilot') {
+      const on = (key: string) => level('chief_pilot', key) !== 'no';
+      switch (action) {
+        case 'record.approve': case 'form.approve':
+          return !!ctx.record && !aboutSelf && (ownEntry ? on('approveOwn') : level('chief_pilot', 'approveOthers') === 'all');
+        case 'record.markNa': case 'record.override': return on('naOverride');
+        case 'pilots.onboard': case 'pilots.offboard': return on('onboard');
+        case 'record.create': case 'document.upload': return on('enterRecords');
+        case 'form.fill': case 'form.sign': return on('checkForms');
+        case 'pilot.approveProfile': return on('profileApprove');
+        case 'pilot.viewProfile': return on('profileView');
+        case 'auditpack.export': return on('auditPacks');
+        case 'pilot.editProfile': return false;
+      }
+      return !ADMIN_ONLY.includes(action); // sees every binder, medicals included
+    }
     if (ADMIN_ONLY.includes(action)) return false;
-    switch (a.role) {
-      case 'chief_pilot':
-        if (action === 'record.approve' || action === 'form.approve') return !!ctx.record && ctx.record.entered_by !== a.id && ctx.record.pilot_id !== a.pilotId;
-        if (action === 'pilot.editProfile') return false;
-        return true; // sees every binder, medicals included; enters and signs records
+    switch (role) {
       case 'training_captain':
+        // Their own binder is theirs as a pilot (the 'pilot' case), never as its training captain.
+        if (own(a, ctx.pilotId)) return false;
         switch (action) {
           case 'pilots.list': case 'dashboard.view': case 'currency.view': return true;
           case 'pilot.view': return captainCoversPilot(a, ctx.pilotId);
           case 'record.view': case 'record.create': case 'document.view': case 'document.upload': case 'form.fill': case 'form.sign':
+            if ((action === 'record.create' || action === 'document.upload') && level('training_captain', 'enterRecords') === 'no') return false;
+            if ((action === 'form.fill' || action === 'form.sign') && level('training_captain', 'checkForms') === 'no') return false;
             return captainCoversPilot(a, ctx.pilotId) && (ctx.itemId == null ? action !== 'record.create' : captainCoversItem(a, ctx.itemId));
           case 'record.approve': case 'form.approve':
-            return !!ctx.record && ctx.record.entered_by !== a.id && ctx.record.pilot_id !== a.pilotId && captainCoversPilot(a, ctx.pilotId) && captainCoversItem(a, ctx.itemId);
+            return level('training_captain', 'approveOthers') === 'fleet' && !!ctx.record && !ownEntry && !aboutSelf && captainCoversPilot(a, ctx.pilotId) && captainCoversItem(a, ctx.itemId);
           default: return false;
         }
       case 'auditor':
@@ -92,7 +145,7 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
     return (itemId) => {
       if (!personal.has(itemId) || personal.get(itemId)) return false;
       const f = fleets.get(itemId) ?? [];
-      return f.length === 0 || f.includes(a.fleet!);
+      return f.length === 0 || f.some((x) => a.fleets.includes(x));
     };
   }
 
@@ -102,16 +155,21 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
    *  (No items: a loose document; the caller applies the uploaded-by rule.) */
   function canSeeDocumentOf(a: Actor, pilotId: number, itemIds: number[]): boolean {
     if (!itemIds.length) return can(a, 'document.view', { pilotId });
-    switch (a.role) {
-      case 'training_captain': return captainCoversPilot(a, pilotId) && itemIds.every((id) => captainCoversItem(a, id));
-      case 'pilot': return own(a, pilotId) && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
-      default: return itemIds.every((itemId) => can(a, 'document.view', { pilotId, itemId }));
-    }
+    // One role must allow every item: two roles never add up to open a document neither opens alone.
+    return a.roles.some((role) => {
+      switch (role) {
+        case 'training_captain': return !own(a, pilotId) && captainCoversPilot(a, pilotId) && itemIds.every((id) => captainCoversItem(a, id));
+        case 'pilot': return own(a, pilotId) && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
+        default: return itemIds.every((itemId) => canAs(role, a, 'document.view', { pilotId, itemId }));
+      }
+    });
   }
 
   function assert(a: Actor, action: Action, ctx: Ctx = {}) {
     if (!can(a, action, ctx)) throw new Forbidden(`Not allowed: ${action}`);
   }
-  return { can, assert, captainItems, canSeeDocumentOf };
+  /** Whether any access this person holds is set to approve records they entered themselves. */
+  const approvesOwnEntries = (a: Actor) => a.roles.some((r) => (r === 'admin' || r === 'chief_pilot') && level(r, 'approveOwn') === 'yes');
+  return { can, assert, captainItems, canSeeDocumentOf, approvesOwnEntries };
 }
 export type Policy = ReturnType<typeof makePolicy>;

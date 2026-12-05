@@ -1,6 +1,6 @@
-// Users and access: invite staff and auditors from the screen, change roles (signs the person out),
+// Users and access: invite staff and auditors from the screen, give and take access as chips (signs the person out),
 // turn someone off, and the guards around the last admin.
-import { test, expect, ADMIN, anon, pageAs, signIn, today, uniq } from '../lib';
+import { test, expect, ADMIN, anon, pageAs, signIn, tagId, today, uniq } from '../lib';
 
 async function makeUser(admin: any, role: string, extra: any = {}) {
   const name = uniq(`E2E ${role}`);
@@ -10,7 +10,7 @@ async function makeUser(admin: any, role: string, extra: any = {}) {
   return { id: r.id as number, email, name };
 }
 
-test('invite a training captain and an auditor from the screen', async ({ browser }) => {
+test('invite a training captain on two aircraft and an auditor from the screen', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   await page.goto('/users');
   await page.getByRole('button', { name: 'Invite staff or auditor' }).click();
@@ -18,51 +18,120 @@ test('invite a training captain and an auditor from the screen', async ({ browse
   const tcName = uniq('Casey TC');
   await dlg.getByLabel('Name', { exact: true }).fill(tcName);
   await dlg.getByLabel('Email', { exact: true }).fill(`${tcName.replace(/\W+/g, '.').toLowerCase()}@demo.local`);
-  await dlg.getByRole('combobox', { name: 'Role' }).selectOption('training_captain');
-  await dlg.getByRole('combobox', { name: 'Fleet' }).selectOption('C550');
+  await expect(dlg.getByRole('button', { name: 'Send invite' })).toBeDisabled(); // no access chosen yet
+  await dlg.getByRole('button', { name: 'Training Captain' }).click();
+  await expect(dlg.getByRole('button', { name: 'Send invite' })).toBeDisabled(); // a training captain needs an aircraft
+  await dlg.getByRole('button', { name: 'C550', exact: true }).click();
+  await dlg.getByRole('button', { name: 'C208B', exact: true }).click();
+  await expect(dlg.getByTestId('access-can')).toContainText('pilots flying the C550 or C208B');
+  await expect(dlg.getByTestId('access-cannot')).toContainText("Open anyone else's medical, passport");
   await dlg.getByRole('button', { name: 'Send invite' }).click();
   await expect(page.getByRole('status')).toContainText('/welcome#');
   const u = (await api.get<any[]>('/users')).find((x) => x.name === tcName)!;
-  expect(u).toMatchObject({ role: 'training_captain', fleet: 'C550', status: 'invited' });
+  expect(u).toMatchObject({ role: 'training_captain', roles: ['training_captain'], fleets: ['C550', 'C208B'], status: 'invited' });
+  const row = page.locator('tr', { hasText: tcName });
+  await expect(row).toContainText('Training Captain · C550');
+  await expect(row).toContainText('Training Captain · C208B');
 
   await page.getByRole('button', { name: 'Invite staff or auditor' }).click();
   const audName = uniq('TC Inspector');
   await dlg.getByLabel('Name', { exact: true }).fill(audName);
   await dlg.getByLabel('Email', { exact: true }).fill(`${audName.replace(/\W+/g, '.').toLowerCase()}@demo.local`);
-  await dlg.getByRole('combobox', { name: 'Role' }).selectOption('auditor');
+  await dlg.getByRole('button', { name: 'Auditor', exact: true }).click();
   await expect(dlg.getByRole('button', { name: 'Send invite' })).toBeDisabled();
   await dlg.getByLabel('Access ends').fill(today(14));
   await dlg.getByRole('button', { name: 'Send invite' }).click();
   await expect(page.getByRole('status')).toContainText('/welcome#');
   expect((await api.get<any[]>('/users')).find((x) => x.name === audName)!.access_expires_at).toContain(today(14));
+  // The filter chips show who holds what.
+  await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Auditor · / }).click();
+  await expect(page.locator('tr', { hasText: audName })).toBeVisible();
+  await expect(page.locator('tr', { hasText: tcName })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('changing a role or turning someone off signs them out everywhere', async ({ browser }) => {
+test('a line pilot is made a training captain from the screen, keeps their own binder, and can be put back', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  const name = uniq('E2E Upgrade');
+  const email = `${name.replace(/\W+/g, '.').toLowerCase()}@demo.local`;
+  const on = await admin.post('/pilots', { name, email, tagIds: [await tagId(admin, 'BE20'), await tagId(admin, 'Captain')] });
+  await (await anon()).post('/auth/redeem', { token: on.link.split('#')[1], password: 'Pilot passphrase 2026!' });
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/users');
+  await page.getByRole('searchbox').fill(name);
+  const row = page.locator('tr', { hasText: name });
+  await expect(row).toContainText('Pilot');
+  await expect(row).toContainText('BE20 Captain');
+  await row.getByRole('button', { name: `Change ${name}` }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByRole('button', { name: 'Pilot', exact: true })).toBeDisabled(); // comes with the binder
+  await expect(dlg.getByRole('button', { name: /^Save and sign/ })).toBeDisabled();     // nothing changed yet
+  await dlg.getByRole('button', { name: 'Training Captain' }).click();
+  await expect(dlg.getByRole('button', { name: /^Save and sign/ })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'BE20', exact: true }).click();
+  await dlg.getByRole('button', { name: 'C208B', exact: true }).click();
+  await expect(dlg.getByTestId('access-can')).toContainText('pilots flying the BE20 or C208B');
+  await expect(dlg.getByTestId('access-can')).toContainText('their own binder');
+  await dlg.getByRole('button', { name: /^Save and sign/ }).click();
+  await expect(page.getByRole('status')).toContainText('access changed');
+  await expect(row).toContainText('Training Captain · BE20');
+  await expect(row).toContainText('Training Captain · C208B');
+
+  // They now reach other BE20 pilots' training, never a medical, and their own binder in full as its pilot.
+  const tc = await signIn(email, 'Pilot passphrase 2026!');
+  const me = await tc.get('/me');
+  expect(me).toMatchObject({ role: 'training_captain', roles: ['training_captain', 'pilot'], fleets: ['BE20', 'C208B'] });
+  const others = (await tc.get<any[]>('/pilots')).filter((p) => p.id !== me.pilotId);
+  expect(others.length).toBeGreaterThan(0);
+  const other = await tc.get(`/pilots/${others[0].id}`);
+  expect(other.sections.flatMap((s: any) => s.items).some((i: any) => i.personal)).toBe(false);
+  expect((await tc.call('GET', `/pilots/${others[0].id}/profile`)).status).toBe(403);
+  const mine = await tc.get(`/pilots/${me.pilotId}`);
+  expect(mine.sections.flatMap((s: any) => s.items).some((i: any) => i.personal)).toBe(true);
+  expect((await tc.call('GET', '/my/binder')).status).toBe(200);
+  expect((await tc.call('GET', '/users')).status).toBe(403);
+
+  // Taken away again: back to a plain pilot, signed out by the change.
+  await row.getByRole('button', { name: `Change ${name}` }).click();
+  await dlg.getByRole('button', { name: 'Training Captain' }).click();
+  await dlg.getByRole('button', { name: /^Save and sign/ }).click();
+  await expect(page.getByRole('status')).toContainText('access changed');
+  expect((await tc.call('GET', '/me')).status).toBe(401);
+  expect((await (await signIn(email, 'Pilot passphrase 2026!')).get('/me')).roles).toEqual(['pilot']);
+  expect(errors).toEqual([]);
+});
+
+test('changing access or turning someone off signs them out everywhere', async ({ browser }) => {
   const admin = await signIn(ADMIN);
   const u = await makeUser(admin, 'chief_pilot');
   const s1 = await signIn(u.email, 'Staff passphrase 2026!');
   const s2 = await signIn(u.email, 'Staff passphrase 2026!');
+  // An auditor only reads, for a set time: it is never added to someone's other access.
+  expect((await admin.call('PATCH', `/users/${u.id}`, { roles: ['chief_pilot', 'auditor'] })).status).toBe(400);
   const { page } = await pageAs(browser, ADMIN);
   await page.goto('/users');
   await page.getByRole('searchbox').fill(u.name);
-  await page.getByRole('combobox', { name: `Role for ${u.name}` }).selectOption('auditor');
-  await expect(page.getByRole('status').or(page.locator('.flash.err'))).toBeVisible();
-  // An auditor must have an end date, so this change is refused, or it went through and signed them out.
-  const after = (await admin.get<any[]>('/users')).find((x) => x.id === u.id)!;
-  if (after.role === 'auditor') expect(after.access_expires_at).toBeTruthy();
-  await admin.patch(`/users/${u.id}`, { role: 'training_captain', fleet: 'BE20' });
+  const row = page.locator('tr', { hasText: u.name });
+  await row.getByRole('button', { name: `Change ${u.name}` }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Chief Pilot' }).click();
+  await dlg.getByRole('button', { name: 'Training Captain' }).click();
+  await dlg.getByRole('button', { name: 'BE20', exact: true }).click();
+  await dlg.getByRole('button', { name: /^Save and sign/ }).click();
+  await expect(page.getByRole('status')).toContainText('access changed');
   expect((await s1.call('GET', '/me')).status).toBe(401);
   expect((await s2.call('GET', '/me')).status).toBe(401);
   const s3 = await signIn(u.email, 'Staff passphrase 2026!');
   expect((await s3.get('/me')).role).toBe('training_captain');
-  await page.reload();
-  await page.getByRole('searchbox').fill(u.name);
-  await page.locator('tr', { hasText: u.name }).getByRole('button', { name: 'Turn off' }).click();
+  await row.getByRole('button', { name: `Change ${u.name}` }).click();
+  await dlg.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByText(`${u.name} turned off and signed out.`)).toBeVisible();
   expect((await s3.call('GET', '/me')).status).toBe(401);
   expect((await (await anon()).call('POST', '/auth/signin', { email: u.email, password: 'Staff passphrase 2026!' })).status).toBe(401);
-  await page.locator('tr', { hasText: u.name }).getByRole('button', { name: 'Turn on' }).click();
+  await expect(row).toContainText('Turned off');
+  await row.getByRole('button', { name: `Change ${u.name}` }).click();
+  await dlg.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText(`${u.name} turned back on.`)).toBeVisible();
   await signIn(u.email, 'Staff passphrase 2026!');
 });
 

@@ -13,7 +13,7 @@ interface ProfileChange { id: number; pilot_id: number; pilot: string; field: st
 
 export function Approvals({ me }: { me: Me }) {
   const q = useLoad(() => api.get<Pending[]>('/approvals'));
-  const pc = useLoad(() => (me.role === 'admin' || me.role === 'chief_pilot' ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
+  const pc = useLoad(() => (me.can.approveProfile ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
   const [selId, setSelId] = useState<number | null>(null);
   // What is typed belongs to the record it was typed for: it never carries over to another record, whether
   // another row is picked or the queue changes underneath (someone else decided the record shown).
@@ -63,7 +63,7 @@ export function Approvals({ me }: { me: Me }) {
 
   return (
     <>
-      <div><h1>Approval queue</h1><div className="muted small">You can't approve a record you entered yourself.</div></div>
+      <div><h1>Approval queue</h1><div className="muted small">{me.can.approveOwnEntries ? 'Records you entered yourself are marked. Approving one skips the second check, and the audit pack says so.' : "You can't approve a record you entered yourself."}</div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       {(pc.data?.length ?? 0) > 0 && (
@@ -88,7 +88,7 @@ export function Approvals({ me }: { me: Me }) {
                 <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} />
                 <button onClick={() => pick(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
                   <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section}{r.completed_on ? ` · completed ${fmt(r.completed_on)}` : ''}{r.replaces_id ? ' · correction' : ''}</div>
-                  <div className="tiny muted">{r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}{r.source === 'paper' ? ' · from the paper binder' : ''}</div>
+                  <div className="tiny muted">{r.entered_by_id === me.id ? <b className="warn-text">Entered by you</b> : r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}{r.source === 'paper' ? ' · from the paper binder' : ''}</div>
                 </button>
               </div>
             ))}
@@ -97,6 +97,7 @@ export function Approvals({ me }: { me: Me }) {
             <section className="card col" style={{ flex: '2 1 420px', scrollMarginTop: 12 }} ref={detail} key={sel.id}>
               <h2>{sel.item}</h2>
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
+              {sel.canApprove && sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this record. Approving it yourself skips the second check, and the audit pack will say it was entered and approved by the same person.</div>}
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
               {sel.document_id ? (sel.document_mime?.startsWith('image/')
                 // A photo in an iframe shows at full size (only its corner fits): fit it to the box as PDFs are.
