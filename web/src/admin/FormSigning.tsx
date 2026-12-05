@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, FormField } from '../types';
 import { FieldInput, SignaturePad, dateField, resultField, resultOf, type SignatureHandle } from './CheckForm';
 
@@ -157,7 +157,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
                 ? <li>An outside signature does not approve the record: it waits in the approval queue for a second person.</li>
                 : <li>Your signature also approves the record.</li>)}
             </ul>
-            {res === 'pass' && calc && calc.steps.length > 0 && <ol className="steps">{calc.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
+            {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
           </div>
         )}
         {step != null && sub.outside && sub.canBringOutsider && !inPerson && (

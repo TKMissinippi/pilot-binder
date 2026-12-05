@@ -1,0 +1,74 @@
+// The audit log in plain sentences ("Demo Chief Pilot approved Medical certificate for Alex Gauthier"), for the Audit
+// log screen and the audit pack. The stored entry is unchanged (it is part of the tamper-evident chain); this only
+// reads it. Names are looked up now, so a renamed tag shows its current name.
+import type { DB } from '../db/db.js';
+
+export interface AuditRow { id: number; at: string; actor_label: string; action: string; entity: string | null; entity_id: string | null; detail: string | null }
+
+const VERB: Record<string, string> = {
+  'auth.signin': 'signed in', 'auth.signin_failed': 'failed to sign in (wrong password or unknown email)', 'auth.signout': 'signed out',
+  'auth.locked': 'was locked out after too many wrong passwords', 'auth.password_set': 'set a new password', 'auth.password_ok': 'confirmed their password',
+  'auth.code_failed': 'entered a wrong two-step code', 'auth.entra_linked': 'linked their Microsoft account', 'auth.reset_requested': 'asked for a password reset link',
+  'auth.reset_sent': 'was emailed a password reset link', 'auth.reset_send_failed': 'could not be emailed a password reset link', 'auth.reset_suppressed': 'asked for a reset link (not sent)',
+  'record.created': 'added', 'record.submitted': 'sent {s} from the phone', 'record.approved': 'approved', 'record.rejected': 'sent back',
+  'record.correction_created': 'entered a correction to', 'record.date_corrected': 'approved with a corrected date', 'record.override': 'set an expiry by hand on',
+  'document.uploaded': 'uploaded a document', 'document.viewed': 'opened a document', 'document.searched': 'searched inside documents', 'document.text_retry': 'asked the server to read documents again',
+  'pilot.onboarded': 'onboarded', 'pilot.offboarded': 'offboarded', 'pilot.reinstated': 'reinstated', 'pilot.tags_changed': 'changed the tags of', 'pilot.synced': 'synced the training of',
+  'profile.updated': 'changed the personal details of', 'profile.change_approved': 'approved a personal details change for', 'profile.change_declined': 'declined a personal details change for',
+  'item.marked_not_applicable': 'marked an item not applicable for', 'item.not_applicable_removed': 'made an item required again for',
+  'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'backscan.sheets_printed': 'printed separator sheets for',
+  'user.invited': 'invited', 'user.updated': 'changed the account of', 'user.unlocked': 'unlocked', 'user.password_reset_issued': 'issued a password reset link for',
+  'user.two_step_reset': 'reset two-step sign-in for', 'user.sessions_revoked': 'signed {s} out of every device', 'user.admin_created': 'created the admin account',
+  'tag.created': 'created the tag', 'tag.updated': 'changed the tag', 'tag.deleted': 'deleted the tag', 'recover.tag_restored': 'brought back from a backup the tag',
+  'training.created': 'created the training item', 'training.updated': 'changed the training item',
+  'form.signed': 'signed a check form', 'form.step_signed': 'signed a step of a check form', 'form.failed': 'filed a failed check form', 'form.sent_back': 'sent back a check form',
+  'form.viewed': 'opened a check form', 'form.outside_invited': 'invited an outside person to sign a check form', 'form.outside_code_sent': 'was emailed a signing code',
+  'form.outside_code_wrong': 'entered a wrong signing code', 'form.outside_verified': 'confirmed their signing code',
+  'form_template.created': 'created the check form', 'form_template.updated': 'changed the check form', 'form_template.published': 'published the check form',
+  'form_template.retired': 'retired the check form', 'form_template.restored': 'restored the check form', 'form_template.deleted': 'deleted the check form',
+  'form_template.uploaded': 'uploaded a blank PDF form', 'form_template.pdf_replaced': 'replaced the blank PDF of', 'form_template.permissions_changed': 'changed who can use the check form',
+  'settings.updated': 'changed the settings', 'settings.key_copies_confirmed': 'confirmed where the master key copies are kept',
+  'reminder.created': 'created a reminder rule', 'reminder.updated': 'changed a reminder rule', 'reminder.disabled': 'turned off a reminder rule',
+  'reminders.run': 'sent the day’s reminders', 'reminders.run_now': 'sent today’s reminders now', 'reminders.retry': 'retried reminders that failed to send',
+  'import.previewed': 'previewed a spreadsheet import', 'import.applied': 'imported a spreadsheet',
+  'backscan.uploaded': 'uploaded a scanned paper binder', 'backscan.filed': 'filed a document from a scanned binder', 'backscan.discarded': 'discarded a scanned binder',
+  'backscan.finished': 'finished filing a scanned binder', 'backscan.viewed': 'opened a scanned binder', 'backscan.split_changed': 'changed how a scanned binder is split',
+  'backup.verified': 'checked a backup (it restored correctly)', 'backup.verify_failed': 'found a backup that did not restore', 'backup.failed': 'ran a backup that failed',
+  'backup.offsite_failed': 'could not copy the backup off the server', 'backup.binders_exported': 'made a readable copy of every binder', 'recover.compared': 'compared the current data with a backup',
+  'storage.reconcile_run': 'checked document storage', 'storage.issue_resolved': 'marked a storage issue resolved', 'health.checked': 'ran the server health check',
+  'mail.test': 'sent a test email', 'push.subscribed': 'turned on phone notifications', 'push.unsubscribed': 'turned off phone notifications', 'push.test': 'sent a test notification', 'push.sent': 'sent a phone notification',
+  'security.malware_blocked': 'tried to upload a file the virus scan blocked', 'security.scan_failed': 'uploaded a file the virus scan could not check',
+  'security.master_key_changed': 'changed the master key', 'beta.reset': 'reset the beta demo data',
+  'aerostudies.connected': 'connected AeroStudies', 'aerostudies.disconnected': 'disconnected AeroStudies', 'aerostudies.sync': 'brought in courses from AeroStudies',
+  'aerostudies.filed': 'filed a course from AeroStudies', 'aerostudies.needs_approval': 'put an AeroStudies course in the approval queue', 'aerostudies.settings': 'changed the AeroStudies settings',
+};
+
+const nameOf = (db: DB, sql: string, id: unknown): string | null => { try { return ((db.prepare(sql).get(id) as any)?.n as string) ?? null; } catch { return null; } };
+
+/** Who or what the entry is about, as a name. */
+function subject(db: DB, r: AuditRow, d: any): string | null {
+  const id = r.entity_id;
+  const pilot = (pid: unknown) => (pid != null ? nameOf(db, 'SELECT name n FROM pilots WHERE id = ?', pid) : null);
+  switch (r.entity) {
+    case 'pilot': return pilot(id);
+    case 'user': return nameOf(db, 'SELECT name n FROM users WHERE id = ?', id);
+    case 'tag': return nameOf(db, 'SELECT name n FROM tags WHERE id = ?', id) ?? d?.name ?? null;
+    case 'training_item': return nameOf(db, 'SELECT name n FROM training_items WHERE id = ?', id) ?? d?.name ?? null;
+    case 'form_template': return nameOf(db, 'SELECT name n FROM form_templates WHERE id = ?', id) ?? d?.name ?? null;
+    case 'record': return nameOf(db, "SELECT i.name || ' for ' || p.name n FROM records r JOIN training_items i ON i.id = r.item_id JOIN pilots p ON p.id = r.pilot_id WHERE r.id = ?", id);
+    case 'document': { const p = nameOf(db, "SELECT p.name n FROM documents d JOIN pilots p ON p.id = d.pilot_id WHERE d.id = ?", id) ?? pilot(d?.pilotId); return p ? `of ${p}` : null; }
+    case 'form_submission': return nameOf(db, "SELECT t.name || ' for ' || p.name n FROM form_submissions s JOIN form_templates t ON t.id = s.template_id JOIN pilots p ON p.id = s.pilot_id WHERE s.id = ?", id);
+    default: return d?.pilotId != null ? pilot(d.pilotId) : null;
+  }
+}
+
+export function auditSentence(db: DB, r: AuditRow): string {
+  let d: any = null;
+  try { d = r.detail ? JSON.parse(r.detail) : null; } catch { /* not JSON */ }
+  const verb = VERB[r.action] ?? r.action.replace(/[._]/g, ' ');
+  const who = r.actor_label.replace(/^outside signer: (.*) <.*>$/, '$1 (outside signer)');
+  const what = subject(db, r, d);
+  const extra = r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}` : '';
+  const body = verb.includes('{s}') ? verb.replace(' {s}', what ? ` ${what}` : '') : `${verb}${what ? ` ${what}` : ''}`;
+  return `${who} ${body}${extra}.`;
+}

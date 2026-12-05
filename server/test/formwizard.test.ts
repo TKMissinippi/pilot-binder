@@ -127,7 +127,9 @@ describe('form templates from PDFs: draft, publish, versions, filling', () => {
     for (const v of ['Pat Example', 'DEMO-998877', 'BE20 C-DEMO', 'Left (PIC)', 'Smooth single-engine approach.']) expect(p1).toContain(v);
     expect(p2).toContain('Signing record');
     expect(p2).toContain('DEMO PPC (version 1)');
-    expect(p2).toMatch(/Examiner: chief, signed \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+    // Local time (the install's time zone), not UTC, and the company name at the top.
+    expect(p2).toMatch(/Examiner: chief, signed [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M [A-Z]{2,5}/);
+    expect(p2).toContain('Missinippi Airways');
     expect(p2).toMatch(/SHA-256\): [0-9a-f]{64}/);
     expect(pdfActiveContent(filled)).toEqual([]);
   });

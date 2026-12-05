@@ -4,6 +4,25 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (office screens decluttered, from the 5 December audit)
+- **Dashboard**: IT items (backups, storage, master key) are one line, "N server items for IT to look at", pointing to Admin tools, instead of a red box mixing them with approvals. Approvals waiting are a blue link to the queue. The status column is gone: the date's "in 27 days" is coloured instead.
+- **Binder**: rows no longer repeat "Required because of… · filed by…" and "v1" (both are in History). Add record is blue only on rows that need action. A key explains the section dots. No red "Not done" tag on a binder still being filled (also in the Library): the bar says it.
+- **Which items ground a pilot**: Training has a "Grounds pilot" column and a picker, with a one-click suggestion from the CARs (licence, medical, radio, PPC/PCC, type, emergency, AS&GH, surface contamination, company indoctrination, CRM, dangerous goods, fatigue). Crew currency says Ready / Not ready instead of Legal / Not legal.
+- **Training**: "Who needs it" reads "All pilots", "BE20 only" or "C550 (all seats)" instead of every position listed.
+- **Expiry working** is folded under "How was this worked out?" on screen (record, approval queue, check forms). The audit pack still prints it in full.
+- **Audit log** in plain sentences ("Demo Chief Pilot approved Medical certificate for Alex Gauthier."), with the raw entry under Details. The audit pack's trail uses the same sentences.
+- **Users and access**: one Sign-in column instead of status, two-step and last sign-in; on iPad portrait the buttons sit under each person instead of running off the edge.
+- Shorter page subtitles; IT wording (pb.ps1, PB_ settings, Render) moved under "For IT" on Admin settings and AeroStudies.
+- Printed check forms and the audit pack carry the company name and logo, and times are in local time (the install's time zone) instead of UTC.
+
+### Fixed (5 December audit)
+- Buttons at least 44px tall on touch screens (were 34px on binder, tags and users screens).
+- A mangled outside-signing link says "This signing link does not work" instead of "Some fields are not valid."
+- Onboard a pilot says what is missing beside "Create binder and send invite" instead of only greying it out.
+- Personal details said "Waiting for approval: dob"; now "date of birth".
+- Admin tools said Users and access onboards and offboards pilots; it says where they are done.
+- One AeroStudies switch was smaller than the others.
+
 ### Added
 - **One reminder email a day per person** (from the full audit): instead of one email per item at 90, 60, 30 and 7 days and on the day, with the chief pilot copied on every one (29 emails in one morning for the 10 demo pilots), each person gets one summary that morning. A pilot's lists what they need to send and, separately, what the office books and files; the chief pilot, training captains and admins get one roll-up of every pilot, overdue first. In-app reminders still come one per item. Office-filed items no longer tell the pilot to "book the renewal and upload the new record" (the old default wording is replaced on start-up unless it was edited). The Reminders page shows one row per person (Pilot, Chief Pilot, ...) with the summary they would get, instead of a row per notice with labels like "chief_pilot (email)".
 - **Drawing fields on a form** (form wizard, part 3): for a PDF with no fillable fields (a scanned or flat form), admins draw a box on the preview for each answer, then name it and choose its kind; boxes can be dragged, resized from the corner or with the keyboard, drawn again, or taken off the form. Signed answers are printed inside their boxes on the original page: tick boxes as an X, long text wrapped from the top of its box, signatures in their box. A fillable PDF's own fields stay where the PDF puts them.

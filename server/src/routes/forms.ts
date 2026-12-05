@@ -11,6 +11,7 @@ import {
   type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
 import { readFormPdf, sanitizeFormPdf, fillFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
+import { brandFor } from '../lib/branding.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
 import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
@@ -305,8 +306,8 @@ export async function formRoutes(app: FastifyInstance) {
     }));
     const answers = Object.fromEntries(fields.filter((f) => f.type !== 'signature').map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
     const pdf = t.pdf_sha256
-      ? await fillFormPdf({ original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers })
-      : await renderFormPdf({ template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers });
+      ? await fillFormPdf({ original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) })
+      : await renderFormPdf({ template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) });
     if (itemId != null && result === 'pass') previewExpiry(db, key, { pilotId: sub.pilot_id, itemId, completedOn });
     const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any).section_id : null;
     const starter = db.prepare('SELECT id, name FROM users WHERE id = ?').get(sub.created_by) as { id: number; name: string };

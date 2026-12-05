@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, SyncChange, TagInfo } from '../types';
-import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso } from '../ui';
+import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
 
@@ -38,7 +38,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           <div className="col" style={{ gap: 4 }}>
             <h1>{p.name}</h1>
             <div className="small muted">{positions.join(' and ') || 'No position yet'} · {p.licenceType}{p.status === 'offboarded' ? ` · Offboarded ${fmt(p.offboardedAt)}` : p.onboardedAt ? ` · Onboarded ${fmt(p.onboardedAt)}` : ''}</div>
-            <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}<StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} /></div>
+            <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}{p.overall !== 'missing' && <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</div>
             {p.progress.total > 0 && <div style={{ maxWidth: 420, marginTop: 4 }} data-testid="binder-progress"><ProgressBar p={p.progress} /></div>}
           </div>
         </div>
@@ -99,6 +99,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
 }
 
 const WORST = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file', 'na'] as const;
+const NEEDS_ACTION = new Set(['expired', 'missing', 'due30']);
 const DOT: Record<string, string> = { expired: 'var(--bad)', missing: 'var(--bad)', due30: 'var(--warn)', pending: 'var(--info)', due60: '#93370D', due90: '#93370D' };
 
 function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEnter: boolean; onRecord: (i: BinderItem) => void; onHistory: (i: BinderItem) => void; onNa: (i: BinderItem) => void }) {
@@ -151,6 +152,14 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
             </button>
           );
         })}
+        <div className="sec-key" aria-label="What the marks mean">
+          <span><i className="dot" style={{ background: 'var(--bad)' }} />Expired or not done</span>
+          <span><i className="dot" style={{ background: 'var(--warn)' }} />Due within 30 days</span>
+          <span><i className="dot" style={{ background: '#93370D' }} />Due within 90 days</span>
+          <span><i className="dot" style={{ background: 'var(--info)' }} />Waiting for approval</span>
+          <span><b style={{ color: 'var(--ok)' }}>✓</b>All on file</span>
+          <span>6 / 8: on file of needed</span>
+        </div>
       </nav>
       <section className="card grow" style={{ flex: '1 1 480px' }}>
         <div className="row between"><h2>{cur.label}</h2><label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Only what needs action</label></div>
@@ -159,11 +168,11 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
         {shown.map((i) => (
           <div key={i.itemId} id={`item-${i.itemId}`} className="item-row" style={{ background: i.itemId === wantItem ? '#FFF8E6' : undefined }}>
             <div className="grow" style={{ flex: '1 1 260px' }}>
-              <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
-              <div className="tiny muted">{i.why}{i.record?.viaAlternate ? ` · met by ${i.record.viaAlternate}` : ''} · {i.by === 'pilot' ? 'the pilot sends this' : 'filed by the office or a training captain'}</div>
+              <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · doesn't ground the pilot</span>}</div>
+              {i.record?.viaAlternate && <div className="tiny muted">Met by {i.record.viaAlternate}</div>}
               {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>
-                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'} · v{i.record.version}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
+                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
             </div>
@@ -174,7 +183,8 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
               {b.canMarkNa && i.assignment === 'active' && !i.record && i.pending === 0 && (
                 <button className="btn small" onClick={() => onNa(i)}>{i.na ? 'Required again' : 'Not applicable'}</button>
               )}
-              {canEnter && i.assignment === 'active' && !i.na && <button className="btn small primary" onClick={() => onRecord(i)}>Add record</button>}
+              {/* Blue only where something needs doing, so the eye goes to those rows. */}
+              {canEnter && i.assignment === 'active' && !i.na && <button className={`btn small ${NEEDS_ACTION.has(i.status) ? 'primary' : ''}`} onClick={() => onRecord(i)}>Add record</button>}
             </div>
           </div>
         ))}
@@ -230,7 +240,7 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
       {calc && (
         <div className="card" style={{ padding: 14, background: '#F8F9FB' }}>
           <b className="small">New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b>
-          <ol className="steps">{calc.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+          <HowWorkedOut steps={calc.steps} />
         </div>
       )}
       {admin && (
@@ -255,7 +265,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
   const correctable = (r: Hist) => canCorrect && r.status === 'approved' && !h.data!.some((x) => x.status === 'pending' && x.replaces_id === r.id);
   return (
     <Modal title={`History: ${item.name}`} onClose={onClose} wide>
-      <div className="small muted">{item.why}</div>
+      <div className="small muted">{item.why} · {item.by === 'pilot' ? 'The pilot sends this.' : 'Filed by the office or a training captain.'}</div>
       {!h.data ? <Loading error={h.error} /> : h.data.length === 0 ? <p className="muted">Nothing recorded yet.</p> : (
         <table className="list">
           <thead><tr><th>Version</th><th>Completed</th><th>Expires</th><th>Status</th><th>Entered</th><th>Decided</th><th /></tr></thead>
@@ -340,7 +350,7 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
     <section className="card col">
       <Flash msg={msg} onClose={() => setMsg(null)} />
       {err && <div className="flash err">{err}</div>}
-      {p.data.pendingFields?.length > 0 && <div className="small">Waiting for approval: {p.data.pendingFields.join(', ')} (see Approval queue).</div>}
+      {p.data.pendingFields?.length > 0 && <div className="small">Waiting for approval: {p.data.pendingFields.map(fieldLabel).join(', ')} (see Approval queue).</div>}
       <div className="split">
         {PROFILE_FIELDS.map(([k, label, type]) => (
           <label key={k} className="field"><span>{label}</span>

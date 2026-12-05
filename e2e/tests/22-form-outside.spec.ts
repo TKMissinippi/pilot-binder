@@ -114,6 +114,10 @@ test('a signing link that no longer works says so, without an account', async ({
   await expect(page.getByRole('heading', { name: 'Link not working' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('Ask the person who sent it for a new link.');
   await page.goto('/outside-sign');
-  await expect(page.getByText('This link is incomplete.')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('This signing link does not work.');
+  // A link cut short when copied: the same plain message, not "Some fields are not valid."
+  await page.goto('/outside-sign#abc123');
+  await expect(page.getByRole('alert')).toContainText('This signing link does not work.');
+  await expect(page.getByText(/fields are not valid/)).toHaveCount(0);
   await ctx.close();
 });

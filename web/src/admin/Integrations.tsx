@@ -66,7 +66,8 @@ export function Integrations() {
                 ? <span className="ok-text small">Done: the server has it. (It stays on the server: this page never shows it.)</span>
                 : <div className="small col" style={{ gap: 4 }}>
                     <span>In Ascent, go to Utilities, then API Management. Turn on "Enable API access" and copy the API Access ID.</span>
-                    <span>Then add it to the server's secret settings as <code>PB_AEROSTUDIES_API_ID</code> (on Render: the service's Environment page). Don't paste it here or in an email.</span>
+                    <span>Then give it to IT to add to the server's secret settings. Don't paste it here or in an email.</span>
+                    <details className="how"><summary>For IT</summary><span className="tiny muted">Set <code>PB_AEROSTUDIES_API_ID</code> in the server's environment, then restart the service.</span></details>
                   </div>}
             </div>
             <div className="col" style={{ gap: 6 }}>

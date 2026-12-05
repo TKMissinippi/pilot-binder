@@ -49,7 +49,8 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Sign-ins' });
-  await expect(page.locator('tbody tr').first()).toContainText(/auth\./);
+  // Plain sentences: "Demo Admin signed in."
+  await expect(page.locator('tbody tr').first().locator('td').nth(1)).toContainText(/signed in|sign in|signed out|password|two-step/);
   await page.getByRole('button', { name: 'Check the chain' }).click();
   await expect(page.getByText(/Nothing has been altered/)).toBeVisible();
   expect(errors).toEqual([]);

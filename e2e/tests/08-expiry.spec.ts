@@ -104,6 +104,7 @@ test('the record screen explains the date step by step before saving', async ({ 
   const dlg = page.getByRole('dialog', { name: `Add record: ${item.name}` });
   await dlg.getByLabel('Date completed').fill('2026-03-10');
   await expect(dlg.getByText('New expiry: Apr 1, 2027')).toBeVisible();
+  await dlg.getByText('How was this worked out?').click();
   await expect(dlg.locator('ol.steps li').first()).toContainText('first day of the next month');
   await dlg.getByRole('button', { name: 'Cancel' }).click();
 });

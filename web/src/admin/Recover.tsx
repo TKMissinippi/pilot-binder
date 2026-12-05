@@ -24,7 +24,7 @@ export function Recover() {
   const groups = diffs ? (Object.keys(KIND) as Diff['kind'][]).map((k) => [k, diffs.filter((d) => d.kind === k)] as const).filter(([, v]) => v.length) : [];
   return (
     <>
-      <div><h1>Bring back from a backup</h1><div className="muted small">Pick a backup from before the mistake to see what is different now, and put back just that one thing. Nothing else changes. Pilot records and documents are never deleted, so they are not listed here: their old versions are in each binder's history.</div></div>
+      <div><h1>Bring back from a backup</h1><div className="muted small">Put back one setting, tag or training rule from before a mistake. Nothing else changes.</div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <section className="card row">
