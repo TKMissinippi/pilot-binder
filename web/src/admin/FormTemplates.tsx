@@ -108,6 +108,13 @@ function Editor({ id }: { id: number }) {
   const { busy, err, run } = useAction();
   const asDraft = (x: Tpl) => ({ name: x.name, itemId: x.itemId, fields: x.fields, ...(x.workflow ? { workflow: x.workflow } : {}) });
   useEffect(() => { if (t.data) setDraft(asDraft(t.data)); }, [t.data]);
+  // On a tablet the form sits above the list of fields: drawing a box for a field brings the form into view.
+  useEffect(() => {
+    if (!drawFor) return;
+    const el = document.querySelector('.form-edit-pdf');
+    const r = el?.getBoundingClientRect();
+    if (el && r && (r.top < 0 || r.top > innerHeight * 0.5)) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [drawFor]);
   async function find() {
     setFinding(true);
     const r = await run(() => api.post<{ fields: Found[]; scanned: number; pages: number }>(`/forms/templates/${id}/detect`));
@@ -213,8 +220,8 @@ function Editor({ id }: { id: number }) {
         )}
       </section>
 
-      <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
-        <section className="card col" style={{ flex: '1 1 520px' }}>
+      <div className="form-edit">
+        <section className="card col form-edit-fields">
           <div className="row between"><h2>Fields ({draft.fields.length})</h2><button className="btn small" onClick={addField}>Add a field</button></div>
           {(finding || found) && (
             <div className="found" role="region" aria-label="Answer boxes found on the form">
@@ -249,7 +256,7 @@ function Editor({ id }: { id: number }) {
           ))}
         </section>
         {tpl.pdf && (
-          <section className="card col" style={{ flex: '1 1 420px', position: 'sticky', top: 12 }}>
+          <section className="card col form-edit-pdf">
             <div className="row between"><h2>The form</h2>
               <label className="btn small" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>
             </div>
