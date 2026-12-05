@@ -4,7 +4,7 @@ import { makeStore } from './storage/index.js';
 import { makeDocuments } from './lib/documents.js';
 import { makePolicy } from './security/permissions.js';
 import { getSettings } from './lib/settings.js';
-import { makeMailer, type Mailer } from './lib/mailer.js';
+import { makeMailer, memoryMailer, type Mailer } from './lib/mailer.js';
 import { makeEntra } from './security/entra.js';
 import { seedDefaultReminders } from './lib/reminders.js';
 import { seedFormTemplates } from './lib/forms.js';
@@ -31,7 +31,7 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
     cfg, db, key: cfg.masterKey,
     docs: makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store }),
     policy: makePolicy(db, { pilotsCanSeeDocs: () => getSettings(db).pilotsCanSeeDocs }),
-    mailer: over.mailer ?? makeMailer(cfg),
+    mailer: over.mailer ?? (cfg.beta ? memoryMailer() : makeMailer(cfg)), // the beta never sends real email
     scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),
     entra: cfg.entra && cfg.authModes.includes('entra') ? makeEntra(cfg.entra, cfg.masterKey) : undefined,
   };

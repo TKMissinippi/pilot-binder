@@ -24,6 +24,7 @@ import { importRoutes } from './routes/import.js';
 import { meRoutes } from './routes/me.js';
 import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
+import { registerBeta } from './demo/beta.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
 
@@ -48,6 +49,8 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   const publicOrigin = new URL(cfg.publicUrl).origin;
 
   await app.register(cookie);
+  // The hosted beta's access code comes before everything else (demo/beta.ts).
+  if (cfg.beta) registerBeta(app, ctx, { secureCookies, sessionCookie: cookieName });
   await app.register(helmet, {
     contentSecurityPolicy: {
       useDefaults: false,
