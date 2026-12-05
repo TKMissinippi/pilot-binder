@@ -7,7 +7,7 @@ import { loadTagGraph, pilotEffectiveTags, effectiveTags, positionsOf, fleetOfCo
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
-  record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string };
+  record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean };
   pending: number; status: Status; daysLeft: number | null;
 }
 
@@ -58,7 +58,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
     WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, s.num, i.name`).all(ids) as any[], (r) => r.pilot_id);
   // The latest approved record per pilot and item: the first row per item in this order.
   const latest = new Map<number, Map<number, any>>();
-  for (const r of db.prepare(`SELECT id, pilot_id, item_id, completed_on, expires_on, version, document_id, explanation FROM records
+  for (const r of db.prepare(`SELECT id, pilot_id, item_id, completed_on, expires_on, version, document_id, explanation, source FROM records
     WHERE pilot_id ${IN} AND status = 'approved' ORDER BY pilot_id, COALESCE(expires_on, '9999-12-31') DESC, id DESC`).all(ids) as any[]) {
     let m = latest.get(r.pilot_id);
     if (!m) latest.set(r.pilot_id, (m = new Map()));
@@ -86,7 +86,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
         itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
         essential: !!r.essential, personal: !!r.personal, assignment: r.assignment, why: why(r.item_id), pending: pend, status,
         daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
-        record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate } : null,
+        record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate, ...(rec.source === 'paper' ? { paper: true } : {}) } : null,
       };
     }));
   }

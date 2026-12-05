@@ -1,0 +1,179 @@
+// Back-scanning, part 2: confirming the split and filing each document from a scanned paper binder.
+//
+// - setParts(): the administrator's corrections to the proposed split (move pages between documents, split, join,
+//   put back a page that was taken for blank, change the pilot or section). Filed documents are never touched.
+// - suggestionsFor(): what each document looks like and the dates printed on it (suggest.ts), from the page text
+//   read when the scan came in, so nothing is read twice.
+// - filePart(): the document's pages are copied out of the scan into a PDF of their own and stored like any upload
+//   (encrypted, SharePoint), with the text already read. With a training item it also becomes a record, marked as
+//   from the paper binder and filed straight away: the administrator has just checked it against the paper, as
+//   with the spreadsheet import. An older record than one already on file goes in as history, never in front.
+// - When every document of a scan is filed or skipped, the scan itself is deleted.
+import { PDFDocument } from 'pdf-lib';
+import type { DB } from '../db/db.js';
+import { nowIso } from '../db/db.js';
+import type { Documents } from './documents.js';
+import type { DocText, PageText } from './doctext.js';
+import { saveText } from './doctext.js';
+import { suggest, type Suggestions } from './suggest.js';
+import { createRecord, decideRecord, previewExpiry, RecordError } from './records.js';
+import { safeName } from '../storage/types.js';
+import { unpackText, type BatchFiles } from './backscan.js';
+
+export class BackscanError extends Error { statusCode = 400; }
+
+export interface PartInput { pages: number[]; pilotId: number | null; sectionId: number | null }
+interface PartRow { id: number; batch_id: number; seq: number; pages: string; pilot_id: number | null; section_id: number | null; state: string }
+
+const SEPARATORS = new Set(['pilot', 'section', 'break']);
+
+/** Replaces the proposed (not yet filed or skipped) documents of a scan with the administrator's version. */
+export function setParts(db: DB, batchId: number, parts: PartInput[]) {
+  const batch = db.prepare('SELECT state, pages FROM backscan_batches WHERE id = ?').get(batchId) as { state: string; pages: number } | undefined;
+  if (!batch) throw new BackscanError('No such back-scan');
+  if (batch.state !== 'ready') throw new BackscanError(batch.state === 'reading' ? 'The scan is still being read.' : 'This scan is finished.');
+  const kinds = new Map((db.prepare('SELECT n, kind FROM backscan_pages WHERE batch_id = ?').all(batchId) as { n: number; kind: string }[]).map((r) => [r.n, r.kind]));
+  const taken = new Set((db.prepare("SELECT pages FROM backscan_parts WHERE batch_id = ? AND state <> 'proposed'").all(batchId) as { pages: string }[]).flatMap((r) => JSON.parse(r.pages) as number[]));
+  const seen = new Set<number>();
+  const pilotOk = db.prepare('SELECT 1 FROM pilots WHERE id = ?');
+  const sectionOk = db.prepare('SELECT 1 FROM sections WHERE id = ?');
+  for (const p of parts) {
+    if (!p.pages.length) throw new BackscanError('A document needs at least one page.');
+    for (const n of p.pages) {
+      if (!kinds.has(n)) throw new BackscanError(`There is no page ${n} in this scan.`);
+      if (SEPARATORS.has(kinds.get(n)!)) throw new BackscanError(`Page ${n} is a separator sheet.`);
+      if (taken.has(n)) throw new BackscanError(`Page ${n} is already filed or skipped.`);
+      if (seen.has(n)) throw new BackscanError(`Page ${n} is in two documents.`);
+      seen.add(n);
+    }
+    if (p.pilotId != null && !pilotOk.get(p.pilotId)) throw new BackscanError('No such pilot');
+    if (p.sectionId != null && !sectionOk.get(p.sectionId)) throw new BackscanError('No such section');
+  }
+  db.transaction(() => {
+    db.prepare("DELETE FROM backscan_parts WHERE batch_id = ? AND state = 'proposed'").run(batchId);
+    const base = (db.prepare('SELECT COALESCE(MAX(seq), 0) s FROM backscan_parts WHERE batch_id = ?').get(batchId) as { s: number }).s;
+    const ins = db.prepare("INSERT INTO backscan_parts (batch_id, seq, pages, pilot_id, section_id, state) VALUES (?,?,?,?,?,'proposed')");
+    parts.forEach((p, i) => ins.run(batchId, base + i + 1, JSON.stringify(p.pages), p.pilotId, p.sectionId));
+  })();
+}
+
+/** The text of a document's pages, as read when the scan came in. */
+export function partText(db: DB, key: Buffer, batchId: number, pages: number[]): DocText {
+  const get = db.prepare('SELECT text_enc, confidence FROM backscan_pages WHERE batch_id = ? AND n = ?');
+  const conf: number[] = [];
+  const out: PageText[] = pages.map((n) => {
+    const r = get.get(batchId, n) as { text_enc: string | null; confidence: number | null } | undefined;
+    if (r?.confidence != null) conf.push(r.confidence);
+    return r?.text_enc ? unpackText(key, r.text_enc) : { w: 612, h: 792, source: 'none', words: [] };
+  });
+  return { pages: out, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
+}
+
+/** What a document looks like (among the pilot's own items, if the pilot is known) and the dates printed on it. */
+export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: number[], pilotId: number | null, today: string): Suggestions & { sectionId: number | null } {
+  const items = (pilotId != null
+    ? db.prepare("SELECT i.id, i.name, i.section_id FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.pilot_id = ? AND a.status = 'active'").all(pilotId)
+    : db.prepare('SELECT id, name, section_id FROM training_items').all()) as { id: number; name: string; section_id: number }[];
+  const s = suggest(partText(db, key, batchId, pages), items, today);
+  return { ...s, sectionId: s.item ? items.find((i) => i.id === s.item!.id)!.section_id : null };
+}
+
+// The scan is loaded once and kept for a little while, since documents are usually filed one after another.
+let cached: { id: number; doc: PDFDocument; at: number } | null = null;
+async function scanPdf(files: BatchFiles, id: number, sha: string): Promise<PDFDocument> {
+  if (cached?.id === id) { cached.at = Date.now(); return cached.doc; }
+  cached = null;
+  const doc = await PDFDocument.load(files.read(id, sha), { updateMetadata: false });
+  cached = { id, doc, at: Date.now() };
+  const t = setInterval(() => { if (!cached || Date.now() - cached.at > 120_000) { if (cached?.id === id) cached = null; clearInterval(t); } }, 30_000);
+  t.unref();
+  return doc;
+}
+export const forgetScan = () => { cached = null; };
+
+/** The pages of one document, copied out of the scan into a PDF of their own. */
+export async function partPdf(db: DB, files: BatchFiles, batchId: number, pages: number[]): Promise<Buffer> {
+  const b = db.prepare('SELECT sha256 FROM backscan_batches WHERE id = ?').get(batchId) as { sha256: string };
+  const src = await scanPdf(files, batchId, b.sha256);
+  const out = await PDFDocument.create();
+  out.setCreator('Pilot Binder (from the paper binder)');
+  for (const p of await out.copyPages(src, pages.map((n) => n - 1))) out.addPage(p);
+  return Buffer.from(await out.save());
+}
+
+export interface FileInput { pilotId: number; sectionId?: number | null; itemId?: number | null; completedOn?: string | null; expiresOn?: string | null }
+
+/** Files one document: stored like an upload and, with an item, recorded as from the paper binder. */
+export async function filePart(deps: { db: DB; key: Buffer; docs: Documents; files: BatchFiles }, partId: number, f: FileInput, actor: { id: number; name: string }) {
+  const { db, key, docs, files } = deps;
+  const part = db.prepare('SELECT * FROM backscan_parts WHERE id = ?').get(partId) as PartRow | undefined;
+  if (!part) throw new BackscanError('No such document');
+  if (part.state !== 'proposed') throw new BackscanError(part.state === 'filed' ? 'This document is already filed.' : 'This document was skipped.');
+  const batch = db.prepare('SELECT id, state FROM backscan_batches WHERE id = ?').get(part.batch_id) as { id: number; state: string };
+  if (batch.state !== 'ready') throw new BackscanError('The scan is still being read.');
+  const pilot = db.prepare('SELECT id, status FROM pilots WHERE id = ?').get(f.pilotId) as { id: number; status: string } | undefined;
+  if (!pilot) throw new BackscanError('No such pilot');
+  if (pilot.status !== 'active') throw new BackscanError('This pilot is offboarded. Reinstate them first to file their paper records.');
+  let sectionId = f.sectionId ?? null;
+  let itemName: string | null = null;
+  if (f.itemId != null) {
+    const item = db.prepare('SELECT name, section_id FROM training_items WHERE id = ?').get(f.itemId) as { name: string; section_id: number } | undefined;
+    if (!item) throw new BackscanError('No such training item');
+    sectionId = item.section_id;
+    itemName = item.name;
+  } else if (sectionId != null && !db.prepare('SELECT 1 FROM sections WHERE id = ?').get(sectionId)) throw new BackscanError('No such section');
+  const pages = JSON.parse(part.pages) as number[];
+  const text = partText(db, key, part.batch_id, pages);
+  const pdf = await partPdf(db, files, part.batch_id, pages);
+  const section = sectionId ? (db.prepare('SELECT num, name FROM sections WHERE id = ?').get(sectionId) as { num: string; name: string }) : null;
+  const filename = safeName(`${itemName ?? (section ? `${section.num} ${section.name}` : 'Document')} - paper binder.pdf`);
+  const where = `back-scan ${part.batch_id}, page${pages.length > 1 ? 's' : ''} ${pages.length > 2 ? `${pages[0]}-${pages[pages.length - 1]}` : pages.join(', ')}`;
+
+  // Check the record first, so a refused date leaves no stray document behind.
+  if (f.itemId != null) previewExpiry(db, key, { pilotId: f.pilotId, itemId: f.itemId, completedOn: f.completedOn ?? null, documentExpiry: f.expiresOn ?? null });
+  const res = db.transaction(() => {
+    const doc = docs.stage({ pilotId: f.pilotId, sectionId, filename, data: pdf, uploadedBy: actor.id });
+    saveText(db, key, doc.id, text); // already read: the background reader skips it
+    let recordId: number | null = null;
+    let status: string | null = null;
+    if (f.itemId != null) {
+      const rec = createRecord(db, key, { pilotId: f.pilotId, itemId: f.itemId, completedOn: f.completedOn ?? null, documentExpiry: f.expiresOn ?? null, documentId: doc.id, note: `From the paper binder (${where})` }, actor.id);
+      db.prepare("UPDATE records SET source = 'paper' WHERE id = ?").run(rec.id);
+      status = decideRecord(db, rec.id, actor.id, true, `Filed from the paper binder by ${actor.name}, checked against the paper`, { imported: true }).status;
+      recordId = rec.id;
+    }
+    db.prepare(`UPDATE backscan_parts SET state = 'filed', pilot_id = ?, section_id = ?, item_id = ?, completed_on = ?, expires_on = ?, document_id = ?, record_id = ?, decided_by = ?, decided_at = ? WHERE id = ?`)
+      .run(f.pilotId, sectionId, f.itemId ?? null, f.completedOn ?? null, f.expiresOn ?? null, doc.id, recordId, actor.id, nowIso(), partId);
+    return { documentId: doc.id, recordId, status, batchDone: finishIfDone(db, part.batch_id) };
+  })();
+  if (res.batchDone) dropScan(files, part.batch_id);
+  return res;
+}
+
+export function skipPart(db: DB, files: BatchFiles, partId: number, actorId: number, skip: boolean) {
+  const part = db.prepare('SELECT batch_id, state FROM backscan_parts WHERE id = ?').get(partId) as { batch_id: number; state: string } | undefined;
+  if (!part) throw new BackscanError('No such document');
+  if (part.state === 'filed') throw new BackscanError('This document is already filed.');
+  const batchDone = db.transaction(() => {
+    db.prepare('UPDATE backscan_parts SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?').run(skip ? 'skipped' : 'proposed', skip ? actorId : null, skip ? nowIso() : null, partId);
+    return skip ? finishIfDone(db, part.batch_id) : false;
+  })();
+  if (batchDone) dropScan(files, part.batch_id);
+  return { batch_id: part.batch_id, batchDone };
+}
+
+/** Once every document is filed or skipped, the scan is finished and its file deleted (the pages live on as documents). */
+function finishIfDone(db: DB, batchId: number): boolean {
+  const left = (db.prepare("SELECT COUNT(*) n FROM backscan_parts WHERE batch_id = ? AND state = 'proposed'").get(batchId) as { n: number }).n;
+  if (left > 0) return false;
+  db.prepare("UPDATE backscan_batches SET state = 'done', done_at = ? WHERE id = ?").run(nowIso(), batchId);
+  db.prepare('UPDATE backscan_pages SET thumb_enc = NULL, text_enc = NULL WHERE batch_id = ?').run(batchId);
+  return true;
+}
+/** After the database says the scan is finished: its file goes. */
+function dropScan(files: BatchFiles, batchId: number) {
+  if (cached?.id === batchId) cached = null;
+  files.remove(batchId);
+}
+
+export { RecordError };
