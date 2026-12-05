@@ -22,7 +22,7 @@ export async function importRoutes(app: FastifyInstance) {
 
   app.post('/import/apply', async (req) => {
     const a = g.allow(req, 'import.run');
-    const b = z.object({ token: z.string().length(32), items: z.boolean().default(true), pilots: z.boolean().default(false), records: z.boolean().default(false) }).parse(req.body);
+    const b = z.object({ token: z.string().length(32), items: z.boolean().default(true), pilots: z.boolean().default(false), records: z.boolean().default(false), updateItems: z.array(z.string().max(200)).max(1000).default([]) }).parse(req.body);
     const parsed = takePreview(b.token, a.id);
     if (!parsed) throw new HttpError(400, 'This preview has expired. Upload the file again.');
     const r = applyImport(ctx.db, ctx.key, parsed, a.id, b);
