@@ -1,5 +1,8 @@
 // The approval queue: phone submissions, nobody approves their own entry, sending back needs a note that the
 // pilot sees, batch approval, and personal detail changes that need a second person.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect, ADMIN, CHIEF, pageAs, pilotEmail, signIn, tinyPng, today } from '../lib';
 
 test('a phone submission is approved from the queue; sending back needs a note the pilot sees', async ({ browser }) => {
@@ -66,4 +69,28 @@ test('a pilot changing their date of birth waits for approval, then the medical 
   // Phone numbers don't need approval.
   await pilot.patch('/my/profile', { phone: '204-555-0177' });
   expect((await pilot.get('/my/profile')).phone).toBe('204-555-0177');
+});
+
+test('the queue shows what a scanned document says beside what the pilot entered', async ({ browser }) => {
+  const pilot = await signIn(pilotEmail(6));
+  const mine = await pilot.get('/my/binder');
+  const it = mine.items.find((i: any) => i.rule === 'recurrent' && i.pending === 0);
+  const scan = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'server', 'test', 'fixtures', 'scan-medical.pdf'));
+  const r = await pilot.upload('/my/submit', { itemId: String(it.itemId), completedOn: today(-1) }, { name: 'scan.pdf', mimeType: 'application/pdf', buffer: scan });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  const admin = await signIn(ADMIN);
+  // Read on the server in the background.
+  await expect.poll(async () => (await admin.get<any[]>('/approvals')).find((x) => x.id === r.body.recordId)?.read?.issued?.date ?? null, { timeout: 60_000 }).toBe('2026-03-14');
+
+  const { page, errors } = await pageAs(browser, CHIEF);
+  await page.goto('/approvals');
+  await page.getByRole('button', { name: new RegExp(`${(await admin.get<any[]>('/approvals')).find((x) => x.id === r.body.recordId).pilot}.*${it.name}`) }).click();
+  const box = page.getByLabel('Read from the document');
+  await expect(box).toContainText('Issued / completed: Mar 14, 2026');
+  await expect(box).toContainText('from “Date of examination 2026-03-14”');
+  await expect(box).toContainText('Expiry printed: Mar 31, 2027');
+  await expect(box).toContainText('Entered as');
+  await box.getByRole('button', { name: 'Write a send-back note' }).click();
+  await expect(page.getByLabel(/Note to the pilot/)).toHaveValue(/The document shows Mar 14, 2026 as the date it was issued or completed/);
+  expect(errors).toEqual([]);
 });

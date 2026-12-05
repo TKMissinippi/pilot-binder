@@ -87,6 +87,7 @@ Every upload is read on this server with tesseract.js, an open-source OCR engine
 - **Speed:** about 1 to 3 seconds per scanned page on a normal server. A back-scanned binder of 80 pages takes a few minutes in the background.
 - **What reads well:** typed certificates and forms. Handwriting mostly doesn't; those documents show "no text found" in the approval queue and are checked by eye, as before.
 - **Turning it off:** `PB_OCR=off` in `pilot-binder.env` (for a very small server). Search then finds only documents read before.
+- **Suggestions:** the approval queue shows what each document looks like and the dates printed on it, beside what was entered, with the line each came from. They are only suggestions: approvers check the page, and a differing date is sent back to the pilot rather than changed by the approver (two people still see every record).
 - **Changing the master key** (`rekey`) also re-encrypts the stored text and rebuilds the search index.
 
 
