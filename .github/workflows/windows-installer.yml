@@ -135,6 +135,7 @@ jobs:
           Copy-Item -Recurse "release\pilot-binder-$env:VERSION-win-x64" "release\next"
           $pkg = Get-Content release\next\package.json -Raw | ConvertFrom-Json; $pkg.version = $next; $pkg | ConvertTo-Json -Depth 10 | Set-Content release\next\package.json
           & $env:ISCC /Qp "/DAppVersion=$next" "/DPayload=$PWD\release\next" "/DOutDir=$PWD\release" deploy\windows\installer\pilot-binder.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup could not build the upgrade installer.' }
           New-NetFirewallRule -Name pb-offline-up -DisplayName 'PB offline upgrade' -Direction Outbound -Program "$PWD\release\PilotBinder-Setup-$next.exe" -RemoteAddress '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255' -Action Block | Out-Null
           $p = Start-Process "release\PilotBinder-Setup-$next.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-2.log' -Wait -PassThru
           Get-Content "$env:ROOT\install.log" -Tail 25
@@ -151,6 +152,7 @@ jobs:
           $pkg = Get-Content release\bad\package.json -Raw | ConvertFrom-Json; $pkg.version = $bad; $pkg | ConvertTo-Json -Depth 10 | Set-Content release\bad\package.json
           Set-Content release\bad\server\dist\index.js "console.error('deliberately broken build'); process.exit(1);"
           & $env:ISCC /Qp "/DAppVersion=$bad" "/DPayload=$PWD\release\bad" "/DOutDir=$PWD\release" deploy\windows\installer\pilot-binder.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup could not build the broken installer.' }
           $p = Start-Process "release\PilotBinder-Setup-$bad.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-3.log' -Wait -PassThru
           Get-Content "$env:ROOT\install.log" -Tail 20
           "Exit code $($p.ExitCode) (2 = rolled back)"

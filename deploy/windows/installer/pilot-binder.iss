@@ -15,6 +15,12 @@
 #ifndef Payload
   #error Define Payload: the unpacked release folder (pilot-binder-<version>-win-x64).
 #endif
+; Windows file versions are numbers only, so 1.4.0-rc.1 is stamped 1.4.0 (the full version is still AppVersion).
+#if Pos("-", AppVersion) > 0
+  #define NumericVersion Copy(AppVersion, 1, Pos("-", AppVersion) - 1)
+#else
+  #define NumericVersion AppVersion
+#endif
 #ifndef OutDir
   #define OutDir "."
 #endif
@@ -47,7 +53,7 @@ RestartApplications=no
 SetupLogging=yes
 DirExistsWarning=no
 AllowNoIcons=yes
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#NumericVersion}
 VersionInfoProductName=Pilot Binder
 
 [Messages]

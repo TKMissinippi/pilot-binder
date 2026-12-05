@@ -58,8 +58,11 @@ function Stop-PB {
   $s = Get-Service $svcName -ErrorAction SilentlyContinue
   if ($s -and $s.Status -ne 'Stopped') {
     Log 'Stopping the service.'
-    Stop-Service $svcName -Force
-    $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+    # A service that is crashing may be starting or stopping by itself: ask, then wait for it to be stopped.
+    try { Stop-Service $svcName -Force -ErrorAction Stop } catch { Log "  ($($_.Exception.Message))" }
+    $until = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $until) { $s.Refresh(); if ($s.Status -eq 'Stopped') { break }; Start-Sleep 1 }
+    if ($s.Status -ne 'Stopped') { Fail 'The PilotBinder service did not stop within a minute.' }
     Start-Sleep 2 # let node release its files
   }
 }
@@ -181,12 +184,16 @@ try {
 
   # ---- 6. Start and check ----
   Log 'Starting the service.'
-  Start-Service $svcName
+  # Whether it really started is decided by it answering below (a failed start goes to the rollback).
+  try { Start-Service $svcName -ErrorAction Stop } catch { Log "  ($($_.Exception.Message))" }
   $h = Wait-Healthy 120 $Port
   if (-not $h) {
     if ($upgrade -and (Test-Path $previous)) {
       Log 'The new version did not start. Putting the previous version back.'
+      # Windows restarts a crashed service after 10 seconds; disabled, it cannot, so the folders can be swapped.
+      Set-Service $svcName -StartupType Disabled
       Stop-PB
+      Start-Sleep 3
       $failed = Join-Path $Root 'app.failed'
       if (Test-Path $failed) { Remove-Item -Recurse -Force $failed }
       Rename-Item $app $failed
@@ -199,7 +206,8 @@ try {
         if ($r.Code -ne 0) { Log 'WARNING: the restore did not finish. See OPERATIONS.md, Restore.' }
       }
       Lock-Folders $account
-      Start-Service $svcName
+      & sc.exe config $svcName start= delayed-auto | Out-Null
+      try { Start-Service $svcName -ErrorAction Stop } catch { Log "  ($($_.Exception.Message))" }
       $h2 = Wait-Healthy 120 $Port
       $result.STATUS = 'rolledback'
       $result.MESSAGE = "Version $newVersion did not start, so $oldVersion was put back$(if ($h2) { ' and is running' } else { ', but it is not answering either' }). The failed version is in $failed; its log is in $logDir."
