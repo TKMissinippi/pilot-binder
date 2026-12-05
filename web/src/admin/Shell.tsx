@@ -59,6 +59,9 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const nav = [...screens.filter((n) => !n.group), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
+  // On a phone the menu folds into one "Menu" button, so a page starts at the top of the screen.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => { setMenuOpen(false); }, [path]);
   useEffect(() => {
     if (me.role === 'auditor') return;
     api.get<{ canApprove: boolean }[]>('/approvals').then((r) => setWaiting(r.filter((x) => x.canApprove).length), () => {});
@@ -98,13 +101,21 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
 
   return (
     <div className="shell">
-      <nav className="nav" aria-label="Main">
-        <div className="brand"><div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b></div>
-        {nav.map((n) => (
-          <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-            <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}
+      <nav className={`nav${menuOpen ? ' open' : ''}`} aria-label="Main">
+        <div className="brand">
+          <div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b>
+          <button className="menu-btn" aria-expanded={menuOpen} aria-controls="main-menu" onClick={() => setMenuOpen((o) => !o)} data-testid="menu-btn">
+            <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign > 0 && <span className="count">{waiting + toSign}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
           </button>
-        ))}
+        </div>
+        <div className="nav-items" id="main-menu">
+          {nav.map((n) => (
+            <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
+              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}
+            </button>
+          ))}
+          <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>
+        </div>
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>
           <div style={{ color: 'var(--nav-ink)' }}>{me.name}</div>
           <div>{ROLE_LABEL[me.role]}{me.fleet ? ` · ${me.fleet}` : ''}</div>

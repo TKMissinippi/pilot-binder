@@ -5,6 +5,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ## Unreleased
 
 ### Added
+- **Phone app smoothing** (from the 5 December audit, issues 5, 10, 11 and 16):
+  - The pilot app's "What is this document?" list offers only what the pilot sends (licence, medical, passport, outside courses), not the checks and training the office files. Office-filed items have no "Scan and send" button; they say the office or the training captain files them.
+  - The red "Enter the ... date" message on the send screen goes away as soon as the date is entered.
+  - The pilot status screen's "Current" group starts folded, with a Show / Hide label. Items sent and waiting stay in view under "Being checked".
+  - The staff app on a phone: the menu folds into one Menu button (with the approval count), and a binder's 19 sections become one "Section" drop-down, so the items are on the first screen.
+  - Demo data: sample scanned certificates (made-up pilots, SAMPLE on every page, fictitious issuers) for medicals, identity documents, outside courses and uploads waiting. Two pilots "send" a new medical and passport from the phone, so the approval queue shows reading the document, including a typed passport expiry that differs from the page. Shared by the hosted beta and `npm run seed-demo` (`--no-documents` for the end-to-end tests).
 - **How close a binder is to complete** (from the onboarding walkthrough): "9 of 67 on file" with a bar on the binder, on every section (the section list showed the total in red and never changed), on each pilot in the library, and in the pilot's phone app. On file means a record that has not expired, or marked not applicable; sent and waiting for approval shows beside it.
 - **Who files each item**: the pilot sends personal documents (medical, licence, passport, anything with a printed date) and the outside courses of section 02; checks, company courses and flight training are filed by the office or a training captain, as is anything a check form or an AeroStudies course files. Set per item in Training (migration 11). The phone app splits "You send these" from a folded "The office or your training captain does these", instead of one flat list of missing items.
 - **Not applicable for one pilot**: an admin can take one assigned item off one pilot's list, with a reason. It stops counting as missing and stops reminders, shows with its reason in the binder, the phone and the audit pack, and is audited both ways.

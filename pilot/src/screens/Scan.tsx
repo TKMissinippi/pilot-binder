@@ -20,6 +20,9 @@ const DATE_FIELD: Record<string, { field: 'completedOn' | 'documentExpiry'; labe
   confirm: { field: 'completedOn', label: 'Date completed', hint: '' },
 };
 
+/** Items the pilot sends from the phone (licence, medical, passport, outside courses), not ones the office files. */
+export const pilotSends = (i: BinderItem) => i.by !== 'office' && i.status !== 'na';
+
 export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { binder: MyBinder; userId: number; itemId: number | null; onSent: () => void }) {
   const [step, setStep] = useState<Step>('pages');
   const [pages, setPages] = useState<Page[]>([]);
@@ -155,7 +158,10 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   binder: MyBinder; initialItem: number | null; onItem: (id: number | null) => void; pages: Page[]; pdfFile: File | null;
   onBack: () => void; onSent: (r: { item: string; expiresOn: string | null }) => void;
 }) {
-  const items = useMemo(() => [...binder.items].sort((a, b) => a.section.localeCompare(b.section) || a.name.localeCompare(b.name)), [binder]);
+  // Only what the pilot sends: checks, company courses and flight training are filed by the office or a training
+  // captain, and a pilot could never open one of those again after sending it. Items marked not needed are left out.
+  const items = useMemo(() => binder.items.filter(pilotSends)
+    .sort((a, b) => a.section.localeCompare(b.section) || a.name.localeCompare(b.name)), [binder]);
   const [itemId, setItemId] = useState<number | ''>(initialItem && items.some((i) => i.itemId === initialItem) ? initialItem : '');
   const item: BinderItem | undefined = items.find((i) => i.itemId === itemId);
   const df = item ? DATE_FIELD[item.rule] ?? DATE_FIELD.recurrent : null;
@@ -168,6 +174,8 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => { setDate(''); }, [item?.itemId]);
+  // A message about a missing date or item goes away as soon as it is fixed.
+  useEffect(() => { setErr(null); }, [itemId, date]);
 
   useEffect(() => {
     setPreview(null); setPreviewErr(null);
@@ -222,6 +230,7 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
             </optgroup>
           ))}
         </select>
+        <span className="hint">{items.length ? 'Only things you send are listed. The office files your checks and company training.' : 'Nothing in your binder is sent from the phone. Ask the office.'}</span>
       </label>
       {item && df && (
         <label className="field">

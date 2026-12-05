@@ -2,7 +2,7 @@
 //   - Access code: every page and API call needs the beta cookie, which /beta/access gives for the right code.
 //     The code is the first lock; the normal sign-in (each role's demo account) is the second.
 //   - Banner: every page says "BETA – demo data", with links to the demo sign-ins and the reset.
-//   - Demo data: seeded on first start (made-up pilots, sample PDF certificates marked DEMO), and reset on
+//   - Demo data: seeded on first start (made-up pilots, sample scanned certificates marked SAMPLE, see sampleDocs.ts), and reset on
 //     demand by an admin at /beta/reset, which wipes everything and seeds it again.
 // config.ts refuses PB_BETA with production, SharePoint, Microsoft sign-in or real email, so a beta can never
 // reach real records or accounts.
@@ -10,13 +10,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import type { AppContext } from '../context.js';
 import { seedDefaults } from '../bootstrap.js';
 import { seedDemo, DEMO_PASSWORD } from '../lib/demo.js';
+import { addSampleDocuments } from './sampleDocs.js';
 import { getSession, actorFor } from '../security/auth.js';
 import { audit } from '../security/audit.js';
-import { fmt } from '../rules/dates.js';
 
 export const BETA_LOGINS = [
   { email: 'admin@demo.local', role: 'Admin', what: 'everything: settings, tags, users, approvals, reminders, import, audit log' },
@@ -73,48 +72,6 @@ async function seed(ctx: AppContext) {
   await addSampleDocuments(ctx);
   await ctx.docs.flushPending(1000);
   ctx.text?.kick(); // read the sample documents' text, so searching inside documents works in the demo
-}
-
-/** A sample PDF for every medical and document record, and for the uploads waiting for approval. */
-async function addSampleDocuments(ctx: AppContext) {
-  const { db } = ctx;
-  const admin = (db.prepare("SELECT id FROM users WHERE email = 'admin@demo.local'").get() as { id: number }).id;
-  const rows = db.prepare(`SELECT r.id, r.pilot_id, r.completed_on, r.expires_on, r.status, r.entered_by, ti.name AS item, ti.section_id, ti.rule, p.name AS pilot
-    FROM records r JOIN training_items ti ON ti.id = r.item_id JOIN pilots p ON p.id = r.pilot_id
-    WHERE r.document_id IS NULL AND (r.status = 'pending' OR ti.rule IN ('medical', 'document') OR ti.section_id IN (SELECT section_id FROM training_items WHERE rule = 'recurrent' LIMIT 3))`).all() as any[];
-  const link = db.prepare('UPDATE records SET document_id = ? WHERE id = ?');
-  for (const r of rows) {
-    const pdf = await samplePdf(r);
-    const doc = ctx.docs.stage({ pilotId: r.pilot_id, sectionId: r.section_id, filename: `${r.item} ${r.completed_on ?? ''}.pdf`, data: pdf, uploadedBy: r.status === 'pending' ? r.entered_by : admin });
-    link.run(doc.id, r.id);
-  }
-}
-
-async function samplePdf(r: { item: string; pilot: string; completed_on: string | null; expires_on: string | null; rule: string }) {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(`DEMO ${r.item} - ${r.pilot}`);
-  const page = pdf.addPage([612, 792]);
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const ink = rgb(0.06, 0.13, 0.2);
-  page.drawRectangle({ x: 36, y: 36, width: 540, height: 720, borderColor: ink, borderWidth: 2 });
-  page.drawText('SAMPLE DOCUMENT - DEMO DATA ONLY', { x: 60, y: 720, size: 11, font: bold, color: rgb(0.75, 0.1, 0.1) });
-  const title = r.rule === 'medical' ? 'Medical Certificate' : r.rule === 'document' ? r.item : 'Certificate of Completion';
-  page.drawText(title, { x: 60, y: 660, size: 26, font: bold, color: ink, maxWidth: 490 });
-  const lines: [string, string][] = [
-    ['Name', r.pilot],
-    ['Item', r.item],
-    [r.rule === 'medical' ? 'Date of examination' : 'Completed', r.completed_on ? fmt(r.completed_on) : '-'],
-    ['Valid until', r.expires_on ? fmt(r.expires_on) : 'No expiry'],
-    ['Issued by', 'Demo Training Centre (fictitious)'],
-  ];
-  lines.forEach(([k, v], i) => {
-    page.drawText(`${k}:`, { x: 60, y: 590 - i * 34, size: 13, font: bold, color: ink });
-    page.drawText(v, { x: 220, y: 590 - i * 34, size: 13, font, color: ink, maxWidth: 330 });
-  });
-  page.drawText('DEMO', { x: 150, y: 220, size: 150, font: bold, color: rgb(0.85, 0.2, 0.2), opacity: 0.12, rotate: degrees(30) });
-  page.drawText('Made-up person and dates for the Pilot Binder beta. Not a real certificate.', { x: 60, y: 70, size: 10, font, color: rgb(0.4, 0.4, 0.4) });
-  return Buffer.from(await pdf.save());
 }
 
 // ---------- access code, banner, help and reset ----------

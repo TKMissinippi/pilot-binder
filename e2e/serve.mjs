@@ -48,7 +48,8 @@ const env = {
 };
 fs.writeFileSync(path.join(state, 'env.json'), JSON.stringify(env, null, 2));
 const full = { ...process.env, ...env };
-execFileSync(process.execPath, [path.join(dist, 'scripts', 'seed-demo.js')], { env: full, stdio: 'inherit' });
+// Records only: the tests make their own documents, and count on the demo starting with none.
+execFileSync(process.execPath, [path.join(dist, 'scripts', 'seed-demo.js'), '--no-documents'], { env: full, stdio: 'inherit' });
 const child = spawn(process.execPath, [path.join(dist, 'index.js')], { env: full, stdio: ['ignore', 'pipe', 'inherit'] });
 const log = fs.createWriteStream(path.join(state, 'server.log'));
 child.stdout.pipe(log);
