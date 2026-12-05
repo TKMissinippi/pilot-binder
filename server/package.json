@@ -16,6 +16,7 @@
     "backup": "node dist/scripts/backup.js",
     "restore": "node dist/scripts/restore.js",
     "verify-backup": "node dist/scripts/verify-backup.js",
+    "offsite": "node dist/scripts/offsite.js",
     "verify-audit": "node dist/scripts/verify-audit.js",
     "seed-demo": "node dist/scripts/seed-demo.js",
     "check-storage": "node dist/scripts/check-storage.js",

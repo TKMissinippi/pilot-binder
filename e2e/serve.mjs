@@ -17,6 +17,8 @@ if (!fs.existsSync(path.join(dist, 'index.js')) || !fs.existsSync(path.join(root
 
 fs.rmSync(path.join(state, 'data'), { recursive: true, force: true });
 fs.rmSync(path.join(state, 'backups'), { recursive: true, force: true });
+fs.rmSync(path.join(state, 'offsite'), { recursive: true, force: true });
+fs.mkdirSync(path.join(state, 'offsite'), { recursive: true });
 fs.mkdirSync(path.join(state, 'data'), { recursive: true });
 const cert = path.join(state, 'cert.pem');
 const keyFile = path.join(state, 'key.pem');
@@ -29,6 +31,8 @@ const env = {
   PB_MASTER_KEY: crypto.randomBytes(32).toString('base64'),
   PB_DATA_DIR: path.join(state, 'data'),
   PB_BACKUP_DIR: path.join(state, 'backups'),
+  // "Another machine" for the off-site backup copy (19-disaster restores a lost server from it alone).
+  PB_OFFSITE_DIR: path.join(state, 'offsite'),
   PB_HOST: '127.0.0.1',
   PB_PORT: String(port),
   PB_PUBLIC_URL: `https://127.0.0.1:${port}`,

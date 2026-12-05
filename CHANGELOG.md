@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added
+
+- **Off-site backup copies** (docs/DISASTER-RECOVERY.md): every snapshot is copied to another machine (`PB_OFFSITE_DIR`, with an append-only mode the server cannot delete from) and/or a SharePoint folder, checked nightly, and fully trial-restored from there every Sunday. `offsite --pull` brings a copy back onto a new server.
+- **Hourly database snapshots** (Admin settings), so at most about an hour of work can be lost; monthly snapshots kept 3 years (7 off-site) for CARs training-record retention.
+- **Server settings in each backup**: the `PB_` settings and certificate files, encrypted, never the master key; a restore puts them beside the data for IT.
+- **`/healthz/backup`** for outside monitoring, and dashboard notes when backups fail, run late, or stay on the server only.
+- **Disaster drill in CI** (e2e 19-disaster): restore a lost server from the off-site copy alone, start it, and open a document.
+
 ### Fixed
 
 | Found in | Problem | Fix |

@@ -7,7 +7,8 @@ For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` wi
 | When | What | If it fails |
 |---|---|---|
 | Every 5 minutes | Copies new documents from the server to SharePoint; retries failed copies. | After 5 failed attempts a document shows as stuck in Admin settings, Document storage. It stays safe on the server meanwhile. |
-| Nightly (default 02:00) | Storage check (reconcile), then backup, then a trial restore of that backup. | Admins get an in-app notice and email saying what failed. The dashboard shows it too. |
+| Nightly (default 02:00) | Storage check (reconcile), then backup, then a trial restore of that backup, then the off-site copy and its check (Sundays: a full trial restore of the off-site copy). | Admins get an in-app notice and email saying what failed. The dashboard and `/healthz/backup` show it too. |
+| Every hour (Admin settings) | Database snapshot with a quick check, copied off-site. | One alert when they start failing; the dashboard shows it until fixed. |
 | Straight after each upload, and every minute | Reads the text in new documents on this server (OCR for scans), one page at a time. Documents already on file are read too, oldest first, after an upgrade. | A document that can't be read after 3 tries shows in Admin settings, Document storage ("could not be read") with a Read again button. Uploads and approvals carry on without it. |
 | Daily (default 07:00) | Reminders by email and in the app, by the rules on the Reminders page. | Each notice is recorded before sending, so a crash never sends it twice. Bounces show on the Reminders page. |
 
@@ -20,29 +21,32 @@ Times follow `PB_TIMEZONE` and Admin settings.
 ## Health checks
 
 - `https://<server>:8443/healthz` returns `{"ok":true,"version":"…"}`. Point monitoring at it.
+- `https://<server>:8443/healthz/backup` answers 200 while backups are recent, checked and copied off-site, 503 otherwise. Point monitoring at it too: a stopped server can't send its own alerts.
 - `.\pb.ps1 check-storage` checks SharePoint (or local storage). Add `--write-test` to write and read back a small file in `_healthcheck`.
 - `.\pb.ps1 verify-audit` checks the audit log's hash chain end to end.
 
 ## Backups
 
-Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encrypted database and a signed manifest; documents are kept once each in `PB_BACKUP_DIR\docs`, encrypted. Snapshots older than the keep period (35 days by default) are pruned; documents still referenced are kept.
+The full plan (targets, where every copy is, the master key, each kind of bad day, drills) is [DISASTER-RECOVERY.md](DISASTER-RECOVERY.md).
 
-- Take one now: `.\pb.ps1 backup` (also runs the trial restore).
+Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encrypted database, the encrypted server settings and a signed manifest; documents are kept once each in `PB_BACKUP_DIR\docs`, encrypted. Kept: every snapshot for 48 hours, one a day for 35 days, one a month for 3 years (Admin settings); documents still referenced are kept.
+
+- Take one now: `.\pb.ps1 backup` (also runs the trial restore and the off-site copy).
 - Trial-restore the newest, or all: `.\pb.ps1 verify-backup` / `.\pb.ps1 verify-backup --all`. Nothing live is touched.
-- Copy `PB_BACKUP_DIR` off the server as well (the company's normal backup or a second site). The files are encrypted, so they can sit on ordinary storage.
+- Off-site copies (`PB_OFFSITE_DIR`, `PB_OFFSITE_SHAREPOINT_FOLDER`): `.\pb.ps1 offsite` sends and checks now, `--list` shows what is there, `--full` also trial-restores the off-site copy, `--pull <folder>` downloads one for a restore.
 
 ### Restoring
 
 1. Stop the service: `Stop-Service PilotBinder`.
-2. `.\pb.ps1 restore --list`, pick a stamp, then `.\pb.ps1 restore --stamp <stamp> --yes`. The current data folder is moved aside (`data.before-restore-<time>`), not deleted.
+2. `.\pb.ps1 restore --list`, pick a stamp, then `.\pb.ps1 restore --stamp <stamp> --yes`. The current database is moved aside (`data\pre-restore-<time>`), not deleted. From an off-site copy: `.\pb.ps1 offsite --pull <folder>`, then `.\pb.ps1 restore --from <folder> --stamp <stamp> --yes`.
 3. Start the service. The next nightly check re-copies any documents SharePoint is missing and flags anything it finds there that the restored database does not know about (it never deletes it).
-4. Test a restore at least every quarter on the staging server, and write the result down.
+4. Test a restore at least every quarter on a spare machine, and a full rebuild once a year (DISASTER-RECOVERY.md, Drills). Write the result down.
 
 ## The master key
 
 One file (`config\master.key`) unlocks the database fields, the server copy of documents and every backup.
 
-- Keep a copy in the company password vault, and a second copy wherever the backups' recovery plan says.
+- Keep a copy in the company password vault that two named people can open, and a second copy offline (sealed, in the safe), never with the off-site backups. See DISASTER-RECOVERY.md.
 - If the server is lost: install fresh, put the key back in `config\master.key`, restore the latest backup.
 
 ### Changing the master key

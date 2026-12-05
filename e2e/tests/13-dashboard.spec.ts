@@ -22,10 +22,11 @@ test('dashboard tiles match the binders and filter the list', async ({ browser }
   await expect(page.getByRole('heading', { name: 'Due in 30 days' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Look ahead' }).selectOption('365');
   await expect.poll(async () => (await api.get('/dashboard?days=365')).upcoming.length).toBeGreaterThanOrEqual(d.upcoming.length);
-  // The admin is told when the last backup failed or none has run; a good backup needs no note.
-  const last = (await api.get('/dashboard')).lastBackup;
-  if (!last) await expect(page.getByText('No nightly backup has run yet.')).toBeVisible();
-  else if (last.ok === false || last.verified === false) await expect(page.getByText(/Last backup .* failed/)).toBeVisible();
+  // The admin is told when backups failed, are late, none has run, or none is copied off the server; a healthy
+  // backup needs no note.
+  const health = (await api.get('/dashboard')).backup;
+  expect(health).toBeDefined();
+  if (health.problems.length) for (const p of health.problems) await expect(page.getByText(p.message)).toBeVisible();
   else await expect(page.getByText(/backup/i)).toHaveCount(0);
   expect(errors).toEqual([]);
 });

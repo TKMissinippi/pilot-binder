@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
-interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; retentionNote: string }
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
 const SWITCHES: [keyof S, string, string][] = [
@@ -16,7 +16,8 @@ const SWITCHES: [keyof S, string, string][] = [
 const NUMBERS: [keyof S, string, number, number][] = [
   ['idleMinutes', 'Sign out after idle (minutes)', 5, 240], ['absoluteHours', 'Longest session (hours)', 1, 72], ['maxFailedAttempts', 'Lock after failed sign-ins', 3, 20],
   ['minPasswordLength', 'Shortest password', 10, 128], ['renewalWindowDays', 'Renewal window (days, TPM 2.8.2)', 0, 365], ['reminderHour', 'Send reminders at (hour)', 0, 23],
-  ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep backups (days)', 7, 3650],
+  ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep daily backups (days)', 7, 3650],
+  ['backupEveryHours', 'Database snapshot every (hours, 0 = nightly only)', 0, 12], ['backupKeepMonths', 'Keep one backup a month for (months)', 0, 240],
 ];
 
 export function Settings({ me }: { me: Me }) {

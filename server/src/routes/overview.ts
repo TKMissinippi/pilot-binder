@@ -8,6 +8,7 @@ import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
 import type { Actor } from '../security/permissions.js';
 import { nowIso } from '../db/db.js';
+import { backupHealth, getJson } from '../lib/backupRun.js';
 
 export async function overviewRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -48,6 +49,7 @@ export async function overviewRoutes(app: FastifyInstance) {
       on, counts, upcoming, missing, pendingProfile,
       storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
       lastBackup: backup ? JSON.parse(backup.value) : undefined,
+      backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
     };
   });
 

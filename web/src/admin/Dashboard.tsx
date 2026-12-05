@@ -8,6 +8,7 @@ interface Dash {
   upcoming: { date: string; days: number; pilotId: number; pilot: string; itemId: number; item: string; section: string; status: Status; pending: boolean; essential: boolean }[];
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
   pendingProfile: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
+  backup?: { ok: boolean; problems: { code: string; message: string }[] };
 }
 type Win = 'all' | 'expired' | 'missing' | 'due30' | 'due90';
 
@@ -75,7 +76,9 @@ function AdminAlerts({ d }: { d: Dash }) {
   if (d.pendingProfile) notes.push(`${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve.`);
   if (d.storage?.issues) notes.push(`${d.storage.issues} storage issue${d.storage.issues === 1 ? '' : 's'} to look at (Admin settings).`);
   if (d.storage?.staged) notes.push(`${d.storage.staged} document${d.storage.staged === 1 ? '' : 's'} not yet copied to SharePoint; they retry automatically.`);
-  if (!d.lastBackup) notes.push('No nightly backup has run yet.');
+  // Backup health (server side: lib/backupRun.ts backupHealth): failed, stale, or not copied off the server.
+  if (d.backup) for (const p of d.backup.problems) notes.push(p.message);
+  else if (!d.lastBackup) notes.push('No nightly backup has run yet.');
   else if (d.lastBackup.ok === false || d.lastBackup.verified === false) notes.push(`Last backup (${fmtTime(d.lastBackup.at)}) failed: ${d.lastBackup.error ?? 'check the server log'}.`);
   if (!notes.length) return null;
   return <div className="card" style={{ borderColor: '#F4B5AE' }}><ul style={{ margin: 0, paddingLeft: 18 }}>{notes.map((n) => <li key={n} className="small">{n}</li>)}</ul></div>;
