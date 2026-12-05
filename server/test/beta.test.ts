@@ -40,6 +40,7 @@ describe('hosted beta', () => {
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: 'short' }, () => loadConfig(base))).toThrow(/8 characters/);
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_ENV: 'production' }, () => loadConfig(base))).toThrow(/production/);
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_SMTP_HOST: 'smtp.example.com' }, () => loadConfig(base))).toThrow(/email/);
+    expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_MAIL_FROM_GRAPH: 'binder@contoso.ca', PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 's' }, () => loadConfig(base))).toThrow(/does not send email/);
     expect((withEnv({ PB_BETA_ACCESS_CODE: CODE }, () => loadConfig(base)) as any).beta).toEqual({ accessCode: CODE });
   });
 

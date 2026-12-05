@@ -158,7 +158,7 @@ function loadBeta(cfg: Config): { accessCode: string } {
   if (process.env.PB_ENV === 'production') throw new Error('PB_BETA=true is refused when PB_ENV=production.');
   if (cfg.storage.kind !== 'local') throw new Error('The beta keeps demo files on its own disk: set PB_STORAGE=local.');
   if (cfg.entra || cfg.authModes.includes('entra')) throw new Error('The beta does not use Microsoft sign-in: remove the PB_ENTRA_* settings.');
-  if (cfg.smtp) throw new Error('The beta does not send email: remove the PB_SMTP_* settings.');
+  if (cfg.smtp || cfg.graphMail) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings.');
   return { accessCode };
 }
 
