@@ -7,7 +7,6 @@ interface Storage { kind: string; check: { ok: boolean; detail?: string }; count
 
 const SWITCHES: [keyof S, string, string][] = [
   ['autoSync', 'Auto-sync training when tags change', 'On: assign and archive straight away. Off: preview first, then sync from the binder.'],
-  ['pilotsCanSeeDocs', 'Pilots can open their own documents', 'Off: pilots see only what is due and when, never the files.'],
   ['pilotsCanUpload', 'Pilots can send documents from their phone', 'Uploads go to the approval queue.'],
   ['pilotsCanEditProfile', 'Pilots can edit their personal details', 'Date of birth, licence type and single-pilot flying still need approval.'],
   ['twoStepStaff', 'Two-step sign-in for staff', 'Admins, chief pilots, training captains and auditors.'],

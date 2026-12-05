@@ -49,13 +49,13 @@ test.describe('roles', () => {
     expect(mine.items.length).toBeGreaterThan(5);
   });
 
-  test('a pilot sees expiry dates but not documents, unless an admin turns that on', async () => {
+  test('a pilot sees expiry dates of office-filed records but not the documents, and always opens their own personal documents', async () => {
     const admin = await signIn(ADMIN);
     const pilot = await signIn(pilotEmail(2));
     const me = await pilot.get('/me');
     // Put a document on file for this pilot, entered and approved by staff.
     const binder = await admin.get(`/pilots/${me.pilotId}`);
-    const item = binder.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'recurrent' && i.assignment === 'active' && !i.personal);
+    const item = binder.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'recurrent' && i.assignment === 'active' && !i.personal && i.by === 'office');
     const up = await admin.upload(`/pilots/${me.pilotId}/documents`, { itemId: String(item.itemId) }, { name: 'cert.pdf', mimeType: 'application/pdf', buffer: tinyPdf() });
     expect(up.status).toBe(200);
     const rec = await admin.post('/records', { pilotId: me.pilotId, itemId: item.itemId, completedOn: today(-2), documentId: up.body.id });
@@ -70,13 +70,22 @@ test.describe('roles', () => {
     const subs = await pilot.call('GET', '/my/submissions');
     if (subs.status === 200) expect(JSON.stringify(subs.body)).not.toMatch(/document_?id"\s*:\s*\d/i);
 
+    // The old "pilots can open documents" setting does not open an office-filed record either.
     await admin.patch('/settings', { pilotsCanSeeDocs: true });
     try {
-      expect((await pilot.call('GET', `/documents/${up.body.id}`)).status).toBe(200);
+      expect((await pilot.call('GET', `/documents/${up.body.id}`)).status).toBe(403);
     } finally {
       await admin.patch('/settings', { pilotsCanSeeDocs: false });
     }
-    expect((await pilot.call('GET', `/documents/${up.body.id}`)).status).toBe(403);
+    // Their own personal documents (here a medical the office filed for them) always open.
+    const med = binder.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'medical' && i.assignment === 'active');
+    if (med) {
+      const mup = await admin.upload(`/pilots/${me.pilotId}/documents`, { itemId: String(med.itemId) }, { name: 'medical.pdf', mimeType: 'application/pdf', buffer: tinyPdf('Medical') });
+      const mrec = await admin.post('/records', { pilotId: me.pilotId, itemId: med.itemId, completedOn: today(-3), documentId: mup.body.id });
+      await chief.post(`/records/${mrec.id}/decide`, { approve: true });
+      expect((await pilot.call('GET', `/documents/${mup.body.id}`)).status).toBe(200);
+      expect((await pilot.get('/my/binder')).items.find((i: any) => i.itemId === med.itemId).documentId).toBe(mup.body.id);
+    }
   });
 
   test('a training captain sees only their fleet, and never medicals', async () => {

@@ -341,4 +341,12 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX form_signatures_sub ON form_signatures(submission_id);
   `,
+  // 11: getting a binder to complete. Who files each item (NULL: worked out from the item, lib/binder.ts
+  // defaultSuppliedBy), and an item marked not applicable for one pilot by an admin, with the reason.
+  `
+  ALTER TABLE training_items ADD COLUMN supplied_by TEXT CHECK (supplied_by IN ('pilot','office'));
+  ALTER TABLE assignments ADD COLUMN na_reason TEXT;
+  ALTER TABLE assignments ADD COLUMN na_by INTEGER REFERENCES users(id);
+  ALTER TABLE assignments ADD COLUMN na_at TEXT;
+  `,
 ];

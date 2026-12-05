@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
-import { bindersFor, currency } from '../lib/binder.js';
+import { bindersFor, currency, progressOf } from '../lib/binder.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
@@ -34,10 +34,15 @@ export async function overviewRoutes(app: FastifyInstance) {
     const on = q.on ?? today();
     const counts = { expired: 0, due30: 0, due60: 0, due90: 0, missing: 0, pending: 0, current: 0 };
     const upcoming: any[] = []; const missing: any[] = [];
+    // How complete each binder is, so a new hire's long list of items not done yet reads as one line per pilot.
+    const progress: any[] = [];
     const pilots = pilotsFor(a);
     const binders = bindersFor(db, pilots.map((p) => p.id), on);
     const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     for (const p of pilots) {
+      const seen = binders.get(p.id)!.filter((i) => !captainSees || (!i.personal && captainSees(i.itemId)));
+      const pr = progressOf(seen);
+      if (pr.todo - pr.expired > 0) progress.push({ pilotId: p.id, pilot: p.name, ...pr });
       for (const i of binders.get(p.id)!) {
         if (i.assignment !== 'active') continue;
         // pilotsFor() has already kept only the captain's fleet's pilots; this is the item half of record.view.
@@ -56,7 +61,7 @@ export async function overviewRoutes(app: FastifyInstance) {
     const admin = a.role === 'admin';
     const backup = admin ? db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined : undefined;
     return {
-      on, counts, upcoming, missing, pendingProfile,
+      on, counts, upcoming, missing, progress, pendingProfile,
       storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
       lastBackup: backup ? JSON.parse(backup.value) : undefined,
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,

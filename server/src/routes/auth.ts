@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import QRCode from 'qrcode';
-import { signInPassword, signInCode, startTotpEnrolment, revokeSession, redeemLink, getSession, AuthError } from '../security/auth.js';
+import { signInPassword, signInCode, startTotpEnrolment, revokeSession, redeemLink, getSession, createSession, needsTwoStep, AuthError } from '../security/auth.js';
 import { totpUri } from '../security/totp.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from '../security/audit.js';
@@ -73,11 +73,22 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   // Invite and password-reset links land here.
-  app.post('/auth/redeem', strict, async (req) => {
+  // Setting the password signs the person in, so nobody types it again straight away: the link proved the inbox
+  // and they have just chosen the password. Two-step sign-in still applies: the session starts at the code step
+  // (or the authenticator set-up), exactly as after typing the password.
+  app.post('/auth/redeem', strict, async (req, reply) => {
     const b = z.object({ token: z.string().min(20).max(200), password: z.string().min(1).max(256) }).parse(req.body);
     const r = await redeemLink(db, b.token, b.password, { ip: req.ip });
-    if (r.kind === 'reset') sendPasswordChanged(db, mailer, r).catch((e) => req.log.error(e));
-    return { ok: true, kind: r.kind };
+    // A reset signs out every device and tells the person by email; they sign in again with the new password.
+    if (r.kind === 'reset') { sendPasswordChanged(db, mailer, r).catch((e) => req.log.error(e)); return { ok: true, kind: r.kind, stage: null }; }
+    const userId = r.userId;
+    const u = db.prepare('SELECT email, role, status, totp_enabled FROM users WHERE id = ?').get(userId) as { email: string; role: any; status: string; totp_enabled: number };
+    if (!cfg.authModes.includes('local') || u.status !== 'active') return { ok: true, kind: r.kind, stage: null };
+    const stage = needsTwoStep(db, u.role) || u.totp_enabled ? 'password' : 'full';
+    app.setSessionCookie(reply, createSession(db, userId, stage, meta(req)));
+    audit(db, { actorId: userId, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', detail: { via: 'password set from link' }, ip: req.ip });
+    if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+    return { ok: true, kind: r.kind, stage, enrolNeeded: stage === 'password' && !u.totp_enabled, pilot: u.role === 'pilot' };
   });
 
   app.get('/me', async (req) => {

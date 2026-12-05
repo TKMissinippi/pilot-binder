@@ -163,7 +163,7 @@ try {
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Set up two-step sign-in', exact: true }).waitFor();
-  await page.getByText("Can't scan?").click();
+  await page.getByText('Neither works?').click();
   const secret = (await page.locator('details code').textContent()).trim();
   await page.getByLabel('Six-digit code').fill(totp(secret));
   await page.getByRole('button', { name: 'Turn on and sign in' }).click();

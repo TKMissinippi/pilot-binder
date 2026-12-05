@@ -65,7 +65,7 @@ test.describe('sign-in', () => {
 });
 
 test.describe('accounts', () => {
-  test('invite link: a new staff member sets a password and signs in; a short password is refused', async ({ browser }) => {
+  test('invite link: a new staff member sets a password and is signed in by it; a short password is refused', async ({ browser }) => {
     const admin = await signIn(ADMIN);
     const email = `${uniq('invitee').replace(' ', '.')}@demo.local`;
     const r = await admin.post<{ link?: string }>('/users', { email, name: 'E2E Invitee', role: 'chief_pilot', fleet: null });
@@ -80,7 +80,8 @@ test.describe('accounts', () => {
     await page.getByLabel('New password').fill('A long enough passphrase 42');
     await page.getByLabel('Type it again').fill('A long enough passphrase 42');
     await page.getByRole('button', { name: 'Set password' }).click();
-    await expect(page.getByText('Your password is set.')).toBeVisible();
+    // Setting the password signs them in: no second sign-in straight after.
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
     // The token is gone from the address bar and can't be used again.
     expect(page.url()).not.toContain('#');
     const again = await (await anon()).call('POST', '/auth/redeem', { token: r.link!.split('#')[1], password: 'Another long passphrase 43' });
@@ -133,7 +134,9 @@ test.describe('two-step sign-in', () => {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Set up two-step sign-in' })).toBeVisible();
     await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
-    await page.getByText("Can't scan?").click();
+    // On a phone the same phone can't scan its own screen: a link opens the authenticator app with the account.
+    await expect(page.getByRole('link', { name: 'Open in authenticator app' })).toHaveAttribute('href', /^otpauth:\/\/totp\/.+secret=/);
+    await page.getByText('Neither works?').click();
     const secret = (await page.locator('details code').textContent())!.trim();
     saveSecret(email, secret);
     await page.getByLabel('Six-digit code').fill('000000');

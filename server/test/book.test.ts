@@ -51,7 +51,7 @@ describe('the binder as a book (flip-through view)', () => {
     expect(JSON.parse(log[0].detail)).toEqual({ documents: 4 });
   });
 
-  it('shows each person only what they may open: captains their fleet without medicals, pilots nothing by default', async () => {
+  it('shows each person only what they may open: captains their fleet without medicals, pilots their own personal documents only', async () => {
     const s = await setup();
     const tc = await t.login('tc@x.ca');
     const b = await tc.get(`/api/pilots/${s.p.pid}/book`);
@@ -64,9 +64,12 @@ describe('the binder as a book (flip-through view)', () => {
     expect((await (await t.login('tc550@x.ca')).get(`/api/pilots/${s.p.pid}/book`)).status).toBe(403);
     expect((await (await t.login('aud@x.ca')).get(`/api/pilots/${s.p.pid}/book`)).status).toBe(200);
     const pilot = await t.login(s.p.email);
-    expect((await pilot.get(`/api/pilots/${s.p.pid}/book`)).status).toBe(403);
-    updateSettings(t.db, { pilotsCanSeeDocs: true });
-    expect((await pilot.get(`/api/pilots/${s.p.pid}/book`)).status).toBe(200);
+    // A pilot leafs through their own binder, with only their own personal documents in it.
+    const own = await pilot.get(`/api/pilots/${s.p.pid}/book`);
+    expect(own.status).toBe(200);
+    const ownDocs = own.body.sections.flatMap((x: any) => x.items.map((i: any) => [i.name, i.documents.length]));
+    expect(Object.fromEntries(ownDocs)).toMatchObject({ 'BE20 PPC': 0, 'Medical certificate': 1 });
+    expect(own.body.other).toEqual([]); // the letter was uploaded by the admin
   });
 
   it('counts a binder leafed through as one in the security alert, only after it was really opened as a book', async () => {
