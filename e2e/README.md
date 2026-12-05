@@ -54,7 +54,7 @@ intact. Report: `e2e/.state/stress/report.md`.
 
 It passes when there are no server errors, nobody is turned away, 95% of screens load within 2 seconds, the
 server never stalls for more than 3 seconds, and every data check holds. The scheduled full run
-(`.github/workflows/scheduled.yml`, every 4 hours) runs it at the real size, at 3 times the size and from one
+(`.github/workflows/scheduled.yml`, every 12 hours) runs it at the real size, at 3 times the size and from one
 shared network.
 
 ## The improvement loop

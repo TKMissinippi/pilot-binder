@@ -1,9 +1,9 @@
 // The last step of the scheduled full test run (.github/workflows/scheduled.yml):
 //   1. adds a line to TEST-HISTORY.md on the test-history branch (newest first), so there is a plain record of
 //      every run;
-//   2. on a failure, opens an issue assigned to the repository owner (GitHub emails it), or comments on the one
-//      already open; on a pass, closes that issue with a note.
-// Environment (set by the workflow): RESULTS (the needs context as JSON), RUN_URL, OWNER, GH_TOKEN,
+//   2. on a failure, opens an issue labelled scheduled-test-failure for the build's fix flow (unassigned, so it
+//      sends nobody a personal alert), or comments on the one already open; on a pass, closes that issue with a note.
+// Environment (set by the workflow): RESULTS (the needs context as JSON), RUN_URL, GH_TOKEN,
 // GITHUB_REPOSITORY.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,7 +14,6 @@ const results = JSON.parse(process.env.RESULTS ?? '{}');
 const runUrl = process.env.RUN_URL ?? '';
 const repo = process.env.GITHUB_REPOSITORY;
 const token = process.env.GH_TOKEN;
-const owner = process.env.OWNER;
 const LABEL = 'scheduled-test-failure';
 const NAMES = { ci: 'Tests (unit, end-to-end, phone and iPad)', security: 'Security', stress: 'Multi-user stress test' };
 
@@ -71,7 +70,7 @@ async function alert() {
   if (!ok) {
     const body = `The scheduled full test run on ${when} (Winnipeg time) failed.\n\n${list}\n\nRun, logs and reports: ${runUrl}\nCommit: ${sha}\n\nThis issue closes by itself when a later scheduled run passes.`;
     if (issue) await api('POST', `/repos/${repo}/issues/${issue.number}/comments`, { body: `Failed again.\n\n${body}` });
-    else await api('POST', `/repos/${repo}/issues`, { title: `Scheduled tests failed: ${failed.map((j) => j.name).join(', ')}`, body, labels: [LABEL], assignees: owner ? [owner] : [] });
+    else await api('POST', `/repos/${repo}/issues`, { title: `Scheduled tests failed: ${failed.map((j) => j.name).join(', ')}`, body, labels: [LABEL] });
   } else if (issue) {
     await api('POST', `/repos/${repo}/issues/${issue.number}/comments`, { body: `The scheduled run on ${when} passed, so this is closed.\n\n${list}\n\n${runUrl}` });
     await api('PATCH', `/repos/${repo}/issues/${issue.number}`, { state: 'closed', state_reason: 'completed' });
