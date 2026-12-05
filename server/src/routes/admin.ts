@@ -30,7 +30,7 @@ export async function adminRoutes(app: FastifyInstance) {
   // ---------- Users and access ----------
   app.get('/users', async (req) => {
     g.allow(req, 'users.manage');
-    return db.prepare(`SELECT u.id, u.email, u.name, u.role, u.fleet, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id
+    return db.prepare(`SELECT u.id, u.email, u.name, u.role, u.fleet, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.invite_expires_at, u.password_hash IS NOT NULL AS has_password, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id
       FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all();
   });
 

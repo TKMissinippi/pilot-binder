@@ -6,16 +6,21 @@ type Step = 'password' | 'enrol' | 'code';
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const cfg = useLoad(() => api.get<{ local: boolean; microsoft: boolean }>('/auth/config'));
-  const [step, setStep] = useState<Step>('password');
+  // ?step=enrol or ?step=code: signed in already by setting a password from an invite, with two-step still to do.
+  const [step, setStep] = useState<Step>(() => { const s = new URLSearchParams(location.search).get('step'); return s === 'code' ? 'code' : 'password'; });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [enrol, setEnrol] = useState<{ secret: string; qr: string } | null>(null);
+  const [enrol, setEnrol] = useState<{ secret: string; qr: string; uri: string } | null>(null);
   const { busy, err, setErr, run } = useAction();
 
   useEffect(() => {
-    const e = new URLSearchParams(location.search).get('error');
+    const q = new URLSearchParams(location.search);
+    const e = q.get('error');
     if (e) setErr(e);
+    if (q.get('step') === 'enrol') {
+      api.get<{ secret: string; qr: string; uri: string }>('/auth/enrol').then((x) => { setEnrol(x); setStep('enrol'); }, () => setStep('password'));
+    }
   }, [setErr]);
 
   async function submitPassword(ev: FormEvent) {
@@ -25,7 +30,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     setPassword('');
     if (r.stage === 'full') return onSignedIn();
     if (r.enrolNeeded) {
-      const e = await run(() => api.get<{ secret: string; qr: string }>('/auth/enrol'));
+      const e = await run(() => api.get<{ secret: string; qr: string; uri: string }>('/auth/enrol'));
       if (e) { setEnrol(e); setStep('enrol'); }
     } else setStep('code');
   }
@@ -61,9 +66,20 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         {step === 'enrol' && enrol && (
           <form className="col" onSubmit={submitCode}>
             <h2>Set up two-step sign-in</h2>
-            <p className="small" style={{ margin: 0 }}>Scan this with an authenticator app (Microsoft Authenticator, Google Authenticator or similar), then type the six-digit code it shows.</p>
-            <img src={enrol.qr} width={220} height={220} alt="QR code for your authenticator app" style={{ alignSelf: 'center' }} />
-            <details className="small"><summary>Can't scan?</summary><p>Enter this key by hand: <code style={{ wordBreak: 'break-all' }}>{enrol.secret}</code></p></details>
+            <p className="small" style={{ margin: 0 }}>You need an authenticator app (Microsoft Authenticator, Google Authenticator or similar). Add Pilot Binder to it, then type the six-digit code it shows.</p>
+            {/* On a phone the QR code can't be scanned by the same phone: the otpauth link opens the authenticator app
+                with the account filled in. */}
+            <div className="col" style={{ gap: 6 }}>
+              <b className="small">On this phone</b>
+              <a className="btn" href={enrol.uri} data-testid="otpauth">Open in authenticator app</a>
+              <span className="tiny muted">Then come back here and type the code.</span>
+            </div>
+            <div className="col" style={{ gap: 6, alignItems: 'center' }}>
+              <b className="small" style={{ alignSelf: 'flex-start' }}>On a computer, or with another phone</b>
+              <img src={enrol.qr} width={200} height={200} alt="QR code for your authenticator app" />
+            </div>
+            <details className="small"><summary>Neither works?</summary><p>Add an account by hand with this key: <code style={{ wordBreak: 'break-all' }}>{enrol.secret}</code>
+              {' '}<button type="button" className="btn link small" onClick={() => navigator.clipboard?.writeText(enrol.secret)}>Copy</button></p></details>
             <CodeInput code={code} setCode={setCode} />
             <button className="btn primary" disabled={busy || code.length !== 6}>Turn on and sign in</button>
           </form>

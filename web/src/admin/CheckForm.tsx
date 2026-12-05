@@ -11,6 +11,22 @@ const resultField = (fields: FormField[]) => fields.find((f) => f.type === 'sele
 const resultOf = (v: unknown): 'pass' | 'fail' | null => (typeof v !== 'string' || !v ? null : PASS.test(v) ? 'pass' : FAIL.test(v) ? 'fail' : null);
 const dateField = (fields: FormField[]) => fields.find((f) => f.type === 'date' && f.bind === 'today');
 
+// Which binder items a form most likely renews, from the words they share ("BE20 PPC" → "BE20 Recurrent Training
+// and PPC/PCC"). PPC and PCC are the same check; short filler words don't count.
+const STOP = new Set(['and', 'the', 'of', 'for', 'form', 'check', 'training', 'certificate', 'course']);
+const words = (s: string) => new Set(s.toLowerCase().replace(/\bpcc\b/g, 'ppc').split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w)));
+export function suggestItems<T extends { name: string; status: string }>(formName: string, items: T[]): T[] {
+  const f = words(formName);
+  const scored = items.map((i) => {
+    const w = words(i.name);
+    let n = 0;
+    for (const x of f) if (w.has(x)) n++;
+    // A check usually renews something that is due, expired or not done yet.
+    return { i, n: n ? n + (['missing', 'expired', 'due30', 'due60', 'due90'].includes(i.status) ? 0.5 : 0) : 0 };
+  }).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  return scored.filter((x) => x.n >= scored[0]?.n - 0.5).slice(0, 3).map((x) => x.i);
+}
+
 /** PPC, line check and ground sign-off forms, filled and signed on a tablet. Pass creates a record for approval. */
 export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   const t = useLoad(() => api.get<{ grades: string[]; templates: FormTemplate[] }>('/forms/templates'));
@@ -42,10 +58,20 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   if (!t.data || !b.data) return <Loading error={t.error ?? b.error} />;
   const items = b.data.sections.flatMap((s) => s.items).filter((i) => i.assignment === 'active');
   const itemName = items.find((i) => i.itemId === fileTo)?.name ?? null;
+  const suggested = tpl && !tpl.item_id ? suggestItems(tpl.name, items) : [];
+  // What is still missing, said beside the button instead of leaving it greyed out with no reason.
+  const todo = !tpl ? [] : [
+    ...(res === 'pass' && !fileTo ? ['pick the binder item this check renews'] : []),
+    ...(!date ? [df ? `fill in “${df.label}”` : 'fill in the date'] : []),
+    ...(!res ? [rf ? `answer “${rf.label}”` : 'choose pass or not passed'] : []),
+    ...((empty) => (empty.length > 3 ? [`answer ${empty.length} required questions (marked *)`] : empty.map((f) => `fill in “${f.label}”`)))(
+      tpl.fields.filter((f) => f.required && f.type !== 'signature' && f.type !== 'checkbox' && !String(data[f.key] ?? '').trim())),
+  ];
   const candidateRequired = !!tpl?.fields.some((f) => f.type === 'signature' && f.signer === 'candidate' && f.required);
   // Picking a form fills in what it can by itself: the pilot's details, the examiner, today's date.
   async function pick(id: number | null) {
     setTid(id); setData({});
+    // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
     const r = await api.get<{ values: Record<string, string> }>(`/forms/templates/${id}/prefill?pilotId=${pilotId}`).catch(() => null);
@@ -77,7 +103,14 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
         {tpl && <>
           <div className="split">
             {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>}
-            <label className="field"><span>Renews this binder item</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick one</option>{items.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</select></label>
+            <label className="field"><span>Renews this binder item</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick one</option>
+              {suggested.length > 0 && <optgroup label="Suggested for this form">{suggested.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup>}
+              <optgroup label="All of this pilot's items">{items.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup></select>
+              {tpl.item_id ? <span className="hint">Set on this form.</span> : suggested.length > 0 && !itemId ? (
+                <span className="hint" data-testid="item-suggestion">Suggested from the form's name:{' '}
+                  {suggested.map((i, n) => <span key={i.itemId}>{n > 0 && ' or '}<button type="button" className="btn link small" onClick={() => setItemId(i.itemId)}>{i.name}</button></span>)}
+                </span>) : null}
+            </label>
           </div>
           {tpl.fromPdf && <div className="small muted">Your answers are printed onto the original form ({tpl.name}, version {tpl.version}), which is then locked and filed in the binder.</div>}
           {tpl.fields.filter((f) => f.type !== 'signature').map((f) => (
@@ -110,7 +143,9 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
             <div className="col" style={{ gap: 6 }}><span className="small"><b>Examiner: {me.name}</b></span><SignaturePad ref={examiner} label="Examiner signature" /></div>
             <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>
           </div>
-          <div className="row"><button className="btn primary" disabled={busy || (res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : 'Sign and file'}</button></div>
+          <div className="row"><button className="btn primary" disabled={busy || (res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : 'Sign and file'}</button>
+            {!busy && todo.length > 0 && <span className="small muted" data-testid="sign-hint">{res === 'pass' && !fileTo ? 'Sign and file turns on once you ' : 'Still to do: '}{todo.join(', ')}.</span>}
+          </div>
         </>}
       </section>
     </>

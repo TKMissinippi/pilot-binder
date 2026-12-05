@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
 
-interface User { id: number; email: string; name: string; role: string; fleet: string | null; status: string; totp_enabled: number; access_expires_at: string | null; last_login_at: string | null; microsoft: number; pilot_id: number | null }
+interface User { id: number; email: string; name: string; role: string; fleet: string | null; status: string; totp_enabled: number; access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null }
 const ROLES = ['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor'];
 const FLEETS = ['BE20', 'C550', 'C208B'];
 const STATUS: Record<string, string> = { active: 'b-current', locked: 'b-expired', invited: 'b-pending', disabled: 'b-on_file' };
@@ -48,14 +48,14 @@ export function Users({ me }: { me: Me }) {
                 </div>
                 {x.access_expires_at && <div className="tiny muted">Access ends {fmtTime(x.access_expires_at)}</div>}
               </td>
-              <td><span className={`badge ${STATUS[x.status] ?? ''}`}>{x.status}</span></td>
+              <td><span className={`badge ${STATUS[x.status] ?? ''}`}>{x.status}</span><InviteState u={x} /></td>
               <td className="small">{x.totp_enabled ? 'On' : 'Off'}</td>
               <td className="small">{fmtTime(x.last_login_at)}</td>
               <td className="actions"><div>
                 {x.status === 'locked' && <button className="btn small" onClick={() => act(`${x.name} unlocked.`, () => api.post(`/users/${x.id}/unlock`))}>Unlock</button>}
                 {x.id !== me.id && x.status !== 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned off and signed out.`, () => api.patch(`/users/${x.id}`, { status: 'disabled' }))}>Turn off</button>}
                 {x.status === 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned back on.`, () => api.patch(`/users/${x.id}`, { status: 'active' }))}>Turn on</button>}
-                <button className="btn small" onClick={() => act(`Password reset link issued for ${x.name}.`, () => api.post(`/users/${x.id}/reset-password`))}>Reset password</button>
+                <button className="btn small" onClick={() => act(x.status === 'invited' ? `New invite link issued for ${x.name}.` : `Password reset link issued for ${x.name}.`, () => api.post(`/users/${x.id}/reset-password`))}>{x.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
                 {!!x.totp_enabled && <button className="btn small" onClick={() => act(`Two-step reset for ${x.name}. They set it up again at next sign-in.`, () => api.post(`/users/${x.id}/reset-two-step`))}>Reset two-step</button>}
                 <button className="btn small" onClick={() => act(`${x.name} signed out of every device.`, () => api.post(`/users/${x.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out</button>
               </div></td>
@@ -87,4 +87,15 @@ function Invite({ onClose, onDone }: { onClose: () => void; onDone: (m: string) 
       <div className="row"><button className="btn primary" disabled={busy || !b.name || !b.email || (b.role === 'auditor' && !b.accessExpiresAt)} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
+}
+
+/** Whether the invite was taken up: waiting (until when), expired, or accepted and not yet signed in. */
+function InviteState({ u }: { u: User }) {
+  if (u.status === 'invited') {
+    const expired = !u.invite_expires_at || u.invite_expires_at < new Date().toISOString();
+    return <div className={`tiny ${expired ? 'warn-text' : 'muted'}`} data-testid="invite-state">{expired ? 'Invite expired: send it again' : `Invite not accepted yet · link works until ${fmtTime(u.invite_expires_at)}`}</div>;
+  }
+  if (u.status === 'active' && !u.last_login_at) return <div className="tiny muted" data-testid="invite-state">{u.has_password || u.microsoft ? 'Invite accepted · not signed in yet' : 'Not signed in yet'}</div>;
+  if (u.status === 'active') return <div className="tiny muted" data-testid="invite-state">Invite accepted</div>;
+  return null;
 }
