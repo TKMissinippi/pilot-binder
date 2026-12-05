@@ -4,6 +4,27 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public issues?: { path: string; message: string }[]) { super(message); }
 }
 
+// While the server restarts (each update of the hosted beta, or a Windows service restart) the proxy in front
+// answers 502/503/504, or the connection fails. Reads are tried again on their own for about half a minute;
+// changes are never repeated automatically (they might have gone through), the person is told to try again.
+export const RESTARTING = 'The binder is restarting. Try again in a minute.';
+const RETRY_DELAYS = [2_000, 4_000, 8_000, 16_000];
+export const isRestarting = (status: number) => status === 502 || status === 503 || status === 504;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** fetch, with GETs retried while the server is restarting. Throws only when the network failed every time. */
+export async function fetchRetrying(input: string, init: RequestInit, delays = RETRY_DELAYS): Promise<Response> {
+  const retry = (init.method ?? 'GET') === 'GET';
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch(input, init);
+      if (!retry || !isRestarting(res.status) || i >= delays.length) return res;
+    } catch (e) {
+      if (!retry || i >= delays.length) throw e;
+    }
+    await wait(delays[i]);
+  }
+}
+
 let onSignedOut: (() => void) | null = null;
 export const setSignedOutHandler = (f: () => void) => { onSignedOut = f; };
 
@@ -12,13 +33,18 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   if (method !== 'GET') (init.headers as Record<string, string>)['x-pb-request'] = '1';
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
-  const res = await fetch(`/api${url}`, init);
+  let res: Response;
+  try {
+    res = await fetchRetrying(`/api${url}`, init);
+  } catch {
+    throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : RESTARTING);
+  }
   // The hosted beta's access cookie lapsed (or its code changed): reload, which leads to the access page.
   if (res.status === 401 && res.headers.get('x-pb-beta-gate') === '1') { window.location.reload(); throw new ApiError(401, 'Opening the beta access page…'); }
   if (res.status === 401 && !url.startsWith('/auth/')) onSignedOut?.();
   const type = res.headers.get('content-type') ?? '';
-  const data = type.includes('json') ? await res.json() : null;
-  if (!res.ok) throw new ApiError(res.status, plain(res.status, data?.error) ?? `Request failed (${res.status})`, data?.issues);
+  const data = type.includes('json') ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new ApiError(res.status, plain(res.status, data?.error) ?? (isRestarting(res.status) ? RESTARTING : `Request failed (${res.status})`), data?.issues);
   return data as T;
 }
 

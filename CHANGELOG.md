@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (Render beta decisions, 5 December)
+- **Restarts**: while the server restarts (each beta deploy, or a service restart) both apps try reads again on their own for about half a minute and say "The binder is restarting. Try again in a minute." instead of "Request failed (502)". Changes such as approvals and uploads are never repeated by themselves.
+- **Beta banner**: "Reset demo data" only for the admin, never in the pilot app; on phones the banner is one line.
+- **Render** deploys the beta only after all of main's checks pass (`autoDeployTrigger: checksPass`).
+
 ### Added (Access levels: what each kind of access can do, set by an admin)
 - **Admin tools › Access levels** lists the five kinds of access (Admin, Chief Pilot, Training Captain, Pilot, Auditor) with how many people hold each. Choosing one shows what it can do, grouped as Approving, Binders and documents, and Running the binder. Rules that can change are a dropdown with a plain sentence under it; rules that are fixed show a shield and the reason. Save asks for confirmation, lists what will change, and the change is in the audit log and raises a security alert. There are no custom roles and no per-person exceptions: a rule applies to everyone holding that access.
 - **Admins can approve records they entered themselves** (the default, and an admin can turn it off). Chief Pilot can be given the same; pilots and training captains never can. Such an approval is marked "entered and approved by the same person" in the approval queue, the audit log and the audit pack.
