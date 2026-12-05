@@ -30,7 +30,7 @@ h1 { font-size: 26px; margin: 0; } h2 { font-size: 18px; margin: 0; } h3 { font-
 .b-expired, .b-missing { background: var(--bad-bg); color: var(--bad); }
 .b-due30 { background: var(--warn-bg); color: var(--warn); } .b-due60, .b-due90 { background: #FFF6E0; color: #93370D; }
 .b-current { background: var(--ok-bg); color: var(--ok); } .b-pending { background: var(--info-bg); color: var(--info); }
-.b-on_file, .b-confirm { background: var(--grey-bg); color: #3A4250; }
+.b-on_file, .b-confirm, .b-na { background: var(--grey-bg); color: #3A4250; }
 .tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; background: var(--grey-bg); }
 .tag i { width: 8px; height: 8px; border-radius: 4px; display: inline-block; }
 table.list { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -221,3 +221,12 @@ code { overflow-wrap: anywhere; }
 input[type=file] { max-width: 100%; }
 @media (max-width: 640px) { .card { overflow-x: auto; } }
 .row > .field { min-width: 0; max-width: 100%; }
+/* Binder progress: "9 of 67 on file" */
+.progress { display: flex; flex-direction: column; gap: 6px; min-width: 180px; }
+.progress-bar { display: flex; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.progress.compact .progress-bar { height: 5px; }
+.progress-bar i { display: block; height: 100%; }
+.progress-bar .p-done { background: #12B76A; } .progress-bar .p-wait { background: #84ADFF; }
+.sec-count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.sec-count.full { color: var(--ok); font-weight: 600; }
+.sec-count .dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; vertical-align: 0; }

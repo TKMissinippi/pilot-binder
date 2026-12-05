@@ -7,7 +7,7 @@ import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { encryptText, decryptText, sha256 } from '../security/crypto.js';
-import { binderFor, bindersFor, overallStatus, loadCatalog, type BinderItem } from '../lib/binder.js';
+import { binderFor, bindersFor, overallStatus, loadCatalog, progressOf, type BinderItem } from '../lib/binder.js';
 import { previewSync, applySync } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
@@ -80,6 +80,7 @@ export async function pilotRoutes(app: FastifyInstance) {
         ...p, tags: tagQ.all(p.id), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: overallStatus(items),
         // Sections with something to act on, for the library's section filter.
         attention: [...new Set(active.filter((i) => ['expired', 'missing', 'due30', 'pending'].includes(i.status) || i.pending > 0).map((i) => `${i.sectionNum} ${i.sectionName}`))],
+        progress: progressOf(active),
         counts: { items: active.length, expired: active.filter((i) => i.status === 'expired').length, missing: active.filter((i) => i.status === 'missing').length, due: active.filter((i) => i.status === 'due30').length, pending: active.reduce((n, i) => n + i.pending, 0) },
         next: next ? { item: next.name, on: next.record?.expiresOn, daysLeft: next.daysLeft } : null,
       };
@@ -162,8 +163,9 @@ export async function pilotRoutes(app: FastifyInstance) {
     const sections = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
-      tags, overall: overallStatus(items),
-      sections: sections.map((s) => ({ ...s, items: items.filter((i) => i.sectionNum === s.num) })).filter((s) => s.items.length),
+      tags, overall: overallStatus(items), progress: progressOf(items),
+      sections: sections.map((s) => { const own = items.filter((i) => i.sectionNum === s.num); return { ...s, items: own, progress: progressOf(own) }; }).filter((s) => s.items.length),
+      canMarkNa: p.status === 'active' && ctx.policy.can(a, 'record.markNa', { pilotId: id }),
       canSeeDocuments: ctx.policy.can(a, 'document.view', { pilotId: id }),
       // With auto-sync off, tag and training changes wait here until someone presses Sync in the binder.
       syncPending: p.status === 'active' && ctx.policy.can(a, 'pilots.editTags', { pilotId: id }) ? previewSync(db, id) : [],
@@ -180,6 +182,34 @@ export async function pilotRoutes(app: FastifyInstance) {
       e.name AS entered_by, d.name AS decided_by FROM records r JOIN users e ON e.id = r.entered_by LEFT JOIN users d ON d.id = r.decided_by
       WHERE r.pilot_id = ? AND r.item_id = ? ORDER BY r.id`).all(id, itemId) as any[];
     return rows.map((r) => ({ ...r, document_id: docs ? r.document_id : null }));
+  });
+
+  // ---------- Not applicable to this pilot ----------
+  // An admin can take one assigned item off one pilot's list, with a reason: it stops counting as missing, stops
+  // reminders and shows as "Not applicable" (with the reason) in the binder and the audit pack. Undone the same way.
+  app.put('/pilots/:id/items/:itemId/not-applicable', async (req) => {
+    const id = idParam(req);
+    const itemId = Number((req.params as any).itemId);
+    g.allow(req, 'record.markNa', { pilotId: id, itemId });
+    pilotOr404(id);
+    assertActivePilot(db, id);
+    const b = z.object({ reason: z.string().trim().min(5, 'Give a reason of at least a few words.').max(500) }).parse(req.body);
+    const r = db.prepare("UPDATE assignments SET na_reason = ?, na_by = ?, na_at = ? WHERE pilot_id = ? AND item_id = ? AND status = 'active'").run(b.reason, req.actor!.id, nowIso(), id, itemId);
+    if (!r.changes) throw new HttpError(404, 'That item is not assigned to this pilot.');
+    g.log(req, 'item.marked_not_applicable', 'pilot', id, { itemId, reason: b.reason });
+    return { ok: true };
+  });
+  app.delete('/pilots/:id/items/:itemId/not-applicable', async (req) => {
+    const id = idParam(req);
+    const itemId = Number((req.params as any).itemId);
+    g.allow(req, 'record.markNa', { pilotId: id, itemId });
+    pilotOr404(id);
+    assertActivePilot(db, id);
+    const before = db.prepare('SELECT na_reason FROM assignments WHERE pilot_id = ? AND item_id = ?').get(id, itemId) as { na_reason: string | null } | undefined;
+    if (!before?.na_reason) throw new HttpError(404, 'That item is not marked not applicable.');
+    db.prepare('UPDATE assignments SET na_reason = NULL, na_by = NULL, na_at = NULL WHERE pilot_id = ? AND item_id = ?').run(id, itemId);
+    g.log(req, 'item.not_applicable_removed', 'pilot', id, { itemId, reason: before.na_reason });
+    return { ok: true };
   });
 
   // ---------- Tags (with auto-sync) ----------
@@ -472,7 +502,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       fleets: [...fleetsOf(graph, eff)].sort(),
       positions: positionsOf(graph, eff).map((t) => t.name).sort(),
       tags: tagSources(graph, direct).filter((t) => t.how === 'given').map((t) => ({ id: t.id, name: t.name, color: t.color })),
-      overall: overallStatus(active), counts, sections: out, other: loose, documents: docCount,
+      overall: overallStatus(active), counts, progress: progressOf(active), sections: out, other: loose, documents: docCount,
     };
   });
 
@@ -481,8 +511,9 @@ export async function pilotRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'pilot.view', { pilotId: req.actor?.pilotId ?? -1 });
     const items = binderView(a, a.pilotId!).filter((i) => i.assignment === 'active');
     return {
-      overall: overallStatus(items),
-      items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null }))
+      overall: overallStatus(items), progress: progressOf(items),
+      items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null,
+        by: i.by, naReason: i.na?.reason ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
       canUpload: getSettings(db).pilotsCanUpload,
     };

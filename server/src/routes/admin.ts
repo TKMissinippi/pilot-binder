@@ -10,7 +10,7 @@ import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js'
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags } from '../lib/tags.js';
 import { recalcMedicals } from '../lib/records.js';
-import { ruleLabel } from '../lib/binder.js';
+import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, runReminders, emailLog } from '../lib/reminders.js';
 import { FLEETS } from '../lib/sections.js';
@@ -236,8 +236,10 @@ export async function adminRoutes(app: FastifyInstance) {
     const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
     const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
     const altQ = db.prepare('SELECT alt_item_id FROM item_alternates WHERE item_id = ?');
+    const cat = loadCatalog(db);
     return items.map((i) => ({
       ...i, strict: !!i.strict, essential: !!i.essential, personal: !!i.personal, active: !!i.active, ruleLabel: ruleLabel(i.rule, i.months, !!i.strict),
+      suppliedBy: i.supplied_by ?? null, suppliedByAuto: cat.office.has(i.id) ? 'office' : defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.section_num }),
       anyTags: (anyQ.all(i.id) as any[]).map((r) => r.tag_id), allTags: (allQ.all(i.id) as any[]).map((r) => r.tag_id),
       alternates: (altQ.all(i.id) as any[]).map((r) => r.alt_item_id),
     }));
@@ -247,17 +249,19 @@ export async function adminRoutes(app: FastifyInstance) {
     name: z.string().min(1).max(160), sectionId: z.number().int(), rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']),
     months: z.number().int().min(1).max(240).nullable().optional(), strict: z.boolean().default(false), essential: z.boolean().default(true), personal: z.boolean().default(false),
     manualRef: z.string().max(200).nullable().optional(), notes: z.string().max(2000).nullable().optional(), active: z.boolean().default(true),
+    // Who files it: null works it out from the item (lib/binder.ts defaultSuppliedBy).
+    suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
     anyTags: z.array(z.number().int()).default([]), allTags: z.array(z.number().int()).default([]), alternates: z.array(z.number().int()).default([]),
   }).refine((b) => b.rule !== 'recurrent' || !!b.months, { message: 'A recurrent item needs a number of months', path: ['months'] });
 
   function saveItem(id: number | null, b: z.infer<typeof ItemBody>) {
     return db.transaction(() => {
       if (id == null) {
-        id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active) VALUES (?,?,?,?,?,?,?,?,?,?)')
-          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active).lastInsertRowid);
+        id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active, supplied_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy).lastInsertRowid);
       } else {
-        db.prepare('UPDATE training_items SET name=?, section_id=?, rule=?, months=?, strict=?, essential=?, personal=?, manual_ref=?, notes=?, active=? WHERE id=?')
-          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, id);
+        db.prepare('UPDATE training_items SET name=?, section_id=?, rule=?, months=?, strict=?, essential=?, personal=?, manual_ref=?, notes=?, active=?, supplied_by=? WHERE id=?')
+          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy, id);
         for (const t of ['item_any_tags', 'item_all_tags', 'item_alternates']) db.prepare(`DELETE FROM ${t} WHERE item_id = ?`).run(id);
       }
       const ins = (t: string, col: string, vals: number[]) => { const s = db.prepare(`INSERT OR IGNORE INTO ${t} (item_id, ${col}) VALUES (?, ?)`); for (const v of vals) if (v !== id) s.run(id, v); };

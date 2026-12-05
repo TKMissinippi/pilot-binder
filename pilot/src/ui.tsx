@@ -15,11 +15,11 @@ export function daysText(n: number | null | undefined) {
 
 export const STATUS_LABEL: Record<Status, string> = {
   expired: 'Expired', due30: 'Expiring within 30 days', due60: 'Due within 60 days', due90: 'Valid, due within 90 days', current: 'Valid',
-  on_file: 'On file', confirm: 'Being checked', missing: 'Missing', pending: 'Waiting for approval',
+  on_file: 'On file', confirm: 'Being checked', missing: 'Missing', pending: 'Waiting for approval', na: 'Not needed',
 };
 // Colour is never the only signal: each badge also has a symbol and a word.
 export const SHORT_LABEL: Record<Status, string> = {
-  expired: '✕ Expired', due30: '! Expiring soon', due60: '! Due in 60 days', due90: '✓ Valid', current: '✓ Valid', on_file: '✓ On file', confirm: '… Checking', missing: '✕ Missing', pending: '… Pending',
+  expired: '✕ Expired', due30: '! Expiring soon', due60: '! Due in 60 days', due90: '✓ Valid', current: '✓ Valid', on_file: '✓ On file', confirm: '… Checking', missing: '✕ Missing', pending: '… Pending', na: '– Not needed',
 };
 /** Traffic-light group a status belongs to. */
 export const tone = (s: Status): 'bad' | 'warn' | 'ok' | 'info' | 'grey' =>
@@ -58,5 +58,19 @@ export function Header({ title, back, right }: { title: string; back?: () => voi
       <h1>{title}</h1>
       {right ?? <span className="icon-spacer" />}
     </header>
+  );
+}
+
+/** "9 of 67 on file" with a bar: on file and sent, waiting for approval. */
+export function Progress({ p }: { p: { total: number; done: number; waiting: number } }) {
+  if (!p.total) return null;
+  const pct = (n: number) => `${(100 * n) / p.total}%`;
+  return (
+    <div className="bprog" data-testid="progress">
+      <div className="progress-text"><b>{p.done} of {p.total}</b> on file{p.waiting > 0 && <> · {p.waiting} waiting for approval</>}</div>
+      <div className="progress-bar" role="progressbar" aria-label={`${p.done} of ${p.total} on file`} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done}>
+        <i className="p-done" style={{ width: pct(p.done) }} />{p.waiting > 0 && <i className="p-wait" style={{ width: pct(p.waiting) }} />}
+      </div>
+    </div>
   );
 }

@@ -10,14 +10,14 @@ export type Action =
   | 'settings.manage' | 'users.manage' | 'tags.manage' | 'training.manage' | 'reminders.manage' | 'import.run' | 'backscan.run'
   | 'pilots.list' | 'pilots.onboard' | 'pilots.offboard' | 'pilots.editTags'
   | 'pilot.view' | 'pilot.viewProfile' | 'pilot.editProfile' | 'pilot.approveProfile'
-  | 'record.view' | 'record.create' | 'record.approve' | 'record.override'
+  | 'record.view' | 'record.create' | 'record.approve' | 'record.override' | 'record.markNa'
   | 'document.view' | 'document.upload'
   | 'dashboard.view' | 'currency.view' | 'auditpack.export' | 'audit.view'
   | 'form.fill' | 'form.sign' | 'form.approve';
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
 
-const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'audit.view'];
+const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'record.markNa', 'audit.view'];
 
 export class Forbidden extends Error { statusCode = 403; }
 

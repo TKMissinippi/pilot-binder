@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { PilotRow, SyncChange, TagInfo } from '../types';
-import { fmt, daysText, Loading, Modal, StatusBadge, useAction, useLoad, Flash, flashNext } from '../ui';
+import { fmt, daysText, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, Flash, flashNext } from '../ui';
 import { TagPicker } from '../TagPicker';
 
 // The library starts simple: a short list of pilots, most urgent first, with one line on what needs doing.
@@ -198,6 +198,12 @@ function PilotLine({ p }: { p: PilotRow }) {
         <span style={{ display: 'block', fontWeight: 600 }}>{p.name}</span>
         <span className="small muted" style={{ display: 'block' }}>{p.positions.join(' and ') || 'No position yet'}</span>
         <span className="small" style={{ display: 'block', marginTop: 2 }}>{line}</span>
+        {p.status === 'active' && p.progress && p.progress.done < p.progress.total && (
+          <span className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'nowrap' }}>
+            <span style={{ flex: '0 1 160px' }}><ProgressBar p={p.progress} compact /></span>
+            <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{p.progress.done} of {p.progress.total} on file</span>
+          </span>
+        )}
       </span>
       <span className="end">{p.status === 'offboarded' ? <span className="badge b-on_file">Archived</span> : <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</span>
     </button>

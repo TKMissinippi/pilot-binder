@@ -6,7 +6,7 @@ import { loadText } from '../lib/doctext.js';
 import { suggest } from '../lib/suggest.js';
 import { today } from '../rules/dates.js';
 import { guard, idParam, HttpError } from './util.js';
-import { createRecord, previewExpiry, decideRecord, correctRecord } from '../lib/records.js';
+import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -52,10 +52,18 @@ export async function recordRoutes(app: FastifyInstance) {
     g.allow(req, 'record.view', c);
     if (r.entered_by === req.actor!.id) throw new HttpError(403, 'You entered this record, so someone else must approve it.');
     const a = g.allow(req, 'record.approve', c);
-    const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional() }).parse(req.body);
-    const out = db.transaction(() => decideRecord(db, id, a.id, b.approve, b.note))();
-    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: r.expires_on, note: b.note });
-    return { status: out.status };
+    // fix: approving with the date on the document instead of the one entered (only when approving).
+    const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional(),
+      fix: z.object({ completedOn: isoDate.nullable().optional(), documentExpiry: isoDate.nullable().optional() }).optional() }).parse(req.body);
+    if (b.fix && !b.approve) throw new HttpError(400, 'A date is corrected only when approving.');
+    if (b.fix?.completedOn && b.fix.completedOn > today()) throw new HttpError(400, 'The completed date cannot be in the future.');
+    const out = db.transaction(() => {
+      const fixed = b.fix ? fixPendingDates(db, key, id, b.fix, a.name) : null;
+      return { ...decideRecord(db, id, a.id, b.approve, b.note), fixed };
+    })();
+    if (out.fixed?.changed.length) g.log(req, 'record.date_corrected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, changed: out.fixed.changed, before: out.fixed.before, expiresOn: out.fixed.expiresOn });
+    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: out.fixed?.expiresOn ?? r.expires_on, note: b.note });
+    return { status: out.status, expiresOn: out.fixed?.expiresOn ?? r.expires_on };
   });
 
   app.post('/records/approve-batch', async (req) => {
@@ -95,7 +103,7 @@ export async function recordRoutes(app: FastifyInstance) {
   app.get('/approvals', async (req) => {
     const a: Actor = g.allow(req, 'pilots.list');
     const rows = db.prepare(`SELECT r.id, r.pilot_id, p.name AS pilot, r.item_id, i.name AS item, s.num || ' ' || s.name AS section, i.rule, r.completed_on, r.expires_on, r.explanation,
-      r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
+      r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.source, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
       (SELECT expires_on FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY id DESC LIMIT 1) AS current_expires_on,
       (SELECT state FROM document_text WHERE document_id = r.document_id) AS text_state
       FROM records r JOIN pilots p ON p.id = r.pilot_id JOIN training_items i ON i.id = r.item_id JOIN sections s ON s.id = i.section_id JOIN users u ON u.id = r.entered_by
