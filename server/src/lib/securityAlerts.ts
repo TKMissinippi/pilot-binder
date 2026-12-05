@@ -8,6 +8,7 @@
 //   - the audit log's tamper check failing
 // Thresholds are deliberately low for an airline of ~50 pilots; tune them in THRESHOLDS if they are noisy.
 import type { DB } from '../db/db.js';
+import { today as companyToday } from '../rules/dates.js';
 import { verifyAuditChain } from '../security/audit.js';
 
 export const THRESHOLDS = {
@@ -31,7 +32,7 @@ export function collectSecurityAlerts(db: DB): { alerts: string[]; checkedTo: nu
   const alerts: string[] = [];
 
   const chain = verifyAuditChain(db);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = companyToday(); // the company's day, like every other date in the app
   const chainKey = 'job.security_chain_alerted';
   const chainAlerted = (db.prepare('SELECT value FROM settings WHERE key = ?').get(chainKey) as { value: string } | undefined)?.value;
   if (!chain.ok && chainAlerted !== today) db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(chainKey, today);
