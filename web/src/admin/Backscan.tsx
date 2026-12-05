@@ -14,7 +14,7 @@ interface DateHit { date: string; line: string }
 interface Part {
   id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
   document_id: number | null; preview: string;
-  suggest?: { item: { id: number; name: string; sure: boolean } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
+  suggest?: { item: { id: number; name: string; sure: boolean; noLongerRequired?: boolean } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
 }
 interface Detail { batch: Batch; pages: Page[]; parts: Part[] }
 interface PilotLite { id: number; name: string; status: string }
@@ -270,7 +270,7 @@ function PartCard(props: {
       {s && (s.item || s.expiry || s.issued) && (
         <div className="read-from small">
           <div className="muted">Read from the document. Suggestions only: check them against the paper.</div>
-          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted"> (a guess from one word on the page, so not picked for you)</span>}</div>}
+          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted"> (a guess from one word on the page, so not picked for you)</span>}{s.item.noLongerRequired && <span className="muted"> (no longer required for this pilot: files as history, kept on file)</span>}</div>}
           {s.expiry && <div>Expiry printed: <b>{fmt(s.expiry.date)}</b> <span className="muted">from “{s.expiry.line}”</span></div>}
           {s.issued && <div>Issued / completed: <b>{fmt(s.issued.date)}</b> <span className="muted">from “{s.issued.line}”</span></div>}
         </div>

@@ -7,7 +7,7 @@ import { wordsOf } from './doctext.js';
 export interface DateHit { date: string; line: string }
 /** sure: the name is printed on the document as a heading would be (two or more words in a row, or a one-word name
  *  on one of the first lines of the page). A one-word name found anywhere ("Signature" on any form) is only a hint. */
-export interface ItemHit { id: number; name: string; matched: string[]; sure: boolean }
+export interface ItemHit { id: number; name: string; matched: string[]; sure: boolean; /** An item the pilot no longer needs (kept on file). */ noLongerRequired?: boolean }
 export interface Suggestions { item: ItemHit | null; expiry: DateHit | null; issued: DateHit | null; lines: number }
 
 // English and French, as on Canadian documents.
