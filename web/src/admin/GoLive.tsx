@@ -49,9 +49,9 @@ function Row({ i, data, onSaved }: { i: Item; data: Data; onSaved: (msg: string)
       <div className="grow col" style={{ gap: 6 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><b>{i.label}</b>{i.who === 'it' && <span className="badge">IT</span>}<span className="tiny muted">{WORD[i.status]}</span></div>
         <div className="small">{i.detail}</div>
-        {i.status !== 'done' && <div className="small muted">Why: {i.why}</div>}
+        {i.status !== 'done' && i.status !== 'na' && <div className="small muted">{i.group.startsWith('Try') ? 'How' : 'Why'}: {i.why}</div>}
         {i.steps && i.status !== 'done' && <details><summary className="small">How to do it</summary><ol className="small" style={{ margin: '6px 0 0', paddingLeft: 20, display: 'grid', gap: 4 }}>{i.steps.map((s, n) => <li key={n}>{s}</li>)}</ol></details>}
-        {i.askIt && i.status !== 'done' && <div className="row" style={{ gap: 8 }}>
+        {i.askIt && i.status !== 'done' && i.status !== 'na' && <div className="row" style={{ gap: 8 }}>
           <button className="btn small" onClick={async () => { try { await navigator.clipboard.writeText(i.askIt!); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy a message for IT'}</button>
           <details><summary className="tiny muted">Show it</summary><p className="small" style={{ margin: '6px 0 0' }}>{i.askIt}</p></details>
         </div>}

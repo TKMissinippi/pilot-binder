@@ -20,7 +20,8 @@ export function App() {
       else setError((e as Error).message);
     });
   }, []);
-  useEffect(() => { loadMe(); }, [loadMe]);
+  // An outside signer's link has no account (and on the signing address there is no /api/me at all).
+  useEffect(() => { if (!location.pathname.startsWith('/outside-sign')) loadMe(); }, [loadMe]);
   useEffect(() => { setSignedOutHandler(() => setMe(null)); }, []);
 
   const signOut = useCallback(async () => {
