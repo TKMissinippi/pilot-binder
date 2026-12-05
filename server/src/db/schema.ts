@@ -365,4 +365,14 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_signatures ADD COLUMN email TEXT;
   ALTER TABLE form_signatures ADD COLUMN witness_id INTEGER REFERENCES users(id);
   `,
+  // 13: Training Master corrections (Taiyo, December 2026). Background checks (criminal record, child abuse) are
+  // personal documents, hidden from training captains like medicals and passports. The RNP-C, RNAV, UNS-1K & GTN650
+  // course is required of every pilot, so it moves from 13 C550 to 20 Avionics.
+  `
+  UPDATE training_items SET personal = 1
+    WHERE lower(name) LIKE '%criminal record%' OR lower(name) LIKE '%child abuse%' OR lower(name) LIKE '%vulnerable sector%';
+  UPDATE training_items SET section_id = (SELECT id FROM sections WHERE num = '20')
+    WHERE name = 'RNP-C, RNAV, UNS-1K & GTN650' AND section_id = (SELECT id FROM sections WHERE num = '13')
+      AND EXISTS (SELECT 1 FROM sections WHERE num = '20');
+  `,
 ];

@@ -67,7 +67,9 @@ export function Progress({ p }: { p: { total: number; done: number; waiting: num
   const pct = (n: number) => `${(100 * n) / p.total}%`;
   return (
     <div className="bprog" data-testid="progress">
-      <div className="progress-text"><b>{p.done} of {p.total}</b> on file{p.waiting > 0 && <> · {p.waiting} waiting for approval</>}</div>
+      {/* How many are waiting is counted once, beside this bar on the status card (renewals included), so the two
+          numbers can't disagree. The blue part of the bar is the new items among them. */}
+      <div className="progress-text"><b>{p.done} of {p.total}</b> on file</div>
       <div className="progress-bar" role="progressbar" aria-label={`${p.done} of ${p.total} on file`} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done}>
         <i className="p-done" style={{ width: pct(p.done) }} />{p.waiting > 0 && <i className="p-wait" style={{ width: pct(p.waiting) }} />}
       </div>

@@ -49,7 +49,8 @@ export async function overviewRoutes(app: FastifyInstance) {
         if (i.assignment !== 'active') continue;
         // pilotsFor() has already kept only the captain's fleet's pilots; this is the item half of record.view.
         if (captainSees && (i.personal || !captainSees(i.itemId))) continue;
-        if (i.status in counts) (counts as any)[i.status]++;
+        // Records waiting are counted once each: an item whose status is 'pending' is one of them, not one more.
+        if (i.status in counts && i.status !== 'pending') (counts as any)[i.status]++;
         counts.pending += i.pending;
         if (i.status === 'missing') missing.push({ pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, essential: i.essential });
         const exp = i.record?.expiresOn;
@@ -59,11 +60,16 @@ export async function overviewRoutes(app: FastifyInstance) {
       }
     }
     upcoming.sort((x, y) => x.date.localeCompare(y.date) || x.pilot.localeCompare(y.pilot));
+    // The same count as the approval queue's badge: records waiting that this person may approve (never their own).
+    const pendingForYou = (db.prepare(`SELECT r.pilot_id, r.item_id, r.entered_by FROM records r JOIN pilots p ON p.id = r.pilot_id
+      WHERE r.status = 'pending'`).all() as { pilot_id: number; item_id: number; entered_by: number }[])
+      .filter((r) => { const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } };
+        return ctx.policy.can(a, 'record.view', c) && ctx.policy.can(a, 'record.approve', c); }).length;
     const pendingProfile = ctx.policy.can(a, 'pilot.approveProfile') ? (db.prepare("SELECT COUNT(*) n FROM profile_changes WHERE status = 'pending'").get() as { n: number }).n : 0;
     const admin = a.role === 'admin';
     const backup = admin ? db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined : undefined;
     return {
-      on, counts, upcoming, missing, progress, pendingProfile,
+      on, counts, upcoming, missing, progress, pendingProfile, pendingForYou,
       storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
       lastBackup: backup ? JSON.parse(backup.value) : undefined,
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
