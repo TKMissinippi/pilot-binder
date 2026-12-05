@@ -1,5 +1,7 @@
 # Runs a Pilot Binder admin command with the service's configuration. Run in PowerShell as administrator.
 #   .\pb.ps1 backup | verify-backup [--all] | restore --list | restore --stamp <stamp> --yes | verify-audit
+#   .\pb.ps1 offsite [--list | --full | --pull <folder>]   (off-site backup copies, docs\DISASTER-RECOVERY.md)
+#   .\pb.ps1 export-binders [--to <folder>] | key-check --key-file <stored copy>
 #   .\pb.ps1 check-storage [--write-test] | find-sharepoint --site <url> | create-admin --email <e> --name <n>
 #   .\pb.ps1 import-master --file <xlsx> [--apply] | rekey --new-key-file <path>
 #   .\pb.ps1 setup-code      a new one-time code while the setup wizard is open

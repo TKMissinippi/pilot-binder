@@ -1,6 +1,6 @@
 // Admin settings and the audit log screen: switches save and are logged, limits are enforced, the storage
 // check runs, the audit log filters and its chain check passes.
-import { test, expect, ADMIN, pageAs } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, AUDITOR, pageAs, signIn } from '../lib';
 
 test('switches and numbers save, out-of-range values are refused, each change is in the audit log', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
@@ -56,8 +56,8 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/integrations', 'AeroStudies training'],
-    ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log']];
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
+    ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
     'chief@demo.local': ['/', '/library', '/approvals', '/currency'],
@@ -73,7 +73,77 @@ test('every admin screen opens without errors for every staff role that can see 
     // Screens they can't use aren't in their menu.
     const nav = page.getByRole('navigation', { name: 'Main' });
     for (const [p, h] of screens.filter(([p]) => !paths.includes(p))) await expect(nav.getByRole('button', { name: h }), `${email} ${p}`).toHaveCount(0);
+    if (!paths.includes('/admin-tools')) {
+      await page.goto('/admin-tools');
+      await expect(page.getByText('This page is for admins only.')).toBeVisible();
+    }
     expect(errors, email).toEqual([]);
     await page.context().close();
   }
+});
+
+test('the left menu keeps daily screens; setup screens open from Admin tools and lead back to it', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, 'Crew currency', 'Reminders', 'Admin tools', 'Sign out']);
+  await nav.getByRole('button', { name: 'Admin tools' }).click();
+  await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
+  const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Training and qualifications'],
+    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Server health']];
+  for (const [group, name] of tools) {
+    await page.getByRole('region', { name: group }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    // The menu shows where you are: Admin tools stays lit.
+    await expect(nav.getByRole('button', { name: 'Admin tools' })).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('button', { name: '‹ Admin tools' }).click();
+    await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('only admins can reach anything behind Admin tools, at the server as well as in the menu', async ({ browser }) => {
+  const reads = ['/users', '/settings', '/storage', '/reminders', '/reminders/emails', '/reminders/preview?date=2026-01-01', '/audit', '/audit/verify',
+    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies', '/admin/health'];
+  const writes: [string, string, unknown][] = [['POST', '/users', { email: 'x@demo.local', name: 'X', role: 'admin' }], ['PATCH', '/settings', { pilotsCanUpload: false }],
+    ['POST', '/tags', { name: 'Nope' }], ['POST', '/training', { name: 'Nope' }], ['POST', '/reminders/run', {}], ['POST', '/import/preview', {}], ['POST', '/integrations/aerostudies/sync', {}], ['POST', '/admin/health/mail-test', {}]];
+  for (const email of [CHIEF, TC, AUDITOR]) {
+    const api = await signIn(email);
+    for (const u of reads) expect((await api.call('GET', u)).status, `${email} GET ${u}`).toBe(403);
+    for (const [m, u, b] of writes) expect((await api.call(m, u, b)).status, `${email} ${m} ${u}`).toBe(403);
+    await api.dispose();
+  }
+  // And none of the admin-only buttons show on a binder or in the library for them.
+  const admin = await signIn(ADMIN);
+  const pilot = (await admin.get('/currency'))[0].pilotId;
+  for (const email of [CHIEF, TC, AUDITOR]) {
+    const { page, errors } = await pageAs(browser, email);
+    await page.goto('/library');
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Onboard pilot' })).toHaveCount(0);
+    await page.goto(`/pilots/${pilot}`);
+    await expect(page.getByRole('button', { name: /^(Edit tags|Offboard|Reinstate)$/ })).toHaveCount(0);
+    expect(errors, email).toEqual([]);
+    await page.context().close();
+  }
+});
+
+test('crew currency never names a medical, passport or other fleet\'s item to a training captain', async () => {
+  const admin = await signIn(ADMIN);
+  const personal = new Set((await admin.get('/training')).filter((i: any) => i.personal).map((i: any) => i.name));
+  const tc = await signIn(TC);
+  const mine = await tc.get('/currency');
+  const all = new Map((await admin.get('/currency')).map((r: any) => [r.pilotId, r]));
+  // Hidden items (personal, or another fleet's) still count, so "Not legal" stays right, without the name.
+  let hidden = 0;
+  for (const r of mine) {
+    for (const b of r.blockers) { expect(personal.has(b.item)).toBe(false); if (b.status === 'hidden') hidden++; }
+    if (r.nextLapse) expect(personal.has(r.nextLapse.item)).toBe(false);
+    expect(r.blockers.length).toBe((all.get(r.pilotId) as any).blockers.length);
+  }
+  const adminSees = mine.flatMap((r: any) => (all.get(r.pilotId) as any).blockers).filter((b: any) => personal.has(b.item)).length;
+  expect(hidden).toBeGreaterThanOrEqual(adminSees);
+  // A BE20 captain doesn't see another fleet's items either (the same rule as the dashboard).
+  for (const r of mine) for (const name of [...r.blockers.map((b: any) => b.item), r.nextLapse?.item ?? '']) expect(name).not.toMatch(/^C208B /);
+  expect(hidden).toBeGreaterThan(0);
 });

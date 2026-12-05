@@ -169,6 +169,15 @@ export class SharePointStore implements DocumentStore {
     return null; // item ids survive a move, so stored refs stay valid
   }
 
+  // Used only by the off-site backup copy (lib/offsite.ts), whose root folder holds encrypted backup files, to thin
+  // old snapshots. Binder documents are never deleted. A removed item goes to the site's recycle bin.
+  async removePath(segments: string[]) {
+    await this.call('DELETE', `/drives/${encodeURIComponent(this.o.driveId)}/root:/${this.drivePath(segments)}:`, { expect: [204, 404] });
+  }
+  async removeItem(ref: string) {
+    await this.call('DELETE', `/drives/${encodeURIComponent(this.o.driveId)}/items/${encodeURIComponent(ref)}`, { expect: [204, 404] });
+  }
+
   async check() {
     try {
       const site = (await (await this.call('GET', `/sites/${encodeURIComponent(this.o.siteId)}?$select=id,displayName,webUrl`)).json()) as any;

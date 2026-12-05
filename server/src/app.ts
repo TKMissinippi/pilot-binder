@@ -27,6 +27,7 @@ import { backscanRoutes } from './routes/backscan.js';
 import { aerostudiesRoutes } from './integrations/aerostudies/routes.js';
 import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
+import { backupHealth } from './lib/backupRun.js';
 import { registerBeta } from './demo/beta.js';
 import { healthRoutes, serveCustomLogo } from './setup/healthRoutes.js';
 
@@ -114,6 +115,13 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   });
 
   app.get('/healthz', async () => ({ ok: true, version: VERSION }));
+  // For monitoring outside this server (the company's monitoring, or an uptime service): 200 while backups are
+  // recent, checked and copied off-site, 503 otherwise. Times and short codes only, nothing about the data.
+  app.get('/healthz/backup', async (_req, reply) => {
+    const h = backupHealth(ctx.db, cfg);
+    reply.header('cache-control', 'no-store');
+    return reply.code(h.ok ? 200 : 503).send({ ok: h.ok, problems: h.problems.map((p) => p.code), lastBackup: h.lastBackup, lastFullCheck: h.lastFullCheck, offsite: h.offsite });
+  });
 
   await app.register(authRoutes, { prefix: '/api' });
   await app.register(adminRoutes, { prefix: '/api' });

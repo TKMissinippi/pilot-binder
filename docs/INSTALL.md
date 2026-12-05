@@ -195,6 +195,7 @@ If the company prefers its VPN instead, skip this step and publish `https://pilo
 | Pilots don't see documents | Sign in as a pilot on a phone: dates only. |
 | Audit chain | Admin settings, Audit log, "Check the chain" says all entries check out. |
 | Backup and restore test | `.\pb.ps1 backup` then `.\pb.ps1 verify-backup` both report OK. |
+| Off-site copy | `.\pb.ps1 offsite --full` reports GOOD; `/healthz/backup` answers 200. |
 | Email | Reminders, "What would go out": then wait for the morning run, or invite a test user. |
 
 ## Linux

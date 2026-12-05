@@ -9,7 +9,7 @@ interface Item { id: string; name: string; parent: string; folder: boolean; data
 export async function startFakeGraph() {
   const items = new Map<string, Item>();
   const sessions = new Map<string, { path: string; chunks: Buffer[]; total: number; replaceId?: string }>();
-  const state = { tokenRequests: 0, failNext429: 0, down: false, lastTokenBody: '' as string, requests: [] as string[], mail: [] as { from: string; message: any }[], mailboxes: new Set(['binder@contoso.ca']), mailDenied: false, rejectNextMailToken: false };
+  const state = { tokenRequests: 0, failNext429: 0, down: false, lastTokenBody: '' as string, requests: [] as string[], mail: [] as { from: string; message: any }[], mailboxes: new Set(['binder@contoso.ca']), mailDenied: false, rejectNextMailToken: false, deleted: [] as string[] };
   const root: Item = { id: 'root', name: 'root', parent: '', folder: true, versions: 1 };
   items.set('root', root);
 
@@ -127,6 +127,15 @@ export async function startFakeGraph() {
       if (!it) return json(404, { error: { code: 'itemNotFound', message: 'not found' } });
       it.parent = JSON.parse(body.toString()).parentReference.id;
       return json(200, view(it));
+    }
+    if (req.method === 'DELETE' && ((m = p.match(/^\/v1\.0\/drives\/drive1\/items\/([^/]+)$/)) || (m = p.match(/^\/v1\.0\/drives\/drive1\/root:\/(.+?):?$/)))) {
+      const it = p.includes('/items/') ? items.get(m[1]) : byPath(m[1].replace(/:$/, ''));
+      if (!it) return json(404, { error: { code: 'itemNotFound', message: 'not found' } });
+      const label = pathOf(it) || it.id;
+      const gone = (x: Item): boolean => x.id === it.id || (x.parent !== '' && x.parent !== 'root' && items.has(x.parent) && gone(items.get(x.parent)!));
+      for (const x of [...items.values()].filter((x) => x.id !== 'root' && gone(x))) items.delete(x.id);
+      state.deleted.push(label);
+      res.writeHead(204); return res.end();
     }
     json(404, { error: { code: 'notImplemented', message: `${req.method} ${p}` } });
   });

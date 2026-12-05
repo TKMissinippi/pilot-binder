@@ -30,7 +30,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 | `lib/backscan.ts`, `lib/png.ts` | Back-scanning paper binders: separator sheets with QR codes (qrcode, pdf-lib), the encrypted batch file, the page reader (jsqr for separators, OCR through `doctext.eachPdfPage`, blank backs, thumbnails) and the split into proposed documents. |
 | `routes/pilots.ts` (`/pilots/:id/book`), `web/src/admin/Book.tsx` | The flip-through view: the server lays the binder out (sections, items, current and older documents, other documents, known page counts) with the same permission rules as the list; the browser draws PDF pages with pdf.js, whose worker, WebAssembly decoders, fonts and character maps are served from `/pdfjs/` of the site (copied by `web/vite.config.ts`). |
 | `lib/reminders.ts`, `lib/mailer.ts` | Reminder rules, planning, de-duplicated sending. |
-| `lib/auditpack.ts`, `lib/forms.ts` | Audit pack PDF; check forms and signed PDFs. |
+| `lib/auditpack.ts`, `lib/forms.ts`, `lib/formPdf.ts` | Audit pack PDF; check forms: templates and their locked versions, reading a filled form's own date and result (auto-filing); `formPdf.ts` strips active content from uploaded blank PDF forms, reads their fields and fills, flattens and fingerprints them on signing (pdf-lib). |
 | `lib/importMaster.ts` | Training Master workbook import with preview. |
 | `integrations/aerostudies/` | AeroStudies (Ascent) training: OAuth connection, pull sync, filing finished courses in binders (docs/AEROSTUDIES.md). |
 | `lib/backup.ts` | Snapshots, pruning, trial restore, restore. |
@@ -58,6 +58,10 @@ Combined tags take their fleet from their parts, which is how a training captain
 ## Records
 
 A record is a completion of an item for a pilot, with a calculated expiry and the steps that explain it. New records start pending; a different person approves them (never the person who entered them, nor the pilot themselves). An approved record is never edited: a correction is a new version that replaces it once approved. Items can have alternates ("either of these satisfies").
+
+## Check forms
+
+A check form template is a draft until an admin publishes it; each publish adds a row to `form_template_versions` (name, item, fields and blank PDF as they were), and a submission names the version it was filled on. A template made from a PDF keeps the blank form encrypted in `form_files` by its SHA-256; each field remembers its PDF field name and place. On signing, the server fills the original PDF, draws the signatures in their boxes, flattens it and adds a signing record page, then the file goes through the normal document flow. When the template has a date field that fills itself with today's date and a choice with pass and fail options, the server takes the completion date and result from those answers (anything sent beside them is ignored), works out the expiry with the item's rule and enters the record, pending a second person's approval, as any other record.
 
 ## Documents and SharePoint
 

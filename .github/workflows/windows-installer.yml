@@ -33,7 +33,7 @@ jobs:
           "VERSION=$v" >> $env:GITHUB_ENV
       - run: npm ci
       - run: npm run build
-      - name: Package the program (everything bundled: Node.js, service wrapper, libraries)
+      - name: Package the program with everything bundled (Node.js, service wrapper, libraries)
         run: |
           npm prune --omit=dev
           node scripts/package-release.mjs --node $env:NODE_WIN --winsw $env:WINSW_VERSION --winsw-sha256 $env:WINSW_SHA256 --out release

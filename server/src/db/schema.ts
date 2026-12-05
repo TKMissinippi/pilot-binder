@@ -292,4 +292,31 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE records ADD COLUMN source TEXT;
   `,
+  // 9: form wizard. Blank PDF forms are kept here (encrypted, by fingerprint, never changed), because published
+  // versions point at them. A template has a working copy that admins edit, and published versions that are never
+  // changed: filling always uses the current version, and each filled form records the version it used.
+  `
+  CREATE TABLE form_files (
+    sha256 TEXT PRIMARY KEY, data_enc TEXT NOT NULL, size INTEGER NOT NULL,
+    pages TEXT NOT NULL,                                -- JSON [{w,h}] in PDF points
+    filename TEXT NOT NULL, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL
+  );
+  ALTER TABLE form_templates ADD COLUMN status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published','retired'));
+  ALTER TABLE form_templates ADD COLUMN pdf_sha256 TEXT REFERENCES form_files(sha256);
+  ALTER TABLE form_templates ADD COLUMN current_version INTEGER;
+  ALTER TABLE form_templates ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;   -- working copy differs from the current version
+  ALTER TABLE form_templates ADD COLUMN updated_at TEXT;
+  CREATE TABLE form_template_versions (
+    id INTEGER PRIMARY KEY, template_id INTEGER NOT NULL REFERENCES form_templates(id), version INTEGER NOT NULL,
+    name TEXT NOT NULL, item_id INTEGER REFERENCES training_items(id), fields TEXT NOT NULL,
+    pdf_sha256 TEXT REFERENCES form_files(sha256),
+    published_by INTEGER REFERENCES users(id), published_at TEXT NOT NULL,
+    UNIQUE (template_id, version)
+  );
+  INSERT INTO form_template_versions (template_id, version, name, item_id, fields, published_at)
+    SELECT id, 1, name, item_id, fields, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM form_templates;
+  UPDATE form_templates SET current_version = 1;
+  ALTER TABLE form_submissions ADD COLUMN template_version INTEGER;
+  UPDATE form_submissions SET template_version = 1;
+  `,
 ];

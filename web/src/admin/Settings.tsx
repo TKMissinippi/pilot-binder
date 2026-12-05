@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
-interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; retentionNote: string }
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
 const SWITCHES: [keyof S, string, string][] = [
@@ -16,8 +16,32 @@ const SWITCHES: [keyof S, string, string][] = [
 const NUMBERS: [keyof S, string, number, number][] = [
   ['idleMinutes', 'Sign out after idle (minutes)', 5, 240], ['absoluteHours', 'Longest session (hours)', 1, 72], ['maxFailedAttempts', 'Lock after failed sign-ins', 3, 20],
   ['minPasswordLength', 'Shortest password', 10, 128], ['renewalWindowDays', 'Renewal window (days, TPM 2.8.2)', 0, 365], ['reminderHour', 'Send reminders at (hour)', 0, 23],
-  ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep backups (days)', 7, 3650],
+  ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep daily backups (days)', 7, 3650],
+  ['backupEveryHours', 'Database snapshot every (hours, 0 = nightly only)', 0, 12], ['backupKeepMonths', 'Keep one backup a month for (months)', 0, 240],
 ];
+
+/** Where the master key's copies are kept, and who can get to them (docs/DISASTER-RECOVERY.md). The key itself never shows here. */
+function KeyCopies({ onSaved }: { onSaved: () => void }) {
+  const k = useLoad(() => api.get<{ fingerprint: string; confirmed: { where: string; people: string; at: string; by: string; fingerprint: string } | null }>('/key-copies'));
+  const [where, setWhere] = useState<string | null>(null);
+  const [people, setPeople] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  if (!k.data) return <section className="card"><Loading error={k.error} /></section>;
+  const c = k.data.confirmed;
+  const stale = c && c.fingerprint !== k.data.fingerprint;
+  return (
+    <section className="card col">
+      <h2>Master key copies</h2>
+      <div className="small">One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Check a copy with <code>pb.ps1 key-check --key-file &lt;copy&gt;</code>; it should show <b>{k.data.fingerprint}</b>.</div>
+      {c ? <div className="small">{stale ? <span style={{ color: 'var(--bad)' }}>Confirmed for an older key. </span> : null}Last confirmed {fmtTime(c.at)} by {c.by}: {c.where} ({c.people}).</div>
+        : <div className="small" style={{ color: 'var(--bad)' }}>Not confirmed yet.</div>}
+      {err && <div className="flash err">{err}</div>}
+      <label className="field"><span className="small">Where the copies are</span><input value={where ?? c?.where ?? ''} onChange={(e) => setWhere(e.target.value)} placeholder="Company vault entry 'Pilot Binder master key'; sealed envelope in the hangar office safe" /></label>
+      <label className="field"><span className="small">Who can get to them</span><input value={people ?? c?.people ?? ''} onChange={(e) => setPeople(e.target.value)} placeholder="Director of Flight Operations, IT manager" /></label>
+      <div><button className="btn primary" disabled={busy} onClick={async () => { const r = await run(() => api.post('/key-copies', { where: where ?? c?.where ?? '', people: people ?? c?.people ?? '' })); if (r) { k.reload(); onSaved(); } }}>I checked both copies</button></div>
+    </section>
+  );
+}
 
 export function Settings({ me }: { me: Me }) {
   const s = useLoad(() => api.get<S>('/settings'));
@@ -63,6 +87,7 @@ export function Settings({ me }: { me: Me }) {
           )}
         </>}
       </section>
+      <KeyCopies onSaved={() => setFlash('Saved. The dashboard will remind you to check the copies again in a year.')} />
       <section className="card col">
         <h2>Records retention note</h2>
         <RetentionNote value={s.data.retentionNote} onSave={(v) => save({ retentionNote: v })} />

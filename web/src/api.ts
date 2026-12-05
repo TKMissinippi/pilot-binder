@@ -26,7 +26,7 @@ export const api = {
   put: <T = any>(u: string, b: unknown) => call<T>('PUT', u, b),
   patch: <T = any>(u: string, b: unknown) => call<T>('PATCH', u, b),
   del: <T = any>(u: string) => call<T>('DELETE', u),
-  upload: <T = any>(u: string, form: FormData) => call<T>('POST', u, form),
+  upload: <T = any>(u: string, form: FormData, method: 'POST' | 'PUT' = 'POST') => call<T>(method, u, form),
 };
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';

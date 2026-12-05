@@ -4,12 +4,23 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { z } from 'zod';
 import type { DB } from '../db/db.js';
+import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
+import nodeCrypto from 'node:crypto';
+
 import { fmt } from '../rules/dates.js';
 
+export const BINDS = ['pilot.name', 'pilot.licenceType', 'pilot.licenceNumber', 'pilot.base', 'examiner.name', 'today'] as const;
 export const FieldDef = z.object({
   key: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,39}$/), label: z.string().min(1).max(120),
-  type: z.enum(['text', 'textarea', 'date', 'select', 'grade', 'checkbox']),
+  type: z.enum(['text', 'textarea', 'date', 'select', 'grade', 'checkbox', 'signature']),
   options: z.array(z.string().max(60)).max(20).optional(), required: z.boolean().default(false),
+  // Forms made from a PDF: the field in the original PDF, and where it sits (PDF points, origin bottom-left).
+  pdfName: z.string().max(200).optional(),
+  place: z.object({ page: z.number().int().min(0).max(199), x: z.number(), y: z.number(), w: z.number().min(0), h: z.number().min(0) }).optional(),
+  // Filled in when the form is started: the pilot's details, the examiner's name, today's date.
+  bind: z.enum(BINDS).optional(),
+  // Signature boxes: who signs there.
+  signer: z.enum(['examiner', 'candidate']).optional(),
 });
 export type FieldDef = z.infer<typeof FieldDef>;
 
@@ -51,8 +62,10 @@ export const DEFAULT_TEMPLATES: { name: string; itemMatch: string | null; fields
 
 export function seedFormTemplates(db: DB) {
   if ((db.prepare('SELECT COUNT(*) n FROM form_templates').get() as { n: number }).n) return;
-  const ins = db.prepare('INSERT INTO form_templates (name, item_id, fields) VALUES (?,?,?)');
-  for (const t of DEFAULT_TEMPLATES) ins.run(t.name, null, JSON.stringify(t.fields));
+  const ins = db.prepare("INSERT INTO form_templates (name, item_id, fields, status, current_version, updated_at) VALUES (?,?,?, 'published', 1, ?)");
+  const ver = db.prepare('INSERT INTO form_template_versions (template_id, version, name, item_id, fields, published_at) VALUES (?, 1, ?, NULL, ?, ?)');
+  const now = new Date().toISOString();
+  for (const t of DEFAULT_TEMPLATES) { const id = Number(ins.run(t.name, null, JSON.stringify(t.fields), now).lastInsertRowid); ver.run(id, t.name, JSON.stringify(t.fields), now); }
 }
 
 export const gradeOptions = GRADES;
@@ -62,6 +75,7 @@ export function validateFormData(fields: FieldDef[], data: Record<string, unknow
   const out: Record<string, string | boolean> = {};
   const problems: string[] = [];
   for (const f of fields) {
+    if (f.type === 'signature') continue; // drawn on the signature pads, not typed
     const v = data[f.key];
     if (f.type === 'checkbox') { out[f.key] = v === true; if (f.required && v !== true) problems.push(`${f.label} must be ticked`); continue; }
     const s = v == null ? '' : String(v).slice(0, f.type === 'textarea' ? 4000 : 200);
@@ -121,3 +135,63 @@ export async function renderFormPdf(o: {
   }
   return Buffer.from(await doc.save());
 }
+
+// ---------- Templates, versions and blank PDF forms ----------
+
+export interface TemplateRow { id: number; name: string; item_id: number | null; fields: string; status: 'draft' | 'published' | 'retired'; pdf_sha256: string | null; current_version: number | null; changed: number; updated_at: string | null }
+export interface VersionRow { id: number; template_id: number; version: number; name: string; item_id: number | null; fields: string; pdf_sha256: string | null; published_by: number | null; published_at: string }
+
+/** Keeps a blank form (once per distinct file) and returns its fingerprint. */
+export function putFormFile(db: DB, key: Buffer, o: { pdf: Buffer; pages: { w: number; h: number }[]; filename: string; by: number }) {
+  const sha = nodeCrypto.createHash('sha256').update(o.pdf).digest('hex');
+  db.prepare('INSERT OR IGNORE INTO form_files (sha256, data_enc, size, pages, filename, created_by, created_at) VALUES (?,?,?,?,?,?,?)')
+    .run(sha, encryptBuffer(key, o.pdf).toString('base64'), o.pdf.length, JSON.stringify(o.pages), o.filename.slice(0, 200), o.by, new Date().toISOString());
+  return sha;
+}
+export function getFormFile(db: DB, key: Buffer, sha: string): { pdf: Buffer; pages: { w: number; h: number }[]; filename: string } | null {
+  const r = db.prepare('SELECT data_enc, pages, filename FROM form_files WHERE sha256 = ?').get(sha) as { data_enc: string; pages: string; filename: string } | undefined;
+  if (!r) return null;
+  const pdf = decryptBuffer(key, Buffer.from(r.data_enc, 'base64'));
+  if (nodeCrypto.createHash('sha256').update(pdf).digest('hex') !== sha) throw new Error(`Blank form ${sha} does not match its fingerprint`);
+  return { pdf, pages: JSON.parse(r.pages), filename: r.filename };
+}
+
+/** Checks a field list as a whole: unique keys, options where needed, places on real pages. */
+export function checkFields(fields: FieldDef[], pages: number | null): string[] {
+  const out: string[] = [];
+  const keys = new Set<string>();
+  for (const f of fields) {
+    if (keys.has(f.key)) out.push(`Two fields have the key "${f.key}".`);
+    keys.add(f.key);
+    if (f.type === 'select' && !f.options?.length) out.push(`${f.label}: add the choices.`);
+    if (f.place && (pages == null || f.place.page >= pages)) out.push(`${f.label}: its place is on a page the form does not have.`);
+    if (f.type === 'signature' && !f.signer) out.push(`${f.label}: say who signs here.`);
+  }
+  return out;
+}
+
+/** Publishes the working copy as a new version. Earlier versions are never changed. */
+export function publishTemplate(db: DB, id: number, by: number): number {
+  return db.transaction(() => {
+    const t = db.prepare('SELECT * FROM form_templates WHERE id = ?').get(id) as TemplateRow | undefined;
+    if (!t) throw Object.assign(new Error('No such form'), { statusCode: 404 });
+    if (t.status === 'retired') throw Object.assign(new Error('This form is retired. Bring it back first.'), { statusCode: 409 });
+    if (t.current_version && !t.changed) throw Object.assign(new Error('Nothing has changed since the last version.'), { statusCode: 409 });
+    const fields = JSON.parse(t.fields) as FieldDef[];
+    if (!fields.length) throw Object.assign(new Error('Add at least one field first.'), { statusCode: 400 });
+    const v = (t.current_version ?? 0) + 1;
+    db.prepare('INSERT INTO form_template_versions (template_id, version, name, item_id, fields, pdf_sha256, published_by, published_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id, v, t.name, t.item_id, t.fields, t.pdf_sha256, by, new Date().toISOString());
+    db.prepare("UPDATE form_templates SET status = 'published', current_version = ?, changed = 0 WHERE id = ?").run(v, id);
+    return v;
+  })();
+}
+
+// ---------- What a filled form says about itself (auto-filing) ----------
+const PASS = /^(pass|passed|satisfactory|sat|competent|yes)\b/i;
+const FAIL = /^(fail|failed|not passed|unsatisfactory|unsat|not yet competent|nyc|no)\b/i;
+/** The form's own result question (a choice with a pass and a fail option), if it has one. */
+export const resultField = (fields: FieldDef[]) => fields.find((f) => f.type === 'select' && f.options?.some((o) => PASS.test(o)) && f.options.some((o) => FAIL.test(o)));
+export const resultOf = (v: unknown): 'pass' | 'fail' | null => (typeof v !== 'string' || !v ? null : PASS.test(v) ? 'pass' : FAIL.test(v) ? 'fail' : null);
+/** The form's own date of the check (the date field that fills itself with today's date), if it has one. */
+export const dateField = (fields: FieldDef[]) => fields.find((f) => f.type === 'date' && f.bind === 'today');
