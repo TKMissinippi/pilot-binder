@@ -15,6 +15,7 @@
 //    server. A document that fails is retried a few times and then marked failed; uploads are never held up.
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { PDFDocument, PDFName, PDFNumber, PDFOperator, StandardFonts, TextRenderingMode, beginText, endText, popGraphicsState, pushGraphicsState, setFontAndSize, setTextMatrix, setTextRenderingMode, showText } from 'pdf-lib';
 import type { DB } from '../db/db.js';
@@ -66,6 +67,10 @@ function ocr(img: Buffer): Promise<{ words: OcrWord[]; confidence: number }> {
 
 // ---------- Page images from a PDF (pdf.js, no canvas) ----------
 type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
+// pdf.js decodes black-and-white scans (CCITT Group 4 and JBIG2, what most feeder scanners write in black-and-white
+// mode) with its own WebAssembly decoders, read from this folder of the installed package. Without it those pages
+// came out with no picture at all: no text, and a back-scan took them for blank backs.
+const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'wasm') + path.sep;
 let pdfjsP: Promise<Pdfjs> | null = null;
 const pdfjs = () => (pdfjsP ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
 export type M = [number, number, number, number, number, number];
@@ -110,18 +115,20 @@ function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
 }
 
 export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
+/** A page's decoded images, and how many large ones could not be decoded (a format pdf.js cannot read, or damage). */
+export type PageImages = PageImage[] & { undecoded: number };
 export interface PdfPage {
   n: number; total: number; w: number; h: number;
   /** The words of a page that has its own text (made on a computer), or null for a scanned page. */
   pdfWords: Word[] | null;
   /** The page's large images (scans), decoded to greyscale. Logos and stamps are left out. */
-  images: () => Promise<PageImage[]>;
+  images: () => Promise<PageImages>;
 }
 
 /** Calls fn for each page of a PDF in turn, from page `from`; fn returning false stops early. Returns the page count. */
 export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void | boolean>, o: { from?: number; maxPages?: number } = {}): Promise<number> {
   const lib = await pdfjs();
-  const task = lib.getDocument({ data: new Uint8Array(data), isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 } as any);
+  const task = lib.getDocument({ data: new Uint8Array(data), isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0, wasmUrl: PDFJS_WASM } as any);
   const doc = await task.promise;
   try {
     const total = doc.numPages;
@@ -153,12 +160,12 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           else if (fn === O.transform) ctm = mul(ctm, args as M);
           else if (fn === O.paintImageXObject) found.push({ id: args[0], ctm });
         }
-        const out: PageImage[] = [];
+        const out = Object.assign([] as PageImage[], { undecoded: 0 });
         for (const im of found) {
           const area = Math.abs(im.ctm[0] * im.ctm[3] - im.ctm[1] * im.ctm[2]);
           if (area < MIN_IMAGE_SHARE * pw * ph) continue;
-          const obj = await getObj(page, im.id);
-          if (!obj?.data || ![1, 2, 3].includes(obj.kind)) continue;
+          const obj = await getObj(page, im.id).catch(() => null);
+          if (!obj?.data || ![1, 2, 3].includes(obj.kind)) { out.undecoded++; continue; }
           out.push({ ...toPgm(obj), ctm: im.ctm });
         }
         return out;
