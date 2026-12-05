@@ -28,9 +28,16 @@ jobs:
       - run: npm run build
       - run: npm test -w e2e
       - run: npm run e2e -w pilot
+      - name: Setup wizard on a fresh install (browser)
+        run: node e2e/setup-wizard.mjs --shots e2e/.state/setup-wizard
       - if: failure()
         uses: actions/upload-artifact@v4
-        with: { name: e2e-report, path: e2e/.state/report, retention-days: 14 }
+        with:
+          name: e2e-report
+          path: |
+            e2e/.state/report
+            e2e/.state/setup-wizard
+          retention-days: 14
   # The hosted beta's image (deploy/beta): builds it, starts it on an empty root-owned disk as the hosting service
   # does, and checks the access code, the banner, the demo data and that the app does not run as root.
   beta-image:

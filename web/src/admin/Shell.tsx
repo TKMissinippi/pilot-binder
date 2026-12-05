@@ -19,6 +19,7 @@ import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
 import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
+import { Health } from './Health';
 import { AdminTools } from './AdminTools';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
@@ -44,6 +45,7 @@ const ALL: Screen[] = [
   { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
   { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
   { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System', blurb: 'Put back one deleted or changed setting, tag or training rule from a backup.' },
+  { path: '/health', label: 'Server health', roles: ADMIN, group: 'System', blurb: 'Every part of the install tested, with what to do when something is not green.' },
 ];
 const TOOLS_PATH = '/admin-tools';
 
@@ -83,6 +85,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/audit': page = <AuditLog />; break;
     case '/recover': page = <Recover />; break;
     case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
+    case '/health': page = <Health />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;

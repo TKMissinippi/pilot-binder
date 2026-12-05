@@ -88,10 +88,13 @@ Tick each line and keep this list with the go-live sign-off.
 - [ ] `PB_AV_SCAN=defender` in `config\pilot-binder.env`. After the first start, the log shows "virus scanner
       ready". Test it once: upload the harmless EICAR test file; it must be refused and an alert must arrive.
       Do **not** add Defender exclusions for `D:\PilotBinder\data\scan`.
-- [ ] Service runs as the dedicated **`svc-pilotbinder`** local account (never LocalSystem or a domain admin),
-      with "Log on as a service" and nothing else. Deny interactive and Remote Desktop logon for it.
-- [ ] Folder permissions as `install.ps1` sets them, and the same for the backup folder (`E:\PilotBinderBackups`):
-      Administrators, SYSTEM and `svc-pilotbinder` only.
+- [ ] Service runs as its own virtual account **`NT SERVICE\PilotBinder`** (the installer sets this: no password,
+      never LocalSystem or a domain admin). Installs made before the guided installer keep `svc-pilotbinder`.
+- [ ] Folder permissions as the installer sets them (`deploy/windows/setup-service.ps1`), and the same for the
+      backup folder (`E:\PilotBinderBackups`): Administrators, SYSTEM and the service account only. The off-site
+      share: the computer account (`DOMAIN\SERVER$`) may write, ideally not delete (append-only).
+- [ ] Server health (in the app, admins) shows no red line, and "Configuration folder" confirms no secret is in
+      plain text in `pilot-binder.env` (the setup keeps them encrypted in `secrets.pbe`).
 - [ ] **Master key:** a copy in the company password vault (two people can open it), **not** on the backup disk.
       Without it nobody, including us, can read the backups; with it, anyone holding a backup can.
 - [ ] The server is not reachable from the internet except through the App Proxy connector (outbound only). The

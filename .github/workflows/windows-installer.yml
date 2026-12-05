@@ -1,0 +1,191 @@
+# Builds the Windows installer exactly as a release does, then uses it on a clean Windows Server (the GitHub
+# runner) with the internet blocked for everything it installs:
+#   install -> setup wizard in a browser -> sign in -> Server health -> upgrade -> failed upgrade rolled back
+#   -> uninstall keeping data -> reinstall picks the data up -> uninstall removing everything.
+# release.yml reuses this file to build the release installer.
+name: Windows installer
+on:
+  push: { branches: [main] }
+  # On pull requests only when something the installer or the service set-up uses changes (each run takes ~20 min);
+  # every merge to main and every release runs it in full.
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'scripts/package-release.mjs'
+      - 'server/src/setup/**'
+      - 'server/src/scripts/**'
+      - 'server/src/config.ts'
+      - 'server/src/index.ts'
+      - 'package-lock.json'
+      - 'e2e/setup-wizard.mjs'
+      - '.github/workflows/windows-installer.yml'
+  workflow_call:
+    inputs:
+      version: { type: string, required: false, default: '' }
+permissions: { contents: read }
+env:
+  NODE_WIN: v22.23.5
+  WINSW_VERSION: v2.12.0
+  # SHA-256 of WinSW-x64.exe v2.12.0 as downloaded from the WinSW GitHub release on 2026-12-04.
+  WINSW_SHA256: 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
+  ROOT: D:\PilotBinder
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - name: Set the version
+        run: |
+          $v = '${{ inputs.version }}'.TrimStart('v')
+          if ($v) { npm pkg set "version=$v" } else { $v = (Get-Content package.json -Raw | ConvertFrom-Json).version }
+          "VERSION=$v" >> $env:GITHUB_ENV
+      # better-sqlite3 ships a ready-made Windows binary (prebuilds/win32-x64.node), but npm still tries to compile it
+      # from source, and node-gyp does not recognise the runner's Visual Studio. Install without scripts, run the
+      # install steps of the packages that need them, and check both native modules load.
+      - name: npm ci
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild argon2 esbuild tesseract.js
+          node -e "new (require(require.resolve('better-sqlite3',{paths:['server']})))(':memory:').prepare('select 1').get(); require(require.resolve('argon2',{paths:['server']})); console.log('native modules load')"
+      - run: npm run build
+      - name: Package the program with everything bundled (Node.js, service wrapper, libraries)
+        run: |
+          npm prune --omit=dev
+          node scripts/package-release.mjs --node $env:NODE_WIN --winsw $env:WINSW_VERSION --winsw-sha256 $env:WINSW_SHA256 --out release
+      - name: Inno Setup
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; if ($LASTEXITCODE) { exit 1 } }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup is not installed.' }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+      - name: Build the installer
+        run: |
+          & $env:ISCC /Qp "/DAppVersion=$env:VERSION" "/DPayload=$PWD\release\pilot-binder-$env:VERSION-win-x64" "/DOutDir=$PWD\release" deploy\windows\installer\pilot-binder.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-FileHash "release\PilotBinder-Setup-$env:VERSION.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  PilotBinder-Setup-$env:VERSION.exe" } | Set-Content "release\PilotBinder-Setup-$env:VERSION.exe.sha256"
+          Get-Item release\*.exe | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            release/PilotBinder-Setup-*.exe
+            release/PilotBinder-Setup-*.exe.sha256
+            release/pilot-binder-*-win-x64.zip
+            release/pilot-binder-*-win-x64.zip.sha256
+          retention-days: 14
+
+      # ---------------- From here: the installer on a clean server, offline ----------------
+      - name: Cut the internet off for everything the installer runs or installs
+        run: |
+          Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
+          $progs = @("$env:ROOT\app\node\node.exe", "$env:ROOT\app.incoming\node\node.exe", "$env:ROOT\app.previous\node\node.exe",
+                     "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", "$PWD\release\PilotBinder-Setup-$env:VERSION.exe")
+          # Every address except this machine itself (127.x and ::1), so the browser test can still reach the service.
+          $notLocal = '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+          $i = 0; foreach ($p in $progs) { $i++; New-NetFirewallRule -Name "pb-offline-$i" -DisplayName "PB offline test $i" -Direction Outbound -Program $p -RemoteAddress $notLocal -Action Block | Out-Null }
+          # The check that the block works: Windows PowerShell 5.1 must not reach the internet now.
+          $ok = powershell.exe -NoProfile -Command "try { Invoke-WebRequest https://registry.npmjs.org -UseBasicParsing -TimeoutSec 15 | Out-Null; 'reached' } catch { 'blocked' }"
+          "Windows PowerShell -> internet: $ok"
+          if ($ok -ne 'blocked') { throw 'The firewall block does not work on this runner, so the offline test would prove nothing.' }
+      - name: Folders IT would prepare (backup disk, off-site share)
+        run: |
+          New-Item -ItemType Directory -Force D:\PBBackups, C:\PBOffsite | Out-Null
+      - name: Install (silent, as a deployment tool would)
+        run: |
+          $p = Start-Process "release\PilotBinder-Setup-$env:VERSION.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$env:ROOT", '/PORT=8443', '/CODEFILE=D:\code.txt', '/LOG=D:\install-1.log' -Wait -PassThru
+          "Installer exit code: $($p.ExitCode)"
+          Get-Content "$env:ROOT\install.log"
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Check the service, its account, the folder permissions and that it is offline
+        run: |
+          $s = Get-CimInstance Win32_Service -Filter "Name='PilotBinder'"
+          "$($s.State) as $($s.StartName), start mode $($s.StartMode)"
+          if ($s.State -ne 'Running' -or $s.StartName -ne 'NT SERVICE\PilotBinder') { throw 'The service is not running as NT SERVICE\PilotBinder.' }
+          $h = curl.exe -sk https://localhost:8443/healthz; "healthz: $h"
+          if ($h -notmatch '"setup":true') { throw 'Expected the setup wizard to be waiting.' }
+          icacls "$env:ROOT\config"
+          if ((icacls "$env:ROOT\config") -match 'BUILTIN\\Users|Everyone|Authenticated Users') { throw 'config is readable by ordinary users.' }
+          if (-not ((icacls "$env:ROOT\app") -match 'NT SERVICE\\PilotBinder:\(OI\)\(CI\)\(RX\)')) { throw 'The service account should only read and run the program.' }
+          if (Select-String -Path "$env:ROOT\config\setup.json" -Pattern (Get-Content D:\code.txt) -Quiet) { throw 'The setup code is stored in plain text.' }
+          $net = & "$env:ROOT\app\node\node.exe" -e "fetch('https://registry.npmjs.org',{signal:AbortSignal.timeout(15000)}).then(()=>console.log('reached'),()=>console.log('blocked'))"
+          "Installed Node.js -> internet: $net"
+          if ($net -ne 'blocked') { throw 'The installed program can reach the internet: the offline test is not offline.' }
+          icacls D:\PBBackups /grant 'NT SERVICE\PilotBinder:(OI)(CI)M' | Out-Null
+          icacls C:\PBOffsite /grant 'NT SERVICE\PilotBinder:(OI)(CI)M' | Out-Null
+      - name: Restore development packages for the browser test (the release build pruned them)
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild argon2 esbuild tesseract.js
+          npx playwright install chromium
+      - name: Walk the setup wizard in a browser, sign in, open Server health
+        run: node e2e/setup-wizard.mjs --url https://localhost:8443 --code (Get-Content D:\code.txt) --backups D:\PBBackups --offsite C:\PBOffsite --shots "$PWD\shots\1-setup"
+      - name: A backup with the admin tool
+        run: |
+          & "$env:ROOT\app\deploy\windows\pb.ps1" backup
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem D:\PBBackups\snapshots
+
+      - name: Upgrade (a newer version over the running one)
+        run: |
+          $next = "$env:VERSION-ci.2"
+          Copy-Item -Recurse "release\pilot-binder-$env:VERSION-win-x64" "release\next"
+          $pkg = Get-Content release\next\package.json -Raw | ConvertFrom-Json; $pkg.version = $next; $pkg | ConvertTo-Json -Depth 10 | Set-Content release\next\package.json
+          & $env:ISCC /Qp "/DAppVersion=$next" "/DPayload=$PWD\release\next" "/DOutDir=$PWD\release" deploy\windows\installer\pilot-binder.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup could not build the upgrade installer.' }
+          New-NetFirewallRule -Name pb-offline-up -DisplayName 'PB offline upgrade' -Direction Outbound -Program "$PWD\release\PilotBinder-Setup-$next.exe" -RemoteAddress '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255' -Action Block | Out-Null
+          $p = Start-Process "release\PilotBinder-Setup-$next.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-2.log' -Wait -PassThru
+          Get-Content "$env:ROOT\install.log" -Tail 25
+          if ($p.ExitCode -ne 0) { throw "Upgrade exit code $($p.ExitCode)" }
+          $h = curl.exe -sk https://localhost:8443/healthz; "healthz: $h"
+          if ($h -notmatch [regex]::Escape("`"version`":`"$next`"") -or $h -match '"setup":true') { throw 'Not running the new version (or back in setup).' }
+          if (-not (Test-Path "$env:ROOT\app.previous\server\dist\index.js")) { throw 'The previous version was not kept.' }
+          if (-not (Select-String "$env:ROOT\install.log" -Pattern 'taken and checked' -Quiet)) { throw 'No backup before the upgrade.' }
+          "UPGRADED=$next" >> $env:GITHUB_ENV
+      - name: A broken upgrade is rolled back
+        run: |
+          $bad = "$env:VERSION-ci.3"
+          Copy-Item -Recurse "release\pilot-binder-$env:VERSION-win-x64" "release\bad"
+          $pkg = Get-Content release\bad\package.json -Raw | ConvertFrom-Json; $pkg.version = $bad; $pkg | ConvertTo-Json -Depth 10 | Set-Content release\bad\package.json
+          Set-Content release\bad\server\dist\index.js "console.error('deliberately broken build'); process.exit(1);"
+          & $env:ISCC /Qp "/DAppVersion=$bad" "/DPayload=$PWD\release\bad" "/DOutDir=$PWD\release" deploy\windows\installer\pilot-binder.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup could not build the broken installer.' }
+          $p = Start-Process "release\PilotBinder-Setup-$bad.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-3.log' -Wait -PassThru
+          Get-Content "$env:ROOT\install.log" -Tail 20
+          "Exit code $($p.ExitCode) (2 = rolled back)"
+          if ($p.ExitCode -ne 2) { throw 'Expected the broken upgrade to be rolled back (exit code 2).' }
+          $h = curl.exe -sk https://localhost:8443/healthz; "healthz: $h"
+          if ($h -notmatch [regex]::Escape("`"version`":`"$env:UPGRADED`"")) { throw 'The previous version is not running again.' }
+      - name: Uninstall, keeping the data; reinstall picks it up; uninstall removing everything
+        run: |
+          Start-Process "$env:ROOT\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { throw 'The service is still there.' }
+          if (Test-Path "$env:ROOT\app") { throw 'The program is still there.' }
+          if (-not (Test-Path "$env:ROOT\config\master.key") -or -not (Test-Path "$env:ROOT\data\binder.db")) { throw 'Uninstall removed the data.' }
+          if (Get-NetFirewallRule -Name PilotBinder-HTTPS -ErrorAction SilentlyContinue) { throw 'The firewall rule is still there.' }
+          $p = Start-Process "release\PilotBinder-Setup-$env:UPGRADED.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$env:ROOT" -Wait -PassThru
+          $h = curl.exe -sk https://localhost:8443/healthz; "after reinstall: $h"
+          if ($p.ExitCode -ne 0 -or $h -match '"setup":true' -or $h -notmatch '"ok":true') { throw 'The reinstall did not pick up the existing settings and data.' }
+          Start-Process "$env:ROOT\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/DELETEDATA' -Wait
+          Start-Sleep 5
+          if (Test-Path "$env:ROOT\config") { throw '/DELETEDATA left the settings behind.' }
+          'Uninstalled completely.'
+      - if: always()
+        name: Collect logs
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          Copy-Item D:\install-*.log logs -ErrorAction SilentlyContinue
+          Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
+          Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-install-test
+          path: |
+            logs
+            shots
+          retention-days: 14
