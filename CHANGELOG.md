@@ -49,6 +49,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | CI | The signature check failed again on main with EMISSINGSIGNATUREKEY ("lru-cache@11.5.4 has attestations but no corresponding public key(s)") while the same lockfile passed on its PR minutes earlier: a CDN edge served a stale copy of that package's attestations, and npm caches it (npm/cli#10300). | scripts/audit-signatures.mjs runs the check up to 3 times, 20 s apart, each with a fresh npm cache and the Sigstore root fetched first. A real problem fails all 3 and fails the job; a passing retry still shows the earlier failure as a warning. |
 
 ### Added
+- Hosted beta for showing and testing (docs/BETA.md): made-up demo data with sample PDF certificates, an access code before anything else, a BETA banner on every page, demo sign-ins for every role, and a reset for the demo admin. Render Blueprint (render.yaml) and a CI job that builds and checks the beta image.
 
 - Admin web app: dashboard, library with quick filters, more filters and saved views, binder by section, approval queue, crew currency, training, tags and positions, reminders, users, import, settings and storage health, audit log, check forms with signatures.
 - Missinippi Airways logo in the apps; home-screen icons.

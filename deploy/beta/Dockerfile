@@ -1,0 +1,28 @@
+# The hosted beta (made-up demo data): the same build as deploy/docker/Dockerfile, plus a start script that makes
+# the hosting service's disk writable for the app's own user. Used by render.yaml at the repository root.
+FROM node:22-bookworm-slim AS build
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+COPY pilot/package.json pilot/
+RUN npm ci
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+FROM node:22-bookworm-slim
+ENV NODE_ENV=production PB_DATA_DIR=/data/binder PB_BACKUP_DIR=/data/backups PB_HOST=0.0.0.0 PB_PORT=8443 \
+    PB_BETA=true PB_STORAGE=local PB_AUTH_MODES=local PB_TRUST_PROXY=true PB_TIMEZONE=America/Winnipeg
+WORKDIR /app
+COPY --from=build /src/node_modules ./node_modules
+COPY --from=build /src/server/dist ./server/dist
+COPY --from=build /src/server/package.json ./server/
+COPY --from=build /src/web/dist ./web/dist
+COPY --from=build /src/pilot/dist ./pilot/dist
+COPY deploy/beta/start.sh /app/start.sh
+RUN useradd --system --user-group --uid 10001 pilotbinder && mkdir -p /data && chmod 755 /app/start.sh
+EXPOSE 8443
+WORKDIR /app/server
+# start.sh runs as root only to hand the mounted disk to pilotbinder, then runs the app as that user.
+CMD ["/app/start.sh"]
