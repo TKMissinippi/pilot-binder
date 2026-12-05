@@ -78,6 +78,13 @@ describe('email', () => {
     expect(log).toMatchObject({ demo: false, configured: true });
     expect(log.emails.length).toBe(run.emailed);
     expect(log.emails.every((e: any) => e.status === 'sent' && e.body.includes('Wing inspection'))).toBe(true);
+    // The pilot and the chief pilot each get one summary; the office files this item, so the pilot is not asked to send it.
+    expect(log.emails.map((e: any) => e.recipient).sort()).toEqual(['c@x.ca', t.mailer.sent.find((m: any) => m.to !== 'c@x.ca')!.to].sort());
+    const pilotMail = log.emails.find((e: any) => e.recipient !== 'c@x.ca');
+    expect(pilotMail.body).toContain('The office books and files these (1):');
+    expect(pilotMail.body).not.toMatch(/upload/i);
+    const people = (await a.get('/api/reminders/people')).body;
+    expect(people.every((p: any) => p.alreadySent > 0 && p.email === null)).toBe(true);
     expect(t.mailer.sent.length).toBe(run.emailed);
     expect((await c.get('/api/reminders/emails')).status).toBe(403);
   });

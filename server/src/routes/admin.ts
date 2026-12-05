@@ -12,7 +12,7 @@ import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCom
 import { recalcMedicals } from '../lib/records.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
-import { previewReminders, runReminders, emailLog } from '../lib/reminders.js';
+import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
 import { FLEETS } from '../lib/sections.js';
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
 import path from 'node:path';
@@ -396,7 +396,7 @@ export async function adminRoutes(app: FastifyInstance) {
   // The same job the server runs each morning at the reminder hour. Safe to press again: nobody gets a notice twice.
   app.post('/reminders/run', async (req) => {
     g.allow(req, 'reminders.manage');
-    const r = await runReminders(db, ctx.mailer);
+    const r = await runReminders(db, ctx.mailer, undefined, cfg.publicUrl);
     g.log(req, 'reminders.run_now', 'reminder', undefined, r);
     return r;
   });
@@ -404,6 +404,12 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'reminders.manage');
     const q = z.object({ date: isoDate.optional() }).parse(req.query);
     return previewReminders(db, q.date);
+  });
+  // The same, one row per person, with the summary email each would get.
+  app.get('/reminders/people', async (req) => {
+    g.allow(req, 'reminders.manage');
+    const q = z.object({ date: isoDate.optional() }).parse(req.query);
+    return previewByPerson(db, q.date, cfg.publicUrl);
   });
 
   // ---------- Audit log ----------

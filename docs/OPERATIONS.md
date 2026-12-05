@@ -10,7 +10,7 @@ For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` wi
 | Nightly (default 02:00) | Storage check (reconcile), then backup, then a trial restore of that backup, then the off-site copy and its check (Sundays: a full trial restore of the off-site copy). | Admins get an in-app notice and email saying what failed. The dashboard and `/healthz/backup` show it too. |
 | Every hour (Admin settings) | Database snapshot with a quick check, copied off-site. | One alert when they start failing; the dashboard shows it until fixed. |
 | Straight after each upload, and every minute | Reads the text in new documents on this server (OCR for scans), one page at a time. Documents already on file are read too, oldest first, after an upgrade. | A document that can't be read after 3 tries shows in Admin settings, Document storage ("could not be read") with a Read again button. Uploads and approvals carry on without it. |
-| Daily (default 07:00) | Reminders by email and in the app, by the rules on the Reminders page. | Each notice is recorded before sending, so a crash never sends it twice. Bounces show on the Reminders page. |
+| Daily (default 07:00) | Reminders by the rules on the Reminders page: one summary email per person, and one in-app notice per item. | Each notice is recorded before sending, so a crash never sends it twice. Bounces show on the Reminders page. |
 
 Times follow `PB_TIMEZONE` and Admin settings.
 

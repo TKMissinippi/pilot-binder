@@ -54,16 +54,20 @@ test("send today's reminders now and read the email log", async ({ browser }) =>
   const { page, api, errors } = await pageAs(browser, ADMIN);
   await page.goto('/reminders');
   await expect(page.getByRole('heading', { name: 'Email log' })).toBeVisible();
+  // One row per person with plain labels, never raw role codes.
+  await expect(page.getByRole('heading', { name: 'Who hears what' })).toBeVisible();
+  await expect(page.getByText('chief_pilot')).toHaveCount(0);
   await page.getByRole('button', { name: "Send today's reminders now" }).click();
-  await expect(page.getByText(/Sent \d+ new reminder|Nothing new to send today/)).toBeVisible();
+  await expect(page.getByText(/^Done\.|Nothing new to send today/)).toBeVisible();
   // Pressing again never sends the same notice twice.
   await page.getByRole('button', { name: "Send today's reminders now" }).click();
   await expect(page.getByText('Nothing new to send today: everyone due a reminder has already had it.')).toBeVisible();
   const log = await api.get('/reminders/emails');
   expect(log.emails.every((e: any) => ['sent', 'failed', 'demo', 'queued'].includes(e.status))).toBe(true);
   if (log.emails.length) {
-    await page.locator('tr.click').first().click();
-    await expect(page.locator('pre').first()).toContainText('Pilot Binder');
+    const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Email log' }) });
+    await card.locator('tr.click').first().click();
+    await expect(card.locator('pre').first()).toContainText('Hi ');
   }
   expect(errors).toEqual([]);
 });
