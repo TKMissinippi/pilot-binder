@@ -108,11 +108,11 @@ describe('what combining roles can and cannot do', () => {
     expect(policy.can(chiefTc, 'record.approve', { pilotId: p2.pid, itemId: c550, ...rec(chiefId, p2.pid) })).toBe(false);
     expect(policy.can(chiefTc, 'users.manage')).toBe(false);
 
-    // An admin who flies: still never approves their own record or one they entered.
+    // An admin who flies: never approves a record about themselves, whoever entered it.
     const adminPilot = makeActor({ id: adminId, name: 'Admin', roles: ['admin', 'chief_pilot'], pilotId: p3.pid });
     expect(policy.can(adminPilot, 'record.approve', { pilotId: p3.pid, itemId: van, ...rec(adminId, p3.pid) })).toBe(false);
-    expect(policy.can(adminPilot, 'record.approve', { pilotId: p3.pid, itemId: van, ...rec(chiefId, p3.pid) })).toBe(true); // as today: an admin approves any record they did not enter
-    expect(policy.can(adminPilot, 'record.approve', { pilotId: p2.pid, itemId: c550, ...rec(adminId, p2.pid) })).toBe(false);
+    expect(policy.can(adminPilot, 'record.approve', { pilotId: p3.pid, itemId: van, ...rec(chiefId, p3.pid) })).toBe(false); // a record about themselves: always someone else
+    expect(policy.can(adminPilot, 'record.approve', { pilotId: p2.pid, itemId: c550, ...rec(chiefId, p2.pid) })).toBe(true);
 
     // Aircraft are kept only while they are a training captain.
     expect(makeActor({ id: 1, name: 'x', roles: ['chief_pilot'], fleets: ['BE20'] }).fleets).toEqual([]);

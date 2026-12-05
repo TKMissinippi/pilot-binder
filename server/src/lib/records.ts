@@ -75,12 +75,13 @@ export function createRecord(db: DB, key: Buffer, r: NewRecord, enteredBy: numbe
   return { id: Number(info.lastInsertRowid), expiresOn: expires, steps };
 }
 
-export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string, o: { imported?: boolean } = {}) {
+/** o.ownEntry: the caller has checked that this person's access is set to approve its own entries (Access levels). */
+export function decideRecord(db: DB, recordId: number, deciderId: number, approve: boolean, note?: string, o: { imported?: boolean; ownEntry?: boolean } = {}) {
   const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
   if (!rec) throw new RecordError('Unknown record.');
   if (rec.status !== 'pending') throw new RecordError('This record has already been decided.');
   // Spreadsheet history is the one exception: the admin reviewed it in the import preview, and the import is audited.
-  if (rec.entered_by === deciderId && !o.imported) throw new RecordError('You cannot approve a record you entered.');
+  if (rec.entered_by === deciderId && !o.imported && !o.ownEntry) throw new RecordError('You cannot approve a record you entered.');
   if (!approve && !note?.trim()) throw new RecordError('Say why it is being sent back.');
   const now = nowIso();
   let status = approve ? 'approved' : 'rejected';
@@ -91,6 +92,7 @@ export function decideRecord(db: DB, recordId: number, deciderId: number, approv
     if (newer) { status = 'superseded'; note = [note, 'Filed as history: a more recent record is already on file.'].filter(Boolean).join(' '); }
     else db.prepare(`UPDATE records SET status = 'superseded' WHERE pilot_id = ? AND item_id = ? AND status = 'approved'`).run(rec.pilot_id, rec.item_id);
   }
+  if (approve && o.ownEntry && rec.entered_by === deciderId) db.prepare('UPDATE records SET self_approved = 1 WHERE id = ?').run(recordId);
   db.prepare(`UPDATE records SET status = ?, decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?`)
     .run(status, deciderId, now, note ?? null, recordId);
   if (rec.form_submission_id) db.prepare('UPDATE form_submissions SET status = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', rec.form_submission_id);

@@ -173,6 +173,11 @@ export async function pilotRoutes(app: FastifyInstance) {
       tags, overall: overallStatus(items), progress: progressOf(items),
       sections: sections.map((s) => { const own = items.filter((i) => i.sectionNum === s.num); return { ...s, items: own, progress: progressOf(own) }; }).filter((s) => s.items.length),
       canMarkNa: p.status === 'active' && ctx.policy.can(a, 'record.markNa', { pilotId: id }),
+      // What the binder's buttons offer this person; each is checked again when used.
+      can: {
+        enter: ctx.policy.can(a, 'document.upload', { pilotId: id }), sign: ctx.policy.can(a, 'form.sign', { pilotId: id }), override: ctx.policy.can(a, 'record.override', { pilotId: id }),
+        offboard: ctx.policy.can(a, 'pilots.offboard', { pilotId: id }), profile: ctx.policy.can(a, 'pilot.viewProfile', { pilotId: id }), auditPack: ctx.policy.can(a, 'auditpack.export', { pilotId: id }),
+      },
       canSeeDocuments: ctx.policy.can(a, 'document.view', { pilotId: id }),
       // With auto-sync off, tag and training changes wait here until someone presses Sync in the binder.
       syncPending: p.status === 'active' && ctx.policy.can(a, 'pilots.editTags', { pilotId: id }) ? previewSync(db, id) : [],

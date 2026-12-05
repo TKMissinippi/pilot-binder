@@ -40,6 +40,7 @@ describe('sync with auto-sync off', () => {
 
 describe('correcting an approved record', () => {
   it('queues a correction that replaces the approved version once someone else approves it', async () => {
+    t.twoPeopleForAdmins();
     t.addUser('a@x.ca', 'admin'); t.addUser('c@x.ca', 'chief_pilot');
     const item = t.addItem('Wing inspection', { any: ['BE20'] });
     const { pid } = t.addPilot('Pat Pilot', ['BE20']);

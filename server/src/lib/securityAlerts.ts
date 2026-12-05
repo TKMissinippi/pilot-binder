@@ -57,6 +57,7 @@ export function collectSecurityAlerts(db: DB): { alerts: string[]; checkedTo: nu
     if (r.action === 'security.malware_blocked') alerts.push(`The virus scan blocked a file uploaded by ${r.actor_label} (${d.filename ?? 'file'}${d.threat ? `, ${d.threat}` : ''}). Check that person's phone or computer.`);
     if (r.action === 'security.scan_failed') alerts.push(`The virus scanner could not run, so an upload by ${r.actor_label} was refused: ${d.error ?? ''}. Ask IT to check Microsoft Defender on the server.`);
     if ((r.action === 'user.updated' && d.role === 'admin') || (r.action === 'user.invited' && d.role === 'admin')) alerts.push(`${r.actor_label} gave admin rights to user #${r.entity_id}. If you did not expect this, check Users now.`);
+    if (r.action === 'access.levels_changed' && Array.isArray(d.changes)) alerts.push(`${r.actor_label} changed what ${d.roleLabel ?? d.role} can do: ${d.changes.map((c: any) => `${c.label} from "${c.from}" to "${c.to}"`).join('; ')}. If you did not expect this, check Access levels now.`);
     if (r.action === 'settings.updated') {
       const changed = Object.keys(d).filter((k) => SECURITY_SETTINGS.includes(k));
       if (changed.length) alerts.push(`${r.actor_label} changed security settings: ${changed.map((k) => `${k} ${JSON.stringify(d[k]?.from)} -> ${JSON.stringify(d[k]?.to)}`).join(', ')}.`);
