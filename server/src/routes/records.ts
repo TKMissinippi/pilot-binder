@@ -134,7 +134,9 @@ export async function recordRoutes(app: FastifyInstance) {
     return visible.map((r) => {
       const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
       const seeDoc = ctx.policy.can(a, 'document.view', c) && mayOpenDocument(db, ctx.policy, a, r.document_id);
-      return { ...r, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, text_state: seeDoc ? r.text_state : null };
+      // TPM 2.8.4: lapsed 24 months or more, so this has to be the initial course. Said in the steps; shown as a warning.
+      const initialCourse = /TPM 2\.8\.4/.test(r.explanation ?? '');
+      return { ...r, initialCourse, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, text_state: seeDoc ? r.text_state : null };
     });
   });
 }
