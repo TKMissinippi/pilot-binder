@@ -44,6 +44,10 @@ describe('dates on documents', () => {
     expect(bestItem(doc('Pilot Proficiency Check BE20 PPC'), items)?.name).toBe('BE20 PPC');
     expect(bestItem(doc('PPC record'), items)).toBeNull();     // which PPC? not guessed
     expect(bestItem(doc('Weather report'), items)).toBeNull();
+    // The name printed as a heading beats the same words scattered over the page.
+    const more = [...items, { id: 5, name: 'Pilot licence' }];
+    expect(bestItem(doc('MEDICAL CERTIFICATE', 'Licence number DEMO-1', 'for testing the pilot binder'), more)?.name).toBe('Medical certificate');
+    expect(bestItem(doc('Pilot licence', 'Medical category 1', 'see certificate'), more)?.name).toBe('Pilot licence');
   });
 });
 
@@ -51,7 +55,7 @@ describe('suggestions from a real scan', () => {
   it('finds the item, issue date and expiry on the scanned certificate', async () => {
     const t = await readText(SCAN, 'application/pdf');
     expect(linesOf(t)).toContain('Date of expiry 2027-03-31');
-    const s = suggest(t, [{ id: 7, name: 'Medical certificate' }, { id: 8, name: 'BE20 PPC' }], '2026-12-05');
+    const s = suggest(t, [{ id: 7, name: 'Medical certificate' }, { id: 8, name: 'BE20 PPC' }, { id: 9, name: 'Pilot licence' }], '2026-12-05');
     expect(s.item?.id).toBe(7);
     expect(s.expiry).toEqual({ date: '2027-03-31', line: 'Date of expiry 2027-03-31' });
     expect(s.issued).toEqual({ date: '2026-03-14', line: 'Date of examination 2026-03-14' });
