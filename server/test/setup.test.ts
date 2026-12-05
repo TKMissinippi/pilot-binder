@@ -146,8 +146,15 @@ describe('configuration files', () => {
     expect(fs.readdirSync(path.join(dir, 'new'))).toEqual([]);
     expect(probeFolder('relative\\path').ok).toBe(false);
     const ro = path.join(dir, 'ro');
-    fs.mkdirSync(ro); fs.chmodSync(ro, 0o500);
-    if (process.getuid?.() !== 0) expect(probeFolder(ro).ok).toBe(false);
+    fs.mkdirSync(ro);
+    // Windows ignores chmod on folders: deny writing with an access rule, as IT would on a share the service may not use.
+    const win = process.platform === 'win32';
+    if (win) execFileSync('icacls', [ro, '/deny', '*S-1-1-0:(OI)(CI)(W,D)']); else fs.chmodSync(ro, 0o500);
+    try {
+      if (process.getuid?.() !== 0) expect(probeFolder(ro).ok).toBe(false);
+    } finally {
+      if (win) execFileSync('icacls', [ro, '/remove:d', '*S-1-1-0']);
+    }
     const ao = probeFolder(path.join(dir, 'ao'), { appendOnly: true });
     expect(ao.ok && ao.warn).toBe(true); // this server could delete there: append-only is not really in place
   });
