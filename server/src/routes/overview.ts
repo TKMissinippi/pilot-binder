@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
-import { bindersFor, currency } from '../lib/binder.js';
+import { bindersFor, currency, progressOf } from '../lib/binder.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
@@ -34,15 +34,21 @@ export async function overviewRoutes(app: FastifyInstance) {
     const on = q.on ?? today();
     const counts = { expired: 0, due30: 0, due60: 0, due90: 0, missing: 0, pending: 0, current: 0 };
     const upcoming: any[] = []; const missing: any[] = [];
+    // How complete each binder is, so a new hire's long list of items not done yet reads as one line per pilot.
+    const progress: any[] = [];
     const pilots = pilotsFor(a);
     const binders = bindersFor(db, pilots.map((p) => p.id), on);
     const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     for (const p of pilots) {
+      const seen = binders.get(p.id)!.filter((i) => !captainSees || (!i.personal && captainSees(i.itemId)));
+      const pr = progressOf(seen);
+      if (pr.todo - pr.expired > 0) progress.push({ pilotId: p.id, pilot: p.name, ...pr });
       for (const i of binders.get(p.id)!) {
         if (i.assignment !== 'active') continue;
         // pilotsFor() has already kept only the captain's fleet's pilots; this is the item half of record.view.
         if (captainSees && (i.personal || !captainSees(i.itemId))) continue;
-        if (i.status in counts) (counts as any)[i.status]++;
+        // Records waiting are counted once each: an item whose status is 'pending' is one of them, not one more.
+        if (i.status in counts && i.status !== 'pending') (counts as any)[i.status]++;
         counts.pending += i.pending;
         if (i.status === 'missing') missing.push({ pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, essential: i.essential });
         const exp = i.record?.expiresOn;
@@ -52,11 +58,16 @@ export async function overviewRoutes(app: FastifyInstance) {
       }
     }
     upcoming.sort((x, y) => x.date.localeCompare(y.date) || x.pilot.localeCompare(y.pilot));
+    // The same count as the approval queue's badge: records waiting that this person may approve (never their own).
+    const pendingForYou = (db.prepare(`SELECT r.pilot_id, r.item_id, r.entered_by FROM records r JOIN pilots p ON p.id = r.pilot_id
+      WHERE r.status = 'pending'`).all() as { pilot_id: number; item_id: number; entered_by: number }[])
+      .filter((r) => { const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } };
+        return ctx.policy.can(a, 'record.view', c) && ctx.policy.can(a, 'record.approve', c); }).length;
     const pendingProfile = ctx.policy.can(a, 'pilot.approveProfile') ? (db.prepare("SELECT COUNT(*) n FROM profile_changes WHERE status = 'pending'").get() as { n: number }).n : 0;
     const admin = a.role === 'admin';
     const backup = admin ? db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined : undefined;
     return {
-      on, counts, upcoming, missing, pendingProfile,
+      on, counts, upcoming, missing, progress, pendingProfile, pendingForYou,
       storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
       lastBackup: backup ? JSON.parse(backup.value) : undefined,
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,

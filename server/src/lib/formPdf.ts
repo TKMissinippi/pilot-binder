@@ -14,7 +14,7 @@ import {
   PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFSignature,
   type PDFField, type PDFFont,
 } from 'pdf-lib';
-import type { FieldDef } from './forms.js';
+import { signerLabel, type FieldDef, type Signer } from './forms.js';
 import { fmt } from '../rules/dates.js';
 import { pdfActiveContent } from './scan.js';
 
@@ -148,7 +148,6 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 
-export interface Signer { role: 'examiner' | 'candidate'; name: string; png: Buffer; at: string }
 
 /** Prints the answers onto the original form, flattens it and adds the signing record page. */
 export async function fillFormPdf(o: {
@@ -168,7 +167,8 @@ export async function fillFormPdf(o: {
     return f.type === 'date' && v ? fmt(String(v)) : String(v ?? '');
   };
   const unplaced: FieldDef[] = [];
-  const sigOf = (f: FieldDef) => o.signers.find((s) => s.role === (f.signer ?? 'examiner'));
+  // A box marked for the candidate takes the candidate's signature on that step; any other box, the step's signer.
+  const sigOf = (f: FieldDef) => o.signers.find((s) => s.step === (f.step ?? 0) && !!s.candidate === (f.signer === 'candidate'));
   for (const f of o.fields) {
     if (f.type === 'signature') {
       const s = sigOf(f);
@@ -231,7 +231,8 @@ export async function fillFormPdf(o: {
   }
   for (const s of o.signers) {
     if (y < 120) break;
-    put(`${s.role === 'examiner' ? 'Examiner' : 'Pilot'}: ${s.name}, signed ${s.at.replace('T', ' ').slice(0, 16)} UTC`, 10, bold);
+    put(`${signerLabel(s)}: ${s.name}, signed ${s.at.replace('T', ' ').slice(0, 16)} UTC`, 10, bold);
+    if (s.how) put(s.how, 8);
     const img = await doc.embedPng(s.png);
     const k = Math.min(200 / img.width, 50 / img.height);
     page.drawImage(img, { x: 42, y: y - 50, width: img.width * k, height: img.height * k });

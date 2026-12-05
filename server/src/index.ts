@@ -12,10 +12,26 @@ import { startBackscanWorker } from './lib/backscan.js';
 import { startAeroSync } from './integrations/aerostudies/sync.js';
 import { aeroDeps } from './integrations/aerostudies/routes.js';
 import { loadAeroConfig } from './integrations/aerostudies/adapter.js';
+import { readEnvFile, loadEnvIntoProcess, readSetupState, writeSetupState } from './setup/configfiles.js';
+import { runSetupMode } from './setup/server.js';
+
+// PB_CONFIG_DIR (set by the Windows service definition the installer writes): the folder with pilot-binder.env,
+// secrets.pbe and setup.json. Its settings are loaded here, and while setup is pending the setup wizard runs
+// instead of the app (setup/server.ts). Without PB_CONFIG_DIR everything comes from the environment, as before.
+const configDir = process.env.PB_CONFIG_DIR ? path.resolve(process.env.PB_CONFIG_DIR) : undefined;
 
 async function main() {
+  if (configDir) {
+    const fromFile = readEnvFile(configDir);
+    const outside = new Set(Object.keys(process.env).filter((k) => !fromFile.has(k)));
+    loadEnvIntoProcess(configDir, outside);
+    if (readSetupState(configDir)?.pending) {
+      await runSetupMode(configDir);
+      loadEnvIntoProcess(configDir, outside);
+    }
+  }
   const cfg = loadConfig();
-  if (!cfg.tlsCert && !cfg.trustProxy && !cfg.devInsecureCookies && cfg.host !== '127.0.0.1' && cfg.host !== 'localhost')
+  if (!cfg.tlsCert && !cfg.tlsPfx && !cfg.trustProxy && !cfg.devInsecureCookies && cfg.host !== '127.0.0.1' && cfg.host !== 'localhost')
     throw new Error('Refusing to listen on a network address without TLS. Set PB_TLS_CERT/PB_TLS_KEY, or put the reverse proxy in front (PB_TRUST_PROXY=true, PB_HOST=127.0.0.1).');
   const ctx = makeContext(cfg);
   if (cfg.beta && await prepareBeta(ctx)) console.log('Beta: demo data seeded on this fresh disk.');
@@ -54,5 +70,16 @@ async function main() {
 
 main().catch((e) => {
   console.error(`Pilot Binder failed to start: ${e.message}`);
+  // Straight after the setup wizard's Finish, a setting that stops the app from starting reopens the wizard (locked:
+  // a new code is needed, .\pb.ps1 setup-code) showing the error, instead of the service failing in a loop.
+  try {
+    const s = configDir ? readSetupState(configDir) : null;
+    if (s && !s.pending && s.completedAt && Date.now() - Date.parse(s.completedAt) < 30 * 60_000) {
+      s.pending = true;
+      s.lastStartError = String(e.message ?? e).slice(0, 1000);
+      writeSetupState(configDir!, s);
+      console.error('The setup wizard is open again to fix this. Get a setup code on the server with: .\\pb.ps1 setup-code');
+    }
+  } catch { /* keep the original error */ }
   process.exit(1);
 });

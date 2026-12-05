@@ -6,8 +6,9 @@
 //   read when the scan came in, so nothing is read twice.
 // - filePart(): the document's pages are copied out of the scan into a PDF of their own and stored like any upload
 //   (encrypted, SharePoint), with the text already read. With a training item it also becomes a record, marked as
-//   from the paper binder and filed straight away: the administrator has just checked it against the paper, as
-//   with the spreadsheet import. An older record than one already on file goes in as history, never in front.
+//   from the paper binder, that waits in the approval queue like any other: the dates are pre-filled from what was
+//   read, and a second person (never the one who filed it) checks them against the page before it counts. An older
+//   record than one already on file goes in as history when approved, never in front.
 // - When every document of a scan is filed or skipped, the scan itself is deleted.
 import { PDFDocument } from 'pdf-lib';
 import type { DB } from '../db/db.js';
@@ -16,7 +17,7 @@ import type { Documents } from './documents.js';
 import type { DocText, PageText } from './doctext.js';
 import { saveText } from './doctext.js';
 import { suggest, type Suggestions } from './suggest.js';
-import { createRecord, decideRecord, previewExpiry, RecordError } from './records.js';
+import { createRecord, previewExpiry, RecordError } from './records.js';
 import { safeName } from '../storage/types.js';
 import { unpackText, type BatchFiles } from './backscan.js';
 
@@ -139,7 +140,8 @@ export async function filePart(deps: { db: DB; key: Buffer; docs: Documents; fil
     if (f.itemId != null) {
       const rec = createRecord(db, key, { pilotId: f.pilotId, itemId: f.itemId, completedOn: f.completedOn ?? null, documentExpiry: f.expiresOn ?? null, documentId: doc.id, note: `From the paper binder (${where})` }, actor.id);
       db.prepare("UPDATE records SET source = 'paper' WHERE id = ?").run(rec.id);
-      status = decideRecord(db, rec.id, actor.id, true, `Filed from the paper binder by ${actor.name}, checked against the paper`, { imported: true }).status;
+      // Waits for a second person in the approval queue, like a scan sent from the phone.
+      status = 'pending';
       recordId = rec.id;
     }
     db.prepare(`UPDATE backscan_parts SET state = 'filed', pilot_id = ?, section_id = ?, item_id = ?, completed_on = ?, expires_on = ?, document_id = ?, record_id = ?, decided_by = ?, decided_at = ? WHERE id = ?`)

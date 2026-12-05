@@ -2,6 +2,7 @@
 // but hiding is convenience only: this module is what actually enforces access.
 import type { DB } from '../db/db.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf } from '../lib/tags.js';
+import { suppliedByOf } from '../lib/binder.js';
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
 export interface Actor { id: number; role: Role; fleet: string | null; pilotId: number | null; name: string; }
@@ -10,18 +11,18 @@ export type Action =
   | 'settings.manage' | 'users.manage' | 'tags.manage' | 'training.manage' | 'reminders.manage' | 'import.run' | 'backscan.run'
   | 'pilots.list' | 'pilots.onboard' | 'pilots.offboard' | 'pilots.editTags'
   | 'pilot.view' | 'pilot.viewProfile' | 'pilot.editProfile' | 'pilot.approveProfile'
-  | 'record.view' | 'record.create' | 'record.approve' | 'record.override'
+  | 'record.view' | 'record.create' | 'record.approve' | 'record.override' | 'record.markNa'
   | 'document.view' | 'document.upload'
   | 'dashboard.view' | 'currency.view' | 'auditpack.export' | 'audit.view'
   | 'form.fill' | 'form.sign' | 'form.approve';
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
 
-const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'audit.view'];
+const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'record.markNa', 'audit.view'];
 
 export class Forbidden extends Error { statusCode = 403; }
 
-export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
+export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } = {}) {
 
   const itemFleets = db.prepare(`SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL`);
   const itemInfo = db.prepare('SELECT personal FROM training_items WHERE id = ?');
@@ -70,7 +71,11 @@ export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
         switch (action) {
           case 'pilot.view': case 'record.view': case 'pilot.viewProfile': case 'pilot.editProfile': case 'document.upload': return true;
           case 'record.create': return true; // creates a pending record that someone else must approve
-          case 'document.view': return opts.pilotsCanSeeDocs();
+          // A pilot always opens their own personal documents, the ones they supply (licence, medical, passport,
+          // outside courses): it is their own information. Checks, flight training and anything else the office
+          // files, with its scores and comments, stay closed: the pilot sees the status and dates, never the
+          // document. (Without an item, e.g. a loose document, routes/pilots.ts allows only what the pilot uploaded.)
+          case 'document.view': return ctx.itemId == null || suppliedByOf(db, ctx.itemId) === 'pilot';
           default: return false;
         }
     }
@@ -91,9 +96,22 @@ export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
     };
   }
 
+  /** Whether this person may see a document of this pilot's that is attached to records of these items. A document
+   *  can be attached to more than one record, so it is visible only if every one of those items lets this person
+   *  see documents: a training captain cannot reach a medical by attaching it to a record of an item they cover.
+   *  (No items: a loose document; the caller applies the uploaded-by rule.) */
+  function canSeeDocumentOf(a: Actor, pilotId: number, itemIds: number[]): boolean {
+    if (!itemIds.length) return can(a, 'document.view', { pilotId });
+    switch (a.role) {
+      case 'training_captain': return captainCoversPilot(a, pilotId) && itemIds.every((id) => captainCoversItem(a, id));
+      case 'pilot': return own(a, pilotId) && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
+      default: return itemIds.every((itemId) => can(a, 'document.view', { pilotId, itemId }));
+    }
+  }
+
   function assert(a: Actor, action: Action, ctx: Ctx = {}) {
     if (!can(a, action, ctx)) throw new Forbidden(`Not allowed: ${action}`);
   }
-  return { can, assert, captainItems };
+  return { can, assert, captainItems, canSeeDocumentOf };
 }
 export type Policy = ReturnType<typeof makePolicy>;

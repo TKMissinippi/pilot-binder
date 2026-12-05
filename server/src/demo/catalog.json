@@ -432,7 +432,7 @@
 "C208B F/O"
 ],
 "all": [],
-"personal": false
+"personal": true
 },
 {
 "name": "Criminal record check",
@@ -451,7 +451,7 @@
 "C208B F/O"
 ],
 "all": [],
-"personal": false
+"personal": true
 },
 {
 "name": "Company Indoctrination certificate",
@@ -1190,7 +1190,7 @@
 },
 {
 "name": "RNP-C, RNAV, UNS-1K & GTN650",
-"section": "13",
+"section": "20",
 "rule": "recurrent",
 "months": 12,
 "strict": false,

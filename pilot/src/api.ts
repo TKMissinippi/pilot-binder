@@ -36,7 +36,7 @@ export const api = {
   upload: <T = unknown>(u: string, form: FormData) => call<T>('POST', u, form),
 };
 
-export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending';
+export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending' | 'na';
 
 export interface Me {
   id: number; name: string; email: string; role: string; pilotId: number | null; unread: number;
@@ -44,9 +44,12 @@ export interface Me {
 }
 export interface BinderItem {
   itemId: number; name: string; section: string; rule: string; status: Status;
-  expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; why: string | string[] | null;
+  expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; why: string | string[] | null; documentId?: number | null;
+  /** Who files it: the pilot sends it, or the office / a training captain does. */
+  by?: 'pilot' | 'office'; naReason?: string | null;
 }
-export interface MyBinder { overall: Status; items: BinderItem[]; canUpload: boolean; }
+export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
+export interface MyBinder { overall: Status; items: BinderItem[]; canUpload: boolean; progress?: Progress }
 export interface Profile {
   name: string; dob?: string; phone?: string; email?: string; address?: string; emergencyName?: string; emergencyPhone?: string;
   licenceNumber?: string; passportNumber?: string; base?: string; licenceType: string; singlePilotPax: boolean; pendingFields: string[];
@@ -57,3 +60,6 @@ export interface Submission {
   id: number; itemId: number; item: string; status: 'pending' | 'approved' | 'rejected' | 'superseded';
   completedOn: string | null; expiresOn: string | null; sentAt: string; decidedAt: string | null; decisionNote: string | null;
 }
+
+/** A check form waiting at the pilot's own sign-off step. */
+export interface FormToSign { id: number; template: string; version: number; step: number; stepName: string; steps: number; sentBack: string | null; startedAt: string }

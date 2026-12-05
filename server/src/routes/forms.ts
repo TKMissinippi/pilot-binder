@@ -3,19 +3,26 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
+import { requireActor } from '../app.js';
+import { audit } from '../security/audit.js';
 import { nowIso } from '../db/db.js';
 import {
   FieldDef, validateFormData, resultField, resultOf, dateField, decodeSignature, renderFormPdf, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
-  type TemplateRow, type VersionRow,
+  type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
-import { readFormPdf, sanitizeFormPdf, fillFormPdf, MAX_FORM_PDF, FormPdfError, type Signer } from '../lib/formPdf.js';
-import { assertActivePilot, createRecord, previewExpiry } from '../lib/records.js';
+import { readFormPdf, sanitizeFormPdf, fillFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
+import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
+import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
+import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
+import type { Actor } from '../security/permissions.js';
+import nodeCrypto from 'node:crypto';
+import { randomToken, sha256 } from '../security/crypto.js';
 import { sniffMime } from '../lib/documents.js';
 import { safeName } from '../storage/types.js';
 import { getProfile, MASKED_FIELDS } from '../lib/pilots.js';
 import { today } from '../rules/dates.js';
 
-const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(200) });
+const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(200), workflow: Workflow.optional() });
 
 export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -32,10 +39,15 @@ export async function formRoutes(app: FastifyInstance) {
 
   // ---------- For filling: the current version of each published form ----------
   app.get('/forms/templates', async (req) => {
-    g.allow(req, 'pilots.list');
-    const rows = db.prepare(`SELECT t.id, v.version, v.name, v.item_id, v.fields, v.pdf_sha256 FROM form_templates t
+    const a = g.allow(req, 'pilots.list');
+    const rows = db.prepare(`SELECT t.id, v.version, v.name, v.item_id, v.fields, v.pdf_sha256, v.workflow FROM form_templates t
       JOIN form_template_versions v ON v.template_id = t.id AND v.version = t.current_version WHERE t.status = 'published' ORDER BY v.name`).all() as any[];
-    return { grades: gradeOptions, templates: rows.map((t) => ({ id: t.id, version: t.version, name: t.name, item_id: t.item_id, fields: JSON.parse(t.fields), fromPdf: !!t.pdf_sha256 })) };
+    // Only the forms this person may start (they sign the first step); the pilot is checked when the form is signed.
+    return {
+      grades: gradeOptions,
+      templates: rows.map((t) => ({ ...t, wf: workflowOf(t.workflow) })).filter((t) => a.role !== 'pilot' && a.role !== 'auditor' && whoMatches(db, a, t.wf.steps[0].who))
+        .map((t) => ({ id: t.id, version: t.version, name: t.name, item_id: t.item_id, fields: JSON.parse(t.fields), fromPdf: !!t.pdf_sha256, steps: t.wf.steps.map((s: { name: string }) => s.name) })),
+    };
   });
 
   // ---------- Managing templates (admins) ----------
@@ -45,6 +57,7 @@ export async function formRoutes(app: FastifyInstance) {
     const file = t.pdf_sha256 ? db.prepare('SELECT filename, size, pages FROM form_files WHERE sha256 = ?').get(t.pdf_sha256) as any : null;
     return {
       id: t.id, name: t.name, itemId: t.item_id, fields: JSON.parse(t.fields), status: t.status, version: t.current_version, changed: !!t.changed, updatedAt: t.updated_at,
+      workflow: t.workflow ? workflowOf(t.workflow) : null,
       pdf: file ? { filename: file.filename, size: file.size, pages: JSON.parse(file.pages) } : null, versions,
     };
   }
@@ -65,10 +78,11 @@ export async function formRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'training.manage');
     const b = TemplateBody.parse(req.body);
     checkItem(b.itemId);
-    const problems = checkFields(b.fields, null);
+    const wf = b.workflow ?? defaultWorkflow();
+    const problems = [...checkFields(b.fields, null), ...checkWorkflow(db, wf, b.fields)];
     if (problems.length) throw new HttpError(400, problems.join(' '));
     try {
-      const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, changed, updated_at) VALUES (?,?,?, 'draft', 1, ?)").run(b.name, b.itemId ?? null, JSON.stringify(b.fields), nowIso()).lastInsertRowid);
+      const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, changed, updated_at, workflow) VALUES (?,?,?, 'draft', 1, ?, ?)").run(b.name, b.itemId ?? null, JSON.stringify(b.fields), nowIso(), JSON.stringify(wf)).lastInsertRowid);
       g.log(req, 'form_template.created', 'form_template', id, { name: b.name, fields: b.fields.length, by: a.id });
       return { id };
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, 'A form with that name already exists.'); throw e; }
@@ -81,11 +95,14 @@ export async function formRoutes(app: FastifyInstance) {
     const b = TemplateBody.parse(req.body);
     checkItem(b.itemId);
     const pages = pagesOf(t.pdf_sha256);
-    const problems = checkFields(b.fields, pages?.length ?? null);
+    const wf = b.workflow ?? (t.workflow ? workflowOf(t.workflow) : null);
+    const problems = [...checkFields(b.fields, pages?.length ?? null), ...(wf ? checkWorkflow(db, wf, b.fields) : [])];
     if (problems.length) throw new HttpError(400, problems.join(' '));
     try {
-      db.prepare('UPDATE form_templates SET name = ?, item_id = ?, fields = ?, changed = 1, updated_at = ? WHERE id = ?').run(b.name, b.itemId ?? null, JSON.stringify(b.fields), nowIso(), id);
+      db.prepare('UPDATE form_templates SET name = ?, item_id = ?, fields = ?, workflow = ?, changed = 1, updated_at = ? WHERE id = ?').run(b.name, b.itemId ?? null, JSON.stringify(b.fields), wf ? JSON.stringify(wf) : null, nowIso(), id);
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, 'A form with that name already exists.'); throw e; }
+    // Who may sign and see a form is a permission: each change is in the audit log with the new lists.
+    if (b.workflow && JSON.stringify(b.workflow) !== JSON.stringify(t.workflow ? workflowOf(t.workflow) : null)) g.log(req, 'form_template.permissions_changed', 'form_template', id, { name: b.name, workflow: b.workflow });
     g.log(req, 'form_template.updated', 'form_template', id, { name: b.name, fields: b.fields.length });
     return manageView(templateOr404(id));
   });
@@ -123,8 +140,8 @@ export async function formRoutes(app: FastifyInstance) {
     const name = f.name || f.title || f.filename.replace(/\.pdf$/i, '');
     const sha = putFormFile(db, key, { pdf: f.pdf, pages: f.pages, filename: f.filename, by: a.id });
     try {
-      const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, pdf_sha256, changed, updated_at) VALUES (?, NULL, ?, 'draft', ?, 1, ?)")
-        .run(name.slice(0, 120), JSON.stringify(f.fields), sha, nowIso()).lastInsertRowid);
+      const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, pdf_sha256, changed, updated_at, workflow) VALUES (?, NULL, ?, 'draft', ?, 1, ?, ?)")
+        .run(name.slice(0, 120), JSON.stringify(f.fields), sha, nowIso(), JSON.stringify(defaultWorkflow())).lastInsertRowid);
       g.log(req, 'form_template.uploaded', 'form_template', id, { name, filename: f.filename, pages: f.pages.length, fields: f.fields.length, scriptsRemoved: f.removed });
       return { id, fields: f.fields.length, pages: f.pages.length, removed: f.removed };
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, `A form called "${name}" already exists. Rename that one, or upload this as a new version of it.`); throw e; }
@@ -174,7 +191,7 @@ export async function formRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'training.manage');
     const id = idParam(req);
     const t = templateOr404(id);
-    const problems = checkFields(JSON.parse(t.fields), pagesOf(t.pdf_sha256)?.length ?? null);
+    const problems = [...checkFields(JSON.parse(t.fields), pagesOf(t.pdf_sha256)?.length ?? null), ...(t.workflow ? checkWorkflow(db, workflowOf(t.workflow), JSON.parse(t.fields)) : [])];
     if (problems.length) throw new HttpError(400, problems.join(' '));
     let version: number;
     try { version = publishTemplate(db, id, a.id); } catch (e: any) { throw new HttpError(e.statusCode ?? 500, e.message); }
@@ -236,11 +253,97 @@ export async function formRoutes(app: FastifyInstance) {
     return v;
   }
 
+  // ---------- Signing, step by step ----------
+  const Sig = z.string().max(450_000);
+  const answersOf = (sub: SubmissionRow) => JSON.parse(sub.data) as Record<string, any>;
+  const subOr404 = (id: number) => {
+    const s = db.prepare('SELECT * FROM form_submissions WHERE id = ?').get(id) as SubmissionRow | undefined;
+    if (!s) throw new HttpError(404, 'No such form');
+    return s;
+  };
+  const versionOf = (templateId: number, version: number) => db.prepare('SELECT * FROM form_template_versions WHERE template_id = ? AND version = ?').get(templateId, version) as VersionRow;
+  const fingerprint = (templateId: number, version: number, data: Record<string, unknown>) =>
+    nodeCrypto.createHash('sha256').update(JSON.stringify({ templateId, version, data })).digest('hex');
+
+  /** Checks the answers this step fills in (and only those), and the signatures it needs. */
+  function checkStep(fields: FieldDef[], step: number, data: Record<string, unknown>, sig: { candidate: boolean }) {
+    const mine = fields.filter((f) => stepOf(f) === step);
+    const rf = resultField(fields), df = dateField(fields);
+    // The form files itself, so its own date and result questions must be answered.
+    const v = validateFormData(mine.map((f) => (f === rf || f === df ? { ...f, required: true } : f)), data);
+    const candidateBox = mine.find((f) => f.type === 'signature' && f.signer === 'candidate' && f.required);
+    if (candidateBox && !sig.candidate) v.problems.push(`${candidateBox.label}: the pilot must sign`);
+    if (v.problems.length) throw new HttpError(400, v.problems.join('; '));
+    return v.data;
+  }
+  function addSignature(subId: number, step: number, who: { id: number | null; name: string; role: string | null; candidate: boolean; email?: string | null; inviteId?: number | null; witnessId?: number | null }, png: Buffer, sha: string, at: string) {
+    db.prepare('INSERT INTO form_signatures (submission_id, step, candidate, user_id, name, role, signed_at, png_enc, data_sha256, email, invite_id, witness_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(subId, step, who.candidate ? 1 : 0, who.id, who.name, who.role, at, encryptBuffer(key, png).toString('base64'), sha, who.email ?? null, who.inviteId ?? null, who.witnessId ?? null);
+  }
+
+  /** The last step is signed: print the form, file it, and on a pass enter the record (approved by a countersignature). */
+  /** signer: who signed the last step. Only someone with an account (actor) can approve the record by signing it. */
+  async function finalize(req: FastifyRequest, signer: { id: number | null; name: string; actor: Actor | null }, sub: SubmissionRow, t: VersionRow, wf: Workflow) {
+    const a = signer.actor;
+    const fields = JSON.parse(t.fields) as FieldDef[];
+    const data = answersOf(sub);
+    const rf = resultField(fields), df = dateField(fields);
+    const completedOn: string | null = (df && /^\d{4}-\d{2}-\d{2}$/.test(String(data[df.key] ?? '')) ? String(data[df.key]) : null) ?? data.completedOn ?? null;
+    const result: 'pass' | 'fail' | null = rf ? resultOf(data[rf.key]) : data.result ?? null;
+    if (!completedOn) throw new HttpError(400, 'Enter the date of the check');
+    if (completedOn > today()) throw new HttpError(400, 'The date of the check cannot be in the future. Check the year.');
+    if (!result) throw new HttpError(400, rf ? `${rf.label}: choose a pass or a fail` : 'Choose the result');
+    const itemId: number | null = data.itemId ?? t.item_id ?? null;
+    if (result === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
+    const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string };
+    const signers: Signer[] = liveSignatures(db, sub.id).map((x) => ({
+      step: x.step, stepName: wf.steps[x.step]?.name ?? `Step ${x.step + 1}`, candidate: !!x.candidate, name: x.name, at: x.signed_at,
+      png: decryptBuffer(key, Buffer.from(x.png_enc, 'base64')),
+      how: x.role !== 'outside' ? undefined : x.invite_id
+        ? `outside signer, ${x.email}, by emailed link and code`
+        : `outside signer${x.email ? `, ${x.email}` : ''}, in person, witnessed by ${(db.prepare('SELECT name FROM users WHERE id = ?').get(x.witness_id) as { name: string } | undefined)?.name ?? 'staff'}`,
+    }));
+    const answers = Object.fromEntries(fields.filter((f) => f.type !== 'signature').map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
+    const pdf = t.pdf_sha256
+      ? await fillFormPdf({ original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers })
+      : await renderFormPdf({ template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers });
+    if (itemId != null && result === 'pass') previewExpiry(db, key, { pilotId: sub.pilot_id, itemId, completedOn });
+    const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any).section_id : null;
+    const starter = db.prepare('SELECT id, name FROM users WHERE id = ?').get(sub.created_by) as { id: number; name: string };
+    const out = db.transaction(() => {
+      const now = db.prepare('SELECT step FROM form_submissions WHERE id = ?').get(sub.id) as { step: number | null };
+      if (now.step !== sub.step) throw new HttpError(409, 'Someone else signed or sent back this form a moment ago. Open it again.');
+      const doc = ctx.docs.stage({ pilotId: sub.pilot_id, sectionId, filename: `${t.name} ${completedOn}.pdf`, data: pdf, uploadedBy: sub.created_by });
+      db.prepare(`UPDATE form_submissions SET data = ?, status = ?, step = NULL, sent_back = NULL, document_id = ?, signed_by = ?, signed_at = ?, signature_name = ? WHERE id = ?`)
+        .run(JSON.stringify({ ...data, result, completedOn, itemId, documentId: doc.id }), result === 'pass' ? 'signed' : 'rejected', doc.id, signer.id, nowIso(), signer.name, sub.id);
+      let recordId: number | null = null, expiresOn: string | null = null, approved = false;
+      if (result === 'pass') {
+        const signedBy = signers.filter((x) => !x.candidate).map((x) => (wf.steps.length > 1 ? `${x.name} (${x.stepName})` : x.name)).join(', ');
+        const r = createRecord(db, key, { pilotId: sub.pilot_id, itemId: itemId!, completedOn, documentId: doc.id, formSubmissionId: sub.id, note: `${t.name} (version ${t.version}) signed by ${signedBy}` }, starter.id);
+        recordId = r.id; expiresOn = r.expiresOn ?? null;
+        db.prepare('UPDATE form_submissions SET record_id = ? WHERE id = ?').run(r.id, sub.id);
+        // The countersignature is the second person's check: it approves the record if that person may approve it.
+        const c = { pilotId: sub.pilot_id, itemId: itemId!, record: { entered_by: starter.id, pilot_id: sub.pilot_id } };
+        if (a && wf.steps.length > 1 && a.id !== starter.id && ctx.policy.can(a, 'record.approve', c)) {
+          decideRecord(db, r.id, a.id, true, `Countersigned on the form (step ${wf.steps.length}, ${wf.steps[wf.steps.length - 1].name}).`);
+          approved = true;
+        }
+      }
+      return { submissionId: sub.id, documentId: doc.id, recordId, expiresOn, approved };
+    })();
+    audit(db, { actorId: signer.id, actorLabel: signer.actor ? signer.name : `outside signer: ${signer.name}`, action: result === 'pass' ? 'form.signed' : 'form.failed', entity: 'form_submission', entityId: sub.id, ip: req.ip, detail: { pilotId: sub.pilot_id, itemId, template: t.name, version: t.version, recordId: out.recordId, final: true } });
+    if (out.approved) g.log(req, 'record.approved', 'record', out.recordId!, { pilotId: sub.pilot_id, itemId, expiresOn: out.expiresOn, via: 'form countersignature', submissionId: sub.id });
+    await ctx.docs.flush(out.documentId);
+    ctx.text?.kick();
+    return { ...out, final: true as const, waitingFor: null };
+  }
+
+  // Starts a form for a pilot and signs its first step. A one-step form is final at once.
   app.post('/forms/submissions', { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
     const b = z.object({
       templateId: z.number().int(), version: z.number().int().optional(), pilotId: z.number().int(), itemId: z.number().int().nullable().optional(),
       completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), result: z.enum(['pass', 'fail']).optional(),
-      data: z.record(z.string(), z.unknown()), examinerSignature: z.string().max(450_000), candidateSignature: z.string().max(450_000).nullable().optional(),
+      data: z.record(z.string(), z.unknown()), examinerSignature: Sig, candidateSignature: Sig.nullable().optional(),
     }).parse(req.body);
     const a = g.allow(req, 'form.sign', { pilotId: b.pilotId, itemId: b.itemId ?? undefined });
     if (a.pilotId === b.pilotId) throw new HttpError(403, 'You cannot sign your own check.');
@@ -248,59 +351,318 @@ export async function formRoutes(app: FastifyInstance) {
     const t = currentVersion(b.templateId);
     // A form opened before a new version was published is refused, so nobody signs answers to a form they did not see.
     if (b.version != null && b.version !== t.version) throw new HttpError(409, `This form was updated to version ${t.version} while it was open. Open it again; your answers are not lost from the screen.`);
+    const wf = workflowOf(t.workflow);
+    const why = whyNotSign(db, ctx.policy, a, wf, { pilot_id: b.pilotId }, 0);
+    if (why) throw new HttpError(403, why);
     const fields = JSON.parse(t.fields) as FieldDef[];
-    // The form files itself: the date of the check and the result are read from the form when it asks for them.
-    const rf = resultField(fields), df = dateField(fields);
-    const v = validateFormData(fields.map((f) => (f === rf || f === df ? { ...f, required: true } : f)), b.data);
-    const completedOn = (df && /^\d{4}-\d{2}-\d{2}$/.test(String(v.data[df.key])) ? String(v.data[df.key]) : null) ?? b.completedOn ?? null;
-    const result = rf ? resultOf(v.data[rf.key]) : b.result ?? null;
-    if (!completedOn && !v.problems.length) v.problems.push('Enter the date of the check');
-    if (!result && !v.problems.length) v.problems.push(rf ? `${rf.label}: choose a pass or a fail` : 'Choose the result');
-    if (v.problems.length) throw new HttpError(400, v.problems.join('; '));
+    const answers = checkStep(fields, 0, b.data, { candidate: !!b.candidateSignature });
     const itemId = b.itemId ?? t.item_id ?? null;
-    if (result === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
     if (itemId != null) g.allow(req, 'record.create', { pilotId: b.pilotId, itemId });
-    const candidateBox = fields.find((f) => f.type === 'signature' && f.signer === 'candidate' && f.required);
-    if (candidateBox && !b.candidateSignature) v.problems.push(`${candidateBox.label}: the pilot must sign`);
-    if (v.problems.length) throw new HttpError(400, v.problems.join('; '));
-    const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(b.pilotId) as { name: string };
-    const signedAt = nowIso();
     const examinerSig = decodeSignature(b.examinerSignature);
     const candidateSig = b.candidateSignature ? decodeSignature(b.candidateSignature) : null;
-    let pdf: Buffer;
-    if (t.pdf_sha256) {
-      const signers: Signer[] = [{ role: 'examiner', name: a.name, png: examinerSig, at: signedAt }];
-      if (candidateSig) signers.push({ role: 'candidate', name: pilot.name, png: candidateSig, at: signedAt });
-      pdf = await fillFormPdf({ original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn: completedOn!, result: result!, fields, data: v.data, signers });
-    } else {
-      pdf = await renderFormPdf({ template: t.name, pilot: pilot.name, completedOn: completedOn!, result: result!, fields: fields.filter((f) => f.type !== 'signature'), data: v.data,
-        examiner: a.name, examinerSig, candidateSig, signedAt });
+    const data = { ...answers, ...(b.completedOn ? { completedOn: b.completedOn } : {}), ...(b.result ? { result: b.result } : {}), itemId };
+    if (b.completedOn && b.completedOn > today()) throw new HttpError(400, 'The date of the check cannot be in the future. Check the year.');
+    // On a one-step form, check now what the final step needs, before anything is stored.
+    if (wf.steps.length === 1) {
+      const rf = resultField(fields);
+      if (!rf && !b.result) throw new HttpError(400, 'Choose the result');
+      if (!dateField(fields) && !b.completedOn) throw new HttpError(400, 'Enter the date of the check');
+      if ((rf ? resultOf(answers[rf.key]) : b.result) === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
     }
-    if (itemId != null && result! === 'pass') previewExpiry(db, key, { pilotId: b.pilotId, itemId, completedOn: completedOn! });
-    const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any).section_id : null;
-    const out = db.transaction(() => {
-      const doc = ctx.docs.stage({ pilotId: b.pilotId, sectionId, filename: `${t.name} ${completedOn!}.pdf`, data: pdf, uploadedBy: a.id });
-      const subId = Number(db.prepare(`INSERT INTO form_submissions (template_id, template_version, pilot_id, data, status, signed_by, signed_at, signature_name, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-        .run(t.template_id, t.version, b.pilotId, JSON.stringify({ ...v.data, result: result!, completedOn: completedOn!, itemId, documentId: doc.id }), result! === 'pass' ? 'signed' : 'rejected', a.id, signedAt, a.name, a.id, signedAt).lastInsertRowid);
-      let recordId: number | null = null, expiresOn: string | null = null;
-      if (result! === 'pass') {
-        const r = createRecord(db, key, { pilotId: b.pilotId, itemId: itemId!, completedOn: completedOn!, documentId: doc.id, formSubmissionId: subId, note: `${t.name} (version ${t.version}) signed by ${a.name}` }, a.id);
-        recordId = r.id; expiresOn = r.expiresOn ?? null;
-        db.prepare('UPDATE form_submissions SET record_id = ? WHERE id = ?').run(r.id, subId);
-      }
-      return { submissionId: subId, documentId: doc.id, recordId, expiresOn };
+    const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(b.pilotId) as { name: string };
+    const at = nowIso();
+    const subId = db.transaction(() => {
+      const id = Number(db.prepare(`INSERT INTO form_submissions (template_id, template_version, pilot_id, data, status, step, created_by, created_at) VALUES (?,?,?,?, 'draft', 0, ?, ?)`)
+        .run(t.template_id, t.version, b.pilotId, JSON.stringify(data), a.id, at).lastInsertRowid);
+      const sha = fingerprint(t.template_id, t.version, data);
+      addSignature(id, 0, { id: a.id, name: a.name, role: a.role, candidate: false }, examinerSig, sha, at);
+      if (candidateSig) addSignature(id, 0, { id: null, name: pilot.name, role: null, candidate: true }, candidateSig, sha, at);
+      if (wf.steps.length > 1) db.prepare('UPDATE form_submissions SET step = 1 WHERE id = ?').run(id);
+      return id;
     })();
-    g.log(req, result! === 'pass' ? 'form.signed' : 'form.failed', 'form_submission', out.submissionId, { pilotId: b.pilotId, itemId, template: t.name, version: t.version, recordId: out.recordId });
-    await ctx.docs.flush(out.documentId);
-    ctx.text?.kick();
-    return out;
+    if (wf.steps.length === 1) {
+      try { return await finalize(req, { id: a.id, name: a.name, actor: a }, subOr404(subId), t, wf); }
+      catch (e) { db.prepare('DELETE FROM form_signatures WHERE submission_id = ?').run(subId); db.prepare('DELETE FROM form_submissions WHERE id = ?').run(subId); throw e; }
+    }
+    g.log(req, 'form.step_signed', 'form_submission', subId, { pilotId: b.pilotId, template: t.name, version: t.version, step: 1, stepName: wf.steps[0].name, next: wf.steps[1].name });
+    tellCandidate(subId, b.pilotId, t, wf, 1);
+    return { submissionId: subId, final: false, waitingFor: wf.steps[1].name, recordId: null, expiresOn: null };
+  });
+
+  /** Forms waiting for this person's signature, and forms they started that are waiting for someone else. */
+  app.get('/forms/inbox', async (req) => {
+    const a = requireActor(req);
+    const rows = db.prepare(`SELECT s.*, v.name AS template, v.workflow, p.name AS pilot FROM form_submissions s
+      JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version JOIN pilots p ON p.id = s.pilot_id
+      WHERE s.step IS NOT NULL ORDER BY s.created_at`).all() as (SubmissionRow & { template: string; workflow: string | null; pilot: string })[];
+    const toSign = [], waiting = [];
+    for (const r of rows) {
+      const wf = workflowOf(r.workflow);
+      const row = { id: r.id, template: r.template, version: r.template_version, pilot: r.pilot, pilotId: r.pilot_id, step: r.step!, stepName: wf.steps[r.step!]?.name, steps: wf.steps.length, sentBack: r.sent_back, startedAt: r.created_at };
+      if (!whyNotSign(db, ctx.policy, a, wf, r, r.step!)) toSign.push(row);
+      else if (mayBringOutsider(db, a, wf, r)) toSign.push({ ...row, outside: true });
+      else if (liveSignatures(db, r.id).some((x) => x.user_id === a.id) || r.created_by === a.id) waiting.push(row);
+    }
+    return { toSign, waiting };
+  });
+
+  /** One form: for the person whose turn it is, people who signed it, and (once complete) the people allowed to see it. */
+  app.get('/forms/submissions/:id', async (req) => {
+    const id = idParam(req);
+    const a = requireActor(req);
+    const sub = subOr404(id);
+    const t = versionOf(sub.template_id, sub.template_version);
+    const wf = workflowOf(t.workflow);
+    const sigs = liveSignatures(db, id);
+    const why = sub.step != null ? whyNotSign(db, ctx.policy, a, wf, sub, sub.step) : 'This form is complete.';
+    const signedIt = sigs.some((x) => x.user_id === a.id || x.witness_id === a.id);
+    const ok = sub.step != null ? !why || signedIt || a.role === 'admin' : mayView(db, a, wf) && ctx.policy.can(a, 'record.view', { pilotId: sub.pilot_id });
+    if (!ok) throw new HttpError(403, 'Not allowed: this form is for the people on its sign-off steps.');
+    const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string };
+    g.log(req, 'form.viewed', 'form_submission', id, { pilotId: sub.pilot_id });
+    const history = db.prepare(`SELECT step, candidate, name, signed_at, withdrawn_at, withdrawn_reason, (SELECT name FROM users WHERE id = withdrawn_by) AS withdrawn_by FROM form_signatures WHERE submission_id = ? ORDER BY id`).all(id);
+    return {
+      id, pilotId: sub.pilot_id, pilot: pilot.name, template: { id: sub.template_id, version: t.version, name: t.name, item_id: t.item_id, fields: JSON.parse(t.fields), fromPdf: !!t.pdf_sha256 },
+      steps: wf.steps.map((s) => ({ name: s.name })), step: sub.step, sentBack: sub.sent_back, data: answersOf(sub), status: sub.status, documentId: sub.document_id, recordId: sub.record_id,
+      signatures: sigs.map((x) => ({ step: x.step, candidate: !!x.candidate, name: x.name, at: x.signed_at })), history,
+      // What this step's fields can fill in by themselves: the signer's name and today's date.
+      prefill: sub.step == null ? {} : Object.fromEntries((JSON.parse(t.fields) as FieldDef[]).filter((f) => stepOf(f) === sub.step && (f.bind === 'examiner.name' || f.bind === 'today'))
+        .map((f) => [f.key, f.bind === 'today' ? today() : a.name])),
+      canSign: sub.step != null && !why, why: sub.step != null ? why : null,
+      canSendBack: sub.step != null && sub.step > 0 && (!why || a.role === 'admin' || mayBringOutsider(db, a, wf, sub)),
+      // An outside person's step: who may bring them in (invite, or sign here in person), and the invitation sent.
+      outside: sub.step != null && !!wf.steps[sub.step]?.who.outside, canBringOutsider: mayBringOutsider(db, a, wf, sub),
+      invite: sub.step == null ? null : (db.prepare(`SELECT name, email, created_at AS sentAt, expires_at AS expiresAt, code_sent_at AS codeSentAt FROM form_invites
+        WHERE submission_id = ? AND step = ? AND used_at IS NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1`).get(id, sub.step) ?? null),
+      emailWorks: ctx.mailer.enabled, grades: gradeOptions,
+    };
+  });
+
+  // The next step: its answers and signature. The last step makes the form final.
+  app.post('/forms/submissions/:id/sign', { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
+    const id = idParam(req);
+    const a = requireActor(req);
+    const b = z.object({
+      step: z.number().int(), data: z.record(z.string(), z.unknown()).default({}), signature: Sig, candidateSignature: Sig.nullable().optional(),
+      // An outside person signing in person on this tablet: their name (and email, for the record).
+      outsider: z.object({ name: z.string().trim().min(2).max(120), email: z.string().trim().email().max(200).optional().or(z.literal('')) }).optional(),
+    }).parse(req.body);
+    const sub = subOr404(id);
+    if (sub.step == null) throw new HttpError(409, 'This form is already complete.');
+    if (b.step !== sub.step) throw new HttpError(409, 'This form moved on while it was open. Open it again.');
+    const t = versionOf(sub.template_id, sub.template_version);
+    const wf = workflowOf(t.workflow);
+    if (wf.steps[sub.step].who.outside) {
+      if (!b.outsider) throw new HttpError(400, 'Type the name of the person signing.');
+      if (!mayBringOutsider(db, a, wf, { id, step: sub.step })) throw new HttpError(403, 'Only an admin, or someone who signed an earlier step, can have the outside person sign here.');
+      return signStep(req, { sub, t, wf, data: b.data, png: decodeSignature(b.signature), candidatePng: b.candidateSignature ? decodeSignature(b.candidateSignature) : null,
+        who: { id: null, name: b.outsider.name, role: 'outside', email: b.outsider.email || null, witnessId: a.id }, logActor: a });
+    }
+    const why = whyNotSign(db, ctx.policy, a, wf, sub, sub.step);
+    if (why) throw new HttpError(403, why);
+    // A pilot signing their own candidate step signs under the name on their binder, not their login.
+    const name = a.role === 'pilot'
+      ? ((db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string } | undefined)?.name ?? a.name)
+      : a.name;
+    return signStep(req, { sub, t, wf, data: b.data, png: decodeSignature(b.signature), candidatePng: b.candidateSignature ? decodeSignature(b.candidateSignature) : null,
+      who: { id: a.id, name, role: a.role }, logActor: a });
+  });
+
+  /** Signs the step a form is waiting at, for whoever was found allowed: the answers for that step, the signature(s),
+   *  then on to the next step, or the form is final. Nothing is half-done if filing fails. */
+  /** When a form reaches the pilot's own step, a reminder in their app (and on their phone, if they turned that on). */
+  function tellCandidate(subId: number, pilotId: number, t: { name: string }, wf: Workflow, step: number) {
+    if (!wf.steps[step]?.who.candidate) return;
+    const u = db.prepare(`SELECT u.id, u.email FROM pilots p JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE p.id = ?`).get(pilotId) as { id: number; email: string } | undefined;
+    if (!u) return;
+    db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,'app',?,?,?,?,'delivered')`)
+      .run(u.id, u.email, `Please sign: ${t.name}`, `Your ${t.name} is waiting for your signature (step ${step + 1}, ${wf.steps[step].name}). Open My Binder and tap Forms to sign.`,
+        `form:${subId}:${step}:${Date.now()}`, nowIso());
+  }
+
+  async function signStep(req: FastifyRequest, o: {
+    sub: SubmissionRow; t: VersionRow; wf: Workflow; data: Record<string, unknown>; png: Buffer; candidatePng: Buffer | null;
+    who: { id: number | null; name: string; role: string; email?: string | null; inviteId?: number | null; witnessId?: number | null }; logActor: Actor | null;
+  }) {
+    const { sub, t, wf } = o;
+    const id = sub.id;
+    const a = o.logActor;
+    assertActivePilot(db, sub.pilot_id);
+    const step = sub.step!;
+    const fields = JSON.parse(t.fields) as FieldDef[];
+    const answers = checkStep(fields, step, o.data, { candidate: !!o.candidatePng });
+    const sig = o.png;
+    const candidateSig = o.candidatePng;
+    const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string };
+    const data = { ...answersOf(sub), ...answers };
+    const last = step === wf.steps.length - 1;
+    const at = nowIso();
+    db.transaction(() => {
+      const now = db.prepare('SELECT step FROM form_submissions WHERE id = ?').get(id) as { step: number | null };
+      if (now.step !== step) throw new HttpError(409, 'Someone else signed or sent back this form a moment ago. Open it again.');
+      db.prepare('UPDATE form_submissions SET data = ? WHERE id = ?').run(JSON.stringify(data), id);
+      const sha = fingerprint(sub.template_id, sub.template_version, data);
+      addSignature(id, step, { ...o.who, candidate: false }, sig, sha, at);
+      if (candidateSig) addSignature(id, step, { id: null, name: pilot.name, role: null, candidate: true }, candidateSig, sha, at);
+      if (o.who.inviteId) db.prepare('UPDATE form_invites SET used_at = ? WHERE id = ?').run(at, o.who.inviteId);
+      if (!last) db.prepare('UPDATE form_submissions SET step = ?, sent_back = NULL WHERE id = ?').run(step + 1, id);
+    })();
+    // The pilot's "Please sign" reminder for this step is done with once the step is signed.
+    db.prepare("UPDATE notifications SET read_at = ? WHERE channel = 'app' AND read_at IS NULL AND dedupe_key LIKE ?").run(at, `form:${id}:${step}:%`);
+    const label = o.who.role === 'outside' ? `outside signer: ${o.who.name}${o.who.witnessId ? ` (in person, witnessed by ${a?.name})` : ' (by invitation)'}` : o.who.name;
+    audit(db, { actorId: o.who.id ?? o.who.witnessId ?? null, actorLabel: label, action: 'form.step_signed', entity: 'form_submission', entityId: id, ip: req.ip,
+      detail: { pilotId: sub.pilot_id, template: t.name, step: step + 1, stepName: wf.steps[step].name, ...(last ? { last: true } : { next: wf.steps[step + 1].name }) } });
+    if (!last) { tellCandidate(id, sub.pilot_id, t, wf, step + 1); return { submissionId: id, final: false, waitingFor: wf.steps[step + 1].name, recordId: null, expiresOn: null }; }
+    try { return await finalize(req, { id: o.who.id, name: o.who.name, actor: o.who.id != null ? a : null }, { ...sub, data: JSON.stringify(data) }, t, wf); }
+    catch (e) {
+      // Nothing is half-filed: the signature just added is taken back and the form waits at this step again.
+      db.prepare("UPDATE form_signatures SET withdrawn_at = ?, withdrawn_by = ?, withdrawn_reason = 'Filing failed' WHERE submission_id = ? AND step = ? AND withdrawn_at IS NULL").run(nowIso(), a?.id ?? null, id, step);
+      if (o.who.inviteId) db.prepare('UPDATE form_invites SET used_at = NULL WHERE id = ?').run(o.who.inviteId);
+      throw e;
+    }
+  }
+
+  // Sends the form back one step with a reason: that step's signatures are withdrawn (kept in the history) and it can be changed.
+  app.post('/forms/submissions/:id/send-back', async (req) => {
+    const id = idParam(req);
+    const a = requireActor(req);
+    const b = z.object({ reason: z.string().trim().min(1, 'Say why it is being sent back.').max(500) }).parse(req.body);
+    const sub = subOr404(id);
+    if (sub.step == null) throw new HttpError(409, 'This form is already complete.');
+    if (sub.step === 0) throw new HttpError(409, 'Nothing has been signed yet.');
+    const t = versionOf(sub.template_id, sub.template_version);
+    const wf = workflowOf(t.workflow);
+    const why = whyNotSign(db, ctx.policy, a, wf, sub, sub.step);
+    if (why && a.role !== 'admin' && !mayBringOutsider(db, a, wf, { id, step: sub.step })) throw new HttpError(403, why);
+    const back = sub.step - 1;
+    db.transaction(() => {
+      db.prepare('UPDATE form_signatures SET withdrawn_at = ?, withdrawn_by = ?, withdrawn_reason = ? WHERE submission_id = ? AND step = ? AND withdrawn_at IS NULL').run(nowIso(), a.id, b.reason, id, back);
+      db.prepare('UPDATE form_submissions SET step = ?, sent_back = ? WHERE id = ?').run(back, `${a.name}: ${b.reason}`, id);
+      db.prepare('UPDATE form_invites SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL').run(nowIso(), id);
+    })();
+    g.log(req, 'form.sent_back', 'form_submission', id, { pilotId: sub.pilot_id, template: t.name, toStep: back + 1, stepName: wf.steps[back].name, reason: b.reason });
+    return { step: back, waitingFor: wf.steps[back].name };
+  });
+
+  // ---------- Outside signers ----------
+  const INVITE_DAYS = 7, CODE_MINUTES = 10, MAX_CODES = 5, MAX_ATTEMPTS = 5, VERIFIED_MINUTES = 30;
+  const plus = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const maskEmail = (e: string) => e.replace(/^(.)(.*)(@.*)$/, (_m, a: string, b: string, c: string) => `${a}${'•'.repeat(Math.min(6, b.length))}${c}`);
+
+  // Invites the outside person for the step the form is waiting at: a one-time link by email. Sending a new one cancels the old.
+  app.post('/forms/submissions/:id/invite', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const id = idParam(req);
+    const a = requireActor(req);
+    const b = z.object({ name: z.string().trim().min(2).max(120), email: z.string().trim().email().max(200) }).parse(req.body);
+    const sub = subOr404(id);
+    const t = versionOf(sub.template_id, sub.template_version);
+    const wf = workflowOf(t.workflow);
+    if (!mayBringOutsider(db, a, wf, sub)) throw new HttpError(403, 'Only an admin, or someone who signed an earlier step, can invite the outside person.');
+    if (!ctx.mailer.enabled) throw new HttpError(409, 'Email is not set up, so the outside person can only sign here in person.');
+    const token = randomToken();
+    const now = nowIso();
+    const inviteId = db.transaction(() => {
+      db.prepare('UPDATE form_invites SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL').run(now, id);
+      return Number(db.prepare('INSERT INTO form_invites (submission_id, step, token_hash, name, email, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)')
+        .run(id, sub.step, sha256(token), b.name, b.email.toLowerCase(), plus(INVITE_DAYS * 86_400_000), a.id, now).lastInsertRowid);
+    })();
+    const pilot = (db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string }).name;
+    const link = `${ctx.cfg.publicUrl.replace(/\/$/, '')}/outside-sign#${token}`;
+    let emailed = true, why: string | undefined;
+    try {
+      await ctx.mailer.send(b.email, `Please sign: ${t.name} for ${pilot}`,
+        `Hello ${b.name},\n\n${a.name} asks you to sign step ${sub.step! + 1} (${wf.steps[sub.step!].name}) of the ${t.name} for ${pilot}, in Missinippi Airways' Pilot Binder.\n\n`
+        + `Open this link within ${INVITE_DAYS} days:\n${link}\n\nWhen you open it, a six-digit code is emailed to this address to confirm it is you. The link works for this one form only, and you need no account.\n\n`
+        + 'If you were not expecting this, ignore this email.');
+    } catch (e) { emailed = false; why = `The email could not be sent (${(e as Error).message})`; }
+    if (ctx.mailer.demo) { emailed = false; why = 'The beta sends no real email'; }
+    g.log(req, 'form.outside_invited', 'form_submission', id, { pilotId: sub.pilot_id, template: t.name, step: sub.step! + 1, name: b.name, email: b.email, inviteId, emailed });
+    // In the beta (no real email) the link is shown to pass on, as for staff invitations.
+    return { emailed, why, link: emailed ? undefined : link };
+  });
+
+  const Token = z.object({ token: z.string().min(20).max(100) });
+  const outsideLimit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
+  /** The invitation behind a link, if it can still be used: not expired, not used, not cancelled, the form still waiting at its step. */
+  function inviteOf(token: string) {
+    const inv = db.prepare('SELECT * FROM form_invites WHERE token_hash = ?').get(sha256(token)) as any;
+    const gone = new HttpError(410, 'This link no longer works. It may have been used, replaced by a newer one, or expired. Ask the person who sent it for a new link.');
+    if (!inv || inv.used_at || inv.revoked_at || inv.expires_at < nowIso()) throw gone;
+    const sub = subOr404(inv.submission_id);
+    if (sub.step !== inv.step) throw gone;
+    return { inv, sub };
+  }
+  const outsideLog = (req: FastifyRequest, inv: any, action: string, detail: Record<string, unknown> = {}) =>
+    audit(db, { actorId: null, actorLabel: `outside signer: ${inv.name} <${inv.email}>`, action, entity: 'form_submission', entityId: inv.submission_id, ip: req.ip, detail: { inviteId: inv.id, ...detail } });
+
+  // Opens the link: before the code is confirmed, only who it is for and where the code goes.
+  app.post('/outside/form', outsideLimit, async (req) => {
+    const { inv, sub } = inviteOf(Token.parse(req.body).token);
+    const t = versionOf(sub.template_id, sub.template_version);
+    const wf = workflowOf(t.workflow);
+    const pilot = (db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string }).name;
+    const head = { name: inv.name, email: maskEmail(inv.email), template: t.name, pilot, stepName: wf.steps[inv.step].name, codeSent: !!inv.code_sent_at };
+    if (!inv.verified_until || inv.verified_until < nowIso()) return { ...head, verified: false };
+    outsideLog(req, inv, 'form.viewed');
+    return {
+      ...head, verified: true, step: inv.step, steps: wf.steps.map((x) => ({ name: x.name })), data: answersOf(sub),
+      fields: (JSON.parse(t.fields) as FieldDef[]).filter((f) => f.type !== 'signature' && stepOf(f) <= inv.step), fromPdf: !!t.pdf_sha256, grades: gradeOptions,
+      signatures: liveSignatures(db, sub.id).map((x) => ({ step: x.step, candidate: !!x.candidate, name: x.name, at: x.signed_at })),
+    };
+  });
+
+  // Emails the six-digit code. At most five per link, one every 30 seconds.
+  app.post('/outside/code', outsideLimit, async (req) => {
+    const { inv } = inviteOf(Token.parse(req.body).token);
+    if (inv.codes_sent >= MAX_CODES) throw new HttpError(429, 'Too many codes were sent for this link. Ask for a new link.');
+    if (inv.code_sent_at && Date.parse(inv.code_sent_at) > Date.now() - 30_000) throw new HttpError(429, 'A code was just sent. Wait half a minute before asking again.');
+    const code = String(nodeCrypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    db.prepare('UPDATE form_invites SET code_hash = ?, code_expires_at = ?, code_sent_at = ?, codes_sent = codes_sent + 1, attempts = 0 WHERE id = ?')
+      .run(sha256(`${inv.id}:${code}`), plus(CODE_MINUTES * 60_000), nowIso(), inv.id);
+    await ctx.mailer.send(inv.email, 'Your code for Pilot Binder', `Your code is ${code}\n\nIt works for ${CODE_MINUTES} minutes. If you did not ask for it, ignore this email.`)
+      .catch((e) => { throw new HttpError(503, `The code could not be emailed (${(e as Error).message}). Try again in a few minutes.`); });
+    outsideLog(req, inv, 'form.outside_code_sent');
+    // The beta sends no real email, so there it shows the code on the page (made-up data only).
+    return { sent: true, ...(ctx.mailer.demo ? { betaCode: code } : {}) };
+  });
+
+  app.post('/outside/verify', outsideLimit, async (req) => {
+    const b = Token.extend({ code: z.string().regex(/^\d{6}$/, 'Six digits') }).parse(req.body);
+    const { inv } = inviteOf(b.token);
+    if (!inv.code_hash || inv.code_expires_at < nowIso()) throw new HttpError(400, 'Ask for a new code: this one has expired.');
+    if (inv.attempts >= MAX_ATTEMPTS) throw new HttpError(429, 'Too many wrong codes. Ask for a new code.');
+    const ok = nodeCrypto.timingSafeEqual(Buffer.from(sha256(`${inv.id}:${b.code}`)), Buffer.from(inv.code_hash));
+    if (!ok) {
+      db.prepare('UPDATE form_invites SET attempts = attempts + 1 WHERE id = ?').run(inv.id);
+      outsideLog(req, inv, 'form.outside_code_wrong');
+      throw new HttpError(400, 'That code is not right.');
+    }
+    db.prepare('UPDATE form_invites SET verified_until = ?, code_hash = NULL WHERE id = ?').run(plus(VERIFIED_MINUTES * 60_000), inv.id);
+    outsideLog(req, inv, 'form.outside_verified');
+    return { ok: true };
+  });
+
+  app.post('/outside/sign', { bodyLimit: 2 * 1024 * 1024, ...outsideLimit }, async (req) => {
+    const b = Token.extend({ data: z.record(z.string(), z.unknown()).default({}), signature: Sig }).parse(req.body);
+    const { inv, sub } = inviteOf(b.token);
+    if (!inv.verified_until || inv.verified_until < nowIso()) throw new HttpError(401, 'Confirm the code from your email first.');
+    const t = versionOf(sub.template_id, sub.template_version);
+    const wf = workflowOf(t.workflow);
+    const r = await signStep(req, { sub, t, wf, data: b.data, png: decodeSignature(b.signature), candidatePng: null,
+      who: { id: null, name: inv.name, role: 'outside', email: inv.email, inviteId: inv.id }, logActor: null });
+    return { final: r.final, waitingFor: r.waitingFor };
   });
 
   app.get('/pilots/:id/forms', async (req) => {
     const id = idParam(req);
-    g.allow(req, 'record.view', { pilotId: id });
-    return (db.prepare(`SELECT s.id, t.name AS template, s.template_version AS version, s.status, s.signed_at, s.signature_name, s.record_id, s.data FROM form_submissions s JOIN form_templates t ON t.id = s.template_id WHERE s.pilot_id = ? ORDER BY s.id DESC`).all(id) as any[])
-      .map((s) => { const d = JSON.parse(s.data); return { ...s, data: undefined, result: d.result, completedOn: d.completedOn, itemId: d.itemId }; })
-      .filter((s) => s.itemId == null || ctx.policy.can(req.actor!, 'record.view', { pilotId: id, itemId: s.itemId }));
+    const a = g.allow(req, 'record.view', { pilotId: id });
+    return (db.prepare(`SELECT s.id, v.name AS template, s.template_version AS version, s.status, s.step, s.signed_at, s.signature_name, s.record_id, s.data, v.workflow
+      FROM form_submissions s JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version WHERE s.pilot_id = ? ORDER BY s.id DESC`).all(id) as any[])
+      .filter((s) => mayView(db, a, workflowOf(s.workflow)))
+      .map((s) => {
+        const d = JSON.parse(s.data); const wf = workflowOf(s.workflow);
+        return { ...s, data: undefined, workflow: undefined, result: s.step == null ? d.result : null, completedOn: d.completedOn ?? null, itemId: d.itemId, waitingFor: s.step != null ? wf.steps[s.step]?.name ?? null : null };
+      })
+      .filter((s) => s.itemId == null || ctx.policy.can(a, 'record.view', { pilotId: id, itemId: s.itemId }));
   });
 }

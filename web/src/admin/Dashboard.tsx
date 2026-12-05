@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { api, type Me, type Status } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, daysText, Loading, StatusBadge, useLoad } from '../ui';
+import { fmt, fmtTime, daysText, Loading, ProgressBar, StatusBadge, useLoad } from '../ui';
 
 interface Dash {
   on: string; counts: Record<string, number>;
   upcoming: { date: string; days: number; pilotId: number; pilot: string; itemId: number; item: string; section: string; status: Status; pending: boolean; essential: boolean }[];
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
-  pendingProfile: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
+  /** Binders with items still not done: one line per pilot instead of one per item. */
+  progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
+  pendingProfile: number; pendingForYou: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
 }
 type Win = 'all' | 'expired' | 'missing' | 'due30' | 'due90';
@@ -20,16 +22,19 @@ export function Dashboard({ me }: { me: Me }) {
   const c = data.counts;
   const kpis: [Win, string, number, string][] = [
     ['expired', 'Expired', c.expired, 'Cannot be rostered'],
-    ['missing', 'Assigned, not done', c.missing, 'From tags and new training'],
+    ['missing', 'Assigned, not done', c.missing, `${new Set(data.missing.map((m) => m.pilotId)).size} binders being filled`],
     ['due30', 'Due in 30 days', c.due30, ''],
     ['due90', 'Due in 31 to 90 days', c.due60 + c.due90, ''],
-    ['all', 'Everything', data.upcoming.length + data.missing.length, `Next ${days} days`],
+    ['all', 'Everything', data.upcoming.length + new Set(data.missing.map((m) => m.pilotId)).size, `Next ${days} days`],
   ];
-  const rows = [
-    ...data.upcoming.map((u) => ({ ...u, kind: u.status as string })),
-    ...data.missing.map((m) => ({ ...m, date: '', days: -99999, status: 'missing' as Status, pending: false, kind: 'missing' })),
-  ].filter((r) => win === 'all' || (win === 'due90' ? r.kind === 'due60' || r.kind === 'due90' : r.kind === win))
+  const rows = data.upcoming.map((u) => ({ ...u, kind: u.status as string }))
+    .filter((r) => win === 'all' || (win === 'due90' ? r.kind === 'due60' || r.kind === 'due90' : r.kind === win))
     .sort((a, b) => a.days - b.days);
+  // A new hire has dozens of items not done yet. They show as one line per pilot, below the dated items, so a real
+  // expiry is never buried under them.
+  const missingBy = new Map<number, Dash['missing']>();
+  for (const m of data.missing) missingBy.set(m.pilotId, [...(missingBy.get(m.pilotId) ?? []), m]);
+  const binders = (win === 'all' || win === 'missing') ? data.progress.filter((b) => missingBy.has(b.pilotId)).sort((a, b) => a.done / a.total - b.done / b.total) : [];
 
   return (
     <>
@@ -49,7 +54,7 @@ export function Dashboard({ me }: { me: Me }) {
       </div>
       <section className="card">
         <h2 style={{ marginBottom: 8 }}>{win === 'all' ? 'Everything coming up' : kpis.find((k) => k[0] === win)![1]}</h2>
-        {rows.length === 0 ? <p className="muted">Nothing here.</p> : (
+        {rows.length === 0 && binders.length === 0 ? <p className="muted">Nothing here.</p> : rows.length === 0 ? null : (
           <div style={{ overflowX: 'auto' }}>
             <table className="list">
               <thead><tr><th>Date</th><th>Pilot</th><th>Item</th><th>Section</th><th>Status</th></tr></thead>
@@ -65,6 +70,27 @@ export function Dashboard({ me }: { me: Me }) {
             </table>
           </div>
         )}
+        {binders.length > 0 && (
+          <div style={{ marginTop: rows.length ? 18 : 0 }}>
+            <h3 style={{ marginBottom: 6 }}>Binders still being filled</h3>
+            <table className="list" data-testid="binders-filling">
+              <thead><tr><th>Pilot</th><th>On file</th><th>Not done</th></tr></thead>
+              <tbody>
+                {binders.map((b) => {
+                  const m = missingBy.get(b.pilotId)!;
+                  const essential = m.filter((x) => x.essential).length;
+                  return (
+                    <tr key={b.pilotId} className="click" onClick={() => navigate(`/pilots/${b.pilotId}?todo=1`)}>
+                      <td>{b.pilot}</td>
+                      <td style={{ minWidth: 200 }}><ProgressBar p={b} compact /><div className="tiny muted" style={{ marginTop: 4 }}>{b.done} of {b.total} on file{b.waiting ? ` · ${b.waiting} waiting for approval` : ''}</div></td>
+                      <td><span className="badge b-missing">{m.length} not done</span>{essential > 0 && <div className="tiny muted" style={{ marginTop: 4 }}>{essential} essential</div>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </>
   );
@@ -72,7 +98,11 @@ export function Dashboard({ me }: { me: Me }) {
 
 function AdminAlerts({ d }: { d: Dash }) {
   const notes: string[] = [];
-  if (d.counts.pending) notes.push(`${d.counts.pending} record${d.counts.pending === 1 ? '' : 's'} waiting for approval.`);
+  // Matches the approval queue's badge: what this person can approve. The rest wait for someone else (for example
+  // records this person entered), said separately so the two numbers never seem to disagree.
+  const others = Math.max(0, d.counts.pending - d.pendingForYou);
+  if (d.pendingForYou) notes.push(`${d.pendingForYou} record${d.pendingForYou === 1 ? '' : 's'} for you to approve${others ? ` (${others} more waiting for someone else)` : ''}.`);
+  else if (others) notes.push(`${others} record${others === 1 ? ' is' : 's are'} waiting for someone else to approve.`);
   if (d.pendingProfile) notes.push(`${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve.`);
   if (d.storage?.issues) notes.push(`${d.storage.issues} storage issue${d.storage.issues === 1 ? '' : 's'} to look at (Admin settings).`);
   if (d.storage?.staged) notes.push(`${d.storage.staged} document${d.storage.staged === 1 ? '' : 's'} not yet copied to SharePoint; they retry automatically.`);

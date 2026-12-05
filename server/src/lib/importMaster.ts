@@ -43,7 +43,10 @@ const asDate = (v: ExcelJS.CellValue): string | undefined => {
 /** A cell's value, or null when the column is not in this sheet. */
 const val = (row: ExcelJS.Row, col: number | undefined): ExcelJS.CellValue => (col ? row.getCell(col).value : null);
 const sectionNum = (s: string) => /^(\d{2})/.exec(s.trim())?.[1] ?? '';
-const PERSONAL = /medical|passport|driver|aeromedical/i;
+// Personal documents: hidden from training captains, sent by the pilot. Background checks are personal too.
+const PERSONAL = /medical|passport|driver|aeromedical|criminal record|child abuse|vulnerable sector/i;
+// Items the Training Master files under a fleet's section that every pilot takes: they go to a general section.
+const SECTION_FOR: Record<string, string> = { 'rnp-c, rnav, uns-1k & gtn650': '20' };
 
 function headerRow(ws: ExcelJS.Worksheet, first: string): { row: number; cols: Map<string, number> } | null {
   for (let r = 1; r <= Math.min(ws.rowCount, 30); r++) {
@@ -92,7 +95,7 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
         if (marks.includes('MED')) all.push('Medevac');
         if (marks.includes('RS')) all.push('Right seat');
         if (!sectionNum(section)) { out.warnings.push(`Row ${r}: section "${section}" has no number; skipped.`); continue; }
-        out.items.push({ section: sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name) || sectionNum(section) === '03' && rule !== 'recurrent' });
+        out.items.push({ section: SECTION_FOR[name.trim().toLowerCase()] ?? sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name) || sectionNum(section) === '03' && rule !== 'recurrent' });
       }
     }
   } else out.warnings.push('No "Role requirements" sheet: training descriptors will not change.');

@@ -19,7 +19,9 @@ import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
 import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
+import { Health } from './Health';
 import { AdminTools } from './AdminTools';
+import { FormSigning } from './FormSigning';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
 // Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
@@ -32,6 +34,7 @@ const ALL: Screen[] = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
+  { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Onboard and offboard pilots, invite staff and auditors, set roles.' },
@@ -44,6 +47,7 @@ const ALL: Screen[] = [
   { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
   { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
   { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System', blurb: 'Put back one deleted or changed setting, tag or training rule from a backup.' },
+  { path: '/health', label: 'Server health', roles: ADMIN, group: 'System', blurb: 'Every part of the install tested, with what to do when something is not green.' },
 ];
 const TOOLS_PATH = '/admin-tools';
 
@@ -54,9 +58,11 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const tools = screens.filter((n) => n.group);
   const nav = [...screens.filter((n) => !n.group), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
   const [waiting, setWaiting] = useState(0);
+  const [toSign, setToSign] = useState(0);
   useEffect(() => {
     if (me.role === 'auditor') return;
     api.get<{ canApprove: boolean }[]>('/approvals').then((r) => setWaiting(r.filter((x) => x.canApprove).length), () => {});
+    api.get<{ toSign: unknown[] }>('/forms/inbox').then((r) => setToSign(r.toSign.length), () => {});
   }, [path, me.role]);
 
   const section = path === '/' ? '/' : '/' + path.split('/')[1];
@@ -79,10 +85,12 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;
+    case '/signing': page = <FormSigning me={me} path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
     case '/recover': page = <Recover />; break;
     case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
+    case '/health': page = <Health />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
@@ -94,7 +102,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         <div className="brand"><div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b></div>
         {nav.map((n) => (
           <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-            <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}
+            <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}
           </button>
         ))}
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>

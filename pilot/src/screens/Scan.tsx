@@ -159,23 +159,19 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   const [itemId, setItemId] = useState<number | ''>(initialItem && items.some((i) => i.itemId === initialItem) ? initialItem : '');
   const item: BinderItem | undefined = items.find((i) => i.itemId === itemId);
   const df = item ? DATE_FIELD[item.rule] ?? DATE_FIELD.recurrent : null;
-  const [date, setDate] = useState(todayIso());
+  // Blank, never today: a date nobody typed is too easy to send wrong (the office can still correct it).
+  const [date, setDate] = useState('');
   const [note, setNote] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewErr, setPreviewErr] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    // The "document" rule needs the printed expiry, so do not guess it as today.
-    if (item?.rule === 'document') setDate('');
-    else if (!date) setDate(todayIso());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.itemId]);
+  useEffect(() => { setDate(''); }, [item?.itemId]);
 
   useEffect(() => {
     setPreview(null); setPreviewErr(null);
-    if (!item || !df) return;
+    if (!item || !df || (!date && item.rule !== 'evidence')) return;
     const t = setTimeout(() => {
       api.post<Preview>('/my/preview', { itemId: item.itemId, ...(date ? { [df.field]: date } : {}) })
         .then(setPreview, (e) => setPreviewErr(errText(e)));
@@ -192,6 +188,7 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   async function send() {
     if (!item || !df) { setErr('Choose what this document is.'); return; }
     if (item.rule === 'document' && !date) { setErr('Enter the expiry date printed on the document.'); return; }
+    if (!date && item.rule !== 'evidence') { setErr(`Enter the ${df.label.toLowerCase()} shown on the document.`); return; }
     if (date && date > todayIso() && df.field === 'completedOn') { setErr('The completed date cannot be in the future.'); return; }
     setErr(null); setProgress(0);
     try {
@@ -235,7 +232,8 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
       )}
       {item && (
         <div className="preview" aria-live="polite">
-          {previewErr ? <span className="err-text">{previewErr}</span>
+          {!date && item.rule !== 'evidence' ? <span className="muted">Enter the date from the document to see the new expiry.</span>
+            : previewErr ? <span className="err-text">{previewErr}</span>
             : !preview ? <span className="muted">Working out the new date…</span>
             : preview.expiresOn ? <>Once approved, current until <b data-testid="preview-date">{fmt(preview.expiresOn)}</b></>
             : <span className="muted">{preview.steps?.[0] ?? 'No expiry date for this item.'}</span>}

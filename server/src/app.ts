@@ -29,12 +29,13 @@ import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
 import { backupHealth } from './lib/backupRun.js';
 import { registerBeta } from './demo/beta.js';
+import { healthRoutes, serveCustomLogo } from './setup/healthRoutes.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
 
 export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDir?: string; logger?: boolean } = {}): Promise<FastifyInstance> {
   const { cfg } = ctx;
-  const https = cfg.tlsCert && cfg.tlsKey ? { cert: fs.readFileSync(cfg.tlsCert), key: fs.readFileSync(cfg.tlsKey) } : null;
+  const https = httpsOptions(cfg);
   const app = Fastify({
     ...(https ? { https } : {}),
     logger: opts.logger === false ? false : {
@@ -102,8 +103,9 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     const token = req.cookies[cookieName];
     const sess = getSession(ctx.db, token);
     if (sess) { req.actor = actorFor(ctx.db, sess.user_id); req.sessionToken = token; }
-    // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists.
-    else if (!req.url.startsWith('/api/auth/')) throw new HttpError(401, 'Please sign in.');
+    // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists. The one
+    // exception is an outside signer's form link (routes/forms.ts), which checks its own one-time token and emailed code.
+    else if (!req.url.startsWith('/api/auth/') && !req.url.startsWith('/api/outside/')) throw new HttpError(401, 'Please sign in.');
   });
 
   app.setErrorHandler((err: any, req, reply) => {
@@ -133,6 +135,8 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(aerostudiesRoutes, { prefix: '/api' });
   app.decorate('push', makePush(ctx.db, ctx.key, cfg.publicUrl));
   await app.register(meRoutes, { prefix: '/api' });
+  await app.register(healthRoutes, { prefix: '/api' });
+  serveCustomLogo(app, cfg.dataDir);
 
   // The web app (built React PWA) at /, and the pilot phone app (its own build) at /pilot/.
   // Any other non-API path serves the matching index.html so client routing works.
@@ -173,6 +177,13 @@ export const ip = (req: FastifyRequest) => req.ip;
 export function trustProxyOption(v: boolean | number | string): boolean | string | ((addr: string, i: number) => boolean) {
   if (typeof v === 'number') return v > 0 ? (_addr: string, i: number) => i < v : false;
   return v;
+}
+
+/** HTTPS from PEM files (PB_TLS_CERT + PB_TLS_KEY) or a .pfx file (PB_TLS_PFX), or null for plain HTTP. */
+export function httpsOptions(cfg: Pick<AppContext['cfg'], 'tlsCert' | 'tlsKey' | 'tlsPfx' | 'tlsPfxPassphrase'>) {
+  if (cfg.tlsPfx) return { pfx: fs.readFileSync(cfg.tlsPfx), passphrase: cfg.tlsPfxPassphrase };
+  if (cfg.tlsCert && cfg.tlsKey) return { cert: fs.readFileSync(cfg.tlsCert), key: fs.readFileSync(cfg.tlsKey) };
+  return null;
 }
 
 /** Hides sign-in codes, state and tokens in a logged URL. */

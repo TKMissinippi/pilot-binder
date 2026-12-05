@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, SyncChange, TagInfo } from '../types';
-import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, StatusBadge, useAction, useLoad, todayIso } from '../ui';
+import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
 
@@ -16,7 +16,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const [view, setView] = useState<'list' | 'book'>(() => (localStorage.getItem(viewKey) === 'book' ? 'book' : 'list'));
   const pickView = (v: 'list' | 'book') => { setView(v); localStorage.setItem(viewKey, v); };
   const [flash, setFlash] = useState<string | null>(takeFlash);
-  const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' }>(null);
+  const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' } | { kind: 'na'; item: BinderItem }>(null);
   const sync = useAction();
   const admin = me.role === 'admin';
   const canEnter = me.role !== 'auditor';
@@ -39,6 +39,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
             <h1>{p.name}</h1>
             <div className="small muted">{positions.join(' and ') || 'No position yet'} · {p.licenceType}{p.status === 'offboarded' ? ` · Offboarded ${fmt(p.offboardedAt)}` : p.onboardedAt ? ` · Onboarded ${fmt(p.onboardedAt)}` : ''}</div>
             <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}<StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} /></div>
+            {p.progress.total > 0 && <div style={{ maxWidth: 420, marginTop: 4 }} data-testid="binder-progress"><ProgressBar p={p.progress} /></div>}
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
@@ -79,56 +80,77 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       </div>
 
       {tab === 'binder' && view === 'book' && p.canSeeDocuments && <BookView pilotId={pilotId} />}
-      {tab === 'binder' && (view === 'list' || !p.canSeeDocuments) && <Sections b={p} canEnter={canEnter && p.status === 'active'} onRecord={(item) => setModal({ kind: 'record', item })} onHistory={(item) => setModal({ kind: 'history', item })} />}
+      {tab === 'binder' && (view === 'list' || !p.canSeeDocuments) && <Sections b={p} canEnter={canEnter && p.status === 'active'} onRecord={(item) => setModal({ kind: 'record', item })} onHistory={(item) => setModal({ kind: 'history', item })}
+        onNa={async (item) => {
+          if (!item.na) return setModal({ kind: 'na', item });
+          await api.del(`/pilots/${pilotId}/items/${item.itemId}/not-applicable`);
+          done(`${item.name} is required again for ${p.name}.`);
+        }} />}
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
       {tab === 'forms' && <Forms pilotId={pilotId} />}
 
       {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} admin={admin} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} canCorrect={canEnter && p.status === 'active'} onCorrect={(r) => setModal({ kind: 'record', item: modal.item, replaces: r })} onClose={() => setModal(null)} />}
       {modal?.kind === 'tags' && <TagsModal pilotId={pilotId} given={given.map((t) => t.id)} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.kind === 'na' && <NaModal pilotId={pilotId} pilot={p.name} item={modal.item} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'offboard' && <OffboardModal pilotId={pilotId} name={p.name} onClose={() => setModal(null)} onDone={done} />}
     </>
   );
 }
 
-const WORST = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file'] as const;
+const WORST = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file', 'na'] as const;
+const DOT: Record<string, string> = { expired: 'var(--bad)', missing: 'var(--bad)', due30: 'var(--warn)', pending: 'var(--info)', due60: '#93370D', due90: '#93370D' };
 
-function Sections({ b, canEnter, onRecord, onHistory }: { b: Binder; canEnter: boolean; onRecord: (i: BinderItem) => void; onHistory: (i: BinderItem) => void }) {
-  const wantItem = Number(new URLSearchParams(location.search).get('item')) || null;
+function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEnter: boolean; onRecord: (i: BinderItem) => void; onHistory: (i: BinderItem) => void; onNa: (i: BinderItem) => void }) {
+  const params = new URLSearchParams(location.search);
+  const wantItem = Number(params.get('item')) || null;
   const secs = useMemo(() => {
-    const list = b.sections.map((s) => ({ key: s.num, label: `${s.num}  ${s.name}`, items: s.items.filter((i) => i.assignment === 'active') })).filter((s) => s.items.length);
+    const list: { key: string; label: string; items: BinderItem[]; progress?: Binder['progress'] }[] = b.sections
+      .map((s) => ({ key: s.num, label: `${s.num}  ${s.name}`, items: s.items.filter((i) => i.assignment === 'active'), progress: s.progress })).filter((s) => s.items.length);
     const archived = b.sections.flatMap((s) => s.items.filter((i) => i.assignment === 'archived'));
     if (archived.length) list.push({ key: 'archive', label: 'Archive (no longer required)', items: archived });
     return list;
   }, [b]);
-  const [sel, setSel] = useState<string>(() => (wantItem && secs.find((s) => s.items.some((i) => i.itemId === wantItem))?.key) || secs[0]?.key || '');
-  const [onlyIssues, setOnlyIssues] = useState(false);
+  // ?todo=1 (from the dashboard's one line per pilot): open on the first section with something still to file.
+  const firstTodo = params.get('todo') ? secs.find((s) => s.progress && s.progress.done < s.progress.total)?.key : undefined;
+  const [sel, setSel] = useState<string>(() => (wantItem && secs.find((s) => s.items.some((i) => i.itemId === wantItem))?.key) || firstTodo || secs[0]?.key || '');
+  const [onlyIssues, setOnlyIssues] = useState(() => !!params.get('todo'));
   useEffect(() => { if (wantItem) document.getElementById(`item-${wantItem}`)?.scrollIntoView({ block: 'center' }); }, [wantItem, sel]);
   const cur = secs.find((s) => s.key === sel) ?? secs[0];
   const worst = (items: BinderItem[]) => WORST.find((w) => items.some((i) => i.status === w)) ?? 'current';
-  const shown = (cur?.items ?? []).filter((i) => !onlyIssues || !['current', 'on_file'].includes(i.status));
+  const shown = (cur?.items ?? []).filter((i) => !onlyIssues || !['current', 'on_file', 'na'].includes(i.status));
   if (!cur) return <div className="card muted">No training is assigned yet. Give this pilot tags to fill the binder.</div>;
   return (
     <div className="panes">
       <nav className="card" style={{ flex: '0 1 300px', padding: 10 }} aria-label="Binder sections">
         {secs.map((s) => {
           const w = s.key === 'archive' ? 'on_file' : worst(s.items);
+          const pr = s.progress;
+          const full = !!pr && pr.done === pr.total;
+          // "3 / 6" on file in this section, with a dot in the colour of the most urgent item (none when all is well).
           return (
             <button key={s.key} onClick={() => setSel(s.key)} aria-current={s.key === cur.key ? 'true' : undefined}
               style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8, alignItems: 'center', minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, textAlign: 'left', cursor: 'pointer', fontSize: 13, background: s.key === cur.key ? '#E6EEFB' : 'transparent', fontWeight: s.key === cur.key ? 600 : 400, color: 'var(--ink)' }}>
-              <span>{s.label}</span><span className={`badge b-${w}`} style={{ padding: '2px 6px' }} title={w}>{s.items.length}</span>
+              <span>{s.label}</span>
+              {pr ? (
+                <span className={`sec-count ${full ? 'full' : ''}`} data-testid={`sec-count-${s.key}`} title={`${pr.done} of ${pr.total} on file${pr.waiting ? `, ${pr.waiting} waiting for approval` : ''}`}>
+                  {DOT[w] && <i className="dot" style={{ background: DOT[w] }} aria-label={w} />}{full ? `✓ ${pr.total}` : `${pr.done} / ${pr.total}`}
+                </span>
+              ) : <span className="sec-count">{s.items.length}</span>}
             </button>
           );
         })}
       </nav>
       <section className="card grow" style={{ flex: '1 1 480px' }}>
         <div className="row between"><h2>{cur.label}</h2><label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Only what needs action</label></div>
+        {cur.progress && <div style={{ maxWidth: 360, margin: '8px 0 4px' }}><ProgressBar p={cur.progress} /></div>}
         {shown.length === 0 && <p className="muted small">Everything in this section is current.</p>}
         {shown.map((i) => (
           <div key={i.itemId} id={`item-${i.itemId}`} className="item-row" style={{ background: i.itemId === wantItem ? '#FFF8E6' : undefined }}>
             <div className="grow" style={{ flex: '1 1 260px' }}>
               <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
-              <div className="tiny muted">{i.why}{i.record?.viaAlternate ? ` · met by ${i.record.viaAlternate}` : ''}</div>
+              <div className="tiny muted">{i.why}{i.record?.viaAlternate ? ` · met by ${i.record.viaAlternate}` : ''} · {i.by === 'pilot' ? 'the pilot sends this' : 'filed by the office or a training captain'}</div>
+              {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>
                 {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'} · v{i.record.version}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
@@ -138,7 +160,10 @@ function Sections({ b, canEnter, onRecord, onHistory }: { b: Binder; canEnter: b
             <div className="row" style={{ gap: 6 }}>
               {b.canSeeDocuments && i.record?.documentId && <a className="btn small" href={`/api/documents/${i.record.documentId}`} target="_blank" rel="noopener">View</a>}
               <button className="btn small" onClick={() => onHistory(i)}>History</button>
-              {canEnter && i.assignment === 'active' && <button className="btn small primary" onClick={() => onRecord(i)}>Add record</button>}
+              {b.canMarkNa && i.assignment === 'active' && !i.record && i.pending === 0 && (
+                <button className="btn small" onClick={() => onNa(i)}>{i.na ? 'Required again' : 'Not applicable'}</button>
+              )}
+              {canEnter && i.assignment === 'active' && !i.na && <button className="btn small primary" onClick={() => onRecord(i)}>Add record</button>}
             </div>
           </div>
         ))}
@@ -159,6 +184,7 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
   const [calc, setCalc] = useState<ExpiryCalc | null>(null);
   const { busy, err, run } = useAction();
   const isDoc = item.rule === 'document';
+  const future = !!completedOn && completedOn > todayIso();
   useEffect(() => {
     const h = setTimeout(() => {
       api.post<ExpiryCalc>('/records/preview', { pilotId, itemId: item.itemId, completedOn: completedOn || null, documentExpiry: documentExpiry || null }).then(setCalc, () => setCalc(null));
@@ -184,7 +210,8 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
       {err && <div className="flash err">{err}</div>}
       {replaces && <div className="small muted">The approved version stays in the history. This correction replaces it only after someone else approves it.{' '}Leave the file empty to keep the current document.</div>}
       <div className="split">
-        <label className="field"><span>Date completed</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>
+        <label className="field"><span>Date completed</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} aria-invalid={future} />
+          {future && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>
         {isDoc && <label className="field"><span>Expiry printed on the document</span><input type="date" value={documentExpiry} onChange={(e) => setDocumentExpiry(e.target.value)} /></label>}
       </div>
       <label className="field"><span>Certificate or document <span className="hint">PDF or photo, up to 25 MB</span></span><input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
@@ -205,7 +232,7 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
           </div>}
         </details>
       )}
-      <div className="row"><button className="btn primary" disabled={busy || (override.on && (!override.date || !override.reason))} onClick={save}>{busy ? 'Saving…' : replaces ? 'Save correction for approval' : 'Save for approval'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="row"><button className="btn primary" disabled={busy || future || (override.on && (!override.date || !override.reason))} onClick={save}>{busy ? 'Saving…' : replaces ? 'Save correction for approval' : 'Save for approval'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }
@@ -224,7 +251,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
           <tbody>{h.data.map((r) => (
             <tr key={r.id}>
               <td>v{r.version}</td><td>{fmt(r.completed_on)}</td><td>{fmt(r.expires_on)}{r.override_reason && <div className="tiny muted">Override: {r.override_reason}</div>}</td>
-              <td>{r.status}</td><td className="small">{r.entered_by}<div className="tiny muted">{fmtTime(r.created_at)}</div></td>
+              <td>{r.status}</td><td className="small">{r.entered_by}<div className="tiny muted">{fmtTime(r.created_at)}</div>{r.note && <div className="tiny">{r.note}</div>}</td>
               <td className="small">{r.decided_by ?? '—'}{r.decided_at && <div className="tiny muted">{fmtTime(r.decided_at)}</div>}{r.decision_note && <div className="tiny">{r.decision_note}</div>}</td>
               <td className="row" style={{ gap: 6 }}>{r.document_id && <a className="btn small" href={`/api/documents/${r.document_id}`} target="_blank" rel="noopener">View</a>}
                 {correctable(r) && <button className="btn small" onClick={() => onCorrect(r)}>Correct</button>}</td>
@@ -321,15 +348,37 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
 }
 
 function Forms({ pilotId }: { pilotId: number }) {
-  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string; completedOn: string; record_id: number | null }[]>(`/pilots/${pilotId}/forms`));
+  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string | null; completedOn: string | null; record_id: number | null; waitingFor: string | null }[]>(`/pilots/${pilotId}/forms`));
   if (!f.data) return <Loading error={f.error} />;
   return (
     <section className="card">
       {f.data.length === 0 ? <p className="muted">No check forms signed in the app yet.</p> : (
         <table className="list"><thead><tr><th>Form</th><th>Date</th><th>Result</th><th>Signed by</th></tr></thead>
-          <tbody>{f.data.map((s) => <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : 'Not passed'}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td></tr>)}</tbody>
+          <tbody>{f.data.map((s) => s.waitingFor
+            ? <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td></tr>
+            : <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : 'Not passed'}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td></tr>)}</tbody>
         </table>
       )}
     </section>
+  );
+}
+
+/** Takes one assigned item off one pilot's list, with a reason that goes into the audit log and the audit pack. */
+function NaModal({ pilotId, pilot, item, onClose, onDone }: { pilotId: number; pilot: string; item: BinderItem; onClose: () => void; onDone: (m: string) => void }) {
+  const [reason, setReason] = useState('');
+  const { busy, err, run } = useAction();
+  return (
+    <Modal title={`Not applicable: ${item.name}`} onClose={onClose}>
+      {err && <div className="flash err">{err}</div>}
+      <p className="small">{pilot} will not need this item. It stops counting as missing, no reminders go out, and the binder and the audit pack show it as not applicable with your reason. You can make it required again at any time.</p>
+      <label className="field"><span>Why it does not apply</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Holds a valid ATPL; licence conversion not needed" autoFocus /></label>
+      <div className="row">
+        <button className="btn primary" disabled={busy || reason.trim().length < 5} onClick={() => run(async () => {
+          await api.put(`/pilots/${pilotId}/items/${item.itemId}/not-applicable`, { reason: reason.trim() });
+          onDone(`${item.name} marked not applicable for ${pilot}.`);
+        })}>Mark not applicable</button>
+        <button className="btn" onClick={onClose}>Cancel</button>
+      </div>
+    </Modal>
   );
 }

@@ -57,7 +57,7 @@ async function check(name: string, fn: () => Promise<void>) {
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: false });
 
 const browser = await chromium.launch({
-  headless: !process.env.E2E_HEADED,
+  headless: !process.env.E2E_HEADED, executablePath: process.env.PB_E2E_CHROME || undefined,
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 });
 const phone = devices['iPhone 13'];
@@ -255,6 +255,11 @@ await check('a PDF file can be sent instead of scanning', async () => {
   const pdf = await PDFDocument.create(); pdf.addPage([612, 792]);
   await page.getByTestId('pick-pdf').setInputFiles({ name: 'certificate.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
   assert.equal(await page.getByTestId('item-select').inputValue(), String(recurrentItem.itemId), 'item from the link is preselected');
+  // The date starts blank, never today, and sending without it says what is missing.
+  assert.equal(await page.getByTestId('date').inputValue(), '', 'the date is not guessed');
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await page.getByText('Enter the date completed shown on the document.').waitFor();
+  await page.getByTestId('date').fill(new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10));
   await page.getByTestId('preview-date').waitFor();
   await page.getByRole('button', { name: 'Send for approval' }).click();
   await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();

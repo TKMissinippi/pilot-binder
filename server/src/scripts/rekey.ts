@@ -47,7 +47,7 @@ console.log(`Saved a copy of the database (old key) to ${copy}. Delete it once t
 
 let fields = 0, files = 0;
 const COLUMNS: [string, string, string][] = [['users', 'id', 'totp_secret_enc'], ['pilots', 'id', 'profile_enc'], ['profile_changes', 'id', 'new_value_enc'],
-  ['backscan_pages', 'id', 'text_enc'], ['backscan_pages', 'id', 'thumb_enc'], ['form_files', 'sha256', 'data_enc']];
+  ['backscan_pages', 'id', 'text_enc'], ['backscan_pages', 'id', 'thumb_enc'], ['form_files', 'sha256', 'data_enc'], ['form_signatures', 'id', 'png_enc']];
 db.transaction(() => {
   for (const [table, idCol, col] of COLUMNS) {
     const rows = db.prepare(`SELECT ${idCol} AS id, ${col} AS v FROM ${table} WHERE ${col} IS NOT NULL`).all() as { id: number; v: string }[];

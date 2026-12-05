@@ -102,7 +102,8 @@ function medical(input: ExpiryInput): ExpiryResult {
   return { expiresOn: end, privateExpiresOn: privateEnd, steps };
 }
 
-export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending';
+// 'na': marked not applicable for this one pilot by an admin (set in lib/binder.ts, never by the rules).
+export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending' | 'na';
 export function statusFor(expiresOn: string | null, onDate: ISODate, rule: RuleKind): Status {
   if (rule === 'confirm') return 'confirm';
   if (!expiresOn) return 'on_file';

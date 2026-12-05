@@ -13,17 +13,23 @@ export interface BinderItem {
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
+  /** Who files it: the pilot sends it, or the office / a training captain does. */
+  by: 'pilot' | 'office';
+  na: null | { reason: string; at: string; byName: string | null };
 }
+/** How far a binder is from complete (server lib/binder.ts progressOf). */
+export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 export interface Binder {
   id: number; name: string; status: 'active' | 'offboarded'; licenceType: string; singlePilotPax: boolean; onboardedAt: string | null; offboardedAt: string | null;
-  tags: HeldTag[]; overall: Status; sections: { id: number; num: string; name: string; items: BinderItem[] }[]; canSeeDocuments: boolean;
+  tags: HeldTag[]; overall: Status; progress: Progress; sections: { id: number; num: string; name: string; items: BinderItem[]; progress: Progress }[]; canSeeDocuments: boolean;
+  canMarkNa: boolean;
   /** Training changes waiting for Sync (auto-sync is off). Empty when in step, or for people who cannot sync. */
   syncPending: SyncChange[];
 }
 export interface PilotRow {
   id: number; name: string; status: 'active' | 'offboarded'; licence_type: string; onboarded_at: string | null; offboarded_at: string | null; user_id: number | null;
   tags: { id: number; name: string; color: string | null; kind: string }[]; positions: string[]; effectiveTags: string[]; attention: string[]; overall: Status;
-  counts: { items: number; expired: number; missing: number; due: number; pending: number };
+  counts: { items: number; expired: number; missing: number; due: number; pending: number }; progress: Progress;
   next: { item: string; on: string; daysLeft: number } | null;
 }
 export interface SyncChange { itemId: number; itemName: string; change: 'assigned' | 'restored' | 'archived' }
@@ -32,11 +38,16 @@ export interface TrainingItem {
   id: number; name: string; section_id: number; section_num: string; section_name: string; rule: string; months: number | null; strict: boolean;
   essential: boolean; personal: boolean; active: boolean; manual_ref: string | null; notes: string | null; ruleLabel: string; assigned: number;
   anyTags: number[]; allTags: number[]; alternates: number[];
+  suppliedBy: 'pilot' | 'office' | null; suppliedByAuto: 'pilot' | 'office';
 }
 export interface ExpiryCalc { expiresOn: string | null; steps: string[]; [k: string]: unknown }
 export interface FormField {
   key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature'; options?: string[]; required?: boolean;
   pdfName?: string; place?: { page: number; x: number; y: number; w: number; h: number };
   bind?: 'pilot.name' | 'pilot.licenceType' | 'pilot.licenceNumber' | 'pilot.base' | 'examiner.name' | 'today'; signer?: 'examiner' | 'candidate';
+  step?: number;
 }
-export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean }
+export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean; steps?: string[] }
+/** Who a sign-off step (or the view list) names: roles, tags (as permission groups) and specific people. */
+export interface Who { roles: string[]; tags: number[]; users: number[]; candidate?: boolean; outside?: boolean }
+export interface Workflow { steps: { name: string; who: Who }[]; view: Who; rules: { notAboutSelf: boolean; differentPeople: boolean } }

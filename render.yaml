@@ -24,3 +24,5 @@ services:
       # Optional, for testing the real AeroStudies connection (docs/AEROSTUDIES.md): add PB_AEROSTUDIES_API_ID on the
       # service's Environment page in Render (and PB_AEROSTUDIES_URL if your Ascent address is not
       # https://ascent.aerostudies.com). Remove them to switch it off again.
+      # Optional, for testing Microsoft sign-in and a SharePoint test folder: PB_BETA_ALLOW_M365=true and the settings
+      # in docs/BETA.md ("Testing Microsoft sign-in and SharePoint on the beta"). Off unless set.

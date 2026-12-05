@@ -319,4 +319,60 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_submissions ADD COLUMN template_version INTEGER;
   UPDATE form_submissions SET template_version = 1;
   `,
+  // 10: sign-off steps. A form's workflow (JSON: steps and who signs each, who sees completed forms, safety rules);
+  // NULL is the one-step examiner form from before. A submission waits at a step until it is signed; each signature is
+  // kept (encrypted picture, who, when, a fingerprint of the answers at that moment) and withdrawn, never deleted,
+  // when the form is sent back.
+  `
+  ALTER TABLE form_templates ADD COLUMN workflow TEXT;
+  ALTER TABLE form_template_versions ADD COLUMN workflow TEXT;
+  ALTER TABLE form_submissions ADD COLUMN step INTEGER;                 -- the step waiting to be signed; NULL once final
+  ALTER TABLE form_submissions ADD COLUMN sent_back TEXT;               -- why it was sent back to this step
+  ALTER TABLE form_submissions ADD COLUMN document_id INTEGER REFERENCES documents(id);
+  UPDATE form_submissions SET document_id = json_extract(data, '$.documentId') WHERE json_valid(data);
+  CREATE INDEX form_submissions_doc ON form_submissions(document_id);
+  CREATE INDEX form_submissions_step ON form_submissions(step) WHERE step IS NOT NULL;
+  CREATE TABLE form_signatures (
+    id INTEGER PRIMARY KEY, submission_id INTEGER NOT NULL REFERENCES form_submissions(id), step INTEGER NOT NULL,
+    candidate INTEGER NOT NULL DEFAULT 0,                               -- 1: the candidate, in person on that step
+    user_id INTEGER REFERENCES users(id), name TEXT NOT NULL, role TEXT, signed_at TEXT NOT NULL,
+    png_enc TEXT NOT NULL, data_sha256 TEXT NOT NULL,
+    withdrawn_at TEXT, withdrawn_by INTEGER REFERENCES users(id), withdrawn_reason TEXT
+  );
+  CREATE INDEX form_signatures_sub ON form_signatures(submission_id);
+  `,
+  // 11: getting a binder to complete. Who files each item (NULL: worked out from the item, lib/binder.ts
+  // defaultSuppliedBy), and an item marked not applicable for one pilot by an admin, with the reason.
+  `
+  ALTER TABLE training_items ADD COLUMN supplied_by TEXT CHECK (supplied_by IN ('pilot','office'));
+  ALTER TABLE assignments ADD COLUMN na_reason TEXT;
+  ALTER TABLE assignments ADD COLUMN na_by INTEGER REFERENCES users(id);
+  ALTER TABLE assignments ADD COLUMN na_at TEXT;
+  `,
+  // 12: outside signers. A step signed by someone without an account (for example an inspector), invited for that one
+  // form: a one-time link (only its hash is kept) and a code emailed when the link is opened. Or signed in person on a
+  // staff member's tablet, who is recorded as the witness.
+  `
+  CREATE TABLE form_invites (
+    id INTEGER PRIMARY KEY, submission_id INTEGER NOT NULL REFERENCES form_submissions(id), step INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL,
+    code_hash TEXT, code_expires_at TEXT, codes_sent INTEGER NOT NULL DEFAULT 0, code_sent_at TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+    verified_until TEXT, used_at TEXT, revoked_at TEXT, expires_at TEXT NOT NULL,
+    created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
+  );
+  CREATE INDEX form_invites_sub ON form_invites(submission_id);
+  ALTER TABLE form_signatures ADD COLUMN invite_id INTEGER REFERENCES form_invites(id);
+  ALTER TABLE form_signatures ADD COLUMN email TEXT;
+  ALTER TABLE form_signatures ADD COLUMN witness_id INTEGER REFERENCES users(id);
+  `,
+  // 13: Training Master corrections (Taiyo, December 2026). Background checks (criminal record, child abuse) are
+  // personal documents, hidden from training captains like medicals and passports. The RNP-C, RNAV, UNS-1K & GTN650
+  // course is required of every pilot, so it moves from 13 C550 to 20 Avionics.
+  `
+  UPDATE training_items SET personal = 1
+    WHERE lower(name) LIKE '%criminal record%' OR lower(name) LIKE '%child abuse%' OR lower(name) LIKE '%vulnerable sector%';
+  UPDATE training_items SET section_id = (SELECT id FROM sections WHERE num = '20')
+    WHERE name = 'RNP-C, RNAV, UNS-1K & GTN650' AND section_id = (SELECT id FROM sections WHERE num = '13')
+      AND EXISTS (SELECT 1 FROM sections WHERE num = '20');
+  `,
 ];

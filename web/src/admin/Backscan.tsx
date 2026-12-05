@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtTime, Flash, Loading, useAction, useLoad, todayIso } from '../ui';
 import type { Section, TrainingItem } from '../types';
 
 interface Batch {
@@ -180,7 +180,7 @@ function BatchPage({ id }: { id: number }) {
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records go straight into the binder, marked as from the paper binder.</p>}
+      {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue for a second person (not you), with the dates filled in, and count once approved. They are marked as from the paper binder.</p>}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
           <PartCard key={p.id} batchId={id} part={p} index={i} last={i === proposed.length - 1} byN={byN} busy={busy || !canEdit}
@@ -189,7 +189,7 @@ function BatchPage({ id }: { id: number }) {
             onSkip={() => skip(p, true)}
             onFile={async (f) => {
               const r = await run(() => api.post<{ status: string | null; batchDone: boolean }>(`/backscan/parts/${p.id}/file`, f));
-              if (r) { setFlash(`Filed${r.status === 'superseded' ? ' as history (a more recent record is already on file)' : ''}.${r.batchDone ? ' Everything in this scan is done.' : ''}`); d.reload(); }
+              if (r) { setFlash(`Filed${r.status === 'pending' ? '. It waits in the approval queue for a second person' : ''}.${r.batchDone ? ' Everything in this scan is done.' : ''}`); d.reload(); }
             }} />
         ))}
       </section>
@@ -282,7 +282,8 @@ function PartCard(props: {
             </select>
           </label>
         )}
-        {item && <label className="field"><span>Completed / issued</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>}
+        {item && <label className="field"><span>Completed / issued</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
+          {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
         {item && item.rule === 'document' && <label className="field"><span>Expiry on the document</span><input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></label>}
       </div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

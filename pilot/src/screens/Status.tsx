@@ -1,14 +1,21 @@
 import { useState } from 'react';
-import type { BinderItem, MyBinder, Status, Submission } from '../api';
+import type { BinderItem, FormToSign, MyBinder, Status, Submission } from '../api';
 import { isIos, isStandalone } from '../push';
 import { navigate } from '../router';
-import { Badge, STATUS_LABEL, daysText, fmt, fmtWhen, tone } from '../ui';
+import { FormsToSign } from './Sign';
+import { Badge, Progress, STATUS_LABEL, daysText, fmt, fmtWhen, tone } from '../ui';
 
-const GROUPS: { title: string; test: (i: BinderItem) => boolean }[] = [
-  { title: 'Needs attention', test: (i) => i.status === 'expired' || i.status === 'missing' || i.status === 'due30' },
+// What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
+// pilot sends their licence, medical and outside certificates; checks, company training and flight training are
+// filed by the office or a training captain, so they sit in their own folded group with nothing to send.
+const office = (i: BinderItem) => i.by === 'office';
+const GROUPS: { title: string; note?: string; folded?: boolean; test: (i: BinderItem) => boolean }[] = [
+  { title: 'Needs attention', test: (i) => i.status === 'expired' || i.status === 'due30' },
+  { title: 'You send these', note: 'Scan each one and send it. Someone in the office checks it.', test: (i) => i.status === 'missing' && !office(i) },
   { title: 'Coming up', test: (i) => i.status === 'due60' || i.status === 'due90' },
   { title: 'Being checked', test: (i) => i.status === 'pending' || i.status === 'confirm' },
-  { title: 'Current', test: (i) => i.status === 'current' || i.status === 'on_file' },
+  { title: 'The office or your training captain does these', folded: true, note: 'Checks, company courses and flight training. Nothing for you to send: they are filed after you complete them.', test: (i) => i.status === 'missing' && office(i) },
+  { title: 'Current', test: (i) => i.status === 'current' || i.status === 'on_file' || i.status === 'na' },
 ];
 
 const HEADLINE: Partial<Record<Status, string>> = {
@@ -18,7 +25,7 @@ const HEADLINE: Partial<Record<Status, string>> = {
 
 const SUB_TEXT: Record<Submission['status'], string> = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not accepted', superseded: 'Replaced' };
 
-export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; subs: Submission[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; subs: Submission[]; toSign?: FormToSign[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
   // Recent: anything not accepted in the last 60 days stays visible until it is re-sent and approved.
@@ -38,13 +45,15 @@ export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selec
         <div className="hero-hi">Hi {name.split(' ')[0]}</div>
         <div className="hero-title" data-testid="overall">{HEADLINE[binder.overall] ?? STATUS_LABEL[binder.overall]}</div>
         {next && <div className="hero-next">Next: <b>{next.name}</b> on {fmt(next.expiresOn)} ({daysText(next.daysLeft).toLowerCase()})</div>}
+        {binder.progress && binder.progress.done < binder.progress.total && <Progress p={binder.progress} />}
         <div className="hero-counts">
           <span><b>{n((i) => i.status === 'expired')}</b> expired</span>
-          <span><b>{n((i) => i.status === 'missing')}</b> missing</span>
+          <span><b>{n((i) => i.status === 'missing' && !office(i))}</b> to send</span>
           <span><b>{n((i) => i.status === 'due30')}</b> due in 30 days</span>
           <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
         </div>
       </section>
+      {!offlineSince && <FormsToSign list={toSign} />}
       {binder.canUpload && !offlineSince && (
         <button className="btn primary block big" onClick={() => navigate('/scan')}>Scan and send a document</button>
       )}
@@ -76,9 +85,12 @@ export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selec
         const list = items.filter((i) => !shown.has(i.itemId) && g.test(i));
         list.forEach((i) => shown.add(i.itemId));
         if (!list.length) return null;
+        const Wrap = g.folded ? 'details' : 'section';
+        const title = <h2>{g.title} <span className="muted">({list.length})</span></h2>;
         return (
-          <section key={g.title} className="group">
-            <h2>{g.title} <span className="muted">({list.length})</span></h2>
+          <Wrap key={g.title} className="group">
+            {g.folded ? <summary>{title}</summary> : title}
+            {g.note && <p className="group-note">{g.note}</p>}
             <ul className="list">
               {list.map((i) => (
                 <li key={i.itemId}>
@@ -86,7 +98,7 @@ export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selec
                     <span className="grow">
                       <span className="row-title">{i.name}</span>
                       <span className="row-sub">
-                        {i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
+                        {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
                         {i.pending > 0 && <> · <span className="pending-dot">sent, waiting for approval</span></>}
                       </span>
                     </span>
@@ -96,7 +108,7 @@ export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selec
                 </li>
               ))}
             </ul>
-          </section>
+          </Wrap>
         );
       })}
       {!items.length && <p className="muted center">Nothing has been assigned to you yet.</p>}

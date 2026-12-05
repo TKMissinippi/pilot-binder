@@ -6,8 +6,10 @@ import { loadText } from '../lib/doctext.js';
 import { suggest } from '../lib/suggest.js';
 import { today } from '../rules/dates.js';
 import { guard, idParam, HttpError } from './util.js';
-import { createRecord, previewExpiry, decideRecord, correctRecord } from '../lib/records.js';
+import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
+import { mayOpenDocument } from '../lib/formFlow.js';
+import { suppliedByOf } from '../lib/binder.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const RecordBody = z.object({
@@ -21,20 +23,26 @@ export async function recordRoutes(app: FastifyInstance) {
   const { db, key } = ctx;
   const g = guard(ctx);
 
+  /** Attaching an existing document needs the same permission as opening it, so nobody reaches a document (or the
+   *  text read from it) by attaching it to a record of an item they cover. */
+  const attachable = (a: Actor, documentId: number, pilotId: number) => {
+    const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(documentId) as { pilot_id: number } | undefined;
+    if (!d || d.pilot_id !== pilotId) throw new HttpError(400, 'That document belongs to someone else.');
+    if (!mayOpenDocument(db, ctx.policy, a, documentId)) throw new HttpError(403, 'You can only attach a document you are allowed to open.');
+  };
+
   app.post('/records/preview', async (req) => {
     const b = RecordBody.parse(req.body);
     g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
-    return previewExpiry(db, key, b);
+    return previewExpiry(db, key, b, { whatIf: true });
   });
 
   app.post('/records', async (req) => {
     const b = RecordBody.parse(req.body);
     const a = g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
+    if (a.role === 'pilot' && suppliedByOf(db, b.itemId) !== 'pilot') throw new HttpError(403, 'The office files this item, so it is entered by the office.');
     if (b.overrideExpiry) g.allow(req, 'record.override', { pilotId: b.pilotId, itemId: b.itemId });
-    if (b.documentId) {
-      const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(b.documentId) as { pilot_id: number } | undefined;
-      if (!d || d.pilot_id !== b.pilotId) throw new HttpError(400, 'That document belongs to someone else.');
-    }
+    if (b.documentId) attachable(a, b.documentId, b.pilotId);
     const r = createRecord(db, key, b, a.id);
     g.log(req, 'record.created', 'record', r.id, { pilotId: b.pilotId, itemId: b.itemId, completedOn: b.completedOn, expiresOn: r.expiresOn, override: b.overrideReason ?? undefined });
     return r;
@@ -52,10 +60,18 @@ export async function recordRoutes(app: FastifyInstance) {
     g.allow(req, 'record.view', c);
     if (r.entered_by === req.actor!.id) throw new HttpError(403, 'You entered this record, so someone else must approve it.');
     const a = g.allow(req, 'record.approve', c);
-    const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional() }).parse(req.body);
-    const out = db.transaction(() => decideRecord(db, id, a.id, b.approve, b.note))();
-    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: r.expires_on, note: b.note });
-    return { status: out.status };
+    // fix: approving with the date on the document instead of the one entered (only when approving).
+    const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional(),
+      fix: z.object({ completedOn: isoDate.nullable().optional(), documentExpiry: isoDate.nullable().optional() }).optional() }).parse(req.body);
+    if (b.fix && !b.approve) throw new HttpError(400, 'A date is corrected only when approving.');
+    if (b.fix?.completedOn && b.fix.completedOn > today()) throw new HttpError(400, 'The completed date cannot be in the future.');
+    const out = db.transaction(() => {
+      const fixed = b.fix ? fixPendingDates(db, key, id, b.fix, a.name) : null;
+      return { ...decideRecord(db, id, a.id, b.approve, b.note), fixed };
+    })();
+    if (out.fixed?.changed.length) g.log(req, 'record.date_corrected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, changed: out.fixed.changed, before: out.fixed.before, expiresOn: out.fixed.expiresOn });
+    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: out.fixed?.expiresOn ?? r.expires_on, note: b.note });
+    return { status: out.status, expiresOn: out.fixed?.expiresOn ?? r.expires_on };
   });
 
   app.post('/records/approve-batch', async (req) => {
@@ -77,15 +93,14 @@ export async function recordRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const { r, c } = recordCtx(id);
     const a = g.allow(req, 'record.create', c);
+    // A pilot corrects only what they send themselves; checks and training the office files are corrected by staff.
+    if (a.role === 'pilot' && suppliedByOf(db, r.item_id) !== 'pilot') throw new HttpError(403, 'The office files this item, so ask the office to correct it.');
     const b = RecordBody.omit({ pilotId: true, itemId: true }).partial().parse(req.body);
     if (b.overrideExpiry) g.allow(req, 'record.override', c);
     if (r.status !== 'approved') throw new HttpError(400, 'Only an approved record can be corrected. A pending one can be sent back instead.');
     if ((db.prepare('SELECT status FROM pilots WHERE id = ?').get(r.pilot_id) as { status: string }).status !== 'active') throw new HttpError(400, 'This binder is offboarded and read-only.');
     if (db.prepare("SELECT 1 FROM records WHERE replaces_id = ? AND status = 'pending'").get(id)) throw new HttpError(409, 'A correction of this record is already waiting for approval.');
-    if (b.documentId) {
-      const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(b.documentId) as { pilot_id: number } | undefined;
-      if (!d || d.pilot_id !== r.pilot_id) throw new HttpError(400, 'That document belongs to someone else.');
-    }
+    if (b.documentId) attachable(a, b.documentId, r.pilot_id);
     const out = db.transaction(() => correctRecord(db, key, id, b, a.id))();
     g.log(req, 'record.correction_created', 'record', out.id, { replaces: id, pilotId: r.pilot_id, itemId: r.item_id });
     return out;
@@ -95,7 +110,7 @@ export async function recordRoutes(app: FastifyInstance) {
   app.get('/approvals', async (req) => {
     const a: Actor = g.allow(req, 'pilots.list');
     const rows = db.prepare(`SELECT r.id, r.pilot_id, p.name AS pilot, r.item_id, i.name AS item, s.num || ' ' || s.name AS section, i.rule, r.completed_on, r.expires_on, r.explanation,
-      r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
+      r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.source, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
       (SELECT expires_on FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY id DESC LIMIT 1) AS current_expires_on,
       (SELECT state FROM document_text WHERE document_id = r.document_id) AS text_state
       FROM records r JOIN pilots p ON p.id = r.pilot_id JOIN training_items i ON i.id = r.item_id JOIN sections s ON s.id = i.section_id JOIN users u ON u.id = r.entered_by
@@ -118,8 +133,8 @@ export async function recordRoutes(app: FastifyInstance) {
     };
     return visible.map((r) => {
       const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
-      const seeDoc = ctx.policy.can(a, 'document.view', c);
-      return { ...r, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null, text_state: ctx.policy.can(a, 'document.view', c) ? r.text_state : null };
+      const seeDoc = ctx.policy.can(a, 'document.view', c) && mayOpenDocument(db, ctx.policy, a, r.document_id);
+      return { ...r, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, text_state: seeDoc ? r.text_state : null };
     });
   });
 }

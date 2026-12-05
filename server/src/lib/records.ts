@@ -6,6 +6,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { computeExpiry, RuleError, type LicenceType, type RuleKind } from '../rules/engine.js';
 import { getSettings } from './settings.js';
+import { today } from '../rules/dates.js';
 import { getPilot, getProfile } from './pilots.js';
 
 export class RecordError extends Error { statusCode = 400; }
@@ -23,9 +24,13 @@ export interface NewRecord {
   replacesId?: number | null;   // a correction: the approved record it replaces, which is not its own "previous expiry"
 }
 
-export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
+/** The expiry a record would get. A completion date in the future is refused unless this is only a what-if
+ *  (o.whatIf: the office form's live preview, which says so beside the date itself). */
+export function previewExpiry(db: DB, key: Buffer, r: NewRecord, o: { whatIf?: boolean } = {}) {
   const item = db.prepare('SELECT rule, months, strict FROM training_items WHERE id = ?').get(r.itemId) as { rule: RuleKind; months: number | null; strict: number } | undefined;
   if (!item) throw new RecordError('Unknown training item.');
+  // A slip of the year would quietly add years of currency: the same rule as an approver correcting a date.
+  if (!o.whatIf && r.completedOn && r.completedOn > today()) throw new RecordError('The completed date cannot be in the future. Check the year.');
   const pilot = getPilot(db, r.pilotId);
   if (!pilot) throw new RecordError('Unknown pilot.');
   const prof = getProfile(key, pilot);
@@ -90,6 +95,27 @@ export function decideRecord(db: DB, recordId: number, deciderId: number, approv
     .run(status, deciderId, now, note ?? null, recordId);
   if (rec.form_submission_id) db.prepare('UPDATE form_submissions SET status = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', rec.form_submission_id);
   return { ...rec, status };
+}
+
+/** The approver fixes a pending record's date to the one on the document (read by OCR or by eye) and approves it,
+ *  instead of sending it back for the pilot to send again. The expiry is worked out again from the new date, the
+ *  record's explanation says what changed and who changed it, and the caller audits both dates. */
+export function fixPendingDates(db: DB, key: Buffer, recordId: number, fix: { completedOn?: string | null; documentExpiry?: string | null }, byName: string) {
+  const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
+  if (!rec) throw new RecordError('Unknown record.');
+  if (rec.status !== 'pending') throw new RecordError('This record has already been decided.');
+  if (rec.override_reason) throw new RecordError('This record has an expiry set by hand. Send it back instead of changing its date.');
+  const rule = (db.prepare('SELECT rule FROM training_items WHERE id = ?').get(rec.item_id) as { rule: RuleKind }).rule;
+  const completedOn = fix.completedOn !== undefined ? fix.completedOn : rec.completed_on;
+  const documentExpiry = fix.documentExpiry !== undefined ? fix.documentExpiry : rule === 'document' ? rec.expires_on : null;
+  const calc = previewExpiry(db, key, { pilotId: rec.pilot_id, itemId: rec.item_id, completedOn, documentExpiry, replacesId: rec.replaces_id });
+  const changed: string[] = [];
+  if (completedOn !== rec.completed_on) changed.push(`completed date ${rec.completed_on ?? 'blank'} → ${completedOn ?? 'blank'}`);
+  if (rule === 'document' && documentExpiry !== rec.expires_on) changed.push(`printed expiry ${rec.expires_on ?? 'blank'} → ${documentExpiry ?? 'blank'}`);
+  if (!changed.length) return { changed, before: { completedOn: rec.completed_on, expiresOn: rec.expires_on }, expiresOn: rec.expires_on };
+  const steps = [...calc.steps, `Date corrected from the document by ${byName} when approving: ${changed.join('; ')}.`];
+  db.prepare('UPDATE records SET completed_on = ?, expires_on = ?, explanation = ? WHERE id = ?').run(completedOn ?? null, calc.expiresOn, steps.join('\n'), recordId);
+  return { changed, before: { completedOn: rec.completed_on, expiresOn: rec.expires_on }, expiresOn: calc.expiresOn };
 }
 
 /** An approved record is never edited. A correction is a new pending record that replaces it once approved. */

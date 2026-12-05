@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeZone } from './rules/dates.js';
+import { readSecrets } from './setup/configfiles.js';
 
 // All settings come from environment variables (or a .env-style file the service manager loads).
 // Nothing secret has a default: the server refuses to start without a master key.
@@ -16,6 +17,8 @@ export interface Config {
   trustProxy: boolean | number | string; // behind a reverse proxy: number of proxy hops, or the proxy's IP/CIDR list (see parseTrustProxy)
   tlsCert?: string;         // optional: serve HTTPS directly
   tlsKey?: string;
+  tlsPfx?: string;          // or a PKCS#12 (.pfx) file from the company CA, with PB_TLS_PFX_PASSPHRASE in secrets.pbe
+  tlsPfxPassphrase?: string;
   smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
   graphMail?: { from: string; graph: GraphCredentials }; // email through Microsoft Graph sendMail (recommended on Microsoft 365)
   timezone: string;
@@ -25,7 +28,9 @@ export interface Config {
   authModes: ('local' | 'entra')[];
   avScan: { mode: 'off' | 'defender' | 'command'; command?: string }; // virus scan of uploads (lib/scan.ts)
   ocr: boolean;             // read the text in uploads on this server (lib/doctext.ts); PB_OCR=off turns it off
-  beta?: { accessCode: string }; // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset). See demo/beta.ts.
+  // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset). See demo/beta.ts. m365: PB_BETA_ALLOW_M365=true,
+  // the beta may also use Microsoft sign-in and a SharePoint test folder; admin is the Microsoft account kept as its admin.
+  beta?: { accessCode: string; m365?: { admin: string } };
 }
 
 // Where documents go. SharePoint is the primary store in production; 'local' keeps encrypted files on the
@@ -59,8 +64,11 @@ export interface EntraConfig {
   redirectUri: string;         // <publicUrl>/api/auth/entra/callback
 }
 
+// Passwords and client secrets the setup wizard saved, encrypted, in secrets.pbe (setup/configfiles.ts). Read at
+// each loadConfig; an environment variable of the same name wins.
+let secrets: Record<string, string> = {};
 function env(name: string): string | undefined {
-  const v = process.env[name];
+  const v = process.env[name] ?? secrets[name];
   return v === undefined || v === '' ? undefined : v;
 }
 function required(name: string): string {
@@ -160,7 +168,7 @@ function loadAvScan(): Config['avScan'] {
   return { mode, command: env('PB_AV_COMMAND') };
 }
 
-function readKey(): Buffer {
+export function readKey(): Buffer {
   const fromEnv = process.env.PB_MASTER_KEY;
   const file = process.env.PB_MASTER_KEY_FILE;
   const raw = fromEnv ?? (file ? fs.readFileSync(file, 'utf8').trim() : undefined);
@@ -187,18 +195,32 @@ export function parseTrustProxy(v: string | undefined): boolean | number | strin
 }
 
 /** The hosted beta only ever runs on made-up data: it refuses anything that could reach real records or accounts. */
-function loadBeta(cfg: Config): { accessCode: string } {
+function loadBeta(cfg: Config): NonNullable<Config['beta']> {
   const accessCode = (process.env.PB_BETA_ACCESS_CODE ?? '').trim();
   if (accessCode.length < 8) throw new Error('PB_BETA=true needs PB_BETA_ACCESS_CODE (8 characters or more): the code people type to open the beta.');
   if (process.env.PB_ENV === 'production') throw new Error('PB_BETA=true is refused when PB_ENV=production.');
-  if (cfg.storage.kind !== 'local') throw new Error('The beta keeps demo files on its own disk: set PB_STORAGE=local.');
-  if (cfg.entra || cfg.authModes.includes('entra')) throw new Error('The beta does not use Microsoft sign-in: remove the PB_ENTRA_* settings.');
   if (cfg.smtp || cfg.graphMail) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings.');
-  return { accessCode };
+  if (cfg.offsite.some((o) => o.kind === 'sharepoint')) throw new Error('The beta keeps no off-site copies in SharePoint: remove PB_OFFSITE_SHAREPOINT_FOLDER.');
+  if (process.env.PB_BETA_ALLOW_M365 !== 'true') {
+    if (cfg.storage.kind !== 'local') throw new Error('The beta keeps demo files on its own disk: set PB_STORAGE=local (or PB_BETA_ALLOW_M365=true to test a SharePoint test folder).');
+    if (cfg.entra || cfg.authModes.includes('entra')) throw new Error('The beta does not use Microsoft sign-in: remove the PB_ENTRA_* settings (or set PB_BETA_ALLOW_M365=true to test it).');
+    return { accessCode };
+  }
+  // Opt-in for testing Microsoft 365 before the real server: still demo data, still no email; SharePoint only in a
+  // folder named as a test, so a beta pointed at the real site can never write into the real binders.
+  const admin = (process.env.PB_BETA_M365_ADMIN ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(admin)) throw new Error('PB_BETA_ALLOW_M365=true needs PB_BETA_M365_ADMIN: the Microsoft work email that is the beta\'s admin.');
+  if (!cfg.entra && cfg.storage.kind !== 'sharepoint') throw new Error('PB_BETA_ALLOW_M365=true is for testing Microsoft sign-in (PB_ENTRA_*) or SharePoint (PB_STORAGE=sharepoint): set at least one.');
+  if (cfg.entra && !cfg.authModes.includes('local')) throw new Error('The beta keeps its demo sign-ins: PB_AUTH_MODES must include local.');
+  if (cfg.storage.kind === 'sharepoint' && (!process.env.PB_SHAREPOINT_ROOT || !/\b(beta|test)\b/i.test(cfg.storage.rootFolder)))
+    throw new Error('In the beta, PB_SHAREPOINT_ROOT must name a test folder with "beta" or "test" in its name (for example "Pilot Binder beta"), so demo files never land in real binders.');
+  return { accessCode, m365: { admin } };
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
   const dataDir = path.resolve(process.env.PB_DATA_DIR ?? './data');
+  const masterKey = overrides.masterKey ?? readKey();
+  secrets = overrides.masterKey ? {} : readSecrets(masterKey);
   const cfg: Config = {
     dataDir,
     backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
@@ -207,16 +229,18 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     port: Number(process.env.PB_PORT ?? process.env.PORT ?? 8443),
     host: process.env.PB_HOST ?? '127.0.0.1',
     publicUrl: process.env.PB_PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'https://localhost:8443',
-    masterKey: overrides.masterKey ?? readKey(),
+    masterKey,
     trustProxy: parseTrustProxy(process.env.PB_TRUST_PROXY),
     tlsCert: process.env.PB_TLS_CERT,
     tlsKey: process.env.PB_TLS_KEY,
+    tlsPfx: env('PB_TLS_PFX'),
+    tlsPfxPassphrase: env('PB_TLS_PFX_PASSPHRASE'),
     smtp: process.env.PB_SMTP_HOST ? {
       host: process.env.PB_SMTP_HOST,
       port: Number(process.env.PB_SMTP_PORT ?? 587),
       secure: process.env.PB_SMTP_SECURE === 'true',
       user: process.env.PB_SMTP_USER,
-      pass: process.env.PB_SMTP_PASS,
+      pass: env('PB_SMTP_PASS'),
       from: process.env.PB_SMTP_FROM ?? 'Pilot Binder <no-reply@localhost>',
     } : undefined,
     graphMail: 'graphMail' in overrides ? overrides.graphMail : loadGraphMail(),

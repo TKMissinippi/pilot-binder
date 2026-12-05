@@ -1,31 +1,65 @@
-# Builds the Windows release package on Windows (so the database and password-hashing modules are Windows builds),
-# bundles a checksum-verified Node.js and the WinSW service wrapper, and publishes the zip with its SHA-256.
-# Start it by pushing a tag such as v1.0.0.
+# Publishing a release. Merging to main never releases anything: a release is made only when someone pushes a
+# version tag, for example:   git tag v1.4.0 && git push origin v1.4.0
+# Then GitHub Actions:
+#   1. builds the Windows installer and zip on Windows, with the version from the tag (windows-installer.yml),
+#      and only goes on if the installer passes its full test on a clean, offline Windows Server
+#      (install, setup wizard, upgrade, rollback, uninstall);
+#   2. signs the installer if a code-signing certificate is configured (secrets WINDOWS_SIGN_PFX_BASE64 and
+#      WINDOWS_SIGN_PFX_PASSWORD); without one, Windows shows "unknown publisher" when IT runs it;
+#   3. publishes PilotBinder-Setup-<version>.exe, the zip, their SHA-256 files and the version's CHANGELOG
+#      section on the repository's Releases page.
 name: Release
 on:
   push: { tags: ['v*'] }
 permissions: { contents: write }
-env:
-  NODE_WIN: v22.23.5
-  WINSW_VERSION: v2.12.0
-  # SHA-256 of WinSW-x64.exe v2.12.0 as downloaded from the WinSW GitHub release on 2026-12-04.
-  WINSW_SHA256: 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
 jobs:
-  windows:
+  build:
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      version: ${{ github.ref_name }}
+  publish:
+    needs: build
     runs-on: windows-latest
+    defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - run: npm prune --omit=dev
-      - name: Package
-        shell: pwsh
-        run: node scripts/package-release.mjs --node $env:NODE_WIN --winsw $env:WINSW_VERSION --winsw-sha256 $env:WINSW_SHA256 --out release
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer, path: release }
+      - name: Version and release notes
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          "VERSION=$v" >> $env:GITHUB_ENV
+          # The CHANGELOG section for this version ("## 1.4.0 ..." up to the next "## "), or a pointer to it.
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($text, "(?ms)^## \[?v?$([regex]::Escape($v))\]?[^\n]*\n(.*?)(?=^## |\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { 'See CHANGELOG.md.' }
+          # A pre-release (a tag with a dash, such as v0.1.0-test) is for trying out: its notes are what is new
+          # (the Unreleased section) and how to try it in Windows Sandbox.
+          if ($v -match '-') {
+            $u = [regex]::Match($text, "(?ms)^## Unreleased[^\n]*\n(.*?)(?=^## |\z)")
+            $notes = "**Test version, not for the production server.**`n`n" + $(if ($u.Success) { $u.Groups[1].Value.Trim() } else { $notes })
+            $notes += "`n`n---`n`n" + ((Get-Content docs\TEST-IN-SANDBOX.md -Raw) -replace '<version>', $v)
+          }
+          $notes += "`n`n**To install or upgrade:** run PilotBinder-Setup-$v.exe on the server as an administrator. Upgrades keep all settings and data, take a backup first, and put the previous version back by themselves if the new one does not start. Check the SHA-256 against the .sha256 file first (docs/INSTALL.md)."
+          Set-Content release-notes.md $notes
+      - name: Sign the installer (when a code-signing certificate is configured)
+        env:
+          PFX: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          if (-not $env:PFX) { 'No code-signing certificate configured: the installer stays unsigned.'; exit 0 }
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\sign.pfx", [Convert]::FromBase64String($env:PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /f "$env:RUNNER_TEMP\sign.pfx" /p $env:PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "release\PilotBinder-Setup-$env:VERSION.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item "$env:RUNNER_TEMP\sign.pfx"
+          Get-FileHash "release\PilotBinder-Setup-$env:VERSION.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  PilotBinder-Setup-$env:VERSION.exe" } | Set-Content "release\PilotBinder-Setup-$env:VERSION.exe.sha256"
       - uses: softprops/action-gh-release@v3
         with:
+          body_path: release-notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
+            release/PilotBinder-Setup-*.exe
+            release/PilotBinder-Setup-*.exe.sha256
             release/*.zip
             release/*.sha256

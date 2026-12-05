@@ -69,14 +69,27 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   await expect(page.getByText('Everything in this scan is filed or skipped. The scan is finished.')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Filed and skipped' })).toContainText('Filed');
 
+  // The record waits for a second person: not the admin who filed it, but the chief pilot can approve it.
+  await go(page, '/approvals');
+  const mine = page.getByRole('heading', { name: /Waiting for someone else/ }).locator('..');
+  await expect(mine).toContainText('Casey Nakamura');
+  await expect(mine).toContainText('Medical certificate');
+  const chief = await pageAs(browser, CHIEF);
+  await go(chief.page, '/approvals');
+  await chief.page.getByRole('button', { name: /Casey Nakamura · Medical certificate/ }).filter({ hasText: 'from the paper binder' }).first().click();
+  await expect(chief.page.getByText(/From the paper binder \(back-scan/)).toBeVisible();
+  await chief.page.getByRole('button', { name: 'Approve and file' }).click();
+  await expect(chief.page.getByRole('status')).toContainText('approved');
+
   // In the binder: the record's history says it came from the paper binder (filed as current, or as history
   // behind a newer medical already on file).
   await go(page, `/pilots/${id}`);
   const medId = (await api.get<any>(`/pilots/${id}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'Medical certificate').itemId;
   const medRow = page.locator(`#item-${medId}`);
   await medRow.getByRole('button', { name: 'History' }).click();
-  await expect(page.getByRole('dialog', { name: 'History: Medical certificate' })).toContainText('Filed from the paper binder');
+  await expect(page.getByRole('dialog', { name: 'History: Medical certificate' })).toContainText('From the paper binder');
   expect(errors).toEqual([]);
+  expect(chief.errors).toEqual([]);
 });
 
 test('back-scanning is for administrators only', async ({ browser }) => {
