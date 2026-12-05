@@ -32,6 +32,9 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 13-dashboard | Tile numbers against every binder, filtering, look-ahead, backup notes, training captain view, crew currency |
 | 14-settings | Switches, limits, partial changes, storage check, audit entries, audit log screen, every screen for every role |
 | 15-backup | Backup, trial restore, restore into an empty folder, encrypted copy, a damaged backup refused |
+| 20-recover | Bring back a deleted tag (with its pilots and training), a pilot's tags, a training item and a setting from a backup, without a restore |
+| 21-key-and-binder-copies | Master key copy checked by fingerprint and confirmed in settings; readable PDF of every binder |
+| 19-disaster | Server lost: backup copied off-site, `/healthz/backup`, pull onto a new machine, restore, start the app, sign in, the document comes back byte for byte |
 | 16-pilot-app | Pilot redirected to the phone app, binder dates and reasons, sending documents, refused submissions leave nothing behind, notifications, personal details |
 | 18-working | Sync training by hand with auto-sync off, correcting an approved record from its history, sending the day's reminders now and the email log |
 

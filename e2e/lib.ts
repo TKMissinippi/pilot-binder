@@ -88,15 +88,15 @@ export class Api {
   dispose() { return this.ctx.dispose(); }
 }
 
-export async function anon(ip = freshIp(), extra: Record<string, string> = {}) {
-  const ctx = await request.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, extraHTTPHeaders: { 'x-pb-request': '1', origin: BASE, 'x-forwarded-for': ip, ...extra } });
+export async function anon(ip = freshIp(), extra: Record<string, string> = {}, base = BASE) {
+  const ctx = await request.newContext({ baseURL: base, ignoreHTTPSErrors: true, extraHTTPHeaders: { 'x-pb-request': '1', origin: base, 'x-forwarded-for': ip, ...extra } });
   open.push({ close: () => ctx.dispose() });
   return new Api(ctx, ip);
 }
 
 /** Signs in through the API like the web app does, including two-step when it is on for this user. */
-export async function signIn(email: string, password = PW, ip = freshIp()): Promise<Api> {
-  const api = await anon(ip);
+export async function signIn(email: string, password = PW, ip = freshIp(), base = BASE): Promise<Api> {
+  const api = await anon(ip, {}, base);
   const r = await api.call('POST', '/auth/signin', { email, password });
   expect(r.status, `sign in ${email}: ${JSON.stringify(r.body)}`).toBe(200);
   if (r.body.stage === 'password') {

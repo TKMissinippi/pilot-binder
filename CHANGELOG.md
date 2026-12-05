@@ -8,6 +8,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 - **Forgot password?** on the sign-in page: people with an app password get a one-time link by email (30 minutes) without asking Flight Ops. No answer reveals whether an account exists; Microsoft sign-ins are pointed to Microsoft's own reset; using the link signs out every device, unlocks a locked account and keeps two-step sign-in; the person is told by email that their password changed. Admin settings has a switch to turn it off. Hidden when the server has no email set up. See SECURITY.md.
 - A reset link (self-service or admin-sent) now also unlocks an account locked after wrong passwords, and a link sent twice at the same moment sets the password once.
+- **Off-site backup copies** (docs/DISASTER-RECOVERY.md): every snapshot is copied to another machine (`PB_OFFSITE_DIR`, with an append-only mode the server cannot delete from) and/or a SharePoint folder, checked nightly, and fully trial-restored from there every Sunday. `offsite --pull` brings a copy back onto a new server.
+- **Hourly database snapshots** (Admin settings), so at most about an hour of work can be lost; monthly snapshots kept 3 years (7 off-site) for CARs training-record retention.
+- **Server settings in each backup**: the `PB_` settings and certificate files, encrypted, never the master key; a restore puts them beside the data for IT.
+- **`/healthz/backup`** for outside monitoring, and dashboard notes when backups fail, run late, or stay on the server only.
+- **Bring back from a backup** (Admin): compare the live set-up with any backup and put back one deleted tag, a pilot's tags, a training item, a reminder rule or a setting, without restoring the whole system.
+- **Monthly readable binders**: every binder as an audit-pack PDF in `PB_BINDER_EXPORT_DIR`, for when the app is down (`export-binders` makes one now).
+- **Master key copies**: `key-check` compares a stored copy with the server's key by fingerprint; Admin settings records where the copies are and who can reach them, and the dashboard asks again after a year or a key change.
+- **Disaster drill in CI** (e2e 19-disaster): restore a lost server from the off-site copy alone, start it, and open a document.
 
 ### Changed
 
