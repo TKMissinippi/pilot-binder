@@ -205,7 +205,8 @@ function PilotLine({ p }: { p: PilotRow }) {
           </span>
         )}
       </span>
-      <span className="end">{p.status === 'offboarded' ? <span className="badge b-on_file">Archived</span> : <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</span>
+      {/* No red "Not done" on a binder still being filled: the bar and "3 not done" already say it. */}
+      <span className="end">{p.status === 'offboarded' ? <span className="badge b-on_file">Archived</span> : p.overall === 'missing' ? null : <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</span>
     </button>
   );
 }
@@ -223,6 +224,7 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
   const [tagIds, setTagIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<SyncChange[] | null>(null);
   const { busy, err, run } = useAction();
+  const need = [!b.name.trim() && 'full name', !b.email.trim() && 'email for the sign-in invite'].filter(Boolean) as string[];
   useEffect(() => {
     // The count shown is always for the tags chosen now: the old count goes as soon as the tags change, and an
     // answer that comes back after a newer choice is dropped.
@@ -250,7 +252,8 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
       <h3>Tags</h3>
       <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />
       <div className="small muted">{preview ? `${preview.length} training items will be assigned and show as not done until certificates are approved.` : ''}</div>
-      <div className="row"><button className="btn primary" disabled={busy || !b.name || !b.email} onClick={save}>Create binder and send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      {need.length > 0 && <div className="small warn-text" data-testid="onboard-missing">To continue, fill in: {need.join(' and ')}.</div>}
+      <div className="row"><button className="btn primary" disabled={busy || need.length > 0} onClick={save}>Create binder and send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }

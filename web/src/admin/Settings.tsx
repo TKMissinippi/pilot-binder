@@ -15,9 +15,9 @@ const SWITCHES: [keyof S, string, string][] = [
 ];
 const NUMBERS: [keyof S, string, number, number][] = [
   ['idleMinutes', 'Sign out after idle (minutes)', 5, 240], ['absoluteHours', 'Longest session (hours)', 1, 72], ['maxFailedAttempts', 'Lock after failed sign-ins', 3, 20],
-  ['minPasswordLength', 'Shortest password', 10, 128], ['renewalWindowDays', 'Renewal window (days, TPM 2.8.2)', 0, 365], ['reminderHour', 'Send reminders at (hour)', 0, 23],
+  ['minPasswordLength', 'Shortest password', 10, 128], ['renewalWindowDays', 'Renew early without losing time (days)', 0, 365], ['reminderHour', 'Send reminders at (hour)', 0, 23],
   ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep daily backups (days)', 7, 3650],
-  ['backupEveryHours', 'Database snapshot every (hours, 0 = nightly only)', 0, 12], ['backupKeepMonths', 'Keep one backup a month for (months)', 0, 240],
+  ['backupEveryHours', 'Extra backup during the day, every (hours, 0 = none)', 0, 12], ['backupKeepMonths', 'Keep one backup a month for (months)', 0, 240],
 ];
 
 /** Where the master key's copies are kept, and who can get to them (docs/DISASTER-RECOVERY.md). The key itself never shows here. */
@@ -32,7 +32,8 @@ function KeyCopies({ onSaved }: { onSaved: () => void }) {
   return (
     <section className="card col">
       <h2>Master key copies</h2>
-      <div className="small">One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Check a copy with <code>pb.ps1 key-check --key-file &lt;copy&gt;</code>; it should show <b>{k.data.fingerprint}</b>.</div>
+      <div className="small">One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Once a year, ask IT to check both copies still match this key: <b>{k.data.fingerprint}</b>.</div>
+      <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">Run <code>pb.ps1 key-check --key-file &lt;copy&gt;</code> on the server and compare the fingerprint.</div></details>
       {c ? <div className="small">{stale ? <span style={{ color: 'var(--bad)' }}>Confirmed for an older key. </span> : null}Last confirmed {fmtTime(c.at)} by {c.by}: {c.where} ({c.people}).</div>
         : <div className="small" style={{ color: 'var(--bad)' }}>Not confirmed yet.</div>}
       {err && <div className="flash err">{err}</div>}
@@ -52,7 +53,7 @@ export function Settings({ me }: { me: Me }) {
   const save = async (patch: Partial<S>) => { const r = await run(() => api.patch<S>('/settings', patch)); if (r) { s.setData(r); setFlash('Saved.'); } };
   return (
     <>
-      <div><h1>Admin settings</h1><div className="muted small">Only admins see this page. Every change is recorded in the audit log.</div></div>
+      <div><h1>Admin settings</h1><div className="muted small">Every change is recorded in the audit log.</div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
@@ -91,7 +92,7 @@ export function Settings({ me }: { me: Me }) {
       <section className="card col">
         <h2>Records retention note</h2>
         <RetentionNote value={s.data.retentionNote} onSave={(v) => save({ retentionNote: v })} />
-        <div className="tiny muted">Signed in as {me.name}. Backups and restores are run by IT on the server; see OPERATIONS.md.</div>
+        <div className="tiny muted">Signed in as {me.name}. Backups and restores are run by IT on the server.</div>
       </section>
     </>
   );
@@ -117,5 +118,5 @@ function textLine(t: { on: boolean; counts: Record<string, number>; failed: { fi
   if (c.pending) parts.push(`${c.pending} waiting`);
   if (c.no_text) parts.push(`${c.no_text} with no text found`);
   if (c.failed) parts.push(`${c.failed} could not be read (${t.failed.slice(0, 3).map((f) => f.filename).join(', ')}${c.failed > 3 ? '…' : ''})`);
-  return `${parts.join(', ')}.${t.on ? '' : ' Reading new documents is off (PB_OCR=off).'}`;
+  return `${parts.join(', ')}.${t.on ? '' : ' Reading new documents is turned off on this server (ask IT).'}`;
 }

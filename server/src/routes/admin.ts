@@ -1,5 +1,7 @@
 // Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
+import { accountReadyEmail, microsoftOnly } from '../lib/invites.js';
 import type { FastifyInstance } from 'fastify';
+import { auditSentence, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
@@ -12,7 +14,7 @@ import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCom
 import { recalcMedicals } from '../lib/records.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
-import { previewReminders, runReminders, emailLog } from '../lib/reminders.js';
+import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
 import { FLEETS } from '../lib/sections.js';
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
 import path from 'node:path';
@@ -36,15 +38,16 @@ export async function adminRoutes(app: FastifyInstance) {
 
   const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
   /** Emails a sign-in link. Says honestly whether it was delivered: if not, the admin is shown the link to pass on. */
-  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset'): Promise<{ emailed: boolean; why?: string }> {
-    if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up' };
+  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset'): Promise<{ emailed: boolean; why?: string; link: string }> {
+    const ready = kind === 'invite' ? accountReadyEmail(cfg, { name, email, link, pilot: false }) : null;
+    if (ready) link = ready.link;
+    if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up', link };
     const subject = kind === 'invite' ? 'Your Pilot Binder account' : 'Reset your Pilot Binder password';
-    const body = kind === 'invite'
-      ? `Hello ${name},\n\nAn account has been made for you in the Pilot Binder. Set your password here (link works for 7 days):\n${link}\n${cfg.authModes.includes('entra') ? '\nYou can also sign in with your Microsoft work account.\n' : ''}`
+    const body = ready ? ready.text
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
-    try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})` }; }
-    if (ctx.mailer.demo) return { emailed: false, why: 'The beta sends no real email' };
-    return { emailed: true };
+    try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})`, link }; }
+    if (ctx.mailer.demo) return { emailed: false, why: 'The beta sends no real email', link };
+    return { emailed: true, link };
   }
 
   app.post('/users', async (req) => {
@@ -58,7 +61,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const link = inviteLink(issueLink(db, id, 'invite'));
     g.log(req, 'user.invited', 'user', id, { role: b.role, fleet: b.fleet });
     const s = await sendLink(b.email, b.name, link, 'invite');
-    return { id, link: s.emailed ? undefined : link, emailed: s.emailed, why: s.why };
+    return { id, link: s.emailed ? undefined : s.link, emailed: s.emailed, why: s.why };
   });
 
   app.patch('/users/:id', async (req) => {
@@ -88,6 +91,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const u = db.prepare('SELECT email, name FROM users WHERE id = ?').get(id) as any;
     if (!u) throw new HttpError(404, 'No such user');
+    if (microsoftOnly(cfg)) throw new HttpError(400, 'Everyone signs in with their company Microsoft account, so there is no binder password to reset. Their Microsoft password is reset by IT (or at aka.ms/sspr).');
     const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${issueLink(db, id, 'reset')}`;
     revokeAllSessions(db, id);
     g.log(req, 'user.password_reset_issued', 'user', id);
@@ -362,7 +366,7 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/key-copies', async (req) => {
     g.allow(req, 'settings.manage');
     const b = z.object({ where: z.string().min(3).max(500), people: z.string().min(3).max(200) }).strict().parse(req.body);
-    const rec = { ...b, fingerprint: keyFingerprint(key), at: nowIso(), by: req.actor!.name };
+    const rec = { ...b, fingerprint: keyFingerprint(key), at: nowIso(), by: req.actor!.name, byId: req.actor!.id }; // a new confirmation needs a new second check (routes/golive.ts)
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('key.copies', ?)").run(JSON.stringify(rec));
     g.log(req, 'settings.key_copies_confirmed', 'settings', 'key.copies', rec);
     return rec;
@@ -396,7 +400,7 @@ export async function adminRoutes(app: FastifyInstance) {
   // The same job the server runs each morning at the reminder hour. Safe to press again: nobody gets a notice twice.
   app.post('/reminders/run', async (req) => {
     g.allow(req, 'reminders.manage');
-    const r = await runReminders(db, ctx.mailer);
+    const r = await runReminders(db, ctx.mailer, undefined, cfg.publicUrl);
     g.log(req, 'reminders.run_now', 'reminder', undefined, r);
     return r;
   });
@@ -404,6 +408,12 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'reminders.manage');
     const q = z.object({ date: isoDate.optional() }).parse(req.query);
     return previewReminders(db, q.date);
+  });
+  // The same, one row per person, with the summary email each would get.
+  app.get('/reminders/people', async (req) => {
+    g.allow(req, 'reminders.manage');
+    const q = z.object({ date: isoDate.optional() }).parse(req.query);
+    return previewByPerson(db, q.date, cfg.publicUrl);
   });
 
   // ---------- Audit log ----------
@@ -415,7 +425,8 @@ export async function adminRoutes(app: FastifyInstance) {
     if (q.action) { where.push('action LIKE ?'); args.push(`${q.action}%`); }
     if (q.entity) { where.push('entity = ?'); args.push(q.entity); }
     if (q.entityId) { where.push('entity_id = ?'); args.push(q.entityId); }
-    return db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit);
+    const rows = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit) as AuditRow[];
+    return rows.map((r) => ({ ...r, text: auditSentence(db, r) }));
   });
   app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return verifyAuditChain(db); });
 

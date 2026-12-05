@@ -13,6 +13,9 @@ export interface Config {
   port: number;
   host: string;
   publicUrl: string;        // https://binder.example.local, used in emails and cookies
+  // The signing door: a second port that serves only the outside-signing page (an examiner's emailed link), for
+  // publishing without Microsoft sign-in in front (INSTALL.md, D2). Nothing else of the app answers there.
+  signDoor?: { port: number; url: string };
   masterKey: Buffer;        // 32 bytes, AES-256-GCM key for documents and sensitive fields
   trustProxy: boolean | number | string; // behind a reverse proxy: number of proxy hops, or the proxy's IP/CIDR list (see parseTrustProxy)
   tlsCert?: string;         // optional: serve HTTPS directly
@@ -194,11 +197,27 @@ export function parseTrustProxy(v: string | undefined): boolean | number | strin
   return t;
 }
 
+/** PB_SIGN_URL + PB_SIGN_PORT: the outside-signing address and the port behind it. Both or neither. */
+export function loadSignDoor(cfg: Pick<Config, 'port' | 'publicUrl'>): Config['signDoor'] {
+  const url = env('PB_SIGN_URL')?.replace(/\/+$/, ''), port = env('PB_SIGN_PORT');
+  if (!url && !port) return undefined;
+  if (!url || !port) throw new Error('The signing address needs both PB_SIGN_URL (its public address) and PB_SIGN_PORT (the port on this server behind it).');
+  const n = Number(port);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`PB_SIGN_PORT=${port} is not a port number.`);
+  if (n === cfg.port) throw new Error('PB_SIGN_PORT must differ from PB_PORT: the signing address is a separate door that serves only signing links.');
+  let u: URL;
+  try { u = new URL(url); } catch { throw new Error(`PB_SIGN_URL=${url} is not a web address.`); }
+  if (u.protocol !== 'https:' && process.env.PB_DEV_INSECURE_COOKIES !== 'true') throw new Error('PB_SIGN_URL must start with https://.');
+  if (u.origin === new URL(cfg.publicUrl).origin) throw new Error('PB_SIGN_URL must be a different address from PB_PUBLIC_URL (for example https://sign.example.ca).');
+  return { port: n, url: u.origin };
+}
+
 /** The hosted beta only ever runs on made-up data: it refuses anything that could reach real records or accounts. */
 function loadBeta(cfg: Config): NonNullable<Config['beta']> {
   const accessCode = (process.env.PB_BETA_ACCESS_CODE ?? '').trim();
   if (accessCode.length < 8) throw new Error('PB_BETA=true needs PB_BETA_ACCESS_CODE (8 characters or more): the code people type to open the beta.');
   if (process.env.PB_ENV === 'production') throw new Error('PB_BETA=true is refused when PB_ENV=production.');
+  if (cfg.signDoor) throw new Error('The beta has no separate signing address: remove PB_SIGN_URL and PB_SIGN_PORT.');
   if (cfg.smtp || cfg.graphMail) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings.');
   if (cfg.offsite.some((o) => o.kind === 'sharepoint')) throw new Error('The beta keeps no off-site copies in SharePoint: remove PB_OFFSITE_SHAREPOINT_FOLDER.');
   if (process.env.PB_BETA_ALLOW_M365 !== 'true') {
@@ -261,6 +280,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     if (cfg.authModes.includes('entra') && !cfg.entra) throw new Error('PB_AUTH_MODES includes entra but PB_ENTRA_CLIENT_ID is not set.');
     if (cfg.authModes.length === 0) throw new Error('PB_AUTH_MODES must include local and/or entra.');
   }
+  if (!('signDoor' in overrides)) cfg.signDoor = loadSignDoor(cfg);
   if (!('beta' in overrides) && process.env.PB_BETA === 'true') cfg.beta = loadBeta(cfg);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   setTimeZone(cfg.timezone);

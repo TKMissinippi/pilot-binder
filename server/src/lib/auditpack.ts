@@ -10,13 +10,15 @@ import { fmt, today } from '../rules/dates.js';
 import { loadTagGraph, directTagIds, pilotEffectiveTags, positionsOf } from './tags.js';
 import { getSettings } from './settings.js';
 import { mayOpenDocument } from './formFlow.js';
+import { brandFor, drawBrand, embedLogo, localStamp } from './branding.js';
+import { auditSentence } from './auditText.js';
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 42;
 const EXTRA = new Set('–—‘’“”•…€'.split(''));
 const clean = (s: unknown) => String(s ?? '').normalize('NFC').split('').map((c) => (c.charCodeAt(0) < 256 && c.charCodeAt(0) >= 32) || EXTRA.has(c) ? c : c === '\n' ? ' ' : '?').join('');
 const d = (s?: string | null) => (s ? fmt(s.slice(0, 10)) : '—');
-const STATUS: Record<string, string> = { expired: 'Expired', due30: 'Due ≤30 d', due60: 'Due ≤60 d', due90: 'Due ≤90 d', current: 'Current', on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Pending approval', na: 'Not applicable' };
+const STATUS: Record<string, string> = { expired: 'Expired', due30: 'Due within 30 days', due60: 'Due within 60 days', due90: 'Due within 90 days', current: 'Current', on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Pending approval', na: 'Not applicable' };
 
 class Writer {
   page!: PDFPage; y = 0; pages = 0;
@@ -75,7 +77,10 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   doc.setTitle(`Training record – ${p.name}`); doc.setProducer('Pilot Binder'); doc.setCreationDate(new Date());
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const w = new Writer(doc, font, bold, `Pilot Binder audit pack · ${p.name} · generated ${fmt(today())} by ${o.generatedBy}`);
+  const brand = brandFor(db, ctx.cfg?.dataDir);
+  const w = new Writer(doc, font, bold, `${brand.name} · Pilot training record · ${p.name} · generated ${fmt(today())} by ${o.generatedBy}`);
+  drawBrand(w.page, await embedLogo(doc, brand), brand.name, bold);
+  w.y -= 34;
 
   const g = loadTagGraph(db);
   const given = directTagIds(db, pilotId).map((id) => g.tags.get(id)!.name).sort();
@@ -93,7 +98,8 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     ['Tags given', given.join(', ') || '—'],
     ['Positions', positions.join(', ') || '—'],
     ['Items tracked', `${items.filter((i) => i.assignment === 'active').length} required, ${items.filter((i) => i.assignment === 'archived').length} no longer required (kept on file)`],
-    ['Generated', `${new Date().toISOString().replace('T', ' ').slice(0, 16)} UTC by ${o.generatedBy}`],
+    ['Company', brand.name],
+    ['Generated', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`],
     ...(getSettings(db).retentionNote.trim() ? [['Records retention', getSettings(db).retentionNote.trim()]] : []),
     ['Audit log check', chain.ok ? `Intact: ${chain.checked} entries verified. Last entry #${lastHash.id}, hash ${String(lastHash.hash).slice(0, 16)}…` : `BROKEN at entry ${chain.brokenAt}. Report this to the administrator.`],
   ]);
@@ -128,11 +134,11 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     }));
 
   // Audit trail for this pilot.
-  const trail = db.prepare(`SELECT id, at, actor_label, action, detail FROM audit_log WHERE (entity = 'pilot' AND entity_id = ?)
+  const trail = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail FROM audit_log WHERE (entity = 'pilot' AND entity_id = ?)
     OR (entity IN ('record','document') AND json_valid(detail) AND json_extract(detail, '$.pilotId') = ?) ORDER BY id`).all(String(pilotId), pilotId) as any[];
   w.need(60);
   w.text('Audit trail', { size: 13, bold: true, gap: 4 });
-  w.table([{ h: '#', w: 0.5 }, { h: 'When (UTC)', w: 1.4 }, { h: 'Who', w: 1.6 }, { h: 'What', w: 2 }], trail.map((t) => [String(t.id), t.at.replace('T', ' ').slice(0, 16), t.actor_label, t.action.replace(/[._]/g, ' ')]), 7);
+  w.table([{ h: '#', w: 0.5 }, { h: 'When (local time)', w: 1.5 }, { h: 'What happened', w: 4 }], trail.map((t) => [String(t.id), localStamp(t.at), auditSentence(db, t)]), 7);
 
   // Documents.
   if (o.withDocuments && docIds.length) {

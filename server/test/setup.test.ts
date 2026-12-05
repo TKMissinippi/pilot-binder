@@ -140,6 +140,16 @@ describe('configuration files', () => {
     expect(off.get('PB_AUTH_MODES')).toBe('local');
     expect(off.has('PB_ENTRA_CLIENT_ID') || off.has('PB_GRAPH_CLIENT_ID') || off.has('PB_MAIL_FROM_GRAPH')).toBe(false);
   });
+  it('outside access: Microsoft accounts only, and the signing address', () => {
+    const m365 = { mode: 'auto' as const, tenantId: 't1', useSignIn: true, signIn: { appId: 's1', certKeyFile: 'k1', thumbprint: 'AA' } };
+    const env = buildEnv(new Map(), { m365, access: { mode: 'appproxy', signIn: 'microsoft', signUrl: 'https://sign.contoso.ca/', signPort: 8444 } }, '/cfg');
+    expect(Object.fromEntries(env)).toMatchObject({ PB_AUTH_MODES: 'entra', PB_SIGN_URL: 'https://sign.contoso.ca', PB_SIGN_PORT: '8444' });
+    const both = buildEnv(env, { m365, access: { mode: 'appproxy', signIn: 'both' } }, '/cfg');
+    expect(both.get('PB_AUTH_MODES')).toBe('entra,local');
+    expect(both.has('PB_SIGN_URL') || both.has('PB_SIGN_PORT')).toBe(false);
+    // Microsoft only needs the Microsoft sign-in app: without it, passwords stay on.
+    expect(buildEnv(new Map(), { m365: { mode: 'off' }, access: { mode: 'appproxy', signIn: 'microsoft' } }, '/cfg').get('PB_AUTH_MODES')).toBe('local');
+  });
   it('tests a backup folder by writing, reading and removing a file', () => {
     const dir = tmp('pb-probe-');
     expect(probeFolder(path.join(dir, 'new')).ok).toBe(true);
@@ -359,7 +369,11 @@ describe('the setup wizard, from the setup code to Finish', () => {
     expect((await call('POST', '/api/setup/backups/test', { target: 'dir' })).body.ok).toBe(true);
     expect((await call('POST', '/api/setup/backups/test', { target: 'offsite' })).body.ok).toBe(true);
     expect((await call('POST', '/api/setup/backups/test', { target: 'sharepoint' })).body.ok).toBe(true);
-    await call('PUT', '/api/setup/access', { mode: 'appproxy' });
+    // The signing address for outside examiners: https, its own address and port.
+    expect((await call('PUT', '/api/setup/access', { mode: 'appproxy', signUrl: 'http://sign.contoso.ca', signPort: 8444 })).status).toBe(400);
+    expect((await call('PUT', '/api/setup/access', { mode: 'appproxy', signUrl: 'https://binder.contoso.ca', signPort: 8444 })).status).toBe(400);
+    expect((await call('PUT', '/api/setup/access', { mode: 'appproxy', signUrl: 'https://sign.contoso.ca', signPort: 8443 })).status).toBe(400);
+    expect((await call('PUT', '/api/setup/access', { mode: 'appproxy', signIn: 'both', signUrl: 'https://sign.contoso.ca/', signPort: 8444 })).status).toBe(200);
     await call('PUT', '/api/setup/av', { mode: 'off' });
   });
 
@@ -383,6 +397,7 @@ describe('the setup wizard, from the setup code to Finish', () => {
     expect(env.get('PB_ENTRA_CLIENT_ID')).toBe('app-1');
     expect(env.get('PB_GRAPH_CERT_THUMBPRINT')).toMatch(/^[0-9A-F]{40}$/);
     expect(env.get('PB_OFFSITE_DIR')).toBe(path.join(root, 'nas'));
+    expect([env.get('PB_SIGN_URL'), env.get('PB_SIGN_PORT')]).toEqual(['https://sign.contoso.ca', '8444']);
     expect(fs.readFileSync(path.join(configDir, 'pilot-binder.env'), 'utf8')).not.toMatch(/SECRET|PASS=/);
     const s = readSetupState(configDir)!;
     expect(s.pending).toBe(false);

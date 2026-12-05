@@ -131,7 +131,7 @@ await check('status screen shows the same items and dates as the server', async 
 });
 
 await check('item detail opens, explains the date and goes back', async () => {
-  await page.locator('.list-row').first().click();
+  await page.locator('.list-row:visible').first().click();
   await page.waitForURL(/\/pilot\/item\/\d+/);
   await page.getByText('How the date is set').waitFor();
   await shot(page, '02-item');
@@ -139,11 +139,32 @@ await check('item detail opens, explains the date and goes back', async () => {
   await page.waitForURL(`${base}/pilot/`);
 });
 
+await check('"Current" starts folded; an office-filed item offers nothing to send', async () => {
+  const current = page.locator('details.group', { hasText: 'Current' }).last();
+  await current.waitFor();
+  assert.equal(await current.getAttribute('open'), null, 'Current group starts collapsed');
+  await current.locator('summary').click();
+  assert.notEqual(await current.getAttribute('open'), null, 'tapping opens it');
+  await current.locator('summary').click();
+  const binder = await (await page.request.get('/api/my/binder')).json();
+  const officeItem = binder.items.find((i: any) => i.by === 'office');
+  const pilotItem = binder.items.find((i: any) => i.by === 'pilot' && i.status !== 'na');
+  await page.goto(`/pilot/item/${officeItem.itemId}`);
+  await page.getByTestId('office-files').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Scan and send a new document' }).count(), 0, 'no scan button on an office-filed item');
+  await shot(page, '02b-office-item');
+  await page.goto(`/pilot/item/${pilotItem.itemId}`);
+  await page.getByRole('button', { name: 'Scan and send a new document' }).waitFor();
+  await page.goto('/pilot/');
+  await page.getByTestId('overall').waitFor();
+});
+
 let recurrentItem: { itemId: number; name: string };
 await check('scanner: camera photo, edge adjust, second page from photos, one PDF sent to the approval queue', async () => {
   const binder = await (await page.request.get('/api/my/binder')).json();
-  recurrentItem = binder.items.find((i: any) => i.rule === 'recurrent');
-  assert.ok(recurrentItem, 'a recurrent item to send');
+  // Something the pilot sends themselves (an outside course such as CPR / First Aid), not a check the office files.
+  recurrentItem = binder.items.find((i: any) => i.rule === 'recurrent' && i.by === 'pilot');
+  assert.ok(recurrentItem, 'a recurrent item the pilot sends');
   await page.getByRole('link', { name: 'Scan' }).click();
   await page.waitForURL(/\/pilot\/scan/);
   await shot(page, '03-scan-empty');
@@ -186,6 +207,12 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
   await page.getByText('2 pages').waitFor();
   await shot(page, '07-pages');
   await page.getByRole('button', { name: 'Next: choose what this is' }).click();
+  // Only what the pilot sends is offered: no checks or training the office files.
+  const offered = await page.getByTestId('item-select').locator('option').evaluateAll((os) => os.map((o) => Number((o as HTMLOptionElement).value)).filter(Boolean));
+  const officeIds = binder.items.filter((i: any) => i.by === 'office').map((i: any) => i.itemId);
+  assert.ok(officeIds.length > 0, 'demo pilot has office-filed items');
+  assert.equal(offered.filter((id) => officeIds.includes(id)).length, 0, 'no office-filed item in "What is this document?"');
+  assert.equal(offered.length, binder.items.filter((i: any) => i.by === 'pilot' && i.status !== 'na').length, 'every item the pilot sends is offered');
   await page.getByTestId('item-select').selectOption(String(recurrentItem.itemId));
   await page.getByTestId('date').fill(new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
   await page.getByTestId('preview-date').waitFor();
@@ -261,6 +288,8 @@ await check('a PDF file can be sent instead of scanning', async () => {
   await page.getByText('Enter the date completed shown on the document.').waitFor();
   await page.getByTestId('date').fill(new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10));
   await page.getByTestId('preview-date').waitFor();
+  // The red message goes away once the date is entered.
+  assert.equal(await page.getByText('Enter the date completed shown on the document.').count(), 0, 'missing-date message cleared');
   await page.getByRole('button', { name: 'Send for approval' }).click();
   await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();
 });

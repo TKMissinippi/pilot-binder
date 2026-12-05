@@ -1,9 +1,13 @@
 // Fills an EMPTY staging or development install with demo data (made-up pilots, real course catalogue).
-//   npm run seed-demo
+//   npm run seed-demo                    (with sample scanned documents, so the approval queue has something to read)
+//   npm run seed-demo -- --no-documents  (records only; the end-to-end tests use this)
 import { loadConfig } from '../config.js';
 import { openDb } from '../db/db.js';
 import { seedDefaults } from '../bootstrap.js';
 import { seedDemo } from '../lib/demo.js';
+import { addSampleDocuments } from '../demo/sampleDocs.js';
+import { makeDocuments } from '../lib/documents.js';
+import { makeStore } from '../storage/index.js';
 
 if (process.env.PB_ENV === 'production') { console.error('Refusing: PB_ENV=production.'); process.exit(1); }
 const cfg = loadConfig();
@@ -12,6 +16,12 @@ seedDefaults(db);
 const real = (db.prepare("SELECT COUNT(*) n FROM pilots").get() as { n: number }).n;
 if (real && !process.argv.includes('--force')) { console.error('There are already pilots in this database. Use --force only on a throwaway copy.'); process.exit(1); }
 const r = await seedDemo(db, cfg.masterKey);
+if (!process.argv.includes('--no-documents')) {
+  const docs = makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store: makeStore(cfg) });
+  const d = await addSampleDocuments({ db, key: cfg.masterKey, docs });
+  await docs.flushPending(1000);
+  console.log(`${d.documents} sample documents added (marked SAMPLE). The server reads their text in the background after it starts.`);
+}
 console.log(`Demo data ready: ${r.pilots} pilots. Sign in as admin@demo.local, chief@demo.local, tc.be20@demo.local, auditor@demo.local or pilot1..9@demo.local with password ${r.password}`);
 console.log('Two-step sign-in for staff is OFF in this demo. Turn it on in Admin settings before any real use.');
 db.close();

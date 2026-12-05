@@ -63,10 +63,12 @@ Open `https://<server>:8443/setup` (from the server or any computer that can rea
    - **Enter the details myself**: create the two apps by hand (Reference A and B), paste the tenant and client IDs, and either upload the certificate the page offers (.cer) or paste a client secret. The page checks them with Microsoft. Client secrets are stored encrypted and never shown again.
 6. **Email.** Type the mailbox to send from. Because Microsoft only allows "send as this one mailbox" from Exchange Online PowerShell, the page shows the commands filled in with the app's IDs and the mailbox (Reference C explains them). After the Exchange admin runs them, **Send a test email** confirms it; it can take up to two hours to apply. SMTP is there for an on-site relay instead.
 7. **Backups.** The backup folder on another disk, and an off-site share (for example `\\nas01\PilotBinderBackups`). Give the computer account (`DOMAIN\SERVER$`) write access on the share; with *append-only*, give it write but not delete, so ransomware on the server cannot wipe the backups. Each has a **Test** button. With SharePoint connected, a SharePoint folder can hold a second copy too.
-8. **Outside access and virus scan.** The application proxy values to enter in Entra, filled in (Reference D), with a test of the address; and Microsoft Defender scanning of uploads, with a test.
+8. **Outside access and virus scan.** The application proxy values to enter in Entra, filled in (Reference D), with a test of the address; the **signing address** for outside examiners (D2); **how people sign in** (Microsoft accounts only, or Microsoft or a binder password: D3); and Microsoft Defender scanning of uploads, with a test.
 9. **Check and finish.** Lists anything missing (red stops Finish, amber is a warning) and can show the exact settings file that will be written. **Finish** writes it and starts Pilot Binder with it; the page moves on by itself.
 
-Then sign in as the administrator and open **Server health** (bottom of the menu). It checks every part for real: the service, master key, certificate (what is really served on the port, and its expiry), database, admin account, SharePoint (writes a test file), Microsoft sign-in (asks Entra), email (last test, and a button to send one), backups (last backup, off-site share reachable), virus scanner, the public address, disk space, and that no secret sits in plain text. Each line says what to do when it is not green.
+Then sign in as the administrator and open **Server health** (bottom of the menu). It checks every part for real: the service, master key, certificate (what is really served on the port, and its expiry), database, admin account, SharePoint (writes a test file), Microsoft sign-in (asks Entra), email (last test, and a button to send one), backups (last backup, off-site share reachable), virus scanner, the public address, the signing address (reaches the signing door with no Microsoft sign-in in front), disk space, and that no secret sits in plain text. Each line says what to do when it is not green.
+
+Then open **Admin tools, Go-live checklist**: what must be in place before real pilot records go in (two-step sign-in, the off-site copy, the virus scan, the master key copies checked by two people, a restore drill, the outside security test, and the tests on real phones). Items for IT have a ready-made message to copy.
 
 Next for Flight Ops: **Import spreadsheet** (the Training Master), then **Users and access**.
 
@@ -175,6 +177,16 @@ The assignment can take up to two hours to apply. Then set `PB_MAIL_FROM_GRAPH=p
 
 ### D. Outside access: Entra application proxy
 
+Who needs to reach the binder from outside, and how:
+
+| Who | Company Microsoft account? | How they get in |
+|---|---|---|
+| Pilots and staff | Yes | The main address (D1): Microsoft sign-in first, then the binder. With "Microsoft accounts only" (D3) that is one sign-in. |
+| A Transport Canada inspector, or a pilot without a company account | No | Invite them as a **guest** in Entra (D4). They then pass the same Microsoft sign-in with a code emailed to their own address. |
+| An outside examiner signing one check form | No | The **signing address** (D2): no Microsoft sign-in, and nothing there but signing links. Or they sign in person on a staff tablet. |
+
+#### D1. The main address
+
 1. In the Entra admin centre, under Global Secure Access (Application proxy), download the private network connector and install it on a server **inside** the network that can reach `https://<server>:8443` (it can be this server). It only makes outbound connections; no inbound firewall rule is needed.
 2. Add an on-premises application:
    - Internal URL: `https://<server name>:8443/`
@@ -184,7 +196,41 @@ The assignment can take up to two hours to apply. Then set `PB_MAIL_FROM_GRAPH=p
 3. Assign the Flight Ops groups to the application, and apply the company's conditional access (MFA, compliant or approved device).
 4. The external URL is the address entered in the setup wizard's first step (`PB_PUBLIC_URL`).
 
-If the company prefers its VPN instead, skip this step and publish `https://pilotbinder.example.ca` on the internal DNS only.
+If the company prefers its VPN instead, skip this step and publish `https://pilotbinder.example.ca` on the internal DNS only. Inspectors and outside examiners then cannot reach it from outside: they use it in the office, or the examiner signs in person on a staff tablet.
+
+#### D2. The signing address for outside examiners
+
+The main address asks for a company Microsoft account, which an outside examiner (another company's check pilot, a Transport Canada examiner) does not have, so the emailed signing link would stop there. The signing address is a **second door**: a separate port on the same server that answers only the signing page, its files and the four calls it makes. Sign-in, the binders, the API and everything else answer "not found" there, before any other code runs, and no session cookie is read. The examiner proves who they are with the one-time link and a six-digit code emailed to them (7 days, used once, 5 tries per code).
+
+1. In the setup wizard, Outside access step: fill in the signing address (for example `https://sign.example.ca`) and its port (the main port plus one, 8444, by default). The wizard writes `PB_SIGN_URL` and `PB_SIGN_PORT`, and invitation emails then use that address.
+2. In Entra, add a **second** on-premises application, *Pilot Binder signing*:
+   - Internal URL: `https://<server name>:8444/`
+   - External URL: `https://sign.example.ca/` (custom domain with the TLS certificate, or the `msappproxy.net` address)
+   - Pre-authentication: **Passthrough**.
+   - Users and groups: none needed.
+3. If the connector is on another server, open the port: `New-NetFirewallRule -Name PilotBinder-Signing -DisplayName "Pilot Binder signing (8444)" -Direction Inbound -Protocol TCP -LocalPort 8444 -Action Allow -Profile Domain`.
+4. Server health, **Signing links for outside examiners**, must be green: it opens the address and checks it reaches the signing door with no Microsoft sign-in in front. From a phone on mobile data, `https://sign.example.ca/healthz` shows `{"ok":true,"door":"sign"}` and `https://sign.example.ca/` shows "This address is only for signing links".
+
+Leave it out and outside examiners sign in person, on the tablet of the staff member who signed the step before. The signing address is in the penetration test's scope ([PENTEST-SCOPE.md](PENTEST-SCOPE.md)).
+
+#### D3. How people sign in
+
+When the Microsoft sign-in app is set up (setup step 5), the Outside access step asks:
+
+- **Company Microsoft account only** (`PB_AUTH_MODES=entra`), recommended when every pilot and staff member has a company account or a guest account (D4). Behind the application proxy, people sign in to Microsoft once and go straight into the binder; Microsoft's own two-step sign-in applies. There are no binder passwords, so no "forgot password" or reset links: welcome emails say to open the binder and sign in with Microsoft. Admins keep one **emergency sign-in** for when Microsoft is down (the link under the Microsoft button, or `/signin?admin`): their binder password plus their authenticator code, admins only, and every use alerts the other admins. Keep that password in the company vault.
+- **Microsoft account, or an email and binder password** (`PB_AUTH_MODES=entra,local`), for when some people have no Microsoft account and are not guests. People with a password sign in to Microsoft (the proxy) and then to the binder.
+
+The administrator from setup step 2 must sign in with the Microsoft account for the same email when Microsoft only is chosen; check it exists before Finish.
+
+#### D4. Guests: inspectors and pilots without a company account
+
+Microsoft's guest accounts (Entra B2B) let someone use their own email to pass the company sign-in, with a code Microsoft emails them. Application proxy supports guests ([Microsoft: B2B users and on-premises apps](https://learn.microsoft.com/entra/external-id/hybrid-cloud-to-on-premises)). Guests are billed as External ID monthly active users, with the first 50,000 a month free ([pricing](https://learn.microsoft.com/entra/external-id/external-identities-pricing)); the tenant may need linking to an Azure subscription for that.
+
+1. Entra admin centre, Users, **New user, Invite external user**: their email, display name, and a message such as "Transport Canada inspection, access to the Pilot Binder until 31 January".
+2. Add them to the group assigned to the Pilot Binder application (D1 step 3). Conditional Access applies to guests too.
+3. In the binder, Users and access: add them with the **same email**. An inspector is an **Auditor** with an end date (read-only, until that date); a pilot without a company account is onboarded in the Library as usual.
+4. They open the binder's address, choose their email at Microsoft, enter the code Microsoft emails them, and land in the binder. With Microsoft accounts only (D3) that is the only sign-in; otherwise they also set the binder password from the welcome email.
+5. After the inspection, the auditor access ends by itself on its end date; remove the guest in Entra too.
 
 ### E. Checks by hand
 
@@ -192,13 +238,15 @@ If the company prefers its VPN instead, skip this step and publish `https://pilo
 |---|---|
 | HTTPS only | `http://` on port 8443 refuses; the browser shows the company certificate. |
 | Sign-in with Microsoft | From outside, go to the external URL, sign in, land on the dashboard. |
+| Signing address | From a phone on mobile data, `https://sign.example.ca/healthz` shows `{"ok":true,"door":"sign"}` and `https://sign.example.ca/` shows "This address is only for signing links". |
+| Guest sign-in | A test guest (D4) added as an auditor signs in from a phone on mobile data with Microsoft's emailed code. |
 | Two-step for local accounts | A local staff account is asked for an authenticator code. |
 | Upload reaches SharePoint | Add a record with a PDF on a test pilot; it shows in the site under `Pilot Binders\<Pilot>\<NN Section>` within 5 minutes. |
 | Pilots don't see documents | Sign in as a pilot on a phone: dates only. |
 | Audit chain | Admin settings, Audit log, "Check the chain" says all entries check out. |
 | Backup and restore test | `.\pb.ps1 backup` then `.\pb.ps1 verify-backup` both report OK. |
 | Off-site copy | `.\pb.ps1 offsite --full` reports GOOD; `/healthz/backup` answers 200. |
-| Email | Reminders, "What would go out": then wait for the morning run, or invite a test user. |
+| Email | Reminders, "Who hears what": then wait for the morning run, or invite a test user. |
 
 ## Linux
 

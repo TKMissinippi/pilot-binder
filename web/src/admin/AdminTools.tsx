@@ -43,7 +43,7 @@ export function AdminTools({ tools, groups }: { tools: Tool[]; groups: readonly 
 
   return (
     <div className="col" style={{ gap: 20 }}>
-      <div><h1>Admin tools</h1><div className="muted small">Setup, people and records screens. Only admins see this page.</div></div>
+      <div><h1>Admin tools</h1><div className="muted small">Setup, people and records.</div></div>
       {st.error && <div className="flash err">Couldn't load the status of each tool: {st.error}</div>}
       {attention.length > 0 && (
         <section className="card tool-list attention" aria-label="Needs attention">

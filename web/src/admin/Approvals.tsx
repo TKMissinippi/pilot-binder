@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 
 interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null;
@@ -46,7 +46,7 @@ export function Approvals({ me }: { me: Me }) {
 
   return (
     <>
-      <div><h1>Approval queue</h1><div className="muted small">Nobody approves a record they entered. Approving files it in the binder; sending back tells the pilot why.</div></div>
+      <div><h1>Approval queue</h1><div className="muted small">You can't approve a record you entered yourself.</div></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       {(pc.data?.length ?? 0) > 0 && (
@@ -100,7 +100,7 @@ export function Approvals({ me }: { me: Me }) {
                     onUse={() => setNote(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
                 </div>
               )}
-              {sel.explanation && <div className="small muted">{sel.explanation}</div>}
+              <HowWorkedOut text={sel.explanation} />
               {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
               {sel.note && <div className="small">Note: {sel.note}</div>}
               {!sel.override_reason && (
