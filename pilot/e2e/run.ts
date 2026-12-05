@@ -21,6 +21,8 @@ import { buildApp } from '../../server/src/app.js';
 import { memoryMailer } from '../../server/src/lib/mailer.js';
 import { LocalStore } from '../../server/src/storage/local.js';
 import { seedDemo } from '../../server/src/lib/demo.js';
+import { writeY4m, scenePixels } from './fake-video';
+import { desks, card, type SceneOpts } from '../test/scenes';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -485,6 +487,92 @@ await check('the tab bar stays pinned to the bottom while scrolling, when the sc
   // Going to another tab starts at the top of that screen.
   await page.getByRole('link', { name: 'Reminders' }).click();
   assert.equal(await page.locator('main').evaluate((m) => m.scrollTop), 0, 'new screen starts at the top');
+});
+
+// A business card lying on a white desk, shot with the phone upright (the case that came out uncropped and grey).
+const CARD_SCENE: SceneOpts = {
+  w: 720, h: 1280, doc: card, desk: desks.white, shadow: true, light: 0.2, noise: 6,
+  quad: [{ x: 95, y: 420 }, { x: 640, y: 395 }, { x: 655, y: 735 }, { x: 80, y: 760 }],
+};
+/** The scene as a JPEG, made in the browser. */
+async function scenePhoto(p: Page, o: SceneOpts): Promise<Buffer> {
+  const b64 = await p.evaluate(({ w, h, data }) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+  }, { w: o.w, h: o.h, data: [...scenePixels(o)] });
+  return Buffer.from(b64, 'base64');
+}
+/** Share of a page image that is white paper, and of it that is near-black ink. */
+async function pageLook(p: Page) {
+  return p.locator('.thumbs img').last().evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext('2d')!; x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    let white = 0, grey = 0, n = 0;
+    for (let i = 0; i < d.length; i += 16) { n++; if (d[i] > 235) white++; else if (d[i] > 60) grey++; }
+    return { w: img.naturalWidth, h: img.naturalHeight, white: white / n, grey: grey / n };
+  });
+}
+
+await check('scanner: a white card on a white desk is found, straightened, and comes out white with dark text', async () => {
+  await page.goto('/pilot/scan'); // still signed in from the check before
+  await page.getByTestId('pick-photos').setInputFiles({ name: 'card.jpg', mimeType: 'image/jpeg', buffer: await scenePhoto(page, CARD_SCENE) });
+  await page.getByText('Edges found.').waitFor();
+  await shot(page, '19-card-edges-found');
+  await page.getByRole('button', { name: 'Use page' }).click();
+  await page.getByText('1 page', { exact: true }).waitFor();
+  const look = await pageLook(page);
+  await shot(page, '20-card-page');
+  assert.ok(look.w > look.h * 1.4, `card comes out landscape, cropped to the card (${look.w}x${look.h})`);
+  assert.ok(look.white > 0.45, `paper is white, not grey (${JSON.stringify(look)})`);
+  await page.getByRole('button', { name: 'Remove page 1' }).click();
+  await page.waitForTimeout(300);
+});
+
+await check('live camera: outlines the document it sees and takes the photo by itself when held still', async () => {
+  const feed = path.join(dir, 'card.y4m');
+  writeY4m(feed, CARD_SCENE);
+  const b = await chromium.launch({ headless: true, executablePath: process.env.PB_E2E_CHROME || undefined, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${feed}`] });
+  try {
+    const c = await b.newContext({ ...phone, userAgent: devices['Pixel 7'].userAgent, baseURL: base, permissions: ['camera'] });
+    const p = await c.newPage();
+    await signIn(p);
+    await p.getByTestId('overall').waitFor();
+    await p.goto('/pilot/scan');
+    await p.getByRole('button', { name: 'Open camera' }).click();
+    await p.getByTestId('live-outline').waitFor({ timeout: 10_000 });
+    // The outline sits on the card's corners (screen = video scaled to cover the space, centred).
+    const err = await p.evaluate((truth) => {
+      const v = document.querySelector('.camera video') as HTMLVideoElement;
+      const k = Math.max(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
+      const ox = (v.clientWidth - v.videoWidth * k) / 2, oy = (v.clientHeight - v.videoHeight * k) / 2;
+      const pts = document.querySelector('[data-testid=live-outline] polygon')!.getAttribute('points')!.split(' ').map((s) => s.split(',').map(Number));
+      return Math.max(...pts.map(([x, y], i) => Math.hypot((x - ox) / k - truth[i].x, (y - oy) / k - truth[i].y)));
+    }, CARD_SCENE.quad);
+    assert.ok(err < 20, `live outline on the card's corners (off by ${err.toFixed(1)} video pixels)`);
+    await shot(p, '21-live-outline');
+    // Auto is on: no button pressed, the crop screen opens with the edges already on the card.
+    await p.getByText('Edges found.').waitFor({ timeout: 10_000 });
+    await shot(p, '22-auto-captured');
+    await p.getByRole('button', { name: 'Use page' }).click();
+    await p.getByRole('button', { name: 'Done' }).click();
+    await p.getByText('1 page', { exact: true }).waitFor();
+    const look = await pageLook(p);
+    assert.ok(look.w > look.h * 1.4 && look.white > 0.45, `straightened white card (${JSON.stringify(look)})`);
+    await p.getByRole('button', { name: 'Remove page 1' }).click();
+    await p.waitForTimeout(300);
+    // With Auto off, nothing is taken until the button is pressed.
+    await p.getByRole('button', { name: 'Open camera' }).click();
+    await p.getByRole('button', { name: 'Take the photo automatically' }).click();
+    await p.getByTestId('live-outline').waitFor({ timeout: 10_000 });
+    await p.waitForTimeout(2500);
+    assert.equal(await p.getByText('Edges found.').count(), 0, 'no photo taken with Auto off');
+    await p.getByRole('button', { name: 'Take photo' }).click();
+    await p.getByText('Edges found.').waitFor();
+    await c.close();
+  } finally { await b.close(); }
 });
 
 await check('no script errors on any screen', async () => {

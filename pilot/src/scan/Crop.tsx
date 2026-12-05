@@ -8,7 +8,9 @@ import { insetQuad, type Pt, type Quad } from './geometry';
  */
 export function Crop({ photo: initial, onDone, onCancel }: { photo: Photo; onDone: (p: Page) => void; onCancel: () => void }) {
   const [photo, setPhoto] = useState(initial);
-  const [quad, setQuad] = useState<Quad>(() => findPage(initial));
+  const [first] = useState(() => findPage(initial));
+  const [quad, setQuad] = useState<Quad>(first.quad);
+  const [found, setFound] = useState(first.found);
   const [clean, setClean] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -61,7 +63,8 @@ export function Crop({ photo: initial, onDone, onCancel }: { photo: Photo; onDon
   async function rotate() {
     const r = rotatePhoto(photo);
     setPhoto(r);
-    setQuad(findPage(r));
+    const f = findPage({ ...r, hint: null });
+    setQuad(f.quad); setFound(f.found);
   }
   async function save() {
     setBusy(true); setErr(null);
@@ -89,6 +92,7 @@ export function Crop({ photo: initial, onDone, onCancel }: { photo: Photo; onDon
           )}
         </div>
       </div>
+      <p className="crop-note" role="status">{found ? 'Edges found. Drag a corner if it is not quite right.' : 'Could not find the page edges. Drag each corner onto a corner of the page.'}</p>
       {err && <div className="flash err">{err}</div>}
       <div className="crop-tools">
         <button className="btn ghost" onClick={rotate} disabled={busy}>↻ Turn</button>
