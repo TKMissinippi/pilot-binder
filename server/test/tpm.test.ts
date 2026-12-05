@@ -25,7 +25,8 @@ const TPM: Record<string, [Rule, string]> = {
   'Heavy lifting course certificate': R(24, '10.1 AOSH 24 months (loading & lifting)'),
   'Work Place Emergency & Fire protection': R(24, '10.1 AOSH 24 months'),
   'Work Place – YWG course certificate': R(24, '10.1 AOSH 24 months'),
-  'Aeromedical certificate and exam': I('10.1 Aeromedical Training initial only; 6.2 medevac pilots', { fleets: ['BE20'], all: ['Medevac'] }),
+  // Medevac pilots on any aircraft (Taiyo, 5 Dec 2026): the Medevac tag alone decides, so no fleet is named.
+  'Aeromedical certificate and exam': I('10.1 Aeromedical Training initial only; 6.2 medevac pilots', { fleets: [], all: ['Medevac'] }),
   'Company Indoctrination certificate': I('10.1 initial only'),
   'Survival course certificate': I('10.1 Survival Equipment initial only'),
   'Disabilities course certificate': R(36, '10.1 Disabilities-Related Services 36 months'),
@@ -195,6 +196,8 @@ describe('Training Master import', () => {
     expect(get('Aeromedical certificate and exam').rule).toBe('initial');
     expect(get('Aeromedical certificate and exam').personal).toBe(true);
     expect(get('G1 Critical Incident Reporting').personal).toBe(false);
+    // MED: every medevac pilot, whatever aircraft (the BE20-only MED columns are not read as a fleet limit).
+    expect(get('G1 Critical Incident Reporting')).toMatchObject({ any: [], all: ['Medevac'] });
     expect(get('CPR / First Aid')).toMatchObject({ rule: 'recurrent', months: 36, strict: false });
   });
 });

@@ -4,8 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (Taiyo, 5 December)
+- **Medevac on any aircraft**: the Medevac tag now makes someone a medevac pilot whatever they fly, and assigns the medevac training (aeromedical certificate and exam, respirator, G1–G5, Blaze 200, OB-30). Before, it only did anything for BE20 Captain and BE20 F/O. The Training Master import reads MED rows the same way.
+- **Aeromedical licence – Pilot 2026** replaces the medevac-only "Aeromedical licence" and is required for every pilot. Records already filed under the old name stay with it.
+- Existing databases are moved over once on the next start, and pilots' training is re-synced (when auto-sync is on).
+
 ### Fixed (Render beta test, 5 December)
-- **Tags that change nothing now say why**: giving Medevac to a C550 pilot saved with no change and the message "Auto-sync is off or nothing changed", although auto-sync was on. Medevac training is for BE20 Captain and BE20 F/O only (Training Master; TPM 6.2), and right seat conversion for captains only (TPM 6.20). The tag editor now lists the items such a tag points at and what else they need ("10 items need BE20 Captain or BE20 F/O"), and the save message says "No training changed" plus why, mentioning auto-sync only when it is really off. Which items a tag assigns is unchanged.
+- **Tags that change nothing now say why**: giving Medevac to a C550 pilot saved with no change and the message "Auto-sync is off or nothing changed", although auto-sync was on. Medevac training is for BE20 Captain and BE20 F/O only (Training Master; TPM 6.2), and right seat conversion for captains only (TPM 6.20). The tag editor now lists the items such a tag points at and what else they need ("10 items need BE20 Captain or BE20 F/O"), and the save message says "No training changed" plus why, mentioning auto-sync only when it is really off. Right seat on an F/O, for example, now says the conversion needs a captain's position.
 - **Beta reminders**: on a fresh or reset beta the scheduler sent the day's reminders five seconds after start, so "Send today's reminders now" (step 6 of the beta help) sent nothing. The demo seed now leaves today's reminders for the button; tomorrow's run is automatic.
 - **Staff app install**: its manifest link now sends cookies (`crossorigin="use-credentials"`, as the pilot app's already did), so it loads behind the beta access code and Microsoft App Proxy.
 - **Approval queue**: a photo showed at full size in the preview box, only its top-left corner visible. Photos are now fitted to the box; PDFs are unchanged.
