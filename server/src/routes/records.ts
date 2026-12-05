@@ -58,7 +58,9 @@ export async function recordRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const { r, c } = recordCtx(id);
     g.allow(req, 'record.view', c);
-    if (r.entered_by === req.actor!.id) throw new HttpError(403, 'You entered this record, so someone else must approve it.');
+    // Their own entry: only where their access is set to approve its own entries (Access levels), and it is marked.
+    const ownEntry = r.entered_by === req.actor!.id;
+    if (ownEntry && !ctx.policy.can(req.actor!, 'record.approve', c)) throw new HttpError(403, 'You entered this record, so someone else must approve it.');
     const a = g.allow(req, 'record.approve', c);
     // fix: approving with the date on the document instead of the one entered (only when approving).
     const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional(),
@@ -67,10 +69,10 @@ export async function recordRoutes(app: FastifyInstance) {
     if (b.fix?.completedOn && b.fix.completedOn > today()) throw new HttpError(400, 'The completed date cannot be in the future.');
     const out = db.transaction(() => {
       const fixed = b.fix ? fixPendingDates(db, key, id, b.fix, a.name) : null;
-      return { ...decideRecord(db, id, a.id, b.approve, b.note), fixed };
+      return { ...decideRecord(db, id, a.id, b.approve, b.note, { ownEntry }), fixed };
     })();
     if (out.fixed?.changed.length) g.log(req, 'record.date_corrected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, changed: out.fixed.changed, before: out.fixed.before, expiresOn: out.fixed.expiresOn });
-    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: out.fixed?.expiresOn ?? r.expires_on, note: b.note });
+    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: out.fixed?.expiresOn ?? r.expires_on, note: b.note, ...(ownEntry ? { ownEntry: true } : {}) });
     return { status: out.status, expiresOn: out.fixed?.expiresOn ?? r.expires_on };
   });
 
@@ -81,8 +83,9 @@ export async function recordRoutes(app: FastifyInstance) {
       try {
         const { r, c } = recordCtx(id);
         if (!req.actor || !ctx.policy.can(req.actor, 'record.approve', c)) { skipped.push({ id, why: r.entered_by === req.actor?.id ? 'you entered it' : 'not allowed' }); continue; }
-        db.transaction(() => decideRecord(db, id, req.actor!.id, true))();
-        g.log(req, 'record.approved', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, batch: true });
+        const ownEntry = r.entered_by === req.actor.id; // allowed above only where their access is set to
+        db.transaction(() => decideRecord(db, id, req.actor!.id, true, undefined, { ownEntry }))();
+        g.log(req, 'record.approved', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, batch: true, ...(ownEntry ? { ownEntry: true } : {}) });
         done.push(id);
       } catch (e) { skipped.push({ id, why: (e as Error).message }); }
     }

@@ -1,6 +1,8 @@
 // Expiry rules as the admin sees them when entering a record: recurrent (valid to the 1st, strict, renewal
 // window), medicals by age and type of flying, printed document dates, overrides, and the status colours.
-import { test, expect, ADMIN, CHIEF, fmt, pageAs, signIn, today, uniq } from '../lib';
+import { test, expect, ADMIN, CHIEF, fmt, pageAs, signIn, today, uniq, adminsNeedSomeoneElse } from '../lib';
+
+adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
 
 async function setup() {
   const admin = await signIn(ADMIN);

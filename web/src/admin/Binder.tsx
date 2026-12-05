@@ -20,11 +20,11 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const sync = useAction();
   const reinstate = useAction();
   const admin = me.role === 'admin';
-  const canEnter = me.role !== 'auditor';
-  const canSign = ['admin', 'chief_pilot', 'training_captain'].includes(me.role);
 
   if (!b.data) return <Loading error={b.error} />;
   const p = b.data;
+  const canEnter = p.can.enter;
+  const canSign = p.can.sign;
   const given = p.tags.filter((t) => t.how === 'given');
   const positions = p.tags.filter((t) => t.kind === 'combined').map((t) => t.how === 'given' ? `${t.name} (set directly)` : `${t.name} (from ${t.components.join(' + ')})`);
   const done = (msg: string) => { setModal(null); setFlash(msg); b.reload(); };
@@ -44,10 +44,10 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <a className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download>Audit pack (PDF)</a>
+          {p.can.auditPack && <a className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download>Audit pack (PDF)</a>}
           {canSign && p.status === 'active' && <button className="btn" onClick={() => navigate(`/pilots/${pilotId}/check`)}>Sign a check form</button>}
           {admin && p.status === 'active' && <button className="btn" onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
-          {admin && (p.status === 'active'
+          {p.can.offboard && (p.status === 'active'
             ? <button className="btn danger" onClick={() => setModal({ kind: 'offboard' })}>Offboard</button>
             : <button className="btn" disabled={reinstate.busy} onClick={async () => { if (await reinstate.run(() => api.post(`/pilots/${pilotId}/reinstate`))) done(`${p.name} reinstated.`); }}>Reinstate</button>)}
         </div>
@@ -70,7 +70,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
 
       <div className="row between">
       <div className="chips" role="tablist">
-        {([['binder', 'Binder'], ['profile', 'Personal details'], ['forms', 'Check forms']] as [Tab, string][]).filter(([k]) => k !== 'profile' || me.role !== 'auditor')
+        {([['binder', 'Binder'], ['profile', 'Personal details'], ['forms', 'Check forms']] as [Tab, string][]).filter(([k]) => k !== 'profile' || p.can.profile)
           .map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'binder' && p.canSeeDocuments && (
@@ -91,7 +91,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
       {tab === 'forms' && <Forms pilotId={pilotId} />}
 
-      {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} admin={admin} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} canOverride={p.can.override} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} canCorrect={canEnter && p.status === 'active'} onCorrect={(r) => setModal({ kind: 'record', item: modal.item, replaces: r })} onClose={() => setModal(null)} />}
       {modal?.kind === 'tags' && <TagsModal pilotId={pilotId} given={given.map((t) => t.id)} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'na' && <NaModal pilotId={pilotId} pilot={p.name} item={modal.item} onClose={() => setModal(null)} onDone={done} />}
@@ -198,7 +198,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
 /** The approved version being corrected: a correction is a new record that replaces it once someone else approves it. */
 interface Correcting { id: number; version: number; completed_on: string | null; expires_on: string | null }
 
-function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilotId: number; item: BinderItem; admin: boolean; replaces?: Correcting; onClose: () => void; onDone: (m: string) => void }) {
+function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: { pilotId: number; item: BinderItem; canOverride: boolean; replaces?: Correcting; onClose: () => void; onDone: (m: string) => void }) {
   const [completedOn, setCompletedOn] = useState(replaces ? replaces.completed_on ?? '' : todayIso());
   const [documentExpiry, setDocumentExpiry] = useState(replaces && item.rule === 'document' ? replaces.expires_on ?? '' : '');
   const [note, setNote] = useState('');
@@ -246,9 +246,9 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
           <HowWorkedOut steps={calc.steps} />
         </div>
       )}
-      {admin && (
+      {canOverride && (
         <details>
-          <summary className="small">Set a different expiry (admin, needs a reason)</summary>
+          <summary className="small">Set a different expiry (needs a reason)</summary>
           <label className="check small" style={{ marginTop: 8 }}><input type="checkbox" checked={override.on} onChange={(e) => setOverride({ ...override, on: e.target.checked })} /> Override the calculated date</label>
           {override.on && <div className="split" style={{ marginTop: 8 }}>
             <label className="field"><span>Expiry</span><input type="date" value={override.date} onChange={(e) => setOverride({ ...override, date: e.target.value })} /></label>

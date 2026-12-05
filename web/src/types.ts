@@ -23,6 +23,8 @@ export interface Binder {
   id: number; name: string; status: 'active' | 'offboarded'; licenceType: string; singlePilotPax: boolean; onboardedAt: string | null; offboardedAt: string | null;
   tags: HeldTag[]; overall: Status; progress: Progress; sections: { id: number; num: string; name: string; items: BinderItem[]; progress: Progress }[]; canSeeDocuments: boolean;
   canMarkNa: boolean;
+  /** What this person may do in this binder (set on Access levels); the server checks each again. */
+  can: { enter: boolean; sign: boolean; override: boolean; offboard: boolean; profile: boolean; auditPack: boolean };
   /** Training changes waiting for Sync (auto-sync is off). Empty when in step, or for people who cannot sync. */
   syncPending: SyncChange[];
 }

@@ -131,7 +131,8 @@ describe('permissions on the server', () => {
     expect((await row()).document_mime).toBe('image/jpeg');
   });
 
-  it('nobody approves a record they entered, admins included', async () => {
+  it('with admins set to need someone else, nobody approves a record they entered', async () => {
+    t.twoPeopleForAdmins(); // admins set to "needs someone else" on Access levels
     const admin = await t.login('admin@x.ca');
     const r = await admin.post('/api/records', { pilotId: p1.pid, itemId: ppc, completedOn: '2026-10-02' });
     expect((await admin.post(`/api/records/${r.body.id}/decide`, { approve: true })).status).toBe(403);

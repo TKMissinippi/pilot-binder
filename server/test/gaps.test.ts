@@ -112,6 +112,7 @@ describe('pilots do not start corrections on office-filed records (issue 18)', (
 describe('counts that agree (issue 6)', () => {
   it('the dashboard says how many records this person can approve, the same number as the queue badge', async () => {
     const { p, ppc, licence } = await setup();
+    t.twoPeopleForAdmins();
     const admin = await t.login('admin@x.ca');
     const chief = await t.login('chief@x.ca');
     await admin.post('/api/records', { pilotId: p.pid, itemId: ppc, completedOn: isoDaysFromNow(-5) });
