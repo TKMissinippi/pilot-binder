@@ -8,6 +8,7 @@ import { today } from '../rules/dates.js';
 import { guard, idParam, HttpError } from './util.js';
 import { createRecord, previewExpiry, decideRecord, correctRecord } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
+import { mayOpenDocument } from '../lib/formFlow.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const RecordBody = z.object({
@@ -118,8 +119,8 @@ export async function recordRoutes(app: FastifyInstance) {
     };
     return visible.map((r) => {
       const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
-      const seeDoc = ctx.policy.can(a, 'document.view', c);
-      return { ...r, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null, text_state: ctx.policy.can(a, 'document.view', c) ? r.text_state : null };
+      const seeDoc = ctx.policy.can(a, 'document.view', c) && mayOpenDocument(db, ctx.policy, a, r.document_id);
+      return { ...r, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, text_state: seeDoc ? r.text_state : null };
     });
   });
 }

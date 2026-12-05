@@ -19,8 +19,10 @@ export const FieldDef = z.object({
   place: z.object({ page: z.number().int().min(0).max(199), x: z.number(), y: z.number(), w: z.number().min(0), h: z.number().min(0) }).optional(),
   // Filled in when the form is started: the pilot's details, the examiner's name, today's date.
   bind: z.enum(BINDS).optional(),
-  // Signature boxes: who signs there.
+  // Signature boxes: who signs there (the step's signer, or the candidate in person on that step).
   signer: z.enum(['examiner', 'candidate']).optional(),
+  // Which sign-off step fills this field (0 = the first; see formFlow.ts).
+  step: z.number().int().min(0).max(4).optional(),
 });
 export type FieldDef = z.infer<typeof FieldDef>;
 
@@ -96,9 +98,12 @@ export function decodeSignature(dataUrl: string): Buffer {
   return buf;
 }
 
+/** One signature on a filled form: a step's signer, or the candidate signing in person on that step. */
+export interface Signer { step: number; stepName: string; candidate?: boolean; name: string; png: Buffer; at: string }
+export const signerLabel = (s: Signer) => (s.candidate ? 'Pilot' : s.stepName);
+
 export async function renderFormPdf(o: {
-  template: string; pilot: string; completedOn: string; result: 'pass' | 'fail'; fields: FieldDef[]; data: Record<string, string | boolean>;
-  examiner: string; examinerSig: Buffer; candidateSig?: Buffer | null; signedAt: string;
+  template: string; pilot: string; completedOn: string; result: 'pass' | 'fail'; fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[];
 }) {
   const doc = await PDFDocument.create();
   doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('Pilot Binder');
@@ -119,27 +124,26 @@ export async function renderFormPdf(o: {
   for (const f of o.fields) line(f.label, typeof o.data[f.key] === 'boolean' ? (o.data[f.key] ? 'Yes' : 'No') : String(o.data[f.key] || '—'));
   if (y < 200) { page = doc.addPage([595.28, 841.89]); y = 800; }
   y -= 16;
-  const ex = await doc.embedPng(o.examinerSig);
-  const s1 = Math.min(220 / ex.width, 70 / ex.height);
-  page.drawText('Examiner', { x: 42, y, size: 9, font: bold });
-  page.drawImage(ex, { x: 42, y: y - 78, width: ex.width * s1, height: ex.height * s1 });
-  page.drawLine({ start: { x: 42, y: y - 82 }, end: { x: 270, y: y - 82 }, thickness: 0.5, color: rgb(0.4, 0.4, 0.4) });
-  page.drawText(clean(`${o.examiner}, ${o.signedAt.replace('T', ' ').slice(0, 16)} UTC`), { x: 42, y: y - 94, size: 8, font });
-  if (o.candidateSig) {
-    const c = await doc.embedPng(o.candidateSig);
-    const s2 = Math.min(220 / c.width, 70 / c.height);
-    page.drawText('Pilot', { x: 320, y, size: 9, font: bold });
-    page.drawImage(c, { x: 320, y: y - 78, width: c.width * s2, height: c.height * s2 });
-    page.drawLine({ start: { x: 320, y: y - 82 }, end: { x: 550, y: y - 82 }, thickness: 0.5, color: rgb(0.4, 0.4, 0.4) });
-    page.drawText(clean(o.pilot), { x: 320, y: y - 94, size: 8, font });
+  // Signatures two to a row, each with its step, name and time.
+  for (let i = 0; i < o.signers.length; i++) {
+    const sg = o.signers[i];
+    const x = i % 2 === 0 ? 42 : 320;
+    if (i % 2 === 0 && i > 0) y -= 120;
+    if (y < 130) { page = doc.addPage([595.28, 841.89]); y = 800; }
+    const img = await doc.embedPng(sg.png);
+    const k = Math.min(220 / img.width, 70 / img.height);
+    page.drawText(clean(signerLabel(sg)), { x, y, size: 9, font: bold });
+    page.drawImage(img, { x, y: y - 78, width: img.width * k, height: img.height * k });
+    page.drawLine({ start: { x, y: y - 82 }, end: { x: x + 228, y: y - 82 }, thickness: 0.5, color: rgb(0.4, 0.4, 0.4) });
+    page.drawText(clean(`${sg.name}, ${sg.at.replace('T', ' ').slice(0, 16)} UTC`), { x, y: y - 94, size: 8, font });
   }
   return Buffer.from(await doc.save());
 }
 
 // ---------- Templates, versions and blank PDF forms ----------
 
-export interface TemplateRow { id: number; name: string; item_id: number | null; fields: string; status: 'draft' | 'published' | 'retired'; pdf_sha256: string | null; current_version: number | null; changed: number; updated_at: string | null }
-export interface VersionRow { id: number; template_id: number; version: number; name: string; item_id: number | null; fields: string; pdf_sha256: string | null; published_by: number | null; published_at: string }
+export interface TemplateRow { id: number; name: string; item_id: number | null; fields: string; status: 'draft' | 'published' | 'retired'; pdf_sha256: string | null; current_version: number | null; changed: number; updated_at: string | null; workflow: string | null }
+export interface VersionRow { id: number; template_id: number; version: number; name: string; item_id: number | null; fields: string; pdf_sha256: string | null; published_by: number | null; published_at: string; workflow: string | null }
 
 /** Keeps a blank form (once per distinct file) and returns its fingerprint. */
 export function putFormFile(db: DB, key: Buffer, o: { pdf: Buffer; pages: { w: number; h: number }[]; filename: string; by: number }) {
@@ -180,8 +184,8 @@ export function publishTemplate(db: DB, id: number, by: number): number {
     const fields = JSON.parse(t.fields) as FieldDef[];
     if (!fields.length) throw Object.assign(new Error('Add at least one field first.'), { statusCode: 400 });
     const v = (t.current_version ?? 0) + 1;
-    db.prepare('INSERT INTO form_template_versions (template_id, version, name, item_id, fields, pdf_sha256, published_by, published_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(id, v, t.name, t.item_id, t.fields, t.pdf_sha256, by, new Date().toISOString());
+    db.prepare('INSERT INTO form_template_versions (template_id, version, name, item_id, fields, pdf_sha256, published_by, published_at, workflow) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(id, v, t.name, t.item_id, t.fields, t.pdf_sha256, by, new Date().toISOString(), t.workflow);
     db.prepare("UPDATE form_templates SET status = 'published', current_version = ?, changed = 0 WHERE id = ?").run(v, id);
     return v;
   })();
