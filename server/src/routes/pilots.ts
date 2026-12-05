@@ -10,7 +10,7 @@ import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { encryptText, decryptText, sha256 } from '../security/crypto.js';
 import { binderFor, bindersFor, overallStatus, loadCatalog, progressOf, type BinderItem } from '../lib/binder.js';
-import { previewSync, applySync } from '../lib/assignment.js';
+import { previewSync, applySync, waitingItems, previewSwitch, normaliseTags, positionNames, switchText } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
@@ -232,23 +232,50 @@ export async function pilotRoutes(app: FastifyInstance) {
     const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
     return previewSync(db, id, b.tagIds);
   });
+  // Items a tag in this set points at but that stay unassigned, and what else they need ("BE20 Captain or BE20 F/O").
+  app.post('/pilots/:id/tags/waiting', async (req) => {
+    const id = idParam(req);
+    g.allow(req, 'pilots.editTags', { pilotId: id });
+    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    return waitingItems(db, id, b.tagIds);
+  });
+  // What a switch does, in three groups (stays / new / no longer required), worked out by the real binder read.
+  app.post('/pilots/:id/tags/switch-preview', async (req) => {
+    const id = idParam(req);
+    g.allow(req, 'pilots.editTags', { pilotId: id });
+    pilotOr404(id);
+    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    return previewSwitch(db, id, normaliseTags(db, b.tagIds));
+  });
   app.put('/pilots/:id/tags', async (req) => {
     const id = idParam(req);
     g.allow(req, 'pilots.editTags', { pilotId: id });
     pilotOr404(id);
     assertActivePilot(db, id);
-    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    // positions: what the editor shows the office. If the tags would make other positions (four loose tags combining
+    // into a cross product nobody picked), nothing is saved.
+    const b = z.object({ tagIds: z.array(z.number().int()), positions: z.array(z.string()).optional() }).parse(req.body);
+    const tagIds = normaliseTags(db, b.tagIds);
+    const graph = loadTagGraph(db);
+    const after = positionNames(graph, tagIds);
+    if (b.positions && [...b.positions].sort().join('|') !== after.join('|'))
+      throw new HttpError(409, `These tags make ${after.join(', ') || 'no position'}, not ${b.positions.join(', ') || 'no position'}. Choose the positions this pilot holds.`);
     const before = pilotTagIds(db, id);
+    const positionsBefore = positionNames(graph, before);
+    const reason = switchText(graph, before, tagIds);
+    const autoSync = getSettings(db).autoSync;
+    const summary = previewSwitch(db, id, tagIds);
     let recalculated = 0;
     const changes = db.transaction(() => {
       const sppBefore = singlePilotTags(db, id).length > 0;
-      setPilotTags(db, id, b.tagIds);
+      setPilotTags(db, id, tagIds);
       // Gaining or losing a single-pilot tag (C208B Captain) changes the medical rule.
       if ((singlePilotTags(db, id).length > 0) !== sppBefore) recalculated = recalcMedicals(db, key, id, 'single-pilot flying (tags)', req.actor!.id);
-      return getSettings(db).autoSync ? applySync(db, id, 'Tags changed') : [];
+      return autoSync ? applySync(db, id, reason) : [];
     })();
-    g.log(req, 'pilot.tags_changed', 'pilot', id, { before, after: b.tagIds, changes, recalculatedMedicals: recalculated });
-    return { changes, recalculated };
+    const counts = { stay: summary.stays.count, added: summary.added.length, archived: summary.archived.length };
+    g.log(req, 'pilot.tags_changed', 'pilot', id, { before, after: tagIds, positionsBefore, positionsAfter: after, ...(autoSync ? counts : {}), reason, changes, recalculatedMedicals: recalculated });
+    return { changes, recalculated, autoSync, waiting: waitingItems(db, id), summary: autoSync ? summary : null };
   });
   app.post('/pilots/:id/sync', async (req) => {
     const id = idParam(req);
@@ -527,8 +554,12 @@ export async function pilotRoutes(app: FastifyInstance) {
   // ---------- The pilot's own screens ----------
   app.get('/my/binder', async (req) => {
     const a = g.allow(req, 'pilot.view', { pilotId: req.actor?.pilotId ?? -1 });
-    const items = binderView(a, a.pilotId!).filter((i) => i.assignment === 'active');
+    const all = binderView(a, a.pilotId!);
+    const items = all.filter((i) => i.assignment === 'active');
+    // Records for a position the pilot no longer holds (King Air papers after a move to the C550): read-only, kept.
+    const kept = all.filter((i) => i.assignment === 'archived' && (i.record || i.pending));
     return {
+      kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: i.record?.documentId ?? null })),
       overall: overallStatus(items), progress: progressOf(items),
       items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null,
         by: i.by, naReason: i.na?.reason ?? null }))

@@ -72,11 +72,16 @@ export function partText(db: DB, key: Buffer, batchId: number, pages: number[]):
 
 /** What a document looks like (among the pilot's own items, if the pilot is known) and the dates printed on it. */
 export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: number[], pilotId: number | null, today: string): Suggestions & { sectionId: number | null } {
-  const items = (pilotId != null
-    ? db.prepare("SELECT i.id, i.name, i.section_id FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.pilot_id = ? AND a.status = 'active'").all(pilotId)
-    : db.prepare('SELECT id, name, section_id FROM training_items').all()) as { id: number; name: string; section_id: number }[];
-  const s = suggest(partText(db, key, batchId, pages), items, today);
-  return { ...s, sectionId: s.item ? items.find((i) => i.id === s.item!.id)!.section_id : null };
+  type Row = { id: number; name: string; section_id: number };
+  const own = (status: string) => db.prepare('SELECT i.id, i.name, i.section_id FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.pilot_id = ? AND a.status = ?').all(pilotId, status) as Row[];
+  const items = pilotId != null ? own('active') : db.prepare('SELECT id, name, section_id FROM training_items').all() as Row[];
+  const text = partText(db, key, batchId, pages);
+  let s = suggest(text, items, today);
+  let pool = items;
+  // Old paper from a position the pilot no longer holds (King Air papers after a move to the C550) still files, onto the
+  // item kept on file. Their current items are tried first.
+  if (pilotId != null && !s.item) { const archived = own('archived'); const t = suggest(text, archived, today); if (t.item) { s = { ...t, item: { ...t.item, noLongerRequired: true } }; pool = archived; } }
+  return { ...s, sectionId: s.item ? pool.find((i) => i.id === s.item!.id)!.section_id : null };
 }
 
 // The scan is loaded once and kept for a little while, since documents are usually filed one after another.

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import type { Binder, BinderItem, ExpiryCalc, SyncChange, TagInfo } from '../types';
+import type { Binder, BinderItem, ExpiryCalc, Holds, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
+import { effectiveIds } from '../tags';
 import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
@@ -110,7 +111,8 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
   const secs = useMemo(() => {
     const list: { key: string; label: string; items: BinderItem[]; progress?: Binder['progress'] }[] = b.sections
       .map((s) => ({ key: s.num, label: `${s.num}  ${s.name}`, items: s.items.filter((i) => i.assignment === 'active'), progress: s.progress })).filter((s) => s.items.length);
-    const archived = b.sections.flatMap((s) => s.items.filter((i) => i.assignment === 'archived'));
+    // Archive: items no longer required that hold something (a record or one waiting). One never done is not history.
+    const archived = b.sections.flatMap((s) => s.items.filter((i) => i.assignment === 'archived' && (i.record || i.pending > 0)));
     if (archived.length) list.push({ key: 'archive', label: 'Archive (no longer required)', items: archived });
     return list;
   }, [b]);
@@ -172,9 +174,10 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
             <div className="grow" style={{ flex: '1 1 260px' }}>
               <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
               {i.record?.viaAlternate && <div className="tiny muted">Met by {i.record.viaAlternate}</div>}
+              {i.assignment === 'archived' && <div className="small" style={{ marginTop: 4 }} data-testid="archived-since">No longer required{i.archivedAt ? ` since ${fmt(i.archivedAt.slice(0, 10))}` : ''}{i.archivedReason && /^Tags changed: /.test(i.archivedReason) ? ` (${i.archivedReason.replace(/^Tags changed: /, '')})` : ''}. Kept on file, nothing deleted.</div>}
               {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>
-                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
+                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
             </div>
@@ -187,6 +190,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
               )}
               {/* Blue only where something needs doing, so the eye goes to those rows. */}
               {canEnter && i.assignment === 'active' && !i.na && <button className={`btn small ${NEEDS_ACTION.has(i.status) ? 'primary' : ''}`} onClick={() => onRecord(i)}>Add record</button>}
+              {canEnter && i.assignment === 'archived' && <button className="btn small" onClick={() => onRecord(i)} title="File an older record as history">Add record</button>}
             </div>
           </div>
         ))}
@@ -287,29 +291,104 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
   );
 }
 
+function waitingGroups(w: WaitingItem[]): [string, string[]][] {
+  const m = new Map<string, string[]>();
+  for (const x of w) (m.get(x.needs) ?? m.set(x.needs, []).get(x.needs)!).push(x.itemName);
+  return [...m];
+}
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** What the save did, in words: never "auto-sync is off" when it is on, and why a tag changed nothing. */
+function tagsSavedText(r: { changes: SyncChange[]; autoSync?: boolean; waiting?: WaitingItem[]; summary?: SwitchPreview | null }) {
+  if (r.autoSync === false) return 'Auto-sync is off, so training has not changed yet. Press Sync training now on the binder.';
+  const why = (r.waiting ?? []).length ? ` ${waitingGroups(r.waiting!).map(([needs, names]) => `${plural(names.length, 'item')} still ${names.length === 1 ? 'needs' : 'need'} ${needs}`).join('; ')}.` : '';
+  const sm = r.summary;
+  if (sm && (sm.added.length || sm.archived.length)) {
+    const onFile = sm.added.filter((a) => a.holds !== 'none').length;
+    const forWhat = sm.positionsAfter.length ? ` for ${sm.positionsAfter.join(' + ')}` : '';
+    return `${plural(sm.stays.count, 'item')} stay, ${sm.added.length} new${forWhat}${onFile ? ` (${onFile} already on file)` : ''}, ${sm.archived.length} no longer required and kept on file.${why}`;
+  }
+  return `No training changed.${why}`;
+}
+
+const HOLDS: Record<Holds, string> = { current: 'already on file', due: 'already on file, due soon', expired: 'on file but expired', pending: 'waiting for approval', na: 'not applicable', none: 'to do' };
+
+/** A position: a combined tag that is a Position, or that has a fleet through its parts (as on the server). */
+function isPositionTag(tags: TagInfo[], t: TagInfo): boolean {
+  if (t.kind !== 'combined') return false;
+  if (t.category === 'Position' || t.fleet) return true;
+  const byId = new Map(tags.map((x) => [x.id, x]));
+  const fleet = (id: number, seen = new Set<number>()): boolean => { if (seen.has(id)) return false; seen.add(id); const x = byId.get(id); return !!x && (!!x.fleet || x.components.some((c) => fleet(c, seen))); };
+  return fleet(t.id);
+}
+
 function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given: number[]; onClose: () => void; onDone: (m: string) => void }) {
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
   const [ids, setIds] = useState(given);
-  const [preview, setPreview] = useState<SyncChange[]>([]);
+  const [preview, setPreview] = useState<SwitchPreview | null>(null);
+  const [picked, setPicked] = useState<number[]>([]);
   const { busy, err, run } = useAction();
+  const all = tags.data ?? [];
+  const byId = new Map(all.map((t) => [t.id, t]));
+  // Two or more aircraft with both seats ticked as loose tags would make every aircraft x seat position. Ask which.
+  const looseAir = ids.filter((id) => byId.get(id)?.category === 'Aircraft');
+  const looseSeat = ids.filter((id) => byId.get(id)?.category === 'Seat');
+  const ambiguous = looseAir.length >= 2 && looseSeat.length >= 2;
+  const candidates = ambiguous ? all.filter((t) => t.kind === 'combined' && t.category === 'Position' && t.components.length > 0 && t.components.every((c) => looseAir.includes(c) || looseSeat.includes(c))) : [];
+  const eff = effectiveIds(all, ids);
+  const positions = all.filter((t) => eff.has(t.id) && isPositionTag(all, t)).map((t) => t.name).sort();
   useEffect(() => {
-    const h = setTimeout(() => { api.post<SyncChange[]>(`/pilots/${pilotId}/tags/preview`, { tagIds: ids }).then(setPreview, () => {}); }, 250);
+    if (ambiguous) { setPreview(null); return; }
+    const h = setTimeout(() => { api.post<SwitchPreview>(`/pilots/${pilotId}/tags/switch-preview`, { tagIds: ids }).then(setPreview, () => {}); }, 250);
     return () => clearTimeout(h);
-  }, [ids, pilotId]);
-  const add = preview.filter((c) => c.change !== 'archived'); const arch = preview.filter((c) => c.change === 'archived');
-  async function save() {
-    const r = await run(() => api.put<{ changes: SyncChange[] }>(`/pilots/${pilotId}/tags`, { tagIds: ids }));
-    if (r) onDone(`Tags saved. ${r.changes.length ? `${r.changes.filter((c) => c.change !== 'archived').length} items assigned and ${r.changes.filter((c) => c.change === 'archived').length} archived.` : 'Auto-sync is off or nothing changed. If training needs to change, press Sync training now on the binder.'}`);
+  }, [ids, pilotId, ambiguous]);
+  function usePicked() {
+    setIds([...ids.filter((id) => !looseAir.includes(id) && !looseSeat.includes(id)), ...picked]);
+    setPicked([]);
   }
+  async function save() {
+    const r = await run(() => api.put<{ changes: SyncChange[]; autoSync: boolean; waiting: WaitingItem[]; summary: SwitchPreview | null }>(`/pilots/${pilotId}/tags`, { tagIds: ids, positions }));
+    if (r) onDone(`Tags saved. ${tagsSavedText(r)}`);
+  }
+  const rightSeat = all.find((t) => t.name === 'Right seat');
+  const rightSeatIdle = !!rightSeat && ids.includes(rightSeat.id) && !positions.some((p) => / Captain$/.test(p)) && positions.length > 0;
+  const dropped = preview ? preview.positionsBefore.filter((p) => !preview.positionsAfter.includes(p)) : [];
+  const onFile = preview ? preview.added.filter((a) => a.holds !== 'none').length : 0;
   return (
     <Modal title="Edit tags" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
       {!tags.data ? <Loading error={tags.error} /> : <TagPicker tags={tags.data} value={ids} onChange={setIds} />}
-      <div className="split">
-        <div><h3>Will be assigned ({add.length})</h3><ul className="small" style={{ paddingLeft: 18 }}>{add.map((c) => <li key={c.itemId}>{c.itemName}{c.change === 'restored' ? ' (restored from archive)' : ''}</li>)}</ul></div>
-        <div><h3>Will be archived ({arch.length})</h3><ul className="small" style={{ paddingLeft: 18 }}>{arch.map((c) => <li key={c.itemId}>{c.itemName}</li>)}</ul><div className="tiny muted">Archived items keep their records for audits.</div></div>
-      </div>
-      <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save tags</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      {ambiguous && (
+        <div className="card col" data-testid="which-positions" style={{ gap: 8, borderColor: 'var(--warn)' }}>
+          <b>Which positions does this pilot hold?</b>
+          <span className="small muted">Two aircraft and both seats are ticked. Pick the positions they actually fly, for example BE20 Captain and C550 Garmin F/O.</span>
+          <div className="chips">{candidates.map((t) => (
+            <button type="button" key={t.id} className={`chip ${picked.includes(t.id) ? 'on' : ''}`} aria-pressed={picked.includes(t.id)} onClick={() => setPicked(picked.includes(t.id) ? picked.filter((x) => x !== t.id) : [...picked, t.id])}>{t.name}</button>
+          ))}</div>
+          <div className="row"><button className="btn primary small" disabled={!picked.length} onClick={usePicked}>Use these positions</button></div>
+        </div>
+      )}
+      {preview && !ambiguous && (
+        <div className="col" style={{ gap: 10 }} data-testid="switch-preview">
+          {(preview.positionsBefore.join() !== preview.positionsAfter.join()) && <div className="small"><b>{preview.positionsBefore.join(' + ') || 'No position'}</b> → <b>{preview.positionsAfter.join(' + ') || 'No position'}</b></div>}
+          <div className="small" data-testid="stays">Stays required ({preview.stays.count}): {preview.stays.current} on file{preview.stays.attention ? `, ${preview.stays.attention} need attention` : ''}. Nothing changes on these.</div>
+          <div className="split">
+            <div><h3>New{preview.positionsAfter.length ? ` for ${preview.positionsAfter.join(' + ')}` : ''} ({preview.added.length}){onFile ? `, ${onFile} already on file` : ''}</h3>
+              <ul className="small" style={{ paddingLeft: 18 }}>{preview.added.map((c) => <li key={c.itemId}>{c.itemName}: <span className={c.holds === 'none' || c.holds === 'expired' ? '' : 'muted'}>{HOLDS[c.holds]}{c.expiresOn && c.holds !== 'none' ? `, ${c.holds === 'expired' ? 'lapsed' : 'valid to'} ${fmt(c.expiresOn)}` : ''}</span></li>)}</ul></div>
+            <div><h3>No longer required ({preview.archived.length})</h3>
+              <ul className="small" style={{ paddingLeft: 18 }}>{preview.archived.map((c) => <li key={c.itemId}>{c.itemName}{c.hasRecord ? '' : <span className="muted"> (never done)</span>}</li>)}</ul>
+              {preview.archived.length > 0 && <div className="tiny muted">Kept in the binder under Archive. Nothing is deleted.</div>}</div>
+          </div>
+          {dropped.length > 0 && <div className="tiny muted">Still flying the {dropped.join(' and ')}? Keep that position until they stop: its training stops being tracked when you save.</div>}
+          {preview.waiting.length > 0 && (
+            <div className="small" data-testid="tags-waiting">
+              <h3>Not assigned: needs another tag ({preview.waiting.length})</h3>
+              <ul style={{ paddingLeft: 18 }}>{waitingGroups(preview.waiting).map(([needs, names]) => <li key={needs}>{plural(names.length, 'item needs', 'items need')} <b>{needs}</b>: {names.join(', ')}</li>)}</ul>
+            </div>
+          )}
+          {rightSeatIdle && <div className="small row" style={{ gap: 8 }}>Right seat applies to captains only. <button type="button" className="btn small" onClick={() => setIds(ids.filter((x) => x !== rightSeat!.id))}>Remove Right seat</button></div>}
+        </div>
+      )}
+      <div className="row"><button className="btn primary" disabled={busy || ambiguous} onClick={save}>Save tags</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }

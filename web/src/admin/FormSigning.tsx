@@ -194,7 +194,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
           </>
         ) : step != null && sub.canSign ? (
           <>
-            <div className="split">
+            <div className={candidateBox ? 'split' : 'sign-one'}>
               <div className="col" style={{ gap: 6 }}><span className="small"><b>{sub.steps[step].name}: {me.name}</b></span><SignaturePad ref={signer} label="Your signature" /></div>
               {candidateBox && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {sub.pilot}</b> {candidateBox.required ? '(required on this step)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
             </div>

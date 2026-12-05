@@ -81,7 +81,8 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 .viewfinder .frame { position: absolute; inset: 6%; border: 2px dashed rgba(255,255,255,.7); border-radius: 8px; pointer-events: none; }
 .thumbs { display: flex; gap: 8px; overflow-x: auto; } .thumbs img { height: 96px; border-radius: 6px; border: 1px solid var(--line); }
 canvas.sign { width: 100%; height: 160px; border: 1px dashed #98A2B3; border-radius: 8px; touch-action: none; background: #fff; }
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
+/* Two columns; minmax(0, …) so a long choice in a drop-down can't push its column past the card's edge. */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; } @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
 iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 8px; }
 .doc-img { display: flex; align-items: center; justify-content: center; width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 8px; background: #F4F6F8; overflow: hidden; }
 .doc-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -339,3 +340,34 @@ details.how .steps, details.how > div { margin-top: 4px; }
 .found-list .check { display: flex; gap: 8px; align-items: flex-start; }
 .form-box.found-box { border: 1.5px dashed rgba(18, 128, 92, .9); background: rgba(18, 183, 106, .16); }
 .form-box.found-box.drop { border-color: rgba(102, 112, 133, .5); background: transparent; }
+
+/* Tablets (phase 10). A drop-down is never wider than its box: long binder item names are cut short inside it. */
+.field select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+/* Grades 1 to 4: four buttons in a row, one tap each, the number big and its meaning under it. */
+.grades { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); border: 1px solid #C9CFD8; border-radius: 8px; overflow: hidden; background: #fff; }
+.grades button { min-height: 48px; padding: 6px 8px; border: 0; border-left: 1px solid #E4E7EC; background: #fff; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font: inherit; text-align: center; line-height: 1.15; }
+.grades button:first-child { border-left: 0; }
+.grades button b { font-size: 17px; }
+.grades button span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.grades button.on { background: var(--nav); color: #fff; }
+.grades button.on span { color: #DCE3EA; }
+.grades button:disabled { cursor: default; opacity: .45; }
+.grades button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* The form editor: on a laptop the fields beside the form, which stays in view while the list scrolls. On a tablet
+   (either way up) side by side leaves both too narrow to read or to drag a box with a finger, so the form comes
+   first at the full width, above the list, instead of 18 fields down. */
+.form-edit { display: flex; gap: 20px; align-items: flex-start; }
+.form-edit-fields { flex: 1 1 520px; min-width: 0; }
+.form-edit-pdf { flex: 1 1 420px; min-width: 0; position: sticky; top: 12px; }
+@media (max-width: 1180px) {
+  .form-edit { flex-direction: column; align-items: stretch; }
+  .form-edit-pdf { order: -1; position: static; }
+}
+/* One signature on its own: the full width of a tablet, not half of it. */
+.sign-one { max-width: 720px; }
+/* With a finger: bigger corner handles to resize a box, and a bigger target than the drawn square. */
+@media (pointer: coarse) {
+  .form-box-handle { width: 18px; height: 18px; right: -9px; bottom: -9px; border-radius: 4px; }
+  .form-box-handle::after { content: ''; position: absolute; inset: -10px; }
+  .grades button { min-height: 56px; }
+}

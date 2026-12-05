@@ -112,6 +112,28 @@ export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlin
           </Wrap>
         );
       })}
+      {(binder.kept ?? []).length > 0 && (
+        <details className="group" data-testid="kept-on-file">
+          <summary><h2>Kept on file <span className="muted">({binder.kept!.length})</span></h2></summary>
+          <p className="group-note">No longer required for your current position. Nothing was deleted: these records stay in your binder.</p>
+          <ul className="list">
+            {binder.kept!.map((i) => (
+              <li key={i.itemId}>
+                <div className="list-row">
+                  <span className="grow">
+                    <span className="row-title">{i.name}</span>
+                    <span className="row-sub">
+                      {i.expiresOn ? <>{(i.daysLeft ?? 0) < 0 ? 'Lapsed' : 'Valid to'} {fmt(i.expiresOn)}</> : i.completedOn ? <>Done {fmt(i.completedOn)}</> : 'Sent, waiting for approval'}
+                      {i.since && <> · not required since {fmt(i.since.slice(0, 10))}</>}
+                    </span>
+                  </span>
+                  <Badge s="on_file" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {!items.length && <p className="muted center">Nothing has been assigned to you yet.</p>}
     </div>
   );

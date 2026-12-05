@@ -1,0 +1,48 @@
+// One-time changes to the training requirements already in a database, each run once and remembered in settings.
+// New installs get the same requirements from the catalog and the Training Master import.
+import type { DB } from '../db/db.js';
+import { POSITION_TAGS } from './sections.js';
+import { getSettings } from './settings.js';
+import { syncAllPilots } from './assignment.js';
+
+export const AEROMED_PILOT_2026 = 'Aeromedical licence – Pilot 2026';
+
+const UPDATES: { key: string; reason: string; run: (db: DB) => void }[] = [
+  {
+    // Taiyo, 5 Dec 2026: the Medevac tag makes someone a medevac pilot on any aircraft, not only BE20. The medevac
+    // items keep needing Medevac and a position, now any position. The aeromedical licence is now "Aeromedical
+    // licence – Pilot 2026" for every pilot and is no longer a medevac item.
+    key: 'catalog.update.medevac-any-aircraft',
+    reason: 'Medevac on any aircraft; Aeromedical licence – Pilot 2026 for all pilots',
+    run(db) {
+      const medevac = db.prepare("SELECT id FROM tags WHERE name = 'Medevac'").get() as { id: number } | undefined;
+      if (medevac) {
+        const items = (db.prepare('SELECT item_id FROM item_all_tags WHERE tag_id = ?').all(medevac.id) as { item_id: number }[]).map((r) => r.item_id);
+        const add = db.prepare('INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name = ?');
+        for (const id of items) for (const p of POSITION_TAGS) add.run(id, p.name);
+      }
+      const old = db.prepare("SELECT id FROM training_items WHERE name = 'Aeromedical licence'").get() as { id: number } | undefined;
+      if (old && !db.prepare('SELECT 1 FROM training_items WHERE name = ?').get(AEROMED_PILOT_2026)) {
+        db.prepare('UPDATE training_items SET name = ? WHERE id = ?').run(AEROMED_PILOT_2026, old.id);
+        db.prepare('DELETE FROM item_all_tags WHERE item_id = ?').run(old.id);
+        db.prepare('DELETE FROM item_any_tags WHERE item_id = ?').run(old.id);
+        const ins = db.prepare('INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name = ?');
+        for (const p of POSITION_TAGS) ins.run(old.id, p.name);
+      }
+    },
+  },
+];
+
+/** Runs the updates this database has not had yet, then re-syncs pilots' training if auto-sync is on. */
+export function applyCatalogUpdates(db: DB) {
+  const done = db.prepare('SELECT 1 FROM settings WHERE key = ?');
+  const mark = db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)");
+  for (const u of UPDATES) {
+    if (done.get(u.key)) continue;
+    db.transaction(() => {
+      u.run(db);
+      mark.run(u.key, JSON.stringify({ at: new Date().toISOString() }));
+      if (getSettings(db).autoSync) syncAllPilots(db, u.reason);
+    })();
+  }
+}
