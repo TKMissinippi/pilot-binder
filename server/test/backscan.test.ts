@@ -224,7 +224,9 @@ describe('confirming and filing a back-scan', () => {
       const other = t.addItem('Dangerous goods', { section: '07', months: 24 });
       for (const i of [item, other]) t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(p.pid, i);
       t.addUser('admin@x.ca', 'admin');
+      t.addUser('chief@x.ca', 'chief_pilot');
       const admin = await t.login('admin@x.ca');
+      const chief = await t.login('chief@x.ca');
       const pdf = await binder(p.pid, med, await separatorSheets(t.db, { pilotId: p.pid, sectionIds: [med] }));
       const id = ((await admin.upload('/api/backscan', pdf, 'binder.pdf')).body as any).id;
       const w = startBackscanWorker({ db: t.db, key: t.ctx.key, files: t.ctx.batches, autostart: false });
@@ -255,14 +257,21 @@ describe('confirming and filing a back-scan', () => {
       expect((refused.body as any).error ?? JSON.stringify(refused.body)).toMatch(/completion date/);
       expect((t.db.prepare('SELECT COUNT(*) n FROM documents').get() as { n: number }).n).toBe(docsBefore);
 
-      // Filed straight away, marked as from the paper binder; its text is already there, so it is searchable at once.
+      // Filed with its dates pre-filled, marked as from the paper binder; its text is already there, so it is
+      // searchable at once. The record waits in the approval queue for a second person, like a phone scan.
       const f1 = await admin.post(`/api/backscan/parts/${first}/file`, { pilotId: p.pid, itemId: item, completedOn: '2026-03-14', expiresOn: '2027-03-31' });
       expect(f1.status).toBe(200);
-      expect(f1.body).toMatchObject({ status: 'approved', stored: true, batchDone: false });
-      const rec = t.db.prepare('SELECT * FROM records WHERE id = ?').get((f1.body as any).recordId) as any;
-      expect(rec).toMatchObject({ status: 'approved', source: 'paper', expires_on: '2027-03-31', document_id: (f1.body as any).documentId });
+      expect(f1.body).toMatchObject({ status: 'pending', stored: true, batchDone: false });
+      let rec = t.db.prepare('SELECT * FROM records WHERE id = ?').get((f1.body as any).recordId) as any;
+      expect(rec).toMatchObject({ status: 'pending', source: 'paper', expires_on: '2027-03-31', document_id: (f1.body as any).documentId });
       expect(rec.note).toMatch(/From the paper binder \(back-scan \d+, page 2\)/);
-      expect(rec.decision_note).toMatch(/Filed from the paper binder by admin/);
+      const queue = (await chief.get('/api/approvals')).body as any[];
+      expect(queue.find((r) => r.id === rec.id)).toMatchObject({ canApprove: true, item: 'Medical certificate' });
+      // Whoever filed it cannot approve it.
+      expect((await admin.post(`/api/records/${rec.id}/decide`, { approve: true })).status).toBe(403);
+      expect((await chief.post(`/api/records/${rec.id}/decide`, { approve: true })).status).toBe(200);
+      rec = t.db.prepare('SELECT * FROM records WHERE id = ?').get(rec.id) as any;
+      expect(rec).toMatchObject({ status: 'approved', source: 'paper' });
       expect(t.db.prepare('SELECT state FROM document_text WHERE document_id = ?').get(rec.document_id)).toEqual({ state: 'done' });
       const found = await admin.get('/api/documents/search?q=DEMO-123456');
       expect((found.body as any).results.map((r: any) => r.id)).toContain(rec.document_id);
@@ -272,7 +281,8 @@ describe('confirming and filing a back-scan', () => {
 
       // An older certificate from further back in the binder goes in as history, behind the current one.
       const f2 = await admin.post(`/api/backscan/parts/${second}/file`, { pilotId: p.pid, itemId: item, completedOn: '2024-03-01', expiresOn: '2025-03-31' });
-      expect(f2.body).toMatchObject({ status: 'superseded' });
+      expect(f2.body).toMatchObject({ status: 'pending' });
+      expect(((await chief.post(`/api/records/${(f2.body as any).recordId}/decide`, { approve: true })).body as any).status).toBe('superseded');
       expect((t.db.prepare("SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved'").get(p.pid, item) as any).expires_on).toBe('2027-03-31');
       const binder2 = await admin.get(`/api/pilots/${p.pid}`);
       const medRow = JSON.stringify(binder2.body);

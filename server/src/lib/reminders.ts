@@ -58,6 +58,7 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
     const fleets = fleetsOf(g, eff);
     for (const rule of rules) {
       for (const it of items) {
+        if (it.na) continue; // marked not applicable for this pilot
         if (rule.scope_type === 'tag' && !tags.has(String(rule.scope_value))) continue;
         if (rule.scope_type === 'item' && String(it.itemId) !== String(rule.scope_value)) continue;
         if (rule.scope_type === 'rule' && it.rule !== rule.scope_value) continue;

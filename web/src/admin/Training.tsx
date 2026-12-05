@@ -36,7 +36,7 @@ export function Training() {
           <thead><tr><th>Item</th><th>Section</th><th>Rule</th><th>Who needs it</th><th>Pilots</th></tr></thead>
           <tbody>{list.map((i) => (
             <tr key={i.id} className="click" onClick={() => setEdit(i)}>
-              <td><b>{i.name}</b>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal (hidden from training captains)</div>}</td>
+              <td><b>{i.name}</b><div className="tiny muted">{(i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Pilot sends it' : 'Office files it'}</div>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal (hidden from training captains)</div>}</td>
               <td className="small">{i.section_num} {i.section_name}</td><td className="small">{i.ruleLabel}</td>
               <td className="small">{i.anyTags.length + i.allTags.length === 0 ? <span className="muted">Nobody yet (no tags)</span> : <>{i.anyTags.length ? `Any of ${i.anyTags.map(tn).join(', ')}` : 'Everyone'}{i.allTags.length ? ` with all of ${i.allTags.map(tn).join(', ')}` : ''}</>}</td>
               <td>{i.assigned}</td>
@@ -54,6 +54,7 @@ function ItemEditor({ item, all, tags, sections, onClose, onDone }: { item: Trai
     name: item?.name ?? '', sectionId: item?.section_id ?? sections[0]?.id, rule: item?.rule ?? 'recurrent', months: item?.months ?? 12, strict: item?.strict ?? false,
     essential: item?.essential ?? true, personal: item?.personal ?? false, active: item?.active ?? true, manualRef: item?.manual_ref ?? '', notes: item?.notes ?? '',
     anyTags: item?.anyTags ?? [] as number[], allTags: item?.allTags ?? [] as number[], alternates: item?.alternates ?? [] as number[],
+    suppliedBy: item?.suppliedBy ?? null as 'pilot' | 'office' | null,
   });
   const [preview, setPreview] = useState<{ gain: string[]; lose: string[]; keep: number } | null>(null);
   const { busy, err, run } = useAction();
@@ -80,6 +81,13 @@ function ItemEditor({ item, all, tags, sections, onClose, onDone }: { item: Trai
       {b.rule === 'recurrent' && <label className="check small"><input type="checkbox" checked={b.strict} onChange={(e) => setB({ ...b, strict: e.target.checked })} /> Strict: expires on the exact day (otherwise the 1st of the month after, with the 90-day renewal window)</label>}
       <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Essential: the pilot is not legal to fly when it is expired or missing</label>
       <label className="check small"><input type="checkbox" checked={b.personal} onChange={(e) => setB({ ...b, personal: e.target.checked })} /> Personal (medical or identity): hidden from training captains</label>
+      <label className="field"><span>Who files it <span className="hint">splits the pilot's list into "you send these" and "the office does these"</span></span>
+        <select value={b.suppliedBy ?? ''} onChange={(e) => setB({ ...b, suppliedBy: (e.target.value || null) as 'pilot' | 'office' | null })}>
+          <option value="">Automatic ({(item?.suppliedByAuto ?? 'office') === 'pilot' ? 'the pilot sends it' : 'the office or a training captain'}{item ? '' : ' unless personal, a medical or a dated document'})</option>
+          <option value="pilot">The pilot sends it (licence, medical, outside course certificate)</option>
+          <option value="office">The office or a training captain files it (checks, company training)</option>
+        </select>
+      </label>
       <label className="check small"><input type="checkbox" checked={b.active} onChange={(e) => setB({ ...b, active: e.target.checked })} /> In use</label>
       <h3>Who needs it</h3>
       <div className="small muted">Any of these tags. With no tags at all, nobody gets the item.</div>

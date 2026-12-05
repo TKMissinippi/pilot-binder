@@ -14,8 +14,13 @@ export function Welcome() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (pw !== pw2) return setErr('The two passwords are different.');
-    const r = await run(() => api.post<{ ok: true; kind: 'invite' | 'reset' }>('/auth/redeem', { token, password: pw }));
-    if (r) { setDone(r.kind); history.replaceState(null, '', '/welcome'); }
+    const r = await run(() => api.post<{ kind: 'invite' | 'reset'; stage: 'password' | 'full' | null; enrolNeeded?: boolean; pilot?: boolean }>('/auth/redeem', { token, password: pw }));
+    if (!r) return;
+    history.replaceState(null, '', '/welcome');
+    // Signed in by setting the password: straight on to the binder, or to the two-step step if it is on.
+    if (r.stage === 'full') { location.replace(r.pilot ? '/pilot/' : '/'); return; }
+    if (r.stage === 'password') { navigate(`/signin?step=${r.enrolNeeded ? 'enrol' : 'code'}`); return; }
+    setDone(r.kind);
   }
 
   return (
@@ -27,10 +32,7 @@ export function Welcome() {
           <>
             {done === 'reset'
               ? <div className="flash ok">Your password is changed. You have been signed out everywhere. Sign in with your new password.</div>
-              : <>
-                <div className="flash ok">Your password is set.</div>
-                <p className="small" style={{ margin: 0 }}>On your phone, add this page to your home screen so the binder opens like an app.</p>
-              </>}
+              : <div className="flash ok">Your password is set.</div>}
             <button className="btn primary" onClick={() => navigate('/signin')}>Sign in</button>
           </>
         ) : token && (

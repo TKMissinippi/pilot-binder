@@ -6,7 +6,7 @@ import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
-  form_submission_id: number | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null;
+  form_submission_id: number | null; source: string | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null;
   read: { item: { name: string; matches: boolean } | null; expiry: { date: string; line: string; differs: boolean } | null; issued: { date: string; line: string; differs: boolean } | null } | null;
 }
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
@@ -17,6 +17,7 @@ export function Approvals({ me }: { me: Me }) {
   const [selId, setSelId] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [checked, setChecked] = useState<number[]>([]);
+  const [fixDate, setFixDate] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   if (!q.data) return <Loading error={q.error} />;
@@ -24,10 +25,15 @@ export function Approvals({ me }: { me: Me }) {
   const others = q.data.filter((r) => !r.canApprove);
   const sel = q.data.find((r) => r.id === selId) ?? mine[0] ?? null;
 
-  async function decide(r: Pending, approve: boolean) {
+  async function decide(r: Pending, approve: boolean, fix?: { completedOn?: string; documentExpiry?: string }) {
     if (!approve && !note.trim()) return setFlash('Add a note so the pilot knows what to fix.');
-    const ok = await run(() => api.post(`/records/${r.id}/decide`, { approve, note: note || undefined }));
-    if (ok) { setFlash(approve ? `${r.item} approved and filed in ${r.pilot}'s binder.` : `${r.item} sent back to ${r.pilot} with your note.`); setNote(''); setSelId(null); q.reload(); }
+    const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}) }));
+    if (ok) {
+      setFlash(!approve ? `${r.item} sent back to ${r.pilot} with your note.`
+        : fix ? `${r.item} approved with the date corrected. New expiry ${fmt(ok.expiresOn)}. Filed in ${r.pilot}'s binder.`
+        : `${r.item} approved and filed in ${r.pilot}'s binder.`);
+      setNote(''); setFixDate(''); setSelId(null); q.reload();
+    }
   }
   async function batch() {
     const r = await run(() => api.post<{ approved: number; skipped: { id: number; why: string }[] }>('/records/approve-batch', { ids: checked }));
@@ -65,7 +71,7 @@ export function Approvals({ me }: { me: Me }) {
                 <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} />
                 <button onClick={() => setSelId(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
                   <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section}{r.completed_on ? ` · completed ${fmt(r.completed_on)}` : ''}{r.replaces_id ? ' · correction' : ''}</div>
-                  <div className="tiny muted">{r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}</div>
+                  <div className="tiny muted">{r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}{r.source === 'paper' ? ' · from the paper binder' : ''}</div>
                 </button>
               </div>
             ))}
@@ -86,13 +92,28 @@ export function Approvals({ me }: { me: Me }) {
                   {sel.read.item && (sel.read.item.matches
                     ? <div className="small">Looks like: {sel.read.item.name} <span className="ok-text">matches</span></div>
                     : <div className="small warn-text">Looks like {sel.read.item.name}, not {sel.item}.</div>)}
-                  {sel.read.expiry && <DateLine label="Expiry printed" hit={sel.read.expiry} entered={sel.expires_on} onUse={() => setNote(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
-                  {sel.read.issued && <DateLine label="Issued / completed" hit={sel.read.issued} entered={sel.completed_on} onUse={() => setNote(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
+                  {sel.read.expiry && <DateLine label="Expiry printed" hit={sel.read.expiry} entered={sel.expires_on} busy={busy || !!sel.override_reason}
+                    onAccept={() => decide(sel, true, { documentExpiry: sel.read!.expiry!.date })}
+                    onUse={() => setNote(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
+                  {sel.read.issued && <DateLine label="Issued / completed" hit={sel.read.issued} entered={sel.completed_on} busy={busy || !!sel.override_reason}
+                    onAccept={sel.rule === 'document' ? undefined : () => decide(sel, true, { completedOn: sel.read!.issued!.date })}
+                    onUse={() => setNote(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
                 </div>
               )}
               {sel.explanation && <div className="small muted">{sel.explanation}</div>}
               {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
               {sel.note && <div className="small">Note: {sel.note}</div>}
+              {!sel.override_reason && (
+                <details className="small">
+                  <summary>The date entered is wrong: approve with the date on the document</summary>
+                  <div className="row" style={{ marginTop: 8, alignItems: 'end' }}>
+                    <label className="field"><span>{sel.rule === 'document' ? 'Expiry printed on the document' : 'Date completed, as on the document'}</span>
+                      <input type="date" value={fixDate} onChange={(e) => setFixDate(e.target.value)} data-testid="fix-date" /></label>
+                    <button className="btn" disabled={busy || !fixDate} onClick={() => decide(sel, true, sel.rule === 'document' ? { documentExpiry: fixDate } : { completedOn: fixDate })}>Approve with this date</button>
+                  </div>
+                  <div className="tiny muted" style={{ marginTop: 4 }}>The expiry is worked out again from this date. The change and your name are kept with the record and in the audit log.</div>
+                </details>
+              )}
               <label className="field"><span>Note to the pilot <span className="hint">needed when sending back; the pilot sees it in the phone app</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
               <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>Approve and file</button><button className="btn danger" disabled={busy} onClick={() => decide(sel, false)}>Send back</button></div>
             </section>
@@ -109,11 +130,16 @@ export function Approvals({ me }: { me: Me }) {
     </>
   );
 }
-function DateLine({ label, hit, entered, onUse }: { label: string; hit: { date: string; line: string; differs: boolean }; entered: string | null; onUse: () => void }) {
+function DateLine({ label, hit, entered, onUse, onAccept, busy }: { label: string; hit: { date: string; line: string; differs: boolean }; entered: string | null; onUse: () => void; onAccept?: () => void; busy?: boolean }) {
   return (
     <div className="small">
       {label}: <b>{fmt(hit.date)}</b> <span className="muted tiny">from “{hit.line}”</span>
-      {hit.differs && <div className="warn-text">Entered as {fmt(entered)}. <button className="btn link small" onClick={onUse}>Write a send-back note</button></div>}
+      {hit.differs && (
+        <div className="warn-text">Entered as {fmt(entered)}.{' '}
+          {onAccept && <><button className="btn link small" disabled={busy} onClick={onAccept}>Approve with {fmt(hit.date)}</button>{' or '}</>}
+          <button className="btn link small" onClick={onUse}>write a send-back note</button>
+        </div>
+      )}
     </div>
   );
 }

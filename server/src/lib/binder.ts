@@ -7,8 +7,50 @@ import { loadTagGraph, pilotEffectiveTags, effectiveTags, positionsOf, fleetOfCo
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
+  /** Who gets it into the binder: the pilot sends it (licence, medical, passport) or the office / a training captain does (checks, company training). */
+  by: SuppliedBy;
+  /** Marked not applicable for this pilot by an admin, with the reason (kept in the audit log). */
+  na: null | { reason: string; at: string; byName: string | null };
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
+}
+
+export type SuppliedBy = 'pilot' | 'office';
+
+/** Who files one item, worked out the same way as in a binder read (set on the item, a check form or AeroStudies
+ *  course that files it, or defaultSuppliedBy). Used by the permission check on documents. */
+export function suppliedByOf(db: DB, itemId: number): SuppliedBy | null {
+  const i = db.prepare('SELECT i.supplied_by, i.personal, i.rule, s.num FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.id = ?').get(itemId) as { supplied_by: SuppliedBy | null; personal: number; rule: RuleKind; num: string } | undefined;
+  if (!i) return null;
+  if (i.supplied_by) return i.supplied_by;
+  if (db.prepare("SELECT 1 FROM form_templates WHERE item_id = ? AND status != 'retired'").get(itemId)) return 'office';
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_courses'").get() && db.prepare('SELECT 1 FROM lms_courses WHERE item_id = ?').get(itemId)) return 'office';
+  return defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.num });
+}
+
+/** Who gets an item into the binder when the training item doesn't say: personal documents (medical, licence,
+ *  passport, anything with a printed expiry) and the outside safety courses of section 02 come from the pilot;
+ *  checks, company courses and flight training are filed by the office or a training captain. */
+export function defaultSuppliedBy(i: { personal: boolean | number; rule: RuleKind; sectionNum: string }): SuppliedBy {
+  return i.personal || i.rule === 'medical' || i.rule === 'document' || i.sectionNum === '02' ? 'pilot' : 'office';
+}
+
+/** How far a binder is from complete: items on file (a record that has not expired, or marked not applicable),
+ *  items sent and waiting for approval, and the rest. Archived items do not count. */
+export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
+const DONE: Status[] = ['current', 'due30', 'due60', 'due90', 'on_file', 'na'];
+export function isDone(i: Pick<BinderItem, 'status' | 'record'>) { return DONE.includes(i.status) || (i.status === 'confirm' && !!i.record); }
+export function progressOf(items: BinderItem[]): Progress {
+  const p: Progress = { total: 0, done: 0, waiting: 0, todo: 0, expired: 0, na: 0 };
+  for (const i of items) {
+    if (i.assignment !== 'active') continue;
+    p.total++;
+    if (i.status === 'na') p.na++;
+    if (isDone(i)) p.done++;
+    else if (i.status === 'pending') p.waiting++;
+    else { p.todo++; if (i.status === 'expired') p.expired++; }
+  }
+  return p;
 }
 
 export function ruleLabel(rule: RuleKind, months: number | null, strict: boolean) {
@@ -29,6 +71,8 @@ export interface BinderCatalog {
   alts: Map<number, { alt_item_id: number; name: string }[]>;
   anyTags: Map<number, number[]>;
   allTagNames: Map<number, string[]>;
+  /** Items filed by the office whatever their kind: those a check form or an AeroStudies course files. */
+  office: Set<number>;
 }
 function groupBy<T>(rows: T[], key: (r: T) => number) {
   const m = new Map<number, T[]>();
@@ -41,7 +85,11 @@ export function loadCatalog(db: DB): BinderCatalog {
   const all = db.prepare('SELECT a.item_id, t.name FROM item_all_tags a JOIN tags t ON t.id = a.tag_id ORDER BY a.item_id, a.tag_id').all() as { item_id: number; name: string }[];
   const anyTags = new Map([...groupBy(any, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.tag_id)]));
   const allTagNames = new Map([...groupBy(all, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.name)]));
-  return { graph: loadTagGraph(db), alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames };
+  const office = new Set((db.prepare("SELECT item_id FROM form_templates WHERE item_id IS NOT NULL AND status != 'retired'").all() as { item_id: number }[]).map((r) => r.item_id));
+  // The AeroStudies tables exist only once the integration's own migrations have run.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_courses'").get())
+    for (const r of db.prepare('SELECT item_id FROM lms_courses WHERE item_id IS NOT NULL').all() as { item_id: number }[]) office.add(r.item_id);
+  return { graph: loadTagGraph(db), alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames, office };
 }
 
 // Three reads for any number of pilots: their items, their approved records and their pending counts. (It used to
@@ -53,8 +101,9 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
   const ids = JSON.stringify(pilotIds);
   const IN = 'IN (SELECT value FROM json_each(?))';
   const rows = groupBy(db.prepare(`
-    SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, s.num, s.name AS section_name
-    FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id
+    SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, i.supplied_by, s.num, s.name AS section_name,
+      a.na_reason, a.na_at, u.name AS na_by_name
+    FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id LEFT JOIN users u ON u.id = a.na_by
     WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, s.num, i.name`).all(ids) as any[], (r) => r.pilot_id);
   // The latest approved record per pilot and item: the first row per item in this order.
   const latest = new Map<number, Map<number, any>>();
@@ -80,11 +129,14 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
       }
       const pend = pending.get(`${pilotId}:${r.item_id}`) ?? 0;
       const status: Status = r.assignment === 'archived' ? 'on_file'
+        : r.na_reason ? 'na'
         : !rec ? (pend ? 'pending' : r.rule === 'confirm' ? 'confirm' : 'missing')
         : statusFor(rec.expires_on, onDate, r.rule);
       return {
         itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
         essential: !!r.essential, personal: !!r.personal, assignment: r.assignment, why: why(r.item_id), pending: pend, status,
+        by: r.supplied_by ?? (cat.office.has(r.item_id) ? 'office' : defaultSuppliedBy({ personal: r.personal, rule: r.rule, sectionNum: r.num })),
+        na: r.na_reason ? { reason: r.na_reason, at: r.na_at, byName: r.na_by_name ?? null } : null,
         daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
         record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate, ...(rec.source === 'paper' ? { paper: true } : {}), ...(rec.source === 'aerostudies' ? { lms: 'AeroStudies' } : {}) } : null,
       };
@@ -111,7 +163,7 @@ function whyFrom(cat: BinderCatalog, effective: Set<number>) {
   };
 }
 
-export const WORST: Status[] = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file'];
+export const WORST: Status[] = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file', 'na'];
 export function overallStatus(items: BinderItem[]): Status {
   const active = items.filter((i) => i.assignment === 'active' && i.essential);
   return WORST.find((w) => active.some((i) => i.status === w)) ?? 'current';

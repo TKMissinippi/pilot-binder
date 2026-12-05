@@ -92,6 +92,27 @@ export function decideRecord(db: DB, recordId: number, deciderId: number, approv
   return { ...rec, status };
 }
 
+/** The approver fixes a pending record's date to the one on the document (read by OCR or by eye) and approves it,
+ *  instead of sending it back for the pilot to send again. The expiry is worked out again from the new date, the
+ *  record's explanation says what changed and who changed it, and the caller audits both dates. */
+export function fixPendingDates(db: DB, key: Buffer, recordId: number, fix: { completedOn?: string | null; documentExpiry?: string | null }, byName: string) {
+  const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
+  if (!rec) throw new RecordError('Unknown record.');
+  if (rec.status !== 'pending') throw new RecordError('This record has already been decided.');
+  if (rec.override_reason) throw new RecordError('This record has an expiry set by hand. Send it back instead of changing its date.');
+  const rule = (db.prepare('SELECT rule FROM training_items WHERE id = ?').get(rec.item_id) as { rule: RuleKind }).rule;
+  const completedOn = fix.completedOn !== undefined ? fix.completedOn : rec.completed_on;
+  const documentExpiry = fix.documentExpiry !== undefined ? fix.documentExpiry : rule === 'document' ? rec.expires_on : null;
+  const calc = previewExpiry(db, key, { pilotId: rec.pilot_id, itemId: rec.item_id, completedOn, documentExpiry, replacesId: rec.replaces_id });
+  const changed: string[] = [];
+  if (completedOn !== rec.completed_on) changed.push(`completed date ${rec.completed_on ?? 'blank'} → ${completedOn ?? 'blank'}`);
+  if (rule === 'document' && documentExpiry !== rec.expires_on) changed.push(`printed expiry ${rec.expires_on ?? 'blank'} → ${documentExpiry ?? 'blank'}`);
+  if (!changed.length) return { changed, before: { completedOn: rec.completed_on, expiresOn: rec.expires_on }, expiresOn: rec.expires_on };
+  const steps = [...calc.steps, `Date corrected from the document by ${byName} when approving: ${changed.join('; ')}.`];
+  db.prepare('UPDATE records SET completed_on = ?, expires_on = ?, explanation = ? WHERE id = ?').run(completedOn ?? null, calc.expiresOn, steps.join('\n'), recordId);
+  return { changed, before: { completedOn: rec.completed_on, expiresOn: rec.expires_on }, expiresOn: calc.expiresOn };
+}
+
 /** An approved record is never edited. A correction is a new pending record that replaces it once approved. */
 export function correctRecord(db: DB, key: Buffer, recordId: number, patch: Partial<NewRecord>, enteredBy: number) {
   const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;

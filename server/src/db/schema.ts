@@ -341,7 +341,15 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX form_signatures_sub ON form_signatures(submission_id);
   `,
-  // 11: outside signers. A step signed by someone without an account (for example an inspector), invited for that one
+  // 11: getting a binder to complete. Who files each item (NULL: worked out from the item, lib/binder.ts
+  // defaultSuppliedBy), and an item marked not applicable for one pilot by an admin, with the reason.
+  `
+  ALTER TABLE training_items ADD COLUMN supplied_by TEXT CHECK (supplied_by IN ('pilot','office'));
+  ALTER TABLE assignments ADD COLUMN na_reason TEXT;
+  ALTER TABLE assignments ADD COLUMN na_by INTEGER REFERENCES users(id);
+  ALTER TABLE assignments ADD COLUMN na_at TEXT;
+  `,
+  // 12: outside signers. A step signed by someone without an account (for example an inspector), invited for that one
   // form: a one-time link (only its hash is kept) and a code emailed when the link is opened. Or signed in person on a
   // staff member's tablet, who is recorded as the witness.
   `

@@ -115,7 +115,7 @@ describe('forgot password', () => {
     t.db.prepare("UPDATE users SET status = 'locked', failed_attempts = 5 WHERE id = ?").run(id);
     const r = await redeem(token, NEW_PW);
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ ok: true, kind: 'reset' });
+    expect(r.json()).toEqual({ ok: true, kind: 'reset', stage: null });
     await settle();
     expect((await t.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: device } })).statusCode).toBe(401);
     const u = t.db.prepare('SELECT status, failed_attempts, totp_enabled, totp_secret_enc FROM users WHERE id = ?').get(id) as any;

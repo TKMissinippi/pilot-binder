@@ -16,7 +16,7 @@ const M = 42;
 const EXTRA = new Set('–—‘’“”•…€'.split(''));
 const clean = (s: unknown) => String(s ?? '').normalize('NFC').split('').map((c) => (c.charCodeAt(0) < 256 && c.charCodeAt(0) >= 32) || EXTRA.has(c) ? c : c === '\n' ? ' ' : '?').join('');
 const d = (s?: string | null) => (s ? fmt(s.slice(0, 10)) : '—');
-const STATUS: Record<string, string> = { expired: 'Expired', due30: 'Due ≤30 d', due60: 'Due ≤60 d', due90: 'Due ≤90 d', current: 'Current', on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Pending approval' };
+const STATUS: Record<string, string> = { expired: 'Expired', due30: 'Due ≤30 d', due60: 'Due ≤60 d', due90: 'Due ≤90 d', current: 'Current', on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Pending approval', na: 'Not applicable' };
 
 class Writer {
   page!: PDFPage; y = 0; pages = 0;
@@ -107,7 +107,8 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     w.text(s, { size: 10, bold: true, gap: 2 });
     w.table([{ h: 'Item', w: 3.2 }, { h: 'Rule', w: 1.8 }, { h: 'Completed', w: 1.2 }, { h: 'Expires', w: 1.2 }, { h: 'Status', w: 1.3 }, { h: 'Ver.', w: 0.5 }],
       items.filter((i) => `${i.sectionNum} ${i.sectionName}` === s).map((i) => [
-        i.name + (i.assignment === 'archived' ? ' (no longer required)' : '') + (i.record?.viaAlternate ? ` (met by ${i.record.viaAlternate})` : ''),
+        i.name + (i.assignment === 'archived' ? ' (no longer required)' : '') + (i.record?.viaAlternate ? ` (met by ${i.record.viaAlternate})` : '')
+          + (i.na ? ` (not applicable: ${i.na.reason}; ${i.na.byName ?? 'an admin'}, ${d(i.na.at.slice(0, 10))})` : ''),
         ruleLabel(i.rule, i.months, i.strict), d(i.record?.completedOn), d(i.record?.expiresOn), STATUS[i.status] ?? i.status, i.record ? String(i.record.version) : '—',
       ]));
   }
