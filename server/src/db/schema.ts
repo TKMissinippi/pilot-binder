@@ -401,4 +401,9 @@ export const MIGRATIONS: string[] = [
   CREATE TABLE user_fleets (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, fleet TEXT NOT NULL, PRIMARY KEY (user_id, fleet));
   INSERT INTO user_fleets (user_id, fleet) SELECT id, fleet FROM users WHERE role = 'training_captain' AND fleet IS NOT NULL;
   `,
+  // 17: a record approved by the person who entered it, where their access is set to allow that (Access levels).
+  // Kept on the record so the binder and the audit pack say so for as long as the record exists.
+  `
+  ALTER TABLE records ADD COLUMN self_approved INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

@@ -41,6 +41,8 @@ export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'aud
 export interface Me {
   /** `role` is the highest access they hold, `roles` all of it, `fleets` the aircraft they are a training captain on. */
   id: number; name: string; email: string; role: Role; roles: Role[]; fleets: string[]; pilotId: number | null; twoStep: boolean; unread: number;
+  /** What the screens offer this person (set on Access levels); the server checks each again. */
+  can: { onboard: boolean; approveProfile: boolean; approveOwnEntries: boolean };
   settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean };
   storage: 'local' | 'sharepoint';
 }

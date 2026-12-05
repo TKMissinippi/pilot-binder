@@ -216,6 +216,18 @@ table.list .cell-row { display: flex; gap: 6px; align-items: center; white-space
 .access-box { border-radius: 10px; padding: 12px 14px; font-size: 13.5px; display: flex; flex-direction: column; gap: 3px; }
 .access-box.can { background: var(--ok-bg); color: #054F31; } .access-box.cannot { background: var(--bad-bg); color: #7A271A; }
 .chip:disabled { cursor: default; opacity: .75; }
+/* Access levels: the kinds of access on the left, the rules of the chosen one in area cards. */
+.levels { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+.levels-roles { padding: 8px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+.levels-roles button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 500; color: var(--ink); cursor: pointer; text-align: left; }
+.levels-roles button .tiny { color: var(--muted); font-weight: 400; white-space: nowrap; }
+.levels-roles button:hover { background: #F4F5F7; } .levels-roles button.on { background: #E6EEFB; color: #173B8A; font-weight: 700; }
+.levels-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 20px; margin-top: 12px; }
+.levels-grid .field select.changed { border-color: var(--accent); box-shadow: 0 0 0 2px #D1E0FA; }
+.level-fixed { min-height: 44px; padding: 8px 12px; border: 1px dashed #C9CFD8; border-radius: 8px; background: var(--bg); color: #344054; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+@media (max-width: 1100px) { .levels-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .levels { grid-template-columns: minmax(0, 1fr); } .levels-roles { position: static; } }
+@media (max-width: 560px) { .levels-grid { grid-template-columns: minmax(0, 1fr); } }
 table.list .cell-select { min-height: 34px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; }
 table.list td.actions { width: 1%; }
 table.list td.actions > div { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; }

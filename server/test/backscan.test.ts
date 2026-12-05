@@ -217,6 +217,7 @@ describe('active content check on large scans', () => {
 describe('confirming and filing a back-scan', () => {
   it('suggests, lets the split be corrected, files records from the paper binder (older ones as history) and finishes', async () => {
     const t = await testApp();
+    t.twoPeopleForAdmins();
     try {
       const p = t.addPilot('Morgan Testpilot', ['BE20 Captain']);
       const med = (t.db.prepare("SELECT id FROM sections WHERE num = '03'").get() as { id: number }).id;

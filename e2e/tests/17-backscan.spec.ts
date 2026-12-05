@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
-import { test, expect, ADMIN, CHIEF, go, pageAs, pilotId } from '../lib';
+import { test, expect, ADMIN, CHIEF, go, pageAs, pilotId, adminsNeedSomeoneElse } from '../lib';
+
+adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCAN = fs.readFileSync(path.join(here, '..', '..', 'server', 'test', 'fixtures', 'scan-medical.pdf'));
