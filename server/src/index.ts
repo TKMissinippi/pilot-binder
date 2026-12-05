@@ -7,6 +7,7 @@ import { buildApp } from './app.js';
 import { startScheduler } from './jobs/scheduler.js';
 import { VERSION } from './version.js';
 import { prepareBeta } from './demo/beta.js';
+import { startTextWorker } from './lib/doctext.js';
 
 async function main() {
   const cfg = loadConfig();
@@ -27,10 +28,13 @@ async function main() {
   const pidFile = path.join(cfg.dataDir, 'server.pid');
   fs.writeFileSync(pidFile, String(process.pid));
   const jobs = startScheduler(ctx, app.log);
+  if (cfg.ocr) ctx.text = startTextWorker({ db: ctx.db, key: ctx.key, read: (id) => ctx.docs.read(id), log: app.log });
+  else app.log.info('Reading text in documents is off (PB_OCR=off).');
   await app.listen({ port: cfg.port, host: cfg.host });
   const stop = async (sig: string) => {
     app.log.info(`${sig}: shutting down`);
     jobs.stop();
+    await ctx.text?.stop();
     await app.close();
     ctx.db.close();
     fs.rmSync(pidFile, { force: true });

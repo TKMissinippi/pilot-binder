@@ -14,6 +14,7 @@ import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
+import { loadText, withTextLayer, searchDocuments, snippet } from '../lib/doctext.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ProfileBody = z.object({
@@ -316,7 +317,34 @@ export async function pilotRoutes(app: FastifyInstance) {
     const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
     g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
     const stored = await ctx.docs.flush(doc.id);
+    ctx.text?.kick();
     return { ...doc, stored };
+  });
+
+  // Searching inside documents: every word must appear. Only documents this person may open are returned.
+  app.get('/documents/search', async (req) => {
+    const a = g.allow(req, 'pilots.list');
+    const q = z.object({ q: z.string().trim().min(2).max(200) }).parse(req.query);
+    const ids = searchDocuments(db, key, q.q, 1000);
+    const one = db.prepare(`SELECT d.id, d.pilot_id, p.name AS pilot, p.status AS pilot_status, d.filename, d.mime, d.created_at, d.uploaded_by,
+      r.item_id, i.name AS item, COALESCE(si.num || ' ' || si.name, sd.num || ' ' || sd.name) AS section, r.completed_on, r.expires_on, r.status AS record_status
+      FROM documents d JOIN pilots p ON p.id = d.pilot_id
+      LEFT JOIN records r ON r.id = (SELECT id FROM records WHERE document_id = d.id ORDER BY id DESC LIMIT 1)
+      LEFT JOIN training_items i ON i.id = r.item_id LEFT JOIN sections si ON si.id = i.section_id LEFT JOIN sections sd ON sd.id = d.section_id
+      WHERE d.id = ?`);
+    const results: any[] = [];
+    for (const id of ids) {
+      const r = one.get(id) as any;
+      if (!r || !ctx.policy.can(a, 'document.view', { pilotId: r.pilot_id, itemId: r.item_id ?? undefined })) continue;
+      if (a.role === 'training_captain' && r.item_id == null && r.uploaded_by !== a.id) continue; // same rule as opening it
+      results.push(r);
+      if (results.length >= 50) break;
+    }
+    for (const r of results) { const t = loadText(db, key, r.id); r.snippet = t ? snippet(t, q.q) : ''; delete r.uploaded_by; }
+    const waiting = (db.prepare("SELECT COUNT(*) n FROM document_text WHERE state = 'pending'").get() as { n: number }).n;
+    // The words searched for are not logged (they can be personal details); how many were found is.
+    g.log(req, 'document.searched', 'document', undefined, { words: q.q.split(/\s+/).length, found: results.length });
+    return { results, more: results.length >= 50, waiting, reading: !!ctx.text };
   });
 
   app.get('/documents/:id', async (req, reply) => {
@@ -327,6 +355,12 @@ export async function pilotRoutes(app: FastifyInstance) {
     if (a.role === 'training_captain' && meta.item_id == null && meta.uploaded_by !== a.id) throw new HttpError(403, 'Not allowed: document.view');
     const d = await ctx.docs.read(id);
     g.log(req, 'document.viewed', 'document', id, { pilotId: meta.pilot_id, source: d!.source });
+    // A scanned PDF gets its invisible text layer (Ctrl+F, copy) unless the untouched original is asked for.
+    let body = d!.data;
+    if (d!.mime === 'application/pdf' && !(req.query as any).original) {
+      const t = loadText(db, key, id);
+      if (t) body = await withTextLayer(body, t).catch(() => d!.data);
+    }
     reply.header('content-type', d!.mime);
     reply.header('content-disposition', `${(req.query as any).download ? 'attachment' : 'inline'}; filename="${d!.filename.replace(/"/g, '')}"`);
     reply.header('x-content-type-options', 'nosniff');
@@ -334,7 +368,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     // anything else (images) keeps the sandbox too.
     reply.header('content-security-policy', `default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'${d!.mime === 'application/pdf' ? '' : '; sandbox'}`);
     reply.header('cross-origin-resource-policy', 'same-origin');
-    return reply.send(d!.data);
+    return reply.send(body);
   });
 
   // ---------- The pilot's own screens ----------
@@ -365,6 +399,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);
     g.log(req, 'record.submitted', 'record', rec.id, { pilotId, itemId: f.itemId, documentId: doc.id });
     await ctx.docs.flush(doc.id);
+    ctx.text?.kick();
     // The pilot sees the date the rules give, but not the document once it is sent.
     return { recordId: rec.id, expiresOn: rec.expiresOn, steps: rec.steps, status: 'pending' };
   });

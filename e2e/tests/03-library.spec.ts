@@ -1,6 +1,9 @@
 // The library: quick filters, search, more filters, chips, saved views, the archive filter, opening a binder.
 import type { Page } from '@playwright/test';
-import { test, expect, ADMIN, go, pageAs } from '../lib';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect, ADMIN, go, pageAs, pilotId } from '../lib';
 
 const count = async (page: Page) => Number((await page.getByText(/^Showing \d+ of \d+/).textContent())!.match(/Showing (\d+)/)![1]);
 
@@ -83,4 +86,27 @@ test('a training captain only sees their own fleet in the library', async ({ bro
   await page.goto('/library');
   await expect(page.locator('.pilot-row')).toHaveCount(mine.length);
   await expect(page.getByRole('button', { name: 'Onboard pilot' })).toHaveCount(0);
+});
+
+test('search inside documents: a scanned certificate is read on the server and found by its words', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const id = await pilotId(api, 'Sam Okafor');
+  const scan = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'server', 'test', 'fixtures', 'scan-medical.pdf'));
+  const up = await api.upload(`/pilots/${id}/documents`, {}, { name: 'paper medical.pdf', mimeType: 'application/pdf', buffer: scan });
+  // Read in the background straight after the upload: a few seconds for one page.
+  await expect.poll(async () => (await api.get<any>('/documents/search?q=DEMO-123456%20expiry')).results.map((r: any) => r.id), { timeout: 60_000 }).toContain(up.body.id);
+
+  await page.goto('/library');
+  await page.getByLabel('Search inside documents').fill('123456 expiry');
+  const found = page.getByRole('region', { name: 'Documents found' });
+  await expect(found).toContainText('Sam Okafor');
+  await expect(found).toContainText('paper medical.pdf');
+  await expect(found).toContainText(/Date of expiry/);
+  await expect(found.getByRole('link', { name: 'Open' }).first()).toHaveAttribute('href', `/api/documents/${up.body.id}`);
+  await page.getByLabel('Search inside documents').fill('no such words anywhere');
+  await expect(found).toContainText('No documents contain all of those words.');
+  // Settings shows how many documents have been read.
+  await go(page, '/settings');
+  await expect(page.getByText(/Text read in \d+ documents?/)).toBeVisible();
+  expect(errors).toEqual([]);
 });

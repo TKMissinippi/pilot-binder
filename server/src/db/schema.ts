@@ -230,4 +230,25 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE notifications ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
   UPDATE notifications SET attempts = 1 WHERE channel = 'email' AND status IN ('sent','failed');
   `,
+  // 6: scanner OCR. The words found in each document (encrypted, with their positions for the searchable text
+  // layer) and a keyed-hash word index for searching inside documents without keeping readable text.
+  `
+  CREATE TABLE document_text (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id),
+    state TEXT NOT NULL CHECK (state IN ('pending','done','no_text','failed')),
+    source TEXT CHECK (source IN ('pdf','ocr','mixed')),  -- text already in the PDF, read by OCR, or both
+    pages INTEGER, words INTEGER, confidence REAL,         -- confidence: OCR's average, 0-100
+    layer_enc TEXT,                                        -- encrypted, gzipped JSON: pages with words and positions
+    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, updated_at TEXT
+  );
+  CREATE INDEX document_text_state ON document_text(state);
+  CREATE TABLE document_words (
+    token BLOB NOT NULL,                                   -- HMAC of a normalised word, never the word itself
+    document_id INTEGER NOT NULL REFERENCES documents(id),
+    PRIMARY KEY (token, document_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX document_words_doc ON document_words(document_id);
+  -- Every document already on file is read too, oldest first, in the background.
+  INSERT INTO document_text (document_id, state) SELECT id, 'pending' FROM documents;
+  `,
 ];

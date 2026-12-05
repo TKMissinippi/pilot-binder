@@ -6,7 +6,7 @@ import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
-  form_submission_id: number | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean;
+  form_submission_id: number | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null;
 }
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
 
@@ -72,6 +72,7 @@ export function Approvals({ me }: { me: Me }) {
             <section className="card col" style={{ flex: '2 1 420px' }}>
               <h2>{sel.item}</h2>
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
+              {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
               {sel.document_id ? <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /> : <div className="muted small">{sel.canSeeDocument ? 'No document attached.' : 'You cannot see this document.'}</div>}
               <div className="split small">
                 <div><b>Completed</b><div>{fmt(sel.completed_on)}</div></div>
