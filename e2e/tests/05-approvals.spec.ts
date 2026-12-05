@@ -22,7 +22,13 @@ test('a phone submission is approved from the queue; sending back needs a note t
   const { page, errors } = await pageAs(browser, CHIEF);
   await page.goto('/approvals');
   await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${a.name}`) }).click();
-  await expect(page.locator('iframe.doc')).toBeVisible();
+  // A photo is fitted to the box (in an iframe it showed at full size, only its corner visible); PDFs stay in an iframe.
+  const photo = page.locator('.doc-img img');
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  const [box, img] = await Promise.all([page.locator('.doc-img').boundingBox(), photo.boundingBox()]);
+  expect(img!.width).toBeLessThanOrEqual(box!.width + 1);
+  expect(img!.height).toBeLessThanOrEqual(box!.height + 1);
   // A note typed for one record stays with it: opening another record starts with an empty note.
   const note = page.getByLabel(/Note to the pilot/);
   await note.fill('Only about the first one');

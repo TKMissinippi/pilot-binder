@@ -114,12 +114,16 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
           else who.push(...staff.filter((s) => (s.roles as string[]).includes(r)));
         }
         const seen = new Set<number>();
+        // The pilot's own copy talks to them, not about them: no "(Avery Tremblay)" or "for Avery Tremblay".
+        const ownSubject = rule.scope_type === 'assigned' ? subject : it.daysLeft! <= 0 ? `Expired: ${it.name}` : `${it.name} expires ${vars.days}`;
+        const ownBody = fill(rule.message.replace(/ for \{pilot\}/g, ''), vars);
         for (const u of who) {
           if (seen.has(u.id)) continue;
           seen.add(u.id);
+          const own = u.id === p.user_id;
           for (const ch of rule.channels) {
             out.push({ ruleId: rule.id, ruleName: rule.name, pilotId: p.id, pilot: p.name, itemId: it.itemId, item: it.name, userId: u.id, to: u.email, recipientName: u.name, recipientRole: u.role, channel: ch,
-              subject, body, kind, by: it.by, expiresOn: it.record?.expiresOn ?? null, daysLeft: it.daysLeft ?? null, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
+              subject: own ? ownSubject : subject, body: own ? ownBody : body, kind, by: it.by, expiresOn: it.record?.expiresOn ?? null, daysLeft: it.daysLeft ?? null, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
           }
         }
       }

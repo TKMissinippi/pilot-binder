@@ -62,6 +62,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   await guard('storage', 'Document storage', async () => {
     const c = await ctx.docs.store.check();
     if (!c.ok) return { status: 'fail', detail: c.detail, fix: cfg.storage.kind === 'sharepoint' ? 'A 403 means the site has not been granted to the storage app: run the Microsoft 365 step of the setup again.' : undefined };
+    if (cfg.storage.kind === 'local' && cfg.beta) return { status: 'ok', detail: `Demo documents are kept on the beta's own disk (${c.detail}).` };
     if (cfg.storage.kind === 'local') return { status: 'warn', detail: `Documents are kept on this server only (${c.detail}).`, fix: 'Connect SharePoint in the setup wizard for production.' };
     if (opts.deep) {
       const body = Buffer.from(`Pilot Binder health check ${new Date().toISOString()}\n`);
@@ -81,6 +82,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   });
 
   await guard('email', 'Email', () => {
+    if (cfg.beta || ctx.mailer.demo) return { status: 'off', detail: 'Not used in the beta: it sends no real email. Every email it would send is kept in Reminders, Email log, so you can read it.' };
     if (!ctx.mailer.enabled) return { status: 'warn', detail: 'No email is set up: reminders and invitations are not sent.', fix: 'Set up email in the setup wizard.' };
     const how = cfg.graphMail ? `as ${cfg.graphMail.from} through Microsoft Graph` : cfg.smtp ? `through ${cfg.smtp.host}` : 'configured';
     const t = getMailTest(db);
@@ -96,7 +98,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
       const p = probeFolder(cfg.backupDir);
       if (!p.ok) return { status: 'fail', detail: p.detail, fix: 'Give the service account modify rights on the backup folder.' };
     }
-    if (sameDisk(cfg.backupDir, cfg.dataDir)) { status = 'warn'; notes.push(`The backup folder ${cfg.backupDir} is on the same disk as the data.`); }
+    if (!cfg.beta && sameDisk(cfg.backupDir, cfg.dataDir)) { status = 'warn'; notes.push(`The backup folder ${cfg.backupDir} is on the same disk as the data.`); }
     const row = db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined;
     const last = row ? JSON.parse(row.value) as { at: string; ok: boolean; error?: string } : null;
     if (!last) { if (status === 'ok') status = 'warn'; notes.push('No backup has run yet (the first runs tonight, or run .\\pb.ps1 backup now).'); }
@@ -104,7 +106,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     else if (Date.now() - Date.parse(last.at) > 36 * 3600_000) { status = 'fail'; notes.push(`The last good backup was on ${last.at.slice(0, 10)}.`); }
     else notes.push(`Last backup ${last.at.slice(0, 16).replace('T', ' ')} UTC, checked by a trial restore.`);
     const off = process.env.PB_OFFSITE_DIR, offSp = process.env.PB_OFFSITE_SHAREPOINT_FOLDER;
-    if (!off && !offSp) { if (status === 'ok') status = 'warn'; notes.push('Backups stay on this server: add an off-site copy in the setup wizard.'); }
+    if (!off && !offSp) { if (!cfg.beta) { if (status === 'ok') status = 'warn'; notes.push('Backups stay on this server: add an off-site copy in the setup wizard.'); } else notes.push('The beta keeps no off-site copy.'); }
     else if (off && opts.deep) {
       const p = probeFolder(off, { appendOnly: process.env.PB_OFFSITE_DIR_APPEND_ONLY === 'true' });
       if (!p.ok) { status = 'fail'; notes.push(`Off-site folder: ${p.detail}`); } else notes.push(`Off-site folder ${off} reachable.`);
@@ -113,6 +115,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   });
 
   await guard('av', 'Virus scan of uploads', async () => {
+    if (ctx.scanner.mode === 'off' && cfg.beta) return { status: 'off', detail: 'Not used in the beta: uploads are not scanned.' };
     if (ctx.scanner.mode === 'off') return { status: 'warn', detail: 'Off: uploads are not scanned.', fix: 'Turn on Microsoft Defender scanning in the setup wizard.' };
     if (!opts.deep) return { status: 'ok', detail: `On (${ctx.scanner.mode}).` };
     const r = await ctx.scanner.scan(Buffer.from('Pilot Binder scanner self-test'));
@@ -127,6 +130,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
 
   await guard('signdoor', 'Signing links for outside examiners', async () => {
     if (!cfg.signDoor) {
+      if (cfg.beta) return { status: 'off', detail: 'Not used in the beta: a signing link opens the beta itself, behind its access code.' };
       if (!ctx.mailer.enabled) return { status: 'off', detail: 'Off: email is not set up, so outside examiners sign in person on a staff tablet.' };
       return { status: 'warn', detail: 'There is no separate signing address. An emailed signing link opens the main address, which asks for a company Microsoft account an outside examiner does not have (unless outside access is by VPN only, where they cannot reach it at all). Signing in person on a staff tablet still works.', fix: 'Set up the signing address: the setup wizard, Outside access step (docs/INSTALL.md, D2).' };
     }
@@ -138,9 +142,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   await guard('disk', 'Disk space', () => {
     const f = freeSpace(cfg.dataDir);
     if (!f) return { status: 'off', detail: 'Could not read the free space.' };
-    const gb = f.freeBytes / GB;
-    const detail = `${gb.toFixed(1)} GB free of ${(f.totalBytes / GB).toFixed(0)} GB on the data disk (${path.parse(cfg.dataDir).root || cfg.dataDir}).`;
-    return gb < 1 ? { status: 'fail', detail, fix: 'Free space or grow the disk now: the database stops at a full disk.' } : gb < 5 ? { status: 'warn', detail } : { status: 'ok', detail };
+    return judgeDisk(f.freeBytes, f.totalBytes, cfg.dataDir);
   });
 
   if (configDir) await guard('config', 'Configuration folder', () => {
@@ -149,6 +151,18 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     return { status: 'ok', detail: `${configDir}. Passwords and secrets are encrypted (secrets.pbe).` };
   });
   return out;
+}
+
+/** Low on space by both measures: little left in GB and a small share of the disk. A small disk that is mostly
+ *  free (the hosted beta's 1 GB) is fine; a big server disk is judged by what is left on it. */
+export function judgeDisk(freeBytes: number, totalBytes: number, dataDir: string): Omit<HealthCheck, 'id' | 'label'> {
+  const gb = freeBytes / GB;
+  const share = totalBytes > 0 ? freeBytes / totalBytes : 0;
+  const total = totalBytes / GB;
+  const detail = `${gb.toFixed(1)} GB free of ${total < 10 ? total.toFixed(1) : total.toFixed(0)} GB on the disk holding the data (${dataDir}).`;
+  if (gb < 1 && share < 0.1) return { status: 'fail', detail, fix: 'Free space or grow the disk now: the database stops at a full disk.' };
+  if (gb < 5 && share < 0.2) return { status: 'warn', detail, fix: 'Free some space or grow the disk soon.' };
+  return { status: 'ok', detail };
 }
 
 function safeUser() { try { return os.userInfo().username; } catch { return 'the service account'; } }

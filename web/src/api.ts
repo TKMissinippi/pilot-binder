@@ -13,6 +13,8 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   const res = await fetch(`/api${url}`, init);
+  // The hosted beta's access cookie lapsed (or its code changed): reload, which leads to the access page.
+  if (res.status === 401 && res.headers.get('x-pb-beta-gate') === '1') { window.location.reload(); throw new ApiError(401, 'Opening the beta access page…'); }
   if (res.status === 401 && !url.startsWith('/auth/')) onSignedOut?.();
   const type = res.headers.get('content-type') ?? '';
   const data = type.includes('json') ? await res.json() : null;

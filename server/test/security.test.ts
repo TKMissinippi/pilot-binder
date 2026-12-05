@@ -125,6 +125,13 @@ describe('sign-in hardening', () => {
     expect((t.db.prepare("SELECT ip FROM audit_log WHERE action = 'auth.signin_failed'").get() as any).ip).toBe('203.0.113.9');
   });
 
+  it('records the visitor, not the outer proxy, when two proxies are trusted (the Render beta)', async () => {
+    t = await testApp({ trustProxy: 2 });
+    // Visitor 203.0.113.7 -> Cloudflare 104.23.243.1 (adds the visitor) -> Render's router (adds Cloudflare; the socket peer).
+    await t.app.inject({ method: 'POST', url: '/api/auth/signin', remoteAddress: '10.0.0.5', headers: { 'x-pb-request': '1', 'x-forwarded-for': '6.6.6.6, 203.0.113.7, 104.23.243.1' }, payload: { email: 'x@x.ca', password: 'nope' } });
+    expect((t.db.prepare("SELECT ip FROM audit_log WHERE action = 'auth.signin_failed'").get() as any).ip).toBe('203.0.113.7');
+  });
+
   it('keeps sign-in codes out of logged addresses', () => {
     expect(redactUrl('/api/auth/entra/callback?code=abc&state=def&x=1')).toBe('/api/auth/entra/callback?code=[redacted]&state=[redacted]&x=1');
   });

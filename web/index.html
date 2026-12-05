@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0F2233" />
   <meta name="robots" content="noindex, nofollow" />
-  <link rel="manifest" href="/manifest.webmanifest" />
+  <!-- use-credentials: behind the beta access code or Entra application proxy pre-authentication the manifest needs the cookie -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/favicon.ico" sizes="32x32 64x64" />
   <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
