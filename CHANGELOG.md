@@ -8,6 +8,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 | Found in | Problem | Fix |
 |---|---|---|
+| CI | A dashboard test failed every evening from 6 PM to midnight Winnipeg time: it worked out "10 days from now" from the UTC date, while the app (correctly) counts from the company's date. The app was right. | The test counts from the company's date. The once-a-day audit-chain alert now also uses the company's date. |
 | Build | Saving a tag without every field silently turned a combined tag back into an independent one (zod `.partial()` still applied defaults). | Tag updates use their own schema with no defaults. |
 | Build | Saving one setting reset every other setting to its default, for the same reason. | Only the settings actually sent are changed; test added. |
 | Smoke | Document preview in the approval queue would be blank in Chrome: the server sent PDFs with a `sandbox` content policy, and Chrome won't show a PDF in a sandboxed frame. | PDFs are served with the strict policy minus `sandbox`; other files keep it. |
@@ -49,6 +50,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | Fable review | A reminder email that failed (mail server down, sign-in refused) was never tried again, and nobody was told. | Failed emails are retried hourly, up to 4 tries; the nightly check tells admins about any that never went, with the last error (migration 5). |
 | Fable review | Uploads could sit in the approval queue for weeks without anyone noticing, leaving pilots' dates stale. | The nightly check tells admins about uploads and profile changes waiting more than 3 days. |
 | CI | The Security workflow's signature check (`npm audit signatures`) failed now and then with "invalid attestation" on a different package each time (@fastify/busboy, toad-cache, @fastify/accept-negotiator). The same run verified every package's registry signature. Cause: on a fresh runner npm downloads Sigstore's newer trusted root while checking 20 packages at once, and a check can read the file half-written (sigstore/sigstore-js#1752). | A step fetches the trusted root once before the check (scripts/warm-sigstore-cache.mjs), using npm's own Sigstore library and cache. The check itself is unchanged and still fails on a real problem. |
+| CI | A new advisory (GHSA-c6wh-w8c3-cv3g, moderate, published Dec 4) made the Security audit fail: old copies of `glob` (7.2.3) came in through exceljs (archiver, rimraf). The binder never passes them a path or pattern, so it was not exploitable here. | `glob` pinned to the fixed 14.0.7 for every package (root `overrides`). Excel import and export re-tested. |
+| CI | The signature check failed again on main with EMISSINGSIGNATUREKEY ("lru-cache@11.5.4 has attestations but no corresponding public key(s)") while the same lockfile passed on its PR minutes earlier: a CDN edge served a stale copy of that package's attestations, and npm caches it (npm/cli#10300). | scripts/audit-signatures.mjs runs the check up to 3 times, 20 s apart, each with a fresh npm cache and the Sigstore root fetched first. A real problem fails all 3 and fails the job; a passing retry still shows the earlier failure as a warning. |
 
 ### Added
 

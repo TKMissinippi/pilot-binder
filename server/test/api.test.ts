@@ -3,7 +3,7 @@ import { testApp, pdfBytes, PW } from './helpers/app.js';
 import { totpAt } from '../src/security/totp.js';
 import { verifyAuditChain } from '../src/security/audit.js';
 import { updateSettings } from '../src/lib/settings.js';
-import { iso, parse, today } from '../src/rules/dates.js';
+import { today, parse, iso } from '../src/rules/dates.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
@@ -203,8 +203,7 @@ describe('permissions on the server', () => {
   it('the dashboard lists who and what expires on which day', async () => {
     const admin = await t.login('admin@x.ca');
     const admin2 = await t.login('admin2@x.ca');
-    // Ten days after the server's today (Winnipeg), not UTC's: between 7 pm and midnight Winnipeg time the two
-    // differ by a day, which failed this test in the evening runs.
+    // "Today" is the company's day (Winnipeg), not UTC's: between 6 PM and midnight there they differ.
     const soon = iso(new Date(parse(today()).getTime() + 10 * 86_400_000));
     const r = await admin.post('/api/records', { pilotId: p1.pid, itemId: med, documentExpiry: soon });
     await admin2.post(`/api/records/${r.body.id}/decide`, { approve: true });
