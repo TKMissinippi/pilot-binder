@@ -38,6 +38,7 @@
     "exceljs": "^4.4.0",
     "fastify": "^5.12.8",
     "jsqr": "1.4.0",
+    "jszip": "^3.10.2",
     "nodemailer": "^10.6.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",

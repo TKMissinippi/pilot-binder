@@ -118,7 +118,7 @@
 "section": "02",
 "rule": "recurrent",
 "months": 36,
-"strict": true,
+"strict": false,
 "any": [
 "BE20 Captain",
 "BE20 F/O",
