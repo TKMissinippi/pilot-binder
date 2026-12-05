@@ -6,6 +6,7 @@ export function navigate(path: string, opts: { replace?: boolean } = {}) {
   if (full !== location.pathname + location.search) (opts.replace ? history.replaceState : history.pushState).call(history, null, '', full);
   window.dispatchEvent(new Event('pb:nav'));
   window.scrollTo(0, 0);
+  document.querySelector('main')?.scrollTo(0, 0); // the app scrolls inside <main>, not the page
 }
 export function usePath() {
   const read = () => (location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : location.pathname) || '/';
