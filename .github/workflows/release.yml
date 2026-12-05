@@ -8,15 +8,24 @@
 #      WINDOWS_SIGN_PFX_PASSWORD); without one, Windows shows "unknown publisher" when IT runs it;
 #   3. publishes PilotBinder-Setup-<version>.exe, the zip, their SHA-256 files and the version's CHANGELOG
 #      section on the repository's Releases page.
+#
+# Or without git: GitHub > Actions > Release > Run workflow, type the version (for example 0.1.0-test) and press
+# Run. It does the same from the newest main, and creates the tag v<version> when it publishes.
 name: Release
 on:
   push: { tags: ['v*'] }
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Version to publish, for example 1.4.0, or 0.1.0-test for a test version (a dash makes it a pre-release)', required: true, type: string }
+env:
+  # v1.4.0 from a pushed tag, or what was typed into Run workflow.
+  TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
 permissions: { contents: write }
 jobs:
   build:
     uses: ./.github/workflows/windows-installer.yml
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
   publish:
     needs: build
     runs-on: windows-latest
@@ -27,7 +36,7 @@ jobs:
         with: { name: windows-installer, path: release }
       - name: Version and release notes
         run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $v = $env:TAG.TrimStart('v')
           "VERSION=$v" >> $env:GITHUB_ENV
           # The CHANGELOG section for this version ("## 1.4.0 ..." up to the next "## "), or a pointer to it.
           $text = Get-Content CHANGELOG.md -Raw
@@ -57,7 +66,10 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           body_path: release-notes.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(env.TAG, '-') }}
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: Pilot Binder ${{ env.TAG }}
           files: |
             release/PilotBinder-Setup-*.exe
             release/PilotBinder-Setup-*.exe.sha256
