@@ -59,6 +59,7 @@ function App() {
 
   const signOut = useCallback(async () => {
     await clearAll(); // nothing of the pilot's stays on the phone after signing out
+    try { sessionStorage.setItem('pb-signed-out', '1'); } catch { /* private mode */ } // the sign-in page then waits (web/src/pages/SignIn.tsx)
     await api.post('/auth/signout').catch(() => {});
     goToSignIn();
   }, []);

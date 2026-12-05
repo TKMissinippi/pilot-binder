@@ -565,7 +565,8 @@ export async function formRoutes(app: FastifyInstance) {
         .run(id, sub.step, sha256(token), b.name, b.email.toLowerCase(), plus(INVITE_DAYS * 86_400_000), a.id, now).lastInsertRowid);
     })();
     const pilot = (db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string }).name;
-    const link = `${ctx.cfg.publicUrl.replace(/\/$/, '')}/outside-sign#${token}`;
+    // The signing address when there is one: the main address needs a company Microsoft account (INSTALL.md, D2).
+    const link = `${(ctx.cfg.signDoor?.url ?? ctx.cfg.publicUrl).replace(/\/$/, '')}/outside-sign#${token}`;
     let emailed = true, why: string | undefined;
     try {
       await ctx.mailer.send(b.email, `Please sign: ${t.name} for ${pilot}`,

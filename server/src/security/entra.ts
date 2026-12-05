@@ -24,7 +24,10 @@ export function safeReturnTo(r: string | undefined): string {
   return r;
 }
 
-export function makeEntra(cfg: EntraConfig, key: Buffer) {
+/** opts.selectAccount: show Microsoft's account picker. Off when Microsoft is the only way in: someone already
+ *  signed in to Microsoft (by the application proxy in front) then goes straight through, signing in once. */
+export function makeEntra(cfg: EntraConfig, key: Buffer, opts: { selectAccount?: boolean } = {}) {
+  const selectAccount = opts.selectAccount ?? true;
   const authority = `${cfg.authorityHost.replace(/\/$/, '')}/${encodeURIComponent(cfg.tenantId)}`;
   const issuer = `${authority}/v2.0`;
   let jwks: { keys: Jwk[]; at: number } | null = null;
@@ -46,7 +49,7 @@ export function makeEntra(cfg: EntraConfig, key: Buffer) {
     const url = new URL(`${authority}/oauth2/v2.0/authorize`);
     url.search = new URLSearchParams({
       client_id: cfg.clientId, response_type: 'code', response_mode: 'query', redirect_uri: cfg.redirectUri,
-      scope: 'openid profile email', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
+      scope: 'openid profile email', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', ...(selectAccount ? { prompt: 'select_account' } : {}),
     }).toString();
     const cookie = encryptJson(key, { state, nonce, verifier, returnTo: safeReturnTo(returnTo), exp: Date.now() + 10 * 60_000 });
     return { url: url.toString(), cookie };

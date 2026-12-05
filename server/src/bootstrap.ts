@@ -35,6 +35,6 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
     policy: makePolicy(db, { pilotsCanSeeDocs: () => getSettings(db).pilotsCanSeeDocs }),
     mailer: over.mailer ?? (cfg.beta ? demoOutbox() : makeMailer(cfg)), // the beta never sends real email
     scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),
-    entra: cfg.entra && cfg.authModes.includes('entra') ? makeEntra(cfg.entra, cfg.masterKey) : undefined,
+    entra: cfg.entra && cfg.authModes.includes('entra') ? makeEntra(cfg.entra, cfg.masterKey, { selectAccount: cfg.authModes.includes('local') }) : undefined,
   };
 }

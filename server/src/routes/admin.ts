@@ -1,4 +1,5 @@
 // Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
+import { accountReadyEmail, microsoftOnly } from '../lib/invites.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
@@ -36,15 +37,16 @@ export async function adminRoutes(app: FastifyInstance) {
 
   const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
   /** Emails a sign-in link. Says honestly whether it was delivered: if not, the admin is shown the link to pass on. */
-  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset'): Promise<{ emailed: boolean; why?: string }> {
-    if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up' };
+  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset'): Promise<{ emailed: boolean; why?: string; link: string }> {
+    const ready = kind === 'invite' ? accountReadyEmail(cfg, { name, email, link, pilot: false }) : null;
+    if (ready) link = ready.link;
+    if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up', link };
     const subject = kind === 'invite' ? 'Your Pilot Binder account' : 'Reset your Pilot Binder password';
-    const body = kind === 'invite'
-      ? `Hello ${name},\n\nAn account has been made for you in the Pilot Binder. Set your password here (link works for 7 days):\n${link}\n${cfg.authModes.includes('entra') ? '\nYou can also sign in with your Microsoft work account.\n' : ''}`
+    const body = ready ? ready.text
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
-    try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})` }; }
-    if (ctx.mailer.demo) return { emailed: false, why: 'The beta sends no real email' };
-    return { emailed: true };
+    try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})`, link }; }
+    if (ctx.mailer.demo) return { emailed: false, why: 'The beta sends no real email', link };
+    return { emailed: true, link };
   }
 
   app.post('/users', async (req) => {
@@ -58,7 +60,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const link = inviteLink(issueLink(db, id, 'invite'));
     g.log(req, 'user.invited', 'user', id, { role: b.role, fleet: b.fleet });
     const s = await sendLink(b.email, b.name, link, 'invite');
-    return { id, link: s.emailed ? undefined : link, emailed: s.emailed, why: s.why };
+    return { id, link: s.emailed ? undefined : s.link, emailed: s.emailed, why: s.why };
   });
 
   app.patch('/users/:id', async (req) => {
@@ -88,6 +90,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const u = db.prepare('SELECT email, name FROM users WHERE id = ?').get(id) as any;
     if (!u) throw new HttpError(404, 'No such user');
+    if (microsoftOnly(cfg)) throw new HttpError(400, 'Everyone signs in with their company Microsoft account, so there is no binder password to reset. Their Microsoft password is reset by IT (or at aka.ms/sspr).');
     const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${issueLink(db, id, 'reset')}`;
     revokeAllSessions(db, id);
     g.log(req, 'user.password_reset_issued', 'user', id);

@@ -33,8 +33,16 @@ import { healthRoutes, serveCustomLogo } from './setup/healthRoutes.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
 
-export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDir?: string; logger?: boolean } = {}): Promise<FastifyInstance> {
+/**
+ * door 'sign': the signing door (config.ts signDoor), a second listener published without Microsoft sign-in in
+ * front so an outside examiner can open their emailed link. It answers only the outside-signing page, its files
+ * and the four /api/outside/ calls (each checks its own one-time link and emailed code); everything else is 404
+ * before any other code runs, and no session cookie is ever read there.
+ */
+export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDir?: string; logger?: boolean; door?: 'sign' } = {}): Promise<FastifyInstance> {
   const { cfg } = ctx;
+  const door = opts.door === 'sign';
+  if (door && !cfg.signDoor) throw new Error('The signing door needs PB_SIGN_URL and PB_SIGN_PORT.');
   const https = httpsOptions(cfg);
   const app = Fastify({
     ...(https ? { https } : {}),
@@ -51,8 +59,14 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
 
   const secureCookies = !cfg.devInsecureCookies;
   const cookieName = SESSION_COOKIE(secureCookies);
-  const publicOrigin = new URL(cfg.publicUrl).origin;
+  const publicOrigin = new URL(door ? cfg.signDoor!.url : cfg.publicUrl).origin;
 
+  if (door) {
+    app.addHook('onRequest', async (req, reply) => {
+      if (signDoorAllows(req.method, req.url)) return;
+      return reply.code(404).header('cache-control', 'no-store').type('text/html; charset=utf-8').send(SIGN_DOOR_PAGE);
+    });
+  }
   await app.register(cookie);
   // The hosted beta's access code comes before everything else (demo/beta.ts).
   if (cfg.beta) registerBeta(app, ctx, { secureCookies, sessionCookie: cookieName });
@@ -75,7 +89,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()');
   });
   // Counted per signed-in session, or per address before sign-in (security/limits.ts explains why).
-  await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName) });
+  await app.register(rateLimit, { global: true, max: door ? 120 : 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName) });
   await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
 
   app.decorate('ctx', ctx);
@@ -99,7 +113,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
 
   // Session lookup for every API call. Routes that need a signed-in user call requireActor().
   app.addHook('preHandler', async (req) => {
-    if (!req.url.startsWith('/api/')) return;
+    if (!req.url.startsWith('/api/') || door) return; // the signing door has no sessions: its routes check their own link
     const token = req.cookies[cookieName];
     const sess = getSession(ctx.db, token);
     if (sess) { req.actor = actorFor(ctx.db, sess.user_id); req.sessionToken = token; }
@@ -115,7 +129,8 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     reply.code(status).send({ error: status >= 500 ? 'Something went wrong on the server. It has been logged.' : err.message });
   });
 
-  app.get('/healthz', async () => ({ ok: true, version: VERSION }));
+  // On the signing door: no version number for strangers, and a marker so Server health can tell the doors apart.
+  app.get('/healthz', async () => (door ? { ok: true, door: 'sign' } : { ok: true, version: VERSION }));
   // For monitoring outside this server (the company's monitoring, or an uptime service): 200 while backups are
   // recent, checked and copied off-site, 503 otherwise. Times and short codes only, nothing about the data.
   app.get('/healthz/backup', async (_req, reply) => {
@@ -163,6 +178,21 @@ declare module 'fastify' {
     setSessionCookie(reply: FastifyReply, token: string | null): void;
   }
 }
+
+/** What the signing door answers: the outside-signing page and what it loads, and the outside-signing calls. */
+export function signDoorAllows(method: string, url: string): boolean {
+  const p = url.split('?')[0];
+  if (p.includes('..') || p.includes('%')) return false;
+  if (method === 'GET' || method === 'HEAD') {
+    return p === '/outside-sign' || p === '/healthz' || /^\/assets\/[\w.-]+$/.test(p)
+      || ['/favicon.ico', '/missinippi-logo.png', '/apple-touch-icon.png', '/icon-192.png'].includes(p);
+  }
+  return method === 'POST' && /^\/api\/outside\/(form|code|verify|sign)$/.test(p);
+}
+
+const SIGN_DOOR_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pilot Binder</title>'
+  + '<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 1em;color:#1f2a37}</style></head>'
+  + '<body><h1 style="font-size:1.3em">This address is only for signing links</h1><p>Open the link from the email you were sent. If it does not work, ask the person who sent it for a new one.</p></body></html>';
 
 export class HttpError extends Error { constructor(public statusCode: number, message: string) { super(message); } }
 

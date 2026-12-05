@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, setSignedOutHandler, type Me } from './api';
 import { navigate, usePath } from './router';
-import { SignIn } from './pages/SignIn';
+import { SignIn, SIGNED_OUT } from './pages/SignIn';
 import { Welcome } from './pages/Welcome';
 import { Forgot } from './pages/Forgot';
 import { OutsideSign } from './pages/OutsideSign';
@@ -24,6 +24,7 @@ export function App() {
   useEffect(() => { setSignedOutHandler(() => setMe(null)); }, []);
 
   const signOut = useCallback(async () => {
+    try { sessionStorage.setItem(SIGNED_OUT, '1'); } catch { /* private mode */ }
     await api.post('/auth/signout').catch(() => {});
     setMe(null);
     navigate('/signin');

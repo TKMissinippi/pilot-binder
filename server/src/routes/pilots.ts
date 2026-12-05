@@ -1,5 +1,6 @@
 // Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
 // and the pilot's own phone screens (/my/...).
+import { accountReadyEmail } from '../lib/invites.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
@@ -114,10 +115,10 @@ export async function pilotRoutes(app: FastifyInstance) {
       return { userId, pilotId, assigned: changes.length, token: issueLink(db, userId, 'invite') };
     })();
     g.log(req, 'pilot.onboarded', 'pilot', r.pilotId, { tags: b.tagIds, assigned: r.assigned });
-    const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${r.token}`;
+    const { link, text } = accountReadyEmail(cfg, { name: b.name, email: b.email, link: `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${r.token}`, pilot: true });
     let emailed = false; let why: string | undefined = 'Email is not set up';
     if (ctx.mailer.enabled) {
-      why = await ctx.mailer.send(b.email, 'Your Pilot Binder account', `Hello ${b.name},\n\nYour Pilot Binder account is ready. Set your password here (link works for 7 days):\n${link}\n\nAfter that, add the app to your phone's home screen to scan and send documents.`)
+      why = await ctx.mailer.send(b.email, 'Your Pilot Binder account', text)
         .then(() => (ctx.mailer.demo ? 'The beta sends no real email' : undefined), (e) => `The email could not be sent (${(e as Error).message})`);
       emailed = !why;
     }

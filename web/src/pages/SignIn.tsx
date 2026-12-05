@@ -5,6 +5,10 @@ import { navigate } from '../router';
 import { MicrosoftLine } from './Forgot';
 
 type Step = 'password' | 'enrol' | 'code';
+const MICROSOFT_START = `/api/auth/entra/start?returnTo=${encodeURIComponent('/')}`;
+/** Set when someone signs out in this tab (web/src/App.tsx, pilot/src/main.tsx), so the sign-in page waits for them. */
+export const SIGNED_OUT = 'pb-signed-out';
+const signedOutHere = () => { try { return sessionStorage.getItem(SIGNED_OUT) === '1'; } catch { return false; } };
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const cfg = useLoad(() => api.get<{ local: boolean; microsoft: boolean; forgot: 'email' | 'beta' | 'off'; microsoftReset: string }>('/auth/config'));
@@ -15,6 +19,12 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [code, setCode] = useState('');
   const [enrol, setEnrol] = useState<{ secret: string; qr: string; uri: string } | null>(null);
   const { busy, err, setErr, run } = useAction();
+
+  // Microsoft accounts only: go straight to Microsoft. Someone already signed in there (the company's application
+  // proxy asks first) comes back signed in, so they sign in once. Not after an error, or after signing out here.
+  const microsoftOnly = !!cfg.data?.microsoft && !cfg.data.local;
+  const auto = microsoftOnly && !new URLSearchParams(location.search).get('error') && !signedOutHere();
+  useEffect(() => { if (auto) location.assign(MICROSOFT_START); }, [auto]);
 
   useEffect(() => {
     const q = new URLSearchParams(location.search);
@@ -50,9 +60,11 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
         {step === 'password' && (
           <>
-            {cfg.data?.microsoft && (
-              <a className="btn primary" href={`/api/auth/entra/start?returnTo=${encodeURIComponent('/')}`}>Sign in with Microsoft</a>
+            {auto && <div className="muted small" style={{ textAlign: 'center' }} role="status">Signing you in with your company Microsoft account…</div>}
+            {cfg.data?.microsoft && !auto && (
+              <a className="btn primary" href={MICROSOFT_START} onClick={() => sessionStorage.removeItem(SIGNED_OUT)}>Sign in with Microsoft</a>
             )}
+            {microsoftOnly && !auto && <p className="muted tiny" style={{ margin: 0, textAlign: 'center' }}>Use your company Microsoft account (the one for your work email).</p>}
             {cfg.data?.local && (
               <form className="col" onSubmit={submitPassword}>
                 {cfg.data.microsoft && <div className="muted small" style={{ textAlign: 'center' }}>or with your email and password</div>}
@@ -63,8 +75,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
             )}
             {cfg.data && cfg.data.local && cfg.data.forgot !== 'off'
               ? <a className="small" href="/forgot" style={{ alignSelf: 'center' }} onClick={(e) => { e.preventDefault(); navigate('/forgot'); }}>Forgot password?</a>
-              : <p className="muted tiny" style={{ margin: 0 }}>Forgot your password or locked out? Ask Flight Ops to send you a reset link.</p>}
-            {cfg.data?.microsoft && cfg.data.local && <MicrosoftLine url={cfg.data.microsoftReset} />}
+              : !microsoftOnly && <p className="muted tiny" style={{ margin: 0 }}>Forgot your password or locked out? Ask Flight Ops to send you a reset link.</p>}
+            {cfg.data?.microsoft && <MicrosoftLine url={cfg.data.microsoftReset} />}
           </>
         )}
 
