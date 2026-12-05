@@ -51,6 +51,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Added
 - Hosted beta for showing and testing (docs/BETA.md): made-up demo data with sample PDF certificates, an access code before anything else, a BETA banner on every page, demo sign-ins for every role, and a reset for the demo admin. Render Blueprint (render.yaml) and a CI job that builds and checks the beta image.
 
+- Email through Microsoft Graph (`PB_MAIL_FROM_GRAPH`): reminders and invites are sent as one mailbox with the storage app's certificate, no SMTP password. Exchange RBAC for Applications limits it to that mailbox (INSTALL step 4b). SMTP still works.
 - Admin web app: dashboard, library with quick filters, more filters and saved views, binder by section, approval queue, crew currency, training, tags and positions, reminders, users, import, settings and storage health, audit log, check forms with signatures.
 - Missinippi Airways logo in the apps; home-screen icons.
 - Deployment: configuration example, Windows service (WinSW), install and upgrade script, admin command wrapper (`pb.ps1`), Docker, Windows release package with checksums, CI.

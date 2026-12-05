@@ -9,7 +9,7 @@ interface Item { id: string; name: string; parent: string; folder: boolean; data
 export async function startFakeGraph() {
   const items = new Map<string, Item>();
   const sessions = new Map<string, { path: string; chunks: Buffer[]; total: number; replaceId?: string }>();
-  const state = { tokenRequests: 0, failNext429: 0, down: false, lastTokenBody: '' as string, requests: [] as string[] };
+  const state = { tokenRequests: 0, failNext429: 0, down: false, lastTokenBody: '' as string, requests: [] as string[], mail: [] as { from: string; message: any }[], mailboxes: new Set(['binder@contoso.ca']), mailDenied: false, rejectNextMailToken: false };
   const root: Item = { id: 'root', name: 'root', parent: '', folder: true, versions: 1 };
   items.set('root', root);
 
@@ -65,6 +65,13 @@ export async function startFakeGraph() {
     if (!req.headers.authorization?.startsWith('Bearer tok')) return json(401, { error: { message: 'no token' } });
 
     let m: RegExpMatchArray | null;
+    if ((m = p.match(/^\/v1\.0\/users\/([^/]+)\/sendMail$/)) && req.method === 'POST') {
+      if (state.rejectNextMailToken) { state.rejectNextMailToken = false; return json(401, { error: { code: 'InvalidAuthenticationToken', message: 'Access token has expired.' } }); }
+      if (state.mailDenied) return json(403, { error: { code: 'ErrorAccessDenied', message: 'Access is denied. Check credentials and try again.' } });
+      if (!state.mailboxes.has(m[1])) return json(404, { error: { code: 'ErrorInvalidUser', message: `The requested user '${m[1]}' is invalid.` } });
+      state.mail.push({ from: m[1], ...JSON.parse(body.toString()) });
+      res.writeHead(202); return res.end();
+    }
     if ((m = p.match(/^\/v1\.0\/sites\/([^/]+)$/))) return json(200, { id: m[1], displayName: 'Pilot Binder', webUrl: 'https://contoso.sharepoint.com/sites/binder' });
     if (p === '/v1.0/drives/drive1' ) return json(200, { id: 'drive1', name: 'Documents', quota: { remaining: 5e11 } });
     if (p === '/v1.0/drives/drive1/root/delta') {
