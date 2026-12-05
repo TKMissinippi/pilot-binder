@@ -15,6 +15,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - Shorter page subtitles; IT wording (pb.ps1, PB_ settings, Render) moved under "For IT" on Admin settings and AeroStudies.
 - Printed check forms and the audit pack carry the company name and logo, and times are in local time (the install's time zone) instead of UTC.
 
+### Fixed (5 December sweep: library, binders, approvals, back-scan)
+- **Approval queue**: a send-back note or a corrected date typed for one record carried over when another record was opened, so it could go to the wrong pilot or approve the wrong date. What is typed now stays with its record. "Approve N selected" counted rows already approved one by one. On a phone, picking a record now scrolls to it instead of seeming to do nothing.
+- **Back-scan**: after joining, splitting or leaving out pages, the training item and dates chosen for one document could move onto the document next to it. They now stay with their pages. A scan that could not be read can be thrown away from the list (it could not be opened, so it stayed there for good).
+- **Flip-through on a phone**: the section tabs were squeezed and cut off ("Cove…").
+- **Binder**: Reinstate showed nothing when it failed; it now shows why.
+- "Not allowed: pilot.view" and similar permission codes read "You don't have access to this. Ask an admin if you need it."
+
 ### Fixed (pilot app, scanner and OCR sweep, 5 December)
 - **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
 - **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.

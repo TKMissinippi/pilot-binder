@@ -23,6 +23,15 @@ test('a phone submission is approved from the queue; sending back needs a note t
   await page.goto('/approvals');
   await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${a.name}`) }).click();
   await expect(page.locator('iframe.doc')).toBeVisible();
+  // A note typed for one record stays with it: opening another record starts with an empty note.
+  const note = page.getByLabel(/Note to the pilot/);
+  await note.fill('Only about the first one');
+  await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${b.name}`) }).click();
+  await expect(page.getByRole('heading', { name: b.name, exact: true })).toBeVisible();
+  await expect(note).toHaveValue('');
+  await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${a.name}`) }).click();
+  await expect(note).toHaveValue('Only about the first one');
+  await note.fill('');
   await page.getByRole('button', { name: 'Approve and file' }).click();
   await expect(page.getByText(`${a.name} approved and filed in Morgan Lavallee's binder.`)).toBeVisible();
 

@@ -58,6 +58,12 @@ function BatchList() {
     const r = await run(() => api.upload<{ id: number }>('/backscan', fd));
     if (r) { setFlash(`${f.name} uploaded. It is being read in the background; you can leave this page.`); list.reload(); }
   }
+  // A scan that could not be read can't be opened, so it is thrown away from the list (then scanned again).
+  async function discardFailed(b: Batch) {
+    if (!confirm(`Throw away ${b.filename}? It could not be read, so nothing from it was filed.`)) return;
+    const ok = await run(() => api.del(`/backscan/${b.id}`));
+    if (ok) { setFlash(`${b.filename} thrown away.`); list.reload(); }
+  }
   const active = (pilots.data ?? []).filter((p) => p.status === 'active');
   const sheetsHref = `/api/backscan/sheets?${new URLSearchParams({ ...(sheetPilot ? { pilotId: sheetPilot } : {}), sections: allSections ? 'all' : 'none', breaks: String(breaks) })}`;
 
@@ -105,7 +111,9 @@ function BatchList() {
                 <td>{b.pages ?? '—'}</td>
                 <td className={b.state === 'failed' ? 'warn-text' : ''}>{stateText(b)}</td>
                 <td className="small">{b.uploaded_by}<div className="tiny muted">{fmtTime(b.created_at)}</div></td>
-                <td>{b.state !== 'reading' && b.state !== 'failed' && <button className="btn small" onClick={() => navigate(`/backscan/${b.id}`)}>Open</button>}</td>
+                <td>{b.state === 'failed'
+                  ? <button className="btn small" disabled={busy} onClick={() => discardFailed(b)}>Throw away</button>
+                  : b.state !== 'reading' && <button className="btn small" onClick={() => navigate(`/backscan/${b.id}`)}>Open</button>}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -183,7 +191,9 @@ function BatchPage({ id }: { id: number }) {
       {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue for a second person (not you), with the dates filled in, and count once approved. They are marked as from the paper binder.</p>}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
-          <PartCard key={p.id} batchId={id} part={p} index={i} last={i === proposed.length - 1} byN={byN} busy={busy || !canEdit}
+          // Keyed by its pages, not its id: saving a split or a pilot gives every document a new id, and the item and
+          // dates chosen on one document must stay with its pages, never move to the document next to it.
+          <PartCard key={p.pages.join(',')} batchId={id} part={p} index={i} last={i === proposed.length - 1} byN={byN} busy={busy || !canEdit}
             pilots={pilots.data!.filter((x) => x.status === 'active' || x.id === p.pilot_id)} sections={sections.data!} items={items.data!.filter((x) => x.active)}
             onSplit={(at) => splitAt(i, at)} onJoin={() => joinNext(i)} onLeave={(n) => leave(i, n)} onWho={(patch) => setWho(i, patch)}
             onSkip={() => skip(p, true)}
