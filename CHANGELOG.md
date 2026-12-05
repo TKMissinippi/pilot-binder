@@ -15,6 +15,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - Shorter page subtitles; IT wording (pb.ps1, PB_ settings, Render) moved under "For IT" on Admin settings and AeroStudies.
 - Printed check forms and the audit pack carry the company name and logo, and times are in local time (the install's time zone) instead of UTC.
 
+### Fixed (training, expiry and reminders sweep, 5 December)
+- **Training Master import: manual references.** 44 of the 111 items came in without their manual reference and notes, because the Skyline tracker names them differently ("Towing training" once per fleet, "Right seat currency / conversion training record"). Each item is now linked by the workbook's own Tracker row (Role requirements and Template build), so 110 of 111 have one; the last has none in the tracker either.
+- **Imported records filed oldest first.** A Records sheet listing a pilot's newer completion above the older one gave the newer one a restarted cycle instead of keeping its anniversary (TPM 2.8.2), up to a month short. The import now files each pilot's records in date order, whatever order the sheet is in.
+- **Approval queue: "How was this worked out?"** ran the steps together as one paragraph. They show as numbered steps again.
+
 ### Fixed (5 December audit)
 - Buttons at least 44px tall on touch screens (were 34px on binder, tags and users screens).
 - A mangled outside-signing link says "This signing link does not work" instead of "Some fields are not valid."
