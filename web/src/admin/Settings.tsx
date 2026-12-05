@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
-interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string }
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
 const SWITCHES: [keyof S, string, string][] = [
@@ -11,6 +11,7 @@ const SWITCHES: [keyof S, string, string][] = [
   ['pilotsCanEditProfile', 'Pilots can edit their personal details', 'Date of birth, licence type and single-pilot flying still need approval.'],
   ['twoStepStaff', 'Two-step sign-in for staff', 'Admins, chief pilots, training captains and auditors.'],
   ['twoStepPilots', 'Two-step sign-in for pilots', ''],
+  ['selfServiceReset', 'Let people reset their own password by email', '"Forgot password?" on the sign-in page emails a link that works once, for 30 minutes. Needs email set up. Microsoft sign-ins reset with Microsoft.'],
 ];
 const NUMBERS: [keyof S, string, number, number][] = [
   ['idleMinutes', 'Sign out after idle (minutes)', 5, 240], ['absoluteHours', 'Longest session (hours)', 1, 72], ['maxFailedAttempts', 'Lock after failed sign-ins', 3, 20],

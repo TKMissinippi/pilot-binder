@@ -13,6 +13,7 @@ export const iso = (dt: Date): ISODate => dt.toISOString().slice(0, 10);
 // at 6 or 7 PM, which made items expire, and reminders count, a day early every evening.
 let zone = 'America/Winnipeg';
 export function setTimeZone(tz: string) { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); zone = tz; }
+export const timeZone = () => zone;
 export const today = (at = new Date()): ISODate =>
   new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 

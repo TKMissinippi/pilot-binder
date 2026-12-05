@@ -15,6 +15,7 @@ export const SettingsSchema = z.object({
   minPasswordLength: z.number().int().min(10).max(128).default(12),
   twoStepStaff: z.boolean().default(true),
   twoStepPilots: z.boolean().default(false),
+  selfServiceReset: z.boolean().default(true),   // "Forgot password?" on the sign-in page (needs email set up)
   reminderHour: z.number().int().min(0).max(23).default(7),
   backupHour: z.number().int().min(0).max(23).default(2),
   backupKeepDays: z.number().int().min(7).max(3650).default(35),

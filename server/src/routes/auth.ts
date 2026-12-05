@@ -6,10 +6,11 @@ import { totpUri } from '../security/totp.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from '../security/audit.js';
 import { requireActor, HttpError } from '../app.js';
+import { requestPasswordReset, sendPasswordChanged, forgotMode, MICROSOFT_RESET_URL } from '../security/forgot.js';
 import { addressCeiling, signInKey, SIGNIN_PER_ACCOUNT, AUTH_PER_ADDRESS } from '../security/limits.js';
 
 export async function authRoutes(app: FastifyInstance) {
-  const { db, key, cfg, entra } = app.ctx;
+  const { db, key, cfg, entra, mailer } = app.ctx;
   const meta = (req: any) => ({ ip: req.ip, ua: req.headers['user-agent'] });
   // Each sign-in step: 10 a minute per address and account, and 300 a minute per address in all (security/limits.ts).
   // Counted after the body is read, so the account is known.
@@ -21,7 +22,20 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/auth/config', async () => ({
     local: cfg.authModes.includes('local'),
     microsoft: cfg.authModes.includes('entra') && !!entra,
+    forgot: forgotMode(cfg, db, mailer),
+    microsoftReset: MICROSOFT_RESET_URL,
   }));
+
+  // "Forgot password?" (security/forgot.ts). The same answer, after the same wait, whatever was typed.
+  // Limits: 10 a minute per address and email (like sign-in), and 20 an hour per address.
+  const forgotCeiling = addressCeiling(20, 3600_000);
+  app.post('/auth/forgot', { onRequest: [ceiling, forgotCeiling], config: strict.config }, async (req) => {
+    if (forgotMode(cfg, db, mailer) === 'off') throw new HttpError(404, 'Ask Flight Ops to send you a reset link.');
+    const b = z.object({ email: z.string().email().max(200) }).parse(req.body);
+    const r = await requestPasswordReset({ db, cfg, mailer }, b.email, { ip: req.ip });
+    r.done.catch((e) => req.log.error(e));
+    return { ok: true };
+  });
 
   app.post('/auth/signin', strict, async (req, reply) => {
     if (!cfg.authModes.includes('local')) throw new HttpError(400, 'Sign in with your Microsoft account.');
@@ -64,14 +78,17 @@ export async function authRoutes(app: FastifyInstance) {
   // (or the authenticator set-up), exactly as after typing the password.
   app.post('/auth/redeem', strict, async (req, reply) => {
     const b = z.object({ token: z.string().min(20).max(200), password: z.string().min(1).max(256) }).parse(req.body);
-    const userId = await redeemLink(db, b.token, b.password);
+    const r = await redeemLink(db, b.token, b.password, { ip: req.ip });
+    // A reset signs out every device and tells the person by email; they sign in again with the new password.
+    if (r.kind === 'reset') { sendPasswordChanged(db, mailer, r).catch((e) => req.log.error(e)); return { ok: true, kind: r.kind, stage: null }; }
+    const userId = r.userId;
     const u = db.prepare('SELECT email, role, status, totp_enabled FROM users WHERE id = ?').get(userId) as { email: string; role: any; status: string; totp_enabled: number };
-    if (!cfg.authModes.includes('local') || u.status !== 'active') return { ok: true, stage: null };
+    if (!cfg.authModes.includes('local') || u.status !== 'active') return { ok: true, kind: r.kind, stage: null };
     const stage = needsTwoStep(db, u.role) || u.totp_enabled ? 'password' : 'full';
     app.setSessionCookie(reply, createSession(db, userId, stage, meta(req)));
     audit(db, { actorId: userId, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', detail: { via: 'password set from link' }, ip: req.ip });
     if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
-    return { ok: true, stage, enrolNeeded: stage === 'password' && !u.totp_enabled, pilot: u.role === 'pilot' };
+    return { ok: true, kind: r.kind, stage, enrolNeeded: stage === 'password' && !u.totp_enabled, pilot: u.role === 'pilot' };
   });
 
   app.get('/me', async (req) => {
