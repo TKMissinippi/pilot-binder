@@ -69,9 +69,10 @@ test('the form editor on an iPad puts the form first; on a laptop it sits beside
     await page.setViewportSize(size);
     const f = (await formHead.boundingBox())!, l = (await fieldsHead.boundingBox())!;
     expect(f.y, `form above the fields at ${size.width}px`).toBeLessThan(l.y);
-    // The form takes the full width of the page, not a narrow column.
-    const img = (await page.getByRole('img', { name: 'Blank form, page 1' }).boundingBox())!;
-    expect(img.width).toBeGreaterThan(size.width * 0.6);
+    // The form takes the full width of the page, not a narrow column. The page is a canvas, 300px wide until the PDF
+    // has been drawn into it (and drawn again after a resize), so wait for the drawing rather than measure at once.
+    const img = page.getByRole('img', { name: 'Blank form, page 1' });
+    await expect.poll(async () => (await img.boundingBox())?.width ?? 0, { message: `form width at ${size.width}px` }).toBeGreaterThan(size.width * 0.6);
   }
 
   // Draw again on the last field, far down the list: the form scrolls back into view to draw on.
