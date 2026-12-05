@@ -92,6 +92,43 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   expect(chief.errors).toEqual([]);
 });
 
+test('the item and date chosen for a document stay with its pages when the split changes', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const id = await pilotId(api, 'Casey Nakamura');
+  const sections = await api.get<{ id: number; num: string }[]>('/sections');
+  const sheets = await PDFDocument.load(await (await api.ctx.get(`/api/backscan/sheets?pilotId=${id}&sections=all&breaks=2`)).body());
+  // Pilot sheet, then three one-page documents with section and break sheets between them: pages 2, 4 and 6.
+  const s01 = 1 + sections.findIndex((s) => s.num === '01');
+  const brk = 1 + sections.length;
+  const scan = await PDFDocument.load(SCAN);
+  const binder = await PDFDocument.create();
+  for (const [src, n] of [[sheets, 0], [scan, 0], [sheets, s01], [scan, 0], [sheets, brk], [scan, 0]] as const) binder.addPage((await binder.copyPages(src, [n]))[0]);
+  await go(page, '/backscan');
+  await page.getByLabel('Scanned binder (PDF)').setInputFiles({ name: 'three docs.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await binder.save()) });
+  const row = page.getByRole('table', { name: 'Scans' }).getByRole('row', { name: /three docs\.pdf/ });
+  await expect(row).toContainText('3 documents to check and file', { timeout: 90_000 });
+  await row.getByRole('button', { name: 'Open' }).click();
+  const docs = page.getByRole('region', { name: 'Documents to file' }).getByRole('article');
+  await expect(docs).toHaveCount(3);
+
+  // Choose an item and a date for the second document (page 4), then join the first two.
+  const items = await api.get<{ id: number; name: string; active: boolean }[]>('/training');
+  const other = items.find((i) => i.active && i.name === 'G1 Critical Incident Reporting') ?? items.find((i) => i.active)!;
+  await docs.nth(1).getByLabel('Training item').selectOption(String(other.id));
+  await docs.nth(1).getByLabel('Completed / issued').fill('2024-07-07');
+  await docs.nth(0).getByRole('button', { name: 'Join with the next document' }).click();
+  await expect(page.getByText('Joined into one document.')).toBeVisible();
+  await expect(docs).toHaveCount(2);
+  // The page 6 document keeps what was read from it; it does not take over the choices made for page 4.
+  await expect(docs.nth(1)).toContainText('p. 6');
+  await expect(docs.nth(1).getByLabel('Training item')).not.toHaveValue(String(other.id));
+  await expect(docs.nth(1).getByLabel('Completed / issued')).not.toHaveValue('2024-07-07');
+  // Nothing from this scan was filed, so it can go.
+  expect((await api.call('DELETE', `/backscan/${page.url().match(/backscan\/(\d+)/)![1]}`)).status).toBe(200);
+  expect(errors).toEqual([]);
+});
+
 test('back-scanning is for administrators only', async ({ browser }) => {
   const { page, api } = await pageAs(browser, CHIEF);
   expect((await api.call('GET', '/backscan')).status).toBe(403);

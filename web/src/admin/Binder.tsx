@@ -18,6 +18,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const [flash, setFlash] = useState<string | null>(takeFlash);
   const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' } | { kind: 'na'; item: BinderItem }>(null);
   const sync = useAction();
+  const reinstate = useAction();
   const admin = me.role === 'admin';
   const canEnter = me.role !== 'auditor';
   const canSign = ['admin', 'chief_pilot', 'training_captain'].includes(me.role);
@@ -48,7 +49,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           {admin && p.status === 'active' && <button className="btn" onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
           {admin && (p.status === 'active'
             ? <button className="btn danger" onClick={() => setModal({ kind: 'offboard' })}>Offboard</button>
-            : <button className="btn" onClick={async () => { await api.post(`/pilots/${pilotId}/reinstate`); done(`${p.name} reinstated.`); }}>Reinstate</button>)}
+            : <button className="btn" disabled={reinstate.busy} onClick={async () => { if (await reinstate.run(() => api.post(`/pilots/${pilotId}/reinstate`))) done(`${p.name} reinstated.`); }}>Reinstate</button>)}
         </div>
       </section>
       {p.syncPending.length > 0 && (
@@ -64,6 +65,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{p.syncPending.map((c) => <li key={c.itemId}>{c.itemName}: {c.change === 'archived' ? 'will be archived (records kept)' : c.change === 'restored' ? 'will be restored from the archive' : 'will be assigned'}</li>)}</ul>
         </div>
       )}
+      {reinstate.err && <div className="flash err">{reinstate.err}</div>}
       {p.status === 'offboarded' && <div className="flash ok" style={{ background: 'var(--grey-bg)', color: '#3A4250' }}>This binder is frozen and kept read-only for audits.</div>}
 
       <div className="row between">
