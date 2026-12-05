@@ -9,6 +9,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.
 - docs/OPERATIONS.md said back-scanned records go straight into the binder; they wait in the approval queue.
 
+### Changed (check forms on a tablet, form wizard phase 10)
+- **Grades 1 to 4** are four big buttons side by side (the number, and "Standard" or "Below standard" under it) instead of a drop-down: one tap a question instead of opening a list for each of the 11 PPC manoeuvres. Tapping the chosen grade again clears it; the arrow keys move between grades. Same on the pilot app's form to sign, and read-only on later steps.
+- **Form editor on an iPad**: the form comes first at the full width, above the list of fields, instead of 18 fields down the page; drawing a box for a field brings the form into view. Laptops keep the form beside the list.
+- **One signature box** fills the width instead of half of it when the form has no second signer (e.g. the chief's countersign).
+- **With a finger**, the corner handles that resize a box on the form are bigger, and grade buttons are 56px tall.
+
+### Fixed (check forms on a tablet)
+- The "Renews this binder item" drop-down ran past the right edge of the card on an iPad when an item's name was long. Drop-downs now stay inside their box and cut the name short with "…".
+
 ### Added (Access levels: what each kind of access can do, set by an admin)
 - **Admin tools › Access levels** lists the five kinds of access (Admin, Chief Pilot, Training Captain, Pilot, Auditor) with how many people hold each. Choosing one shows what it can do, grouped as Approving, Binders and documents, and Running the binder. Rules that can change are a dropdown with a plain sentence under it; rules that are fixed show a shield and the reason. Save asks for confirmation, lists what will change, and the change is in the audit log and raises a security alert. There are no custom roles and no per-person exceptions: a rule applies to everyone holding that access.
 - **Admins can approve records they entered themselves** (the default, and an admin can turn it off). Chief Pilot can be given the same; pilots and training captains never can. Such an approval is marked "entered and approved by the same person" in the approval queue, the audit log and the audit pack.
