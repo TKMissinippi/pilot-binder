@@ -13,6 +13,17 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (check forms on a tablet)
 - The "Renews this binder item" drop-down ran past the right edge of the card on an iPad when an item's name was long. Drop-downs now stay inside their box and cut the name short with "…".
 
+### Fixed (Render beta test, 5 December)
+- **Beta reminders**: on a fresh or reset beta the scheduler sent the day's reminders five seconds after start, so "Send today's reminders now" (step 6 of the beta help) sent nothing. The demo seed now leaves today's reminders for the button; tomorrow's run is automatic.
+- **Staff app install**: its manifest link now sends cookies (`crossorigin="use-credentials"`, as the pilot app's already did), so it loads behind the beta access code and Microsoft App Proxy.
+- **Approval queue**: a photo showed at full size in the preview box, only its top-left corner visible. Photos are now fitted to the box; PDFs are unchanged.
+- **Server health**: the disk check failed forever on a small disk that is mostly free (the beta's 1 GB). It now goes red only when little is left both in GB and as a share of the disk, and names the data folder instead of "/". On the beta, email, signing links and virus scan say "Not used in the beta" instead of counting as problems, and the setup-wizard and pb.ps1 advice is gone.
+- **Uploads over 25 MB** from the phone app said "request file too large"; they now say "Files must be 25 MB or smaller."
+- **Beta access page**: browsers no longer offer to save the access code as the site's password; the page and `/robots.txt` keep search engines out.
+- **Beta help** matches the menus again (Approval queue; Admin tools, Tags and positions; dashboard up to a year) and no longer says exactly two uploads are waiting.
+- **Pilot reminders** talk to the pilot ("Medical certificate expires in 58 days") instead of naming them in the third person; the chief pilot's copy still names the pilot.
+- **Staff app**: if the beta access cookie lapses while a page is open, the app reloads to the access page instead of a sign-in form that cannot work.
+
 ### Changed (office screens decluttered, from the 5 December audit)
 - **Dashboard**: IT items (backups, storage, master key) are one line, "N server items for IT to look at", pointing to Admin tools, instead of a red box mixing them with approvals. Approvals waiting are a blue link to the queue. The status column is gone: the date's "in 27 days" is coloured instead.
 - **Binder**: rows no longer repeat "Required because of… · filed by…" and "v1" (both are in History). Add record is blue only on rows that need action. A key explains the section dots. No red "Not done" tag on a binder still being filled (also in the Library): the bar says it.
@@ -32,6 +43,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - "Not allowed: pilot.view" and similar permission codes read "You don't have access to this. Ask an admin if you need it."
 
 ### Fixed (pilot app, scanner and OCR sweep, 5 December)
+- **Phone app tab bar floated mid-screen on iPhone** (Status, Scan, Reminders, My info), with the list showing below it. iPhone Safari moves `position: fixed` bars when its toolbar or the keyboard changes the screen height. The page itself no longer scrolls: the list scrolls inside the app and the tab bar is part of the layout, so it cannot come loose. Content also no longer slides under the clock and battery.
 - **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
 - **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.
 - **Reading dates from documents**: Canadian passports print the month in both languages ("14 MAR /MARS 2034"), and those dates were not read, so the approval queue showed no printed expiry for a passport. Dates written "March 14th, 2026", "14th March 2026", "the 2nd day of May, 2026" and "1er mars 2026" (common on course certificates) are read too.

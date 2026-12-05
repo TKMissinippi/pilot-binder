@@ -69,8 +69,6 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     });
   }
   await app.register(cookie);
-  // The hosted beta's access code comes before everything else (demo/beta.ts).
-  if (cfg.beta) registerBeta(app, ctx, { secureCookies, sessionCookie: cookieName });
   await app.register(helmet, {
     contentSecurityPolicy: {
       useDefaults: false,
@@ -91,6 +89,9 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   });
   // Counted per signed-in session, or per address before sign-in (security/limits.ts explains why).
   await app.register(rateLimit, { global: true, max: door ? 120 : 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName) });
+  // The hosted beta's access code (demo/beta.ts). Its gate hook still runs before every route, but its own routes
+  // must be added after the rate-limit plugin: routes added before it never get its limits (10 wrong codes a minute).
+  if (cfg.beta) registerBeta(app, ctx, { secureCookies, sessionCookie: cookieName });
   await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
 
   app.decorate('ctx', ctx);

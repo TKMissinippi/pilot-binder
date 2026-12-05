@@ -6,7 +6,7 @@ import { fmt, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '
 interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null; initialCourse?: boolean;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
-  form_submission_id: number | null; source: string | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null;
+  form_submission_id: number | null; source: string | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null; document_mime?: string | null;
   read: { item: { name: string; matches: boolean } | null; expiry: { date: string; line: string; differs: boolean } | null; issued: { date: string; line: string; differs: boolean } | null } | null;
 }
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
@@ -98,7 +98,10 @@ export function Approvals({ me }: { me: Me }) {
               <h2>{sel.item}</h2>
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
-              {sel.document_id ? <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /> : (sel.canSeeDocument ? <div className="small warn-text">No document attached. Approving files this record with no proof in the binder.</div> : <div className="muted small">You cannot see this document.</div>)}
+              {sel.document_id ? (sel.document_mime?.startsWith('image/')
+                // A photo in an iframe shows at full size (only its corner fits): fit it to the box as PDFs are.
+                ? <a className="doc-img" href={`/api/documents/${sel.document_id}`} target="_blank" rel="noopener" title="Open the photo full size"><img src={`/api/documents/${sel.document_id}`} alt="The uploaded photo" /></a>
+                : <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" />) : (sel.canSeeDocument ? <div className="small warn-text">No document attached. Approving files this record with no proof in the binder.</div> : <div className="muted small">You cannot see this document.</div>)}
               <div className="split small">
                 <div><b>Completed</b><div>{fmt(sel.completed_on)}</div><div className="tiny muted">{sel.entered_by === sel.pilot ? 'Sent by the pilot' : `Entered by ${sel.entered_by}`} {fmtTime(sel.created_at)}</div></div>
                 <div><b>New expiry</b><div>{fmt(sel.expires_on)}{sel.current_expires_on && <span className="muted"> (replaces {fmt(sel.current_expires_on)})</span>}</div></div>

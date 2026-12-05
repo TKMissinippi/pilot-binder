@@ -117,6 +117,20 @@ describe('permissions on the server', () => {
     expect((await admin.post(`/api/records/${sub.body.recordId}/decide`, { approve: true })).body.status).toBe('approved');
   });
 
+  it('a file over 25 MB gets a plain message, and the approval queue says when a document is a photo', async () => {
+    const pilot = await t.login(p1.email);
+    const big = await pilot.upload('/api/my/submit', Buffer.concat([pdfBytes(), Buffer.alloc(26 * 1024 * 1024)]), 'big.pdf', { itemId: String(ppc), completedOn: '2026-11-20' });
+    expect(big.status).toBe(413);
+    expect(big.body.error).toBe('Files must be 25 MB or smaller.');
+    const sub = await pilot.upload('/api/my/submit', pdfBytes(), 'ppc.pdf', { itemId: String(ppc), completedOn: '2026-11-20' });
+    const docId = (t.db.prepare('SELECT document_id FROM records WHERE id = ?').get(sub.body.recordId) as any).document_id;
+    const admin = await t.login('admin@x.ca');
+    const row = () => (admin.get('/api/approvals')).then((r) => r.body.find((x: any) => x.id === sub.body.recordId));
+    expect((await row()).document_mime).toBe('application/pdf');
+    t.db.prepare("UPDATE documents SET mime = 'image/jpeg' WHERE id = ?").run(docId);
+    expect((await row()).document_mime).toBe('image/jpeg');
+  });
+
   it('nobody approves a record they entered, admins included', async () => {
     const admin = await t.login('admin@x.ca');
     const r = await admin.post('/api/records', { pilotId: p1.pid, itemId: ppc, completedOn: '2026-10-02' });
