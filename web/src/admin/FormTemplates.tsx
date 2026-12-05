@@ -93,11 +93,13 @@ function Editor({ id }: { id: number }) {
   const people = useLoad(() => api.get<Person[]>('/users'));
   const [draft, setDraft] = useState<{ name: string; itemId: number | null; fields: FormField[]; workflow?: Workflow } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  // Drawing a box on the form: for an existing field (its key) or a new one ('new').
+  const [drawFor, setDrawFor] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search);
     if (!q.has('new')) return null;
     const n = Number(q.get('new'));
-    return `${n ? `${n} field${n === 1 ? '' : 's'} read from the form.` : 'No fillable fields were found in this PDF. Add the fields below; answers are printed on a signing record page after the form.'}${q.get('scripts') ? ' Scripts in the PDF (buttons, date formatting) were taken out.' : ''} Check each field, then publish.`;
+    return `${n ? `${n} field${n === 1 ? '' : 's'} read from the form.` : 'No fillable fields were found in this PDF. Draw a box on the form where each answer goes (Draw a new field), or add fields that are printed on a signing record page after the form.'}${q.get('scripts') ? ' Scripts in the PDF (buttons, date formatting) were taken out.' : ''} Check each field, then publish.`;
   });
   const { busy, err, run } = useAction();
   const asDraft = (x: Tpl) => ({ name: x.name, itemId: x.itemId, fields: x.fields, ...(x.workflow ? { workflow: x.workflow } : {}) });
@@ -112,6 +114,16 @@ function Editor({ id }: { id: number }) {
     let n = draft!.fields.length + 1; while (used.has(`field_${n}`)) n++;
     const f: FormField = { key: `field_${n}`, label: 'New field', type: 'text', required: false };
     setDraft({ ...draft!, fields: [...draft!.fields, f] }); setSel(f.key);
+  }
+  function drawn(place: Place) {
+    if (drawFor === 'new') {
+      const used = new Set(draft!.fields.map((f) => f.key));
+      let n = draft!.fields.length + 1; while (used.has(`field_${n}`)) n++;
+      const f: FormField = { key: `field_${n}`, label: 'New field', type: 'text', required: false, place };
+      setDraft({ ...draft!, fields: [...draft!.fields, f] }); setSel(f.key);
+      setTimeout(() => { const el = document.getElementById(`field-${f.key}`); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.querySelector('input')?.select(); }, 50);
+    } else if (drawFor) { setField(drawFor, { place }); setSel(drawFor); }
+    setDrawFor(null);
   }
   async function save() {
     const r = await run(() => api.put<Tpl>(`/forms/templates/${id}`, draft));
@@ -183,6 +195,7 @@ function Editor({ id }: { id: number }) {
           {draft.fields.map((f, i) => (
             <FieldRow key={f.key} f={f} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf} steps={draft.workflow?.steps.map((x) => x.name) ?? []}
               onSelect={() => setSel(f.key)} onChange={(p) => setField(f.key, p)} onMove={(d) => move(i, d)}
+              onPlace={tpl.pdf && !f.pdfName ? () => { setSel(f.key); setDrawFor(f.key); } : undefined} drawing={drawFor === f.key}
               onRemove={() => setDraft({ ...draft, fields: draft.fields.filter((x) => x.key !== f.key) })} />
           ))}
         </section>
@@ -191,8 +204,16 @@ function Editor({ id }: { id: number }) {
             <div className="row between"><h2>The form</h2>
               <label className="btn small" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>
             </div>
-            <FormPreview id={id} stamp={tpl.updatedAt ?? ''} pages={tpl.pdf.pages} fields={draft.fields} sel={sel} onSelect={(k) => { setSel(k); document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />
-            <div className="tiny muted">Boxes show where each answer is printed. Click one to find its field.</div>
+            <div className="row" style={{ gap: 8 }}>
+              {drawFor ? <>
+                <span className="small" role="status"><b>Drag on the form</b> to draw the box for {drawFor === 'new' ? 'a new field' : `“${draft.fields.find((f) => f.key === drawFor)?.label}”`}, or click to put a one-line box there.</span>
+                <button className="btn small" onClick={() => setDrawFor(null)}>Cancel</button>
+              </> : <button className="btn small" onClick={() => setDrawFor('new')}>Draw a new field</button>}
+            </div>
+            <FormPreview id={id} stamp={tpl.updatedAt ?? ''} pages={tpl.pdf.pages} fields={draft.fields} sel={sel} drawFor={drawFor} onDrawn={drawn} onCancelDraw={() => setDrawFor(null)}
+              onPlace={(k, place) => setField(k, { place })}
+              onSelect={(k, scroll = true) => { setSel(k); if (scroll) document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />
+            <div className="tiny muted">Boxes show where each answer is printed; click one to find its field. Boxes the app prints into (dashed) can be dragged, resized from their corner, or moved with the arrow keys (Shift: 10 points, Alt: resize). The PDF's own fillable fields stay where the PDF puts them.</div>
           </section>
         )}
       </div>
@@ -214,9 +235,10 @@ function Editor({ id }: { id: number }) {
   );
 }
 
-function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, onMove, onRemove }: {
+function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, onMove, onRemove, onPlace, drawing }: {
   f: FormField; i: number; last: boolean; selected: boolean; fromPdf: boolean; steps: string[];
   onSelect: () => void; onChange: (p: Partial<FormField>) => void; onMove: (d: -1 | 1) => void; onRemove: () => void;
+  onPlace?: () => void; drawing?: boolean;
 }) {
   return (
     <div id={`field-${f.key}`} className={`field-row ${selected ? 'on' : ''}`} onFocus={onSelect} onClick={onSelect} role="group" aria-label={`Field ${i + 1}: ${f.label}`}>
@@ -239,7 +261,11 @@ function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, on
         )}
         {steps.length > 1 && <label className="field"><span>Step</span><select value={f.step ?? 0} onChange={(e) => onChange({ step: Number(e.target.value) || undefined })}>
           {steps.map((n, k) => <option key={k} value={k}>{k + 1}. {n}</option>)}</select></label>}
-        <span className="tiny muted grow">{f.pdfName ? `Field "${f.pdfName}" in the PDF${f.place ? `, page ${f.place.page + 1}` : ''}` : fromPdf ? 'Not on the form: printed on the signing record page' : ''}</span>
+        <span className="tiny muted grow">{f.pdfName ? `Field "${f.pdfName}" in the PDF${f.place ? `, page ${f.place.page + 1}` : ''}`
+          : f.place ? `Drawn on the form, page ${f.place.page + 1}` : fromPdf ? 'Not on the form: printed on the signing record page' : ''}
+          {onPlace && <> <button type="button" className="btn link small" disabled={drawing} onClick={(e) => { e.stopPropagation(); onPlace(); }}>{drawing ? 'Drawing…' : f.place ? 'Draw again' : 'Draw on the form'}</button>
+            {f.place && <> · <button type="button" className="btn link small" onClick={(e) => { e.stopPropagation(); onChange({ place: undefined }); }}>Take off the form</button></>}</>}
+        </span>
         <div className="row" style={{ gap: 4 }}>
           <button className="btn small" aria-label="Move up" disabled={i === 0} onClick={() => onMove(-1)}>↑</button>
           <button className="btn small" aria-label="Move down" disabled={last} onClick={() => onMove(1)}>↓</button>
@@ -251,7 +277,21 @@ function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, on
 }
 
 /** The blank form drawn with pdf.js, with a box over each field's place. */
-function FormPreview({ id, stamp, pages, fields, sel, onSelect }: { id: number; stamp: string; pages: { w: number; h: number }[]; fields: FormField[]; sel: string | null; onSelect: (k: string) => void }) {
+type Place = NonNullable<FormField['place']>;
+/** A box can be moved and resized when the app draws the answer into it (a flat PDF, or a field added by hand);
+ *  a fillable field's place comes from the PDF itself. */
+const movable = (f: FormField) => !f.pdfName;
+
+/** The blank form drawn with pdf.js, with a box over each field's place. Boxes the app prints into can be dragged,
+ *  resized from their corner (or moved with the arrow keys; Shift for bigger steps, Alt to resize), and new ones drawn. */
+function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace }: {
+  id: number; stamp: string; pages: { w: number; h: number }[]; fields: FormField[]; sel: string | null; onSelect: (k: string, scroll?: boolean) => void;
+  drawFor: string | null; onDrawn: (p: Place) => void; onCancelDraw: () => void; onPlace: (key: string, p: Place) => void;
+}) {
+  const [temp, setTemp] = useState<Place | null>(null);
+  const drag = useRef<{ key: string; mode: 'move' | 'size'; sx: number; sy: number; orig: Place } | null>(null);
+  const dragged = useRef(false);   // a drag just ended: its click does not also jump the list to the field
+  const drawStart = useRef<{ x: number; y: number } | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -289,6 +329,54 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect }: { id: number; 
     return () => { live = false; task?.cancel(); };
   }, [doc, page, scale]);
   const onPage = useMemo(() => fields.filter((f) => f.place && f.place.page === page), [fields, page]);
+  useEffect(() => {
+    if (!drawFor) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setTemp(null); onCancelDraw(); } };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [drawFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Kept on the page, at least 6 points each way, rounded to a tenth of a point. */
+  const fit = (p: Place): Place => {
+    const r = (v: number) => Math.round(v * 10) / 10;
+    const w = Math.min(Math.max(6, p.w), size.w), h = Math.min(Math.max(6, p.h), size.h);
+    return { page: p.page, x: r(Math.min(Math.max(0, p.x), size.w - w)), y: r(Math.min(Math.max(0, p.y), size.h - h)), w: r(w), h: r(h) };
+  };
+  // Screen to PDF points (PDF y runs up from the bottom of the page).
+  const pt = (e: React.PointerEvent) => { const b = box.current!.getBoundingClientRect(); return { x: (e.clientX - b.left) / scale, y: size.h - (e.clientY - b.top) / scale }; };
+  const startDrag = (e: React.PointerEvent, f: FormField, mode: 'move' | 'size') => {
+    if (!movable(f) || drawFor) return;
+    e.preventDefault(); e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    // Pointer movement in screen pixels, so a page that scrolls under the pointer does not move the box.
+    drag.current = { key: f.key, mode, sx: e.clientX, sy: e.clientY, orig: f.place! };
+    dragged.current = false;
+    onSelect(f.key, false);   // selected, without scrolling the page under the pointer
+  };
+  const moveDrag = (e: React.PointerEvent) => {
+    const d = drag.current; if (!d) return;
+    const dx = (e.clientX - d.sx) / scale, dy = -(e.clientY - d.sy) / scale; const o = d.orig;
+    if (Math.abs(dx) + Math.abs(dy) > 1) dragged.current = true;
+    onPlace(d.key, fit(d.mode === 'move' ? { ...o, x: o.x + dx, y: o.y + dy } : { ...o, w: o.w + dx, h: o.h - dy, y: o.y + dy }));
+  };
+  const endDrag = () => { drag.current = null; };
+  const keyMove = (e: React.KeyboardEvent, f: FormField) => {
+    const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    const d = dirs[e.key]; if (!d || !movable(f)) return;
+    e.preventDefault();
+    const k = e.shiftKey ? 10 : 1; const o = f.place!;
+    onPlace(f.key, fit(e.altKey ? { ...o, w: o.w + d[0] * k, h: o.h - d[1] * k, y: o.y + d[1] * k } : { ...o, x: o.x + d[0] * k, y: o.y + d[1] * k }));
+  };
+  const rectOf = (a: { x: number; y: number }, b: { x: number; y: number }): Place => ({ page, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+  const drawDown = (e: React.PointerEvent) => { e.preventDefault(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); drawStart.current = pt(e); setTemp(null); };
+  const drawMove = (e: React.PointerEvent) => { if (drawStart.current) setTemp(rectOf(drawStart.current, pt(e))); };
+  const drawUp = (e: React.PointerEvent) => {
+    const s0 = drawStart.current; if (!s0) return;
+    drawStart.current = null; setTemp(null);
+    const r = rectOf(s0, pt(e));
+    // A click without a drag puts a one-line box there.
+    onDrawn(fit(r.w < 4 && r.h < 4 ? { page, x: s0.x, y: s0.y - 18, w: 150, h: 18 } : r));
+  };
+  const at = (p: Place) => ({ left: p.x * scale, top: (size.h - p.y - p.h) * scale, width: Math.max(8, p.w * scale), height: Math.max(8, p.h * scale) });
   return (
     <div className="col" style={{ gap: 8 }}>
       {pages.length > 1 && (
@@ -302,10 +390,20 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect }: { id: number; 
       <div ref={box} className="form-preview" style={{ height: size && scale ? size.h * scale : 400 }}>
         <canvas ref={canvas} aria-label={`Blank form, page ${page + 1}`} role="img" />
         {scale > 0 && onPage.map((f) => (
-          <button key={f.key} type="button" className={`form-box ${f.type} ${sel === f.key ? 'on' : ''}`} title={f.label} aria-label={`Place of ${f.label}`}
-            style={{ left: f.place!.x * scale, top: (size.h - f.place!.y - f.place!.h) * scale, width: Math.max(8, f.place!.w * scale), height: Math.max(8, f.place!.h * scale) }}
-            onClick={() => onSelect(f.key)} />
+          <button key={f.key} type="button" className={`form-box ${f.type} ${sel === f.key ? 'on' : ''} ${movable(f) ? 'movable' : ''}`}
+            title={movable(f) ? `${f.label}: drag to move, drag the corner to resize` : `${f.label}: a fillable field in the PDF, so its place comes from the PDF`}
+            aria-label={`Place of ${f.label}`} style={at(f.place!)}
+            onClick={() => { if (!dragged.current) onSelect(f.key); dragged.current = false; }} onKeyDown={(e) => keyMove(e, f)}
+            onPointerDown={(e) => startDrag(e, f, 'move')} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+            {movable(f) && sel === f.key && <span className="form-box-label">{f.label}</span>}
+            {movable(f) && <span className="form-box-handle" aria-hidden="true" onPointerDown={(e) => startDrag(e, f, 'size')} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />}
+          </button>
         ))}
+        {scale > 0 && drawFor && (
+          <div className="form-draw" role="application" aria-label="Draw the box on the form" onPointerDown={drawDown} onPointerMove={drawMove} onPointerUp={drawUp}>
+            {temp && <div className="form-box drawing" style={at(temp)} />}
+          </div>
+        )}
       </div>
     </div>
   );
