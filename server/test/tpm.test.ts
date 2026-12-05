@@ -198,3 +198,22 @@ describe('Training Master import', () => {
     expect(get('CPR / First Aid')).toMatchObject({ rule: 'recurrent', months: 36, strict: false });
   });
 });
+
+describe('TPM 2.8.4 in the approval queue', () => {
+  it('warns the approver when the training lapsed 24 months or more before this completion', async () => {
+    const { testApp } = await import('./helpers/app.js');
+    const { syncAllPilots } = await import('../src/lib/assignment.js');
+    const { createRecord, decideRecord } = await import('../src/lib/records.js');
+    const t = await testApp();
+    const admin = t.addUser('admin@x.ca', 'admin'); const chief = t.addUser('chief@x.ca', 'chief_pilot');
+    const p = t.addPilot('Ann Able', ['BE20 Captain']);
+    const item = t.addItem('BE20 Technical Ground School', { section: '11', months: 12, any: ['BE20'] });
+    syncAllPilots(t.db, 'test');
+    decideRecord(t.db, createRecord(t.db, t.ctx.key, { pilotId: p.pid, itemId: item, completedOn: '2022-03-10' }, chief).id, admin, true); // valid to Apr 1, 2023
+    createRecord(t.db, t.ctx.key, { pilotId: p.pid, itemId: item, completedOn: '2025-05-01' }, chief);
+    const q = (await (await t.login('admin@x.ca')).get('/api/approvals')).body as any[];
+    expect(q.map((r) => r.initialCourse)).toEqual([true]);
+    expect(q[0].explanation).toMatch(/TPM 2\.8\.4/);
+    await t.close();
+  });
+});
