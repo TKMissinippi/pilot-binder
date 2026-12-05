@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added
+
+- **Forgot password?** on the sign-in page: people with an app password get a one-time link by email (30 minutes) without asking Flight Ops. No answer reveals whether an account exists; Microsoft sign-ins are pointed to Microsoft's own reset; using the link signs out every device, unlocks a locked account and keeps two-step sign-in; the person is told by email that their password changed. Admin settings has a switch to turn it off. Hidden when the server has no email set up. See SECURITY.md.
+- A reset link (self-service or admin-sent) now also unlocks an account locked after wrong passwords, and a link sent twice at the same moment sets the password once.
+
 ### Fixed
 
 | Found in | Problem | Fix |

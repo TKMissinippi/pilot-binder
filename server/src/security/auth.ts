@@ -136,29 +136,43 @@ export const revokeAllSessions = (db: DB, userId: number, exceptUserId?: number)
     ? db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(nowIso(), userId)
     : db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id != ? AND revoked_at IS NULL').run(nowIso(), exceptUserId);
 
-/** One-time links for invites and password resets: only the hash is stored; 24 h (reset) or 7 days (invite). */
-export function issueLink(db: DB, userId: number, kind: 'invite' | 'reset'): string {
+/** One-time links for invites and password resets: only the hash is stored. An invite lasts 7 days; a reset 24 h when
+ *  an admin sends it, or 30 minutes when the person asks for it themselves (security/forgot.ts). A new reset link
+ *  replaces any earlier one, so only the latest works. */
+export function issueLink(db: DB, userId: number, kind: 'invite' | 'reset', ttlMinutes = kind === 'invite' ? 7 * 24 * 60 : 24 * 60): string {
   const token = randomToken(32);
-  const hours = kind === 'invite' ? 24 * 7 : 24;
-  const exp = new Date(Date.now() + hours * 3600_000).toISOString();
+  const exp = new Date(Date.now() + ttlMinutes * 60_000).toISOString();
   if (kind === 'invite') db.prepare('UPDATE users SET invite_token_hash = ?, invite_expires_at = ? WHERE id = ?').run(sha256(token), exp, userId);
   else db.prepare('UPDATE users SET reset_token_hash = ?, reset_expires_at = ? WHERE id = ?').run(sha256(token), exp, userId);
   return token;
 }
 
-export async function redeemLink(db: DB, token: string, newPassword: string): Promise<number> {
+export const LINK_GONE = 'This link has expired or was already used. Ask for a new one.';
+
+export interface Redeemed { userId: number; kind: 'invite' | 'reset'; unlocked: boolean; email: string; name: string }
+
+/** Sets the password from an invite or reset link. The link works once; every session of the account is ended.
+ *  A reset link also unlocks an account locked after wrong passwords: getting the email proves it is the owner,
+ *  and two-step sign-in (if on) is still asked for at the next sign-in. */
+export async function redeemLink(db: DB, token: string, newPassword: string, meta: { ip?: string } = {}): Promise<Redeemed> {
   const h = sha256(token);
-  const u = db.prepare(`SELECT id, status, invite_expires_at, reset_expires_at, invite_token_hash FROM users WHERE invite_token_hash = ? OR reset_token_hash = ?`).get(h, h) as any;
-  if (!u) throw new AuthError('This link is not valid. Ask an admin for a new one.');
-  const exp = u.invite_token_hash === h ? u.invite_expires_at : u.reset_expires_at;
-  if (!exp || exp < nowIso()) throw new AuthError('This link has expired. Ask an admin for a new one.');
+  const u = db.prepare(`SELECT id, email, name, status, invite_expires_at, reset_expires_at, invite_token_hash FROM users WHERE invite_token_hash = ? OR reset_token_hash = ?`).get(h, h) as any;
+  if (!u) throw new AuthError(LINK_GONE);
+  const kind: 'invite' | 'reset' = u.invite_token_hash === h ? 'invite' : 'reset';
+  const exp = kind === 'invite' ? u.invite_expires_at : u.reset_expires_at;
+  if (!exp || exp < nowIso()) throw new AuthError(LINK_GONE);
   if (u.status === 'disabled') throw new AuthError('This account is disabled.');
   const problem = passwordProblems(newPassword, getSettings(db).minPasswordLength);
   if (problem) throw Object.assign(new Error(problem), { statusCode: 400 });
   const hash = await hashPassword(newPassword);
-  db.prepare(`UPDATE users SET password_hash = ?, status = CASE WHEN status = 'invited' THEN 'active' ELSE status END,
-    invite_token_hash = NULL, invite_expires_at = NULL, reset_token_hash = NULL, reset_expires_at = NULL, failed_attempts = 0 WHERE id = ?`).run(hash, u.id);
+  const unlocked = kind === 'reset' && u.status === 'locked';
+  // The token is checked again in the same statement: two tabs sending the same link at once set the password once.
+  const r = db.prepare(`UPDATE users SET password_hash = ?,
+      status = CASE WHEN status = 'invited' THEN 'active' WHEN status = 'locked' AND ? THEN 'active' ELSE status END,
+      invite_token_hash = NULL, invite_expires_at = NULL, reset_token_hash = NULL, reset_expires_at = NULL, failed_attempts = 0
+    WHERE id = ? AND (invite_token_hash = ? OR reset_token_hash = ?) AND status != 'disabled'`).run(hash, unlocked ? 1 : 0, u.id, h, h);
+  if (r.changes !== 1) throw new AuthError(LINK_GONE);
   revokeAllSessions(db, u.id);
-  audit(db, { actorId: u.id, actorLabel: `user:${u.id}`, action: 'auth.password_set' });
-  return u.id;
+  audit(db, { actorId: u.id, actorLabel: `user:${u.id}`, action: 'auth.password_set', detail: { via: kind, unlocked }, ip: meta.ip });
+  return { userId: u.id, kind, unlocked, email: u.email, name: u.name };
 }

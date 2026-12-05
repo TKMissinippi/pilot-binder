@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useAction, useLoad } from '../ui';
+import { navigate } from '../router';
+import { MicrosoftLine } from './Forgot';
 
 type Step = 'password' | 'enrol' | 'code';
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
-  const cfg = useLoad(() => api.get<{ local: boolean; microsoft: boolean }>('/auth/config'));
+  const cfg = useLoad(() => api.get<{ local: boolean; microsoft: boolean; forgot: 'email' | 'beta' | 'off'; microsoftReset: string }>('/auth/config'));
   const [step, setStep] = useState<Step>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -54,7 +56,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
                 <button className="btn primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
               </form>
             )}
-            <p className="muted tiny" style={{ margin: 0 }}>Forgot your password or locked out? Ask Flight Ops to send you a reset link.</p>
+            {cfg.data && cfg.data.local && cfg.data.forgot !== 'off'
+              ? <a className="small" href="/forgot" style={{ alignSelf: 'center' }} onClick={(e) => { e.preventDefault(); navigate('/forgot'); }}>Forgot password?</a>
+              : <p className="muted tiny" style={{ margin: 0 }}>Forgot your password or locked out? Ask Flight Ops to send you a reset link.</p>}
+            {cfg.data?.microsoft && cfg.data.local && <MicrosoftLine url={cfg.data.microsoftReset} />}
           </>
         )}
 
