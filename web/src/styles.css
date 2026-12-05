@@ -255,3 +255,8 @@ input[type=file] { max-width: 100%; }
 .health-icon { width: 28px; height: 28px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
 .health-icon.ok { background: var(--ok-bg); color: var(--ok); } .health-icon.warn { background: var(--warn-bg); color: var(--warn); }
 .health-icon.fail { background: var(--bad-bg); color: var(--bad); } .health-icon.off { background: var(--grey-bg); color: var(--muted); }
+.form-box.movable { border-style: dashed; cursor: move; touch-action: none; }
+.form-box.drawing { border-style: dashed; pointer-events: none; }
+.form-box-handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #fff; border: 1.5px solid rgba(36, 87, 197, .9); border-radius: 2px; cursor: nwse-resize; touch-action: none; }
+.form-box-label { position: absolute; left: 0; top: -17px; font-size: 11px; line-height: 15px; padding: 0 4px; background: rgba(36, 87, 197, .9); color: #fff; border-radius: 2px; white-space: nowrap; pointer-events: none; }
+.form-draw { position: absolute; inset: 0; cursor: crosshair; touch-action: none; background: rgba(15, 34, 51, .04); }
