@@ -213,3 +213,9 @@ details.group > summary { cursor: pointer; list-style: none; }
 details.group > summary::-webkit-details-marker { display: none; }
 details.group > summary h2::after { content: ' ›'; color: var(--muted); }
 details.group[open] > summary h2::after { content: ' ⌄'; }
+
+/* Signing a check form */
+.sign-pad { width: 100%; height: 160px; border: 1px dashed #9AA6B4; border-radius: 10px; background: #fff; touch-action: none; }
+.steps-line { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.check { display: flex; gap: 10px; align-items: center; font-size: 15px; min-height: 44px; }
+.check input { width: 22px; height: 22px; }

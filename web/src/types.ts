@@ -49,5 +49,5 @@ export interface FormField {
 }
 export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean; steps?: string[] }
 /** Who a sign-off step (or the view list) names: roles, tags (as permission groups) and specific people. */
-export interface Who { roles: string[]; tags: number[]; users: number[] }
+export interface Who { roles: string[]; tags: number[]; users: number[]; candidate?: boolean; outside?: boolean }
 export interface Workflow { steps: { name: string; who: Who }[]; view: Who; rules: { notAboutSelf: boolean; differentPeople: boolean } }

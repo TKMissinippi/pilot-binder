@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { BinderItem, MyBinder, Status, Submission } from '../api';
+import type { BinderItem, FormToSign, MyBinder, Status, Submission } from '../api';
 import { isIos, isStandalone } from '../push';
 import { navigate } from '../router';
+import { FormsToSign } from './Sign';
 import { Badge, Progress, STATUS_LABEL, daysText, fmt, fmtWhen, tone } from '../ui';
 
 // What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
@@ -24,7 +25,7 @@ const HEADLINE: Partial<Record<Status, string>> = {
 
 const SUB_TEXT: Record<Submission['status'], string> = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not accepted', superseded: 'Replaced' };
 
-export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; subs: Submission[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; subs: Submission[]; toSign?: FormToSign[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
   // Recent: anything not accepted in the last 60 days stays visible until it is re-sent and approved.
@@ -52,6 +53,7 @@ export function StatusScreen({ binder, name, subs, hasDraft, offlineSince, selec
           <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
         </div>
       </section>
+      {!offlineSince && <FormsToSign list={toSign} />}
       {binder.canUpload && !offlineSince && (
         <button className="btn primary block big" onClick={() => navigate('/scan')}>Scan and send a document</button>
       )}

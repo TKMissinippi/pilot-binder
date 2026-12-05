@@ -232,6 +232,7 @@ export async function fillFormPdf(o: {
   for (const s of o.signers) {
     if (y < 120) break;
     put(`${signerLabel(s)}: ${s.name}, signed ${s.at.replace('T', ' ').slice(0, 16)} UTC`, 10, bold);
+    if (s.how) put(s.how, 8);
     const img = await doc.embedPng(s.png);
     const k = Math.min(200 / img.width, 50 / img.height);
     page.drawImage(img, { x: 42, y: y - 50, width: img.width * k, height: img.height * k });
