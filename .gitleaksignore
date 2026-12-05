@@ -1,0 +1,5 @@
+# Findings gitleaks reports that are not secrets. Each line is one finding's fingerprint (commit:file:rule:line).
+# npm's public registry signing keys, pinned on purpose for the signature check (scripts/verify-registry-signatures.mjs).
+# They are published at https://registry.npmjs.org/-/npm/v1/keys; a public key can only verify, never sign.
+b58ae304dc32b2930819002a4bc231e3c3b3b29d:scripts/npm-registry-keys.json:generic-api-key:9
+b58ae304dc32b2930819002a4bc231e3c3b3b29d:scripts/npm-registry-keys.json:generic-api-key:16

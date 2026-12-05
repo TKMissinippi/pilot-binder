@@ -8,6 +8,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 | Found in | Problem | Fix |
 |---|---|---|
+| CI | The registry-signature check kept failing on packages that were fine: `npm audit signatures` reads provenance attestations and Sigstore's root through registry caches that are sometimes stale (npm/cli#10300), and retries 20 s apart did not always outlast them (PR 18, lru-cache@11.5.4). | The gate is now scripts/verify-registry-signatures.mjs: every lockfile package's registry signature is verified against keys pinned in the repo (scripts/npm-registry-keys.json), and the signed integrity must equal the lockfile's. Tested to fail on an edited integrity, a non-registry URL, a bad signature and an unknown key. `npm audit signatures` still runs, report-only. |
 | CI | A dashboard test failed every evening from 6 PM to midnight Winnipeg time: it worked out "10 days from now" from the UTC date, while the app (correctly) counts from the company's date. The app was right. | The test counts from the company's date. The once-a-day audit-chain alert now also uses the company's date. |
 | Build | Saving a tag without every field silently turned a combined tag back into an independent one (zod `.partial()` still applied defaults). | Tag updates use their own schema with no defaults. |
 | Build | Saving one setting reset every other setting to its default, for the same reason. | Only the settings actually sent are changed; test added. |

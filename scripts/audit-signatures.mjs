@@ -10,6 +10,10 @@
 // So each attempt uses a fresh, empty npm cache, warms the trusted root into it, and runs the full check. A real
 // problem (a tampered package, a bad signature) fails every attempt and fails the job; a registry hiccup
 // passes on a later attempt, and the earlier failure is still printed and flagged as a warning.
+//
+// With --report-only (how the Security workflow runs it now) a failure after every attempt is a warning, not a
+// failed job: the gate is scripts/verify-registry-signatures.mjs, which checks the same registry signatures
+// against pinned keys without the stale caches. This step still adds npm's provenance check and says when it fails.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -43,5 +47,6 @@ for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
   }
   if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, PAUSE_MS));
 }
-console.log(`::error title=npm audit signatures::Failed ${ATTEMPTS} times in a row, each with a fresh cache. Treat this as real until shown otherwise: check the package named above.`);
-process.exit(1);
+const reportOnly = process.argv.includes('--report-only');
+console.log(`::${reportOnly ? 'warning' : 'error'} title=npm audit signatures::Failed ${ATTEMPTS} times in a row, each with a fresh cache.${reportOnly ? ' Report only: the pinned-key signature check is the gate. If the package named above also fails that check, or this repeats on later runs for the same package, look into it.' : ' Treat this as real until shown otherwise: check the package named above.'}`);
+process.exit(reportOnly ? 0 : 1);
