@@ -426,4 +426,22 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE training_items ADD COLUMN kind_id INTEGER REFERENCES item_kinds(id);
   ALTER TABLE training_items ADD COLUMN description TEXT;
   `,
+  // 19: validity rules (reviews/2026-12-05-tag-requirements-design.md, screen 3). Fixed rules (medical, date on the
+  // document, initial only, kept on file, to be confirmed) and company rules an admin names and edits: a cycle in
+  // months, years or days, valid to the end of the month or to the day, the early-renewal window and the lapse after
+  // which the initial course is needed. Items point at a rule; their rule, months and strict columns are kept in step
+  // with it (lib/validityRules.ts). Every existing item gets the rule that computes exactly what it does today.
+  `
+  CREATE TABLE validity_rules (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    fixed TEXT UNIQUE CHECK (fixed IN ('medical','document','initial','evidence','confirm')),
+    counts_from TEXT NOT NULL DEFAULT 'completion' CHECK (counts_from IN ('completion','issue')),
+    n INTEGER, unit TEXT CHECK (unit IN ('months','years','days')), ends TEXT CHECK (ends IN ('end_of_month','same_day')),
+    window_days INTEGER, lapse_months INTEGER NOT NULL DEFAULT 24, created_at TEXT, updated_at TEXT
+  );
+  INSERT INTO validity_rules (name, fixed) VALUES
+    ('Medical (CAR 404.04)', 'medical'), ('Date printed on the document', 'document'), ('Does not expire (initial only)', 'initial'),
+    ('Kept on file, no date', 'evidence'), ('To be confirmed', 'confirm');
+  ALTER TABLE training_items ADD COLUMN validity_rule_id INTEGER REFERENCES validity_rules(id);
+  `,
 ];
