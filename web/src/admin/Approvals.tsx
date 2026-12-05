@@ -7,6 +7,7 @@ interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
   form_submission_id: number | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null;
+  read: { item: { name: string; matches: boolean } | null; expiry: { date: string; line: string; differs: boolean } | null; issued: { date: string; line: string; differs: boolean } | null } | null;
 }
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
 
@@ -78,6 +79,16 @@ export function Approvals({ me }: { me: Me }) {
                 <div><b>Completed</b><div>{fmt(sel.completed_on)}</div></div>
                 <div><b>New expiry</b><div>{fmt(sel.expires_on)}{sel.current_expires_on && <span className="muted"> (now {fmt(sel.current_expires_on)})</span>}</div></div>
               </div>
+              {sel.read && (sel.read.item || sel.read.expiry || sel.read.issued) && (
+                <div className="read-from" aria-label="Read from the document">
+                  <div className="tiny muted">Read from the document. Suggestions only: check them against the page.</div>
+                  {sel.read.item && (sel.read.item.matches
+                    ? <div className="small">Looks like: {sel.read.item.name} <span className="ok-text">matches</span></div>
+                    : <div className="small warn-text">Looks like {sel.read.item.name}, not {sel.item}.</div>)}
+                  {sel.read.expiry && <DateLine label="Expiry printed" hit={sel.read.expiry} entered={sel.expires_on} onUse={() => setNote(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
+                  {sel.read.issued && <DateLine label="Issued / completed" hit={sel.read.issued} entered={sel.completed_on} onUse={() => setNote(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
+                </div>
+              )}
               {sel.explanation && <div className="small muted">{sel.explanation}</div>}
               {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
               {sel.note && <div className="small">Note: {sel.note}</div>}
@@ -95,6 +106,14 @@ export function Approvals({ me }: { me: Me }) {
         </section>
       )}
     </>
+  );
+}
+function DateLine({ label, hit, entered, onUse }: { label: string; hit: { date: string; line: string; differs: boolean }; entered: string | null; onUse: () => void }) {
+  return (
+    <div className="small">
+      {label}: <b>{fmt(hit.date)}</b> <span className="muted tiny">from “{hit.line}”</span>
+      {hit.differs && <div className="warn-text">Entered as {fmt(entered)}. <button className="btn link small" onClick={onUse}>Write a send-back note</button></div>}
+    </div>
   );
 }
 const LABELS: Record<string, string> = { dob: 'Date of birth', licenceType: 'Licence type', singlePilotPax: 'Single-pilot with passengers' };

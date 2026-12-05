@@ -2,6 +2,9 @@
 // edited: a correction is a new pending record that replaces it once someone else approves it.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { loadText } from '../lib/doctext.js';
+import { suggest } from '../lib/suggest.js';
+import { today } from '../rules/dates.js';
 import { guard, idParam, HttpError } from './util.js';
 import { createRecord, previewExpiry, decideRecord, correctRecord } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
@@ -91,9 +94,25 @@ export async function recordRoutes(app: FastifyInstance) {
       FROM records r JOIN pilots p ON p.id = r.pilot_id JOIN training_items i ON i.id = r.item_id JOIN sections s ON s.id = i.section_id JOIN users u ON u.id = r.entered_by
       WHERE r.status = 'pending' ORDER BY r.created_at`).all() as any[];
     const visible = rows.filter((r) => ctx.policy.can(a, 'record.view', { pilotId: r.pilot_id, itemId: r.item_id }));
+    const items = db.prepare("SELECT id, name FROM training_items").all() as { id: number; name: string }[];
+    const now = today();
+    /** What the document itself says, beside what was entered (only for people who may see the document). */
+    const readFrom = (r: any) => {
+      if (!r.document_id || r.text_state !== 'done') return null;
+      let t;
+      try { t = loadText(db, key, r.document_id); } catch { return null; }
+      if (!t) return null;
+      const s = suggest(t, items, now);
+      return {
+        item: s.item ? { name: s.item.name, matches: s.item.id === r.item_id } : null,
+        expiry: s.expiry ? { ...s.expiry, differs: r.rule === 'document' && !r.override_reason && r.expires_on !== s.expiry.date } : null,
+        issued: s.issued ? { ...s.issued, differs: !!r.completed_on && r.completed_on !== s.issued.date } : null,
+      };
+    };
     return visible.map((r) => {
       const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
-      return { ...r, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null, text_state: ctx.policy.can(a, 'document.view', c) ? r.text_state : null };
+      const seeDoc = ctx.policy.can(a, 'document.view', c);
+      return { ...r, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null, text_state: ctx.policy.can(a, 'document.view', c) ? r.text_state : null };
     });
   });
 }

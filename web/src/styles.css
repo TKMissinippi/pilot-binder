@@ -101,3 +101,8 @@ iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-ra
 /* Search inside documents (Library) */
 .doc-hit { padding: 10px 8px; border-top: 1px solid #EEF0F3; }
 .doc-hit .snippet { margin-top: 4px; font-style: italic; overflow-wrap: anywhere; }
+
+/* Approval queue: what the document itself says */
+.read-from { border: 1px solid #E4E7EC; border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; background: #FAFBFC; }
+.warn-text { color: #B54708; }
+.ok-text { color: #067647; font-weight: 600; }
