@@ -6,7 +6,7 @@ import { openMemoryDb } from '../../src/db/db.js';
 import { loadConfig, type Config } from '../../src/config.js';
 import { makeContext } from '../../src/bootstrap.js';
 import { buildApp } from '../../src/app.js';
-import { memoryMailer } from '../../src/lib/mailer.js';
+import { memoryMailer, type Mailer } from '../../src/lib/mailer.js';
 import { LocalStore } from '../../src/storage/local.js';
 import { hashPassword } from '../../src/security/auth.js';
 import { updateSettings } from '../../src/lib/settings.js';
@@ -14,10 +14,10 @@ import { tagsForPositions } from '../../src/lib/tags.js';
 
 export const PW = 'correct horse battery staple';
 
-export async function testApp(over: Partial<Config> = {}) {
+export async function testApp(over: Partial<Config> = {}, opts: { mailer?: Mailer } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-api-'));
   const cfg = loadConfig({ dataDir: dir, backupDir: path.join(dir, 'backups'), masterKey: crypto.randomBytes(32), publicUrl: 'https://binder.test', storage: { kind: 'local' }, authModes: ['local'], entra: undefined, ...over });
-  const mailer = memoryMailer();
+  const mailer = (opts.mailer ?? memoryMailer()) as ReturnType<typeof memoryMailer>;
   const db = openMemoryDb();
   const ctx = makeContext(cfg, { db, mailer, store: new LocalStore(dir) });
   updateSettings(db, { twoStepStaff: false });

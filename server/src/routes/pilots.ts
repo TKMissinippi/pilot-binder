@@ -1,6 +1,7 @@
 // Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
 // and the pilot's own phone screens (/my/...).
 import { accountReadyEmail } from '../lib/invites.js';
+import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
@@ -119,7 +120,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     let emailed = false; let why: string | undefined = 'Email is not set up';
     if (ctx.mailer.enabled) {
       why = await ctx.mailer.send(b.email, 'Your Pilot Binder account', text)
-        .then(() => (ctx.mailer.demo ? 'The beta sends no real email' : undefined), (e) => `The email could not be sent (${(e as Error).message})`);
+        .then(() => (heldBack(ctx.mailer, b.email) ? heldWhy(ctx.mailer) : undefined), (e) => `The email could not be sent (${(e as Error).message})`);
       emailed = !why;
     }
     return { pilotId: r.pilotId, assigned: r.assigned, emailed, why, link: emailed ? undefined : link };

@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (real onboarding on the beta, 5 December)
+- **Real invite emails on the beta** (opt-in, `PB_BETA_ALLOW_EMAIL=true` with an SMTP or Microsoft Graph sending mailbox): onboarding a pilot or inviting staff with a real address sends the real "Your Pilot Binder account" email, so a new person sets their own password and signs in to the binder and the phone app, as on the real install. The demo accounts (`@demo.local`) still get no real email; their invites show the link on screen and their reminders stay in the Email log. The reset page warns that onboarded people are wiped too. See docs/BETA.md.
+
 ### Fixed (Render beta test, 5 December)
 - **Beta reminders**: on a fresh or reset beta the scheduler sent the day's reminders five seconds after start, so "Send today's reminders now" (step 6 of the beta help) sent nothing. The demo seed now leaves today's reminders for the button; tomorrow's run is automatic.
 - **Staff app install**: its manifest link now sends cookies (`crossorigin="use-credentials"`, as the pilot app's already did), so it loads behind the beta access code and Microsoft App Proxy.

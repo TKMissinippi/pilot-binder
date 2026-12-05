@@ -1,5 +1,6 @@
 // Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
 import { accountReadyEmail, microsoftOnly } from '../lib/invites.js';
+import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance } from 'fastify';
 import { auditSentence, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
@@ -46,7 +47,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const body = ready ? ready.text
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
     try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})`, link }; }
-    if (ctx.mailer.demo) return { emailed: false, why: 'The beta sends no real email', link };
+    if (heldBack(ctx.mailer, email)) return { emailed: false, why: heldWhy(ctx.mailer), link };
     return { emailed: true, link };
   }
 
