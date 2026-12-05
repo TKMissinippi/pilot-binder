@@ -6,7 +6,7 @@ import { bindersFor, currency, progressOf } from '../lib/binder.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
-import type { Actor } from '../security/permissions.js';
+import { hatFor, type Actor } from '../security/permissions.js';
 import { nowIso } from '../db/db.js';
 import { backupHealth, getJson } from '../lib/backupRun.js';
 import { keyFingerprint } from '../security/crypto.js';
@@ -40,8 +40,9 @@ export async function overviewRoutes(app: FastifyInstance) {
     const progress: any[] = [];
     const pilots = pilotsFor(a);
     const binders = bindersFor(db, pilots.map((p) => p.id), on);
-    const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
+    const captainItems = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     for (const p of pilots) {
+      const captainSees = hatFor(a, p.id) === 'training_captain' ? captainItems : null; // their own binder counts in full
       const seen = binders.get(p.id)!.filter((i) => !captainSees || (!i.personal && captainSees(i.itemId)));
       const pr = progressOf(seen);
       if (pr.todo - pr.expired > 0) progress.push({ pilotId: p.id, pilot: p.name, ...pr });

@@ -30,10 +30,7 @@ export interface UserRow {
   access_expires_at: string | null;
 }
 
-export function actorFor(db: DB, userId: number): Actor {
-  const u = db.prepare('SELECT u.id, u.role, u.fleet, u.name, p.id AS pilot_id FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.id = ?').get(userId) as any;
-  return { id: u.id, role: u.role, fleet: u.fleet, name: u.name, pilotId: u.pilot_id ?? null };
-}
+export { actorFor } from './access.js';
 
 export const needsTwoStep = (db: DB, role: Role) => {
   const s = getSettings(db);

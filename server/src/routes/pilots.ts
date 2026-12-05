@@ -15,7 +15,7 @@ import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
 import { makeGate, within } from '../lib/pace.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
-import type { Actor } from '../security/permissions.js';
+import { hatFor, type Actor } from '../security/permissions.js';
 import { loadText, withTextLayer, searchDocuments, snippet } from '../lib/doctext.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 
@@ -37,7 +37,9 @@ export async function pilotRoutes(app: FastifyInstance) {
     if (a.role === 'admin' || a.role === 'chief_pilot' || a.role === 'auditor') return null; // all
     if (a.role === 'training_captain') {
       const graph = loadTagGraph(db);
-      return new Set((db.prepare('SELECT id FROM pilots').all() as { id: number }[]).filter((p) => fleetsOf(graph, pilotEffectiveTags(db, p.id, graph)).has(a.fleet!)).map((p) => p.id));
+      // Their fleets' pilots, and their own binder if they have one.
+      return new Set((db.prepare('SELECT id FROM pilots').all() as { id: number }[])
+        .filter((p) => p.id === a.pilotId || [...fleetsOf(graph, pilotEffectiveTags(db, p.id, graph))].some((f) => a.fleets.includes(f))).map((p) => p.id));
     }
     return new Set(a.pilotId ? [a.pilotId] : []);
   }
@@ -45,13 +47,16 @@ export async function pilotRoutes(app: FastifyInstance) {
 
   /** Binder items as this person may see them. */
   function binderView(a: Actor, pilotId: number, items: BinderItem[] = binderFor(db, pilotId), s = getSettings(db),
-    captainSees: ((itemId: number) => boolean) | null = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null) {
-    const own = a.pilotId === pilotId && a.role === 'pilot';
+    captainItems: ((itemId: number) => boolean) | null = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null) {
+    // A training captain's own binder is shown to them as its pilot, like any pilot's own.
+    const hat = hatFor(a, pilotId);
+    const captainSees = hat === 'training_captain' ? captainItems : null;
+    const own = a.pilotId === pilotId && hat === 'pilot';
     // A training captain sees their fleet's pilots, and of those only their fleet's (and general) items, never
     // personal ones: the same rule as record.view, worked out once per screen instead of once per item.
     const captainCoversPilot = !captainSees || ctx.policy.can(a, 'pilot.view', { pilotId });
     return items
-      .filter((i) => !(a.role === 'training_captain' && i.personal))
+      .filter((i) => !(hat === 'training_captain' && i.personal))
       .filter((i) => !captainSees || (captainCoversPilot && captainSees(i.itemId)))
       .map((i) => ({
         ...i,
@@ -290,7 +295,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'pilot.editProfile', { pilotId });
     const p = pilotOr404(pilotId);
     const b = ProfileBody.parse(req.body);
-    const self = a.role === 'pilot';
+    const self = !a.roles.includes('admin'); // only an admin, or the pilot themselves, gets this far
     if (self && !getSettings(db).pilotsCanEditProfile) throw new HttpError(403, 'Profile changes are turned off. Ask an admin.');
     const now: Partial<Profile> = {}; const queued: string[] = []; let recalculated = 0;
     const current = { ...getProfile(key, p), licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax } as Record<string, unknown>;
