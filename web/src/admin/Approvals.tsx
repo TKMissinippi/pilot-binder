@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
@@ -15,16 +15,33 @@ export function Approvals({ me }: { me: Me }) {
   const q = useLoad(() => api.get<Pending[]>('/approvals'));
   const pc = useLoad(() => (me.role === 'admin' || me.role === 'chief_pilot' ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
   const [selId, setSelId] = useState<number | null>(null);
-  const [note, setNote] = useState('');
+  // What is typed belongs to the record it was typed for: it never carries over to another record, whether
+  // another row is picked or the queue changes underneath (someone else decided the record shown).
+  const [typed, setTyped] = useState<{ id: number | null; note: string; fixDate: string }>({ id: null, note: '', fixDate: '' });
   const [checked, setChecked] = useState<number[]>([]);
-  const [fixDate, setFixDate] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
+  const detail = useRef<HTMLElement>(null);
   if (!q.data) return <Loading error={q.error} />;
   const mine = q.data.filter((r) => r.canApprove);
+  // Ticked rows that have since been approved or sent back no longer count.
+  const ticked = checked.filter((id) => mine.some((r) => r.id === id));
   const others = q.data.filter((r) => !r.canApprove);
   const sel = q.data.find((r) => r.id === selId) ?? mine[0] ?? null;
+  const mineNow = typed.id != null && typed.id === sel?.id;
+  const note = mineNow ? typed.note : '';
+  const fixDate = mineNow ? typed.fixDate : '';
+  const setNote = (v: string) => setTyped({ id: sel?.id ?? null, note: v, fixDate });
+  const setFixDate = (v: string) => setTyped({ id: sel?.id ?? null, note, fixDate: v });
 
+  function pick(id: number) {
+    setSelId(id);
+    // On a phone the record opens below the whole list: bring it into view when it is off the screen.
+    requestAnimationFrame(() => {
+      const el = detail.current;
+      if (el && el.getBoundingClientRect().top > window.innerHeight - 160) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  }
   async function decide(r: Pending, approve: boolean, fix?: { completedOn?: string; documentExpiry?: string }) {
     if (!approve && !note.trim()) return setFlash('Add a note so the pilot knows what to fix.');
     const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}) }));
@@ -32,11 +49,11 @@ export function Approvals({ me }: { me: Me }) {
       setFlash(!approve ? `${r.item} sent back to ${r.pilot} with your note.`
         : fix ? `${r.item} approved with the date corrected. New expiry ${fmt(ok.expiresOn)}. Filed in ${r.pilot}'s binder.`
         : `${r.item} approved and filed in ${r.pilot}'s binder.`);
-      setNote(''); setFixDate(''); setSelId(null); q.reload();
+      setTyped({ id: null, note: '', fixDate: '' }); setSelId(null); q.reload();
     }
   }
   async function batch() {
-    const r = await run(() => api.post<{ approved: number; skipped: { id: number; why: string }[] }>('/records/approve-batch', { ids: checked }));
+    const r = await run(() => api.post<{ approved: number; skipped: { id: number; why: string }[] }>('/records/approve-batch', { ids: ticked }));
     if (r) { setFlash(`${r.approved} approved.${r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s) => s.why).join(', ')}).` : ''}`); setChecked([]); q.reload(); }
   }
   async function decideProfile(c: ProfileChange, approve: boolean) {
@@ -65,11 +82,11 @@ export function Approvals({ me }: { me: Me }) {
       {mine.length > 0 && (
         <div className="panes list-detail">
           <section className="card">
-            <div className="row between"><h2>Waiting for you ({mine.length})</h2>{checked.length > 0 && <button className="btn small primary" disabled={busy} onClick={batch}>Approve {checked.length} selected</button>}</div>
+            <div className="row between"><h2>Waiting for you ({mine.length})</h2>{ticked.length > 0 && <button className="btn small primary" disabled={busy} onClick={batch}>Approve {ticked.length} selected</button>}</div>
             {mine.map((r) => (
               <div key={r.id} className={`queue-row${sel?.id === r.id ? ' on' : ''}`}>
                 <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} />
-                <button onClick={() => setSelId(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
+                <button onClick={() => pick(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
                   <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section}{r.completed_on ? ` · completed ${fmt(r.completed_on)}` : ''}{r.replaces_id ? ' · correction' : ''}</div>
                   <div className="tiny muted">{r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}{r.source === 'paper' ? ' · from the paper binder' : ''}</div>
                 </button>
@@ -77,7 +94,7 @@ export function Approvals({ me }: { me: Me }) {
             ))}
           </section>
           {sel && (
-            <section className="card col" style={{ flex: '2 1 420px' }}>
+            <section className="card col" style={{ flex: '2 1 420px', scrollMarginTop: 12 }} ref={detail} key={sel.id}>
               <h2>{sel.item}</h2>
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}

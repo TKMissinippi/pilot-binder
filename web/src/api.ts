@@ -16,8 +16,14 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   if (res.status === 401 && !url.startsWith('/auth/')) onSignedOut?.();
   const type = res.headers.get('content-type') ?? '';
   const data = type.includes('json') ? await res.json() : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.issues);
+  if (!res.ok) throw new ApiError(res.status, plain(res.status, data?.error) ?? `Request failed (${res.status})`, data?.issues);
   return data as T;
+}
+
+// The server names the permission it checked ("Not allowed: pilot.view"); people see a sentence instead.
+function plain(status: number, msg: string | undefined) {
+  if (status === 403 && msg && /^Not allowed: [a-z_]+\.[a-zA-Z_]+$/.test(msg)) return "You don't have access to this. Ask an admin if you need it.";
+  return msg;
 }
 
 export const api = {
