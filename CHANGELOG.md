@@ -23,6 +23,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ### Fixed
 
+- A damaged or unreadable picture sent from the phone app no longer stops the server. Reading its text (for search) failed inside the OCR engine in a way nothing could catch. Found by the nightly multi-user stress test. The document is still filed as sent; only its searchable text is missing, logged as a warning and tried again later.
+
 | Found in | Problem | Fix |
 |---|---|---|
 | Form wizard | Signing a check form without drawing the examiner signature did nothing at all, with no message. | It says "Sign in the examiner box first", and names the pilot when their signature is required. |
