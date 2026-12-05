@@ -267,7 +267,7 @@ await phase(`2. deadline: every pilot sends ${UPLOADS} documents at once while s
 await phase('3. collisions: same item, same pilot, same moment', async () => {
   const deciders = [...admins, ...chiefs];
   const q = await deciders[0].call('approval queue', 'GET', '/approvals');
-  const targets = (q.body ?? []).filter((r) => r.canApprove).slice(0, 20);
+  const targets = (Array.isArray(q.body) ? q.body : []).filter((r) => r.canApprove).slice(0, 20);
   let doubleApproved = 0; let noneApproved = 0; let lost500 = 0;
   await Promise.all(targets.map(async (r) => {
     const four = [deciders[0], deciders[1 % deciders.length], deciders[2 % deciders.length]];

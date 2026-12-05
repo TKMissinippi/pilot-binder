@@ -195,6 +195,7 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
   const [calc, setCalc] = useState<ExpiryCalc | null>(null);
   const { busy, err, run } = useAction();
   const isDoc = item.rule === 'document';
+  const future = !!completedOn && completedOn > todayIso();
   useEffect(() => {
     const h = setTimeout(() => {
       api.post<ExpiryCalc>('/records/preview', { pilotId, itemId: item.itemId, completedOn: completedOn || null, documentExpiry: documentExpiry || null }).then(setCalc, () => setCalc(null));
@@ -220,7 +221,8 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
       {err && <div className="flash err">{err}</div>}
       {replaces && <div className="small muted">The approved version stays in the history. This correction replaces it only after someone else approves it.{' '}Leave the file empty to keep the current document.</div>}
       <div className="split">
-        <label className="field"><span>Date completed</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>
+        <label className="field"><span>Date completed</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} aria-invalid={future} />
+          {future && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>
         {isDoc && <label className="field"><span>Expiry printed on the document</span><input type="date" value={documentExpiry} onChange={(e) => setDocumentExpiry(e.target.value)} /></label>}
       </div>
       <label className="field"><span>Certificate or document <span className="hint">PDF or photo, up to 25 MB</span></span><input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
@@ -241,7 +243,7 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
           </div>}
         </details>
       )}
-      <div className="row"><button className="btn primary" disabled={busy || (override.on && (!override.date || !override.reason))} onClick={save}>{busy ? 'Saving…' : replaces ? 'Save correction for approval' : 'Save for approval'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="row"><button className="btn primary" disabled={busy || future || (override.on && (!override.date || !override.reason))} onClick={save}>{busy ? 'Saving…' : replaces ? 'Save correction for approval' : 'Save for approval'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }
