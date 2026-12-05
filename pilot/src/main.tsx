@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, ApiError, goToSignIn, type Me, type MyBinder, type Submission } from './api';
+import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Submission } from './api';
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
 import { navigate, usePath } from './router';
 import { Loading, errText } from './ui';
@@ -9,6 +9,7 @@ import { ItemScreen } from './screens/Item';
 import { ScanScreen } from './screens/Scan';
 import { AlertsScreen } from './screens/Alerts';
 import { ProfileScreen } from './screens/Profile';
+import { SignScreen } from './screens/Sign';
 import './styles.css';
 
 function App() {
@@ -17,6 +18,7 @@ function App() {
   const [binder, setBinder] = useState<MyBinder | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [subs, setSubs] = useState<Submission[]>([]);
+  const [toSign, setToSign] = useState<FormToSign[]>([]);
   const [hasDraft, setHasDraft] = useState(false);
   // When there is no signal: the last dates this phone saw, and when.
   const [offlineSince, setOfflineSince] = useState<string | null>(null);
@@ -29,6 +31,7 @@ function App() {
       setMe(m); setBinder(b); setError(null); setOfflineSince(null);
       saveBinder(m.id, m.name, b);
       api.get<Submission[]>('/my/submissions').then(setSubs, () => {});
+      api.get<{ toSign: FormToSign[] }>('/forms/inbox').then((r) => setToSign(r.toSign), () => {});
       loadDraft(m.id).then((d) => setHasDraft(!!d));
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return;
@@ -68,10 +71,12 @@ function App() {
 
   const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/me') ? 'me' : 'status';
   const itemMatch = path.match(/^\/item\/(\d+)/);
+  const signMatch = path.match(/^\/sign\/(\d+)/);
   const scanItem = new URLSearchParams(location.search).get('item');
-  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} subs={subs} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
+  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} subs={subs} toSign={toSign} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
   let screen;
-  if (split && (tab === 'status' || itemMatch)) {
+  if (signMatch) screen = <SignScreen id={Number(signMatch[1])} onDone={() => void load()} />;
+  else if (split && (tab === 'status' || itemMatch)) {
     // Tablet landscape: the list stays on the left, the chosen item opens on the right.
     const id = itemMatch ? Number(itemMatch[1]) : null;
     screen = (

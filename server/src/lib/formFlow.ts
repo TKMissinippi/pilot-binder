@@ -56,7 +56,7 @@ export function checkWorkflow(db: DB, wf: Workflow, fields: FieldDef[]): string[
   for (const u of new Set(allUsers)) {
     const r = db.prepare('SELECT role, status FROM users WHERE id = ?').get(u) as { role: string; status: string } | undefined;
     if (!r || r.status === 'disabled') out.push(`A person chosen for this form no longer has an account (id ${u}).`);
-    else if (r.role === 'pilot') out.push('Pilots cannot be chosen to sign or view forms; the candidate signs in person on the examiner\'s tablet.');
+    else if (r.role === 'pilot') out.push('Pilots cannot be chosen to sign or view forms; choose "The candidate" for a step the pilot signs in their own app.');
   }
   return [...new Set(out)];
 }

@@ -186,6 +186,8 @@ describe('sign-off steps', () => {
     expect((await otherC.get(`/api/forms/submissions/${sid}`)).status).toBe(403);
     expect((await s.tc.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: {}, signature: signature() })).body.error).toMatch(/signed by the pilot, in their app/);
     const pat = await t.login(s.p.email);
+    // The pilot gets a reminder in their app (and on their phone, by the push sweep).
+    expect(t.db.prepare("SELECT subject FROM notifications WHERE channel = 'app' AND user_id = ?").all(s.p.uid)).toEqual([{ subject: 'Please sign: DEMO PPC' }]);
     expect((await pat.get('/api/forms/inbox')).body.toSign.map((x: any) => [x.id, x.stepName])).toEqual([[sid, 'Candidate']]);
     expect((await pat.get(`/api/forms/submissions/${sid}`)).body).toMatchObject({ canSign: true, step: 1, data: { aircraft: 'BE20 C-DEMO' } });
     const fin = await pat.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: { comments: 'Thanks for the check.' }, signature: signature() });

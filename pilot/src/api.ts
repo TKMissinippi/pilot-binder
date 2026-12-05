@@ -57,3 +57,6 @@ export interface Submission {
   id: number; itemId: number; item: string; status: 'pending' | 'approved' | 'rejected' | 'superseded';
   completedOn: string | null; expiresOn: string | null; sentAt: string; decidedAt: string | null; decisionNote: string | null;
 }
+
+/** A check form waiting at the pilot's own sign-off step. */
+export interface FormToSign { id: number; template: string; version: number; step: number; stepName: string; steps: number; sentBack: string | null; startedAt: string }

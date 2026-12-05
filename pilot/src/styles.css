@@ -202,3 +202,9 @@ h2 { font-size: 16px; margin: 0; }
   .split-empty { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 40px; text-align: center; }
   .screen { max-width: 860px; }
 }
+
+/* Signing a check form */
+.sign-pad { width: 100%; height: 160px; border: 1px dashed #9AA6B4; border-radius: 10px; background: #fff; touch-action: none; }
+.steps-line { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.check { display: flex; gap: 10px; align-items: center; font-size: 15px; min-height: 44px; }
+.check input { width: 22px; height: 22px; }

@@ -380,6 +380,7 @@ export async function formRoutes(app: FastifyInstance) {
       catch (e) { db.prepare('DELETE FROM form_signatures WHERE submission_id = ?').run(subId); db.prepare('DELETE FROM form_submissions WHERE id = ?').run(subId); throw e; }
     }
     g.log(req, 'form.step_signed', 'form_submission', subId, { pilotId: b.pilotId, template: t.name, version: t.version, step: 1, stepName: wf.steps[0].name, next: wf.steps[1].name });
+    tellCandidate(subId, b.pilotId, t, wf, 1);
     return { submissionId: subId, final: false, waitingFor: wf.steps[1].name, recordId: null, expiresOn: null };
   });
 
@@ -428,7 +429,7 @@ export async function formRoutes(app: FastifyInstance) {
       outside: sub.step != null && !!wf.steps[sub.step]?.who.outside, canBringOutsider: mayBringOutsider(db, a, wf, sub),
       invite: sub.step == null ? null : (db.prepare(`SELECT name, email, created_at AS sentAt, expires_at AS expiresAt, code_sent_at AS codeSentAt FROM form_invites
         WHERE submission_id = ? AND step = ? AND used_at IS NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1`).get(id, sub.step) ?? null),
-      emailWorks: ctx.mailer.enabled,
+      emailWorks: ctx.mailer.enabled, grades: gradeOptions,
     };
   });
 
@@ -464,6 +465,16 @@ export async function formRoutes(app: FastifyInstance) {
 
   /** Signs the step a form is waiting at, for whoever was found allowed: the answers for that step, the signature(s),
    *  then on to the next step, or the form is final. Nothing is half-done if filing fails. */
+  /** When a form reaches the pilot's own step, a reminder in their app (and on their phone, if they turned that on). */
+  function tellCandidate(subId: number, pilotId: number, t: { name: string }, wf: Workflow, step: number) {
+    if (!wf.steps[step]?.who.candidate) return;
+    const u = db.prepare(`SELECT u.id, u.email FROM pilots p JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE p.id = ?`).get(pilotId) as { id: number; email: string } | undefined;
+    if (!u) return;
+    db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,'app',?,?,?,?,'delivered')`)
+      .run(u.id, u.email, `Please sign: ${t.name}`, `Your ${t.name} is waiting for your signature (step ${step + 1}, ${wf.steps[step].name}). Open My Binder and tap Forms to sign.`,
+        `form:${subId}:${step}:${Date.now()}`, nowIso());
+  }
+
   async function signStep(req: FastifyRequest, o: {
     sub: SubmissionRow; t: VersionRow; wf: Workflow; data: Record<string, unknown>; png: Buffer; candidatePng: Buffer | null;
     who: { id: number | null; name: string; role: string; email?: string | null; inviteId?: number | null; witnessId?: number | null }; logActor: Actor | null;
@@ -494,7 +505,7 @@ export async function formRoutes(app: FastifyInstance) {
     const label = o.who.role === 'outside' ? `outside signer: ${o.who.name}${o.who.witnessId ? ` (in person, witnessed by ${a?.name})` : ' (by invitation)'}` : o.who.name;
     audit(db, { actorId: o.who.id ?? o.who.witnessId ?? null, actorLabel: label, action: 'form.step_signed', entity: 'form_submission', entityId: id, ip: req.ip,
       detail: { pilotId: sub.pilot_id, template: t.name, step: step + 1, stepName: wf.steps[step].name, ...(last ? { last: true } : { next: wf.steps[step + 1].name }) } });
-    if (!last) return { submissionId: id, final: false, waitingFor: wf.steps[step + 1].name, recordId: null, expiresOn: null };
+    if (!last) { tellCandidate(id, sub.pilot_id, t, wf, step + 1); return { submissionId: id, final: false, waitingFor: wf.steps[step + 1].name, recordId: null, expiresOn: null }; }
     try { return await finalize(req, { id: o.who.id, name: o.who.name, actor: o.who.id != null ? a : null }, { ...sub, data: JSON.stringify(data) }, t, wf); }
     catch (e) {
       // Nothing is half-filed: the signature just added is taken back and the form waits at this step again.

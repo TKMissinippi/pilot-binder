@@ -17,7 +17,7 @@ interface Tpl {
 interface Person { id: number; name: string; role: string; status: string }
 const SIGN_ROLES: [string, string][] = [['admin', 'Admin'], ['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain']];
 const VIEW_ROLES: [string, string][] = [['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain'], ['auditor', 'Auditor']];
-const emptyWho = (): Who => ({ roles: [], tags: [], users: [] });
+const emptyWho = (): Who => ({ roles: [], tags: [], users: [], candidate: false, outside: false });
 export const defaultWorkflow = (): Workflow => ({ steps: [{ name: 'Examiner', who: { roles: ['admin', 'chief_pilot', 'training_captain'], tags: [], users: [] } }], view: { roles: ['admin', 'training_captain'], tags: [], users: [] }, rules: { notAboutSelf: true, differentPeople: true } });
 
 const TYPES: [FormField['type'], string][] = [['text', 'Text'], ['textarea', 'Long text'], ['date', 'Date'], ['select', 'Choice'], ['grade', 'Grade 1 to 4'], ['checkbox', 'Tick box'], ['signature', 'Signature']];
@@ -328,7 +328,16 @@ function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagIn
                 <button className="btn small" aria-label="Move step down" disabled={i === wf.steps.length - 1} onClick={() => move(i, 1)}>↓</button>
                 <button className="btn small danger" disabled={wf.steps.length === 1} onClick={() => onChange({ ...wf, steps: wf.steps.filter((_, k) => k !== i) })}>Remove step</button>
               </div>
-              <WhoPicker label="Signed by" who={st.who} roles={SIGN_ROLES} tags={tags} people={people} onChange={(who) => setStep(i, { who })} />
+              {i > 0 && (
+                <div className="row small" role="radiogroup" aria-label={`Step ${i + 1}: who signs`} style={{ gap: 14, flexWrap: 'wrap' }}>
+                  <label className="check"><input type="radio" name={`kind-${i}`} checked={!st.who.outside && !st.who.candidate} onChange={() => setStep(i, { who: { ...emptyWho() } })} /> Staff</label>
+                  <label className="check"><input type="radio" name={`kind-${i}`} checked={!!st.who.candidate} onChange={() => setStep(i, { who: { ...emptyWho(), candidate: true } })} /> The candidate (signs in the pilot app)</label>
+                  <label className="check"><input type="radio" name={`kind-${i}`} checked={!!st.who.outside} onChange={() => setStep(i, { who: { ...emptyWho(), outside: true } })} /> An outside person, by invitation</label>
+                </div>
+              )}
+              {st.who.candidate ? <p className="small muted" style={{ margin: 0 }}>The pilot the form is about signs this step from their own app, under Forms to sign. Nobody else can sign it for them.</p>
+                : st.who.outside ? <p className="small muted" style={{ margin: 0 }}>Someone without a login, such as a Transport Canada inspector or another operator's check pilot. Whoever signed an earlier step (or an admin) emails them a one-time link; they open it, type a code sent to the same email, and sign. They can also sign in person on the tablet.</p>
+                : <WhoPicker label="Signed by" who={st.who} roles={SIGN_ROLES} tags={tags} people={people} onChange={(who) => setStep(i, { who })} />}
             </div>
           </li>
         ))}

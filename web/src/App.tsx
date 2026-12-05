@@ -4,6 +4,7 @@ import { navigate, usePath } from './router';
 import { SignIn } from './pages/SignIn';
 import { Welcome } from './pages/Welcome';
 import { Forgot } from './pages/Forgot';
+import { OutsideSign } from './pages/OutsideSign';
 import { AdminShell } from './admin/Shell';
 import { Loading } from './ui';
 import { Setup, isSetupPath } from './setup/Setup';
@@ -31,6 +32,8 @@ export function App() {
 
   if (path.startsWith('/welcome')) return <Welcome />;
   if (path.startsWith('/forgot')) return <Forgot />;
+  // An outside person's signing link: no account, so it never waits for /me.
+  if (path.startsWith('/outside-sign')) return <OutsideSign />;
   if (isSetupPath(path)) return <Setup />;
   if (me === undefined) return <div className="center-page"><div className="auth-card"><Loading error={error} /></div></div>;
   if (me === null) return <SignIn onSignedIn={() => { loadMe(); navigate('/'); }} />;
