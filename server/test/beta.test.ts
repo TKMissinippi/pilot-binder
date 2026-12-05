@@ -118,6 +118,20 @@ describe('hosted beta', () => {
     expect(r.body).toContain('admin@demo.local');
   });
 
+  it('limits wrong access codes to 10 a minute from one address', async () => {
+    const { app, open } = await beta();
+    const guess = (remoteAddress: string, code = 'wrong-guess') => app.inject({ method: 'POST', url: '/beta/access', remoteAddress, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ code, next: '/' }).toString() });
+    for (let i = 0; i < 10; i++) expect((await guess('198.51.100.7')).statusCode).toBe(401);
+    expect((await guess('198.51.100.7')).statusCode).toBe(429);
+    expect((await guess('198.51.100.7', CODE)).statusCode).toBe(429); // even the right code waits out the minute
+    expect((await guess('198.51.100.8')).statusCode).toBe(401);       // another address has its own allowance
+    // The reset form, past the access code, has the same limit.
+    const gate = await open();
+    const reset = () => app.inject({ method: 'POST', url: '/beta/reset', remoteAddress: '198.51.100.9', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: gate }, payload: 't=x' });
+    for (let i = 0; i < 10; i++) expect((await reset()).statusCode).toBe(302);
+    expect((await reset()).statusCode).toBe(429);
+  });
+
   it('seeds made-up pilots with sample documents, and only the admin can reset', async () => {
     const { app, db, open, signIn, form } = await beta();
     expect((db.prepare('SELECT COUNT(*) n FROM pilots').get() as any).n).toBe(9);
