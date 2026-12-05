@@ -462,6 +462,31 @@ await check('the phone layout is unchanged by the tablet styles', async () => {
   await noSidewaysScroll(page, 'phone status');
 });
 
+await check('the tab bar stays pinned to the bottom while scrolling, when the screen changes height, and under the beta banner', async () => {
+  const bar = async () => { const b = (await page.locator('nav.tabs').boundingBox())!; return { bottom: b.y + b.height, vh: page.viewportSize()!.height }; };
+  // The page itself does not scroll (iPhone Safari moved a position: fixed bar when its toolbar or keyboard changed
+  // the screen height); the list scrolls inside <main>.
+  await page.locator('main').evaluate((m) => m.scrollTo(0, m.scrollHeight / 2));
+  assert.equal(await page.evaluate(() => document.scrollingElement!.scrollTop), 0, 'the page itself does not scroll');
+  assert.ok(await page.locator('main').evaluate((m) => m.scrollTop > 100), 'the list scrolls inside main');
+  let b = await bar(); assert.ok(Math.abs(b.bottom - b.vh) < 2, `bar at the bottom mid-scroll (${JSON.stringify(b)})`);
+  await shot(page, '17-tabs-mid-scroll');
+  // The toolbar or the keyboard shrinking the screen, then giving it back.
+  await page.setViewportSize({ width: 390, height: 500 });
+  b = await bar(); assert.ok(Math.abs(b.bottom - b.vh) < 2, `bar at the bottom of a shorter screen (${JSON.stringify(b)})`);
+  await page.setViewportSize({ width: 390, height: 664 });
+  b = await bar(); assert.ok(Math.abs(b.bottom - b.vh) < 2, `bar at the bottom after it grows back (${JSON.stringify(b)})`);
+  // The hosted beta adds a banner above the app.
+  await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<div role="note" style="background:#b42318;color:#fff;padding:6px 12px">BETA – demo data</div>'));
+  await page.locator('main').evaluate((m) => m.scrollTo(0, m.scrollHeight / 2));
+  b = await bar(); assert.ok(Math.abs(b.bottom - b.vh) < 2, `bar at the bottom under the beta banner (${JSON.stringify(b)})`);
+  assert.equal(await page.evaluate(() => document.scrollingElement!.scrollTop), 0, 'still no page scroll with the banner');
+  await shot(page, '18-tabs-beta-banner');
+  // Going to another tab starts at the top of that screen.
+  await page.getByRole('link', { name: 'Reminders' }).click();
+  assert.equal(await page.locator('main').evaluate((m) => m.scrollTop), 0, 'new screen starts at the top');
+});
+
 await check('no script errors on any screen', async () => {
   assert.deepEqual([...errors, ...tablet.errors], []);
 });
