@@ -43,7 +43,9 @@ async function engine(): Promise<TWorker> {
     const { createWorker, OEM } = await import('tesseract.js');
     const eng = require('@tesseract.js-data/eng') as { langPath: string };
     // langPath is a folder inside the app: the language data is read from disk, never downloaded.
-    return createWorker('eng', OEM.LSTM_ONLY, { langPath: eng.langPath, gzip: true, cacheMethod: 'none' }) as Promise<TWorker>;
+    // errorHandler: a job the engine refuses (an image it cannot decode) still rejects that job's promise, and the
+    // error is not also thrown from the worker's message handler, where nothing can catch it and the server stops.
+    return createWorker('eng', OEM.LSTM_ONLY, { langPath: eng.langPath, gzip: true, cacheMethod: 'none', errorHandler: () => {} }) as Promise<TWorker>;
   })();
   try { return await workerP; } catch (e) { workerP = null; throw e; }
 }
@@ -326,7 +328,7 @@ export function reindexAll(db: DB, oldKey: Buffer, newKey: Buffer) {
 export interface TextWorker { kick(): void; stop(): Promise<void>; runOnce(): Promise<boolean> }
 
 /** Reads pending documents one at a time. kick() after an upload; it also looks every minute. */
-export function startTextWorker(deps: { db: DB; key: Buffer; read: (id: number) => Promise<{ data: Buffer; mime: string } | null>; log?: { info: (o: any, m?: string) => void; error: (o: any, m?: string) => void }; idleMs?: number; autostart?: boolean }): TextWorker {
+export function startTextWorker(deps: { db: DB; key: Buffer; read: (id: number) => Promise<{ data: Buffer; mime: string } | null>; log?: { info: (o: any, m?: string) => void; warn: (o: any, m?: string) => void; error: (o: any, m?: string) => void }; idleMs?: number; autostart?: boolean }): TextWorker {
   const { db, key } = deps;
   let stopped = false;
   let busy: Promise<unknown> | null = null;
@@ -346,7 +348,9 @@ export function startTextWorker(deps: { db: DB; key: Buffer; read: (id: number) 
       const msg = String((e as Error).message ?? e).slice(0, 500);
       db.prepare(`UPDATE document_text SET attempts = attempts + 1, last_error = ?, updated_at = ?,
         state = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END WHERE document_id = ?`).run(msg, nowIso(), MAX_ATTEMPTS, next.id);
-      deps.log?.error({ documentId: next.id, err: msg }, 'reading document text failed');
+      // A warning, not a server error: the document is kept and filed as sent; only its searchable text is missing
+      // (a damaged or unreadable picture, say). It is tried again up to MAX_ATTEMPTS times.
+      deps.log?.warn({ documentId: next.id, err: msg }, 'reading document text failed');
     }
     return true;
   }
