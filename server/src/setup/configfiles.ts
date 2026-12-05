@@ -55,7 +55,9 @@ export function readEnvFile(configDir: string): Map<string, string> {
   return fs.existsSync(f) ? parseEnv(fs.readFileSync(f, 'utf8')) : new Map();
 }
 
-const quote = (v: string) => (/[\s#"'=]/.test(v) || v === '' ? `"${v.replace(/"/g, '')}"` : v);
+// Single quotes: `node --env-file` (used by pb.ps1) takes them literally, while in double quotes it would turn the
+// "\n" of a Windows path such as C:\new into a line break.
+const quote = (v: string) => (/[\s#"'=]/.test(v) || v === '' ? `'${v.replace(/'/g, '')}'` : v);
 
 // The order and headings of the file the wizard writes. Keys not listed here (set by hand) are kept, at the end.
 const LAYOUT: [string, string[]][] = [

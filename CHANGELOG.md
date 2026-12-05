@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added
+
+- **Guided installer for IT** (`PilotBinder-Setup-<version>.exe`, docs/INSTALL.md). One installer with everything inside (nothing downloaded): checks the server, creates the PilotBinder service under its own virtual account (no password), locks the folders, opens the firewall port, and starts a **setup page** behind a one-time code. The setup page walks through company details and logo, the first admin, the master key (download once for the vault), the HTTPS certificate (.pfx/PEM checked against the address, or a temporary one), **Microsoft 365** (after a Global Administrator signs in and approves, it creates both app registrations with certificate credentials, grants consent, grants the one SharePoint site and tests it; or the IDs entered by hand and checked), email (Exchange commands filled in, test email), backups and the off-site share (write tests as the service), application proxy values, and virus scanning. Secrets are kept encrypted in `config\secrets.pbe` and never shown again.
+- **Server health** page for admins: every part of the install tested for real, with what to do when something is not green.
+- **Upgrades** by running the newer installer: a checked backup first, the previous version kept, and an automatic rollback (program and backup) if the new version does not start. **Uninstall** keeps the records unless asked otherwise.
+- **Releases** are made only from version tags; the installer is published with the version's change list after passing install, setup, upgrade, rollback and uninstall on a clean, offline Windows Server in CI. It is signed when a code-signing certificate is added to the repository secrets.
+
 ### Fixed
 
 | Found in | Problem | Fix |

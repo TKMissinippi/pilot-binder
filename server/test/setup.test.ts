@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import tls from 'node:tls';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { selfSignedCertificate, describeCertificate, certCoversHost } from '../src/setup/x509.js';
@@ -56,12 +57,17 @@ describe('configuration files', () => {
     const dir = tmp('pb-env-');
     writeEnvFile(dir, new Map([['PB_PORT', '8443'], ['PB_SHAREPOINT_ROOT', 'Pilot Binders'], ['PB_CUSTOM', 'x y'], ['PB_DATA_DIR', 'D:\\PilotBinder\\data']]));
     const text = fs.readFileSync(path.join(dir, 'pilot-binder.env'), 'utf8');
-    expect(text).toContain('PB_SHAREPOINT_ROOT="Pilot Binders"');
+    expect(text).toContain("PB_SHAREPOINT_ROOT='Pilot Binders'");
     expect(text).toContain('PB_DATA_DIR=D:\\PilotBinder\\data');
     const back = readEnvFile(dir);
     expect(back.get('PB_SHAREPOINT_ROOT')).toBe('Pilot Binders');
     expect(back.get('PB_CUSTOM')).toBe('x y');
     expect(back.get('PB_DATA_DIR')).toBe('D:\\PilotBinder\\data');
+    // node --env-file (pb.ps1) reads the file the same way, Windows paths with spaces and "\n" included.
+    writeEnvFile(dir, new Map([['PB_DATA_DIR', 'C:\\Pilot Binder\\new data'], ['PB_PORT', '8443']]));
+    const seen = execFileSync(process.execPath, [`--env-file=${path.join(dir, 'pilot-binder.env')}`, '-e', 'process.stdout.write(process.env.PB_DATA_DIR)'], { encoding: 'utf8' });
+    expect(seen).toBe('C:\\Pilot Binder\\new data');
+    expect(readEnvFile(dir).get('PB_DATA_DIR')).toBe(seen);
     expect(parseEnv('# c\nA=1 # note\nB="two words"\nexport C=3\n')).toEqual(new Map([['A', '1'], ['B', 'two words'], ['C', '3']]));
   });
   it('refuses to put a secret in the env file, and keeps secrets encrypted', () => {
