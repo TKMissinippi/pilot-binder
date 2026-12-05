@@ -1,7 +1,7 @@
 // Dashboard (who and what expires on which day), crew currency, notifications and the audit pack.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, contentDisposition } from './util.js';
 import { bindersFor, currency } from '../lib/binder.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
@@ -79,7 +79,7 @@ export async function overviewRoutes(app: FastifyInstance) {
     g.log(req, 'auditpack.exported', 'pilot', id, { withDocuments: withDocs, bytes: pdf.length });
     const name = (db.prepare('SELECT folder FROM pilots WHERE id = ?').get(id) as { folder: string }).folder;
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', `attachment; filename="Audit pack ${name} ${today()}.pdf"`);
+    reply.header('content-disposition', contentDisposition('attachment', `Audit pack ${name} ${today()}.pdf`));
     return reply.send(Buffer.from(pdf));
   });
 }

@@ -14,7 +14,7 @@ import { verifyAuditChain } from '../security/audit.js';
 export const THRESHOLDS = {
   failedPerAccount: 5,     // failed sign-ins for one account within one check
   failedTotal: 20,         // failed sign-ins across all accounts within one check
-  docViewsPerPerson: 40,   // documents opened by one person within one check
+  docViewsPerPerson: 40,   // documents opened by one person within one check (a binder leafed through counts as one)
   auditPacksPerPerson: 5,  // audit packs exported by one person within one check
 };
 
@@ -70,8 +70,24 @@ export function collectSecurityAlerts(db: DB): { alerts: string[]; checkedTo: nu
     if (e.n >= THRESHOLDS.failedPerAccount) alerts.push(`${e.n} failed sign-ins for ${who}${ips(e.ips)} in the last check period.`);
   }
   if (total >= THRESHOLDS.failedTotal) alerts.push(`${total} failed sign-ins across the app in the last check period. Someone may be trying passwords against many accounts.`);
-  for (const [who, e] of count((r) => r.action === 'document.viewed', (r) => r.actor_label)) {
-    if (e.n >= THRESHOLDS.docViewsPerPerson) alerts.push(`${who} opened ${e.n} documents in the last check period${ips(e.ips)}. If that is not expected, sign them out everywhere (Users) and check with them.`);
+  // Documents opened one by one each count; a binder leafed through in the flip-through view counts once, however
+  // many of its documents were shown (the server marks those views via=book only after a binder.flipped entry).
+  const opened = new Map<string, { units: Set<string>; docs: number; binders: Set<string>; ips: Set<string> }>();
+  for (const r of rows) {
+    if (r.action !== 'document.viewed' && r.action !== 'binder.flipped') continue;
+    const d = detail(r);
+    const e = opened.get(r.actor_label) ?? { units: new Set(), docs: 0, binders: new Set(), ips: new Set() };
+    if (r.action === 'binder.flipped' || d.via === 'book') {
+      const pilot = r.action === 'binder.flipped' ? String(r.entity_id) : String(d.pilotId);
+      e.units.add(`binder:${pilot}`); e.binders.add(pilot);
+    } else { e.units.add(`doc:${r.id}`); e.docs++; }
+    if (r.ip) e.ips.add(r.ip);
+    opened.set(r.actor_label, e);
+  }
+  for (const [who, e] of opened) {
+    if (e.units.size < THRESHOLDS.docViewsPerPerson) continue;
+    const what = [e.docs ? `${e.docs} documents` : '', e.binders.size ? `${e.binders.size} binders in the flip-through view` : ''].filter(Boolean).join(' and ');
+    alerts.push(`${who} opened ${what} in the last check period${ips(e.ips)}. If that is not expected, sign them out everywhere (Users) and check with them.`);
   }
   for (const [who, e] of count((r) => r.action === 'auditpack.exported', (r) => r.actor_label)) {
     if (e.n >= THRESHOLDS.auditPacksPerPerson) alerts.push(`${who} exported ${e.n} audit packs in the last check period. Each holds a pilot's full records.`);
