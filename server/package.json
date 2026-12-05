@@ -17,6 +17,8 @@
     "restore": "node dist/scripts/restore.js",
     "verify-backup": "node dist/scripts/verify-backup.js",
     "offsite": "node dist/scripts/offsite.js",
+    "export-binders": "node dist/scripts/export-binders.js",
+    "key-check": "node dist/scripts/key-check.js",
     "verify-audit": "node dist/scripts/verify-audit.js",
     "seed-demo": "node dist/scripts/seed-demo.js",
     "check-storage": "node dist/scripts/check-storage.js",

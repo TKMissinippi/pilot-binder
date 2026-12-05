@@ -28,4 +28,6 @@ export const decryptJson = <T>(key: Buffer, b64: string | null | undefined, fall
   b64 ? (JSON.parse(decryptText(key, b64)) as T) : fallback;
 
 export const sha256 = (data: Buffer | string) => crypto.createHash('sha256').update(data).digest('hex');
+/** A short label for a master key (to write on its stored copies and compare), from which the key can't be worked out. */
+export const keyFingerprint = (key: Buffer) => (crypto.createHmac('sha256', 'pilot-binder key fingerprint v1').update(key).digest('hex').slice(0, 16).toUpperCase().match(/.{4}/g)!.join('-'));
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');

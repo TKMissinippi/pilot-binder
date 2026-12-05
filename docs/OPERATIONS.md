@@ -33,6 +33,9 @@ Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encry
 
 - Take one now: `.\pb.ps1 backup` (also runs the trial restore and the off-site copy).
 - Trial-restore the newest, or all: `.\pb.ps1 verify-backup` / `.\pb.ps1 verify-backup --all`. Nothing live is touched.
+- A mistake (a deleted tag, a changed training item or setting): Admin, **Bring back from a backup** puts back just that one thing.
+- Readable binders for when the app is down: `PB_BINDER_EXPORT_DIR` gets every binder as a PDF once a month; `.\pb.ps1 export-binders` makes one now.
+- Master key copies: `.\pb.ps1 key-check --key-file <copy>` says whether a stored copy matches, then confirm it in Admin settings.
 - Off-site copies (`PB_OFFSITE_DIR`, `PB_OFFSITE_SHAREPOINT_FOLDER`): `.\pb.ps1 offsite` sends and checks now, `--list` shows what is there, `--full` also trial-restores the off-site copy, `--pull <folder>` downloads one for a restore.
 
 ### Restoring

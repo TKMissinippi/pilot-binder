@@ -10,6 +10,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Hourly database snapshots** (Admin settings), so at most about an hour of work can be lost; monthly snapshots kept 3 years (7 off-site) for CARs training-record retention.
 - **Server settings in each backup**: the `PB_` settings and certificate files, encrypted, never the master key; a restore puts them beside the data for IT.
 - **`/healthz/backup`** for outside monitoring, and dashboard notes when backups fail, run late, or stay on the server only.
+- **Bring back from a backup** (Admin): compare the live set-up with any backup and put back one deleted tag, a pilot's tags, a training item, a reminder rule or a setting, without restoring the whole system.
+- **Monthly readable binders**: every binder as an audit-pack PDF in `PB_BINDER_EXPORT_DIR`, for when the app is down (`export-binders` makes one now).
+- **Master key copies**: `key-check` compares a stored copy with the server's key by fingerprint; Admin settings records where the copies are and who can reach them, and the dashboard asks again after a year or a key change.
 - **Disaster drill in CI** (e2e 19-disaster): restore a lost server from the off-site copy alone, start it, and open a document.
 
 ### Fixed

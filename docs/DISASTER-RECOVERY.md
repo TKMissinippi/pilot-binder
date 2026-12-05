@@ -9,7 +9,7 @@ For IT and the Pilot Binder administrators. It says what is protected, where the
 | Most work that can be lost | **1 hour** | A database snapshot every hour (Admin settings, "Database snapshot every"), copied off the server straight away. Documents are copied to SharePoint within 5 minutes and kept on the server as well. |
 | Back in service after losing the server | **1 business day** | Reinstall (INSTALL.md), pull the newest off-site copy, restore. The yearly drill below times it. |
 | How long old copies are kept | Every snapshot for 48 hours, one a day for 35 days, one a month for 3 years on the server; one a month for 7 years off-site | Admin settings ("Keep daily backups", "Keep one backup a month for"); `PB_OFFSITE_KEEP_DAYS`, `PB_OFFSITE_KEEP_MONTHS`. CARs 703.99 / 705.127 training records: at least 3 years. |
-| While the app is down | Pilots and Transport Canada can still be shown the records | Audit pack PDFs exported from each binder (Library, binder, Audit pack). Documents stay readable in SharePoint. |
+| While the app is down | Pilots and Transport Canada can still be shown the records | Once a month every binder is written as a readable audit-pack PDF (with its documents) to `PB_BINDER_EXPORT_DIR`, away from the server; the last 3 months are kept. Documents also stay readable in SharePoint. |
 
 The records themselves are never deleted inside the app: a new medical keeps the old one as history, a correction keeps the original, an offboarded pilot's binder is frozen, and the audit log is a hash chain that shows any edit. Backups protect against losing the server, its disks, or the database.
 
@@ -23,6 +23,7 @@ The records themselves are never deleted inside the app: a new medical keeps the
 | Off-site copy B | `PB_OFFSITE_SHAREPOINT_FOLDER`: a folder in a SharePoint library (best: its own library, `PB_OFFSITE_SHAREPOINT_DRIVE_ID`) | The same encrypted files | The app (old snapshots only, to the recycle bin, 93 days). Put a Microsoft 365 retention policy on that library so deleted files are kept. |
 | Documents | SharePoint binder library | Each document, with SharePoint version history | Nobody through the app. M365 retention applies. |
 | Master key | `config\master.key`, and **two** copies away from the server | The one key that opens everything | See below |
+| Readable binders | `PB_BINDER_EXPORT_DIR` (a restricted share, or a folder synced to SharePoint/OneDrive) | One PDF per pilot, **not encrypted**, last 3 months | The server (older months) |
 
 Use at least one off-site place that is **not** Microsoft 365 (copy A), so one problem with the tenant or one stolen admin account can't take every copy. Copy A also gives the documents a second home outside SharePoint.
 
@@ -37,7 +38,7 @@ Without it, no backup can be read. With it, anyone holding a backup can read it.
 3. Never in the same place as the off-site backups.
 4. After changing the key (`rekey`), store the new one the same way, and keep the old one until the backups made with it have aged out.
 
-Check both copies once a year: on a spare PC, `.\pb.ps1 verify-backup --from <a pulled copy>` with `PB_MASTER_KEY_FILE` pointing at the stored copy must say GOOD.
+Check both copies once a year with `.\pb.ps1 key-check --key-file <the stored copy>`: it compares the copy with the server's key and prints only a short fingerprint (write it on the copy's label), never the key. Then record it in Admin settings, **Master key copies** (where the copies are and who can get to them). The dashboard reminds admins when nobody has confirmed, when the key has changed since, or after a year.
 
 ## Setting up the off-site copy
 
@@ -76,7 +77,7 @@ Alert someone on any 503 or no answer for over an hour.
 
 Records and documents: look at the item's history in the binder; old versions and corrections are all there, and the audit log says who did what. Nothing to restore.
 
-A setting, tag or training rule: the audit log shows the old value; put it back by hand. If that is not enough, restore the snapshot from before the change **onto a spare machine** (as in the drill below), read the old values there, and re-enter them. Do not restore the live server for one setting: work done since would be lost.
+A tag, a pilot's tags, a training item, a reminder rule or a setting: **Admin, Bring back from a backup**. Pick a backup from before the mistake; the page lists what is different now (a deleted tag, a changed training rule...) with the backup's version beside today's, and **Bring back** / **Put back** restores just that one thing. A deleted tag comes back with the pilots who held it and the training it drove, and every pilot's training is re-synced. Each change goes through the normal checks and is in the audit log. Nothing else is touched, so work done since the backup is kept. Do not restore the whole server for one mistake.
 
 ### A file in SharePoint was deleted or edited
 
@@ -103,6 +104,10 @@ The nightly check puts it back from the server copy by itself and lists it in Ad
 6. Run `.\pb.ps1 backup` and confirm `/healthz/backup` answers 200.
 
 If ransomware may have reached the off-site share too, use the newest snapshot that passes `verify-backup --from`, going back by date. With the append-only share, older copies cannot have been changed.
+
+### Showing records while the app is down
+
+Open the newest month in `PB_BINDER_EXPORT_DIR`: one PDF per pilot with every record, its history and approvals, and the documents. Offboarded pilots are under `_Offboarded`. Run `.\pb.ps1 export-binders` to make a fresh set whenever the app is running.
 
 ### The master key is lost
 

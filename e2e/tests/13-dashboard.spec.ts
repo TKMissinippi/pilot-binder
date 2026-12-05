@@ -26,7 +26,8 @@ test('dashboard tiles match the binders and filter the list', async ({ browser }
   // backup needs no note.
   const health = (await api.get('/dashboard')).backup;
   expect(health).toBeDefined();
-  if (health.problems.length) for (const p of health.problems) await expect(page.getByText(p.message)).toBeVisible();
+  const notes = [...health.problems.map((p: any) => p.message), ...((await api.get('/dashboard')).keyCopies ? [(await api.get('/dashboard')).keyCopies] : [])];
+  if (notes.length) for (const n of notes) await expect(page.getByText(n)).toBeVisible();
   else await expect(page.getByText(/backup/i)).toHaveCount(0);
   expect(errors).toEqual([]);
 });

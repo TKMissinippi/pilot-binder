@@ -15,6 +15,7 @@ import { Backscan } from './Backscan';
 import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
+import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
 
 const ALL = [
@@ -30,6 +31,7 @@ const ALL = [
   { path: '/backscan', label: 'Back-scan paper binders', roles: ['admin'] },
   { path: '/settings', label: 'Admin settings', roles: ['admin'] },
   { path: '/audit', label: 'Audit log', roles: ['admin'] },
+  { path: '/recover', label: 'Bring back from a backup', roles: ['admin'] },
 ];
 
 export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
@@ -60,6 +62,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
+    case '/recover': page = <Recover />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = nav.some((n) => n.path === active) || !!pilotMatch;

@@ -8,6 +8,7 @@ export interface Config {
   dataDir: string;          // database, encrypted documents, logs
   backupDir: string;        // nightly backups land here (ideally another disk)
   offsite: OffsiteConfig[]; // second copies of every backup, away from this server (lib/offsite.ts)
+  binderExportDir?: string; // monthly readable PDF of every binder, for when the app is down (lib/binderExport.ts)
   port: number;
   host: string;
   publicUrl: string;        // https://binder.example.local, used in emails and cookies
@@ -202,6 +203,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     dataDir,
     backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
     offsite: [],
+    binderExportDir: env('PB_BINDER_EXPORT_DIR') ? path.resolve(env('PB_BINDER_EXPORT_DIR')!) : undefined,
     port: Number(process.env.PB_PORT ?? process.env.PORT ?? 8443),
     host: process.env.PB_HOST ?? '127.0.0.1',
     publicUrl: process.env.PB_PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'https://localhost:8443',
