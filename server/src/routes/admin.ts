@@ -18,7 +18,7 @@ import { previewReminders, previewByPerson, runReminders, emailLog } from '../li
 import { FLEETS } from '../lib/sections.js';
 import { accessOf, setAccess, fleetChoices, type Access } from '../security/access.js';
 import { makeActor, primaryRole, ROLE_RANK } from '../security/permissions.js';
-import { AREAS, LEVEL_ROLES, describeLevels, setLevels } from '../security/levels.js';
+import { AREAS, LEVEL_ROLES, RULES, describeLevels, setLevels, levelReader, personLevels } from '../security/levels.js';
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
 import path from 'node:path';
 
@@ -99,6 +99,29 @@ export async function adminRoutes(app: FastifyInstance) {
     try { changes = setLevels(db, role, b.values); } catch (e) { throw new HttpError(400, (e as Error).message); }
     if (changes.length) g.log(req, 'access.levels_changed', 'settings', 'access.levels', { role, roleLabel: ROLE_LABELS[role], changes });
     return { ok: true, changes };
+  });
+
+  /** Who can do what: every account, a row each, with what they can do under each access rule. For audits, and
+   *  to check the access levels came out as meant. Read only: changes are made on Users and access. */
+  app.get('/who-can-do-what', async (req) => {
+    g.allow(req, 'users.manage');
+    const level = levelReader(db);
+    const rows = db.prepare(`SELECT u.id, u.name, u.email, u.status, u.access_expires_at, u.last_login_at, p.id AS pilot_id, p.status AS pilot_status
+      FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all() as { id: number; name: string; email: string; status: string; access_expires_at: string | null; last_login_at: string | null; pilot_id: number | null; pilot_status: string | null }[];
+    return {
+      areas: AREAS,
+      rules: RULES.map((r) => ({ key: r.key, area: r.area, label: r.label })),
+      people: rows.map((u) => {
+        // An offboarded pilot keeps their account row but no longer holds pilot access.
+        const actor = makeActor({ id: u.id, name: u.name, ...accessOf(db, u.id), pilotId: u.pilot_status === 'active' ? u.pilot_id : null });
+        const off = u.status === 'disabled' || (u.access_expires_at != null && u.access_expires_at < nowIso());
+        return {
+          id: u.id, name: u.name, email: u.email, status: u.status, accessEndsAt: u.access_expires_at, lastSignIn: u.last_login_at,
+          roles: actor.roles, fleets: actor.fleets, active: !off && actor.roles.length > 0,
+          can: Object.fromEntries(personLevels(level, actor.roles).map(({ key, ...c }) => [key, c])),
+        };
+      }),
+    };
   });
 
   const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;

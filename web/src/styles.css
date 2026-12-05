@@ -339,3 +339,26 @@ details.how .steps, details.how > div { margin-top: 4px; }
 .found-list .check { display: flex; gap: 8px; align-items: flex-start; }
 .form-box.found-box { border: 1.5px dashed rgba(18, 128, 92, .9); background: rgba(18, 183, 106, .16); }
 .form-box.found-box.drop { border-color: rgba(102, 112, 133, .5); background: transparent; }
+
+/* Who can do what: a wide read-only table, the person column stays put while the rules scroll. */
+.who-can-scroll { overflow-x: auto; }
+.who-can-table { border-collapse: separate; border-spacing: 0; min-width: 100%; }
+.who-can-table th, .who-can-table td { vertical-align: top; }
+.who-can-table .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 200px; box-shadow: 1px 0 0 var(--line, #E4E7EC); }
+.who-can-table thead th.area { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #667085); border-left: 1px solid var(--line, #E4E7EC); }
+.who-can-table thead th.rule { font-size: 12.5px; font-weight: 600; min-width: 120px; max-width: 160px; white-space: normal; }
+.who-can-table td.lvl { font-size: 13px; min-width: 120px; cursor: help; }
+.who-can-table td.lvl.none { color: #98A2B3; }
+.who-can-table tr.off td { opacity: .6; }
+.print-only { display: none; }
+@media print {
+  .nav, .no-print, .main > .btn.link { display: none !important; }
+  .print-only { display: block; }
+  .shell, .main { display: block; padding: 0; margin: 0; }
+  .who-can-scroll { overflow: visible; }
+  .who-can-table { font-size: 10px; }
+  .who-can-table .sticky { position: static; box-shadow: none; }
+  .who-can-table td.lvl, .who-can-table thead th.rule { min-width: 0; }
+  .card { box-shadow: none; border: 0; }
+  @page { size: landscape; margin: 12mm; }
+}

@@ -26,6 +26,8 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   out['/users'] = locked
     ? { text: `${plural(locked, 'person')} locked out`, tone: 'warn', notes: [`${plural(locked, 'person is', 'people are')} locked out after wrong passwords. Unlock them in Users and access.`] }
     : { text: `${plural(people, 'person', 'people')}${invited ? ` · ${invited} invited` : ''}`, tone: null };
+  const admins = n(db, "SELECT COUNT(*) n FROM users u WHERE u.status IN ('active','invited','locked') AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'admin'))");
+  out['/who-can'] = { text: `${plural(admins, 'person', 'people')} with admin access`, tone: null };
   const positions = n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined'");
   out['/tags'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM tags'), 'tag')} · ${plural(positions, 'position')}`, tone: null };
 
