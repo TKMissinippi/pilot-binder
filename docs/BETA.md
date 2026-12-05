@@ -14,7 +14,29 @@ runs on Missinippi's own server (INSTALL.md).
 - **Reset:** the demo admin opens `/beta/reset` (or the link in the banner). Everything is wiped and seeded again,
   and everyone is signed out.
 - It refuses to start with production settings, SharePoint, Microsoft sign-in or real email (config.ts), and
-  sends no email.
+  sends no email. The one exception is the Microsoft 365 test switch below.
+
+## Testing Microsoft sign-in and SharePoint on the beta
+
+Off unless these are set on the service's Environment page. The demo data, the demo sign-ins, the access code and
+"no email" all stay; production settings and off-site copies in SharePoint are still refused.
+
+| Setting | Value |
+| --- | --- |
+| `PB_BETA_ALLOW_M365` | `true` |
+| `PB_BETA_M365_ADMIN` | The Microsoft work email that is the beta's admin. Created on start (no password: Microsoft sign-in only) and kept after a reset. |
+| `PB_AUTH_MODES` | `local,entra` (the demo sign-ins stay) |
+| `PB_ENTRA_TENANT_ID`, `PB_ENTRA_CLIENT_ID`, `PB_ENTRA_CLIENT_SECRET` | The sign-in app registration (a client secret is fine here; INSTALL.md uses certificates on the real server). Its redirect URI: `https://<beta address>/api/auth/entra/callback`, or set `PB_ENTRA_REDIRECT_URI`. |
+| `PB_STORAGE` | `sharepoint`, only to test SharePoint (otherwise leave it out) |
+| `PB_GRAPH_TENANT_ID`, `PB_GRAPH_CLIENT_ID`, `PB_GRAPH_CLIENT_SECRET` | The SharePoint app registration (Sites.Selected, granted to the test site only). |
+| `PB_SHAREPOINT_SITE_ID`, `PB_SHAREPOINT_DRIVE_ID` | The **test** site and its document library. |
+| `PB_SHAREPOINT_ROOT` | Required, and must have "beta" or "test" in its name, for example `Pilot Binder beta`, so demo files never land in real binders. |
+
+Either half can be tested alone: Microsoft sign-in without SharePoint, or SharePoint without Microsoft sign-in.
+The banner then also says the beta is connected to Microsoft 365 for testing. The demo files are written to the
+SharePoint test folder on first start; a reset does not delete files from SharePoint (empty the folder there if
+you want it clean). Only the admin named above should sign in with Microsoft: the beta is for made-up data.
+To switch it off, remove `PB_BETA_ALLOW_M365` (and the settings above) and redeploy.
 
 ## Hosting on Render
 
