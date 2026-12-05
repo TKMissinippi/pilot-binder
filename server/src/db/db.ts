@@ -13,13 +13,31 @@ export function openDb(dataDir: string, file = 'binder.db'): DB {
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = FULL');
   migrate(db);
-  return db;
+  return cacheStatements(db);
 }
 
 export function openMemoryDb(): DB {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   migrate(db);
+  return cacheStatements(db);
+}
+
+/** Compiles each SQL text once and reuses it. The code prepares statements where it uses them, which is clear
+ *  but was a large share of the server's time under load (permission checks alone prepared thousands a second
+ *  in the stress test). Statements here are only ever run with get/all/run, so sharing one is safe. */
+function cacheStatements(db: DB): DB {
+  const prepare = db.prepare.bind(db);
+  const cache = new Map<string, Database.Statement>();
+  (db as any).prepare = (sql: string) => {
+    let s = cache.get(sql);
+    if (!s) {
+      if (cache.size >= 1000) cache.delete(cache.keys().next().value!);
+      s = prepare(sql);
+      cache.set(sql, s);
+    }
+    return s;
+  };
   return db;
 }
 

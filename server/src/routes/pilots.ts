@@ -1,17 +1,18 @@
 // Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
 // and the pilot's own phone screens (/my/...).
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
 import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
-import { encryptText, decryptText } from '../security/crypto.js';
-import { binderFor, overallStatus, whyFor } from '../lib/binder.js';
+import { encryptText, decryptText, sha256 } from '../security/crypto.js';
+import { binderFor, bindersFor, overallStatus, loadCatalog, type BinderItem } from '../lib/binder.js';
 import { previewSync, applySync } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
+import { makeGate, within } from '../lib/pace.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 
@@ -40,12 +41,15 @@ export async function pilotRoutes(app: FastifyInstance) {
   const pilotOr404 = (id: number) => { const p = getPilot(db, id); if (!p) throw new HttpError(404, 'No such pilot'); return p; };
 
   /** Binder items as this person may see them. */
-  function binderView(a: Actor, pilotId: number) {
-    const s = getSettings(db);
+  function binderView(a: Actor, pilotId: number, items: BinderItem[] = binderFor(db, pilotId), s = getSettings(db),
+    captainSees: ((itemId: number) => boolean) | null = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null) {
     const own = a.pilotId === pilotId && a.role === 'pilot';
-    return binderFor(db, pilotId)
+    // A training captain sees their fleet's pilots, and of those only their fleet's (and general) items, never
+    // personal ones: the same rule as record.view, worked out once per screen instead of once per item.
+    const captainCoversPilot = !captainSees || ctx.policy.can(a, 'pilot.view', { pilotId });
+    return items
       .filter((i) => !(a.role === 'training_captain' && i.personal))
-      .filter((i) => a.role !== 'training_captain' || ctx.policy.can(a, 'record.view', { pilotId, itemId: i.itemId }))
+      .filter((i) => !captainSees || (captainCoversPilot && captainSees(i.itemId)))
       .map((i) => ({
         ...i,
         record: i.record && { ...i.record, documentId: own && !s.pilotsCanSeeDocs ? null : i.record.documentId },
@@ -58,16 +62,21 @@ export async function pilotRoutes(app: FastifyInstance) {
     const q = z.object({ status: z.enum(['active', 'offboarded', 'all']).default('active') }).parse(req.query);
     const vis = visiblePilotIds(a);
     const rows = db.prepare(`SELECT id, name, status, licence_type, onboarded_at, offboarded_at, user_id FROM pilots ${q.status === 'all' ? '' : 'WHERE status = ?'} ORDER BY name`).all(...(q.status === 'all' ? [] : [q.status])) as any[];
-    const graph = loadTagGraph(db);
+    // Catalogue and settings once for the whole list, not once per pilot.
+    const cat = loadCatalog(db);
+    const graph = cat.graph;
+    const settings = getSettings(db);
     const tagQ = { all: (pid: number) => directTagIds(db, pid).map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })) };
-    const posQ = (pid: number) => positionsOf(graph, pilotEffectiveTags(db, pid, graph)).map((t) => t.name).sort();
-    const effQ = (pid: number) => [...pilotEffectiveTags(db, pid, graph)].map((id) => graph.tags.get(id)!.name).sort();
-    return rows.filter((p) => !vis || vis.has(p.id)).map((p) => {
-      const items = binderView(a, p.id);
+    const shown = rows.filter((p) => !vis || vis.has(p.id));
+    const binders = bindersFor(db, shown.map((p) => p.id), undefined, cat);
+    const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
+    return shown.map((p) => {
+      const eff = pilotEffectiveTags(db, p.id, graph);
+      const items = binderView(a, p.id, binders.get(p.id)!, settings, captainSees);
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
-        ...p, tags: tagQ.all(p.id), positions: posQ(p.id), effectiveTags: effQ(p.id), status: p.status, overall: overallStatus(items),
+        ...p, tags: tagQ.all(p.id), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: overallStatus(items),
         // Sections with something to act on, for the library's section filter.
         attention: [...new Set(active.filter((i) => ['expired', 'missing', 'due30', 'pending'].includes(i.status) || i.pending > 0).map((i) => `${i.sectionNum} ${i.sectionName}`))],
         counts: { items: active.length, expired: active.filter((i) => i.status === 'expired').length, missing: active.filter((i) => i.status === 'missing').length, due: active.filter((i) => i.status === 'due30').length, pending: active.reduce((n, i) => n + i.pending, 0) },
@@ -278,14 +287,36 @@ export async function pilotRoutes(app: FastifyInstance) {
   // Uploads: signed-in users only (checked before the body is read, so nobody else can make the server
   // buffer 25 MB), at most 30 a minute per address, and every file goes through the virus scan when one is set up.
   const uploadLimit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
-  async function readUpload(req: FastifyRequest) {
+  // Uploads take turns (lib/pace.ts says why): up to 16 are under way at once, so a few slow phone connections
+  // hold up nobody, and of those 4 at a time are scanned, checked and stored. The rest wait with their file
+  // still on the way, costing no memory here; a phone that gives up leaves the queue.
+  const receiving = makeGate(Number(process.env.PB_UPLOAD_RECEIVE) || 16);
+  const uploads = makeGate(Number(process.env.PB_UPLOAD_CONCURRENCY) || 4);
+  function connectionGone(reply: FastifyReply) {
+    const ac = new AbortController();
+    reply.raw.once('close', () => { if (!reply.raw.writableFinished) ac.abort(); });
+    return ac.signal;
+  }
+  type Upload = Awaited<ReturnType<typeof receive>>;
+  async function handleUpload<T>(req: FastifyRequest, reply: FastifyReply, work: (up: Upload) => T | Promise<T>): Promise<T> {
     requireActor(req);
+    const signal = connectionGone(reply);
+    return receiving.run(async () => {
+      const up = await within(receive(req), 5 * 60_000, signal, () => req.raw.destroy());
+      return uploads.run(async () => { await scanUpload(req, up); return work(up); });
+    }, signal);
+  }
+  async function receive(req: FastifyRequest) {
     const file = await req.file();
     if (!file) throw new HttpError(400, 'No file was sent.');
     const data = await file.toBuffer();
     if (file.file.truncated) throw new HttpError(413, 'Files must be 25 MB or smaller.');
     const fields: Record<string, string> = {};
     for (const [k, v] of Object.entries(file.fields)) { const f = v as any; if (f && f.type === 'field') fields[k] = String(f.value); }
+    return { data, filename: file.filename, fields };
+  }
+  async function scanUpload(req: FastifyRequest, { data, filename }: { data: Buffer; filename: string }) {
+    const file = { filename };
     try {
       const r = await ctx.scanner.scan(data);
       if (!r.clean) {
@@ -298,25 +329,25 @@ export async function pilotRoutes(app: FastifyInstance) {
       req.log.error(e, 'virus scan failed');
       throw new HttpError(503, 'The file could not be checked for viruses right now. Try again in a few minutes.');
     }
-    return { data, filename: file.filename, fields };
   }
 
-  app.post('/pilots/:id/documents', uploadLimit, async (req) => {
+  app.post('/pilots/:id/documents', uploadLimit, async (req, reply) => {
     const id = idParam(req);
     g.allow(req, 'document.upload', { pilotId: id });
     pilotOr404(id);
     assertActivePilot(db, id);
-    const up = await readUpload(req);
-    const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
-    const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
-    const asId = z.coerce.number().int().positive().optional();
-    const fieldSection = asId.parse(up.fields.sectionId || undefined);
-    if (itemId !== undefined) asId.parse(itemId);
-    const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any)?.section_id ?? null : fieldSection ?? null;
-    const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
-    g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
-    const stored = await ctx.docs.flush(doc.id);
-    return { ...doc, stored };
+    return handleUpload(req, reply, async (up) => {
+      const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
+      const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
+      const asId = z.coerce.number().int().positive().optional();
+      const fieldSection = asId.parse(up.fields.sectionId || undefined);
+      if (itemId !== undefined) asId.parse(itemId);
+      const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any)?.section_id ?? null : fieldSection ?? null;
+      const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
+      g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
+      const stored = await ctx.docs.flush(doc.id);
+      return { ...doc, stored };
+    });
   });
 
   app.get('/documents/:id', async (req, reply) => {
@@ -341,32 +372,39 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.get('/my/binder', async (req) => {
     const a = g.allow(req, 'pilot.view', { pilotId: req.actor?.pilotId ?? -1 });
     const items = binderView(a, a.pilotId!).filter((i) => i.assignment === 'active');
-    const why = whyFor(db, a.pilotId!);
     return {
       overall: overallStatus(items),
-      items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: why(i.itemId), documentId: i.record?.documentId ?? null }))
+      items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
       canUpload: getSettings(db).pilotsCanUpload,
     };
   });
-  app.post('/my/submit', uploadLimit, async (req) => {
-    const pilotId = req.actor?.pilotId ?? -1;
-    const up = await readUpload(req);
-    const f = z.object({ itemId: z.coerce.number().int(), completedOn: isoDate.optional(), documentExpiry: isoDate.optional(), note: z.string().max(500).optional() }).parse(up.fields);
-    const a = g.allow(req, 'record.create', { pilotId, itemId: f.itemId });
-    g.allow(req, 'document.upload', { pilotId, itemId: f.itemId });
-    if (!getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
-    if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, f.itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
-    // Check the file and the dates before keeping anything, so a refused submission leaves no stray document behind.
-    ctx.docs.screen(up.data);
-    previewExpiry(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry });
-    const sectionId = (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(f.itemId) as any).section_id;
-    const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
-    const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);
-    g.log(req, 'record.submitted', 'record', rec.id, { pilotId, itemId: f.itemId, documentId: doc.id });
-    await ctx.docs.flush(doc.id);
-    // The pilot sees the date the rules give, but not the document once it is sent.
-    return { recordId: rec.id, expiresOn: rec.expiresOn, steps: rec.steps, status: 'pending' };
+  app.post('/my/submit', uploadLimit, async (req, reply) => {
+    return handleUpload(req, reply, async (up) => {
+      const pilotId = req.actor?.pilotId ?? -1;
+      const f = z.object({ itemId: z.coerce.number().int(), completedOn: isoDate.optional(), documentExpiry: isoDate.optional(), note: z.string().max(500).optional() }).parse(up.fields);
+      const a = g.allow(req, 'record.create', { pilotId, itemId: f.itemId });
+      g.allow(req, 'document.upload', { pilotId, itemId: f.itemId });
+      if (!getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
+      if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, f.itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
+      // Check the file and the dates before keeping anything, so a refused submission leaves no stray document behind.
+      ctx.docs.screen(up.data);
+      previewExpiry(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry });
+      // The same file for the same item, still waiting: a double tap on Send, or the phone sending again after the
+      // answer was lost on a weak connection. Answer with the submission already on file instead of filing it twice.
+      // (Nothing between here and createRecord awaits, so two copies arriving together cannot both get past this.)
+      const again = db.prepare(`SELECT r.id, r.expires_on, r.explanation FROM records r JOIN documents d ON d.id = r.document_id
+        WHERE r.pilot_id = ? AND r.item_id = ? AND r.status = 'pending' AND r.entered_by = ? AND d.sha256 = ? AND r.created_at > ? ORDER BY r.id DESC LIMIT 1`)
+        .get(pilotId, f.itemId, a.id, sha256(up.data), new Date(Date.now() - 24 * 3600_000).toISOString()) as { id: number; expires_on: string | null; explanation: string | null } | undefined;
+      if (again) return { recordId: again.id, expiresOn: again.expires_on, steps: (again.explanation ?? '').split('\n').filter(Boolean), status: 'pending', alreadyReceived: true };
+      const sectionId = (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(f.itemId) as any).section_id;
+      const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
+      const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);
+      g.log(req, 'record.submitted', 'record', rec.id, { pilotId, itemId: f.itemId, documentId: doc.id });
+      await ctx.docs.flush(doc.id);
+      // The pilot sees the date the rules give, but not the document once it is sent.
+      return { recordId: rec.id, expiresOn: rec.expiresOn, steps: rec.steps, status: 'pending' };
+    });
   });
   app.post('/my/preview', async (req) => {
     const pilotId = req.actor?.pilotId ?? -1;
