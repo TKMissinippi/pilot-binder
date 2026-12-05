@@ -13,7 +13,7 @@ test('make a company rule, test a date, use it on an item, change it with approv
   await expect(panel.getByLabel('Name')).toHaveCount(0);
   await panel.getByLabel('Exam date').fill('2026-03-15');
   await panel.getByLabel('Date of birth').fill('1990-06-01');
-  await expect(panel.getByTestId('tester-result')).toContainText('Expires 2027-04-01');
+  await expect(panel.getByTestId('tester-result')).toContainText('Expires Apr 1, 2027');
 
   const name = uniq('2 years to the day');
   await page.getByRole('button', { name: 'New company rule' }).click();
@@ -22,7 +22,7 @@ test('make a company rule, test a date, use it on an item, change it with approv
   await panel.getByLabel('Unit').selectOption('years');
   await panel.getByLabel('Ends').selectOption('same_day');
   await panel.getByLabel('Completion date', { exact: true }).fill('2026-03-15');
-  await expect(panel.getByTestId('tester-result')).toContainText('Expires 2028-03-15');
+  await expect(panel.getByTestId('tester-result')).toContainText('Expires Mar 15, 2028');
   await expect(panel.getByTestId('tester-result')).toContainText('Strict: expires 2 years to the day');
   await panel.getByRole('button', { name: 'Make rule' }).click();
   await expect(page.getByText(`"${name}" made.`)).toBeVisible();

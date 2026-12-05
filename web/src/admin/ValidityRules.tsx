@@ -4,7 +4,7 @@
 // recalculated dates as corrections for someone to approve.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
+import { Flash, Loading, Modal, fmt, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, ValidityRule } from '../types';
 
 type Form = { name: string; countsFrom: 'completion' | 'issue'; n: number; unit: 'months' | 'years' | 'days'; ends: 'end_of_month' | 'same_day'; windowDays: number | null; lapseMonths: number };
@@ -142,7 +142,7 @@ function Tester({ rule, form }: { rule: ValidityRule | null; form: Form | null }
       {out?.err && <div className="small warn-text">{out.err}</div>}
       {out?.r && (
         <div data-testid="tester-result">
-          <div><b>{out.r.expiresOn ? `Expires ${out.r.expiresOn}` : 'No expiry date'}</b>{out.r.needsReview ? <span className="small warn-text"> · needs a check by the approver</span> : null}</div>
+          <div><b>{out.r.expiresOn ? `Expires ${fmt(out.r.expiresOn)}` : 'No expiry date'}</b>{out.r.needsReview ? <span className="small warn-text"> · needs a check by the approver</span> : null}</div>
           <ol className="small" style={{ margin: '6px 0 0', paddingLeft: 20 }}>{out.r.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
         </div>
       )}
