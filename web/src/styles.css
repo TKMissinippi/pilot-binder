@@ -50,7 +50,10 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
 .nav button.on { background: #1E3A55; font-weight: 600; }
 .nav .count { font-size: 12px; font-weight: 700; background: #2E4A63; border-radius: 10px; padding: 1px 8px; }
 .main { flex: 1 1 auto; min-width: 0; padding: 28px 32px 64px; display: flex; flex-direction: column; gap: 20px; }
-.menu-btn { display: none; }
+.nav .menu-btn { display: none; }
+.nav-items { display: contents; }
+.nav .nav-signout { display: none; }
+
 @media (max-width: 860px) {
   .shell { flex-direction: column; }
   .nav { width: auto; height: auto; position: static; flex-direction: row; flex-wrap: wrap; padding: 10px; }
@@ -260,3 +263,24 @@ input[type=file] { max-width: 100%; }
 .form-box-handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #fff; border: 1.5px solid rgba(36, 87, 197, .9); border-radius: 2px; cursor: nwse-resize; touch-action: none; }
 .form-box-label { position: absolute; left: 0; top: -17px; font-size: 11px; line-height: 15px; padding: 0 4px; background: rgba(36, 87, 197, .9); color: #fff; border-radius: 2px; white-space: nowrap; pointer-events: none; }
 .form-draw { position: absolute; inset: 0; cursor: crosshair; touch-action: none; background: rgba(15, 34, 51, .04); }
+
+/* Phone: the menu folds into one button beside the logo; open, it lists the screens one per line. */
+@media (max-width: 640px) {
+  .nav { padding: 8px 10px; gap: 2px; }
+  .nav .brand { padding: 0; gap: 10px; }
+  .nav .brand b { display: none; }
+  .brand-card { width: 120px; padding: 5px 8px; }
+  .nav .menu-btn { display: inline-flex; margin-left: auto; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid #2E4A63; background: #1E3A55; font-weight: 600; }
+  .nav-items { display: none; }
+  .nav.open .nav-items { display: flex; flex-direction: column; gap: 2px; width: 100%; padding-top: 8px; }
+  .nav.open .nav-items button { min-height: 48px; font-size: 16px; }
+  .nav .nav-items .tools { margin-top: 0; }
+  .nav.open .nav-signout { display: flex; color: var(--nav-muted); border-top: 1px solid #2E4A63; border-radius: 0; }
+  .main { padding: 12px 10px 48px; gap: 14px; }
+}
+/* Binder sections: a list beside the items, or one drop-down on a phone. */
+.sec-jump { display: none; }
+@media (max-width: 640px) {
+  .sec-jump { display: flex; flex: 1 1 100%; padding: 12px 14px; position: sticky; top: 0; z-index: 5; }
+  .sec-list { display: none; }
+}

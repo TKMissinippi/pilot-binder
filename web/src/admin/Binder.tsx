@@ -122,7 +122,18 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
   if (!cur) return <div className="card muted">No training is assigned yet. Give this pilot tags to fill the binder.</div>;
   return (
     <div className="panes">
-      <nav className="card" style={{ flex: '0 1 300px', padding: 10 }} aria-label="Binder sections">
+      {/* On a phone the list of sections is one drop-down, so the items are on screen straight away. */}
+      <label className="field sec-jump card">
+        <span>Section</span>
+        <select value={cur.key} onChange={(e) => setSel(e.target.value)} data-testid="section-jump">
+          {secs.map((s) => {
+            const pr = s.progress;
+            const left = pr ? pr.total - pr.done : 0;
+            return <option key={s.key} value={s.key}>{s.label.replace(/\s+/, ' ')}{pr ? (left ? ` (${left} not on file)` : ' ✓') : ''}</option>;
+          })}
+        </select>
+      </label>
+      <nav className="card sec-list" style={{ flex: '0 1 300px', padding: 10 }} aria-label="Binder sections">
         {secs.map((s) => {
           const w = s.key === 'archive' ? 'on_file' : worst(s.items);
           const pr = s.progress;

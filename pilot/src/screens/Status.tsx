@@ -13,9 +13,10 @@ const GROUPS: { title: string; note?: string; folded?: boolean; test: (i: Binder
   { title: 'Needs attention', test: (i) => i.status === 'expired' || i.status === 'due30' },
   { title: 'You send these', note: 'Scan each one and send it. Someone in the office checks it.', test: (i) => i.status === 'missing' && !office(i) },
   { title: 'Coming up', test: (i) => i.status === 'due60' || i.status === 'due90' },
-  { title: 'Being checked', test: (i) => i.status === 'pending' || i.status === 'confirm' },
+  // Sent and waiting stays in view even when the item is still current, so "Current" can stay folded.
+  { title: 'Being checked', test: (i) => i.status === 'pending' || i.status === 'confirm' || i.pending > 0 },
   { title: 'The office or your training captain does these', folded: true, note: 'Checks, company courses and flight training. Nothing for you to send: they are filed after you complete them.', test: (i) => i.status === 'missing' && office(i) },
-  { title: 'Current', test: (i) => i.status === 'current' || i.status === 'on_file' || i.status === 'na' },
+  { title: 'Current', folded: true, note: 'Everything here is up to date. Tap an item to see its dates.', test: (i) => i.status === 'current' || i.status === 'on_file' || i.status === 'na' },
 ];
 
 const HEADLINE: Partial<Record<Status, string>> = {
@@ -75,7 +76,7 @@ export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlin
                   <span className="row-sub">Sent {fmtWhen(x.sentAt)} · <span className={`sent-${x.status}`}>{SUB_TEXT[x.status]}</span></span>
                   {x.status === 'rejected' && x.decisionNote && <span className="reason">Reason: {x.decisionNote}</span>}
                 </span>
-                {x.status === 'rejected' && binder.canUpload && <button className="btn small" onClick={() => navigate(`/scan?item=${x.itemId}`)}>Send again</button>}
+                {x.status === 'rejected' && binder.canUpload && !items.some((i) => i.itemId === x.itemId && office(i)) && <button className="btn small" onClick={() => navigate(`/scan?item=${x.itemId}`)}>Send again</button>}
               </li>
             ))}
           </ul>
@@ -88,7 +89,7 @@ export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlin
         const Wrap = g.folded ? 'details' : 'section';
         const title = <h2>{g.title} <span className="muted">({list.length})</span></h2>;
         return (
-          <Wrap key={g.title} className="group">
+          <Wrap key={g.title} className="group" {...(g.folded && list.some((i) => i.itemId === selected) ? { open: true } : {})}>
             {g.folded ? <summary>{title}</summary> : title}
             {g.note && <p className="group-note">{g.note}</p>}
             <ul className="list">
