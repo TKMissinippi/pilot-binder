@@ -7,14 +7,14 @@ import type { Section, TrainingItem } from '../types';
 interface Batch {
   id: number; filename: string; size: number; pages: number | null; read_pages: number; state: 'reading' | 'ready' | 'failed' | 'done';
   pilot_id: number | null; pilot: string | null; last_error: string | null; created_at: string; read_at: string | null;
-  uploaded_by?: string; documents?: number; to_confirm?: number;
+  uploaded_by?: string; documents?: number; to_confirm?: number; kept_until?: string | null;
 }
 interface Page { n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; pilot_id: number | null; section_id: number | null; words: number; thumb: boolean }
 interface DateHit { date: string; line: string }
 interface Part {
   id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
   document_id: number | null; preview: string;
-  suggest?: { item: { id: number; name: string } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
+  suggest?: { item: { id: number; name: string; sure: boolean } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
 }
 interface Detail { batch: Batch; pages: Page[]; parts: Part[] }
 interface PilotLite { id: number; name: string; status: string }
@@ -31,7 +31,7 @@ export function Backscan({ path }: { path: string }) {
 function stateText(b: Batch) {
   if (b.state === 'reading') return b.pages ? `Reading page ${b.read_pages} of ${b.pages}` : 'Waiting to be read';
   if (b.state === 'failed') return `Could not be read: ${b.last_error ?? 'unknown error'}`;
-  if (b.state === 'done') return 'Finished: everything filed';
+  if (b.state === 'done') return `Finished: everything filed or skipped${b.kept_until ? `. The upload is kept until ${fmt(b.kept_until.slice(0, 10))}, so a skip can still be undone` : ''}`;
   return b.to_confirm ? `${b.to_confirm} document${b.to_confirm === 1 ? '' : 's'} to check and file` : 'Ready';
 }
 
@@ -170,6 +170,8 @@ function BatchPage({ id }: { id: number }) {
   };
   const setWho = (i: number, patch: Partial<Draft>) => { const x = draft(); x[i] = { ...x[i], ...patch }; void save(x, 'Saved.'); };
   async function skip(p: Part, yes: boolean) {
+    // Skipping the last document finishes the scan: say so first, since its pages are then filed nowhere.
+    if (yes && proposed.length === 1 && !confirm('This is the last document in this scan. Skipping it finishes the scan, and its pages are not filed anywhere. The upload is kept for 7 days (you can undo the skip until then), then deleted. Skip it?')) return;
     const r = await run(() => api.post<{ batchDone: boolean }>(`/backscan/parts/${p.id}/skip`, { skip: yes }));
     if (r) { setFlash(r.batchDone ? 'Everything in this scan is filed or skipped. The scan is finished.' : yes ? 'Skipped.' : 'Back in the list to file.'); d.reload(); }
   }
@@ -188,7 +190,7 @@ function BatchPage({ id }: { id: number }) {
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue for a second person (not you), with the dates filled in, and count once approved. They are marked as from the paper binder.</p>}
+      {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue with the dates filled in, and count once approved (by someone else, unless Access levels let you approve your own entries). They are marked as from the paper binder.</p>}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
           // Keyed by its pages, not its id: saving a split or a pilot gives every document a new id, and the item and
@@ -199,7 +201,7 @@ function BatchPage({ id }: { id: number }) {
             onSkip={() => skip(p, true)}
             onFile={async (f) => {
               const r = await run(() => api.post<{ status: string | null; batchDone: boolean }>(`/backscan/parts/${p.id}/file`, f));
-              if (r) { setFlash(`Filed${r.status === 'pending' ? '. It waits in the approval queue for a second person' : ''}.${r.batchDone ? ' Everything in this scan is done.' : ''}`); d.reload(); }
+              if (r) { setFlash(`Filed${r.status === 'pending' ? '. It waits in the approval queue' : ''}.${r.batchDone ? ' Everything in this scan is done.' : ''}`); d.reload(); }
             }} />
         ))}
       </section>
@@ -222,7 +224,7 @@ function BatchPage({ id }: { id: number }) {
                 <td>{p.pages.join(', ')}</td><td>{p.pilot ?? '—'}</td><td>{p.section ?? '—'}</td>
                 <td>{p.state === 'filed' ? 'Filed' : 'Skipped'}</td>
                 <td>{p.state === 'filed' && p.document_id ? <a className="btn small" href={`/api/documents/${p.document_id}`} target="_blank" rel="noreferrer">Open</a>
-                  : p.state === 'skipped' && canEdit ? <button className="btn small" disabled={busy} onClick={() => skip(p, false)}>Undo skip</button> : null}</td>
+                  : p.state === 'skipped' && (canEdit || batch.kept_until) ? <button className="btn small" disabled={busy} onClick={() => skip(p, false)}>Undo skip</button> : null}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -241,12 +243,14 @@ function PartCard(props: {
 }) {
   const { part: p, busy } = props;
   const s = p.suggest;
-  const [itemId, setItemId] = useState<string>(s?.item ? String(s.item.id) : '');
+  // Only a sure match is picked for you (the name printed as the document's title). A weaker one is a hint beside the
+  // box, so a check form that merely has the word "Signature" on it is never filed as "Signature" by a quick click.
+  const [itemId, setItemId] = useState<string>(s?.item?.sure ? String(s.item.id) : '');
   const [completedOn, setCompletedOn] = useState(s?.issued?.date ?? '');
   const [expiresOn, setExpiresOn] = useState(s?.expiry?.date ?? '');
   const item = props.items.find((x) => String(x.id) === itemId);
   const bySection = props.sections.map((sec) => ({ sec, items: props.items.filter((x) => x.section_id === sec.id) })).filter((g) => g.items.length);
-  const title = item?.name ?? s?.item?.name ?? (p.preview ? p.preview.split(' ').slice(0, 8).join(' ') + '…' : `Pages ${p.pages.join(', ')}`);
+  const title = item?.name ?? (s?.item?.sure ? s.item.name : null) ?? (p.preview ? p.preview.split(' ').slice(0, 8).join(' ') + '…' : `Pages ${p.pages.join(', ')}`);
   return (
     <article className="card col doc-part" aria-label={`Document ${props.index + 1}`}>
       <div className="row between"><h2 style={{ margin: 0 }}>{props.index + 1}. {title}</h2><span className="small muted">{p.pages.length} page{p.pages.length === 1 ? '' : 's'}</span></div>
@@ -266,7 +270,7 @@ function PartCard(props: {
       {s && (s.item || s.expiry || s.issued) && (
         <div className="read-from small">
           <div className="muted">Read from the document. Suggestions only: check them against the paper.</div>
-          {s.item && <div>Looks like: <b>{s.item.name}</b></div>}
+          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted"> (a guess from one word on the page, so not picked for you)</span>}</div>}
           {s.expiry && <div>Expiry printed: <b>{fmt(s.expiry.date)}</b> <span className="muted">from “{s.expiry.line}”</span></div>}
           {s.issued && <div>Issued / completed: <b>{fmt(s.issued.date)}</b> <span className="muted">from “{s.issued.line}”</span></div>}
         </div>

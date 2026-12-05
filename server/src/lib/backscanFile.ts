@@ -9,7 +9,8 @@
 //   from the paper binder, that waits in the approval queue like any other: the dates are pre-filled from what was
 //   read, and a second person (never the one who filed it) checks them against the page before it counts. An older
 //   record than one already on file goes in as history when approved, never in front.
-// - When every document of a scan is filed or skipped, the scan itself is deleted.
+// - When every document of a scan is filed or skipped, the scan is finished. Its file (and the page pictures and text)
+//   is kept for KEEP_DAYS more, so a skip made by mistake can still be undone, then purgeFinished() deletes it.
 import { PDFDocument } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -22,6 +23,15 @@ import { safeName } from '../storage/types.js';
 import { unpackText, type BatchFiles } from './backscan.js';
 
 export class BackscanError extends Error { statusCode = 400; }
+
+/** Days a finished scan's file is kept before it is deleted (a skip can be undone until then). */
+export const KEEP_DAYS = 7;
+const DAY = 86_400_000;
+/** When a finished scan's file goes, or null when the scan is not finished or its file is already gone. */
+export function keptUntil(files: BatchFiles, b: { id: number; state: string; done_at?: string | null }): string | null {
+  if (b.state !== 'done' || !b.done_at || !files.has(b.id)) return null;
+  return new Date(Date.parse(b.done_at) + KEEP_DAYS * DAY).toISOString();
+}
 
 export interface PartInput { pages: number[]; pilotId: number | null; sectionId: number | null }
 interface PartRow { id: number; batch_id: number; seq: number; pages: string; pilot_id: number | null; section_id: number | null; state: string }
@@ -148,7 +158,6 @@ export async function filePart(deps: { db: DB; key: Buffer; docs: Documents; fil
       .run(f.pilotId, sectionId, f.itemId ?? null, f.completedOn ?? null, f.expiresOn ?? null, doc.id, recordId, actor.id, nowIso(), partId);
     return { documentId: doc.id, recordId, status, batchDone: finishIfDone(db, part.batch_id) };
   })();
-  if (res.batchDone) dropScan(files, part.batch_id);
   return res;
 }
 
@@ -156,26 +165,42 @@ export function skipPart(db: DB, files: BatchFiles, partId: number, actorId: num
   const part = db.prepare('SELECT batch_id, state FROM backscan_parts WHERE id = ?').get(partId) as { batch_id: number; state: string } | undefined;
   if (!part) throw new BackscanError('No such document');
   if (part.state === 'filed') throw new BackscanError('This document is already filed.');
+  const batch = db.prepare('SELECT id, state, done_at FROM backscan_batches WHERE id = ?').get(part.batch_id) as { id: number; state: string; done_at: string | null };
+  if (batch.state === 'reading') throw new BackscanError('The scan is still being read.');
+  // Undoing a skip on a finished scan opens it again, while its file is still kept.
+  const reopen = !skip && batch.state === 'done';
+  if (reopen && !keptUntil(files, batch)) throw new BackscanError(`This scan finished more than ${KEEP_DAYS} days ago and its file is deleted. Scan the paper again.`);
   const batchDone = db.transaction(() => {
     db.prepare('UPDATE backscan_parts SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?').run(skip ? 'skipped' : 'proposed', skip ? actorId : null, skip ? nowIso() : null, partId);
+    if (reopen) db.prepare("UPDATE backscan_batches SET state = 'ready', done_at = NULL WHERE id = ?").run(part.batch_id);
     return skip ? finishIfDone(db, part.batch_id) : false;
   })();
-  if (batchDone) dropScan(files, part.batch_id);
   return { batch_id: part.batch_id, batchDone };
 }
 
-/** Once every document is filed or skipped, the scan is finished and its file deleted (the pages live on as documents). */
+/** Once every document is filed or skipped, the scan is finished. Its file stays for KEEP_DAYS (see purgeFinished). */
 function finishIfDone(db: DB, batchId: number): boolean {
   const left = (db.prepare("SELECT COUNT(*) n FROM backscan_parts WHERE batch_id = ? AND state = 'proposed'").get(batchId) as { n: number }).n;
   if (left > 0) return false;
   db.prepare("UPDATE backscan_batches SET state = 'done', done_at = ? WHERE id = ?").run(nowIso(), batchId);
-  db.prepare('UPDATE backscan_pages SET thumb_enc = NULL, text_enc = NULL WHERE batch_id = ?').run(batchId);
   return true;
 }
-/** After the database says the scan is finished: its file goes. */
-function dropScan(files: BatchFiles, batchId: number) {
-  if (cached?.id === batchId) cached = null;
-  files.remove(batchId);
+
+/** Deletes the files, page pictures and page text of scans finished more than KEEP_DAYS ago (the pages live on as
+ *  filed documents). Safe to run often: a scan already purged is skipped. Returns how many were purged. */
+export function purgeFinished(db: DB, files: BatchFiles, now = Date.now()): number {
+  const cutoff = new Date(now - KEEP_DAYS * DAY).toISOString();
+  const old = db.prepare("SELECT id FROM backscan_batches WHERE state = 'done' AND done_at IS NOT NULL AND done_at < ?").all(cutoff) as { id: number }[];
+  let n = 0;
+  for (const { id } of old) {
+    const left = (db.prepare('SELECT COUNT(*) n FROM backscan_pages WHERE batch_id = ? AND (thumb_enc IS NOT NULL OR text_enc IS NOT NULL)').get(id) as { n: number }).n;
+    if (!left && !files.has(id)) continue;
+    db.prepare('UPDATE backscan_pages SET thumb_enc = NULL, text_enc = NULL WHERE batch_id = ?').run(id);
+    if (cached?.id === id) cached = null;
+    files.remove(id);
+    n++;
+  }
+  return n;
 }
 
 export { RecordError };

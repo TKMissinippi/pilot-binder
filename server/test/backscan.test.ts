@@ -10,6 +10,7 @@ import { parseSep, sepCode, separatorSheets, readPage, startBackscanWorker, prop
 import { grayPng } from '../src/lib/png.js';
 import { pdfActiveContent } from '../src/lib/scan.js';
 import { testApp } from './helpers/app.js';
+import { purgeFinished, KEEP_DAYS } from '../src/lib/backscanFile.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A made-up medical certificate, scanned as one JPEG page.
@@ -235,7 +236,7 @@ describe('confirming and filing a back-scan', () => {
 
       let b = (await admin.get(`/api/backscan/${id}`)).body as any;
       // Read from the scan: the medical certificate, its section, and the dates printed on it.
-      expect(b.parts[0].suggest).toMatchObject({ item: { id: item, name: 'Medical certificate' }, sectionId: med, expiry: { date: '2027-03-31' }, issued: { date: '2026-03-14' } });
+      expect(b.parts[0].suggest).toMatchObject({ item: { id: item, name: 'Medical certificate', sure: true }, sectionId: med, expiry: { date: '2027-03-31' }, issued: { date: '2026-03-14' } });
 
       // Corrections: a separator or a page twice is refused; the page taken for blank can be put back.
       expect((await admin.put(`/api/backscan/${id}/parts`, { parts: [{ pages: [1, 2], pilotId: p.pid, sectionId: null }] })).status).toBe(400);
@@ -289,12 +290,34 @@ describe('confirming and filing a back-scan', () => {
       const medRow = JSON.stringify(binder2.body);
       expect(medRow).toMatch(/"paper":true/);
 
-      // The last one is skipped: the scan is finished and its file deleted; it can no longer be thrown away.
+      // The last one is skipped: the scan is finished; it can no longer be thrown away. Its file is kept for a week,
+      // so the skip can still be undone (a mis-click must not lose the pages).
+      const file = path.join(t.dir, 'backscan', `${id}.pbe`);
       const s = await admin.post(`/api/backscan/parts/${third}/skip`, { skip: true });
       expect(s.body).toMatchObject({ batchDone: true });
-      expect(fs.existsSync(path.join(t.dir, 'backscan', `${id}.pbe`))).toBe(false);
-      expect(((await admin.get(`/api/backscan/${id}`)).body as any).batch.state).toBe('done');
+      expect(fs.existsSync(file)).toBe(true);
+      const done = ((await admin.get(`/api/backscan/${id}`)).body as any).batch;
+      expect(done.state).toBe('done');
+      expect(Date.parse(done.kept_until) - Date.parse(done.done_at)).toBe(KEEP_DAYS * 86_400_000);
       expect((await admin.del(`/api/backscan/${id}`)).status).toBe(409);
+      // Undo: the scan opens again with that document back to file; skipping it again finishes it again.
+      expect((await admin.post(`/api/backscan/parts/${third}/skip`, { skip: false })).status).toBe(200);
+      const reopened = (await admin.get(`/api/backscan/${id}`)).body as any;
+      expect(reopened.batch).toMatchObject({ state: 'ready', kept_until: null });
+      expect(reopened.parts.find((x: any) => x.id === third).state).toBe('proposed');
+      expect((await admin.get(`/api/backscan/parts/${third}/pdf`)).status).toBe(200);
+      expect(((await admin.post(`/api/backscan/parts/${third}/skip`, { skip: true })).body as any).batchDone).toBe(true);
+      // Not purged within the week; purged after it: file, page pictures and text go, and the skip can't be undone.
+      expect(purgeFinished(t.db, t.ctx.batches)).toBe(0);
+      expect(fs.existsSync(file)).toBe(true);
+      expect(purgeFinished(t.db, t.ctx.batches, Date.now() + (KEEP_DAYS + 1) * 86_400_000)).toBe(1);
+      expect(fs.existsSync(file)).toBe(false);
+      expect(t.db.prepare('SELECT COUNT(*) n FROM backscan_pages WHERE batch_id = ? AND (thumb_enc IS NOT NULL OR text_enc IS NOT NULL)').get(id)).toEqual({ n: 0 });
+      expect(purgeFinished(t.db, t.ctx.batches, Date.now() + (KEEP_DAYS + 1) * 86_400_000)).toBe(0);
+      expect(((await admin.get(`/api/backscan/${id}`)).body as any).batch.kept_until).toBeNull();
+      const late = await admin.post(`/api/backscan/parts/${third}/skip`, { skip: false });
+      expect(late.status).toBe(400);
+      expect((late.body as any).error ?? JSON.stringify(late.body)).toMatch(/Scan the paper again/);
       const log = t.db.prepare("SELECT action FROM audit_log WHERE action LIKE 'backscan.%' ORDER BY id").all().map((r: any) => r.action);
       expect(log).toEqual(expect.arrayContaining(['backscan.uploaded', 'backscan.split_changed', 'backscan.filed', 'backscan.skipped', 'backscan.finished']));
     } finally { await t.close(); }

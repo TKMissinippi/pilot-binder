@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (back-scan review, 5 December)
+- **A weak guess is no longer picked as the training item.** A one-word item name matched any page with that word on it, and was picked for you: a check form with an "Examiner signature" line came up as the "Signature" item, ready to file. The item is now picked only when its name reads as the document's title (two or more words in a row, or a one-word name on one of the first lines of the page). A weaker guess shows as a hint and the box stays on "None".
+- **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.
+- docs/OPERATIONS.md said back-scanned records go straight into the binder; they wait in the approval queue.
+
 ### Added (Access levels: what each kind of access can do, set by an admin)
 - **Admin tools › Access levels** lists the five kinds of access (Admin, Chief Pilot, Training Captain, Pilot, Auditor) with how many people hold each. Choosing one shows what it can do, grouped as Approving, Binders and documents, and Running the binder. Rules that can change are a dropdown with a plain sentence under it; rules that are fixed show a shield and the reason. Save asks for confirmation, lists what will change, and the change is in the audit log and raises a security alert. There are no custom roles and no per-person exceptions: a rule applies to everyone holding that access.
 - **Admins can approve records they entered themselves** (the default, and an admin can turn it off). Chief Pilot can be given the same; pilots and training captains never can. Such an approval is marked "entered and approved by the same person" in the approval queue, the audit log and the audit pack.

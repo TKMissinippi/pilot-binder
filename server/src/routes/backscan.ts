@@ -8,7 +8,7 @@ import { sniffMime } from '../lib/documents.js';
 import { pdfActiveContent } from '../lib/scan.js';
 import { safeName } from '../storage/types.js';
 import { separatorSheets, createBatch, removeBatch, unpackText, unpackThumb, BATCH_MAX_BYTES } from '../lib/backscan.js';
-import { setParts, suggestionsFor, partPdf, filePart, skipPart } from '../lib/backscanFile.js';
+import { setParts, suggestionsFor, partPdf, filePart, skipPart, keptUntil } from '../lib/backscanFile.js';
 import { today } from '../rules/dates.js';
 
 export async function backscanRoutes(app: FastifyInstance) {
@@ -85,10 +85,11 @@ export async function backscanRoutes(app: FastifyInstance) {
   });
 
   function batchOr404(id: number) {
-    const b = db.prepare(`SELECT b.id, b.filename, b.size, b.pages, b.read_pages, b.state, b.pilot_id, p.name AS pilot, b.last_error, b.created_at, b.read_at
-      FROM backscan_batches b LEFT JOIN pilots p ON p.id = b.pilot_id WHERE b.id = ?`).get(id);
+    const b = db.prepare(`SELECT b.id, b.filename, b.size, b.pages, b.read_pages, b.state, b.pilot_id, p.name AS pilot, b.last_error, b.created_at, b.read_at, b.done_at
+      FROM backscan_batches b LEFT JOIN pilots p ON p.id = b.pilot_id WHERE b.id = ?`).get(id) as { id: number; state: string; done_at: string | null; [k: string]: unknown } | undefined;
     if (!b) throw new HttpError(404, 'No such back-scan');
-    return b as { id: number; state: string; [k: string]: unknown };
+    // A finished scan's file is kept a while, so a skip can still be undone: until when.
+    return { ...b, kept_until: keptUntil(ctx.batches, b) };
   }
 
   app.get('/backscan/:id', async (req) => {
@@ -108,7 +109,7 @@ export async function backscanRoutes(app: FastifyInstance) {
       part.preview = first?.text_enc ? unpackText(key, first.text_enc).words.slice(0, 30).map((w) => w.t).join(' ') : '';
       if (part.state === 'proposed') {
         const s = suggestionsFor(db, key, id, part.pages, part.pilot_id, now);
-        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name } : null, sectionId: s.sectionId, expiry: s.expiry, issued: s.issued };
+        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure } : null, sectionId: s.sectionId, expiry: s.expiry, issued: s.issued };
       }
     }
     g.log(req, 'backscan.viewed', 'backscan', id);

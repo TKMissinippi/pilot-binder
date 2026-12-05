@@ -67,6 +67,17 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   await docs.nth(0).getByRole('button', { name: 'File in the binder' }).click();
   await expect(page.getByRole('status')).toContainText(/^Filed/);
   await expect(docs).toHaveCount(1);
+  // Skipping the last document finishes the scan, so it asks first; the skip can be undone for a week after.
+  const asked: string[] = [];
+  page.once('dialog', (d) => { asked.push(d.message()); void d.accept(); });
+  await docs.nth(0).getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByText('Everything in this scan is filed or skipped. The scan is finished.')).toBeVisible();
+  expect(asked[0]).toMatch(/last document in this scan/);
+  await expect(page.getByText(/The upload is kept until/)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo skip' }).click();
+  await expect(page.getByText('Back in the list to file.')).toBeVisible();
+  await expect(docs).toHaveCount(1);
+  page.once('dialog', (d) => void d.accept());
   await docs.nth(0).getByRole('button', { name: 'Skip' }).click();
   await expect(page.getByText('Everything in this scan is filed or skipped. The scan is finished.')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Filed and skipped' })).toContainText('Filed');

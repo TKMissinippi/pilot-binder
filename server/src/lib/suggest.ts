@@ -5,7 +5,9 @@ import type { DocText } from './doctext.js';
 import { wordsOf } from './doctext.js';
 
 export interface DateHit { date: string; line: string }
-export interface ItemHit { id: number; name: string; matched: string[] }
+/** sure: the name is printed on the document as a heading would be (two or more words in a row, or a one-word name
+ *  on one of the first lines of the page). A one-word name found anywhere ("Signature" on any form) is only a hint. */
+export interface ItemHit { id: number; name: string; matched: string[]; sure: boolean }
 export interface Suggestions { item: ItemHit | null; expiry: DateHit | null; issued: DateHit | null; lines: number }
 
 // English and French, as on Canadian documents.
@@ -86,6 +88,8 @@ function datesByLabel(lines: string[]) {
   return { expiry, issued };
 }
 
+/** A one-word name counts as the document's title only on one of the first lines of its first page. */
+const TOP_LINES = 3;
 const STOP = new Set(['and', 'the', 'of', 'for', 'or', 'to', 'in', 'on', 'a', 'an', 'de', 'du', 'des', 'la', 'le', 'et']);
 /** Whether the words appear one after another in the text (stop words between them allowed). */
 function asPhrase(seq: string[], words: string[]) {
@@ -108,6 +112,7 @@ function asPhrase(seq: string[], words: string[]) {
 export function bestItem(t: DocText, items: { id: number; name: string }[]): ItemHit | null {
   const seq = wordsOf(t.pages.map((p) => p.words.map((w) => w.t).join(' ')).join(' '));
   const have = new Set(seq);
+  const top = new Set(wordsOf(linesOf({ pages: t.pages.slice(0, 1), confidence: null }).slice(0, TOP_LINES).join(' ')));
   let best: ItemHit | null = null, bestScore = 0, tie = false;
   for (const it of items) {
     const need = [...new Set(wordsOf(it.name).filter((w) => !STOP.has(w)))];
@@ -116,7 +121,9 @@ export function bestItem(t: DocText, items: { id: number; name: string }[]): Ite
     const share = matched.length / need.length;
     if (share < (need.length <= 2 ? 1 : 0.75)) continue;
     const score = share * 10 + matched.length + (share === 1 && asPhrase(seq, need) ? 5 : 0);
-    if (score > bestScore) { best = { id: it.id, name: it.name, matched }; bestScore = score; tie = false; }
+    const phrase = share === 1 && asPhrase(seq, need);
+    const sure = phrase || (need.length === 1 && top.has(need[0]));
+    if (score > bestScore) { best = { id: it.id, name: it.name, matched, sure }; bestScore = score; tie = false; }
     else if (score === bestScore) tie = true;
   }
   return tie ? null : best;
