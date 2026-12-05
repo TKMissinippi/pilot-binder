@@ -17,6 +17,7 @@ import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
 import { CheckForm } from './CheckForm';
+import { Health } from './Health';
 
 const ALL = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
@@ -32,6 +33,7 @@ const ALL = [
   { path: '/backscan', label: 'Back-scan paper binders', roles: ['admin'] },
   { path: '/settings', label: 'Admin settings', roles: ['admin'] },
   { path: '/audit', label: 'Audit log', roles: ['admin'] },
+  { path: '/health', label: 'Server health', roles: ['admin'] },
 ];
 
 export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
@@ -63,6 +65,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
+    case '/health': page = <Health />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = nav.some((n) => n.path === active) || !!pilotMatch;
