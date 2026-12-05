@@ -71,14 +71,14 @@ describe('a document is only as visible as every record it is attached to (issue
 });
 
 describe('completion dates in the future are refused when first entered (issue 4)', () => {
-  it('on the office screen, the preview and the phone', async () => {
+  it('on the office screen and the phone, though the what-if preview still works', async () => {
     const { p, ppc, medical } = await setup();
     const admin = await t.login('admin@x.ca');
     const later = isoDaysFromNow(400);
     const r = await admin.post('/api/records', { pilotId: p.pid, itemId: ppc, completedOn: later });
     expect(r.status).toBe(400);
     expect(r.body.message ?? r.body.error).toMatch(/future/);
-    expect((await admin.post('/api/records/preview', { pilotId: p.pid, itemId: ppc, completedOn: later })).status).toBe(400);
+    expect((await admin.post('/api/records/preview', { pilotId: p.pid, itemId: ppc, completedOn: later })).status).toBe(200); // a what-if only
     expect((await admin.post('/api/records', { pilotId: p.pid, itemId: ppc, completedOn: isoDaysFromNow(0) })).status).toBe(200);
 
     const pilot = await t.login(p.email);

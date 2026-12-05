@@ -34,7 +34,7 @@ export async function recordRoutes(app: FastifyInstance) {
   app.post('/records/preview', async (req) => {
     const b = RecordBody.parse(req.body);
     g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
-    return previewExpiry(db, key, b);
+    return previewExpiry(db, key, b, { whatIf: true });
   });
 
   app.post('/records', async (req) => {
