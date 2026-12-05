@@ -70,7 +70,9 @@ type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 // pdf.js decodes black-and-white scans (CCITT Group 4 and JBIG2, what most feeder scanners write in black-and-white
 // mode) with its own WebAssembly decoders, read from this folder of the installed package. Without it those pages
 // came out with no picture at all: no text, and a back-scan took them for blank backs.
-const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'wasm') + path.sep;
+// pdf.js insists on a trailing forward slash, and reads the files with fs, which takes forward slashes on Windows
+// too. With path.sep (a backslash on Windows) every PDF failed to open on a Windows server.
+const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'wasm').replaceAll('\\', '/') + '/';
 let pdfjsP: Promise<Pdfjs> | null = null;
 const pdfjs = () => (pdfjsP ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
 export type M = [number, number, number, number, number, number];
