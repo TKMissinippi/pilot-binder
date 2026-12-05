@@ -28,9 +28,11 @@ jobs:
       - run: npm run build
       - name: Real size (50 pilots, 11 staff)
         run: node e2e/stress/stress.mjs --scale 1 --steady 90 --out-name scale-1
+      # A hosted runner has 2 to 4 processor cores shared with the load generator itself, so at 3 times the
+      # size "slow" means 95% of screens over 3 s or a 5 s stall rather than 2 s and 3 s.
       - name: Three times the real size
         if: success() || failure()
-        run: node e2e/stress/stress.mjs --scale 3 --steady 90 --out-name scale-3
+        run: node e2e/stress/stress.mjs --scale 3 --steady 90 --out-name scale-3 --p95-limit 3000 --stall-limit 5000
       - name: Everyone from one shared network (a crew room's Wi-Fi)
         if: success() || failure()
         run: node e2e/stress/stress.mjs --scale 1 --steady 45 --shared-ip --out-name shared-network

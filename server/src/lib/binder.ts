@@ -2,7 +2,7 @@
 import type { DB } from '../db/db.js';
 import { statusFor, type RuleKind, type Status } from '../rules/engine.js';
 import { today, daysBetween } from '../rules/dates.js';
-import { loadTagGraph, pilotEffectiveTags, positionsOf, fleetOfCombined, type TagGraph } from './tags.js';
+import { loadTagGraph, pilotEffectiveTags, effectiveTags, positionsOf, fleetOfCombined, type TagGraph } from './tags.js';
 
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
@@ -44,45 +44,65 @@ export function loadCatalog(db: DB): BinderCatalog {
   return { graph: loadTagGraph(db), alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames };
 }
 
-// One query each for the pilot's items, their approved records and their pending counts (it used to be several
-// queries per item, which made the library and dashboard slow enough to hold up everyone else at 50 pilots).
-export function binderFor(db: DB, pilotId: number, onDate = today(), cat: BinderCatalog = loadCatalog(db)): BinderItem[] {
-  const rows = db.prepare(`
-    SELECT a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, s.num, s.name AS section_name
+// Three reads for any number of pilots: their items, their approved records and their pending counts. (It used to
+// be several queries per item per pilot, which made the library and dashboard slow enough at 50 pilots to hold
+// up everyone else; see e2e/stress.)
+export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: BinderCatalog = loadCatalog(db)): Map<number, BinderItem[]> {
+  const out = new Map<number, BinderItem[]>();
+  if (!pilotIds.length) return out;
+  const ids = JSON.stringify(pilotIds);
+  const IN = 'IN (SELECT value FROM json_each(?))';
+  const rows = groupBy(db.prepare(`
+    SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, s.num, s.name AS section_name
     FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id
-    WHERE a.pilot_id = ? ORDER BY s.num, i.name`).all(pilotId) as any[];
-  // The latest approved record per item: the first row per item in this order.
-  const latest = new Map<number, any>();
-  for (const r of db.prepare(`SELECT id, item_id, completed_on, expires_on, version, document_id, explanation FROM records
-    WHERE pilot_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on, '9999-12-31') DESC, id DESC`).all(pilotId) as any[]) {
-    if (!latest.has(r.item_id)) latest.set(r.item_id, r);
+    WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, s.num, i.name`).all(ids) as any[], (r) => r.pilot_id);
+  // The latest approved record per pilot and item: the first row per item in this order.
+  const latest = new Map<number, Map<number, any>>();
+  for (const r of db.prepare(`SELECT id, pilot_id, item_id, completed_on, expires_on, version, document_id, explanation FROM records
+    WHERE pilot_id ${IN} AND status = 'approved' ORDER BY pilot_id, COALESCE(expires_on, '9999-12-31') DESC, id DESC`).all(ids) as any[]) {
+    let m = latest.get(r.pilot_id);
+    if (!m) latest.set(r.pilot_id, (m = new Map()));
+    if (!m.has(r.item_id)) m.set(r.item_id, r);
   }
-  const pendingBy = new Map((db.prepare(`SELECT item_id, COUNT(*) n FROM records WHERE pilot_id = ? AND status = 'pending' GROUP BY item_id`).all(pilotId) as { item_id: number; n: number }[]).map((r) => [r.item_id, r.n]));
-  const why = whyFor(db, pilotId, cat);
-  return rows.map((r) => {
-    let rec = latest.get(r.item_id);
-    let viaAlternate: string | undefined;
-    for (const alt of cat.alts.get(r.item_id) ?? []) {
-      const ar = latest.get(alt.alt_item_id);
-      if (ar && (!rec || (ar.expires_on ?? '9999') > (rec.expires_on ?? '9999'))) { rec = ar; viaAlternate = alt.name; }
-    }
-    const pending = pendingBy.get(r.item_id) ?? 0;
-    const status: Status = r.assignment === 'archived' ? 'on_file'
-      : !rec ? (pending ? 'pending' : r.rule === 'confirm' ? 'confirm' : 'missing')
-      : statusFor(rec.expires_on, onDate, r.rule);
-    return {
-      itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
-      essential: !!r.essential, personal: !!r.personal, assignment: r.assignment, why: why(r.item_id), pending, status,
-      daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
-      record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate } : null,
-    };
-  });
+  const pending = new Map<string, number>();
+  for (const r of db.prepare(`SELECT pilot_id, item_id, COUNT(*) n FROM records WHERE pilot_id ${IN} AND status = 'pending' GROUP BY pilot_id, item_id`).all(ids) as { pilot_id: number; item_id: number; n: number }[])
+    pending.set(`${r.pilot_id}:${r.item_id}`, r.n);
+  const direct = groupBy(db.prepare(`SELECT pilot_id, tag_id FROM pilot_tags WHERE pilot_id ${IN}`).all(ids) as { pilot_id: number; tag_id: number }[], (r) => r.pilot_id);
+  for (const pilotId of pilotIds) {
+    const mine = latest.get(pilotId) ?? new Map<number, any>();
+    const why = whyFrom(cat, effectiveTags(cat.graph, (direct.get(pilotId) ?? []).map((r) => r.tag_id)));
+    out.set(pilotId, (rows.get(pilotId) ?? []).map((r) => {
+      let rec = mine.get(r.item_id);
+      let viaAlternate: string | undefined;
+      for (const alt of cat.alts.get(r.item_id) ?? []) {
+        const ar = mine.get(alt.alt_item_id);
+        if (ar && (!rec || (ar.expires_on ?? '9999') > (rec.expires_on ?? '9999'))) { rec = ar; viaAlternate = alt.name; }
+      }
+      const pend = pending.get(`${pilotId}:${r.item_id}`) ?? 0;
+      const status: Status = r.assignment === 'archived' ? 'on_file'
+        : !rec ? (pend ? 'pending' : r.rule === 'confirm' ? 'confirm' : 'missing')
+        : statusFor(rec.expires_on, onDate, r.rule);
+      return {
+        itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
+        essential: !!r.essential, personal: !!r.personal, assignment: r.assignment, why: why(r.item_id), pending: pend, status,
+        daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
+        record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate } : null,
+      };
+    }));
+  }
+  return out;
+}
+
+export function binderFor(db: DB, pilotId: number, onDate = today(), cat: BinderCatalog = loadCatalog(db)): BinderItem[] {
+  return bindersFor(db, [pilotId], onDate, cat).get(pilotId)!;
 }
 
 /** "Required because of BE20 Captain + Medevac" for each item, from the pilot's tags. */
 export function whyFor(db: DB, pilotId: number, cat: BinderCatalog = loadCatalog(db)) {
-  const g = cat.graph;
-  const tags = new Map([...pilotEffectiveTags(db, pilotId, g)].map((id) => [id, g.tags.get(id)!.name]));
+  return whyFrom(cat, pilotEffectiveTags(db, pilotId, cat.graph));
+}
+function whyFrom(cat: BinderCatalog, effective: Set<number>) {
+  const tags = new Map([...effective].map((id) => [id, cat.graph.tags.get(id)!.name]));
   return (itemId: number) => {
     const any = (cat.anyTags.get(itemId) ?? []).map((id) => tags.get(id)).filter(Boolean);
     const all = cat.allTagNames.get(itemId) ?? [];
@@ -102,8 +122,9 @@ export function currency(db: DB, onDate = today()) {
   const pilots = db.prepare(`SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name`).all() as { id: number; name: string }[];
   const cat = loadCatalog(db);
   const g = cat.graph;
+  const binders = bindersFor(db, pilots.map((p) => p.id), onDate, cat);
   return pilots.map((p) => {
-    const items = binderFor(db, p.id, onDate, cat);
+    const items = binders.get(p.id)!;
     const blockers = items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing'));
     const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
     const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)

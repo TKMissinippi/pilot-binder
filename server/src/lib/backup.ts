@@ -40,20 +40,36 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
   const plainDb = path.join(work, `backup-${stamp}.db`);
   try {
     await db.backup(plainDb); // consistent online copy, even while the app is writing
+    // Everything the manifest says about the data (documents, row counts, audit head) is read from that copy, not
+    // the live database: people keep saving while the documents are copied, and a manifest that mixed the two
+    // failed its own trial restore ("row counts"), found by the stress test.
+    const snap = new Database(plainDb, { readonly: true });
+    let rows: any[]; let counts: Record<string, number>; let head: { id: number; hash: string } | undefined;
+    try {
+      rows = snap.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents ORDER BY id').all() as any[];
+      counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (snap.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
+      head = snap.prepare('SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1').get() as { id: number; hash: string } | undefined;
+    } finally { snap.close(); }
     const enc = encryptBuffer(o.key, fs.readFileSync(plainDb));
     const tmpSnap = path.join(snapsDir, `.tmp-${stamp}`);
     fs.mkdirSync(tmpSnap, { recursive: true });
     writeAtomic(path.join(tmpSnap, 'binder.db.pbe'), enc);
 
-    const rows = db.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents ORDER BY id').all() as any[];
     const docs: Manifest['docs'] = [];
     let copied = 0, bytes = enc.length;
-    for (const d of rows) {
-      let src: string | null = null; let origin: Manifest['docs'][number]['origin'] = 'mirror';
-      if (d.state === 'staged') { src = path.join(o.dataDir, 'staging', `${d.id}.pbe`); origin = 'staging'; }
-      else if (d.store === 'local') { src = path.join(o.dataDir, 'files', d.storage_ref); origin = 'files'; }
-      else if (d.mirrored) { src = path.join(o.dataDir, 'mirror', `${d.id}.pbe`); origin = 'mirror'; }
+    const locate = (d: any): { src: string | null; origin: Manifest['docs'][number]['origin'] } =>
+      d.state === 'staged' ? { src: path.join(o.dataDir, 'staging', `${d.id}.pbe`), origin: 'staging' }
+        : d.store === 'local' ? { src: path.join(o.dataDir, 'files', d.storage_ref), origin: 'files' }
+        : d.mirrored ? { src: path.join(o.dataDir, 'mirror', `${d.id}.pbe`), origin: 'mirror' }
+        : { src: null, origin: 'mirror' };
+    for (let d of rows) {
       await breathe(); // let people's requests through between documents
+      let { src, origin } = locate(d);
+      // Sent on to the store since the copy was taken: the same file, now in its new place.
+      if (!src || !fs.existsSync(src)) {
+        const now = db.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents WHERE id = ?').get(d.id);
+        if (now) { d = now; ({ src, origin } = locate(d)); }
+      }
       if (!src || !fs.existsSync(src)) continue; // reconcile reports anything missing
       const file = `docs/${d.id}.pbe`;
       const dest = path.join(o.backupDir, file);
@@ -62,8 +78,6 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
       bytes += data.length;
       docs.push({ id: d.id, file, sha256: sha256(data), origin, ref: d.storage_ref });
     }
-    const counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
-    const head = db.prepare('SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1').get() as { id: number; hash: string } | undefined;
     const m: Omit<Manifest, 'hmac'> = { format: 1, createdAt: nowIso(), stamp, dbFile: 'binder.db.pbe', dbSha256: sha256(enc), storage: o.storage, docs, counts, auditHead: head ?? null };
     writeAtomic(path.join(tmpSnap, 'manifest.json'), JSON.stringify({ ...m, hmac: sign(o.key, m) }, null, 1));
     fs.renameSync(tmpSnap, path.join(snapsDir, stamp));

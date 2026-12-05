@@ -1,18 +1,18 @@
 // Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
 // and the pilot's own phone screens (/my/...).
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
 import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { encryptText, decryptText, sha256 } from '../security/crypto.js';
-import { binderFor, overallStatus, loadCatalog, type BinderCatalog } from '../lib/binder.js';
+import { binderFor, bindersFor, overallStatus, loadCatalog, type BinderItem } from '../lib/binder.js';
 import { previewSync, applySync } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
-import { makeGate } from '../lib/pace.js';
+import { makeGate, within } from '../lib/pace.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 
@@ -41,11 +41,15 @@ export async function pilotRoutes(app: FastifyInstance) {
   const pilotOr404 = (id: number) => { const p = getPilot(db, id); if (!p) throw new HttpError(404, 'No such pilot'); return p; };
 
   /** Binder items as this person may see them. */
-  function binderView(a: Actor, pilotId: number, cat?: BinderCatalog, s = getSettings(db)) {
+  function binderView(a: Actor, pilotId: number, items: BinderItem[] = binderFor(db, pilotId), s = getSettings(db),
+    captainSees: ((itemId: number) => boolean) | null = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null) {
     const own = a.pilotId === pilotId && a.role === 'pilot';
-    return binderFor(db, pilotId, undefined, cat)
+    // A training captain sees their fleet's pilots, and of those only their fleet's (and general) items, never
+    // personal ones: the same rule as record.view, worked out once per screen instead of once per item.
+    const captainCoversPilot = !captainSees || ctx.policy.can(a, 'pilot.view', { pilotId });
+    return items
       .filter((i) => !(a.role === 'training_captain' && i.personal))
-      .filter((i) => a.role !== 'training_captain' || ctx.policy.can(a, 'record.view', { pilotId, itemId: i.itemId }))
+      .filter((i) => !captainSees || (captainCoversPilot && captainSees(i.itemId)))
       .map((i) => ({
         ...i,
         record: i.record && { ...i.record, documentId: own && !s.pilotsCanSeeDocs ? null : i.record.documentId },
@@ -63,9 +67,12 @@ export async function pilotRoutes(app: FastifyInstance) {
     const graph = cat.graph;
     const settings = getSettings(db);
     const tagQ = { all: (pid: number) => directTagIds(db, pid).map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })) };
-    return rows.filter((p) => !vis || vis.has(p.id)).map((p) => {
+    const shown = rows.filter((p) => !vis || vis.has(p.id));
+    const binders = bindersFor(db, shown.map((p) => p.id), undefined, cat);
+    const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
+    return shown.map((p) => {
       const eff = pilotEffectiveTags(db, p.id, graph);
-      const items = binderView(a, p.id, cat, settings);
+      const items = binderView(a, p.id, binders.get(p.id)!, settings, captainSees);
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
@@ -280,11 +287,26 @@ export async function pilotRoutes(app: FastifyInstance) {
   // Uploads: signed-in users only (checked before the body is read, so nobody else can make the server
   // buffer 25 MB), at most 30 a minute per address, and every file goes through the virus scan when one is set up.
   const uploadLimit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
-  // Files are received side by side (a slow phone connection holds up nobody), then a few at a time are scanned,
-  // checked and stored while the rest wait their turn (lib/pace.ts says why).
+  // Uploads take turns (lib/pace.ts says why): up to 16 are under way at once, so a few slow phone connections
+  // hold up nobody, and of those 4 at a time are scanned, checked and stored. The rest wait with their file
+  // still on the way, costing no memory here; a phone that gives up leaves the queue.
+  const receiving = makeGate(Number(process.env.PB_UPLOAD_RECEIVE) || 16);
   const uploads = makeGate(Number(process.env.PB_UPLOAD_CONCURRENCY) || 4);
-  async function readUpload(req: FastifyRequest) {
+  function connectionGone(reply: FastifyReply) {
+    const ac = new AbortController();
+    reply.raw.once('close', () => { if (!reply.raw.writableFinished) ac.abort(); });
+    return ac.signal;
+  }
+  type Upload = Awaited<ReturnType<typeof receive>>;
+  async function handleUpload<T>(req: FastifyRequest, reply: FastifyReply, work: (up: Upload) => T | Promise<T>): Promise<T> {
     requireActor(req);
+    const signal = connectionGone(reply);
+    return receiving.run(async () => {
+      const up = await within(receive(req), 5 * 60_000, signal, () => req.raw.destroy());
+      return uploads.run(async () => { await scanUpload(req, up); return work(up); });
+    }, signal);
+  }
+  async function receive(req: FastifyRequest) {
     const file = await req.file();
     if (!file) throw new HttpError(400, 'No file was sent.');
     const data = await file.toBuffer();
@@ -309,14 +331,12 @@ export async function pilotRoutes(app: FastifyInstance) {
     }
   }
 
-  app.post('/pilots/:id/documents', uploadLimit, async (req) => {
+  app.post('/pilots/:id/documents', uploadLimit, async (req, reply) => {
     const id = idParam(req);
     g.allow(req, 'document.upload', { pilotId: id });
     pilotOr404(id);
     assertActivePilot(db, id);
-    const up = await readUpload(req);
-    return uploads.run(async () => {
-      await scanUpload(req, up);
+    return handleUpload(req, reply, async (up) => {
       const itemId = up.fields.itemId ? Number(up.fields.itemId) : undefined;
       const a = g.allow(req, 'document.upload', { pilotId: id, itemId });
       const asId = z.coerce.number().int().positive().optional();
@@ -359,10 +379,8 @@ export async function pilotRoutes(app: FastifyInstance) {
       canUpload: getSettings(db).pilotsCanUpload,
     };
   });
-  app.post('/my/submit', uploadLimit, async (req) => {
-    const up = await readUpload(req);
-    return uploads.run(async () => {
-      await scanUpload(req, up);
+  app.post('/my/submit', uploadLimit, async (req, reply) => {
+    return handleUpload(req, reply, async (up) => {
       const pilotId = req.actor?.pilotId ?? -1;
       const f = z.object({ itemId: z.coerce.number().int(), completedOn: isoDate.optional(), documentExpiry: isoDate.optional(), note: z.string().max(500).optional() }).parse(up.fields);
       const a = g.allow(req, 'record.create', { pilotId, itemId: f.itemId });
