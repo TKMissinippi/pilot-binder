@@ -30,6 +30,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (training, expiry and reminders sweep, 5 December)
 - **Training Master import: manual references.** 44 of the 111 items came in without their manual reference and notes, because the Skyline tracker names them differently ("Towing training" once per fleet, "Right seat currency / conversion training record"). Each item is now linked by the workbook's own Tracker row (Role requirements and Template build), so 110 of 111 have one; the last has none in the tracker either.
 - **Imported records filed oldest first.** A Records sheet listing a pilot's newer completion above the older one gave the newer one a restarted cycle instead of keeping its anniversary (TPM 2.8.2), up to a month short. The import now files each pilot's records in date order, whatever order the sheet is in.
+- **TPM 2.8.4 was worked out but never shown.** When training had lapsed 24 months or more, the expiry steps said the initial course is required, but only inside the folded "How was this worked out?". The approval queue and the Add record form now show it as a warning.
 - **Approval queue: "How was this worked out?"** ran the steps together as one paragraph. They show as numbered steps again.
 
 ### Fixed (5 December audit)

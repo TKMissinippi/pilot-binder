@@ -242,6 +242,7 @@ function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilo
       {calc && (
         <div className="card" style={{ padding: 14, background: '#F8F9FB' }}>
           <b className="small">New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b>
+          {calc.steps.some((x) => x.includes('TPM 2.8.4')) && <div className="small warn-text" role="alert">The last one ran out 24 months or more ago, so the manual (TPM 2.8.4) calls for the initial course. Check this is the initial training.</div>}
           <HowWorkedOut steps={calc.steps} />
         </div>
       )}
