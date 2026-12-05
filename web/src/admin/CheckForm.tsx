@@ -174,16 +174,29 @@ export function SignaturePad({ ref, label }: { ref: React.Ref<SignatureHandle>; 
   const c = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
   useEffect(() => {
-    const el = c.current!; const r = el.getBoundingClientRect();
-    el.width = r.width * devicePixelRatio; el.height = r.height * devicePixelRatio;
-    const g = el.getContext('2d')!; g.scale(devicePixelRatio, devicePixelRatio); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
+    const el = c.current!;
+    const g = el.getContext('2d')!;
     let down = false;
+    // The drawing surface matches the box's size on screen. When the box changes size (a tablet or phone turned
+    // sideways), it is made again and cleared: otherwise the ink lands away from the finger, or not at all.
+    let size = '';
+    const fit = () => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || `${r.width}x${r.height}` === size) return;
+      size = `${r.width}x${r.height}`;
+      el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
+      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
+      down = false; drawn.current = false;
+    };
+    fit();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
     const pt = (e: PointerEvent) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] as const; };
-    const start = (e: PointerEvent) => { down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
+    const start = (e: PointerEvent) => { fit(); down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
     const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
     const end = () => { down = false; };
     el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
+    return () => { ro?.disconnect(); el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
   }, []);
   const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
   if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<SignatureHandle | null>).current = handle;

@@ -17,10 +17,14 @@ const MONTHS: Record<string, number> = {
   oct: 10, october: 10, octobre: 10, nov: 11, november: 11, novembre: 11, dec: 12, december: 12, decembre: 12,
 };
 const MON = '([A-Za-zÀ-ÿ]{3,9})\\.?';
+// Canadian passports print the month in both languages: "14 MAR /MARS 2034", "03 AUG /AOÛT 2030".
+const MON2 = '(?:\\s*/\\s*[A-Za-zÀ-ÿ]{3,9}\\.?)?';
+// "14th March 2026", "March 14th, 2026", "the 14th day of March, 2026", "1er mars 2026".
+const ORD = '(?:st|nd|rd|th|er)?';
 const PATTERNS: { re: RegExp; parts: (m: RegExpExecArray) => [number, number, number] | null }[] = [
   { re: /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/g, parts: (m) => [+m[1], +m[2], +m[3]] },
-  { re: new RegExp(`\\b(\\d{1,2})[\\s\\-/.]*${MON}[\\s\\-/.,]*(\\d{4})\\b`, 'g'), parts: (m) => month(m[2]) ? [+m[3], month(m[2])!, +m[1]] : null },
-  { re: new RegExp(`\\b${MON}\\s+(\\d{1,2}),?\\s+(\\d{4})\\b`, 'g'), parts: (m) => month(m[1]) ? [+m[3], month(m[1])!, +m[2]] : null },
+  { re: new RegExp(`\\b(\\d{1,2})${ORD}(?:\\s+day\\s+of)?[\\s\\-/.]*${MON}${MON2}[\\s\\-/.,]*(\\d{4})\\b`, 'gi'), parts: (m) => month(m[2]) ? [+m[3], month(m[2])!, +m[1]] : null },
+  { re: new RegExp(`\\b${MON}\\s+(\\d{1,2})${ORD},?\\s+(\\d{4})\\b`, 'gi'), parts: (m) => month(m[1]) ? [+m[3], month(m[1])!, +m[2]] : null },
   // 31/03/2027 or 03/31/2027: only when the day is over 12, so it can't be read the wrong way round.
   { re: /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g, parts: (m) => (+m[1] > 12 && +m[2] <= 12 ? [+m[3], +m[2], +m[1]] : +m[2] > 12 && +m[1] <= 12 ? [+m[3], +m[1], +m[2]] : null) },
 ];
