@@ -218,6 +218,14 @@ export function previewImport(db: DB, p: Parsed) {
     if ((ex.months ?? null) !== it.months) ch.push(`months ${ex.months ?? '—'} → ${it.months ?? '—'}`);
     if (!!ex.strict !== it.strict) ch.push(`strict ${!!ex.strict} → ${it.strict}`);
     if (ex.section_id !== sections.get(it.section)) ch.push('section');
+    // Who needs it: shown, so an import never replaces an admin's ticks without saying so.
+    const tagNames = (table: string) => (db.prepare(`SELECT t.name FROM ${table} x JOIN tags t ON t.id = x.tag_id WHERE x.item_id = ? ORDER BY t.name`).all(ex.id) as { name: string }[]).map((r) => r.name);
+    const exAny = tagNames('item_any_tags'), exAll = tagNames('item_all_tags');
+    const fileAny = [...it.any].sort(), fileAll = [...it.all].sort();
+    if (exAny.join('|') !== fileAny.join('|') || exAll.join('|') !== fileAll.join('|')) {
+      const words = (any: string[], all: string[]) => `${any.length === 8 ? 'all pilots' : any.join(', ') || 'nobody'}${all.length ? ` with ${all.join(' + ')}` : ''}`;
+      ch.push(`who needs it ${words(exAny, exAll)} → ${words(fileAny, fileAll)}`);
+    }
     ch.length ? items.update.push({ name: it.name, changes: ch }) : items.unchanged++;
   }
   const inFile = new Set(p.items.map((i) => i.name));
@@ -253,7 +261,9 @@ export function takePreview(token: string, userId: number) {
   return p.parsed;
 }
 
-export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts: { items: boolean; pilots: boolean; records: boolean }) {
+/** updateItems: the existing items whose row the admin ticked ("Use the spreadsheet's"). The app is the source of truth
+ *  for items it already has: anything not listed keeps its tags, rule, months and section. New items are added. */
+export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts: { items: boolean; pilots: boolean; records: boolean; updateItems?: string[] | 'all' }) {
   return db.transaction(() => {
     const result = { itemsAdded: 0, itemsUpdated: 0, tagsAdded: 0, pilotsAdded: 0, recordsAdded: 0, recordProblems: [] as string[] };
     const tagId = (name: string) => {
@@ -269,6 +279,7 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
         const sid = sections.get(it.section); if (!sid) continue;
         const ex = db.prepare('SELECT id FROM training_items WHERE name = ?').get(it.name) as { id: number } | undefined;
         let id: number;
+        if (ex && !(opts.updateItems === 'all' || (opts.updateItems ?? []).includes(it.name))) continue;
         if (ex) {
           id = ex.id;
           db.prepare('UPDATE training_items SET section_id=?, rule=?, months=?, strict=?, personal=?, manual_ref=COALESCE(?, manual_ref), notes=COALESCE(?, notes) WHERE id=?').run(sid, it.rule, it.months, +it.strict, +it.personal, it.manualRef ?? null, it.notes ?? null, id);

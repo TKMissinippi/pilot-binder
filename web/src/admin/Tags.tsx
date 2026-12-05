@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import type { TagInfo } from '../types';
 import { categoryOrder } from '../tags';
+import { navigate } from '../router';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
 
 const CATS = ['Aircraft', 'Seat', 'Department', 'Qualification', 'Base', 'Other'];
@@ -44,7 +45,7 @@ export function Tags() {
     <>
       <div className="row between">
         <div><h1>Tags and positions</h1><div className="muted small">Tags decide what each pilot needs. BE20 + Captain makes BE20 Captain automatically.</div></div>
-        <div className="row"><button className="btn" onClick={() => setEdit('new-independent')}>New tag</button><button className="btn primary" onClick={() => setEdit('new-combined')}>Combine tags</button></div>
+        <div className="row"><button className="btn" onClick={() => navigate('/requirements')}>What each tag requires</button><button className="btn" onClick={() => setEdit('new-independent')}>New tag</button><button className="btn primary" onClick={() => setEdit('new-combined')}>Combine tags</button></div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
