@@ -46,7 +46,7 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   await admin.page.goto('/forms');
   await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'flat.pdf', mimeType: 'application/pdf', buffer: await flatPdf(name) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
-  await expect(admin.page.getByText(/No fillable fields were found/)).toBeVisible();
+  await expect(admin.page.getByText(/has no fillable fields/)).toBeVisible();
   await expect(admin.page.getByRole('img', { name: 'Blank form, page 1' })).toBeVisible();
 
   // Draw the aircraft box beside its label.

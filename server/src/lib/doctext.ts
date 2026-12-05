@@ -78,8 +78,8 @@ const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/package.js
 let pdfjsP: Promise<Pdfjs> | null = null;
 const pdfjs = () => (pdfjsP ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
 export type M = [number, number, number, number, number, number];
-const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
-const apply = (m: M, u: number, v: number) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
+export const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+export const apply = (m: M, u: number, v: number) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
 
 /** A decoded pdf.js image as an 8-bit greyscale PNM (P5), which tesseract reads directly. Halved if very large. */
 export function toPgm(img: { width: number; height: number; kind: number; data: Uint8Array | Uint8ClampedArray }): { pgm: Buffer; gray: Buffer; w: number; h: number } {
@@ -121,10 +121,17 @@ function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
 export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
 /** A page's decoded images, and how many large ones could not be decoded (a format pdf.js cannot read, or damage). */
 export type PageImages = PageImage[] & { undecoded: number };
+/** A straight drawn line, from (x0, y0) to (x1, y1) in page points; boxes are four of them. */
+export interface Line { x0: number; y0: number; x1: number; y1: number }
+export interface Shapes { lines: Line[] }
 export interface PdfPage {
   n: number; total: number; w: number; h: number;
   /** The words of a page that has its own text (made on a computer), or null for a scanned page. */
   pdfWords: Word[] | null;
+  /** Every word the page's own text has, however few (labels on a form; empty on a pure scan). */
+  textWords: Word[];
+  /** The page's straight lines and boxes drawn as vector graphics, in page points (form fields, lib/formDetect.ts). */
+  shapes: () => Promise<Shapes>;
   /** The page's large images (scans), decoded to greyscale. Logos and stamps are left out. */
   images: () => Promise<PageImages>;
 }
@@ -143,16 +150,32 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
       const tc = await page.getTextContent();
       const items = tc.items.filter((i: any) => typeof i.str === 'string') as { str: string; transform: number[]; width: number; height: number }[];
       const chars = items.reduce((s, i) => s + i.str.replace(/\s/g, '').length, 0);
-      let pdfWords: Word[] | null = null;
-      if (chars >= MIN_PDF_CHARS) {
-        pdfWords = [];
-        for (const it of items) {
-          const len = it.str.length || 1;
-          for (const m of it.str.matchAll(/\S+/g)) pdfWords.push({ t: m[0], x: it.transform[4] + (it.width * m.index!) / len, y: it.transform[5], w: (it.width * m[0].length) / len, h: it.height || Math.abs(it.transform[3]) });
-        }
+      const textWords: Word[] = [];
+      for (const it of items) {
+        const len = it.str.length || 1;
+        for (const m of it.str.matchAll(/\S+/g)) textWords.push({ t: m[0], x: it.transform[4] + (it.width * m.index!) / len, y: it.transform[5], w: (it.width * m[0].length) / len, h: it.height || Math.abs(it.transform[3]) });
       }
+      const pdfWords = chars >= MIN_PDF_CHARS ? textWords : null;
+      let opsP: Promise<any> | null = null;
+      const opList = () => (opsP ??= page.getOperatorList());
+      const shapes = async (): Promise<Shapes> => {
+        const ops = await opList();
+        const O = lib.OPS;
+        let ctm: M = [1, 0, 0, 1, 0, 0];
+        const stack: M[] = [];
+        const lines: Line[] = [];
+        const FILLS = new Set([O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]);
+        for (let i = 0; i < ops.fnArray.length && lines.length < 20_000; i++) {
+          const fn = ops.fnArray[i], args = ops.argsArray[i];
+          if (fn === O.save) stack.push(ctm);
+          else if (fn === O.restore) ctm = stack.pop() ?? ctm;
+          else if (fn === O.transform) ctm = mul(ctm, args as M);
+          else if (fn === O.constructPath && args[0] !== O.endPath) lines.push(...pathLines(args[1]?.[0], ctm, FILLS.has(args[0])));
+        }
+        return { lines };
+      };
       const images = async () => {
-        const ops = await page.getOperatorList();
+        const ops = await opList();
         const O = lib.OPS;
         let ctm: M = [1, 0, 0, 1, 0, 0];
         const stack: M[] = [];
@@ -174,7 +197,7 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
         }
         return out;
       };
-      const go = await fn({ n, total, w: pw, h: ph, pdfWords, images });
+      const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, images });
       page.cleanup();
       if (go === false) break;
     }
@@ -182,6 +205,42 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
   } finally {
     await task.destroy();
   }
+}
+
+/** The straight lines of one drawn path (pdf.js path data: 0 move, 1 line, 2 curve, 3 quadratic curve, 4 close).
+ *  A filled shape counts only when it is a thin bar, which is how many forms draw their lines. */
+function pathLines(data: ArrayLike<number> | undefined, ctm: M, filled: boolean): Line[] {
+  if (!data) return [];
+  const out: Line[] = [];
+  const subs: number[][][] = [];
+  let cur: number[][] = [];
+  for (let k = 0; k < data.length;) {
+    const op = data[k++];
+    if (op === 0) { if (cur.length) subs.push(cur); cur = [apply(ctm, data[k], data[k + 1])]; k += 2; }
+    else if (op === 1) { cur.push(apply(ctm, data[k], data[k + 1])); k += 2; }
+    else if (op === 2) { cur.push([NaN, NaN], apply(ctm, data[k + 4], data[k + 5])); k += 6; }
+    else if (op === 3) { cur.push([NaN, NaN], apply(ctm, data[k + 2], data[k + 3])); k += 4; }
+    else if (op === 4) { if (cur.length) cur.push(cur[0]); }
+    else break;
+  }
+  if (cur.length) subs.push(cur);
+  for (const pts of subs) {
+    if (filled) {
+      // A thin filled bar: its long middle line.
+      if (pts.some((p) => Number.isNaN(p[0]))) continue;
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      if (y1 - y0 <= 3 && x1 - x0 >= 6) out.push({ x0, y0: (y0 + y1) / 2, x1, y1: (y0 + y1) / 2 });
+      else if (x1 - x0 <= 3 && y1 - y0 >= 6) out.push({ x0: (x0 + x1) / 2, y0, x1: (x0 + x1) / 2, y1 });
+      continue;
+    }
+    for (let j = 1; j < pts.length; j++) {
+      const a = pts[j - 1], b = pts[j];
+      if (Number.isNaN(a[0]) || Number.isNaN(b[0])) continue;
+      out.push({ x0: a[0], y0: a[1], x1: b[0], y1: b[1] });
+    }
+  }
+  return out;
 }
 
 /** OCR of a page's images, with the words placed on the page. */
