@@ -174,6 +174,13 @@ describe('reminders and demo data', () => {
     // Training captains never get reminders about medical or identity documents.
     const personal = new Set((db.prepare('SELECT id FROM training_items WHERE personal = 1').all() as any[]).map((x) => x.id));
     expect(plan.filter((n) => n.recipientRole === 'training_captain' && personal.has(n.itemId))).toHaveLength(0);
+    // A pilot's own reminders talk to them, not about them; staff copies still name the pilot.
+    const own = plan.filter((n) => n.recipientRole === 'pilot' && n.kind !== 'new');
+    expect(own.length).toBeGreaterThan(0);
+    for (const n of own) { expect(n.subject).not.toContain(n.pilot); expect(n.body).not.toContain(n.pilot); }
+    const chiefCopy = plan.find((n) => n.recipientRole === 'chief_pilot' && n.channel === 'app' && n.kind === 'due')!;
+    expect(chiefCopy.subject).toContain(`(${chiefCopy.pilot})`);
+    expect(chiefCopy.body).toContain(`for ${chiefCopy.pilot}`);
     // ...nor about anything else their role does not let them open: only items record.view allows (their fleet's
     // pilots, their fleet's and general items), the same rule as the binder and the dashboard.
     const policy = makePolicy(db);

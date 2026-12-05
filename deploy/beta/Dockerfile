@@ -12,8 +12,10 @@ COPY . .
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
+# Two proxies in front on Render: Cloudflare, then Render's own router. PB_TRUST_PROXY=2 so the visitor's own
+# address is recorded (audit log, sign-in limits), not Cloudflare's.
 ENV NODE_ENV=production PB_DATA_DIR=/data/binder PB_BACKUP_DIR=/data/backups PB_HOST=0.0.0.0 PB_PORT=8443 \
-    PB_BETA=true PB_STORAGE=local PB_AUTH_MODES=local PB_TRUST_PROXY=true PB_TIMEZONE=America/Winnipeg
+    PB_BETA=true PB_STORAGE=local PB_AUTH_MODES=local PB_TRUST_PROXY=2 PB_TIMEZONE=America/Winnipeg
 WORKDIR /app
 COPY --from=build /src/node_modules ./node_modules
 COPY --from=build /src/server/dist ./server/dist

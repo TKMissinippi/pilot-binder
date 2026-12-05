@@ -15,7 +15,7 @@ export async function healthRoutes(app: FastifyInstance) {
     const deep = (req.query as { deep?: string }).deep === '1';
     const checks = await runHealthChecks(ctx, { deep });
     if (deep) g.log(req, 'health.checked', undefined, undefined, { failed: checks.filter((c) => c.status === 'fail').map((c) => c.id) });
-    return { at: new Date().toISOString(), deep, company: getCompany(ctx.db), checks };
+    return { at: new Date().toISOString(), deep, beta: !!ctx.cfg.beta, company: getCompany(ctx.db), checks };
   });
   app.post('/admin/health/mail-test', async (req) => {
     const a = g.allow(req, 'settings.manage');

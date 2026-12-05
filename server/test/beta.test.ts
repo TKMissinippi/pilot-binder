@@ -4,6 +4,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { loadConfig } from '../src/config.js';
 import { banner, prepareBeta, resetBeta } from '../src/demo/beta.js';
+import { localNow } from '../src/jobs/scheduler.js';
+import { judgeDisk, runHealthChecks } from '../src/setup/health.js';
 import { DEMO_PASSWORD } from '../src/lib/demo.js';
 import { verifyAuditChain } from '../src/security/audit.js';
 
@@ -116,6 +118,60 @@ describe('hosted beta', () => {
     expect(r.json().error).toBe('Please sign in.');
     r = await app.inject({ method: 'GET', url: '/beta/help', headers: { cookie: gate } });
     expect(r.body).toContain('admin@demo.local');
+  });
+
+  it('leaves today\'s reminders for the "Send today\'s reminders now" button, after a first start and a reset', async () => {
+    const { db } = await beta();
+    const marker = () => (db.prepare("SELECT value FROM settings WHERE key = 'job.reminders'").get() as { value: string } | undefined)?.value;
+    expect(marker()).toBe(localNow(t!.ctx.cfg.timezone).date);
+    expect((db.prepare("SELECT COUNT(*) n FROM notifications").get() as any).n).toBe(0);
+    await resetBeta(t!.ctx, 'test');
+    expect(marker()).toBe(localNow(t!.ctx.cfg.timezone).date);
+  });
+
+  it('keeps the access page out of search engines and out of saved passwords, and tells the apps when the code lapsed', async () => {
+    const { app } = await beta();
+    let r = await app.inject({ method: 'GET', url: '/beta/access' });
+    expect(r.headers['x-robots-tag']).toBe('noindex, nofollow');
+    expect(r.body).toContain('<meta name="robots" content="noindex, nofollow">');
+    expect(r.body).toMatch(/name="code" type="text" autocomplete="off"/);
+    expect(r.body).not.toContain('current-password');
+    r = await app.inject({ method: 'GET', url: '/robots.txt' });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toContain('Disallow: /');
+    r = await app.inject({ method: 'GET', url: '/api/me' });
+    expect(r.statusCode).toBe(401);
+    expect(r.headers['x-pb-beta-gate']).toBe('1');
+  });
+
+  it('server health: a small, mostly free disk is fine, and lines that cannot apply to the beta are not problems', async () => {
+    expect(judgeDisk(0.9 * 1024 ** 3, 1024 ** 3, '/data').status).toBe('ok');           // the beta's 1 GB disk
+    expect(judgeDisk(0.5 * 1024 ** 3, 500 * 1024 ** 3, 'D:\\PilotBinder').status).toBe('fail');
+    expect(judgeDisk(3 * 1024 ** 3, 500 * 1024 ** 3, 'D:\\PilotBinder').status).toBe('warn');
+    expect(judgeDisk(0.05 * 1024 ** 3, 1024 ** 3, '/data').status).toBe('fail');
+    expect(judgeDisk(0.9 * 1024 ** 3, 1024 ** 3, '/data').detail).toContain('(/data)');
+    await beta();
+    const checks = await runHealthChecks(t!.ctx);
+    const by = (id: string) => checks.find((c) => c.id === id)!;
+    expect(by('email')).toMatchObject({ status: 'off' });
+    expect(by('email').detail).toContain('Email log');
+    expect(by('signdoor')).toMatchObject({ status: 'off' });
+    expect(by('storage').status).toBe('ok');
+    for (const c of checks.filter((x) => ['email', 'signdoor', 'storage', 'backup', 'av'].includes(x.id))) expect(`${c.detail} ${c.fix ?? ''}`).not.toMatch(/setup wizard/);
+  });
+
+  it('limits wrong access codes to 10 a minute from one address', async () => {
+    const { app, open } = await beta();
+    const guess = (remoteAddress: string, code = 'wrong-guess') => app.inject({ method: 'POST', url: '/beta/access', remoteAddress, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ code, next: '/' }).toString() });
+    for (let i = 0; i < 10; i++) expect((await guess('198.51.100.7')).statusCode).toBe(401);
+    expect((await guess('198.51.100.7')).statusCode).toBe(429);
+    expect((await guess('198.51.100.7', CODE)).statusCode).toBe(429); // even the right code waits out the minute
+    expect((await guess('198.51.100.8')).statusCode).toBe(401);       // another address has its own allowance
+    // The reset form, past the access code, has the same limit.
+    const gate = await open();
+    const reset = () => app.inject({ method: 'POST', url: '/beta/reset', remoteAddress: '198.51.100.9', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: gate }, payload: 't=x' });
+    for (let i = 0; i < 10; i++) expect((await reset()).statusCode).toBe(302);
+    expect((await reset()).statusCode).toBe(429);
   });
 
   it('seeds made-up pilots with sample documents, and only the admin can reset', async () => {
