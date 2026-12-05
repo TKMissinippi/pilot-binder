@@ -41,7 +41,9 @@ export const needsTwoStep = (db: DB, role: Role) => {
 };
 
 /** Step 1: email + password. Returns a session at stage 'password' (two-step pending) or 'full'. */
-export async function signInPassword(db: DB, key: Buffer, email: string, password: string, meta: { ip?: string; ua?: string }) {
+/** opts.breakGlass: Microsoft accounts only, and Microsoft is down (routes/auth.ts). Admins only, always with
+ *  their authenticator code, and every use is an alert (lib/securityAlerts.ts). Anyone else gets the usual answer. */
+export async function signInPassword(db: DB, key: Buffer, email: string, password: string, meta: { ip?: string; ua?: string }, opts: { breakGlass?: boolean } = {}) {
   const s = getSettings(db);
   const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email.trim()) as UserRow | undefined;
   dummyHash ??= await hashPassword(randomToken());
@@ -51,6 +53,7 @@ export async function signInPassword(db: DB, key: Buffer, email: string, passwor
     return new AuthError('Email or password is not right.');
   };
   if (!u || !u.password_hash) throw fail('unknown or no password');
+  if (opts.breakGlass && u.role !== 'admin') throw fail('microsoft accounts only');
   if (u.status === 'locked') throw fail('locked');
   if (u.status === 'disabled') throw fail('disabled');
   if (u.access_expires_at && u.access_expires_at < nowIso()) throw fail('access expired');
@@ -62,10 +65,10 @@ export async function signInPassword(db: DB, key: Buffer, email: string, passwor
     throw fail('wrong password');
   }
   db.prepare('UPDATE users SET failed_attempts = 0 WHERE id = ?').run(u.id);
-  const twoStepRequired = needsTwoStep(db, u.role);
+  const twoStepRequired = opts.breakGlass || needsTwoStep(db, u.role);
   const stage = twoStepRequired || u.totp_enabled ? 'password' : 'full';
   const token = createSession(db, u.id, stage, meta);
-  audit(db, { actorId: u.id, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', ip: meta.ip });
+  audit(db, { actorId: u.id, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', ...(opts.breakGlass ? { detail: { breakGlass: true } } : {}), ip: meta.ip });
   if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
   return { token, stage, enrolNeeded: stage === 'password' && !u.totp_enabled };
 }

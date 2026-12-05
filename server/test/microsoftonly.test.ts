@@ -28,6 +28,23 @@ describe('Microsoft accounts only', () => {
     expect(start.headers.location).not.toMatch(/prompt=/);
   });
 
+  it('the administrator\'s emergency sign-in: admins only, always with the authenticator, and it raises an alert', async () => {
+    t = await testApp({ authModes: ['entra'], entra });
+    t.addUser('admin@x.ca', 'admin'); t.addUser('chief@x.ca', 'chief_pilot');
+    const signin = (email: string, breakGlass = true) => t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email, password: 'correct horse battery staple', breakGlass } });
+    expect((await t.app.inject({ method: 'GET', url: '/api/auth/config' })).json().breakGlass).toBe(true);
+    expect((await signin('admin@x.ca', false)).statusCode).toBe(400);
+    const chief = await signin('chief@x.ca');
+    expect(chief.statusCode).toBe(401);
+    expect(chief.json().error).toBe('Email or password is not right.');          // the same answer as a wrong password
+    const r = await signin('admin@x.ca');
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toEqual({ stage: 'password', enrolNeeded: true });          // two-step even though staff two-step is off here
+    const { collectSecurityAlerts } = await import('../src/lib/securityAlerts.js');
+    t.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('job.security_alerts_last_id', '0')").run();
+    expect(collectSecurityAlerts(t.db).alerts.join(' ')).toMatch(/emergency administrator sign-in .* was used by admin@x\.ca/);
+  });
+
   it('with passwords too, Microsoft shows the account picker as before', async () => {
     t = await testApp({ authModes: ['entra', 'local'], entra });
     const start = await t.app.inject({ method: 'GET', url: '/api/auth/entra/start' });

@@ -30,6 +30,7 @@ import { VERSION } from './version.js';
 import { backupHealth } from './lib/backupRun.js';
 import { registerBeta } from './demo/beta.js';
 import { healthRoutes, serveCustomLogo } from './setup/healthRoutes.js';
+import { goLiveRoutes } from './routes/golive.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
 
@@ -151,6 +152,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   app.decorate('push', makePush(ctx.db, ctx.key, cfg.publicUrl));
   await app.register(meRoutes, { prefix: '/api' });
   await app.register(healthRoutes, { prefix: '/api' });
+  await app.register(goLiveRoutes, { prefix: '/api' });
   serveCustomLogo(app, cfg.dataDir);
 
   // The web app (built React PWA) at /, and the pilot phone app (its own build) at /pilot/.

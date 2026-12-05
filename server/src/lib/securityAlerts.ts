@@ -3,7 +3,7 @@
 //   - an account locked after wrong passwords or codes
 //   - a burst of failed sign-ins (one account, or across the whole app)
 //   - one person opening an unusual number of documents or exporting many audit packs (data being copied out)
-//   - someone given admin rights, or security settings changed
+//   - someone given admin rights, or security settings changed, or the emergency admin sign-in used
 //   - a file blocked by the virus scan, or the virus scanner not working
 //   - the audit log's tamper check failing
 // Thresholds are deliberately low for an airline of ~50 pilots; tune them in THRESHOLDS if they are noisy.
@@ -61,6 +61,7 @@ export function collectSecurityAlerts(db: DB): { alerts: string[]; checkedTo: nu
       const changed = Object.keys(d).filter((k) => SECURITY_SETTINGS.includes(k));
       if (changed.length) alerts.push(`${r.actor_label} changed security settings: ${changed.map((k) => `${k} ${JSON.stringify(d[k]?.from)} -> ${JSON.stringify(d[k]?.to)}`).join(', ')}.`);
     }
+    if (r.action === 'auth.password_ok' && d.breakGlass) alerts.push(`The emergency administrator sign-in (password instead of Microsoft) was used by ${r.actor_label}${r.ip ? ` from ${r.ip}` : ''}. It is only for when Microsoft sign-in is down: check with them.`);
     if (r.action === 'user.two_step_reset') alerts.push(`${r.actor_label} reset the authenticator of user #${r.entity_id}. Make sure that person asked for it.`);
   }
 
