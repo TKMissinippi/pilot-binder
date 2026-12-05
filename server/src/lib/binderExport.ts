@@ -14,11 +14,13 @@ import path from 'node:path';
 import type { AppContext } from '../context.js';
 import { buildAuditPack } from './auditpack.js';
 import { breathe } from './pace.js';
-import type { Actor } from '../security/permissions.js';
+import { makePolicy, type Actor } from '../security/permissions.js';
 
 const SYSTEM: Actor = { id: 0, role: 'admin', fleet: null, pilotId: null, name: 'Pilot Binder (monthly export)' };
 
-export async function exportBinders(ctx: Pick<AppContext, 'db' | 'docs'>, dir: string, month: string, keepMonths = 3) {
+export async function exportBinders(ctx: Pick<AppContext, 'db' | 'docs'> & { policy?: AppContext['policy'] }, dir: string, month: string, keepMonths = 3) {
+  // The command-line export has no app context: documents are checked with the same rules (as an admin).
+  const full = { ...ctx, policy: ctx.policy ?? makePolicy(ctx.db) } as AppContext;
   const dest = path.join(dir, month);
   const tmp = path.join(dir, `.${month}.part`);
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -29,7 +31,7 @@ export async function exportBinders(ctx: Pick<AppContext, 'db' | 'docs'>, dir: s
   for (const p of pilots) {
     await breathe();
     try {
-      const pdf = await buildAuditPack(ctx as AppContext, p.id, { withDocuments: true, generatedBy: SYSTEM.name, actor: SYSTEM });
+      const pdf = await buildAuditPack(full, p.id, { withDocuments: true, generatedBy: SYSTEM.name, actor: SYSTEM });
       const file = path.join(tmp, p.status === 'active' ? '' : '_Offboarded', `${p.folder.replace(/[^\w.-]+/g, '_')}.pdf`);
       fs.writeFileSync(file, pdf, { mode: 0o600 });
       bytes += pdf.length;

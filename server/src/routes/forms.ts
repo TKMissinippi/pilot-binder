@@ -291,6 +291,7 @@ export async function formRoutes(app: FastifyInstance) {
     const completedOn: string | null = (df && /^\d{4}-\d{2}-\d{2}$/.test(String(data[df.key] ?? '')) ? String(data[df.key]) : null) ?? data.completedOn ?? null;
     const result: 'pass' | 'fail' | null = rf ? resultOf(data[rf.key]) : data.result ?? null;
     if (!completedOn) throw new HttpError(400, 'Enter the date of the check');
+    if (completedOn > today()) throw new HttpError(400, 'The date of the check cannot be in the future. Check the year.');
     if (!result) throw new HttpError(400, rf ? `${rf.label}: choose a pass or a fail` : 'Choose the result');
     const itemId: number | null = data.itemId ?? t.item_id ?? null;
     if (result === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
@@ -360,6 +361,7 @@ export async function formRoutes(app: FastifyInstance) {
     const examinerSig = decodeSignature(b.examinerSignature);
     const candidateSig = b.candidateSignature ? decodeSignature(b.candidateSignature) : null;
     const data = { ...answers, ...(b.completedOn ? { completedOn: b.completedOn } : {}), ...(b.result ? { result: b.result } : {}), itemId };
+    if (b.completedOn && b.completedOn > today()) throw new HttpError(400, 'The date of the check cannot be in the future. Check the year.');
     // On a one-step form, check now what the final step needs, before anything is stored.
     if (wf.steps.length === 1) {
       const rf = resultField(fields);
