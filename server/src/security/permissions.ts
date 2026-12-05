@@ -2,6 +2,7 @@
 // but hiding is convenience only: this module is what actually enforces access.
 import type { DB } from '../db/db.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf } from '../lib/tags.js';
+import { suppliedByOf } from '../lib/binder.js';
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
 export interface Actor { id: number; role: Role; fleet: string | null; pilotId: number | null; name: string; }
@@ -70,7 +71,11 @@ export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
         switch (action) {
           case 'pilot.view': case 'record.view': case 'pilot.viewProfile': case 'pilot.editProfile': case 'document.upload': return true;
           case 'record.create': return true; // creates a pending record that someone else must approve
-          case 'document.view': return opts.pilotsCanSeeDocs();
+          // With the setting on, a pilot opens only the documents they supply themselves (licence, medical,
+          // passport, outside courses). Checks, flight training and anything else the office files, with its
+          // scores and comments, stay closed: the pilot sees the status and dates, never the document. (Without an
+          // item, e.g. a loose document, routes/pilots.ts allows only what the pilot uploaded.)
+          case 'document.view': return opts.pilotsCanSeeDocs() && (ctx.itemId == null || suppliedByOf(db, ctx.itemId) === 'pilot');
           default: return false;
         }
     }

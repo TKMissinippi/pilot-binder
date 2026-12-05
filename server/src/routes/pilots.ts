@@ -53,7 +53,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       .filter((i) => !captainSees || (captainCoversPilot && captainSees(i.itemId)))
       .map((i) => ({
         ...i,
-        record: i.record && { ...i.record, documentId: own && !s.pilotsCanSeeDocs ? null : i.record.documentId },
+        record: i.record && { ...i.record, documentId: own && (!s.pilotsCanSeeDocs || i.by !== 'pilot') ? null : i.record.documentId },
       }));
   }
 
@@ -403,7 +403,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     for (const id of ids) {
       const r = one.get(id) as any;
       if (!r || !ctx.policy.can(a, 'document.view', { pilotId: r.pilot_id, itemId: r.item_id ?? undefined })) continue;
-      if (a.role === 'training_captain' && r.item_id == null && r.uploaded_by !== a.id) continue; // same rule as opening it
+      if ((a.role === 'training_captain' || a.role === 'pilot') && r.item_id == null && r.uploaded_by !== a.id) continue; // same rule as opening it
       results.push(r);
       if (results.length >= 50) break;
     }
@@ -419,7 +419,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const meta = db.prepare('SELECT d.pilot_id, d.uploaded_by, (SELECT item_id FROM records WHERE document_id = d.id LIMIT 1) AS item_id FROM documents d WHERE d.id = ?').get(id) as any;
     if (!meta) throw new HttpError(404, 'No such document');
     const a = g.allow(req, 'document.view', { pilotId: meta.pilot_id, itemId: meta.item_id ?? undefined });
-    if (a.role === 'training_captain' && meta.item_id == null && meta.uploaded_by !== a.id) throw new HttpError(403, 'Not allowed: document.view');
+    if ((a.role === 'training_captain' || a.role === 'pilot') && meta.item_id == null && meta.uploaded_by !== a.id) throw new HttpError(403, 'Not allowed: document.view');
     const d = await ctx.docs.read(id);
     // Pages of the flip-through view ask with ?via=book. That counts only when this person really opened this
     // pilot's binder as a book a short while ago, so the security alert can count a flip-through as one binder.
@@ -489,7 +489,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     // ones they uploaded, the same rule as opening them.
     const loose = (db.prepare(`SELECT d.id, d.filename, d.mime, d.created_at, d.uploaded_by, t.pages, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
       LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.id DESC`).all(id) as any[])
-      .filter((d) => a.role !== 'training_captain' || d.uploaded_by === a.id)
+      .filter((d) => (a.role !== 'training_captain' && a.role !== 'pilot') || d.uploaded_by === a.id)
       .map((d) => ({ id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, uploadedAt: d.created_at, section: d.section }));
     const docCount = out.reduce((n, s) => n + s.items.reduce((m, i) => m + i.documents.length, 0), 0) + loose.length;
     const active = items.filter((i) => i.assignment === 'active');

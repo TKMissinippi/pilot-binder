@@ -14,7 +14,7 @@ afterEach(async () => { await t.close(); });
 
 /** A pilot with four items: a medical (they send it), a PPC (the office), CPR (section 02, they send it) and a ground course. */
 function setup() {
-  const med = t.addItem('Medical certificate', { section: '01', rule: 'document', any: ['BE20'] });
+  const med = t.addItem('Medical certificate', { section: '01', rule: 'document', any: ['BE20'], personal: true });
   const ppc = t.addItem('BE20 PPC', { section: '15', months: 12, any: ['BE20'] });
   const cpr = t.addItem('CPR / First Aid', { section: '02', months: 36, any: ['BE20'] });
   const ground = t.addItem('BE20 Ground school', { section: '11', months: 12, any: ['BE20'] });
@@ -155,5 +155,38 @@ describe('setting a password from an invite', () => {
     expect((await t.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: `${c2.name}=${c2.value}` } })).statusCode).toBe(401);
     const enrol = await t.app.inject({ method: 'GET', url: '/api/auth/enrol', headers: { cookie: `${c2.name}=${c2.value}`, 'x-pb-request': '1' } });
     expect(enrol.json().uri).toMatch(/^otpauth:\/\/totp\//);
+  });
+});
+
+describe('what a pilot may open', () => {
+  it('opens only the documents they send, even with pilot document viewing on; staff still open the rest', async () => {
+    const s = setup();
+    t.addUser('a@x.ca', 'admin');
+    t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const a = await t.login('a@x.ca');
+    const pilot = await t.login(s.email);
+    const up = async (itemId: number, extra: Record<string, string>) => {
+      const sent = await pilot.upload('/api/my/submit', pdfBytes(), 'doc.pdf', { itemId: String(itemId), ...extra });
+      expect((await a.post(`/api/records/${sent.body.recordId}/decide`, { approve: true })).status).toBe(200);
+      return (t.db.prepare('SELECT document_id FROM records WHERE id = ?').get(sent.body.recordId) as any).document_id as number;
+    };
+    const medDoc = await up(s.med, { documentExpiry: '2027-06-01' });
+    const ppcDoc = await up(s.ppc, { completedOn: '2026-11-20' });
+
+    // Off (the default): nothing opens, and no document is offered.
+    expect((await pilot.get(`/api/documents/${medDoc}`)).status).toBe(403);
+    updateSettings(t.db, { pilotsCanSeeDocs: true });
+    // On: their own medical opens; the PPC (filed by the office, with its scores) does not, whatever the client asks.
+    expect((await pilot.get(`/api/documents/${medDoc}`)).status).toBe(200);
+    expect((await pilot.get(`/api/documents/${ppcDoc}`)).status).toBe(403);
+    const mine = (await pilot.get('/api/my/binder')).body.items;
+    expect(mine.find((i: any) => i.itemId === s.med).documentId).toBe(medDoc);
+    expect(mine.find((i: any) => i.itemId === s.ppc)).toMatchObject({ documentId: null, status: 'current', expiresOn: '2027-12-01' });
+    expect((await pilot.get(`/api/pilots/${s.pid}/items/${s.ppc}/history`)).body.every((r: any) => r.document_id === null)).toBe(true);
+    // Staff with the permission open it on any device: it is the role that counts, not the screen.
+    expect((await a.get(`/api/documents/${ppcDoc}`)).status).toBe(200);
+    const tc = await t.login('tc@x.ca');
+    expect((await tc.get(`/api/documents/${ppcDoc}`)).status).toBe(200);
+    expect((await tc.get(`/api/documents/${medDoc}`)).status).toBe(403); // personal: never for training captains
   });
 });

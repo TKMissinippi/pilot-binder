@@ -17,6 +17,17 @@ export interface BinderItem {
 
 export type SuppliedBy = 'pilot' | 'office';
 
+/** Who files one item, worked out the same way as in a binder read (set on the item, a check form or AeroStudies
+ *  course that files it, or defaultSuppliedBy). Used by the permission check on documents. */
+export function suppliedByOf(db: DB, itemId: number): SuppliedBy | null {
+  const i = db.prepare('SELECT i.supplied_by, i.personal, i.rule, s.num FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.id = ?').get(itemId) as { supplied_by: SuppliedBy | null; personal: number; rule: RuleKind; num: string } | undefined;
+  if (!i) return null;
+  if (i.supplied_by) return i.supplied_by;
+  if (db.prepare("SELECT 1 FROM form_templates WHERE item_id = ? AND status != 'retired'").get(itemId)) return 'office';
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_courses'").get() && db.prepare('SELECT 1 FROM lms_courses WHERE item_id = ?').get(itemId)) return 'office';
+  return defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.num });
+}
+
 /** Who gets an item into the binder when the training item doesn't say: personal documents (medical, licence,
  *  passport, anything with a printed expiry) and the outside safety courses of section 02 come from the pilot;
  *  checks, company courses and flight training are filed by the office or a training captain. */
