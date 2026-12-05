@@ -1,0 +1,297 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import { navigate } from '../router';
+import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import type { Section, TrainingItem } from '../types';
+
+interface Batch {
+  id: number; filename: string; size: number; pages: number | null; read_pages: number; state: 'reading' | 'ready' | 'failed' | 'done';
+  pilot_id: number | null; pilot: string | null; last_error: string | null; created_at: string; read_at: string | null;
+  uploaded_by?: string; documents?: number; to_confirm?: number;
+}
+interface Page { n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; pilot_id: number | null; section_id: number | null; words: number; thumb: boolean }
+interface DateHit { date: string; line: string }
+interface Part {
+  id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
+  document_id: number | null; preview: string;
+  suggest?: { item: { id: number; name: string } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
+}
+interface Detail { batch: Batch; pages: Page[]; parts: Part[] }
+interface PilotLite { id: number; name: string; status: string }
+
+const mb = (b: number) => `${(b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+const SEP_LABEL: Record<string, string> = { pilot: 'Pilot sheet', section: 'Section sheet', break: 'Break sheet', blank: 'Blank' };
+
+/** Back-scanning the paper binders: print separator sheets, upload a scanned binder, then check and file each document. */
+export function Backscan({ path }: { path: string }) {
+  const m = path.match(/^\/backscan\/(\d+)/);
+  return m ? <BatchPage id={Number(m[1])} /> : <BatchList />;
+}
+
+function stateText(b: Batch) {
+  if (b.state === 'reading') return b.pages ? `Reading page ${b.read_pages} of ${b.pages}` : 'Waiting to be read';
+  if (b.state === 'failed') return `Could not be read: ${b.last_error ?? 'unknown error'}`;
+  if (b.state === 'done') return 'Finished: everything filed';
+  return b.to_confirm ? `${b.to_confirm} document${b.to_confirm === 1 ? '' : 's'} to check and file` : 'Ready';
+}
+
+function BatchList() {
+  const list = useLoad(() => api.get<{ batches: Batch[]; reading: boolean }>('/backscan'));
+  const pilots = useLoad(() => api.get<PilotLite[]>('/pilots'));
+  const [sheetPilot, setSheetPilot] = useState('');
+  const [allSections, setAllSections] = useState(true);
+  const [breaks, setBreaks] = useState(5);
+  const [uploadPilot, setUploadPilot] = useState('');
+  const [flash, setFlash] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  const reading = list.data?.batches.some((b) => b.state === 'reading');
+  useEffect(() => {
+    if (!reading) return;
+    const t = setInterval(list.reload, 4000);
+    return () => clearInterval(t);
+  }, [reading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function upload(f: File) {
+    const fd = new FormData();
+    if (uploadPilot) fd.append('pilotId', uploadPilot);
+    fd.append('file', f);
+    const r = await run(() => api.upload<{ id: number }>('/backscan', fd));
+    if (r) { setFlash(`${f.name} uploaded. It is being read in the background; you can leave this page.`); list.reload(); }
+  }
+  const active = (pilots.data ?? []).filter((p) => p.status === 'active');
+  const sheetsHref = `/api/backscan/sheets?${new URLSearchParams({ ...(sheetPilot ? { pilotId: sheetPilot } : {}), sections: allSections ? 'all' : 'none', breaks: String(breaks) })}`;
+
+  return (
+    <>
+      <div><h1>Back-scan paper binders</h1><div className="muted small">Scan a whole paper binder as one PDF. The server splits it into documents at the separator sheets, reads them, and you check and file each one.</div></div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      <div className="row" style={{ alignItems: 'stretch', gap: 20, flexWrap: 'wrap' }}>
+        <section className="card col" style={{ flex: 1, minWidth: 320 }}>
+          <h2>1. Print separator sheets</h2>
+          <p className="small muted" style={{ margin: 0 }}>A pilot sheet goes on top of the binder, a section sheet in front of each section, and a break sheet between two documents in the same section.</p>
+          <label className="field"><span>Pilot</span>
+            <select value={sheetPilot} onChange={(e) => setSheetPilot(e.target.value)} aria-label="Pilot for the sheets">
+              <option value="">Break sheets only</option>
+              {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          {sheetPilot && <label className="check small"><input type="checkbox" checked={allSections} onChange={(e) => setAllSections(e.target.checked)} /> A sheet for every section</label>}
+          <label className="field"><span>Break sheets</span><input type="number" min={0} max={50} value={breaks} onChange={(e) => setBreaks(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} /></label>
+          <div><a className={`btn ${!sheetPilot && breaks === 0 ? 'disabled' : ''}`} href={sheetsHref} download aria-disabled={!sheetPilot && breaks === 0}>Download sheets (PDF)</a></div>
+        </section>
+        <section className="card col" style={{ flex: 1, minWidth: 320 }}>
+          <h2>2. Upload the scan</h2>
+          <p className="small muted" style={{ margin: 0 }}>One PDF, up to 300 MB. 200 to 300 dpi, greyscale or black and white; double-sided is fine, blank backs are left out.</p>
+          <label className="field"><span>Pilot, if the scan has no pilot sheet</span>
+            <select value={uploadPilot} onChange={(e) => setUploadPilot(e.target.value)} aria-label="Pilot for the scan">
+              <option value="">From the pilot sheet in the scan</option>
+              {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Scanned binder (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
+          {busy && <div className="small muted">Uploading and checking…</div>}
+        </section>
+      </div>
+      <section className="card">
+        <h2>Scans</h2>
+        {!list.data ? <Loading error={list.error} /> : list.data.batches.length === 0 ? <p className="muted small">No scans yet.</p> : (
+          <table className="list" aria-label="Scans">
+            <thead><tr><th>File</th><th>Pilot</th><th>Pages</th><th>Status</th><th>Uploaded</th><th /></tr></thead>
+            <tbody>{list.data.batches.map((b) => (
+              <tr key={b.id}>
+                <td>{b.filename}<div className="tiny muted">{mb(b.size)}</div></td>
+                <td>{b.pilot ?? <span className="muted">From the sheets</span>}</td>
+                <td>{b.pages ?? '—'}</td>
+                <td className={b.state === 'failed' ? 'warn-text' : ''}>{stateText(b)}</td>
+                <td className="small">{b.uploaded_by}<div className="tiny muted">{fmtTime(b.created_at)}</div></td>
+                <td>{b.state !== 'reading' && b.state !== 'failed' && <button className="btn small" onClick={() => navigate(`/backscan/${b.id}`)}>Open</button>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        {list.data && !list.data.reading && <p className="small muted">Reading scans is not running on this server, so new scans wait until it is.</p>}
+      </section>
+    </>
+  );
+}
+
+function Thumb({ batchId, page, children }: { batchId: number; page: Page; children?: React.ReactNode }) {
+  return (
+    <figure className={`thumb k-${page.kind}`}>
+      {page.thumb ? <img src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt={`Page ${page.n}`} loading="lazy" /> : <div className="thumb-none">{page.words ? 'Text page' : 'No picture'}</div>}
+      <figcaption>p. {page.n}{SEP_LABEL[page.kind] ? ` · ${SEP_LABEL[page.kind]}` : ''}</figcaption>
+      {children}
+    </figure>
+  );
+}
+
+function BatchPage({ id }: { id: number }) {
+  const d = useLoad(() => api.get<Detail>(`/backscan/${id}`), [id]);
+  const pilots = useLoad(() => api.get<PilotLite[]>('/pilots'));
+  const sections = useLoad(() => api.get<Section[]>('/sections'));
+  const items = useLoad(() => api.get<TrainingItem[]>('/training'));
+  const [flash, setFlash] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  if (!d.data || !pilots.data || !sections.data || !items.data) return <Loading error={d.error ?? pilots.error ?? sections.error ?? items.error} />;
+  const { batch, pages, parts } = d.data;
+  const byN = new Map(pages.map((p) => [p.n, p]));
+  const proposed = parts.filter((p) => p.state === 'proposed');
+  const inPart = new Set(parts.flatMap((p) => p.pages));
+  const leftOut = pages.filter((p) => (p.kind === 'blank' || p.kind === 'content') && !inPart.has(p.n));
+  const separators = pages.filter((p) => p.kind === 'pilot' || p.kind === 'section' || p.kind === 'break');
+  const canEdit = batch.state === 'ready';
+
+  type Draft = { pages: number[]; pilotId: number | null; sectionId: number | null };
+  const draft = (): Draft[] => proposed.map((p) => ({ pages: [...p.pages], pilotId: p.pilot_id, sectionId: p.section_id }));
+  async function save(next: Draft[], msg: string) {
+    const ok = await run(() => api.put(`/backscan/${id}/parts`, { parts: next.filter((p) => p.pages.length) }));
+    if (ok) { setFlash(msg); d.reload(); }
+  }
+  const splitAt = (i: number, at: number) => { const x = draft(); const p = x[i]; x.splice(i, 1, { ...p, pages: p.pages.slice(0, at) }, { ...p, pages: p.pages.slice(at) }); void save(x, 'Split into two documents.'); };
+  const joinNext = (i: number) => { const x = draft(); x[i].pages.push(...x[i + 1].pages); x.splice(i + 1, 1); void save(x, 'Joined into one document.'); };
+  const leave = (i: number, n: number) => { const x = draft(); x[i].pages = x[i].pages.filter((p) => p !== n); void save(x, `Page ${n} left out.`); };
+  const putBack = (n: number) => {
+    const x = draft();
+    // Into the document just before it in the scan, or a new one if there is none.
+    let best = -1;
+    x.forEach((p, i) => { if (Math.min(...p.pages) < n && (best < 0 || Math.min(...p.pages) > Math.min(...x[best].pages))) best = i; });
+    if (best >= 0) x[best].pages = [...x[best].pages, n].sort((a, b) => a - b);
+    else x.unshift({ pages: [n], pilotId: batch.pilot_id, sectionId: null });
+    void save(x, `Page ${n} put back.`);
+  };
+  const setWho = (i: number, patch: Partial<Draft>) => { const x = draft(); x[i] = { ...x[i], ...patch }; void save(x, 'Saved.'); };
+  async function skip(p: Part, yes: boolean) {
+    const r = await run(() => api.post<{ batchDone: boolean }>(`/backscan/parts/${p.id}/skip`, { skip: yes }));
+    if (r) { setFlash(r.batchDone ? 'Everything in this scan is filed or skipped. The scan is finished.' : yes ? 'Skipped.' : 'Back in the list to file.'); d.reload(); }
+  }
+  async function discard() {
+    if (!confirm(`Throw away ${batch.filename}? Nothing from it has been filed.`)) return;
+    const ok = await run(() => api.del(`/backscan/${id}`));
+    if (ok) navigate('/backscan');
+  }
+
+  return (
+    <>
+      <a className="small" href="/backscan" onClick={(e) => { e.preventDefault(); navigate('/backscan'); }}>‹ All scans</a>
+      <div className="row between">
+        <div><h1>{batch.filename}</h1><div className="muted small">{batch.pages} pages · {stateText({ ...batch, to_confirm: proposed.length })}{batch.pilot ? ` · uploaded for ${batch.pilot}` : ''}</div></div>
+        {canEdit && !parts.some((p) => p.state === 'filed') && <button className="btn danger" disabled={busy} onClick={discard}>Throw away this scan</button>}
+      </div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records go straight into the binder, marked as from the paper binder.</p>}
+      <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
+        {proposed.map((p, i) => (
+          <PartCard key={p.id} batchId={id} part={p} index={i} last={i === proposed.length - 1} byN={byN} busy={busy || !canEdit}
+            pilots={pilots.data!.filter((x) => x.status === 'active' || x.id === p.pilot_id)} sections={sections.data!} items={items.data!.filter((x) => x.active)}
+            onSplit={(at) => splitAt(i, at)} onJoin={() => joinNext(i)} onLeave={(n) => leave(i, n)} onWho={(patch) => setWho(i, patch)}
+            onSkip={() => skip(p, true)}
+            onFile={async (f) => {
+              const r = await run(() => api.post<{ status: string | null; batchDone: boolean }>(`/backscan/parts/${p.id}/file`, f));
+              if (r) { setFlash(`Filed${r.status === 'superseded' ? ' as history (a more recent record is already on file)' : ''}.${r.batchDone ? ' Everything in this scan is done.' : ''}`); d.reload(); }
+            }} />
+        ))}
+      </section>
+      {leftOut.length > 0 && (
+        <section className="card">
+          <h2>Left out</h2>
+          <p className="small muted" style={{ marginTop: 4 }}>Pages taken for blank backs, or left out by hand. Put one back if it belongs to a document.</p>
+          <div className="thumbs">{leftOut.map((pg) => (
+            <Thumb key={pg.n} batchId={id} page={pg}>{canEdit && <button className="btn small" disabled={busy} onClick={() => putBack(pg.n)}>Put back</button>}</Thumb>
+          ))}</div>
+        </section>
+      )}
+      {parts.some((p) => p.state !== 'proposed') && (
+        <section className="card">
+          <h2>Done</h2>
+          <table className="list" aria-label="Filed and skipped">
+            <thead><tr><th>Pages</th><th>Pilot</th><th>Section</th><th>Result</th><th /></tr></thead>
+            <tbody>{parts.filter((p) => p.state !== 'proposed').map((p) => (
+              <tr key={p.id}>
+                <td>{p.pages.join(', ')}</td><td>{p.pilot ?? '—'}</td><td>{p.section ?? '—'}</td>
+                <td>{p.state === 'filed' ? 'Filed' : 'Skipped'}</td>
+                <td>{p.state === 'filed' && p.document_id ? <a className="btn small" href={`/api/documents/${p.document_id}`} target="_blank" rel="noreferrer">Open</a>
+                  : p.state === 'skipped' && canEdit ? <button className="btn small" disabled={busy} onClick={() => skip(p, false)}>Undo skip</button> : null}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+      {separators.length > 0 && <details className="small"><summary>Separator sheets found ({separators.length})</summary><div className="thumbs">{separators.map((pg) => <Thumb key={pg.n} batchId={id} page={pg} />)}</div></details>}
+    </>
+  );
+}
+
+function PartCard(props: {
+  batchId: number; part: Part; index: number; last: boolean; byN: Map<number, Page>; busy: boolean;
+  pilots: PilotLite[]; sections: Section[]; items: TrainingItem[];
+  onSplit: (at: number) => void; onJoin: () => void; onLeave: (n: number) => void; onWho: (p: { pilotId?: number | null; sectionId?: number | null }) => void;
+  onSkip: () => void; onFile: (f: { pilotId: number; sectionId: number | null; itemId: number | null; completedOn: string | null; expiresOn: string | null }) => Promise<void>;
+}) {
+  const { part: p, busy } = props;
+  const s = p.suggest;
+  const [itemId, setItemId] = useState<string>(s?.item ? String(s.item.id) : '');
+  const [completedOn, setCompletedOn] = useState(s?.issued?.date ?? '');
+  const [expiresOn, setExpiresOn] = useState(s?.expiry?.date ?? '');
+  const item = props.items.find((x) => String(x.id) === itemId);
+  const bySection = props.sections.map((sec) => ({ sec, items: props.items.filter((x) => x.section_id === sec.id) })).filter((g) => g.items.length);
+  const title = item?.name ?? s?.item?.name ?? (p.preview ? p.preview.split(' ').slice(0, 8).join(' ') + '…' : `Pages ${p.pages.join(', ')}`);
+  return (
+    <article className="card col doc-part" aria-label={`Document ${props.index + 1}`}>
+      <div className="row between"><h2 style={{ margin: 0 }}>{props.index + 1}. {title}</h2><span className="small muted">{p.pages.length} page{p.pages.length === 1 ? '' : 's'}</span></div>
+      <div className="thumbs">
+        {p.pages.map((n, k) => {
+          const pg = props.byN.get(n) ?? { n, kind: 'content', pilot_id: null, section_id: null, words: 0, thumb: false } as Page;
+          return (
+            <Thumb key={n} batchId={props.batchId} page={pg}>
+              <div className="row" style={{ gap: 4 }}>
+                {k > 0 && <button className="btn small" disabled={busy} onClick={() => props.onSplit(k)} title="Start a new document at this page">Split here</button>}
+                <button className="btn small" disabled={busy} onClick={() => props.onLeave(n)}>Leave out</button>
+              </div>
+            </Thumb>
+          );
+        })}
+      </div>
+      {s && (s.item || s.expiry || s.issued) && (
+        <div className="read-from small">
+          <div className="muted">Read from the document. Suggestions only: check them against the paper.</div>
+          {s.item && <div>Looks like: <b>{s.item.name}</b></div>}
+          {s.expiry && <div>Expiry printed: <b>{fmt(s.expiry.date)}</b> <span className="muted">from “{s.expiry.line}”</span></div>}
+          {s.issued && <div>Issued / completed: <b>{fmt(s.issued.date)}</b> <span className="muted">from “{s.issued.line}”</span></div>}
+        </div>
+      )}
+      <div className="grid2">
+        <label className="field"><span>Pilot</span>
+          <select value={p.pilot_id ?? ''} disabled={busy} onChange={(e) => props.onWho({ pilotId: e.target.value ? Number(e.target.value) : null })} aria-label="Pilot">
+            <option value="">Choose…</option>
+            {props.pilots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Training item</span>
+          <select value={itemId} disabled={busy} onChange={(e) => setItemId(e.target.value)} aria-label="Training item">
+            <option value="">None: file the document only</option>
+            {bySection.map((g) => <optgroup key={g.sec.id} label={`${g.sec.num} ${g.sec.name}`}>{g.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>)}
+          </select>
+        </label>
+        {!item && (
+          <label className="field"><span>Section</span>
+            <select value={p.section_id ?? ''} disabled={busy} onChange={(e) => props.onWho({ sectionId: e.target.value ? Number(e.target.value) : null })} aria-label="Section">
+              <option value="">Unsorted</option>
+              {props.sections.map((x) => <option key={x.id} value={x.id}>{x.num} {x.name}</option>)}
+            </select>
+          </label>
+        )}
+        {item && <label className="field"><span>Completed / issued</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>}
+        {item && item.rule === 'document' && <label className="field"><span>Expiry on the document</span><input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></label>}
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn primary" disabled={busy || !p.pilot_id} onClick={() => props.onFile({ pilotId: p.pilot_id!, sectionId: item ? null : p.section_id, itemId: item ? item.id : null, completedOn: item ? completedOn || null : null, expiresOn: item && item.rule === 'document' ? expiresOn || null : null })}>File in the binder</button>
+        <a className="btn" href={`/api/backscan/parts/${p.id}/pdf`} target="_blank" rel="noreferrer">Open as PDF</a>
+        {!props.last && <button className="btn" disabled={busy} onClick={props.onJoin}>Join with the next document</button>}
+        <button className="btn" disabled={busy} onClick={props.onSkip}>Skip</button>
+      </div>
+      {!p.pilot_id && <div className="small warn-text">Choose the pilot: no pilot sheet came before these pages.</div>}
+    </article>
+  );
+}
