@@ -57,8 +57,8 @@ export function Approvals({ me }: { me: Me }) {
       )}
       {mine.length === 0 && <div className="card muted">Nothing waiting for you.</div>}
       {mine.length > 0 && (
-        <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
-          <section className="card" style={{ flex: '1 1 340px' }}>
+        <div className="panes list-detail">
+          <section className="card">
             <div className="row between"><h2>Waiting for you ({mine.length})</h2>{checked.length > 0 && <button className="btn small primary" disabled={busy} onClick={batch}>Approve {checked.length} selected</button>}</div>
             {mine.map((r) => (
               <div key={r.id} className={`queue-row${sel?.id === r.id ? ' on' : ''}`}>
