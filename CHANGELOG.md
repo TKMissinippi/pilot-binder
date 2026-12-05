@@ -53,6 +53,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ### Fixed
 
+- A damaged or unreadable picture sent from the phone app no longer stops the server. Reading its text (for search) failed inside the OCR engine in a way nothing could catch. Found by the nightly multi-user stress test. The document is still filed as sent; only its searchable text is missing, logged as a warning and tried again later.
+
 | Found in | Problem | Fix |
 |---|---|---|
 | Full audit (issue 2) | A training captain could read text from a pilot's medical or passport: attach its document to a record of an item they cover, then "Search inside documents" and the approval queue showed text and dates read from it, though the document itself would not open. | One check for opening, searching and reading a document (formFlow.ts mayOpenDocument): it must be visible under every record it is attached to. Attaching an existing document needs permission to open it. |
