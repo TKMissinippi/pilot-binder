@@ -11,22 +11,19 @@ export function goToSignIn() {
 }
 
 // While the server restarts (each update of the hosted beta, or a Windows service restart) the proxy in front
-// answers 502/503/504, or the connection fails. Reads are tried again on their own for about half a minute;
-// changes are never repeated automatically (they might have gone through), the person is told to try again.
+// answers 502/503/504. Reads are tried again on their own for about half a minute; changes are never repeated
+// automatically (they might have gone through), the person is told to try again. A failed connection (no signal)
+// is not retried: the pilot app shows its saved dates at once.
 export const RESTARTING = 'The binder is restarting. Try again in a minute.';
 const RETRY_DELAYS = [2_000, 4_000, 8_000, 16_000];
 export const isRestarting = (status: number) => status === 502 || status === 503 || status === 504;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** fetch, with GETs retried while the server is restarting. Throws only when the network failed every time. */
+/** fetch, with GETs retried while the server is restarting. A failed connection throws at once. */
 export async function fetchRetrying(input: string, init: RequestInit, delays = RETRY_DELAYS): Promise<Response> {
   const retry = (init.method ?? 'GET') === 'GET';
   for (let i = 0; ; i++) {
-    try {
-      const res = await fetch(input, init);
-      if (!retry || !isRestarting(res.status) || i >= delays.length) return res;
-    } catch (e) {
-      if (!retry || i >= delays.length) throw e;
-    }
+    const res = await fetch(input, init);
+    if (!retry || !isRestarting(res.status) || i >= delays.length) return res;
     await wait(delays[i]);
   }
 }
@@ -40,7 +37,7 @@ async function call<T>(method: string, url: string, body?: unknown, opts: { noRe
   try {
     res = await fetchRetrying(`/api${url}`, init);
   } catch {
-    throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : RESTARTING);
+    throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach the server. Try again in a moment.');
   }
   if (res.status === 401 && !opts.noRedirect) { goToSignIn(); throw new ApiError(401, 'Please sign in again.'); }
   const type = res.headers.get('content-type') ?? '';
