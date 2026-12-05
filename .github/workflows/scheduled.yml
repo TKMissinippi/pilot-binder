@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write, issues: write }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Record the result and raise or close the alert
         env:
           GH_TOKEN: ${{ github.token }}

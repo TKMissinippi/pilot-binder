@@ -67,7 +67,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   app.addHook('onSend', async (_req, reply) => {
     reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()');
   });
-  // Counted per signed-in person, or per address before sign-in (security/limits.ts explains why).
+  // Counted per signed-in session, or per address before sign-in (security/limits.ts explains why).
   await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName) });
   await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
 

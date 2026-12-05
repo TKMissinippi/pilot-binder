@@ -34,7 +34,7 @@ describe('a crew on one network', () => {
     expect(codes.filter((c) => c === 401).length).toBe(300);
   });
 
-  it('the general limit counts per person, not per shared address', async () => {
+  it('the general limit counts per signed-in session, not per shared address', async () => {
     t.addUser('a@x.ca', 'admin'); t.addUser('b@x.ca', 'admin');
     const [a, b] = [await t.login('a@x.ca'), await t.login('b@x.ca')];
     // 400 each from the same address: 800 in a minute, over the old shared cap of 600.

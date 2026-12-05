@@ -4,7 +4,7 @@
 // turned people away at busy times: in the stress test (e2e/stress) only 10 of 61 people on one network could
 // sign in within a minute, and the 600-a-minute cap for everything was shared by the whole room.
 // So the counts are now:
-//   signed in        per person (their session), not per address
+//   signed in        per signed-in session (a person on one device), not per address
 //   sign-in steps    per address AND account (10 a minute: one person retrying), plus a ceiling per address
 //                    across every account (300 a minute) so one machine still cannot spray many accounts quickly.
 //                    Wrong passwords still lock the account after the configured number of attempts.
@@ -17,12 +17,13 @@ import { sha256 } from './crypto.js';
 export const SIGNIN_PER_ACCOUNT = 10;          // a minute, per address and account
 export const AUTH_PER_ADDRESS = 300;           // a minute, per address, all sign-in steps together
 
-/** Key for the general limit: the signed-in person when the session is real, the address otherwise. */
+/** Key for the general limit: the session when it is real (one person on one device), the address otherwise.
+ *  A made-up cookie is not a session, so it gets no allowance of its own. */
 export function personKey(db: DB, cookieName: string) {
   return (req: FastifyRequest) => {
     const token = req.cookies?.[cookieName];
     const sess = token ? getSession(db, token, { allowPartial: true, touch: false }) : null;
-    return sess ? `user:${sess.user_id}` : `ip:${req.ip}`;
+    return sess ? `session:${sess.id}` : `ip:${req.ip}`;
   };
 }
 
