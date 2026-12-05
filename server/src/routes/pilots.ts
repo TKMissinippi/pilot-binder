@@ -2,7 +2,7 @@
 // and the pilot's own phone screens (/my/...).
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, contentDisposition } from './util.js';
 import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
@@ -385,7 +385,10 @@ export async function pilotRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'document.view', { pilotId: meta.pilot_id, itemId: meta.item_id ?? undefined });
     if (a.role === 'training_captain' && meta.item_id == null && meta.uploaded_by !== a.id) throw new HttpError(403, 'Not allowed: document.view');
     const d = await ctx.docs.read(id);
-    g.log(req, 'document.viewed', 'document', id, { pilotId: meta.pilot_id, source: d!.source });
+    // Pages of the flip-through view ask with ?via=book. That counts only when this person really opened this
+    // pilot's binder as a book a short while ago, so the security alert can count a flip-through as one binder.
+    const via = (req.query as any).via === 'book' && flippedRecently(a.id, meta.pilot_id) ? 'book' : undefined;
+    g.log(req, 'document.viewed', 'document', id, { pilotId: meta.pilot_id, source: d!.source, ...(via ? { via } : {}) });
     // A scanned PDF gets its invisible text layer (Ctrl+F, copy) unless the untouched original is asked for.
     let body = d!.data;
     if (d!.mime === 'application/pdf' && !(req.query as any).original) {
@@ -393,13 +396,78 @@ export async function pilotRoutes(app: FastifyInstance) {
       if (t) body = await withTextLayer(body, t).catch(() => d!.data);
     }
     reply.header('content-type', d!.mime);
-    reply.header('content-disposition', `${(req.query as any).download ? 'attachment' : 'inline'}; filename="${d!.filename.replace(/"/g, '')}"`);
+    reply.header('content-disposition', contentDisposition((req.query as any).download ? 'attachment' : 'inline', d!.filename));
     reply.header('x-content-type-options', 'nosniff');
     // Browsers refuse to show a PDF in a sandboxed frame, so PDFs get the strict policy without "sandbox";
     // anything else (images) keeps the sandbox too.
     reply.header('content-security-policy', `default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'${d!.mime === 'application/pdf' ? '' : '; sandbox'}`);
     reply.header('cross-origin-resource-policy', 'same-origin');
     return reply.send(body);
+  });
+
+  // ---------- The binder as a book (flip-through view) ----------
+  const BOOK_HOURS = 12;
+  const flippedRecently = (actorId: number, pilotId: number) => !!db.prepare(
+    "SELECT 1 FROM audit_log WHERE action = 'binder.flipped' AND actor_id = ? AND entity = 'pilot' AND entity_id = ? AND at >= ? LIMIT 1",
+  ).get(actorId, String(pilotId), new Date(Date.now() - BOOK_HOURS * 3600_000).toISOString());
+
+  // Everything the flip-through view needs to lay out the binder: a cover, a divider per section, and for each
+  // item its current document then its older ones (or a "not on file" page). Only for people who may open this
+  // pilot's documents; each document is still checked when its pages are fetched.
+  app.get('/pilots/:id/book', async (req) => {
+    const id = idParam(req);
+    const a = g.allow(req, 'document.view', { pilotId: id });
+    g.allow(req, 'pilot.view', { pilotId: id });
+    const p = pilotOr404(id);
+    const items = binderView(a, id);
+    const graph = loadTagGraph(db);
+    const direct = directTagIds(db, id);
+    const eff = pilotEffectiveTags(db, id, graph);
+    const docRows = db.prepare(`SELECT r.item_id, r.version, r.completed_on, r.expires_on, r.status, r.source, d.id, d.filename, d.mime, d.created_at, t.pages
+      FROM records r JOIN documents d ON d.id = r.document_id LEFT JOIN document_text t ON t.document_id = d.id
+      WHERE r.pilot_id = ? AND r.status IN ('approved','superseded') ORDER BY r.item_id, r.version DESC, r.id DESC`).all(id) as any[];
+    const byItem = new Map<number, any[]>();
+    for (const r of docRows) {
+      const list = byItem.get(r.item_id) ?? [];
+      if (!list.some((x) => x.id === r.id)) list.push(r);
+      byItem.set(r.item_id, list);
+    }
+    const docOk = (itemId: number) => ctx.policy.can(a, 'document.view', { pilotId: id, itemId });
+    // pages: known once the text reader has been through the document (null until then; the view counts them itself).
+    const asDoc = (r: any, current: boolean) => ({ id: r.id, filename: r.filename, mime: r.mime, pages: r.pages ?? null, version: r.version, completedOn: r.completed_on, expiresOn: r.expires_on, current, paper: r.source === 'paper' });
+    const bookItem = (i: BinderItem) => {
+      const docs = docOk(i.itemId) ? (byItem.get(i.itemId) ?? []) : [];
+      const curId = i.record?.documentId ?? null;
+      return {
+        itemId: i.itemId, name: i.name, why: i.why, essential: i.essential, status: i.status, daysLeft: i.daysLeft, pending: i.pending,
+        completedOn: i.record?.completedOn ?? null, expiresOn: i.record?.expiresOn ?? null, version: i.record?.version ?? null,
+        // The current version's document first, then the older ones, newest first.
+        documents: [...docs.filter((d) => d.id === curId).map((d) => asDoc(d, true)), ...docs.filter((d) => d.id !== curId).map((d) => asDoc(d, false))],
+      };
+    };
+    const sections = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
+    const out = sections.map((s) => ({ key: s.num, num: s.num, name: s.name, items: items.filter((i) => i.sectionNum === s.num && i.assignment === 'active').map(bookItem) })).filter((s) => s.items.length);
+    const archived = items.filter((i) => i.assignment === 'archived').map(bookItem).filter((i) => i.documents.length);
+    if (archived.length) out.push({ key: 'archive', num: '', name: 'Archive (no longer required)', items: archived });
+    // Documents filed to a section without a record (letters, older paperwork). A training captain sees only the
+    // ones they uploaded, the same rule as opening them.
+    const loose = (db.prepare(`SELECT d.id, d.filename, d.mime, d.created_at, d.uploaded_by, t.pages, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
+      LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.id DESC`).all(id) as any[])
+      .filter((d) => a.role !== 'training_captain' || d.uploaded_by === a.id)
+      .map((d) => ({ id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, uploadedAt: d.created_at, section: d.section }));
+    const docCount = out.reduce((n, s) => n + s.items.reduce((m, i) => m + i.documents.length, 0), 0) + loose.length;
+    const active = items.filter((i) => i.assignment === 'active');
+    const counts: Record<string, number> = {};
+    for (const i of active) counts[i.status] = (counts[i.status] ?? 0) + 1;
+    g.log(req, 'binder.flipped', 'pilot', id, { documents: docCount });
+    return {
+      id, name: p.name, status: p.status, licenceType: p.licence_type, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
+      base: ctx.policy.can(a, 'pilot.viewProfile', { pilotId: id }) ? (getProfile(key, p).base ?? null) : null,
+      fleets: [...fleetsOf(graph, eff)].sort(),
+      positions: positionsOf(graph, eff).map((t) => t.name).sort(),
+      tags: tagSources(graph, direct).filter((t) => t.how === 'given').map((t) => ({ id: t.id, name: t.name, color: t.color })),
+      overall: overallStatus(active), counts, sections: out, other: loose, documents: docCount,
+    };
   });
 
   // ---------- The pilot's own screens ----------

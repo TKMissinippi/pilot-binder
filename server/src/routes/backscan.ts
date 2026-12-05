@@ -2,7 +2,7 @@
 // binder, what was found in it, correcting the split, and filing each document after checking it.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, contentDisposition } from './util.js';
 import { makeGate, within } from '../lib/pace.js';
 import { sniffMime } from '../lib/documents.js';
 import { pdfActiveContent } from '../lib/scan.js';
@@ -36,7 +36,7 @@ export async function backscanRoutes(app: FastifyInstance) {
     const pdf = await separatorSheets(db, { pilotId: q.pilotId, sectionIds: q.sections === 'none' ? [] : q.sections, breaks: q.breaks });
     g.log(req, 'backscan.sheets_printed', 'pilot', q.pilotId, { sections: q.sections === 'all' || q.sections === 'none' ? q.sections : q.sections.length, breaks: q.breaks });
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', `attachment; filename="${safeName(`Separator sheets - ${pilotFolder}`).replace(/"/g, '')}.pdf"`);
+    reply.header('content-disposition', contentDisposition('attachment', `${safeName(`Separator sheets - ${pilotFolder}`)}.pdf`));
     reply.header('cache-control', 'no-store');
     return reply.send(pdf);
   });

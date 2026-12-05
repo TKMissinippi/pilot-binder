@@ -25,3 +25,11 @@ export const idParam = (req: FastifyRequest) => {
   return id;
 };
 export { HttpError };
+
+/** A Content-Disposition header for any file name. Headers carry only plain ASCII, so names with accents or
+ *  dashes ("Bélanger", "Medical — 2026") get an ASCII fallback plus the exact name in RFC 6266's filename*. */
+export function contentDisposition(kind: 'inline' | 'attachment', name: string) {
+  const ascii = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '') || 'document';
+  const exact = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${exact}`;
+}
