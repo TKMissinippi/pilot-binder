@@ -170,7 +170,7 @@ try {
   await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
 
   step('Server health');
-  await page.getByRole('button', { name: 'Admin tools' }).click();
+  await page.getByRole('button', { name: 'Admin tools', exact: true }).click();
   await page.getByRole('button', { name: /^Server health/ }).click();
   await page.getByRole('heading', { name: 'Server health', exact: true }).waitFor();
   await page.locator('.health-row').first().waitFor({ timeout: 120_000 });
