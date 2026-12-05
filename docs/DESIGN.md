@@ -31,6 +31,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 | `lib/reminders.ts`, `lib/mailer.ts` | Reminder rules, planning, de-duplicated sending. |
 | `lib/auditpack.ts`, `lib/forms.ts` | Audit pack PDF; check forms and signed PDFs. |
 | `lib/importMaster.ts` | Training Master workbook import with preview. |
+| `integrations/aerostudies/` | AeroStudies (Ascent) training: OAuth connection, pull sync, filing finished courses in binders (docs/AEROSTUDIES.md). |
 | `lib/backup.ts` | Snapshots, pruning, trial restore, restore. |
 | `security/` | Sessions and sign-in, Entra OpenID Connect, TOTP, encryption, permissions, audit chain. |
 | `routes/` | HTTP endpoints; each one checks permissions through `guard(ctx).allow(...)`. |

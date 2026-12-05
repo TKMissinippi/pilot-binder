@@ -8,6 +8,7 @@ import { BinderPage } from './Binder';
 import { Approvals } from './Approvals';
 import { Currency } from './Currency';
 import { Training } from './Training';
+import { Integrations } from './Integrations';
 import { Tags } from './Tags';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
@@ -22,6 +23,7 @@ const ALL = [
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/training', label: 'Training and qualifications', roles: ['admin'] },
+  { path: '/integrations', label: 'AeroStudies training', roles: ['admin'] },
   { path: '/tags', label: 'Tags and positions', roles: ['admin'] },
   { path: '/reminders', label: 'Reminders', roles: ['admin'] },
   { path: '/users', label: 'Users and access', roles: ['admin'] },
@@ -51,6 +53,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/approvals': page = <Approvals me={me} />; break;
     case '/currency': page = <Currency />; break;
     case '/training': page = <Training />; break;
+    case '/integrations': page = <Integrations />; break;
     case '/tags': page = <Tags />; break;
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;

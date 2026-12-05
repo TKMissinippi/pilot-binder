@@ -56,7 +56,7 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/integrations', 'AeroStudies training'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),

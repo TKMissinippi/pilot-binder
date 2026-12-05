@@ -11,7 +11,7 @@ export interface HeldTag { id: number; name: string; kind: 'independent' | 'comb
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: string; months: number | null; strict: boolean;
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
-  record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean };
+  record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
 }
 export interface Binder {

@@ -1,0 +1,82 @@
+// Tables for the AeroStudies (Ascent) training connection. They are kept apart from db/schema.ts on purpose:
+// the integration has its own numbered migrations, counted in settings under 'aerostudies.schema', so it can be
+// added, upgraded or left unused without touching the binder's own migration list.
+// IF NOT EXISTS: the beta reset empties every table and setting but keeps the tables themselves.
+import type { DB } from '../../db/db.js';
+
+export const LMS_MIGRATIONS: string[] = [
+  `
+  -- One connection to one AeroStudies (Ascent) account. Secrets are encrypted with the master key and never sent
+  -- to a browser: client_enc holds the OAuth client id and secret AeroStudies issued to this server, tokens_enc the
+  -- access and refresh tokens.
+  CREATE TABLE IF NOT EXISTS lms_connections (
+    id INTEGER PRIMARY KEY,
+    provider TEXT NOT NULL DEFAULT 'aerostudies',
+    status TEXT NOT NULL CHECK (status IN ('registered','connected','needs_reauth','disconnected')),
+    client_enc TEXT,
+    tokens_enc TEXT,
+    state_hash TEXT, state_user INTEGER, state_expires_at TEXT,   -- the approval in progress (OAuth state, hashed)
+    auto_approve INTEGER NOT NULL DEFAULT 1,  -- 1: finished courses are filed as approved (the certificate is the evidence)
+    created_by INTEGER NOT NULL REFERENCES users(id),             -- records filed from AeroStudies are entered in their name
+    created_at TEXT NOT NULL, connected_at TEXT, disconnected_at TEXT,
+    last_sync_at TEXT, last_sync_ok INTEGER, last_error TEXT,
+    cursor TEXT                                                   -- latest completion time seen, to ask only for newer ones
+  );
+
+  -- The course (module) list mirrored from AeroStudies, and which binder training item each course counts for.
+  -- The expiry comes from that item's own rule, never from AeroStudies.
+  CREATE TABLE IF NOT EXISTS lms_courses (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    module_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT,
+    number TEXT,
+    item_id INTEGER REFERENCES training_items(id),
+    active INTEGER NOT NULL DEFAULT 1,                            -- 0 once AeroStudies no longer lists it
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (connection_id, module_id)
+  );
+
+  -- People seen in AeroStudies and the pilot each one is. Matched by e-mail automatically, or by hand.
+  CREATE TABLE IF NOT EXISTS lms_people (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    lms_user_id TEXT NOT NULL,
+    email TEXT COLLATE NOCASE,
+    name TEXT,
+    pilot_id INTEGER REFERENCES pilots(id),
+    matched_by TEXT CHECK (matched_by IN ('email','manual')),
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (connection_id, lms_user_id)
+  );
+
+  -- Each course a person has started or finished in AeroStudies, and what the binder did with it.
+  CREATE TABLE IF NOT EXISTS lms_completions (
+    id INTEGER PRIMARY KEY,
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    ext_key TEXT NOT NULL,                                        -- AeroStudies' own id for it, or person + course + date
+    lms_user_id TEXT NOT NULL,
+    module_id TEXT NOT NULL,
+    percent INTEGER,
+    completed_at TEXT,
+    state TEXT NOT NULL CHECK (state IN ('in_progress','waiting_course','waiting_person','failed','filed','skipped')),
+    note TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    record_id INTEGER REFERENCES records(id),
+    document_id INTEGER REFERENCES documents(id),
+    first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE (connection_id, ext_key)
+  );
+  CREATE INDEX IF NOT EXISTS lms_completions_state ON lms_completions(connection_id, state);
+  `,
+];
+
+export function ensureLmsSchema(db: DB) {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'aerostudies.schema'").get() as { value: string } | undefined;
+  let v = row ? Number(row.value) : 0;
+  for (; v < LMS_MIGRATIONS.length; v++) {
+    db.transaction(() => {
+      db.exec(LMS_MIGRATIONS[v]);
+      db.prepare("INSERT INTO settings (key, value) VALUES ('aerostudies.schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(v + 1));
+    })();
+  }
+}

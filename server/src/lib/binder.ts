@@ -7,7 +7,7 @@ import { loadTagGraph, pilotEffectiveTags, effectiveTags, positionsOf, fleetOfCo
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
-  record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean };
+  record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
 }
 
@@ -86,7 +86,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
         itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
         essential: !!r.essential, personal: !!r.personal, assignment: r.assignment, why: why(r.item_id), pending: pend, status,
         daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
-        record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate, ...(rec.source === 'paper' ? { paper: true } : {}) } : null,
+        record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate, ...(rec.source === 'paper' ? { paper: true } : {}), ...(rec.source === 'aerostudies' ? { lms: 'AeroStudies' } : {}) } : null,
       };
     }));
   }
