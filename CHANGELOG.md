@@ -8,6 +8,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 | Found in | Problem | Fix |
 |---|---|---|
+| CI | A dashboard test failed every evening from 6 PM to midnight Winnipeg time: it worked out "10 days from now" from the UTC date, while the app (correctly) counts from the company's date. The app was right. | The test counts from the company's date. The once-a-day audit-chain alert now also uses the company's date. |
 | Build | Saving a tag without every field silently turned a combined tag back into an independent one (zod `.partial()` still applied defaults). | Tag updates use their own schema with no defaults. |
 | Build | Saving one setting reset every other setting to its default, for the same reason. | Only the settings actually sent are changed; test added. |
 | Smoke | Document preview in the approval queue would be blank in Chrome: the server sent PDFs with a `sandbox` content policy, and Chrome won't show a PDF in a sandboxed frame. | PDFs are served with the strict policy minus `sandbox`; other files keep it. |
