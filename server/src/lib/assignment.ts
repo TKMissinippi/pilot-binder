@@ -4,7 +4,11 @@
 // needed are archived (never deleted), and an item needed again is restored with its history intact.
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
-import { effectiveTags, loadTagGraph, directTagIds } from './tags.js';
+import { effectiveTags, loadTagGraph, directTagIds, positionsOf, tagsForPositions, type TagGraph } from './tags.js';
+import { POSITION_TAGS } from './sections.js';
+const POSITION_NAMES = new Set<string>(POSITION_TAGS.map((p) => p.name));
+import { binderFor, isDone, type BinderItem } from './binder.js';
+import { today } from '../rules/dates.js';
 
 export interface SyncChange { itemId: number; itemName: string; change: 'assigned' | 'restored' | 'archived'; }
 
@@ -90,4 +94,89 @@ export function syncAllPilots(db: DB, reason: string): Map<number, SyncChange[]>
   const out = new Map<number, SyncChange[]>();
   for (const p of pilots) { const c = applySync(db, p.id, reason); if (c.length) out.set(p.id, c); }
   return out;
+}
+
+// ---------- What a tag switch does, before and after saving ----------
+
+export type Holds = 'current' | 'due' | 'expired' | 'pending' | 'na' | 'none';
+export interface SwitchPreview {
+  positionsBefore: string[]; positionsAfter: string[];
+  /** Extras (Medevac, Right seat, other independent tags that are not an aircraft or seat) added and removed. */
+  extrasAdded: string[]; extrasRemoved: string[];
+  stays: { count: number; current: number; attention: number };
+  added: { itemId: number; itemName: string; change: 'assigned' | 'restored'; holds: Holds; expiresOn: string | null }[];
+  archived: { itemId: number; itemName: string; hasRecord: boolean }[];
+  waiting: WaitingItem[];
+  /** "Tags changed: BE20 Captain to C550 Garmin F/O", stored on the assignments a save touches. */
+  reason: string;
+}
+
+const holdsOf = (i: BinderItem): Holds => i.status === 'na' ? 'na' : i.status === 'pending' ? 'pending' : i.status === 'expired' ? 'expired'
+  : /^due/.test(i.status) ? 'due' : isDone(i) ? 'current' : 'none';
+
+export function positionNames(g: TagGraph, tagIds: number[]) {
+  return positionsOf(g, effectiveTags(g, tagIds)).map((t) => t.name).sort();
+}
+function extrasOf(g: TagGraph, tagIds: number[]) {
+  return tagIds.map((id) => g.tags.get(id)).filter((t) => t && t.kind === 'independent' && t.category !== 'Aircraft' && t.category !== 'Seat').map((t) => t!.name).sort();
+}
+export function switchText(g: TagGraph, before: number[], after: number[]) {
+  const pb = positionNames(g, before), pa = positionNames(g, after);
+  const eb = extrasOf(g, before), ea = extrasOf(g, after);
+  const parts: string[] = [];
+  if (pb.join() !== pa.join()) parts.push(`${pb.join(' + ') || 'no position'} to ${pa.join(' + ') || 'no position'}`);
+  const add = ea.filter((x) => !eb.includes(x)), rem = eb.filter((x) => !ea.includes(x));
+  if (add.length) parts.push(`${add.join(', ')} added`);
+  if (rem.length) parts.push(`${rem.join(', ')} removed`);
+  return `Tags changed${parts.length ? `: ${parts.join('; ')}` : ''}`;
+}
+
+/** What saving these tags would do to this pilot's binder, worked out by the real binder read: the change is applied
+ *  inside a transaction, read, and rolled back, so the preview and the binder can never disagree. */
+export function previewSwitch(db: DB, pilotId: number, tagIds: number[], onDate = today()): SwitchPreview {
+  const g = loadTagGraph(db);
+  const beforeTags = directTagIds(db, pilotId);
+  const before = binderFor(db, pilotId, onDate);
+  const wasActive = new Set(before.filter((i) => i.assignment === 'active').map((i) => i.itemId));
+  const changes = previewSync(db, pilotId, tagIds);
+  const ROLLBACK = new Error('rollback');
+  let after: BinderItem[] = [];
+  try {
+    db.transaction(() => {
+      db.prepare('DELETE FROM pilot_tags WHERE pilot_id = ?').run(pilotId);
+      const ins = db.prepare('INSERT INTO pilot_tags (pilot_id, tag_id) VALUES (?, ?)');
+      for (const t of new Set(tagIds)) ins.run(pilotId, t);
+      applySync(db, pilotId, 'preview');
+      after = binderFor(db, pilotId, onDate);
+      throw ROLLBACK;
+    })();
+  } catch (e) { if (e !== ROLLBACK) throw e; }
+  const byId = new Map(after.map((i) => [i.itemId, i]));
+  const stayItems = after.filter((i) => i.assignment === 'active' && wasActive.has(i.itemId));
+  const attention = stayItems.filter((i) => ['expired', 'due30', 'missing'].includes(i.status) || (i.status === 'confirm' && !i.record)).length;
+  return {
+    positionsBefore: positionNames(g, beforeTags), positionsAfter: positionNames(g, tagIds),
+    extrasAdded: extrasOf(g, tagIds).filter((x) => !extrasOf(g, beforeTags).includes(x)),
+    extrasRemoved: extrasOf(g, beforeTags).filter((x) => !extrasOf(g, tagIds).includes(x)),
+    stays: { count: stayItems.length, current: stayItems.length - attention, attention },
+    added: changes.filter((c) => c.change !== 'archived').map((c) => { const i = byId.get(c.itemId)!; return { itemId: c.itemId, itemName: c.itemName, change: c.change as 'assigned' | 'restored', holds: holdsOf(i), expiresOn: i.record?.expiresOn ?? null }; }),
+    archived: changes.filter((c) => c.change === 'archived').map((c) => { const i = byId.get(c.itemId)!; return { itemId: c.itemId, itemName: c.itemName, hasRecord: !!i.record || i.pending > 0 }; }),
+    waiting: waitingItems(db, pilotId, tagIds),
+    reason: switchText(g, beforeTags, tagIds),
+  };
+}
+
+/** How tags are stored: when the pilot holds seeded positions given directly ("C208B Captain"), the positions are
+ *  turned back into loose parts if those combine into exactly the same positions (lib/tags.ts tagsForPositions), so a
+ *  pilot back on one seat looks like everyone else. Aircraft or seat tags that make no position are kept as given. */
+export function normaliseTags(db: DB, tagIds: number[]): number[] {
+  const g = loadTagGraph(db);
+  const given = [...new Set(tagIds)].filter((id) => g.tags.has(id));
+  const isSeedPosition = (id: number) => POSITION_NAMES.has(g.tags.get(id)!.name);
+  if (!given.some(isSeedPosition)) return given;
+  const eff = effectiveTags(g, given);
+  const positions = [...eff].filter(isSeedPosition);
+  const parts = new Set(positions.flatMap((id) => g.comps.get(id) ?? []));
+  const extras = given.filter((id) => !isSeedPosition(id) && !parts.has(id)).map((id) => g.tags.get(id)!.name);
+  return tagsForPositions(db, positions.map((id) => g.tags.get(id)!.name), extras);
 }

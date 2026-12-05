@@ -199,3 +199,74 @@ describe('restoring an item', () => {
     expect(row.assigned_at > '2026-01-01').toBe(true);
   });
 });
+
+describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', () => {
+  async function app() {
+    const { testApp } = await import('./helpers/app.js');
+    const t = await testApp();
+    const sec = (n: string) => (t.db.prepare('SELECT id FROM sections WHERE num = ?').get(n) as { id: number }).id;
+    for (const it of catalog as { name: string; section: string; rule: string; months: number | null; any: string[]; all: string[] }[]) {
+      const id = Number(t.db.prepare('INSERT INTO training_items (name, section_id, rule, months) VALUES (?,?,?,?)').run(it.name, sec(it.section), it.rule, it.months).lastInsertRowid);
+      for (const x of it.any) t.db.prepare('INSERT INTO item_any_tags VALUES (?,?)').run(id, t.tagId(x));
+      for (const x of it.all) t.db.prepare('INSERT INTO item_all_tags VALUES (?,?)').run(id, t.tagId(x));
+    }
+    const admin = t.addUser('admin@x.ca', 'admin');
+    const chief = t.addUser('chief@x.ca', 'chief_pilot');
+    const a = await t.login('admin@x.ca');
+    const p = t.addPilot('Kim King', ['BE20 Captain', 'Medevac']);
+    applySync(t.db, p.pid, 'start');
+    const item = (n: string) => (t.db.prepare('SELECT id FROM training_items WHERE name = ?').get(n) as { id: number }).id;
+    const approve = (itemId: number, completedOn: string) => decideRecord(t.db, createRecord(t.db, t.ctx.key, { pilotId: p.pid, itemId, completedOn }, chief).id, admin, true);
+    return { t, a, p, item, approve };
+  }
+  const ids = (t: any, names: string[]) => names.map((n) => t.tagId(n));
+
+  it('previews three groups, saves with a reason naming the positions, and keeps the BE20 records on file', async () => {
+    const { t, a, p, item, approve } = await app();
+    approve(item('BE20 Technical Ground School'), '2026-06-01');
+    approve(item('Respirator'), '2026-06-01');
+    approve(item('C550 Technical Ground School'), '2025-03-01'); // from an earlier time on the jet: on file, expired now
+    const to = ids(t, ['C550 Garmin', 'F/O', 'Medevac']);
+    const pv = (await a.post(`/api/pilots/${p.pid}/tags/switch-preview`, { tagIds: to })).body;
+    expect(pv).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], extrasAdded: [], extrasRemoved: [], reason: 'Tags changed: BE20 Captain to C550 Garmin F/O' });
+    expect(pv.stays.count).toBe(60);
+    expect(pv.added).toHaveLength(16);
+    expect(pv.added.find((x: any) => x.itemName === 'C550 Technical Ground School')).toMatchObject({ holds: 'expired', expiresOn: expect.any(String) });
+    expect(pv.added.filter((x: any) => x.holds === 'none')).toHaveLength(15);
+    expect(pv.archived).toHaveLength(17);
+    expect(pv.archived.find((x: any) => x.itemName === 'BE20 Technical Ground School')).toMatchObject({ hasRecord: true });
+    // The preview wrote nothing.
+    expect(t.db.prepare("SELECT COUNT(*) n FROM assignments WHERE pilot_id = ? AND status = 'archived'").get(p.pid)).toEqual({ n: 0 });
+
+    const put = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: to, positions: ['C550 Garmin F/O'] });
+    expect(put.status).toBe(200);
+    expect(put.body.summary).toMatchObject({ stays: { count: 60 }, reason: pv.reason });
+    const b = (await a.get(`/api/pilots/${p.pid}`)).body;
+    const be20 = b.sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'BE20 Technical Ground School');
+    expect(be20).toMatchObject({ assignment: 'archived', status: 'on_file', archivedReason: 'Tags changed: BE20 Captain to C550 Garmin F/O', record: { expiresOn: expect.any(String) } });
+    expect(b.sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'Respirator')).toMatchObject({ assignment: 'active', status: 'current' });
+    const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'pilot.tags_changed' ORDER BY id DESC").get() as { detail: string };
+    expect(JSON.parse(log.detail)).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], stay: 60, added: 16, archived: 17 });
+    // The pilot's own app keeps the BE20 record, read-only.
+    const pilot = await t.login(p.email);
+    const my = (await pilot.get('/api/my/binder')).body;
+    expect(my.kept.map((k: any) => k.name)).toEqual(['BE20 Technical Ground School']);
+    expect(my.items.some((i: any) => i.name === 'BE20 Technical Ground School')).toBe(false);
+    await t.close();
+  });
+
+  it('refuses tags that would make positions the office did not pick, and stores mixed seats as positions', async () => {
+    const { t, a, p } = await app();
+    const cross = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['BE20', 'Captain', 'C550 Garmin', 'F/O']), positions: ['BE20 Captain', 'C550 Garmin F/O'] });
+    expect(cross.status).toBe(409);
+    expect(cross.body.error).toContain('BE20 F/O');
+    const ok = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['BE20 Captain', 'C550 Garmin F/O', 'Medevac']), positions: ['BE20 Captain', 'C550 Garmin F/O'] });
+    expect(ok.status).toBe(200);
+    const stored = () => (t.db.prepare('SELECT t.name FROM pilot_tags p JOIN tags t ON t.id = p.tag_id WHERE p.pilot_id = ? ORDER BY t.name').all(p.pid) as { name: string }[]).map((r) => r.name);
+    expect(stored()).toEqual(['BE20 Captain', 'C550 Garmin F/O', 'Medevac']);
+    // Dropping one position: back to loose parts, like any one-position pilot.
+    await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['C550 Garmin F/O', 'Medevac']), positions: ['C550 Garmin F/O'] });
+    expect(stored()).toEqual(['C550 Garmin', 'F/O', 'Medevac']);
+    await t.close();
+  });
+});

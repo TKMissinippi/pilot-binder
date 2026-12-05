@@ -75,14 +75,16 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await page.getByRole('button', { name: 'Edit tags' }).click();
   const tags = page.getByRole('dialog', { name: 'Edit tags' });
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
-  await expect(tags.getByRole('heading', { name: /Will be assigned \([1-9]\d*\)/ })).toBeVisible();
+  await expect(tags.getByRole('heading', { name: /^New for .+ \([1-9]\d*\)/ })).toBeVisible();
+  await expect(tags.getByTestId('stays')).toContainText(`Stays required (${planned})`);
   await tags.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toBeVisible();
   const withMedevac = (await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active').length;
   expect(withMedevac).toBeGreaterThan(planned);
   await page.getByRole('button', { name: 'Edit tags' }).click();
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
-  await expect(tags.getByRole('heading', { name: /Will be archived \([1-9]\d*\)/ })).toBeVisible();
+  await expect(tags.getByRole('heading', { name: /^No longer required \([1-9]\d*\)/ })).toBeVisible();
+  await expect(tags).toContainText('Kept in the binder under Archive. Nothing is deleted.');
   await tags.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toHaveCount(0);
   expect((await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active')).toHaveLength(planned);
