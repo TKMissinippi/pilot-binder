@@ -13,11 +13,13 @@ import { Tags } from './Tags';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { Backscan } from './Backscan';
+import { FormTemplates } from './FormTemplates';
 import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
 import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
+import { AdminTools } from './AdminTools';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
 // Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
@@ -36,6 +38,7 @@ const ALL: Screen[] = [
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
+  { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
   { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
   { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in', blurb: 'File scanned paper binders into the right sections.' },
   { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
@@ -44,28 +47,6 @@ const ALL: Screen[] = [
 ];
 const TOOLS_PATH = '/admin-tools';
 
-function AdminTools({ tools }: { tools: Screen[] }) {
-  return (
-    <div className="col" style={{ gap: 20 }}>
-      <div><h1>Admin tools</h1><div className="muted small">Setup, people and records screens. Only admins see this page.</div></div>
-      {GROUPS.map((g) => {
-        const list = tools.filter((t) => t.group === g);
-        return list.length > 0 && (
-          <section key={g} className="col" style={{ gap: 10 }} aria-label={g}>
-            <h2>{g}</h2>
-            <div className="grid2">
-              {list.map((t) => (
-                <button key={t.path} className="card tool-card" onClick={() => navigate(t.path)}>
-                  <b>{t.label}</b><span className="small muted">{t.blurb}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
 
 export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const path = usePath().split('?')[0];
@@ -97,10 +78,11 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/users': page = <Users me={me} />; break;
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
+    case '/forms': page = <FormTemplates path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
     case '/recover': page = <Recover />; break;
-    case TOOLS_PATH: page = <AdminTools tools={tools} />; break;
+    case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;

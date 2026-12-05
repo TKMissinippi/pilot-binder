@@ -57,14 +57,15 @@ export function Approvals({ me }: { me: Me }) {
       )}
       {mine.length === 0 && <div className="card muted">Nothing waiting for you.</div>}
       {mine.length > 0 && (
-        <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
-          <section className="card" style={{ flex: '1 1 340px' }}>
+        <div className="panes list-detail">
+          <section className="card">
             <div className="row between"><h2>Waiting for you ({mine.length})</h2>{checked.length > 0 && <button className="btn small primary" disabled={busy} onClick={batch}>Approve {checked.length} selected</button>}</div>
             {mine.map((r) => (
-              <div key={r.id} className="item-row" style={{ paddingLeft: 0, background: sel?.id === r.id ? '#F0F5FF' : undefined }}>
-                <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} style={{ width: 20, height: 20 }} />
-                <button className="grow" style={{ border: 0, background: 'none', textAlign: 'left', cursor: 'pointer', padding: 0, color: 'var(--ink)' }} onClick={() => setSelId(r.id)}>
-                  <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section} · from {r.entered_by}, {fmtTime(r.created_at)}{r.replaces_id ? ' · correction' : ''}</div>
+              <div key={r.id} className={`queue-row${sel?.id === r.id ? ' on' : ''}`}>
+                <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} />
+                <button onClick={() => setSelId(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
+                  <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section}{r.completed_on ? ` · completed ${fmt(r.completed_on)}` : ''}{r.replaces_id ? ' · correction' : ''}</div>
+                  <div className="tiny muted">{r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}</div>
                 </button>
               </div>
             ))}
@@ -74,10 +75,10 @@ export function Approvals({ me }: { me: Me }) {
               <h2>{sel.item}</h2>
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
-              {sel.document_id ? <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /> : <div className="muted small">{sel.canSeeDocument ? 'No document attached.' : 'You cannot see this document.'}</div>}
+              {sel.document_id ? <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /> : (sel.canSeeDocument ? <div className="small warn-text">No document attached. Approving files this record with no proof in the binder.</div> : <div className="muted small">You cannot see this document.</div>)}
               <div className="split small">
-                <div><b>Completed</b><div>{fmt(sel.completed_on)}</div></div>
-                <div><b>New expiry</b><div>{fmt(sel.expires_on)}{sel.current_expires_on && <span className="muted"> (now {fmt(sel.current_expires_on)})</span>}</div></div>
+                <div><b>Completed</b><div>{fmt(sel.completed_on)}</div><div className="tiny muted">{sel.entered_by === sel.pilot ? 'Sent by the pilot' : `Entered by ${sel.entered_by}`} {fmtTime(sel.created_at)}</div></div>
+                <div><b>New expiry</b><div>{fmt(sel.expires_on)}{sel.current_expires_on && <span className="muted"> (replaces {fmt(sel.current_expires_on)})</span>}</div></div>
               </div>
               {sel.read && (sel.read.item || sel.read.expiry || sel.read.issued) && (
                 <div className="read-from" aria-label="Read from the document">

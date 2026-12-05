@@ -56,7 +56,7 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/integrations', 'AeroStudies training'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
@@ -90,7 +90,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Training and qualifications'],
-    ['Training', 'AeroStudies training'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log']];
+    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log']];
   for (const [group, name] of tools) {
     await page.getByRole('region', { name: group }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -104,7 +104,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
 
 test('only admins can reach anything behind Admin tools, at the server as well as in the menu', async ({ browser }) => {
   const reads = ['/users', '/settings', '/storage', '/reminders', '/reminders/emails', '/reminders/preview?date=2026-01-01', '/audit', '/audit/verify',
-    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies'];
+    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies', '/admin-tools/status'];
   const writes: [string, string, unknown][] = [['POST', '/users', { email: 'x@demo.local', name: 'X', role: 'admin' }], ['PATCH', '/settings', { pilotsCanUpload: false }],
     ['POST', '/tags', { name: 'Nope' }], ['POST', '/training', { name: 'Nope' }], ['POST', '/reminders/run', {}], ['POST', '/import/preview', {}], ['POST', '/integrations/aerostudies/sync', {}]];
   for (const email of [CHIEF, TC, AUDITOR]) {
@@ -146,4 +146,21 @@ test('crew currency never names a medical, passport or other fleet\'s item to a 
   // A BE20 captain doesn't see another fleet's items either (the same rule as the dashboard).
   for (const r of mine) for (const name of [...r.blockers.map((b: any) => b.item), r.nextLapse?.item ?? '']) expect(name).not.toMatch(/^C208B /);
   expect(hidden).toBeGreaterThan(0);
+});
+
+test('Admin tools shows a status line for each tool and lists what needs attention first', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const st = await api.get('/admin-tools/status');
+  for (const p of ['/users', '/tags', '/training', '/integrations', '/forms', '/import', '/backscan', '/settings', '/audit', '/recover']) expect(st[p]?.text, p).toBeTruthy();
+  expect(st['/audit']).toMatchObject({ tone: 'ok', text: expect.stringMatching(/^Chain verified/) });
+  // The test install has two-step sign-in off for staff, so Admin settings needs a look.
+  expect(st['/settings'].tone).not.toBe('ok');
+  await page.goto('/admin-tools');
+  const attention = page.getByRole('region', { name: 'Needs attention' });
+  await expect(attention.getByRole('button', { name: /^Admin settings/ })).toContainText('Two-step sign-in is off for staff');
+  await expect(page.getByRole('region', { name: 'System' }).getByRole('button', { name: /^Audit log/ })).toContainText('Chain verified');
+  await expect(page.getByRole('region', { name: 'Training' }).getByRole('button', { name: /^AeroStudies training/ })).toContainText(st['/integrations'].text);
+  await attention.getByRole('button', { name: /^Admin settings/ }).click();
+  await expect(page.getByRole('heading', { name: 'Admin settings', exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
 });

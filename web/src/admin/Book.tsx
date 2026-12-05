@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { api, type Status } from '../api';
 import { fmt, daysText, Loading, StatusBadge, STATUS_LABEL } from '../ui';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { openPdf } from '../pdf';
 
 interface BookDoc { id: number; filename: string; mime: string; pages: number | null; version?: number; completedOn?: string | null; expiresOn?: string | null; current?: boolean; paper?: boolean; uploadedAt?: string; section?: string | null }
 interface BookItem { itemId: number; name: string; why: string; essential: boolean; status: Status; daysLeft: number | null; pending: number; completedOn: string | null; expiresOn: string | null; version: number | null; documents: BookDoc[] }
@@ -30,15 +31,6 @@ const isPdf = (d: BookDoc) => d.mime === 'application/pdf';
 const isImage = (d: BookDoc) => d.mime.startsWith('image/');
 const docUrl = (id: number, book = true) => `/api/documents/${id}${book ? '?via=book' : ''}`;
 
-let pdfjsP: Promise<typeof import('pdfjs-dist')> | null = null;
-/** pdf.js, loaded the first time the view is opened (it is large), with its worker and run-time files from this site. */
-function pdfjs() {
-  return (pdfjsP ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([lib, worker]) => {
-    lib.GlobalWorkerOptions.workerSrc = worker.default;
-    return lib;
-  }));
-}
-
 /** Fetches each document once, as the view comes near it, and keeps it until the view closes. */
 function useDocs() {
   const loaded = useRef(new Map<number, Promise<PDFDocumentProxy>>());
@@ -46,14 +38,7 @@ function useDocs() {
   const load = useCallback((id: number) => {
     let p = loaded.current.get(id);
     if (!p) {
-      p = (async () => {
-        const res = await fetch(docUrl(id), { credentials: 'same-origin' });
-        if (!res.ok) throw new Error(res.status === 403 ? 'You may not open this document.' : `The document could not be fetched (${res.status}).`);
-        const data = new Uint8Array(await res.arrayBuffer());
-        const lib = await pdfjs();
-        const doc = await lib.getDocument({ data, wasmUrl: '/pdfjs/wasm/', standardFontDataUrl: '/pdfjs/standard_fonts/', cMapUrl: '/pdfjs/cmaps/', iccUrl: '/pdfjs/iccs/', isEvalSupported: false, enableScripting: false } as any).promise;
-        return doc;
-      })();
+      p = openPdf(docUrl(id));
       loaded.current.set(id, p);
       p.then((d) => setCounts((c) => ({ ...c, [id]: d.numPages })), () => setCounts((c) => ({ ...c, [id]: 'error' })));
     }
