@@ -16,6 +16,7 @@ import {
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
 import { fmt } from '../rules/dates.js';
+import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
 
 export const MAX_FORM_PDF = 15 * 1024 * 1024;
@@ -152,7 +153,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
 /** Prints the answers onto the original form, flattens it and adds the signing record page. */
 export async function fillFormPdf(o: {
   original: Buffer; template: string; version: number; pilot: string; completedOn: string; result: 'pass' | 'fail';
-  fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[];
+  fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[]; brand?: Brand;
 }): Promise<Buffer> {
   const doc = await PDFDocument.load(o.original, { updateMetadata: false });
   doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('Pilot Binder');
@@ -214,6 +215,7 @@ export async function fillFormPdf(o: {
   const page = doc.addPage([595.28, 841.89]);
   let y = 800;
   const put = (t: string, size = 10, f: PDFFont = font, x = 42) => { page.drawText(clean(t), { x, y, size, font: f, maxWidth: 510 }); y -= size + 6; };
+  if (o.brand) { drawBrand(page, await embedLogo(doc, o.brand), o.brand.name, bold); y -= 30; }
   put('Signing record', 16, bold); y -= 4;
   put(`${o.template} (version ${o.version})`, 11, bold);
   put(`Pilot: ${o.pilot}`); put(`Date: ${fmt(o.completedOn)}`); put(`Result: ${o.result === 'pass' ? 'PASS' : 'NOT PASSED'}`);
@@ -231,7 +233,7 @@ export async function fillFormPdf(o: {
   }
   for (const s of o.signers) {
     if (y < 120) break;
-    put(`${signerLabel(s)}: ${s.name}, signed ${s.at.replace('T', ' ').slice(0, 16)} UTC`, 10, bold);
+    put(`${signerLabel(s)}: ${s.name}, signed ${localStamp(s.at)}`, 10, bold);
     if (s.how) put(s.how, 8);
     const img = await doc.embedPng(s.png);
     const k = Math.min(200 / img.width, 50 / img.height);

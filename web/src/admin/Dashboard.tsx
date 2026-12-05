@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Me, type Status } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, daysText, Loading, ProgressBar, StatusBadge, useLoad } from '../ui';
+import { fmt, daysText, Loading, ProgressBar, useLoad } from '../ui';
 
 interface Dash {
   on: string; counts: Record<string, number>;
@@ -12,6 +12,7 @@ interface Dash {
   pendingProfile: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
 }
+const DAY_COLOUR: Record<string, string> = { expired: 'var(--bad)', due30: 'var(--warn)' };
 type Win = 'all' | 'expired' | 'missing' | 'due30' | 'due90';
 
 export function Dashboard({ me }: { me: Me }) {
@@ -21,7 +22,7 @@ export function Dashboard({ me }: { me: Me }) {
   if (!data) return <Loading error={error} />;
   const c = data.counts;
   const kpis: [Win, string, number, string][] = [
-    ['expired', 'Expired', c.expired, 'Cannot be rostered'],
+    ['expired', 'Expired', c.expired, ''],
     ['missing', 'Assigned, not done', c.missing, `${new Set(data.missing.map((m) => m.pilotId)).size} binders being filled`],
     ['due30', 'Due in 30 days', c.due30, ''],
     ['due90', 'Due in 31 to 90 days', c.due60 + c.due90, ''],
@@ -39,7 +40,7 @@ export function Dashboard({ me }: { me: Me }) {
   return (
     <>
       <div className="row between">
-        <div><h1>Dashboard</h1><div className="muted small">Who and what expires, by day. Today is {fmt(data.on)}.</div></div>
+        <div><h1>Dashboard</h1><div className="muted small">Today is {fmt(data.on)}.</div></div>
         <label className="field" style={{ minWidth: 160 }}><span className="small">Look ahead</span>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
         </label>
@@ -57,13 +58,13 @@ export function Dashboard({ me }: { me: Me }) {
         {rows.length === 0 && binders.length === 0 ? <p className="muted">Nothing here.</p> : rows.length === 0 ? null : (
           <div style={{ overflowX: 'auto' }}>
             <table className="list">
-              <thead><tr><th>Date</th><th>Pilot</th><th>Item</th><th>Section</th><th>Status</th></tr></thead>
+              <thead><tr><th>Date</th><th>Pilot</th><th>Item</th><th>Section</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={`${r.pilotId}-${r.itemId}`} className="click" onClick={() => navigate(`/pilots/${r.pilotId}?item=${r.itemId}`)}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{r.date ? <>{fmt(r.date)}<div className="tiny muted">{daysText(r.days)}</div></> : <span className="muted">Not done</span>}</td>
-                    <td>{r.pilot}</td><td>{r.item}{!r.essential && <div className="tiny muted">Not essential</div>}</td><td className="small muted">{r.section}</td>
-                    <td><StatusBadge s={r.status} />{r.pending && <div className="tiny" style={{ marginTop: 4 }}>Renewal waiting for approval</div>}</td>
+                    {/* The date says it all: coloured by how soon, so a separate status column isn't needed. */}
+                    <td style={{ whiteSpace: 'nowrap' }}>{r.date ? <>{fmt(r.date)}<div className="tiny" style={{ color: DAY_COLOUR[r.status] ?? 'var(--muted)', fontWeight: r.status === 'expired' || r.status === 'due30' ? 600 : 400 }}>{r.status === 'expired' ? `Expired ${daysText(r.days)}` : daysText(r.days)}</div></> : <span className="muted">Not done</span>}</td>
+                    <td>{r.pilot}</td><td>{r.item}{!r.essential && <div className="tiny muted">Doesn't ground the pilot</div>}{r.pending && <div className="tiny" style={{ marginTop: 2, color: 'var(--info)' }}>Renewal waiting for approval</div>}</td><td className="small muted">{r.section}</td>
                   </tr>
                 ))}
               </tbody>
@@ -96,17 +97,32 @@ export function Dashboard({ me }: { me: Me }) {
   );
 }
 
+/** Two kinds of note for an admin: work for the office (approvals), and server items that are for IT. The IT
+ *  items are one line here, pointing at Admin tools, where each is listed with what to do. */
 function AdminAlerts({ d }: { d: Dash }) {
-  const notes: string[] = [];
-  if (d.counts.pending) notes.push(`${d.counts.pending} record${d.counts.pending === 1 ? '' : 's'} waiting for approval.`);
-  if (d.pendingProfile) notes.push(`${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve.`);
-  if (d.storage?.issues) notes.push(`${d.storage.issues} storage issue${d.storage.issues === 1 ? '' : 's'} to look at (Admin settings).`);
-  if (d.storage?.staged) notes.push(`${d.storage.staged} document${d.storage.staged === 1 ? '' : 's'} not yet copied to SharePoint; they retry automatically.`);
-  // Backup health (server side: lib/backupRun.ts backupHealth): failed, stale, or not copied off the server.
-  if (d.backup) for (const p of d.backup.problems) notes.push(p.message);
-  if (d.keyCopies) notes.push(d.keyCopies);
-  else if (!d.lastBackup) notes.push('No nightly backup has run yet.');
-  else if (d.lastBackup.ok === false || d.lastBackup.verified === false) notes.push(`Last backup (${fmtTime(d.lastBackup.at)}) failed: ${d.lastBackup.error ?? 'check the server log'}.`);
-  if (!notes.length) return null;
-  return <div className="card" style={{ borderColor: '#F4B5AE' }}><ul style={{ margin: 0, paddingLeft: 18 }}>{notes.map((n) => <li key={n} className="small">{n}</li>)}</ul></div>;
+  const office: { text: string; to: string }[] = [];
+  if (d.counts.pending) office.push({ text: `${d.counts.pending} record${d.counts.pending === 1 ? '' : 's'} waiting for approval`, to: '/approvals' });
+  if (d.pendingProfile) office.push({ text: `${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve`, to: '/approvals' });
+  let it = 0;
+  if (d.storage?.issues) it++;
+  if (d.storage?.staged) it++;
+  if (d.backup) it += d.backup.problems.length;
+  if (d.keyCopies) it++;
+  else if (!d.lastBackup || d.lastBackup.ok === false || d.lastBackup.verified === false) it++;
+  if (!office.length && !it) return null;
+  return (
+    <div className="col" style={{ gap: 8 }} data-testid="admin-alerts">
+      {office.length > 0 && (
+        <div className="flash" style={{ background: 'var(--info-bg)', color: '#1849A9' }}>
+          <span>{office.map((o, i) => <span key={o.text}>{i > 0 && ' · '}<button className="btn link" style={{ color: 'inherit', fontWeight: 600, textDecoration: 'underline' }} onClick={() => navigate(o.to)}>{o.text}</button></span>)}</span>
+        </div>
+      )}
+      {it > 0 && (
+        <div className="flash warn">
+          <span>{it} server item{it === 1 ? '' : 's'} for IT to look at (backups and storage).</span>
+          <button className="btn link small" onClick={() => navigate('/admin-tools')}>See Admin tools</button>
+        </div>
+      )}
+    </div>
+  );
 }

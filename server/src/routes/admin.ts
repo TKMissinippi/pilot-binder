@@ -1,5 +1,6 @@
 // Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
 import type { FastifyInstance } from 'fastify';
+import { auditSentence, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
@@ -415,7 +416,8 @@ export async function adminRoutes(app: FastifyInstance) {
     if (q.action) { where.push('action LIKE ?'); args.push(`${q.action}%`); }
     if (q.entity) { where.push('entity = ?'); args.push(q.entity); }
     if (q.entityId) { where.push('entity_id = ?'); args.push(q.entityId); }
-    return db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit);
+    const rows = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit) as AuditRow[];
+    return rows.map((r) => ({ ...r, text: auditSentence(db, r) }));
   });
   app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return verifyAuditChain(db); });
 

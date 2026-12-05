@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { Section, TagInfo, TrainingItem } from '../types';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
+import { carsGrounds } from '../cars';
 
 const RULES: [string, string][] = [['recurrent', 'Months from completion'], ['medical', 'Age-based medical (CAR 404.04)'], ['document', 'Date on document'], ['initial', 'Initial only'], ['evidence', 'Evidence only'], ['confirm', 'Rule to confirm']];
 
@@ -14,6 +15,7 @@ export function Training() {
   const [sec, setSec] = useState('');
   const [tagF, setTagF] = useState('');
   const [edit, setEdit] = useState<TrainingItem | 'new' | null>(null);
+  const [grounding, setGrounding] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   if (!items.data || !tags.data || !sections.data) return <Loading error={items.error ?? tags.error ?? sections.error} />;
   const tn = (id: number) => tags.data!.find((t) => t.id === id)?.name ?? '?';
@@ -21,10 +23,14 @@ export function Training() {
   return (
     <>
       <div className="row between">
-        <div><h1>Training and qualifications</h1><div className="muted small">A pilot needs an item when they hold any of its "any" tags and all of its "all" tags. Changes re-sync every pilot.</div></div>
+        <div><h1>Training and qualifications</h1><div className="muted small">What each pilot needs, and how long it lasts. Click an item to change it.</div></div>
         <button className="btn primary" onClick={() => setEdit('new')}>New training item</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
+      <section className="card row between" style={{ padding: '14px 20px' }}>
+        <div className="small"><b>{items.data.filter((i) => i.essential && i.active).length} of {items.data.filter((i) => i.active).length} items ground a pilot</b> when expired or missing (Crew currency uses this).</div>
+        <button className="btn" onClick={() => setGrounding(true)}>Choose which items ground a pilot</button>
+      </section>
       <section className="card row">
         <label className="field grow"><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <label className="field"><span className="small">Section</span><select value={sec} onChange={(e) => setSec(e.target.value)}><option value="">All sections</option>{sections.data.map((s) => <option key={s.id} value={s.id}>{s.num} {s.name}</option>)}</select></label>
@@ -33,20 +39,89 @@ export function Training() {
       <section className="card" style={{ overflowX: 'auto' }}>
         <div className="small muted">{list.length} of {items.data.length} items</div>
         <table className="list">
-          <thead><tr><th>Item</th><th>Section</th><th>Rule</th><th>Who needs it</th><th>Pilots</th></tr></thead>
+          <thead><tr><th>Item</th><th>Section</th><th>Rule</th><th>Who needs it</th><th>Grounds pilot</th><th>Pilots</th></tr></thead>
           <tbody>{list.map((i) => (
             <tr key={i.id} className="click" onClick={() => setEdit(i)}>
               <td><b>{i.name}</b><div className="tiny muted">{(i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Pilot sends it' : 'Office files it'}</div>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal (hidden from training captains)</div>}</td>
               <td className="small">{i.section_num} {i.section_name}</td><td className="small">{i.ruleLabel}</td>
-              <td className="small">{i.anyTags.length + i.allTags.length === 0 ? <span className="muted">Nobody yet (no tags)</span> : <>{i.anyTags.length ? `Any of ${i.anyTags.map(tn).join(', ')}` : 'Everyone'}{i.allTags.length ? ` with all of ${i.allTags.map(tn).join(', ')}` : ''}</>}</td>
+              <td className="small" title={i.anyTags.length > 2 ? `Any of ${i.anyTags.map(tn).join(', ')}` : undefined}>{i.anyTags.length + i.allTags.length === 0 ? <span className="muted">Nobody yet (no tags)</span> : whoNeeds(i, tags.data!)}</td>
+              <td className="small">{i.essential ? 'Yes' : <span className="muted">No</span>}</td>
               <td>{i.assigned}</td>
             </tr>
           ))}</tbody>
         </table>
       </section>
+      {grounding && <GroundingPicker items={items.data} onClose={() => setGrounding(false)} onDone={(m) => { setGrounding(false); setFlash(m); items.reload(); }} />}
       {edit && <ItemEditor item={edit === 'new' ? null : edit} all={items.data} tags={tags.data} sections={sections.data} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setFlash(m); items.reload(); }} />}
     </>
   );
+}
+
+/** Tick the items that ground a pilot. Starts from the current choice; one button fills in what the CARs say. */
+function GroundingPicker({ items, onClose, onDone }: { items: TrainingItem[]; onClose: () => void; onDone: (m: string) => void }) {
+  const list = items.filter((i) => i.active);
+  const [on, setOn] = useState(() => new Set(list.filter((i) => i.essential).map((i) => i.id)));
+  const { busy, err, run } = useAction();
+  const suggested = list.filter((i) => carsGrounds(i.name));
+  const flip = (id: number) => setOn((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const changed = list.filter((i) => i.essential !== on.has(i.id));
+  async function save() {
+    const r = await run(async () => {
+      for (const i of changed) {
+        await api.put(`/training/${i.id}`, { name: i.name, sectionId: i.section_id, rule: i.rule, months: i.rule === 'recurrent' ? i.months : null, strict: i.strict,
+          essential: on.has(i.id), personal: i.personal, active: i.active, manualRef: i.manual_ref, notes: i.notes, anyTags: i.anyTags, allTags: i.allTags, alternates: i.alternates, suppliedBy: i.suppliedBy });
+      }
+      return true;
+    });
+    if (r) onDone(`Saved. ${on.size} items now ground a pilot when expired or missing.`);
+  }
+  return (
+    <Modal title="Which items ground a pilot?" onClose={onClose} wide>
+      {err && <div className="flash err">{err}</div>}
+      <p className="small" style={{ margin: 0 }}>A ticked item that is expired or missing means the pilot can't be rostered. Unticked items still show as due or expired, and still get reminders, but don't ground anyone.</p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn" onClick={() => setOn(new Set(suggested.map((i) => i.id)))}>Tick what the CARs require ({suggested.length})</button>
+        <span className="tiny muted">A suggestion from the item names. Check it against your Operations Manual before saving.</span>
+      </div>
+      <div style={{ maxHeight: '55vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
+        {list.map((i) => {
+          const why = carsGrounds(i.name);
+          return (
+            <label key={i.id} className="check" style={{ padding: '10px 12px', borderTop: '1px solid var(--soft)', alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={on.has(i.id)} onChange={() => flip(i.id)} />
+              <span><b style={{ fontWeight: 500 }}>{i.name}</b> <span className="tiny muted">{i.section_num} {i.section_name}</span>
+                {why && <span className="tiny" style={{ display: 'block', color: 'var(--info)' }}>CARs: {why.reason}</span>}</span>
+            </label>
+          );
+        })}
+      </div>
+      <div className="row"><button className="btn primary" disabled={busy || changed.length === 0} onClick={save}>{busy ? 'Saving…' : `Save${changed.length ? ` (${changed.length} change${changed.length === 1 ? '' : 's'})` : ''}`}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+    </Modal>
+  );
+}
+
+/** "All pilots", "BE20 only", "BE20 and C550 Captains": a short answer instead of every position listed. The full
+ *  list is in the item's editor (and on hover). */
+export function whoNeeds(i: Pick<TrainingItem, 'anyTags' | 'allTags'>, tags: TagInfo[]): string {
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  const any = i.anyTags.map((id) => byId.get(id)).filter((t): t is TagInfo => !!t);
+  const all = i.allTags.map((id) => byId.get(id)?.name).filter(Boolean) as string[];
+  const withAll = all.length ? ` with ${all.join(' and ')}` : '';
+  if (!any.length) return `All pilots${withAll}`;
+  if (any.length === 1) return any[0].name + withAll;
+  // Positions are fleet tags (BE20 Captain, BE20 F/O...). Group what is picked by fleet.
+  const fleetTags = tags.filter((t) => t.fleet);
+  const fleets = [...new Set(fleetTags.map((t) => t.fleet!))].sort();
+  const picked = new Set(i.anyTags);
+  const whole = (f: string) => fleetTags.some((t) => t.fleet === f && picked.has(t.id)) && fleetTags.filter((t) => t.fleet === f && t.kind === 'combined').every((t) => picked.has(t.id));
+  const other = any.filter((t) => !t.fleet);
+  const touched = fleets.filter((f) => fleetTags.some((t) => t.fleet === f && picked.has(t.id)));
+  if (!touched.length) return `${any.slice(0, 2).map((t) => t.name).join(', ')} and ${any.length - 2} more${withAll}`;
+  if (fleets.every(whole) && !other.length) return `All pilots${withAll}`;
+  const parts = touched.map((f) => (whole(f) ? `${f} (all seats)` : `${f} (some seats)`));
+  if (other.length) parts.push(other.length === 1 ? other[0].name : `${other.length} other tags`);
+  const text = parts.length === 1 && touched.length === 1 && whole(touched[0]) ? `${touched[0]} only` : parts.join(', ');
+  return text + withAll;
 }
 
 function ItemEditor({ item, all, tags, sections, onClose, onDone }: { item: TrainingItem | null; all: TrainingItem[]; tags: TagInfo[]; sections: Section[]; onClose: () => void; onDone: (m: string) => void }) {
@@ -79,7 +154,7 @@ function ItemEditor({ item, all, tags, sections, onClose, onDone }: { item: Trai
         <label className="field"><span>Manual reference</span><input value={b.manualRef} onChange={(e) => setB({ ...b, manualRef: e.target.value })} placeholder="e.g. TPM 2.8.1" /></label>
       </div>
       {b.rule === 'recurrent' && <label className="check small"><input type="checkbox" checked={b.strict} onChange={(e) => setB({ ...b, strict: e.target.checked })} /> Strict: expires on the exact day (otherwise the 1st of the month after, with the 90-day renewal window)</label>}
-      <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Essential: the pilot is not legal to fly when it is expired or missing</label>
+      <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Grounds the pilot: they can't be rostered when it is expired or missing</label>
       <label className="check small"><input type="checkbox" checked={b.personal} onChange={(e) => setB({ ...b, personal: e.target.checked })} /> Personal (medical or identity): hidden from training captains</label>
       <label className="field"><span>Who files it <span className="hint">splits the pilot's list into "you send these" and "the office does these"</span></span>
         <select value={b.suppliedBy ?? ''} onChange={(e) => setB({ ...b, suppliedBy: (e.target.value || null) as 'pilot' | 'office' | null })}>

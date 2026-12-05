@@ -43,7 +43,7 @@ export function Tags() {
   return (
     <>
       <div className="row between">
-        <div><h1>Tags and positions</h1><div className="muted small">Give pilots independent tags (an aircraft, a seat, a department). Combined tags are made of them: BE20 + Captain gives BE20 Captain automatically.</div></div>
+        <div><h1>Tags and positions</h1><div className="muted small">Tags decide what each pilot needs. BE20 + Captain makes BE20 Captain automatically.</div></div>
         <div className="row"><button className="btn" onClick={() => setEdit('new-independent')}>New tag</button><button className="btn primary" onClick={() => setEdit('new-combined')}>Combine tags</button></div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />

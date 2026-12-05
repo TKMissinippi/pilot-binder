@@ -25,7 +25,7 @@ h1 { font-size: 26px; margin: 0; } h2 { font-size: 18px; margin: 0; } h3 { font-
 .field input, .field select, .field textarea { min-height: 44px; padding: 8px 12px; border: 1px solid #C9CFD8; border-radius: 8px; background: #fff; color: var(--ink); font-size: 16px; }
 .field textarea { min-height: 90px; }
 .field .hint { color: var(--muted); font-size: 12px; font-weight: 400; }
-.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; } .check input { width: 20px; height: 20px; margin-top: 1px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; } .check input { width: 20px; height: 20px; margin-top: 1px; flex: none; }
 .badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .b-expired, .b-missing { background: var(--bad-bg); color: var(--bad); }
 .b-due30 { background: var(--warn-bg); color: var(--warn); } .b-due60, .b-due90 { background: #FFF6E0; color: #93370D; }
@@ -255,3 +255,27 @@ input[type=file] { max-width: 100%; }
 .health-icon { width: 28px; height: 28px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
 .health-icon.ok { background: var(--ok-bg); color: var(--ok); } .health-icon.warn { background: var(--warn-bg); color: var(--warn); }
 .health-icon.fail { background: var(--bad-bg); color: var(--bad); } .health-icon.off { background: var(--grey-bg); color: var(--muted); }
+/* "How was this worked out?" under an expiry date */
+details.how { margin-top: 4px; }
+details.how summary { cursor: pointer; color: var(--link); font-size: 12px; min-height: 24px; display: list-item; }
+details.how .steps, details.how > div { margin-top: 4px; }
+/* Binder sections: what the dots mean */
+.sec-key { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 10px 4px; margin-top: 6px; border-top: 1px solid var(--soft); font-size: 12px; color: var(--muted); }
+.sec-key span { display: inline-flex; align-items: center; gap: 5px; }
+.sec-key .dot { width: 8px; height: 8px; border-radius: 4px; }
+/* Fingers, not a mouse (iPad, phone): every button at least 44px tall. */
+@media (pointer: coarse) {
+  .btn.small, .thumb .btn.small, .chip, .seg button, .book-tab, table.list .cell-select { min-height: 44px; }
+  .btn.link.small { min-height: 44px; }
+}
+/* Users and access on narrower screens (iPad portrait): each person is one block, with their buttons on a line of
+   their own under the name, role and sign-in, so nothing runs off the right edge. */
+@media (max-width: 1100px) {
+  table.list.users thead tr, table.list.users tbody tr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 1fr); }
+  table.list.users thead th:last-child { display: none; }
+  table.list.users tbody td { border-bottom: 0; }
+  table.list.users tbody tr { border-bottom: 1px solid var(--soft); }
+  table.list.users td.actions { grid-column: 1 / -1; width: auto; padding-top: 0; }
+  table.list.users td.actions > div { flex-wrap: wrap; justify-content: flex-start; white-space: normal; }
+  table.list.users .cell-row { flex-wrap: wrap; }
+}

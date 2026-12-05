@@ -27,8 +27,12 @@ test('dashboard tiles match the binders and filter the list', async ({ browser }
   const health = (await api.get('/dashboard')).backup;
   expect(health).toBeDefined();
   const notes = [...health.problems.map((p: any) => p.message), ...((await api.get('/dashboard')).keyCopies ? [(await api.get('/dashboard')).keyCopies] : [])];
-  if (notes.length) for (const n of notes) await expect(page.getByText(n)).toBeVisible();
-  else await expect(page.getByText(/backup/i)).toHaveCount(0);
+  // Server items are for IT: one line on the dashboard, each listed in full on Admin tools.
+  if (notes.length) {
+    await expect(page.getByText(/server items? for IT to look at/)).toBeVisible();
+    await page.getByRole('button', { name: 'See Admin tools' }).click();
+    for (const n of notes) await expect(page.getByText(n).first()).toBeVisible();
+  } else await expect(page.getByText(/backup/i)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -50,7 +54,7 @@ test('crew currency: legal means every essential item is current', async ({ brow
   for (const r of rows) for (const f of r.fleets) expect(f.legal).toBe(r.blockers.length === 0);
   await page.goto('/currency');
   const legal = rows.filter((r) => r.blockers.length === 0).length;
-  await expect(page.getByText(`Showing ${legal} of ${rows.length} legal`)).toBeVisible();
+  await expect(page.getByText(`${legal} of ${rows.length} ready today`)).toBeVisible();
   await page.getByRole('combobox', { name: 'Fleet' }).selectOption('BE20');
-  await expect(page.getByText(/Showing \d+ of \d+ legal/)).toBeVisible();
+  await expect(page.getByText(/\d+ of \d+ ready today/)).toBeVisible();
 });

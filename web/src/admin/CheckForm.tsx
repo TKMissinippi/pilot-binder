@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
-import { Loading, useAction, useLoad, todayIso, fmt } from '../ui';
+import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt } from '../ui';
 
 // The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question.
 const PASS = /^(pass|passed|satisfactory|sat|competent|yes)\b/i;
@@ -139,7 +139,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
               {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
               {multi && <li>The last signature ({steps[steps.length - 1]}) also approves the record.</li>}
             </ul>
-            {res === 'pass' && calc && calc.steps.length > 0 && <ol className="steps">{calc.steps.map((s) => <li key={s}>{s}</li>)}</ol>}
+            {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
           </div>
           <div className="split">
             <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span><SignaturePad ref={examiner} label="Examiner signature" /></div>
