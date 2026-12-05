@@ -9,6 +9,7 @@ import { guard, idParam, HttpError } from './util.js';
 import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
+import { suppliedByOf } from '../lib/binder.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const RecordBody = z.object({
@@ -22,20 +23,26 @@ export async function recordRoutes(app: FastifyInstance) {
   const { db, key } = ctx;
   const g = guard(ctx);
 
+  /** Attaching an existing document needs the same permission as opening it, so nobody reaches a document (or the
+   *  text read from it) by attaching it to a record of an item they cover. */
+  const attachable = (a: Actor, documentId: number, pilotId: number) => {
+    const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(documentId) as { pilot_id: number } | undefined;
+    if (!d || d.pilot_id !== pilotId) throw new HttpError(400, 'That document belongs to someone else.');
+    if (!mayOpenDocument(db, ctx.policy, a, documentId)) throw new HttpError(403, 'You can only attach a document you are allowed to open.');
+  };
+
   app.post('/records/preview', async (req) => {
     const b = RecordBody.parse(req.body);
     g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
-    return previewExpiry(db, key, b);
+    return previewExpiry(db, key, b, { whatIf: true });
   });
 
   app.post('/records', async (req) => {
     const b = RecordBody.parse(req.body);
     const a = g.allow(req, 'record.create', { pilotId: b.pilotId, itemId: b.itemId });
+    if (a.role === 'pilot' && suppliedByOf(db, b.itemId) !== 'pilot') throw new HttpError(403, 'The office files this item, so it is entered by the office.');
     if (b.overrideExpiry) g.allow(req, 'record.override', { pilotId: b.pilotId, itemId: b.itemId });
-    if (b.documentId) {
-      const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(b.documentId) as { pilot_id: number } | undefined;
-      if (!d || d.pilot_id !== b.pilotId) throw new HttpError(400, 'That document belongs to someone else.');
-    }
+    if (b.documentId) attachable(a, b.documentId, b.pilotId);
     const r = createRecord(db, key, b, a.id);
     g.log(req, 'record.created', 'record', r.id, { pilotId: b.pilotId, itemId: b.itemId, completedOn: b.completedOn, expiresOn: r.expiresOn, override: b.overrideReason ?? undefined });
     return r;
@@ -86,15 +93,14 @@ export async function recordRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const { r, c } = recordCtx(id);
     const a = g.allow(req, 'record.create', c);
+    // A pilot corrects only what they send themselves; checks and training the office files are corrected by staff.
+    if (a.role === 'pilot' && suppliedByOf(db, r.item_id) !== 'pilot') throw new HttpError(403, 'The office files this item, so ask the office to correct it.');
     const b = RecordBody.omit({ pilotId: true, itemId: true }).partial().parse(req.body);
     if (b.overrideExpiry) g.allow(req, 'record.override', c);
     if (r.status !== 'approved') throw new HttpError(400, 'Only an approved record can be corrected. A pending one can be sent back instead.');
     if ((db.prepare('SELECT status FROM pilots WHERE id = ?').get(r.pilot_id) as { status: string }).status !== 'active') throw new HttpError(400, 'This binder is offboarded and read-only.');
     if (db.prepare("SELECT 1 FROM records WHERE replaces_id = ? AND status = 'pending'").get(id)) throw new HttpError(409, 'A correction of this record is already waiting for approval.');
-    if (b.documentId) {
-      const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(b.documentId) as { pilot_id: number } | undefined;
-      if (!d || d.pilot_id !== r.pilot_id) throw new HttpError(400, 'That document belongs to someone else.');
-    }
+    if (b.documentId) attachable(a, b.documentId, r.pilot_id);
     const out = db.transaction(() => correctRecord(db, key, id, b, a.id))();
     g.log(req, 'record.correction_created', 'record', out.id, { replaces: id, pilotId: r.pilot_id, itemId: r.item_id });
     return out;

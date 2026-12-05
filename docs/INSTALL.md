@@ -4,6 +4,8 @@ Pilot Binder installs like any Windows server software: one installer, then a se
 
 **Nothing is downloaded during install or upgrade.** The installer holds everything: its own Node.js runtime (checked against nodejs.org's published hashes when the release was built), the WinSW service wrapper (pinned by hash), every library, and the language data for reading text in scans. The automated tests install it on a clean Windows Server with the internet blocked for everything it runs.
 
+To try a test version on your own PC first, without a server, see [TEST-IN-SANDBOX.md](TEST-IN-SANDBOX.md).
+
 ## What you need
 
 | Item | Notes |

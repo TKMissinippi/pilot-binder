@@ -9,7 +9,7 @@ interface Dash {
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
   /** Binders with items still not done: one line per pilot instead of one per item. */
   progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
-  pendingProfile: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
+  pendingProfile: number; pendingForYou: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
 }
 const DAY_COLOUR: Record<string, string> = { expired: 'var(--bad)', due30: 'var(--warn)' };
@@ -101,7 +101,11 @@ export function Dashboard({ me }: { me: Me }) {
  *  items are one line here, pointing at Admin tools, where each is listed with what to do. */
 function AdminAlerts({ d }: { d: Dash }) {
   const office: { text: string; to: string }[] = [];
-  if (d.counts.pending) office.push({ text: `${d.counts.pending} record${d.counts.pending === 1 ? '' : 's'} waiting for approval`, to: '/approvals' });
+  // Matches the approval queue's badge: what this person can approve. The rest wait for someone else (for example
+  // records this person entered), said separately so the two numbers never seem to disagree.
+  const others = Math.max(0, d.counts.pending - d.pendingForYou);
+  if (d.pendingForYou) office.push({ text: `${d.pendingForYou} record${d.pendingForYou === 1 ? '' : 's'} for you to approve${others ? ` (${others} more waiting for someone else)` : ''}`, to: '/approvals' });
+  else if (others) office.push({ text: `${others} record${others === 1 ? ' is' : 's are'} waiting for someone else to approve`, to: '/approvals' });
   if (d.pendingProfile) office.push({ text: `${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve`, to: '/approvals' });
   let it = 0;
   if (d.storage?.issues) it++;

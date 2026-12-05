@@ -118,9 +118,17 @@ export function formAllowsDocument(db: DB, a: Actor, documentId: number | null |
   const wf = formOfDocument(db, documentId);
   return !wf || mayView(db, a, wf);
 }
-/** As formAllowsDocument, and also for someone who may approve the pending record the document is attached to:
- *  an approver always sees what they approve. */
+/** Whether this person may open (or search, or see text read from) a document: the one check every route uses.
+ *  The binder's rules apply to every record the document is attached to, and a loose document (no record) is
+ *  open to a training captain or pilot only if they uploaded it. Then the form it came from, if any, must allow
+ *  it, except that someone who may approve the pending record it is attached to always sees what they approve. */
 export function mayOpenDocument(db: DB, policy: Policy, a: Actor, documentId: number | null | undefined): boolean {
+  if (documentId == null) return true;
+  const d = db.prepare('SELECT pilot_id, uploaded_by FROM documents WHERE id = ?').get(documentId) as { pilot_id: number; uploaded_by: number | null } | undefined;
+  if (!d) return false;
+  const itemIds = (db.prepare('SELECT DISTINCT item_id FROM records WHERE document_id = ?').all(documentId) as { item_id: number }[]).map((r) => r.item_id);
+  if (!policy.canSeeDocumentOf(a, d.pilot_id, itemIds)) return false;
+  if (!itemIds.length && (a.role === 'training_captain' || a.role === 'pilot') && d.uploaded_by !== a.id) return false;
   if (formAllowsDocument(db, a, documentId)) return true;
   const r = db.prepare("SELECT pilot_id, item_id, entered_by FROM records WHERE document_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").get(documentId) as { pilot_id: number; item_id: number; entered_by: number } | undefined;
   return !!r && policy.can(a, 'record.approve', { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } });

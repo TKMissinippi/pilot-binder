@@ -8,7 +8,7 @@ export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}
 export const daysText = (n: number | null | undefined) => (n == null ? '' : n === 0 ? 'today' : n > 0 ? `in ${n} day${n === 1 ? '' : 's'}` : `${-n} day${n === -1 ? '' : 's'} ago`);
 
 export const STATUS_LABEL: Record<Status, string> = {
-  expired: 'Expired', due30: 'Due in 30 days', due60: 'Due in 60 days', due90: 'Due in 90 days', current: 'Current',
+  expired: 'Expired', due30: 'Within 30 days', due60: 'Within 60 days', due90: 'Within 90 days', current: 'Current',
   on_file: 'On file', confirm: 'Rule to confirm', missing: 'Not done', pending: 'Waiting for approval', na: 'Not applicable',
 };
 export const StatusBadge = ({ s, label }: { s: Status; label?: string }) => <span className={`badge b-${s}`}>{label ?? STATUS_LABEL[s]}</span>;
