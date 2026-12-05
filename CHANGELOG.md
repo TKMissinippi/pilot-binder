@@ -5,7 +5,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ## Unreleased
 
 ### Changed (Taiyo, 5 December)
-- **Medevac on any aircraft**: the Medevac tag now makes someone a medevac pilot whatever they fly, and assigns the medevac training (aeromedical certificate and exam, respirator, G1–G5, Blaze 200, OB-30). Before, it only did anything for BE20 Captain and BE20 F/O. The Training Master import reads MED rows the same way.
+- **Medevac on any aircraft**: the Medevac tag now makes someone a medevac pilot whatever position they fly, and assigns the medevac training (aeromedical certificate and exam, respirator, G1–G5, Blaze 200, OB-30). Before, it only did anything for BE20 Captain and BE20 F/O. The Training Master import reads MED rows the same way.
 - **Aeromedical licence – Pilot 2026** replaces the medevac-only "Aeromedical licence" and is required for every pilot. Records already filed under the old name stay with it.
 - Existing databases are moved over once on the next start, and pilots' training is re-synced (when auto-sync is on).
 

@@ -41,9 +41,13 @@ describe('catalog update: Medevac on any aircraft, Aeromedical licence – Pilot
     expect((db.prepare('SELECT name FROM training_items WHERE id = ?').get(lic) as { name: string }).name).toBe(AEROMED_PILOT_2026);
     expect(active(db, jet)).toEqual([AEROMED_PILOT_2026, 'G1 Critical Incident Reporting']);
     expect(active(db, plain)).toEqual([AEROMED_PILOT_2026]);
+    // The old licence is gone from every tag, Medevac included: the new one hangs on the eight positions only.
+    expect(db.prepare("SELECT COUNT(*) n FROM training_items WHERE name = 'Aeromedical licence'").get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) n FROM item_all_tags WHERE item_id = ?').get(lic)).toEqual({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) n FROM item_any_tags WHERE item_id = ?').get(lic)).toEqual({ n: 8 });
     // Remembered: an admin who later edits the items is not overridden on the next start.
-    db.prepare("INSERT INTO item_any_tags SELECT i.id, t.id FROM training_items i, tags t WHERE i.name = 'G1 Critical Incident Reporting' AND t.name = 'BE20 Captain'").run();
+    db.prepare("DELETE FROM item_any_tags WHERE item_id = (SELECT id FROM training_items WHERE name = 'G1 Critical Incident Reporting') AND tag_id = (SELECT id FROM tags WHERE name = 'C208B F/O')").run();
     applyCatalogUpdates(db);
-    expect(db.prepare("SELECT COUNT(*) n FROM item_any_tags a JOIN training_items i ON i.id = a.item_id WHERE i.name = 'G1 Critical Incident Reporting'").get()).toEqual({ n: 1 });
+    expect(db.prepare("SELECT COUNT(*) n FROM item_any_tags a JOIN training_items i ON i.id = a.item_id WHERE i.name = 'G1 Critical Incident Reporting'").get()).toEqual({ n: 7 });
   });
 });
