@@ -103,8 +103,9 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     const token = req.cookies[cookieName];
     const sess = getSession(ctx.db, token);
     if (sess) { req.actor = actorFor(ctx.db, sess.user_id); req.sessionToken = token; }
-    // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists.
-    else if (!req.url.startsWith('/api/auth/')) throw new HttpError(401, 'Please sign in.');
+    // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists. The one
+    // exception is an outside signer's form link (routes/forms.ts), which checks its own one-time token and emailed code.
+    else if (!req.url.startsWith('/api/auth/') && !req.url.startsWith('/api/outside/')) throw new HttpError(401, 'Please sign in.');
   });
 
   app.setErrorHandler((err: any, req, reply) => {

@@ -175,4 +175,77 @@ describe('sign-off steps', () => {
     // Approved: from now on only the people the form allows.
     expect((await s.chief.get(`/api/documents/${r.body.documentId}`)).status).toBe(403);
   });
+
+  it('the candidate signs their own step in the pilot app; nobody else can', async () => {
+    const s = await setup();
+    await twoSteps(s, { steps: [{ name: 'Examiner', who: who({ roles: ['training_captain'] }) }, { name: 'Candidate', who: { ...who({}), candidate: true } }] });
+    const sid = (await s.tc.post('/api/forms/submissions', step1(s))).body.submissionId;
+    const other = t.addPilot('Other Pilot', ['BE20 Captain']);
+    const otherC = await t.login(other.email);
+    expect((await otherC.get('/api/forms/inbox')).body.toSign).toEqual([]);
+    expect((await otherC.get(`/api/forms/submissions/${sid}`)).status).toBe(403);
+    expect((await s.tc.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: {}, signature: signature() })).body.error).toMatch(/signed by the pilot, in their app/);
+    const pat = await t.login(s.p.email);
+    expect((await pat.get('/api/forms/inbox')).body.toSign.map((x: any) => [x.id, x.stepName])).toEqual([[sid, 'Candidate']]);
+    expect((await pat.get(`/api/forms/submissions/${sid}`)).body).toMatchObject({ canSign: true, step: 1, data: { aircraft: 'BE20 C-DEMO' } });
+    const fin = await pat.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: { comments: 'Thanks for the check.' }, signature: signature() });
+    expect(fin.body).toMatchObject({ final: true, approved: false });   // a pilot never approves; it waits for a second person
+    expect(t.db.prepare('SELECT status FROM records WHERE id = ?').get(fin.body.recordId)).toEqual({ status: 'pending' });
+    const [, p2] = await textOf((await t.ctx.docs.read(fin.body.documentId))!.data);
+    expect(p2).toMatch(/Candidate: Pat Example, signed/);
+  });
+
+  it('an outside person signs by a one-time link and an emailed code, or in person on the tablet', async () => {
+    const s = await setup();
+    const bad = await s.admin.put(`/api/forms/templates/${s.id}`, { name: s.tpl.name, itemId: s.ppc, fields: s.tpl.fields,
+      workflow: { steps: [{ name: 'Inspector', who: { ...who({}), outside: true } }, { name: 'Mixed', who: { ...who({ roles: ['chief_pilot'] }), outside: true } }], view: who({}) } });
+    expect(bad.body.error).toMatch(/an outside person's step is theirs alone/);
+    expect(bad.body.error).toMatch(/Step 1 is started by staff/);
+    await twoSteps(s, { steps: [{ name: 'Examiner', who: who({ roles: ['training_captain'] }) }, { name: 'Inspector', who: { ...who({}), outside: true } }] });
+    const sid = (await s.tc.post('/api/forms/submissions', step1(s))).body.submissionId;
+    expect((await s.tc.get('/api/forms/inbox')).body.toSign).toMatchObject([{ id: sid, outside: true }]);
+    // Only an admin or someone who signed an earlier step brings the outsider in.
+    expect((await s.chief.post(`/api/forms/submissions/${sid}/invite`, { name: 'Ina Spector', email: 'ina@inspect.example' })).status).toBe(403);
+    expect((await s.tc.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: {}, signature: signature() })).body.error).toMatch(/Type the name/);
+    const inv = await s.tc.post(`/api/forms/submissions/${sid}/invite`, { name: 'Ina Spector', email: 'ina@inspect.example' });
+    expect(inv.body).toMatchObject({ emailed: true });
+    const mail = t.mailer.sent.find((m) => m.to === 'ina@inspect.example')!;
+    expect(mail.subject).toBe('Please sign: DEMO PPC for Pat Example');
+    const token = mail.text.match(/outside-sign#([\w-]+)/)![1];
+    expect(t.db.prepare('SELECT COUNT(*) n FROM form_invites WHERE token_hash = ?').get(token)).toEqual({ n: 0 });   // only its hash is kept
+
+    // No account: the link, then the emailed code.
+    const anon = async (u: string, payload: unknown) => { const r = await t.app.inject({ method: 'POST', url: `/api${u}`, headers: { 'x-pb-request': '1' }, payload: payload as any }); return { status: r.statusCode, body: r.json() }; };
+    expect((await anon('/outside/form', { token: 'x'.repeat(43) })).status).toBe(410);
+    expect((await anon('/outside/form', { token })).body).toMatchObject({ verified: false, name: 'Ina Spector', email: 'i••@inspect.example', pilot: 'Pat Example', stepName: 'Inspector' });
+    expect((await anon('/outside/sign', { token, signature: signature() })).status).toBe(401);
+    expect((await anon('/outside/code', { token })).body).toEqual({ sent: true });
+    expect((await anon('/outside/code', { token })).status).toBe(429);           // once every 30 seconds
+    const code = t.mailer.sent.filter((m) => m.to === 'ina@inspect.example').at(-1)!.text.match(/Your code is (\d{6})/)![1];
+    expect((await anon('/outside/verify', { token, code: code === '000000' ? '111111' : '000000' })).status).toBe(400);
+    expect((await anon('/outside/verify', { token, code })).body).toEqual({ ok: true });
+    const view = (await anon('/outside/form', { token })).body;
+    expect(view).toMatchObject({ verified: true, step: 1, data: { aircraft: 'BE20 C-DEMO' } });
+    expect(view.fields.map((f: any) => f.key)).toContain('aircraft');
+    const fin = await anon('/outside/sign', { token, data: {}, signature: signature() });
+    expect(fin.body).toEqual({ final: true, waitingFor: null });
+    expect((await anon('/outside/form', { token })).status).toBe(410);         // used once
+    const sig = t.db.prepare("SELECT name, email, user_id, invite_id FROM form_signatures WHERE submission_id = ? AND step = 1").get(sid) as any;
+    expect(sig).toMatchObject({ name: 'Ina Spector', email: 'ina@inspect.example', user_id: null });
+    expect(sig.invite_id).toBeTruthy();
+    const rec = t.db.prepare('SELECT status FROM records WHERE form_submission_id = ?').get(sid);
+    expect(rec).toEqual({ status: 'pending' });                                 // an outsider never approves records
+    const labels = (t.db.prepare("SELECT actor_label FROM audit_log WHERE entity = 'form_submission' AND entity_id = ?").all(String(sid)) as { actor_label: string }[]).map((r) => r.actor_label);
+    expect(labels).toContain('outside signer: Ina Spector <ina@inspect.example>');
+    const sub = t.db.prepare('SELECT document_id FROM form_submissions WHERE id = ?').get(sid) as any;
+    const [, p2] = await textOf((await t.ctx.docs.read(sub.document_id))!.data);
+    expect(p2).toMatch(/Inspector: Ina Spector, signed/);
+
+    // In person: the examiner hands over the tablet; they are recorded as the witness.
+    const sid2 = (await s.tc.post('/api/forms/submissions', step1(s))).body.submissionId;
+    const r2 = await s.tc.post(`/api/forms/submissions/${sid2}/sign`, { step: 1, data: {}, signature: signature(), outsider: { name: 'Ina Spector', email: '' } });
+    expect(r2.body).toMatchObject({ final: true });
+    expect(t.db.prepare('SELECT s.name, u.email AS witness FROM form_signatures s JOIN users u ON u.id = s.witness_id WHERE s.submission_id = ? AND s.step = 1').get(sid2))
+      .toEqual({ name: 'Ina Spector', witness: 'tc@x.ca' });
+  });
 });

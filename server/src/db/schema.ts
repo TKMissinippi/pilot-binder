@@ -341,4 +341,20 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX form_signatures_sub ON form_signatures(submission_id);
   `,
+  // 11: outside signers. A step signed by someone without an account (for example an inspector), invited for that one
+  // form: a one-time link (only its hash is kept) and a code emailed when the link is opened. Or signed in person on a
+  // staff member's tablet, who is recorded as the witness.
+  `
+  CREATE TABLE form_invites (
+    id INTEGER PRIMARY KEY, submission_id INTEGER NOT NULL REFERENCES form_submissions(id), step INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL,
+    code_hash TEXT, code_expires_at TEXT, codes_sent INTEGER NOT NULL DEFAULT 0, code_sent_at TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+    verified_until TEXT, used_at TEXT, revoked_at TEXT, expires_at TEXT NOT NULL,
+    created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
+  );
+  CREATE INDEX form_invites_sub ON form_invites(submission_id);
+  ALTER TABLE form_signatures ADD COLUMN invite_id INTEGER REFERENCES form_invites(id);
+  ALTER TABLE form_signatures ADD COLUMN email TEXT;
+  ALTER TABLE form_signatures ADD COLUMN witness_id INTEGER REFERENCES users(id);
+  `,
 ];
