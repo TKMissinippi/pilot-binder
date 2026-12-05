@@ -13,6 +13,7 @@ import { Tags } from './Tags';
 import { Requirements } from './Requirements';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
+import { AccessLevels } from './AccessLevels';
 import { Backscan } from './Backscan';
 import { FormTemplates } from './FormTemplates';
 import { Import } from './Import';
@@ -40,6 +41,7 @@ const ALL: Screen[] = [
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
+  { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access', blurb: 'What each kind of access can do: who approves what, who enters records, who onboards pilots.' },
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training', blurb: 'Tick what each aircraft, seat, position or extra such as Medevac requires. Review who is affected before saving.' },
   { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
@@ -92,6 +94,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/requirements': page = <Requirements />; break;
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;
+    case '/access-levels': page = <AccessLevels />; break;
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;

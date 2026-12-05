@@ -1,6 +1,8 @@
 // A pilot's whole life in the binder: onboard with tags, records with uploads, approval by someone else,
 // history, tag changes that auto-sync, the audit pack, offboarding to the archive, and reinstating.
-import { test, expect, ADMIN, CHIEF, anon, fmt, pageAs, signIn, tinyPdf, uniq } from '../lib';
+import { test, expect, ADMIN, CHIEF, anon, fmt, pageAs, signIn, tinyPdf, uniq, adminsNeedSomeoneElse } from '../lib';
+
+adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
 
 test('onboard, record with upload, approve, history, tags, audit pack, offboard, reinstate', async ({ browser }) => {
   test.setTimeout(120_000);

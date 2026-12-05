@@ -19,11 +19,13 @@ import { previewReminders, previewByPerson, runReminders, emailLog } from '../li
 import { FLEETS } from '../lib/sections.js';
 import { accessOf, setAccess, fleetChoices, type Access } from '../security/access.js';
 import { makeActor, primaryRole, ROLE_RANK } from '../security/permissions.js';
+import { AREAS, LEVEL_ROLES, describeLevels, setLevels } from '../security/levels.js';
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
 import path from 'node:path';
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
 type Role = z.infer<typeof Role>;
+const ROLE_LABELS: Record<Role, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Pilot', auditor: 'Auditor' };
 const Fleet = z.enum(FLEETS).nullable().optional();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -77,6 +79,28 @@ export async function adminRoutes(app: FastifyInstance) {
     return { roles: ROLE_RANK.filter((r) => roles.includes(r)), fleets };
   }
   const sameAccess = (x: Access, y: Access) => x.roles.join() === y.roles.join() && [...x.fleets].sort().join() === [...y.fleets].sort().join();
+
+  // ---------- Access levels: what each kind of access can do ----------
+  app.get('/access-levels', async (req) => {
+    g.allow(req, 'users.manage');
+    const people = (role: Role) => (db.prepare("SELECT id FROM users WHERE status != 'disabled'").all() as { id: number }[])
+      .filter((u) => (role === 'pilot' ? !!db.prepare("SELECT 1 FROM pilots WHERE user_id = ? AND status = 'active'").get(u.id) : accessOf(db, u.id).roles.includes(role))).length;
+    const rules = describeLevels(db);
+    return {
+      areas: AREAS,
+      roles: LEVEL_ROLES.map((role) => ({ role, people: people(role), choices: rules.filter((r) => r.byRole[role].choices.length > 0).length })),
+      rules,
+    };
+  });
+  app.put('/access-levels/:role', async (req) => {
+    g.allow(req, 'users.manage');
+    const role = Role.parse((req.params as { role: string }).role);
+    const b = z.object({ values: z.record(z.string().max(40), z.string().max(40)) }).parse(req.body);
+    let changes;
+    try { changes = setLevels(db, role, b.values); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    if (changes.length) g.log(req, 'access.levels_changed', 'settings', 'access.levels', { role, roleLabel: ROLE_LABELS[role], changes });
+    return { ok: true, changes };
+  });
 
   const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
   /** Emails a sign-in link. Says honestly whether it was delivered: if not, the admin is shown the link to pass on. */

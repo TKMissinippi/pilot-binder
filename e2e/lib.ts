@@ -155,3 +155,11 @@ export async function tagId(api: Api, name: string): Promise<number> {
   if (!t) throw new Error(`No tag ${name}`);
   return t.id;
 }
+
+/** For a file whose tests are about the second pair of eyes: sets admins to "needs someone else" (Access levels)
+ *  for each test and puts the shipped setting back afterwards. As shipped, an admin approves their own entries. */
+export function adminsNeedSomeoneElse() {
+  const set = async (v: 'no' | 'yes') => { await (await signIn(ADMIN)).put('/access-levels/admin', { values: { approveOwn: v } }); };
+  test.beforeEach(() => set('no'));
+  test.afterEach(() => set('yes'));
+}

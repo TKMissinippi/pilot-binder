@@ -68,7 +68,9 @@ export function auditSentence(db: DB, r: AuditRow): string {
   const verb = VERB[r.action] ?? r.action.replace(/[._]/g, ' ');
   const who = r.actor_label.replace(/^outside signer: (.*) <.*>$/, '$1 (outside signer)');
   const what = subject(db, r, d);
-  const extra = r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}`
+  if (r.action === 'access.levels_changed' && Array.isArray(d?.changes))
+    return `${who} changed what ${d.roleLabel ?? d.role} can do: ${d.changes.map((c: any) => `${c.label} from "${c.from}" to "${c.to}"`).join('; ')}.`;
+  const extra = r.action === 'record.approved' && d?.ownEntry ? ' (entered and approved by the same person)' : r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}`
     : r.action === 'tag.requirements_changed' && d?.reason ? `${String(d.reason).replace(/^Requirements changed/, '')}. ${d.autoSync === false ? 'Auto-sync is off: binders change on Sync training now' : `${d.pilotsChanged} ${d.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced`}, no records deleted`
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
   const body = verb.includes('{s}') ? verb.replace(' {s}', what ? ` ${what}` : '') : `${verb}${what ? ` ${what}` : ''}`;

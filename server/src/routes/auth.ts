@@ -102,6 +102,8 @@ export async function authRoutes(app: FastifyInstance) {
     const unread = (db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND channel = \'app\' AND read_at IS NULL').get(a.id) as { n: number }).n;
     return {
       ...a, email: u.email, twoStep: !!u.totp_enabled, unread,
+      // What the screens offer; every one is checked again on the server when used.
+      can: { onboard: app.ctx.policy.can(a, 'pilots.onboard'), approveProfile: app.ctx.policy.can(a, 'pilot.approveProfile'), approveOwnEntries: app.ctx.policy.approvesOwnEntries(a) },
       settings: { idleMinutes: s.idleMinutes, pilotsCanSeeDocs: s.pilotsCanSeeDocs, pilotsCanUpload: s.pilotsCanUpload, pilotsCanEditProfile: s.pilotsCanEditProfile },
       storage: cfg.storage.kind,
     };
