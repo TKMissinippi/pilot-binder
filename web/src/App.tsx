@@ -6,6 +6,7 @@ import { Welcome } from './pages/Welcome';
 import { Forgot } from './pages/Forgot';
 import { AdminShell } from './admin/Shell';
 import { Loading } from './ui';
+import { Setup, isSetupPath } from './setup/Setup';
 
 export function App() {
   const path = usePath();
@@ -30,6 +31,7 @@ export function App() {
 
   if (path.startsWith('/welcome')) return <Welcome />;
   if (path.startsWith('/forgot')) return <Forgot />;
+  if (isSetupPath(path)) return <Setup />;
   if (me === undefined) return <div className="center-page"><div className="auth-card"><Loading error={error} /></div></div>;
   if (me === null) return <SignIn onSignedIn={() => { loadMe(); navigate('/'); }} />;
   // Pilots use the phone app, a separate build served at /pilot/ (same session cookie).

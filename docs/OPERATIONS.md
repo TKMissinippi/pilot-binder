@@ -101,7 +101,9 @@ Every upload is read on this server with tesseract.js, an open-source OCR engine
 
 Admins add check forms on **Check form templates**: upload the blank PDF from the authority or training provider, check the fields that were read, pick the binder item the form renews, and publish. Forms with scripts are cleaned on upload; if one still has active content it is refused, and IT can save a copy without scripts (in Acrobat, Tools, JavaScript, Document JavaScripts, delete them all) or ask the provider for a plain edition. A new edition of a form is uploaded on the same template and published as a new version; forms already filled are not touched. The blank forms are in the database, encrypted, so they are in the nightly backup and `rekey` re-encrypts them.
 
-Signed forms file themselves: the date and result are taken from the form, and the expiry from the item's rule, shown to the examiner before signing. The record still waits in the approval queue for a second person.
+Signed forms file themselves: the date and result are taken from the form, and the expiry from the item's rule, shown to the examiner before signing. On a one-step form the record still waits in the approval queue for a second person.
+
+**Sign-off steps.** On a form's page, under "Sign-off steps and who sees it", add steps (for example "Chief Pilot countersign"), tick who signs each, and give fields to a step. Forms waiting for someone are on their **Forms to sign** page. The last signature on a form with two or more steps approves the record, so it goes straight into the binder. "Who sees completed forms" decides who can open the filed PDF (Admin always); if someone reports a 403 on a form, check that list. Tags work as permission groups here, but only for staff accounts linked to a pilot record; pilots cannot be picked, the candidate signs in person on the examiner's tablet.
 
 ## Back-scanning the paper binders
 

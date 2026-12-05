@@ -16,6 +16,7 @@ import { makeGate, within } from '../lib/pace.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
 import type { Actor } from '../security/permissions.js';
 import { loadText, withTextLayer, searchDocuments, snippet } from '../lib/doctext.js';
+import { mayOpenDocument } from '../lib/formFlow.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ProfileBody = z.object({
@@ -53,7 +54,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       .filter((i) => !captainSees || (captainCoversPilot && captainSees(i.itemId)))
       .map((i) => ({
         ...i,
-        record: i.record && { ...i.record, documentId: own && !s.pilotsCanSeeDocs ? null : i.record.documentId },
+        record: i.record && { ...i.record, documentId: (own && !s.pilotsCanSeeDocs) || !mayOpenDocument(db, ctx.policy, a, i.record.documentId) ? null : i.record.documentId },
       }));
   }
 
@@ -179,7 +180,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const rows = db.prepare(`SELECT r.id, r.completed_on, r.expires_on, r.explanation, r.status, r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.decided_at, r.decision_note,
       e.name AS entered_by, d.name AS decided_by FROM records r JOIN users e ON e.id = r.entered_by LEFT JOIN users d ON d.id = r.decided_by
       WHERE r.pilot_id = ? AND r.item_id = ? ORDER BY r.id`).all(id, itemId) as any[];
-    return rows.map((r) => ({ ...r, document_id: docs ? r.document_id : null }));
+    return rows.map((r) => ({ ...r, document_id: docs && mayOpenDocument(db, ctx.policy, a, r.document_id) ? r.document_id : null }));
   });
 
   // ---------- Tags (with auto-sync) ----------
@@ -374,6 +375,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       const r = one.get(id) as any;
       if (!r || !ctx.policy.can(a, 'document.view', { pilotId: r.pilot_id, itemId: r.item_id ?? undefined })) continue;
       if (a.role === 'training_captain' && r.item_id == null && r.uploaded_by !== a.id) continue; // same rule as opening it
+      if (!mayOpenDocument(db, ctx.policy, a, r.id)) continue; // a completed check form: only the people that form allows
       results.push(r);
       if (results.length >= 50) break;
     }
@@ -390,6 +392,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     if (!meta) throw new HttpError(404, 'No such document');
     const a = g.allow(req, 'document.view', { pilotId: meta.pilot_id, itemId: meta.item_id ?? undefined });
     if (a.role === 'training_captain' && meta.item_id == null && meta.uploaded_by !== a.id) throw new HttpError(403, 'Not allowed: document.view');
+    if (!mayOpenDocument(db, ctx.policy, a, id)) throw new HttpError(403, 'Not allowed: this completed form is shown only to the people its form allows.');
     const d = await ctx.docs.read(id);
     // Pages of the flip-through view ask with ?via=book. That counts only when this person really opened this
     // pilot's binder as a book a short while ago, so the security alert can count a flip-through as one binder.
@@ -435,7 +438,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const byItem = new Map<number, any[]>();
     for (const r of docRows) {
       const list = byItem.get(r.item_id) ?? [];
-      if (!list.some((x) => x.id === r.id)) list.push(r);
+      if (!list.some((x) => x.id === r.id) && mayOpenDocument(db, ctx.policy, a, r.id)) list.push(r);
       byItem.set(r.item_id, list);
     }
     const docOk = (itemId: number) => ctx.policy.can(a, 'document.view', { pilotId: id, itemId });
