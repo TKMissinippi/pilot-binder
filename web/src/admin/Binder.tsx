@@ -168,7 +168,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
         {shown.map((i) => (
           <div key={i.itemId} id={`item-${i.itemId}`} className="item-row" style={{ background: i.itemId === wantItem ? '#FFF8E6' : undefined }}>
             <div className="grow" style={{ flex: '1 1 260px' }}>
-              <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · doesn't ground the pilot</span>}</div>
+              <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
               {i.record?.viaAlternate && <div className="tiny muted">Met by {i.record.viaAlternate}</div>}
               {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>

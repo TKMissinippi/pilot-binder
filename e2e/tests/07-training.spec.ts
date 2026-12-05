@@ -56,3 +56,20 @@ test('the training list says who really gets an item with no tags', async ({ bro
   if (item.assigned === 0) await expect(row).not.toContainText('Everyone');
   else await expect(row).toContainText('Everyone');
 });
+
+test('choose essential certificates: the CARs suggestion ticks licence and medical, not workplace courses', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/training');
+  await expect(page.getByText(/items are essential certificates/)).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Essential certificate' })).toBeVisible();
+  await page.getByRole('button', { name: 'Choose essential certificates' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Choose essential certificates' });
+  await dlg.getByRole('button', { name: /Tick what the CARs require/ }).click();
+  await expect(dlg.getByRole('checkbox', { name: /^Medical certificate/ })).toBeChecked();
+  await expect(dlg.getByRole('checkbox', { name: /^Pilot licence/ })).toBeChecked();
+  await expect(dlg.getByRole('checkbox', { name: /^Harassment/ })).not.toBeChecked();
+  // Nothing is saved until Save is pressed: cancel leaves the demo data as it was for the other tests.
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dlg).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

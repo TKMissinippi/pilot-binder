@@ -1,7 +1,7 @@
-// Which training items ground a pilot (can't be rostered when expired or missing), suggested from the Canadian
+// Which training items are essential certificates (the pilot can't be rostered when one is expired or missing), suggested from the Canadian
 // Aviation Regulations. A suggestion only: the admin reviews the list on the Training page and saves it. Matched on
 // the item's name, so it works for the company's own training master.
-export interface Grounding { reason: string }
+export interface EssentialReason { reason: string }
 
 const RULES: [RegExp, string][] = [
   [/^pilot licence|^permits and ratings/i, 'Licence and ratings must be valid to act as a flight crew member (CAR 401.03).'],
@@ -19,8 +19,8 @@ const RULES: [RegExp, string][] = [
   [/fatigue management/i, 'Flight crew fatigue management training (CAR 703.98(4), 704.115(4)).'],
 ];
 
-/** The CARs reason this item grounds a pilot, or null when it does not (company, workplace or optional training). */
-export function carsGrounds(name: string): Grounding | null {
+/** The CARs reason this item is an essential certificate, or null when it is not (company, workplace or optional training). */
+export function carsEssential(name: string): EssentialReason | null {
   for (const [re, reason] of RULES) if (re.test(name)) return { reason };
   return null;
 }
