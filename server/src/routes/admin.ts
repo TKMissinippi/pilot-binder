@@ -1,4 +1,5 @@
 // Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
+import { listKinds } from '../lib/itemKinds.js';
 import { accountReadyEmail, microsoftOnly } from '../lib/invites.js';
 import type { FastifyInstance } from 'fastify';
 import { auditSentence, type AuditRow } from '../lib/auditText.js';
@@ -349,9 +350,9 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.get('/training', async (req) => {
     g.allow(req, 'pilots.list');
-    const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name,
+    const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name, k.name AS kind_name,
       (SELECT COUNT(*) FROM assignments a WHERE a.item_id = i.id AND a.status = 'active') AS assigned
-      FROM training_items i JOIN sections s ON s.id = i.section_id ORDER BY s.num, i.name`).all() as any[];
+      FROM training_items i JOIN sections s ON s.id = i.section_id LEFT JOIN item_kinds k ON k.id = i.kind_id ORDER BY s.num, i.name`).all() as any[];
     const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
     const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
     const altQ = db.prepare('SELECT alt_item_id FROM item_alternates WHERE item_id = ?');
@@ -368,12 +369,15 @@ export async function adminRoutes(app: FastifyInstance) {
     name: z.string().min(1).max(160), sectionId: z.number().int(), rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']),
     months: z.number().int().min(1).max(240).nullable().optional(), strict: z.boolean().default(false), essential: z.boolean().default(true), personal: z.boolean().default(false),
     manualRef: z.string().max(200).nullable().optional(), notes: z.string().max(2000).nullable().optional(), active: z.boolean().default(true),
+    // What kind of thing it is (Licence or permit, Medical...), and what it is and what to send, shown to pilots and approvers.
+    kindId: z.number().int().nullable().optional(), description: z.string().max(600).nullable().optional(),
     // Who files it: null works it out from the item (lib/binder.ts defaultSuppliedBy).
     suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
     anyTags: z.array(z.number().int()).default([]), allTags: z.array(z.number().int()).default([]), alternates: z.array(z.number().int()).default([]),
   }).refine((b) => b.rule !== 'recurrent' || !!b.months, { message: 'A recurrent item needs a number of months', path: ['months'] });
 
   function saveItem(id: number | null, b: z.infer<typeof ItemBody>) {
+    if (b.kindId != null && !db.prepare('SELECT 1 FROM item_kinds WHERE id = ?').get(b.kindId)) throw new HttpError(400, 'No such kind');
     return db.transaction(() => {
       if (id == null) {
         id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active, supplied_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
@@ -383,6 +387,9 @@ export async function adminRoutes(app: FastifyInstance) {
           .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy, id);
         for (const t of ['item_any_tags', 'item_all_tags', 'item_alternates']) db.prepare(`DELETE FROM ${t} WHERE item_id = ?`).run(id);
       }
+      // Kind and description are only changed when sent, so older callers (the essential-certificates picker) keep them.
+      if (b.kindId !== undefined) db.prepare('UPDATE training_items SET kind_id = ? WHERE id = ?').run(b.kindId, id);
+      if (b.description !== undefined) db.prepare('UPDATE training_items SET description = ? WHERE id = ?').run(b.description?.trim() || null, id);
       const ins = (t: string, col: string, vals: number[]) => { const s = db.prepare(`INSERT OR IGNORE INTO ${t} (item_id, ${col}) VALUES (?, ?)`); for (const v of vals) if (v !== id) s.run(id, v); };
       ins('item_any_tags', 'tag_id', b.anyTags); ins('item_all_tags', 'tag_id', b.allTags); ins('item_alternates', 'alt_item_id', b.alternates);
       const changes = resync(`Training item "${b.name}" ${id == null ? 'created' : 'changed'}`);
@@ -406,6 +413,46 @@ export async function adminRoutes(app: FastifyInstance) {
     g.log(req, 'training.updated', 'training_item', id, b);
     return r;
   });
+  // Kinds of item (Licence or permit, Medical...): admins can add their own and change the defaults a kind fills in.
+  app.get('/item-kinds', async (req) => { g.allow(req, 'pilots.list'); return listKinds(db); });
+  const KindBody = z.object({
+    name: z.string().trim().min(1).max(80), personal: z.boolean().nullable().default(null), suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
+    rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']).nullable().default(null), months: z.number().int().min(1).max(240).nullable().default(null),
+  });
+  app.post('/item-kinds', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = KindBody.parse(req.body);
+    if (db.prepare('SELECT 1 FROM item_kinds WHERE lower(name) = lower(?)').get(b.name)) throw new HttpError(409, 'A kind with that name exists.');
+    const id = Number(db.prepare('INSERT INTO item_kinds (name, sort, personal, supplied_by, rule, months) VALUES (?, 80, ?, ?, ?, ?)')
+      .run(b.name, b.personal == null ? null : +b.personal, b.suppliedBy, b.rule, b.rule === 'recurrent' ? b.months : null).lastInsertRowid);
+    g.log(req, 'item_kind.created', 'item_kind', id, b);
+    return listKinds(db).find((k) => k.id === id);
+  });
+  app.put('/item-kinds/:id', async (req) => {
+    g.allow(req, 'training.manage');
+    const id = idParam(req);
+    const before = listKinds(db).find((k) => k.id === id);
+    if (!before) throw new HttpError(404, 'No such kind');
+    const b = KindBody.parse(req.body);
+    if (db.prepare('SELECT 1 FROM item_kinds WHERE lower(name) = lower(?) AND id != ?').get(b.name, id)) throw new HttpError(409, 'A kind with that name exists.');
+    db.prepare('UPDATE item_kinds SET name = ?, personal = ?, supplied_by = ?, rule = ?, months = ? WHERE id = ?')
+      .run(b.name, b.personal == null ? null : +b.personal, b.suppliedBy, b.rule, b.rule === 'recurrent' ? b.months : null, id);
+    g.log(req, 'item_kind.updated', 'item_kind', id, { before, after: b });
+    return listKinds(db).find((k) => k.id === id);
+  });
+  // A kind with items is never deleted: rename it, or move its items to another kind first.
+  app.delete('/item-kinds/:id', async (req) => {
+    g.allow(req, 'training.manage');
+    const id = idParam(req);
+    const k = listKinds(db).find((x) => x.id === id);
+    if (!k) throw new HttpError(404, 'No such kind');
+    if (k.key) throw new HttpError(409, `"${k.name}" is built in. Rename it instead.`);
+    if (k.items) throw new HttpError(409, `${k.items} ${k.items === 1 ? 'item is' : 'items are'} this kind. Move them to another kind first.`);
+    db.prepare('DELETE FROM item_kinds WHERE id = ?').run(id);
+    g.log(req, 'item_kind.deleted', 'item_kind', id, k);
+    return { ok: true };
+  });
+
   // Who would get / lose an item with these tags, before saving.
   app.post('/training/preview', async (req) => {
     g.allow(req, 'training.manage');

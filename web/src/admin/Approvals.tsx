@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import { fmt, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 
 interface Pending {
-  id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null; initialCourse?: boolean;
+  id: number; pilot_id: number; pilot: string; item_id: number; item: string; item_description?: string | null; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null; initialCourse?: boolean;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
   form_submission_id: number | null; source: string | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null; document_mime?: string | null;
   read: { item: { name: string; matches: boolean } | null; expiry: { date: string; line: string; differs: boolean } | null; issued: { date: string; line: string; differs: boolean } | null } | null;
@@ -96,6 +96,7 @@ export function Approvals({ me }: { me: Me }) {
           {sel && (
             <section className="card col" style={{ flex: '2 1 420px', scrollMarginTop: 12 }} ref={detail} key={sel.id}>
               <h2>{sel.item}</h2>
+              {sel.item_description && <div className="small muted" data-testid="item-description" style={{ whiteSpace: 'pre-line' }}>{sel.item_description}</div>}
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
               {sel.canApprove && sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this record. Approving it yourself skips the second check, and the audit pack will say it was entered and approved by the same person.</div>}
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
