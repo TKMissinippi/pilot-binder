@@ -180,7 +180,7 @@ try {
   if (-not (Get-NetFirewallRule -Name 'PilotBinder-HTTPS' -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -Name 'PilotBinder-HTTPS' -DisplayName "Pilot Binder (HTTPS $Port)" -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Domain, Private | Out-Null
     Log "Opened TCP $Port in Windows Firewall for domain and private networks."
-  } else { Set-NetFirewallRule -Name 'PilotBinder-HTTPS' -LocalPort $Port -DisplayName "Pilot Binder (HTTPS $Port)" | Out-Null }
+  } else { Set-NetFirewallRule -Name 'PilotBinder-HTTPS' -LocalPort $Port -NewDisplayName "Pilot Binder (HTTPS $Port)" | Out-Null }
 
   # ---- 6. Start and check ----
   Log 'Starting the service.'
