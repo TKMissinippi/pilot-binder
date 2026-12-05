@@ -15,6 +15,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - Shorter page subtitles; IT wording (pb.ps1, PB_ settings, Render) moved under "For IT" on Admin settings and AeroStudies.
 - Printed check forms and the audit pack carry the company name and logo, and times are in local time (the install's time zone) instead of UTC.
 
+### Fixed (pilot app, scanner and OCR sweep, 5 December)
+- **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
+- **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.
+- **Reading dates from documents**: Canadian passports print the month in both languages ("14 MAR /MARS 2034"), and those dates were not read, so the approval queue showed no printed expiry for a passport. Dates written "March 14th, 2026", "14th March 2026", "the 2nd day of May, 2026" and "1er mars 2026" (common on course certificates) are read too.
+
 ### Fixed (5 December audit)
 - Buttons at least 44px tall on touch screens (were 34px on binder, tags and users screens).
 - A mangled outside-signing link says "This signing link does not work" instead of "Some fields are not valid."

@@ -104,7 +104,9 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
           {result.expiresOn && <p>Once approved, it will be current until <b>{fmt(result.expiresOn)}</b>.</p>}
           <p className="muted small">You will see it marked "waiting for approval" on your status screen until then.</p>
           <button className="btn primary block big" onClick={() => navigate('/')}>Back to my status</button>
-          <button className="btn block" onClick={() => { setResult(null); setStep('pages'); }}>Scan another document</button>
+          {/* A new document starts with nothing chosen: keeping the last item would make it easy to send a WHMIS
+              certificate as the CPR course just sent. */}
+          <button className="btn block" onClick={() => { setResult(null); setItemId(null); navigate('/scan', { replace: true }); setStep('pages'); }}>Scan another document</button>
         </div>
       </div>
     );
