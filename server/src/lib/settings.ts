@@ -16,6 +16,8 @@ export const SettingsSchema = z.object({
   reminderHour: z.number().int().min(0).max(23).default(7),
   backupHour: z.number().int().min(0).max(23).default(2),
   backupKeepDays: z.number().int().min(7).max(3650).default(35),
+  backupEveryHours: z.number().int().min(0).max(12).default(1),   // database snapshots between nightly backups; 0 = nightly only
+  backupKeepMonths: z.number().int().min(0).max(240).default(36), // one snapshot per month kept this long (TC records: 3 years)
   retentionNote: z.string().default(''),
 });
 export type Settings = z.infer<typeof SettingsSchema>;

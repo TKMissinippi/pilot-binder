@@ -7,6 +7,8 @@ import { setTimeZone } from './rules/dates.js';
 export interface Config {
   dataDir: string;          // database, encrypted documents, logs
   backupDir: string;        // nightly backups land here (ideally another disk)
+  offsite: OffsiteConfig[]; // second copies of every backup, away from this server (lib/offsite.ts)
+  binderExportDir?: string; // monthly readable PDF of every binder, for when the app is down (lib/binderExport.ts)
   port: number;
   host: string;
   publicUrl: string;        // https://binder.example.local, used in emails and cookies
@@ -31,6 +33,11 @@ export interface Config {
 export type StorageConfig =
   | { kind: 'local' }
   | { kind: 'sharepoint'; graph: GraphCredentials; siteId: string; driveId: string; rootFolder: string; encryptFiles: boolean };
+
+// Where the off-site copies go. keepDays 0 = never remove anything there (append-only).
+export type OffsiteConfig = { keepDays: number; keepMonths: number } & (
+  | { kind: 'folder'; dir: string }
+  | { kind: 'sharepoint'; graph: GraphCredentials; siteId: string; driveId: string; folder: string });
 
 export interface GraphCredentials {
   tenantId: string;
@@ -102,6 +109,33 @@ function loadStorage(): StorageConfig {
   };
 }
 
+function loadOffsite(storage: StorageConfig, dataDir: string, backupDir: string): OffsiteConfig[] {
+  const out: OffsiteConfig[] = [];
+  const num = (name: string, def: number, min: number) => {
+    const v = Number(env(name) ?? def);
+    if (!Number.isInteger(v) || v < min) throw new Error(`${name} must be a whole number, ${min} or more.`);
+    return v;
+  };
+  const keepDays = num('PB_OFFSITE_KEEP_DAYS', 90, 7);
+  const keepMonths = num('PB_OFFSITE_KEEP_MONTHS', 84, 36);
+  const dir = env('PB_OFFSITE_DIR');
+  if (dir) {
+    const abs = path.resolve(dir);
+    const inside = (a: string, b: string) => { const r = path.relative(b, a); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+    if (inside(abs, dataDir) || inside(abs, backupDir) || inside(backupDir, abs)) throw new Error('PB_OFFSITE_DIR must be a separate place (another machine or disk), not inside the data or backup folder.');
+    out.push({ kind: 'folder', dir: abs, keepDays: env('PB_OFFSITE_DIR_APPEND_ONLY') === 'true' ? 0 : keepDays, keepMonths });
+  }
+  const spFolder = env('PB_OFFSITE_SHAREPOINT_FOLDER');
+  if (spFolder) {
+    if (storage.kind !== 'sharepoint') throw new Error('PB_OFFSITE_SHAREPOINT_FOLDER uses the SharePoint storage connection: set PB_STORAGE=sharepoint, or use PB_OFFSITE_DIR.');
+    const folder = spFolder.replace(/^\/+|\/+$/g, '');
+    const driveId = env('PB_OFFSITE_SHAREPOINT_DRIVE_ID') ?? storage.driveId;
+    if (driveId === storage.driveId && (folder === storage.rootFolder || folder.startsWith(`${storage.rootFolder}/`))) throw new Error('PB_OFFSITE_SHAREPOINT_FOLDER must not be inside the binder folder (PB_SHAREPOINT_ROOT).');
+    out.push({ kind: 'sharepoint', graph: storage.graph, siteId: storage.siteId, driveId, folder, keepDays, keepMonths });
+  }
+  return out;
+}
+
 function loadEntra(publicUrl: string): EntraConfig | undefined {
   const clientId = env('PB_ENTRA_CLIENT_ID');
   if (!clientId) return undefined;
@@ -168,6 +202,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const cfg: Config = {
     dataDir,
     backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
+    offsite: [],
+    binderExportDir: env('PB_BINDER_EXPORT_DIR') ? path.resolve(env('PB_BINDER_EXPORT_DIR')!) : undefined,
     port: Number(process.env.PB_PORT ?? process.env.PORT ?? 8443),
     host: process.env.PB_HOST ?? '127.0.0.1',
     publicUrl: process.env.PB_PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'https://localhost:8443',
@@ -194,6 +230,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     ...overrides,
   };
   if (!('entra' in overrides)) cfg.entra = loadEntra(cfg.publicUrl);
+  if (!overrides.offsite) cfg.offsite = loadOffsite(cfg.storage, cfg.dataDir, cfg.backupDir);
   if (!overrides.authModes) {
     const modes = (env('PB_AUTH_MODES') ?? (cfg.entra ? 'entra,local' : 'local')).split(',').map((m) => m.trim());
     cfg.authModes = modes.filter((m): m is 'local' | 'entra' => m === 'local' || m === 'entra');

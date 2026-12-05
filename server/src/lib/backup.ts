@@ -7,7 +7,16 @@
 //
 // verifyBackup() is a real restore into a scratch folder: decrypt, open, SQLite integrity check, audit-chain
 // check, and every document decrypted and compared with its SHA-256. The nightly job runs it on every new
-// snapshot and the result is shown on the admin dashboard. The master key is NOT in the backup: keep a copy
+// snapshot and the result is shown on the admin dashboard. Hourly snapshots (database only changes; documents
+// are shared) get the quick form of the same check, which skips decrypting every document.
+//
+//   <backupDir>/snapshots/<stamp>/settings.pbe     the server's own settings (pilot-binder.env without the master key, and
+//                                                  the certificate files it names), encrypted, so a rebuilt server can be
+//                                                  set up again without hunting for them
+//
+// Kept: every snapshot from the last 48 hours, the last one of each day for keepDays, the last one of each month
+// for keepMonths (Transport Canada training records: 3 years at least), and always the newest 7.
+// lib/offsite.ts copies each snapshot to a second place (another machine, or SharePoint). The master key is NOT in the backup: keep a copy
 // of it somewhere else (see docs/OPERATIONS.md), or the backups cannot be read.
 import { breathe } from './pace.js';
 import fs from 'node:fs';
@@ -23,18 +32,34 @@ export interface Manifest {
   format: 1; createdAt: string; stamp: string; dbFile: string; dbSha256: string; storage: string;
   docs: { id: number; file: string; sha256: string; origin: 'mirror' | 'files' | 'staging'; ref: string }[];
   counts: Record<string, number>; auditHead: { id: number; hash: string } | null; hmac?: string;
+  settingsFile?: string; settingsSha256?: string;
+  hourly?: boolean; // a between-nightlies database snapshot
+}
+
+/** Environment settings worth having back after losing the server. Never the master key itself. */
+const SETTINGS_FILES = ['PB_TLS_CERT', 'PB_TLS_KEY', 'PB_ENTRA_CERT_KEY_FILE', 'PB_GRAPH_CERT_KEY_FILE'];
+export function collectServerSettings(env: NodeJS.ProcessEnv = process.env): Buffer {
+  const vars = Object.fromEntries(Object.entries(env).filter(([k, v]) => k.startsWith('PB_') && k !== 'PB_MASTER_KEY' && v !== undefined).sort());
+  const files: Record<string, { path: string; base64: string }> = {};
+  for (const k of SETTINGS_FILES) {
+    const f = env[k];
+    if (f && fs.existsSync(f) && fs.statSync(f).size < 1_000_000) files[k] = { path: f, base64: fs.readFileSync(f).toString('base64') };
+  }
+  return Buffer.from(JSON.stringify({ takenAt: nowIso(), note: 'Pilot Binder server settings. The master key is not here: get it from the password vault.', vars, files }, null, 1));
 }
 
 const hmacKey = (key: Buffer) => crypto.createHmac('sha256', key).update('pilot-binder backup manifest v1').digest();
 const sign = (key: Buffer, m: Omit<Manifest, 'hmac'>) => crypto.createHmac('sha256', hmacKey(key)).update(JSON.stringify(m)).digest('hex');
-const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+export const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 const writeAtomic = (file: string, data: Buffer | string) => { fs.writeFileSync(`${file}.part`, data, { mode: 0o600 }); fs.renameSync(`${file}.part`, file); };
 
-export async function createBackup(db: DB, o: { dataDir: string; backupDir: string; key: Buffer; storage: string; keepDays: number }) {
+export async function createBackup(db: DB, o: { dataDir: string; backupDir: string; key: Buffer; storage: string; keepDays: number; keepMonths?: number; serverSettings?: Buffer; hourly?: boolean }) {
   const snapsDir = path.join(o.backupDir, 'snapshots');
   const docsDir = path.join(o.backupDir, 'docs');
   fs.mkdirSync(snapsDir, { recursive: true }); fs.mkdirSync(docsDir, { recursive: true });
-  const stamp = stampNow();
+  let stamp = stampNow();
+  // Two snapshots in the same second (an hourly one and a manual one) would share a folder name.
+  while (fs.existsSync(path.join(snapsDir, stamp))) { await new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 5)); stamp = stampNow(); }
   const work = path.join(o.dataDir, 'tmp');
   fs.mkdirSync(work, { recursive: true });
   const plainDb = path.join(work, `backup-${stamp}.db`);
@@ -57,6 +82,14 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
 
     const docs: Manifest['docs'] = [];
     let copied = 0, bytes = enc.length;
+    // Document copies never change once written, so a copy the previous snapshot already checksummed is not read
+    // again (an hourly snapshot would otherwise read every document every hour). The nightly trial restore still
+    // reads and decrypts every one, so a copy damaged on disk is caught within a day.
+    const known = new Map<string, string>();
+    const prevStamp = listSnapshots(o.backupDir).at(-1);
+    if (prevStamp) {
+      try { for (const d of (JSON.parse(fs.readFileSync(path.join(snapsDir, prevStamp, 'manifest.json'), 'utf8')) as Manifest).docs) known.set(d.file, d.sha256); } catch { /* read them all */ }
+    }
     const locate = (d: any): { src: string | null; origin: Manifest['docs'][number]['origin'] } =>
       d.state === 'staged' ? { src: path.join(o.dataDir, 'staging', `${d.id}.pbe`), origin: 'staging' }
         : d.store === 'local' ? { src: path.join(o.dataDir, 'files', d.storage_ref), origin: 'files' }
@@ -73,15 +106,24 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
       if (!src || !fs.existsSync(src)) continue; // reconcile reports anything missing
       const file = `docs/${d.id}.pbe`;
       const dest = path.join(o.backupDir, file);
-      if (!fs.existsSync(dest)) { fs.copyFileSync(src, `${dest}.part`); fs.renameSync(`${dest}.part`, dest); copied++; }
-      const data = fs.readFileSync(dest);
-      bytes += data.length;
-      docs.push({ id: d.id, file, sha256: sha256(data), origin, ref: d.storage_ref });
+      let fresh = false;
+      if (!fs.existsSync(dest)) { fs.copyFileSync(src, `${dest}.part`); fs.renameSync(`${dest}.part`, dest); copied++; fresh = true; }
+      const size = fs.statSync(dest).size;
+      bytes += size;
+      const sum = !fresh && known.get(file) ? known.get(file)! : sha256(fs.readFileSync(dest));
+      docs.push({ id: d.id, file, sha256: sum, origin, ref: d.storage_ref });
     }
-    const m: Omit<Manifest, 'hmac'> = { format: 1, createdAt: nowIso(), stamp, dbFile: 'binder.db.pbe', dbSha256: sha256(enc), storage: o.storage, docs, counts, auditHead: head ?? null };
+    let settings: { settingsFile?: string; settingsSha256?: string } = {};
+    if (o.serverSettings) {
+      const encSettings = encryptBuffer(o.key, o.serverSettings);
+      writeAtomic(path.join(tmpSnap, 'settings.pbe'), encSettings);
+      settings = { settingsFile: 'settings.pbe', settingsSha256: sha256(encSettings) };
+      bytes += encSettings.length;
+    }
+    const m: Omit<Manifest, 'hmac'> = { format: 1, createdAt: nowIso(), stamp, dbFile: 'binder.db.pbe', dbSha256: sha256(enc), storage: o.storage, docs, counts, auditHead: head ?? null, ...settings, ...(o.hourly ? { hourly: true } : {}) };
     writeAtomic(path.join(tmpSnap, 'manifest.json'), JSON.stringify({ ...m, hmac: sign(o.key, m) }, null, 1));
     fs.renameSync(tmpSnap, path.join(snapsDir, stamp));
-    const pruned = pruneBackups(o.backupDir, o.keepDays);
+    const pruned = pruneBackups(o.backupDir, o.keepDays, o.keepMonths);
     return { stamp, docs: docs.length, newDocs: copied, bytes, pruned };
   } finally {
     fs.rmSync(plainDb, { force: true });
@@ -94,12 +136,32 @@ export function listSnapshots(backupDir: string): string[] {
   return fs.readdirSync(dir).filter((n) => /^\d{8}-\d{6}$/.test(n) && fs.existsSync(path.join(dir, n, 'manifest.json'))).sort();
 }
 
-/** Keeps every snapshot newer than keepDays (and always the newest 7), then removes document copies no snapshot uses. */
-export function pruneBackups(backupDir: string, keepDays: number) {
-  const snaps = listSnapshots(backupDir);
-  const cutoff = Date.now() - keepDays * 86_400_000;
-  const dateOf = (s: string) => Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(9, 11)}:${s.slice(11, 13)}:${s.slice(13, 15)}Z`);
-  const remove = snaps.slice(0, Math.max(0, snaps.length - 7)).filter((s) => dateOf(s) < cutoff);
+export const stampTime = (s: string) => Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(9, 11)}:${s.slice(11, 13)}:${s.slice(13, 15)}Z`);
+
+/**
+ * Which snapshots to let go. Kept: everything from the last 48 hours; the last of each day for keepDays; the last
+ * of each month for keepMonths; the newest 7 always. keepDays 0 means keep everything (an append-only copy).
+ */
+export function snapshotsToPrune(snaps: string[], keepDays: number, keepMonths = 0, now = Date.now()): string[] {
+  if (keepDays <= 0) return [];
+  const sorted = [...snaps].sort();
+  const keepAll = now - 48 * 3_600_000;
+  const cutoff = now - keepDays * 86_400_000;
+  const monthCutoff = new Date(now); monthCutoff.setUTCMonth(monthCutoff.getUTCMonth() - keepMonths);
+  const lastOfDay = new Map<string, string>();
+  const lastOfMonth = new Map<string, string>();
+  for (const s of sorted) { lastOfDay.set(s.slice(0, 8), s); lastOfMonth.set(s.slice(0, 6), s); }
+  return sorted.slice(0, Math.max(0, sorted.length - 7)).filter((s) => {
+    const t = stampTime(s);
+    if (t >= keepAll) return false;
+    if (keepMonths > 0 && lastOfMonth.get(s.slice(0, 6)) === s && t >= monthCutoff.getTime()) return false;
+    return t < cutoff || lastOfDay.get(s.slice(0, 8)) !== s;
+  });
+}
+
+/** Thins snapshots (snapshotsToPrune), then removes document copies no snapshot uses. */
+export function pruneBackups(backupDir: string, keepDays: number, keepMonths = 0) {
+  const remove = snapshotsToPrune(listSnapshots(backupDir), keepDays, keepMonths);
   for (const s of remove) fs.rmSync(path.join(backupDir, 'snapshots', s), { recursive: true, force: true });
   const used = new Set<string>();
   for (const s of listSnapshots(backupDir)) for (const d of (JSON.parse(fs.readFileSync(path.join(backupDir, 'snapshots', s, 'manifest.json'), 'utf8')) as Manifest).docs) used.add(path.basename(d.file));
@@ -110,15 +172,24 @@ export function pruneBackups(backupDir: string, keepDays: number) {
 }
 
 export function readManifest(backupDir: string, stamp: string, key: Buffer): Manifest {
-  const m = JSON.parse(fs.readFileSync(path.join(backupDir, 'snapshots', stamp, 'manifest.json'), 'utf8')) as Manifest;
+  return parseManifest(fs.readFileSync(path.join(backupDir, 'snapshots', stamp, 'manifest.json')), key, stamp);
+}
+/** A manifest's signature checked with the master key: an edited one, or one made with another key, is refused. */
+export function parseManifest(buf: Buffer, key: Buffer, stamp: string): Manifest {
+  let m: Manifest;
+  try { m = JSON.parse(buf.toString('utf8')) as Manifest; } catch { throw new Error(`Snapshot ${stamp}: the manifest is not readable.`); }
   const { hmac, ...rest } = m;
-  if (!hmac || !crypto.timingSafeEqual(Buffer.from(hmac, 'hex'), Buffer.from(sign(key, rest), 'hex'))) throw new Error(`Snapshot ${stamp}: manifest signature does not match (edited, or a different master key).`);
+  const want = Buffer.from(sign(key, rest), 'hex');
+  const got = Buffer.from(String(hmac ?? ''), 'hex');
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) throw new Error(`Snapshot ${stamp}: manifest signature does not match (edited, or a different master key).`);
+  if (m.stamp !== stamp) throw new Error(`Snapshot ${stamp}: the manifest belongs to ${m.stamp}.`);
   return m;
 }
 
 export interface VerifyReport { ok: boolean; stamp: string; checks: { name: string; ok: boolean; detail: string }[] }
 
-type VerifyOpts = { backupDir: string; key: Buffer; scratchDir: string; stamp?: string };
+/** quick: every document copy must be there, but only the database is decrypted and checked (the hourly check). */
+type VerifyOpts = { backupDir: string; key: Buffer; scratchDir: string; stamp?: string; quick?: boolean };
 
 /** A full trial restore into a scratch folder, then checks. Nothing in the live data is touched. */
 export function verifyBackup(o: VerifyOpts): VerifyReport {
@@ -142,6 +213,14 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
     add('manifest', true, `Signed manifest, ${m.docs.length} documents, made ${m.createdAt}`);
     const enc = fs.readFileSync(path.join(o.backupDir, 'snapshots', stamp, m.dbFile));
     add('database file', sha256(enc) === m.dbSha256, 'Checksum of the encrypted database');
+    if (m.settingsFile) {
+      try {
+        const encS = fs.readFileSync(path.join(o.backupDir, 'snapshots', stamp, m.settingsFile));
+        const ok = sha256(encS) === m.settingsSha256;
+        const n = ok ? Object.keys(JSON.parse(decryptBuffer(o.key, encS).toString('utf8')).vars ?? {}).length : 0;
+        add('server settings', ok, ok ? `${n} settings saved` : 'Checksum does not match');
+      } catch (e) { add('server settings', false, (e as Error).message); }
+    }
     const dbPath = path.join(scratch, 'binder.db');
     fs.writeFileSync(dbPath, decryptBuffer(o.key, enc), { mode: 0o600 });
     const rdb = new Database(dbPath, { readonly: true });
@@ -156,6 +235,12 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
       let good = 0; const bad: string[] = [];
       for (const d of m.docs) {
         yield;
+        if (o.quick) {
+          if (!fs.existsSync(path.join(o.backupDir, d.file))) bad.push(`${d.id}: copy missing`);
+          else if (!expected.has(d.id)) bad.push(`${d.id}: not in the database`);
+          else good++;
+          continue;
+        }
         try {
           const data = fs.readFileSync(path.join(o.backupDir, d.file));
           if (sha256(data) !== d.sha256) { bad.push(`${d.id}: copy changed`); continue; }
@@ -164,7 +249,7 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
           good++;
         } catch (e) { bad.push(`${d.id}: ${(e as Error).message}`); }
       }
-      add('documents', bad.length === 0, `${good} of ${m.docs.length} decrypted and matched${bad.length ? `; problems: ${bad.slice(0, 5).join('; ')}` : ''}`);
+      add('documents', bad.length === 0, `${good} of ${m.docs.length} ${o.quick ? 'present (quick check)' : 'decrypted and matched'}${bad.length ? `; problems: ${bad.slice(0, 5).join('; ')}` : ''}`);
       const notInBackup = [...expected.keys()].filter((id) => !m.docs.some((d) => d.id === id)).length;
       if (notInBackup) add('documents without a server copy', m.storage === 'sharepoint', `${notInBackup} document(s) exist only in ${m.storage}; reconcile will flag them`);
     } finally { rdb.close(); }
@@ -195,5 +280,11 @@ export function restoreBackup(o: { backupDir: string; dataDir: string; key: Buff
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     if (!fs.existsSync(dest)) { fs.copyFileSync(path.join(o.backupDir, d.file), dest); docs++; }
   }
-  return { stamp: o.stamp, previousDataMovedTo: aside, documentsRestored: docs, storage: m.storage };
+  // The server's own settings, for IT to compare with the new install (not applied: they hold secrets and paths).
+  let settingsFile: string | null = null;
+  if (m.settingsFile) {
+    settingsFile = path.join(aside, 'server-settings-from-backup.json');
+    fs.writeFileSync(settingsFile, decryptBuffer(o.key, fs.readFileSync(path.join(o.backupDir, 'snapshots', o.stamp, m.settingsFile))), { mode: 0o600 });
+  }
+  return { stamp: o.stamp, previousDataMovedTo: aside, documentsRestored: docs, storage: m.storage, settingsFile };
 }

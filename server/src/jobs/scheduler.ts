@@ -1,7 +1,9 @@
 // Background jobs, checked once a minute. Each daily job remembers the local date it last ran, so a restart
 // never runs it twice and a server that was off at the scheduled hour catches up when it comes back.
 //   every 5 min   send queued uploads to SharePoint
-//   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> alert admins if needed
+//   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> off-site copy and
+//                 check (Sundays: full trial restore of the off-site copy) -> alert admins if needed
+//   hourly        database snapshot between nightly backups (Admin settings), copied off-site too
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
 //   hourly        retry reminder emails that failed (up to 4 tries in all)
 //   daily         reminders at the configured hour; clean up expired sessions
@@ -10,9 +12,9 @@ import type { AppContext } from '../context.js';
 import { getSettings } from '../lib/settings.js';
 import { runReminders, retryFailedEmails, undeliveredEmails, staleApprovals } from '../lib/reminders.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
-import { createBackup, verifyBackupPaced } from '../lib/backup.js';
+import { runBackup, getJson } from '../lib/backupRun.js';
+import { exportBinders } from '../lib/binderExport.js';
 import { audit } from '../security/audit.js';
-import path from 'node:path';
 import { collectSecurityAlerts } from '../lib/securityAlerts.js';
 
 export function localNow(tz: string, d = new Date()) {
@@ -28,6 +30,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
   let lastFlush = 0;
   let lastSecurity = 0;
   let lastRetry = Date.now();
+  let lastHourlyFailed = false;
 
   async function tick() {
     if (running) return;
@@ -57,6 +60,15 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         mark('nightly', date);
         await nightly(date);
       }
+      // Snapshots between nightly backups, counted from the last snapshot of any kind (a restart doesn't add one).
+      const lastSnap = getJson<{ at: string }>(db, 'backup.last');
+      if (s.backupEveryHours > 0 && lastSnap && Date.now() - Date.parse(lastSnap.at) >= s.backupEveryHours * 3_600_000 - 60_000) {
+        const r = await runBackup(db, ctx.cfg, ctx.key, 'hourly');
+        log.info({ stamp: r.stamp, problems: r.problems.length }, 'hourly snapshot');
+        // One alert when hourly snapshots start failing, not one an hour. The nightly run reports it again.
+        if (r.problems.length && !lastHourlyFailed) await alertAdmins(`Pilot Binder backup problem ${date}`, `${r.problems.join('\n\n')}\n\nWhat to do: docs/DISASTER-RECOVERY.md.`);
+        lastHourlyFailed = r.problems.length > 0;
+      }
       if (hour >= s.reminderHour && last('reminders') !== date) {
         mark('reminders', date);
         log.info(await runReminders(db, ctx.mailer), 'reminders');
@@ -78,16 +90,22 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
       log.info(r, 'reconcile');
       if (r.listError) problems.push(`Storage check could not run: ${r.listError}`);
     } catch (e) { problems.push(`Reconcile failed: ${(e as Error).message}`); }
-    try {
-      const b = await createBackup(db, { dataDir: ctx.cfg.dataDir, backupDir: ctx.cfg.backupDir, key: ctx.key, storage: ctx.cfg.storage.kind, keepDays: s.backupKeepDays });
-      const v = await verifyBackupPaced({ backupDir: ctx.cfg.backupDir, key: ctx.key, scratchDir: path.join(ctx.cfg.dataDir, 'tmp'), stamp: b.stamp });
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ...b, ok: v.ok, verified: v.ok, checks: v.checks }));
-      audit(db, { actorLabel: 'system:backup', action: v.ok ? 'backup.verified' : 'backup.verify_failed', detail: { stamp: b.stamp, docs: b.docs, checks: v.checks.filter((c) => !c.ok) } });
-      if (!v.ok) problems.push(`Backup ${b.stamp} failed its trial restore: ${v.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);
-    } catch (e) {
-      problems.push(`Backup failed: ${(e as Error).message}`);
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ok: false, verified: false, error: (e as Error).message }));
-      audit(db, { actorLabel: 'system:backup', action: 'backup.failed', detail: { error: (e as Error).message } });
+    const sunday = new Date(`${date}T12:00:00Z`).getUTCDay() === 0;
+    const b = await runBackup(db, ctx.cfg, ctx.key, 'nightly', { offsiteFull: sunday });
+    problems.push(...b.problems);
+    if (!ctx.cfg.offsite.length && !ctx.cfg.beta) problems.push('Backups are kept on this server only, so losing the server would lose them too. Ask IT to set PB_OFFSITE_DIR or PB_OFFSITE_SHAREPOINT_FOLDER (docs/DISASTER-RECOVERY.md).');
+    // Once a month: a readable PDF of every binder, away from the server (PB_BINDER_EXPORT_DIR).
+    if (ctx.cfg.binderExportDir && last('binderExport') !== date.slice(0, 7)) {
+      try {
+        const r = await exportBinders(ctx, ctx.cfg.binderExportDir, date.slice(0, 7));
+        mark('binderExport', date.slice(0, 7)); // a failed month is tried again the next night
+        db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('binderExport.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ok: !r.failed.length, ...r }));
+        audit(db, { actorLabel: 'system:binder export', action: 'backup.binders_exported', detail: { month: r.month, pilots: r.pilots, failed: r.failed.length, bytes: r.bytes } });
+        if (r.failed.length) problems.push(`The monthly binder PDFs could not be made for ${r.failed.length} pilot(s): ${r.failed.slice(0, 3).join('; ')}`);
+      } catch (e) {
+        problems.push(`The monthly binder PDFs could not be written to ${ctx.cfg.binderExportDir}: ${(e as Error).message}`);
+        db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('binderExport.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ok: false, error: (e as Error).message }));
+      }
     }
     const issues = openStorageIssues(db) as any[];
     if (issues.length) problems.push(`${issues.length} document storage issue(s) need a look (Admin settings > Storage).`);

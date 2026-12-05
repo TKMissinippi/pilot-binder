@@ -118,7 +118,9 @@ export function overallStatus(items: BinderItem[]): Status {
 }
 
 /** Crew currency: a pilot is legal on a fleet today when they hold a position (combined tag) for it and no essential item is expired or missing. */
-export function currency(db: DB, onDate = today()) {
+// sees: for a training captain, the items they may see. Hidden items (medicals, passports, other fleets)
+// still count toward legality, but their names and dates are not shown.
+export function currency(db: DB, onDate = today(), sees?: (itemId: number) => boolean) {
   const pilots = db.prepare(`SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name`).all() as { id: number; name: string }[];
   const cat = loadCatalog(db);
   const g = cat.graph;
@@ -127,12 +129,12 @@ export function currency(db: DB, onDate = today()) {
     const items = binders.get(p.id)!;
     const blockers = items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing'));
     const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
-    const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)
+    const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && (!sees || sees(i.itemId)) && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)
       .sort((a, b) => (a.daysLeft! - b.daysLeft!))[0];
     return {
       pilotId: p.id, name: p.name, positions: positions.map((x) => x.name),
       fleets: [...new Set(positions.map((x) => x.fleet))].map((fleet) => ({ fleet, legal: blockers.length === 0 })),
-      blockers: blockers.map((b) => ({ item: b.name, status: b.status })),
+      blockers: blockers.map((b) => (!sees || sees(b.itemId) ? { item: b.name, status: b.status } : { item: 'An item you can\'t see', status: 'hidden' })),
       nextLapse: nextLapse ? { item: nextLapse.name, on: nextLapse.record!.expiresOn, daysLeft: nextLapse.daysLeft } : null,
     };
   });
