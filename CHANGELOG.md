@@ -12,6 +12,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - Each pilot's position (BE20 Captain, C208B F/O) shows beside their chips, with a link to change it in their binder, where a seat or aircraft upgrade also changes the training they need.
 - Reminders and check-form steps for "Training Captain" or "Chief Pilot" reach everyone holding that access, whatever else they hold.
 - Fixed: an auditor's end date stayed on the account if they were later given a staff role, and would have cut them off on that day.
+
 ### Fixed (Render beta test, 5 December)
 - **Beta reminders**: on a fresh or reset beta the scheduler sent the day's reminders five seconds after start, so "Send today's reminders now" (step 6 of the beta help) sent nothing. The demo seed now leaves today's reminders for the button; tomorrow's run is automatic.
 - **Staff app install**: its manifest link now sends cookies (`crossorigin="use-credentials"`, as the pilot app's already did), so it loads behind the beta access code and Microsoft App Proxy.
