@@ -146,14 +146,16 @@ function SignStep({ me, id }: { me: Me; id: number }) {
         })}
         {last && (
           <div className="card" style={{ padding: 14, background: '#F8F9FB' }} role="region" aria-label="What gets filed">
-            <b className="small">What gets filed when you sign</b>
+            <b className="small">What gets filed when {sub.outside ? 'they sign' : 'you sign'}</b>
             <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               <li>Pilot: {sub.pilot}</li>
               <li>Date of the check: {date ? fmt(date) : <i>not filled in yet</i>}{df && <> (from “{df.label}”)</>}</li>
               <li>Result: {res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf && <> (from “{rf.label}”)</>}</li>
               {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
               {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
-              {res === 'pass' && sub.steps.length > 1 && <li>Your signature also approves the record.</li>}
+              {res === 'pass' && sub.steps.length > 1 && (sub.outside
+                ? <li>An outside signature does not approve the record: it waits in the approval queue for a second person.</li>
+                : <li>Your signature also approves the record.</li>)}
             </ul>
             {res === 'pass' && calc && calc.steps.length > 0 && <ol className="steps">{calc.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
           </div>
@@ -161,11 +163,12 @@ function SignStep({ me, id }: { me: Me; id: number }) {
         {step != null && sub.outside && sub.canBringOutsider && !inPerson && (
           <div className="col" style={{ gap: 10 }} role="region" aria-label="Outside signer">
             <div className="small">Step {step + 1} ({sub.steps[step].name}) is signed by someone without a login. Email them a one-time link, or have them sign here in person.</div>
-            {sub.invite && <div className="flash ok" role="status">Invitation sent to {sub.invite.name} ({sub.invite.email}) {fmtTime(sub.invite.sentAt)}. The link works until {fmtTime(sub.invite.expiresAt)}. {sub.invite.codeSentAt ? `They opened it and asked for their code ${fmtTime(sub.invite.codeSentAt)}.` : 'They have not opened it yet.'} Sending a new one cancels this link.</div>}
+            {sub.invite && <div className="flash ok" role="status"><span>Invitation for {sub.invite.name} ({sub.invite.email}), sent {fmtTime(sub.invite.sentAt)}; the link works until {fmtTime(sub.invite.expiresAt)}. {sub.invite.codeSentAt ? `They opened it and asked for their code (${fmtTime(sub.invite.codeSentAt)}).` : 'They have not opened it yet.'} Sending a new one cancels this link.</span></div>}
             {invited && !invited.emailed && invited.link && (
-              <div className="flash warn" role="status">{invited.why}. Pass this link on yourself; it works once, for this form only, and the six-digit code still goes to their email:
-                <div className="row" style={{ gap: 8, marginTop: 6 }}><input readOnly value={invited.link} aria-label="Signing link" style={{ flex: 1 }} onFocus={(e) => e.target.select()} /><button className="btn small" onClick={() => navigator.clipboard?.writeText(invited.link!)}>Copy</button></div>
-              </div>
+              <div className="flash warn" role="status"><div className="col grow" style={{ gap: 6 }}>
+                <span>{invited.why}. Pass this link on yourself; it works once, for this form only, and the six-digit code still goes to their email.</span>
+                <div className="row" style={{ gap: 8 }}><input readOnly value={invited.link} aria-label="Signing link" style={{ flex: 1 }} onFocus={(e) => e.target.select()} /><button className="btn small" onClick={() => navigator.clipboard?.writeText(invited.link!)}>Copy</button></div>
+              </div></div>
             )}
             {invited?.emailed && <div className="flash ok" role="status">Emailed. They get a code at the same address when they open the link.</div>}
             <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>

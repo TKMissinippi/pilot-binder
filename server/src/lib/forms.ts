@@ -99,7 +99,8 @@ export function decodeSignature(dataUrl: string): Buffer {
 }
 
 /** One signature on a filled form: a step's signer, or the candidate signing in person on that step. */
-export interface Signer { step: number; stepName: string; candidate?: boolean; name: string; png: Buffer; at: string }
+/** how: for an outside signer, how they were confirmed (e.g. "outside signer, jo@x.ca, by emailed link and code"). */
+export interface Signer { step: number; stepName: string; candidate?: boolean; name: string; png: Buffer; at: string; how?: string }
 export const signerLabel = (s: Signer) => (s.candidate ? 'Pilot' : s.stepName);
 
 export async function renderFormPdf(o: {
@@ -136,6 +137,7 @@ export async function renderFormPdf(o: {
     page.drawImage(img, { x, y: y - 78, width: img.width * k, height: img.height * k });
     page.drawLine({ start: { x, y: y - 82 }, end: { x: x + 228, y: y - 82 }, thickness: 0.5, color: rgb(0.4, 0.4, 0.4) });
     page.drawText(clean(`${sg.name}, ${sg.at.replace('T', ' ').slice(0, 16)} UTC`), { x, y: y - 94, size: 8, font });
+    if (sg.how) page.drawText(clean(sg.how).slice(0, 70), { x, y: y - 104, size: 7, font });
   }
   return Buffer.from(await doc.save());
 }

@@ -191,7 +191,8 @@ describe('sign-off steps', () => {
     expect((await pat.get('/api/forms/inbox')).body.toSign.map((x: any) => [x.id, x.stepName])).toEqual([[sid, 'Candidate']]);
     expect((await pat.get(`/api/forms/submissions/${sid}`)).body).toMatchObject({ canSign: true, step: 1, data: { aircraft: 'BE20 C-DEMO' } });
     const fin = await pat.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: { comments: 'Thanks for the check.' }, signature: signature() });
-    expect(fin.body).toMatchObject({ final: true, approved: false });   // a pilot never approves; it waits for a second person
+    expect(fin.body).toMatchObject({ final: true, approved: false });
+    expect(t.db.prepare("SELECT COUNT(*) n FROM notifications WHERE channel = 'app' AND user_id = ? AND read_at IS NULL").get(s.p.uid)).toEqual({ n: 0 });   // a pilot never approves; it waits for a second person
     expect(t.db.prepare('SELECT status FROM records WHERE id = ?').get(fin.body.recordId)).toEqual({ status: 'pending' });
     const [, p2] = await textOf((await t.ctx.docs.read(fin.body.documentId))!.data);
     expect(p2).toMatch(/Candidate: Pat Example, signed/);
@@ -242,6 +243,7 @@ describe('sign-off steps', () => {
     const sub = t.db.prepare('SELECT document_id FROM form_submissions WHERE id = ?').get(sid) as any;
     const [, p2] = await textOf((await t.ctx.docs.read(sub.document_id))!.data);
     expect(p2).toMatch(/Inspector: Ina Spector, signed/);
+    expect(p2).toMatch(/outside signer, ina@inspect\.example, by emailed link and code/);
 
     // In person: the examiner hands over the tablet; they are recorded as the witness.
     const sid2 = (await s.tc.post('/api/forms/submissions', step1(s))).body.submissionId;
@@ -249,5 +251,7 @@ describe('sign-off steps', () => {
     expect(r2.body).toMatchObject({ final: true });
     expect(t.db.prepare('SELECT s.name, u.email AS witness FROM form_signatures s JOIN users u ON u.id = s.witness_id WHERE s.submission_id = ? AND s.step = 1').get(sid2))
       .toEqual({ name: 'Ina Spector', witness: 'tc@x.ca' });
+    const doc2 = (t.db.prepare('SELECT document_id FROM form_submissions WHERE id = ?').get(sid2) as any).document_id;
+    expect((await textOf((await t.ctx.docs.read(doc2))!.data))[1]).toMatch(/outside signer, in person, witnessed by /);
   });
 });

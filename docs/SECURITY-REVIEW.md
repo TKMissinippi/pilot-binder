@@ -60,6 +60,13 @@ before real pilot data goes in.
   per person, the training captain's fleet limit); signatures are stored encrypted with a fingerprint of the answers
   at that moment and are withdrawn, never deleted. A completed form's PDF opens only for the people its form allows,
   on every route that returns a document (and for whoever may approve its pending record).
+- **Outside signers:** the only unauthenticated API besides sign-in (`/api/outside/*`, 20 requests a minute per address).
+  The link token is 256 random bits, kept only as a hash, sent in the URL fragment (never in server logs or Referer),
+  single-use, 7-day expiry, revoked by a newer link or a send-back. Before anything of the form is shown, a six-digit
+  code is emailed to the invited address (hashed, 10-minute expiry, 5 tries per code, 5 codes per link, 30 s apart,
+  constant-time compare); a confirmed code opens that one step for 30 minutes. The person sees only that form's
+  answers up to their step, never documents or the binder. Their signature never approves the record. A pilot account
+  can sign only a "candidate" step of a form about themselves, and cannot open the filed PDF afterwards.
 - **Integrity:** audit log append-only (database triggers) and hash-chained; documents checksummed; backups
   encrypted, HMAC-signed and trial-restored every night.
 

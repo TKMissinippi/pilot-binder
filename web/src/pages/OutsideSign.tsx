@@ -69,7 +69,7 @@ export function OutsideSign() {
     <p className="small" style={{ margin: 0 }}>Hello {form.name}. You are asked to sign <b>{form.stepName}</b> on the {form.template} for <b>{form.pilot}</b>.</p>
     {err && <div className="flash err" role="alert">{err}</div>}
     <p className="small muted" style={{ margin: 0 }}>To confirm it is you, we email a six-digit code to {form.email}.</p>
-    {betaCode && <div className="flash warn" role="status">Beta: no real email is sent. Your code is <b>{betaCode}</b>.</div>}
+    {betaCode && <div className="flash warn" role="status"><span>Beta: no real email is sent. Your code is <b>{betaCode}</b>.</span></div>}
     {form.codeSent ? (
       <form className="col" onSubmit={verify}>
         <label className="field"><span>Code from your email</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus /></label>

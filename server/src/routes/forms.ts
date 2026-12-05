@@ -298,6 +298,9 @@ export async function formRoutes(app: FastifyInstance) {
     const signers: Signer[] = liveSignatures(db, sub.id).map((x) => ({
       step: x.step, stepName: wf.steps[x.step]?.name ?? `Step ${x.step + 1}`, candidate: !!x.candidate, name: x.name, at: x.signed_at,
       png: decryptBuffer(key, Buffer.from(x.png_enc, 'base64')),
+      how: x.role !== 'outside' ? undefined : x.invite_id
+        ? `outside signer, ${x.email}, by emailed link and code`
+        : `outside signer${x.email ? `, ${x.email}` : ''}, in person, witnessed by ${(db.prepare('SELECT name FROM users WHERE id = ?').get(x.witness_id) as { name: string } | undefined)?.name ?? 'staff'}`,
     }));
     const answers = Object.fromEntries(fields.filter((f) => f.type !== 'signature').map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
     const pdf = t.pdf_sha256
@@ -502,6 +505,8 @@ export async function formRoutes(app: FastifyInstance) {
       if (o.who.inviteId) db.prepare('UPDATE form_invites SET used_at = ? WHERE id = ?').run(at, o.who.inviteId);
       if (!last) db.prepare('UPDATE form_submissions SET step = ?, sent_back = NULL WHERE id = ?').run(step + 1, id);
     })();
+    // The pilot's "Please sign" reminder for this step is done with once the step is signed.
+    db.prepare("UPDATE notifications SET read_at = ? WHERE channel = 'app' AND read_at IS NULL AND dedupe_key LIKE ?").run(at, `form:${id}:${step}:%`);
     const label = o.who.role === 'outside' ? `outside signer: ${o.who.name}${o.who.witnessId ? ` (in person, witnessed by ${a?.name})` : ' (by invitation)'}` : o.who.name;
     audit(db, { actorId: o.who.id ?? o.who.witnessId ?? null, actorLabel: label, action: 'form.step_signed', entity: 'form_submission', entityId: id, ip: req.ip,
       detail: { pilotId: sub.pilot_id, template: t.name, step: step + 1, stepName: wf.steps[step].name, ...(last ? { last: true } : { next: wf.steps[step + 1].name }) } });
