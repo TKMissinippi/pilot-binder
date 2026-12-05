@@ -9,10 +9,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Forgot password?** on the sign-in page: people with an app password get a one-time link by email (30 minutes) without asking Flight Ops. No answer reveals whether an account exists; Microsoft sign-ins are pointed to Microsoft's own reset; using the link signs out every device, unlocks a locked account and keeps two-step sign-in; the person is told by email that their password changed. Admin settings has a switch to turn it off. Hidden when the server has no email set up. See SECURITY.md.
 - A reset link (self-service or admin-sent) now also unlocks an account locked after wrong passwords, and a link sent twice at the same moment sets the password once.
 
+### Changed
+
+- The left menu now holds the daily screens (Dashboard, Library, Approval queue, Crew currency, Reminders). Setup and records screens moved to one **Admin tools** page, in groups, like Cirro's. Their web addresses and permissions are unchanged, and each has a link back to Admin tools. Only admins see Admin tools; a test checks the server refuses every one of its screens to chief pilots, training captains and auditors.
+
 ### Fixed
 
 | Found in | Problem | Fix |
 |---|---|---|
+| Menu tidy | Crew currency showed a training captain the names and dates of items they may not see elsewhere: another fleet's training, and (when one lapses) medicals and passports. The dashboard already hid these. | Those items still count toward Legal or Not legal, but show as "An item you can't see (ask the Chief Pilot)" and are never the next lapse shown. Tested. |
 | Flip-through | Opening a document whose file name has accents or dashes ("Bélanger", "Medical — 2026") failed with a server error, in the binder's View button too: the name went into the download header as it was, and headers carry only plain ASCII. The demo has such names. The audit pack and separator sheets had the same problem with accented pilot names. | The header gives an ASCII fallback and the exact name in `filename*` (RFC 6266). Tested with an accented name. |
 | Build | Black-and-white scans stored the usual feeder way (CCITT Group 4, or JBIG2) came out with no picture at all on the server: pdf.js needs its WebAssembly decoders for them and was not told where they are. Uploads of such scans got no searchable text, and a back-scan took every such page for a blank back and left it out. | pdf.js is pointed at its decoders in the installed package (they ship with node_modules in the image and the release). A page whose picture still cannot be decoded is now kept as a page to check, never marked blank. Tested with a Group 4 fixture and a damaged JBIG2 page. |
 | Feature audit | With auto-sync off, tag and training changes could never reach a binder: the message said "use Sync when ready" but there was no Sync button. | The binder shows the waiting changes and a **Sync training now** button (admins). |

@@ -18,25 +18,58 @@ import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
 import { CheckForm } from './CheckForm';
 
-const ALL = [
+// The left menu holds the screens people use every day. Setup and records screens live on the
+// Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
+// page, and its menu entry (Admin tools) and permissions work like any other screen.
+export const GROUPS = ['People and access', 'Training', 'Getting records in', 'System'] as const;
+type Group = (typeof GROUPS)[number];
+interface Screen { path: string; label: string; roles: string[]; group?: Group; blurb?: string }
+const ADMIN = ['admin'];
+const ALL: Screen[] = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
-  { path: '/training', label: 'Training and qualifications', roles: ['admin'] },
-  { path: '/integrations', label: 'AeroStudies training', roles: ['admin'] },
-  { path: '/tags', label: 'Tags and positions', roles: ['admin'] },
-  { path: '/reminders', label: 'Reminders', roles: ['admin'] },
-  { path: '/users', label: 'Users and access', roles: ['admin'] },
-  { path: '/import', label: 'Import spreadsheet', roles: ['admin'] },
-  { path: '/backscan', label: 'Back-scan paper binders', roles: ['admin'] },
-  { path: '/settings', label: 'Admin settings', roles: ['admin'] },
-  { path: '/audit', label: 'Audit log', roles: ['admin'] },
+  { path: '/reminders', label: 'Reminders', roles: ADMIN },
+  { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Onboard and offboard pilots, invite staff and auditors, set roles.' },
+  { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
+  { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
+  { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
+  { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
+  { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in', blurb: 'File scanned paper binders into the right sections.' },
+  { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
+  { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
 ];
+const TOOLS_PATH = '/admin-tools';
+
+function AdminTools({ tools }: { tools: Screen[] }) {
+  return (
+    <div className="col" style={{ gap: 20 }}>
+      <div><h1>Admin tools</h1><div className="muted small">Setup, people and records screens. Only admins see this page.</div></div>
+      {GROUPS.map((g) => {
+        const list = tools.filter((t) => t.group === g);
+        return list.length > 0 && (
+          <section key={g} className="col" style={{ gap: 10 }} aria-label={g}>
+            <h2>{g}</h2>
+            <div className="grid2">
+              {list.map((t) => (
+                <button key={t.path} className="card tool-card" onClick={() => navigate(t.path)}>
+                  <b>{t.label}</b><span className="small muted">{t.blurb}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const path = usePath().split('?')[0];
-  const nav = ALL.filter((n) => n.roles.includes(me.role));
+  const screens = ALL.filter((n) => n.roles.includes(me.role));
+  const tools = screens.filter((n) => n.group);
+  const nav = [...screens.filter((n) => !n.group), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
   const [waiting, setWaiting] = useState(0);
   useEffect(() => {
     if (me.role === 'auditor') return;
@@ -45,6 +78,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
 
   const section = path === '/' ? '/' : '/' + path.split('/')[1];
   const active = section === '/pilots' ? '/library' : section;
+  const isTool = tools.some((t) => t.path === active);
   const pilotMatch = path.match(/^\/pilots\/(\d+)(\/check)?$/);
 
   let page;
@@ -63,16 +97,18 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
+    case TOOLS_PATH: page = <AdminTools tools={tools} />; break;
     default: page = <Dashboard me={me} />;
   }
-  const allowed = nav.some((n) => n.path === active) || !!pilotMatch;
+  const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
+  const lit = isTool ? TOOLS_PATH : active;
 
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
         <div className="brand"><div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b></div>
         {nav.map((n) => (
-          <button key={n.path} className={active === n.path ? 'on' : ''} aria-current={active === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
+          <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
             <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}
           </button>
         ))}
@@ -82,7 +118,10 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
           <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline' }} onClick={onSignOut}>Sign out</button>
         </div>
       </nav>
-      <main className="main">{allowed ? page : <div className="flash err">This page is for admins only.</div>}</main>
+      <main className="main">
+        {allowed && isTool && <button className="btn link" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
+        {allowed ? page : <div className="flash err">This page is for admins only.</div>}
+      </main>
     </div>
   );
 }
