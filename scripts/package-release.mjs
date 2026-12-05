@@ -41,7 +41,11 @@ fs.writeFileSync(path.join(stage, 'deploy/windows/pilot-binder.exe'), winsw);
 fs.writeFileSync(path.join(stage, 'VERSION.txt'), `Pilot Binder ${version}\nBuilt ${new Date().toISOString()}\nNode.js ${nodeV}\nWinSW ${winswV} (sha256 ${winswSha})\nCommit ${process.env.GITHUB_SHA ?? 'local'}\n`);
 
 const zip = path.join(out, `${name}.zip`);
-execFileSync('tar', ['-a', '-cf', zip, '-C', out, name]);
+// Windows' own tar.exe crashes (access violation) zipping a folder this size, so .NET's ZipFile makes it there.
+if (process.platform === 'win32') {
+  const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:PB_ZIP_SRC, $env:PB_ZIP_DST, [IO.Compression.CompressionLevel]::Optimal, $true)`;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { stdio: 'inherit', env: { ...process.env, PB_ZIP_SRC: stage, PB_ZIP_DST: zip } });
+} else execFileSync('zip', ['-qr', zip, name], { cwd: out });
 const digest = sha(fs.readFileSync(zip));
 fs.writeFileSync(`${zip}.sha256`, `${digest}  ${name}.zip\n`);
 console.log(`${zip}\nSHA-256 ${digest}`);
