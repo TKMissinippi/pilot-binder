@@ -21,3 +21,6 @@ services:
         sync: false
       - key: PB_MASTER_KEY
         generateValue: true
+      # Optional, for testing the real AeroStudies connection (docs/AEROSTUDIES.md): add PB_AEROSTUDIES_API_ID on the
+      # service's Environment page in Render (and PB_AEROSTUDIES_URL if your Ascent address is not
+      # https://ascent.aerostudies.com). Remove them to switch it off again.

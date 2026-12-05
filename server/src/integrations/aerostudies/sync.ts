@@ -1,0 +1,304 @@
+// The AeroStudies pull: every few minutes (and on "Sync now") the server
+//   1. refreshes its access if it is about to run out (an expired approval marks the connection "needs approval"),
+//   2. mirrors the course list,
+//   3. asks for courses started or finished since the last one it saw,
+//   4. matches each person to a pilot by e-mail (or the match an admin made by hand), and
+//   5. files each finished course in that pilot's binder: the certificate PDF in the item's section and a record whose
+//      expiry the binder works out from the item's own rule. Filed straight away as approved (the certificate is the
+//      evidence, as with Cirro's LMS certificates), or left for approval if the admin turned that off.
+// Anything that cannot be filed yet waits, with the reason, and is tried again on the next sync once the course is
+// matched to a training item or the person to a pilot.
+import type { DB } from '../../db/db.js';
+import { nowIso } from '../../db/db.js';
+import { encryptJson, decryptJson, sha256, randomToken } from '../../security/crypto.js';
+import { audit } from '../../security/audit.js';
+import type { Documents } from '../../lib/documents.js';
+import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
+import { getProfile, type PilotRow } from '../../lib/pilots.js';
+import { safeName } from '../../storage/types.js';
+import { today, fmt } from '../../rules/dates.js';
+import { AeroError, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroTokens } from './adapter.js';
+
+export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
+
+export interface ConnectionRow {
+  id: number; status: 'registered' | 'connected' | 'needs_reauth' | 'disconnected'; client_enc: string | null; tokens_enc: string | null;
+  state_hash: string | null; state_user: number | null; state_expires_at: string | null; auto_approve: number; created_by: number;
+  created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; cursor: string | null;
+}
+
+export class AeroSetupError extends Error { statusCode = 400; }
+
+const SYSTEM = 'system:aerostudies';
+const MAX_CERT_TRIES = 5;
+
+export const redirectUriFor = (publicUrl: string) => `${publicUrl.replace(/\/$/, '')}/api/integrations/aerostudies/callback`;
+
+/** The one live connection (there is at most one AeroStudies account per binder). */
+export function currentConnection(db: DB): ConnectionRow | undefined {
+  return db.prepare("SELECT * FROM lms_connections WHERE status <> 'disconnected' ORDER BY id DESC LIMIT 1").get() as ConnectionRow | undefined;
+}
+
+// ---------- setting up ----------
+
+/** Step 2: the server registers itself with AeroStudies using the API Access ID from its own settings. */
+export async function registerConnection(d: AeroDeps, actor: { id: number }, companyName: string) {
+  const { db, key, adapter } = d;
+  const existing = currentConnection(db);
+  if (existing?.status === 'connected') throw new AeroSetupError('AeroStudies is already connected.');
+  const client = await adapter.register({ companyName, applicationName: 'Pilot Binder', redirectUri: redirectUriFor(d.publicUrl) });
+  if (existing) {
+    db.prepare('UPDATE lms_connections SET client_enc = ? WHERE id = ?').run(encryptJson(key, client), existing.id);
+    return existing.id;
+  }
+  return Number(db.prepare("INSERT INTO lms_connections (status, client_enc, created_by, created_at) VALUES ('registered', ?, ?, ?)")
+    .run(encryptJson(key, client), actor.id, nowIso()).lastInsertRowid);
+}
+
+/** Step 3: the address where an AeroStudies Registrar approves the connection. The state is single-use, 15 minutes. */
+export function startApproval(d: AeroDeps, actor: { id: number }) {
+  const c = currentConnection(d.db);
+  if (!c?.client_enc) throw new AeroSetupError('Register with AeroStudies first.');
+  const state = randomToken(24);
+  d.db.prepare('UPDATE lms_connections SET state_hash = ?, state_user = ?, state_expires_at = ? WHERE id = ?')
+    .run(sha256(state), actor.id, new Date(Date.now() + 15 * 60_000).toISOString(), c.id);
+  return d.adapter.authorizeUrl(decryptJson<AeroClient>(d.key, c.client_enc, null as any), redirectUriFor(d.publicUrl), state);
+}
+
+/** AeroStudies sends the Registrar back here with a one-time code, which the server swaps for its tokens. */
+export async function finishApproval(d: AeroDeps, actor: { id: number }, code: string, state: string) {
+  const { db, key } = d;
+  const c = currentConnection(db);
+  if (!c?.client_enc || !c.state_hash) throw new AeroSetupError('No approval was started. Start again from the Integrations page.');
+  const ok = c.state_hash === sha256(state) && c.state_user === actor.id && !!c.state_expires_at && c.state_expires_at > nowIso();
+  db.prepare('UPDATE lms_connections SET state_hash = NULL, state_user = NULL, state_expires_at = NULL WHERE id = ?').run(c.id);
+  if (!ok) throw new AeroSetupError('This approval link has expired or was started by someone else. Start again from the Integrations page.');
+  const tokens = await d.adapter.exchangeCode(decryptJson<AeroClient>(key, c.client_enc, null as any), code, redirectUriFor(d.publicUrl));
+  db.prepare("UPDATE lms_connections SET status = 'connected', tokens_enc = ?, connected_at = ?, last_error = NULL WHERE id = ?").run(encryptJson(key, tokens), nowIso(), c.id);
+  return c.id;
+}
+
+/** Forgets the keys. Everything already filed in the binders stays, and so does the history of what came in. */
+export function disconnect(db: DB) {
+  const c = currentConnection(db);
+  if (!c) return null;
+  db.prepare("UPDATE lms_connections SET status = 'disconnected', client_enc = NULL, tokens_enc = NULL, state_hash = NULL, disconnected_at = ? WHERE id = ?").run(nowIso(), c.id);
+  return c.id;
+}
+
+// ---------- matching ----------
+
+/** Each e-mail address a pilot is known by (their sign-in and the one in their profile), for pilots still active. */
+function pilotEmails(db: DB, key: Buffer): Map<string, number[]> {
+  const rows = db.prepare("SELECT p.*, u.email AS login FROM pilots p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'active'").all() as (PilotRow & { login: string | null })[];
+  const out = new Map<string, number[]>();
+  const add = (e: string | null | undefined, id: number) => {
+    const k = e?.trim().toLowerCase();
+    if (!k) return;
+    const l = out.get(k) ?? [];
+    if (!l.includes(id)) l.push(id);
+    out.set(k, l);
+  };
+  for (const r of rows) { add(r.login, r.id); add(getProfile(key, r).email, r.id); }
+  return out;
+}
+
+/** Matches people not yet matched by e-mail. A manual match is never changed; two pilots on one address match neither. */
+export function matchPeople(db: DB, key: Buffer, connectionId: number) {
+  const emails = pilotEmails(db, key);
+  const open = db.prepare('SELECT lms_user_id, email FROM lms_people WHERE connection_id = ? AND pilot_id IS NULL AND email IS NOT NULL').all(connectionId) as { lms_user_id: string; email: string }[];
+  const set = db.prepare("UPDATE lms_people SET pilot_id = ?, matched_by = 'email' WHERE connection_id = ? AND lms_user_id = ?");
+  let n = 0;
+  for (const p of open) {
+    const ids = emails.get(p.email.toLowerCase());
+    if (ids?.length === 1) { set.run(ids[0], connectionId, p.lms_user_id); n++; }
+  }
+  return n;
+}
+
+// ---------- the sync ----------
+
+export interface SyncResult { ok: boolean; courses: number; seen: number; filed: number; waiting: number; error?: string; skipped?: string }
+
+async function accessFor(d: AeroDeps, c: ConnectionRow, force = false): Promise<AeroTokens> {
+  const t = decryptJson<AeroTokens | null>(d.key, c.tokens_enc, null);
+  if (!t) throw new AeroError('Not approved yet.', undefined, true);
+  const soon = t.expiresAt && Date.parse(t.expiresAt) - Date.now() < 2 * 60_000;
+  if (!force && !soon) return t;
+  if (!t.refreshToken) throw new AeroError('The AeroStudies approval has run out. Approve it again.', undefined, true);
+  const next = await d.adapter.refresh(decryptJson<AeroClient>(d.key, c.client_enc, null as any), t.refreshToken);
+  const merged = { ...next, refreshToken: next.refreshToken ?? t.refreshToken };
+  d.db.prepare('UPDATE lms_connections SET tokens_enc = ? WHERE id = ?').run(encryptJson(d.key, merged), c.id);
+  return merged;
+}
+
+let running: Promise<SyncResult> | null = null;
+
+/** Runs one sync; a second call while one is running waits for that one. */
+export function syncNow(d: AeroDeps): Promise<SyncResult> {
+  running ??= runSync(d).finally(() => { running = null; });
+  return running;
+}
+
+async function runSync(d: AeroDeps): Promise<SyncResult> {
+  const { db } = d;
+  const c = currentConnection(db);
+  const empty = { courses: 0, seen: 0, filed: 0, waiting: 0 };
+  if (!c || c.status !== 'connected') return { ok: false, ...empty, skipped: !c ? 'not set up' : c.status === 'registered' ? 'not approved yet' : 'needs approval again' };
+  try {
+    let t = await accessFor(d, c);
+    // One retry with fresh tokens if AeroStudies says the access token has gone stale before its time.
+    const withRetry = async <T>(f: (t: AeroTokens) => Promise<T>): Promise<T> => {
+      try { return await f(t); } catch (e) {
+        if (!(e instanceof AeroError && e.expired)) throw e;
+        t = await accessFor(d, currentConnection(db)!, true);
+        return f(t);
+      }
+    };
+    const courses = await withRetry((x) => d.adapter.listCourses(x));
+    const now = nowIso();
+    db.transaction(() => {
+      const up = db.prepare(`INSERT INTO lms_courses (connection_id, module_id, name, status, number, active, seen_at) VALUES (?,?,?,?,?,1,?)
+        ON CONFLICT(connection_id, module_id) DO UPDATE SET name = excluded.name, status = excluded.status, number = excluded.number, active = 1, seen_at = excluded.seen_at`);
+      for (const k of courses) up.run(c.id, k.id, k.name, k.status ?? null, k.number ?? null, now);
+      if (courses.length) db.prepare('UPDATE lms_courses SET active = 0 WHERE connection_id = ? AND seen_at <> ?').run(c.id, now);
+    })();
+
+    // A day of overlap, so a completion written late on AeroStudies' side is not missed (repeats are ignored).
+    const since = c.cursor ? new Date(Date.parse(c.cursor) - 86_400_000).toISOString() : null;
+    const list = await withRetry((x) => d.adapter.listCompletions(x, { since }));
+    const cursor = recordSeen(db, c.id, list) ?? c.cursor;
+    matchPeople(db, d.key, c.id);
+    const filed = await fileWaiting(d, c, t, Object.fromEntries(list.map((x) => [x.key, x])));
+    const waiting = (db.prepare("SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state IN ('waiting_course','waiting_person','failed')").get(c.id) as { n: number }).n;
+    db.prepare('UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 1, last_error = NULL, cursor = ? WHERE id = ?').run(nowIso(), cursor, c.id);
+    return { ok: true, courses: courses.length, seen: list.length, filed, waiting };
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 500);
+    const expired = e instanceof AeroError && e.expired;
+    db.prepare(`UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 0, last_error = ?, status = CASE WHEN ? THEN 'needs_reauth' ELSE status END WHERE id = ?`).run(nowIso(), msg, expired ? 1 : 0, c.id);
+    if (expired) {
+      audit(db, { actorLabel: SYSTEM, action: 'aerostudies.needs_approval', entity: 'integration', entityId: c.id, detail: { error: msg } });
+      tellAdmins(db, 'AeroStudies needs to be approved again', 'The binder can no longer read training from AeroStudies, so finished courses are not being filed. An admin can approve it again under Integrations.');
+    }
+    return { ok: false, courses: 0, seen: 0, filed: 0, waiting: 0, error: msg };
+  }
+}
+
+/** Stores what AeroStudies listed. Returns the latest completion time seen. */
+function recordSeen(db: DB, connectionId: number, list: AeroCompletion[]): string | null {
+  const now = nowIso();
+  let latest: string | null = null;
+  db.transaction(() => {
+    const person = db.prepare(`INSERT INTO lms_people (connection_id, lms_user_id, email, name, seen_at) VALUES (?,?,?,?,?)
+      ON CONFLICT(connection_id, lms_user_id) DO UPDATE SET email = COALESCE(excluded.email, email), name = COALESCE(excluded.name, name), seen_at = excluded.seen_at`);
+    const find = db.prepare('SELECT id, state FROM lms_completions WHERE connection_id = ? AND ext_key = ?');
+    // The same course still open for this person: a finished one takes that row over rather than adding another.
+    const open = db.prepare("SELECT id FROM lms_completions WHERE connection_id = ? AND lms_user_id = ? AND module_id = ? AND state = 'in_progress' ORDER BY id DESC LIMIT 1");
+    const insert = db.prepare(`INSERT INTO lms_completions (connection_id, ext_key, lms_user_id, module_id, percent, completed_at, state, first_seen_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`);
+    const update = db.prepare("UPDATE lms_completions SET ext_key = ?, percent = ?, completed_at = ?, state = CASE WHEN ? = 'in_progress' THEN 'in_progress' ELSE CASE WHEN state = 'in_progress' THEN 'waiting_course' ELSE state END END, updated_at = ? WHERE id = ?");
+    for (const x of list) {
+      person.run(connectionId, x.lmsUserId, x.email?.trim() || null, x.name ?? null, now);
+      if (x.completedAt && (!latest || x.completedAt > latest)) latest = x.completedAt;
+      const state = x.percent >= 100 && x.completedAt ? 'waiting_course' : 'in_progress';
+      const row = find.get(connectionId, x.key) as { id: number; state: string } | undefined;
+      if (row) {
+        if (row.state === 'in_progress') update.run(x.key, x.percent, x.completedAt ?? null, state, now, row.id);
+        continue;
+      }
+      const prev = state !== 'in_progress' ? (open.get(connectionId, x.lmsUserId, x.moduleId) as { id: number } | undefined) : undefined;
+      if (prev) update.run(x.key, x.percent, x.completedAt ?? null, state, now, prev.id);
+      else insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt ?? null, state, now, now);
+    }
+  })();
+  return latest;
+}
+
+interface WaitingRow { id: number; ext_key: string; lms_user_id: string; module_id: string; completed_at: string; attempts: number; pilot_id: number | null; item_id: number | null; course: string | null; person: string | null; email: string | null; pilot_status: string | null }
+
+/** Files every finished course that can be filed now. Returns how many were filed. */
+async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: Record<string, AeroCompletion>): Promise<number> {
+  const { db, key, docs } = d;
+  const rows = db.prepare(`SELECT x.id, x.ext_key, x.lms_user_id, x.module_id, x.completed_at, x.attempts, pp.pilot_id, k.item_id, k.name AS course, pp.name AS person, pp.email, p.status AS pilot_status
+    FROM lms_completions x
+    LEFT JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id
+    LEFT JOIN lms_courses k ON k.connection_id = x.connection_id AND k.module_id = x.module_id
+    LEFT JOIN pilots p ON p.id = pp.pilot_id
+    WHERE x.connection_id = ? AND x.state IN ('waiting_course','waiting_person','failed') ORDER BY x.completed_at, x.id`).all(c.id) as WaitingRow[];
+  const setState = db.prepare('UPDATE lms_completions SET state = ?, note = ?, updated_at = ? WHERE id = ?');
+  let filed = 0;
+  for (const r of rows) {
+    if (r.item_id == null) { setState.run('waiting_course', 'Choose which binder training item this course counts for.', nowIso(), r.id); continue; }
+    if (r.pilot_id == null) { setState.run('waiting_person', r.email ? `No active pilot uses ${r.email}. Choose the pilot.` : 'AeroStudies sent no e-mail for this person. Choose the pilot.', nowIso(), r.id); continue; }
+    if (r.pilot_status !== 'active') { setState.run('waiting_person', 'This pilot is offboarded. Reinstate them, or choose another pilot.', nowIso(), r.id); continue; }
+
+    // The certificate. If AeroStudies keeps failing to give one, the record is filed without it after a few tries,
+    // so the binder's dates are not held up, and the note says so.
+    let pdf: Buffer | null = null;
+    let certNote = '';
+    const completion: AeroCompletion = fresh[r.ext_key] ?? { key: r.ext_key, lmsUserId: r.lms_user_id, moduleId: r.module_id, percent: 100, completedAt: r.completed_at, name: r.person, moduleName: r.course };
+    try {
+      pdf = await d.adapter.certificate(t, completion);
+      if (!pdf) certNote = ' AeroStudies has no certificate for it.';
+    } catch (e) {
+      if (e instanceof AeroError && e.expired) throw e;
+      const tries = r.attempts + 1;
+      db.prepare('UPDATE lms_completions SET attempts = ? WHERE id = ?').run(tries, r.id);
+      if (tries < MAX_CERT_TRIES) { setState.run('failed', `The certificate could not be fetched yet (${(e as Error).message.slice(0, 200)}). Trying again.`, nowIso(), r.id); continue; }
+      certNote = ` The certificate could not be fetched after ${tries} tries; download it from AeroStudies and add it to the record.`;
+    }
+
+    try {
+      const res = fileOne(d, c, r, pdf, certNote);
+      db.prepare("UPDATE lms_completions SET state = 'filed', note = ?, record_id = ?, document_id = ?, updated_at = ? WHERE id = ?").run(res.note, res.recordId, res.documentId, nowIso(), r.id);
+      audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: r.pilot_id, itemId: r.item_id, module: r.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId } });
+      if (res.documentId) void docs.flush(res.documentId).catch(() => {});
+      filed++;
+    } catch (e) {
+      if (!(e instanceof RecordError)) throw e;
+      setState.run('failed', e.message, nowIso(), r.id);
+    }
+  }
+  return filed;
+}
+
+function fileOne(d: AeroDeps, c: ConnectionRow, r: WaitingRow, pdf: Buffer | null, certNote: string) {
+  const { db, key, docs } = d;
+  const item = db.prepare('SELECT name, section_id FROM training_items WHERE id = ?').get(r.item_id) as { name: string; section_id: number };
+  const completedOn = today(new Date(r.completed_at));
+  const when = `${completedOn} ${r.completed_at.slice(11, 16)} UTC`;
+  return db.transaction(() => {
+    const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: c.created_by }) : null;
+    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${certNote}` }, c.created_by);
+    db.prepare("UPDATE records SET source = 'aerostudies' WHERE id = ?").run(rec.id);
+    let status = 'pending';
+    if (c.auto_approve) status = decideRecord(db, rec.id, c.created_by, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
+    const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${certNote}`;
+    return { recordId: rec.id, documentId: doc?.id ?? null, status, completedOn, note };
+  })();
+}
+
+/** An in-app notice for every active admin, once a day per subject. */
+function tellAdmins(db: DB, subject: string, body: string) {
+  const day = today();
+  const admins = db.prepare("SELECT id, email FROM users WHERE role = 'admin' AND status = 'active'").all() as { id: number; email: string }[];
+  const ins = db.prepare("INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?, 'app', ?,?,?,?, 'delivered')");
+  for (const a of admins) ins.run(a.id, a.email, subject, body, `aerostudies|${subject}|${day}|${a.id}`, nowIso());
+}
+
+/** The background job: one sync every few minutes while a connection is live. */
+export function startAeroSync(getDeps: () => AeroDeps | null, minutes: number, log: { info: (o: any, m?: string) => void; error: (o: any, m?: string) => void }) {
+  const tick = async () => {
+    const d = getDeps();
+    if (!d || currentConnection(d.db)?.status !== 'connected') return;
+    try {
+      const r = await syncNow(d);
+      if (!r.ok) log.error({ error: r.error }, 'AeroStudies sync failed');
+      else if (r.filed || r.seen) log.info(r, 'AeroStudies sync');
+    } catch (e) { log.error(e, 'AeroStudies sync failed'); }
+  };
+  const timer = setInterval(() => void tick(), minutes * 60_000);
+  timer.unref();
+  setTimeout(() => void tick(), 30_000).unref();
+  return { stop: () => clearInterval(timer), tick };
+}
