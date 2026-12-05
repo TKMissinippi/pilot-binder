@@ -4,15 +4,33 @@
 param([Parameter(Mandatory = $true)][string]$Root, [switch]$DeleteData)
 $ErrorActionPreference = 'Continue'
 $Root = [IO.Path]::GetFullPath($Root)
-$svc = Get-Service PilotBinder -ErrorAction SilentlyContinue
-if ($svc) {
-  if ($svc.Status -ne 'Stopped') { Stop-Service PilotBinder -Force; $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60)) }
+$log = Join-Path $Root 'install.log'
+function Log([string]$m) { $line = "$(Get-Date -Format s)  uninstall: $m"; Write-Host $line; Add-Content -Path $log -Value $line -ErrorAction SilentlyContinue }
+function Svc { Get-CimInstance Win32_Service -Filter "Name='PilotBinder'" -ErrorAction SilentlyContinue }
+Log "---- removing Pilot Binder from $Root$(if ($DeleteData) { ', with its data' })"
+$s = Svc
+if ($s) {
+  Log "Service state: $($s.State) (process $($s.ProcessId))."
+  # Keep Windows from starting it again while it is being removed.
+  & sc.exe config PilotBinder start= disabled | Out-Null
+  if ($s.State -ne 'Stopped') { & sc.exe stop PilotBinder | Out-Null }
+  $until = (Get-Date).AddSeconds(45)
+  while ((Get-Date) -lt $until -and (Svc).State -ne 'Stopped') { Start-Sleep 1 }
+  $s = Svc
+  if ($s.State -ne 'Stopped') {
+    # Still not stopped (a stuck stop): end the wrapper and Node.js by force.
+    Log "Not stopped after 45 seconds ($($s.State)); ending process $($s.ProcessId) and its children."
+    if ($s.ProcessId) { & taskkill.exe /PID $s.ProcessId /T /F 2>&1 | ForEach-Object { Log "  $_" } }
+    Start-Sleep 3
+  }
+  Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like (Join-Path $Root 'app*') } | ForEach-Object { Log "Ending leftover node.exe $($_.Id)."; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
   $wrapper = Join-Path $Root 'app\deploy\windows\pilot-binder.exe'
-  if (Test-Path $wrapper) { & $wrapper uninstall | Out-Null }
-  if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { & sc.exe delete PilotBinder | Out-Null }
+  if (Test-Path $wrapper) { & $wrapper uninstall 2>&1 | ForEach-Object { Log "  $_" } }
+  if (Svc) { & sc.exe delete PilotBinder 2>&1 | ForEach-Object { Log "  $_" } }
   # Windows removes a deleted service once nothing holds it open: wait for that, so the program folder can go.
   $until = (Get-Date).AddSeconds(60)
-  while ((Get-Service PilotBinder -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep 1 }
+  while ((Svc) -and (Get-Date) -lt $until) { Start-Sleep 1 }
+  if (Svc) { Log "WARNING: the service is still listed ($((Svc).State)); Windows removes it at the next restart." } else { Log 'Service removed.' }
   Start-Sleep 2
 }
 Remove-NetFirewallRule -Name 'PilotBinder-HTTPS' -ErrorAction SilentlyContinue
