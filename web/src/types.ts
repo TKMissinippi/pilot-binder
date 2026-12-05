@@ -16,6 +16,8 @@ export interface BinderItem {
   /** Who files it: the pilot sends it, or the office / a training captain does. */
   by: 'pilot' | 'office';
   na: null | { reason: string; at: string; byName: string | null };
+  /** No longer required: since when and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
+  archivedAt?: string | null; archivedReason?: string | null;
 }
 /** How far a binder is from complete (server lib/binder.ts progressOf). */
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
@@ -33,6 +35,15 @@ export interface PilotRow {
   tags: { id: number; name: string; color: string | null; kind: string }[]; positions: string[]; effectiveTags: string[]; attention: string[]; overall: Status;
   counts: { items: number; expired: number; missing: number; due: number; pending: number }; progress: Progress;
   next: { item: string; on: string; daysLeft: number } | null;
+}
+export type Holds = 'current' | 'due' | 'expired' | 'pending' | 'na' | 'none';
+export interface WaitingItem { itemId: number; itemName: string; needs: string }
+export interface SwitchPreview {
+  positionsBefore: string[]; positionsAfter: string[]; extrasAdded: string[]; extrasRemoved: string[];
+  stays: { count: number; current: number; attention: number };
+  added: { itemId: number; itemName: string; change: 'assigned' | 'restored'; holds: Holds; expiresOn: string | null }[];
+  archived: { itemId: number; itemName: string; hasRecord: boolean }[];
+  waiting: WaitingItem[]; reason: string;
 }
 export interface SyncChange { itemId: number; itemName: string; change: 'assigned' | 'restored' | 'archived' }
 export interface Section { id: number; num: string; name: string }

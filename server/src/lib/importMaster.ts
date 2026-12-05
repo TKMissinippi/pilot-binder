@@ -111,9 +111,12 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
         else if (/per document/i.test(ruleText) || /per document/i.test(validity)) rule = 'document';
         else if (/evidence/i.test(ruleText) || /evidence/i.test(validity)) rule = 'evidence';
         else rule = 'confirm';
-        const any = positions.filter((_, i) => ['1', '✓', 'MED', 'RS'].includes(marks[i]));
+        // MED rows go to every medevac pilot, whatever position they fly (Taiyo, 5 Dec 2026). Like every pilot item they
+        // still need a position, so Medevac on someone with no position yet assigns nothing and says what is missing.
+        const med = marks.includes('MED');
+        const any = med ? positions : positions.filter((_, i) => ['1', '✓', 'RS'].includes(marks[i]));
         const all: string[] = [];
-        if (marks.includes('MED')) all.push('Medevac');
+        if (med) all.push('Medevac');
         if (marks.includes('RS')) all.push('Right seat');
         if (!sectionNum(section)) { out.warnings.push(`Row ${r}: section "${section}" has no number; skipped.`); continue; }
         const trackerRow = Number(text(val(row, c('Tracker row')))) || undefined;
