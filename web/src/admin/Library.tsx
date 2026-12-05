@@ -79,7 +79,7 @@ export function Library({ me }: { me: Me }) {
     <>
       <div className="row between">
         <div><h1>Library</h1><div className="muted small">Open a pilot's binder. Most urgent first.</div></div>
-        {me.role === 'admin' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard pilot</button>}
+        {me.can.onboard && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard pilot</button>}
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
 
