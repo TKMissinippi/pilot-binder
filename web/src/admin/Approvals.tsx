@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import { fmt, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 
 interface Pending {
-  id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null;
+  id: number; pilot_id: number; pilot: string; item_id: number; item: string; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null; initialCourse?: boolean;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
   form_submission_id: number | null; source: string | null; current_expires_on: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null;
   read: { item: { name: string; matches: boolean } | null; expiry: { date: string; line: string; differs: boolean } | null; issued: { date: string; line: string; differs: boolean } | null } | null;
@@ -100,6 +100,7 @@ export function Approvals({ me }: { me: Me }) {
                     onUse={() => setNote(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
                 </div>
               )}
+              {sel.initialCourse && <div className="small warn-text" role="alert" data-testid="initial-course">The last one ran out 24 months or more before this. The manual (TPM 2.8.4) calls for the initial course, not the recurrent one: check this record is for the initial training before approving.</div>}
               <HowWorkedOut text={sel.explanation} />
               {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
               {sel.note && <div className="small">Note: {sel.note}</div>}
