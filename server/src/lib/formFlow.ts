@@ -81,8 +81,14 @@ export interface SignatureRow { id: number; submission_id: number; step: number;
 export const liveSignatures = (db: DB, submissionId: number) =>
   db.prepare('SELECT * FROM form_signatures WHERE submission_id = ? AND withdrawn_at IS NULL ORDER BY step, candidate').all(submissionId) as SignatureRow[];
 
+/** The binder item a started form renews, from its saved answers (null when it renews none). */
+const formItemOf = (data: string | undefined): number | null => {
+  if (!data) return null;
+  try { const v = (JSON.parse(data) as { itemId?: unknown }).itemId; return typeof v === 'number' ? v : null; } catch { return null; }
+};
+
 /** Why this person may not sign this step now, or null if they may. Server-side: hiding a button is not the protection. */
-export function whyNotSign(db: DB, policy: Policy, a: Actor, wf: Workflow, sub: { id?: number; pilot_id: number }, step: number): string | null {
+export function whyNotSign(db: DB, policy: Policy, a: Actor, wf: Workflow, sub: { id?: number; pilot_id: number; data?: string }, step: number): string | null {
   const s = wf.steps[step];
   if (!s) return 'This form has no such step.';
   // The candidate's own step, from the pilot app: only the pilot the form is about.
@@ -92,6 +98,8 @@ export function whyNotSign(db: DB, policy: Policy, a: Actor, wf: Workflow, sub: 
   if (!whoMatches(db, a, s.who)) return `Step ${step + 1} (${s.name}) is signed by ${s.who.candidate ? 'the pilot, in their app' : 'someone else'}.`;
   // A training captain still signs only for pilots and items of their own fleet, as everywhere else.
   if (!policy.can(a, 'form.sign', { pilotId: sub.pilot_id })) return 'You do not sign forms for this pilot.';
+  const itemId = formItemOf(sub.data);
+  if (itemId != null && !policy.can(a, 'form.sign', { pilotId: sub.pilot_id, itemId })) return 'You do not sign forms for this item.';
   if (wf.rules.notAboutSelf && a.pilotId === sub.pilot_id) return 'You cannot sign a form about yourself.';
   if (wf.rules.differentPeople && sub.id != null) {
     const mine = liveSignatures(db, sub.id).find((x) => !x.candidate && x.user_id === a.id && x.step !== step);
