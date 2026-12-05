@@ -1,0 +1,288 @@
+// Check form templates (admins): make a form from the company's own blank PDF form, or as a list of fields in the
+// app; name and fix the fields beside a preview of the form; publish it as a locked version; retire old forms.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { api } from '../api';
+import { navigate } from '../router';
+import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { openPdf } from '../pdf';
+import type { FormField, TrainingItem } from '../types';
+
+interface Version { version: number; published_at: string; published_by: string | null; used: number }
+interface Tpl {
+  id: number; name: string; itemId: number | null; fields: FormField[]; status: 'draft' | 'published' | 'retired'; version: number | null; changed: boolean;
+  updatedAt: string | null; pdf: { filename: string; size: number; pages: { w: number; h: number }[] } | null; versions: Version[];
+}
+
+const TYPES: [FormField['type'], string][] = [['text', 'Text'], ['textarea', 'Long text'], ['date', 'Date'], ['select', 'Choice'], ['grade', 'Grade 1 to 4'], ['checkbox', 'Tick box'], ['signature', 'Signature']];
+const BINDS: [NonNullable<FormField['bind']>, string][] = [['pilot.name', "Pilot's name"], ['pilot.licenceType', 'Licence type'], ['pilot.licenceNumber', 'Licence number'], ['pilot.base', 'Home base'], ['examiner.name', "Examiner's name"], ['today', "Today's date"]];
+
+export function FormTemplates({ path }: { path: string }) {
+  const m = path.match(/^\/forms\/(\d+)/);
+  return m ? <Editor id={Number(m[1])} /> : <TemplateList />;
+}
+
+export const statusText = (t: Pick<Tpl, 'status' | 'version' | 'changed'>) =>
+  t.status === 'retired' ? 'Retired' : !t.version ? 'Draft, not published' : t.changed ? `Version ${t.version} in use, changes not published` : `Version ${t.version} in use`;
+
+function TemplateList() {
+  const list = useLoad(() => api.get<Tpl[]>('/forms/templates/manage'));
+  const items = useLoad(() => api.get<TrainingItem[]>('/training'));
+  const [name, setName] = useState('');
+  const [flash, setFlash] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  async function upload(f: File) {
+    const fd = new FormData();
+    if (name.trim()) fd.append('name', name.trim());
+    fd.append('file', f);
+    const r = await run(() => api.upload<{ id: number; fields: number; removed: string[] }>('/forms/templates/upload', fd));
+    if (r) navigate(`/forms/${r.id}?new=${r.fields}${r.removed.length ? '&scripts=1' : ''}`);
+  }
+  async function blank() {
+    const r = await run(() => api.post<{ id: number }>('/forms/templates', { name: name.trim(), itemId: null, fields: [] }));
+    if (r) navigate(`/forms/${r.id}`);
+  }
+  const itemName = (id: number | null) => (id && items.data?.find((i) => i.id === id)?.name) || '—';
+  return (
+    <>
+      <h1>Check form templates</h1>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      <section className="card col">
+        <h2>New check form</h2>
+        <p className="small muted" style={{ margin: 0 }}>Upload the blank form as a PDF. If it has fillable fields (most official forms do), they are read for you; you then name them and publish. Nothing is offered to examiners until you publish it.</p>
+        <label className="field" style={{ maxWidth: 420 }}><span>Name <span className="hint">optional for an upload: the PDF's title is used</span></span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. BE20 PPC (company form)" /></label>
+        <div className="row">
+          <label className="field"><span>Blank form (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
+          <span className="small muted">or</span>
+          <button className="btn" disabled={busy || !name.trim()} onClick={blank}>Make a form in the app</button>
+        </div>
+        {busy && <div className="small muted">Checking and reading the form…</div>}
+      </section>
+      <section className="card">
+        {!list.data ? <Loading error={list.error} /> : (
+          <table className="list" aria-label="Check form templates">
+            <thead><tr><th>Form</th><th>Status</th><th>Made from</th><th>Renews</th><th>Fields</th><th>Last change</th></tr></thead>
+            <tbody>{list.data.map((t) => (
+              <tr key={t.id} className="click" onClick={() => navigate(`/forms/${t.id}`)}>
+                <td><a href={`/forms/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/forms/${t.id}`); }}><b>{t.name}</b></a></td>
+                <td><span className={`badge ${t.status === 'retired' ? 'b-on_file' : !t.version ? 'b-pending' : t.changed ? 'b-due60' : 'b-current'}`}>{statusText(t)}</span></td>
+                <td className="small">{t.pdf ? `PDF, ${t.pdf.pages.length} page${t.pdf.pages.length === 1 ? '' : 's'}` : 'Made in the app'}</td>
+                <td className="small">{itemName(t.itemId)}</td>
+                <td className="small">{t.fields.length}</td>
+                <td className="small">{t.updatedAt ? fmtTime(t.updatedAt) : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}
+
+function Editor({ id }: { id: number }) {
+  const t = useLoad(() => api.get<Tpl>(`/forms/templates/${id}`), [id]);
+  const items = useLoad(() => api.get<TrainingItem[]>('/training'));
+  const [draft, setDraft] = useState<{ name: string; itemId: number | null; fields: FormField[] } | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(() => {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('new')) return null;
+    const n = Number(q.get('new'));
+    return `${n ? `${n} field${n === 1 ? '' : 's'} read from the form.` : 'No fillable fields were found in this PDF. Add the fields below; answers are printed on a signing record page after the form.'}${q.get('scripts') ? ' Scripts in the PDF (buttons, date formatting) were taken out.' : ''} Check each field, then publish.`;
+  });
+  const { busy, err, run } = useAction();
+  useEffect(() => { if (t.data) setDraft({ name: t.data.name, itemId: t.data.itemId, fields: t.data.fields }); }, [t.data]);
+  if (!t.data || !draft) return <Loading error={t.error} />;
+  const tpl = t.data;
+  const dirty = JSON.stringify({ name: tpl.name, itemId: tpl.itemId, fields: tpl.fields }) !== JSON.stringify(draft);
+  const setField = (key: string, patch: Partial<FormField>) => setDraft({ ...draft, fields: draft.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) });
+  const move = (i: number, d: -1 | 1) => { const f = [...draft.fields]; const j = i + d; if (j < 0 || j >= f.length) return; [f[i], f[j]] = [f[j], f[i]]; setDraft({ ...draft, fields: f }); };
+  function addField() {
+    const used = new Set(draft!.fields.map((f) => f.key));
+    let n = draft!.fields.length + 1; while (used.has(`field_${n}`)) n++;
+    const f: FormField = { key: `field_${n}`, label: 'New field', type: 'text', required: false };
+    setDraft({ ...draft!, fields: [...draft!.fields, f] }); setSel(f.key);
+  }
+  async function save() {
+    const r = await run(() => api.put<Tpl>(`/forms/templates/${id}`, draft));
+    if (r) { setFlash('Saved. Publish when it is ready for examiners.'); t.reload(); }
+  }
+  async function publish() {
+    const r = await run(() => api.post<{ version: number }>(`/forms/templates/${id}/publish`));
+    if (r) { setFlash(`Published as version ${r.version}. Examiners now get this version; forms already filled keep the version they used.`); t.reload(); }
+  }
+  async function act(what: 'retire' | 'restore') {
+    if (await run(() => api.post(`/forms/templates/${id}/${what}`))) { setFlash(what === 'retire' ? 'Retired. It is no longer offered; filled forms keep it.' : 'Back in use.'); t.reload(); }
+  }
+  async function remove() {
+    if (await run(() => api.del(`/forms/templates/${id}`))) navigate('/forms');
+  }
+  async function replacePdf(f: File) {
+    const fd = new FormData(); fd.append('file', f);
+    const r = await run(() => api.upload<Tpl>(`/forms/templates/${id}/pdf`, fd, 'PUT'));
+    if (r) { setFlash(`New edition read: ${r.fields.length} fields. Names and settings you gave fields that are still there were kept. Check it, then publish.`); t.reload(); }
+  }
+  const itemsList = items.data?.filter((i) => i.active) ?? [];
+  return (
+    <>
+      <button className="btn link" onClick={() => navigate('/forms')}>‹ All check forms</button>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      <section className="card col">
+        <div className="row between">
+          <div className="col" style={{ gap: 4 }}>
+            <h1>{tpl.name}</h1>
+            <div className="small muted">{statusText(tpl)}{tpl.pdf ? ` · made from ${tpl.pdf.filename}` : ' · made in the app'}</div>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" disabled={busy || !dirty} onClick={save}>Save changes</button>
+            {tpl.status !== 'retired' && <button className="btn primary" disabled={busy || dirty || (!!tpl.version && !tpl.changed)} title={dirty ? 'Save first' : undefined} onClick={publish}>{tpl.version ? `Publish version ${tpl.version + 1}` : 'Publish'}</button>}
+            {tpl.status === 'retired' ? <button className="btn" disabled={busy} onClick={() => act('restore')}>Bring back</button>
+              : tpl.version ? <button className="btn danger" disabled={busy} onClick={() => act('retire')}>Retire</button>
+              : <button className="btn danger" disabled={busy} onClick={remove}>Delete draft</button>}
+          </div>
+        </div>
+        {dirty && <div className="small" role="status">Unsaved changes.</div>}
+        <div className="split">
+          <label className="field"><span>Name</span><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+          <label className="field"><span>Renews this binder item <span className="hint">when the check is passed</span></span>
+            <select value={draft.itemId ?? ''} onChange={(e) => setDraft({ ...draft, itemId: Number(e.target.value) || null })}>
+              <option value="">Chosen by the examiner each time</option>
+              {itemsList.map((i) => <option key={i.id} value={i.id}>{i.section_num} · {i.name}</option>)}
+            </select></label>
+        </div>
+      </section>
+
+      <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
+        <section className="card col" style={{ flex: '1 1 520px' }}>
+          <div className="row between"><h2>Fields ({draft.fields.length})</h2><button className="btn small" onClick={addField}>Add a field</button></div>
+          {draft.fields.length === 0 && <p className="small muted">No fields yet. Add the questions, tick boxes and signatures the examiner fills in.</p>}
+          {draft.fields.map((f, i) => (
+            <FieldRow key={f.key} f={f} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf}
+              onSelect={() => setSel(f.key)} onChange={(p) => setField(f.key, p)} onMove={(d) => move(i, d)}
+              onRemove={() => setDraft({ ...draft, fields: draft.fields.filter((x) => x.key !== f.key) })} />
+          ))}
+        </section>
+        {tpl.pdf && (
+          <section className="card col" style={{ flex: '1 1 420px', position: 'sticky', top: 12 }}>
+            <div className="row between"><h2>The form</h2>
+              <label className="btn small" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>
+            </div>
+            <FormPreview id={id} stamp={tpl.updatedAt ?? ''} pages={tpl.pdf.pages} fields={draft.fields} sel={sel} onSelect={(k) => { setSel(k); document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />
+            <div className="tiny muted">Boxes show where each answer is printed. Click one to find its field.</div>
+          </section>
+        )}
+      </div>
+
+      {tpl.versions.length > 0 && (
+        <section className="card">
+          <h2>Published versions</h2>
+          <table className="list"><thead><tr><th>Version</th><th>Published</th><th>By</th><th>Filled</th><th /></tr></thead>
+            <tbody>{tpl.versions.map((v) => (
+              <tr key={v.version}><td>v{v.version}{v.version === tpl.version && tpl.status !== 'retired' ? ' (in use)' : ''}</td><td className="small">{fmtTime(v.published_at)}</td><td className="small">{v.published_by ?? 'Set up with the app'}</td>
+                <td className="small">{v.used} time{v.used === 1 ? '' : 's'}</td>
+                <td>{tpl.pdf && <a className="btn small" href={`/api/forms/templates/${id}/pdf?version=${v.version}`} target="_blank" rel="noopener">Blank form</a>}</td></tr>
+            ))}</tbody>
+          </table>
+          <div className="tiny muted">A published version is never changed. Forms already filled keep the version they used.</div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function FieldRow({ f, i, last, selected, fromPdf, onSelect, onChange, onMove, onRemove }: {
+  f: FormField; i: number; last: boolean; selected: boolean; fromPdf: boolean;
+  onSelect: () => void; onChange: (p: Partial<FormField>) => void; onMove: (d: -1 | 1) => void; onRemove: () => void;
+}) {
+  return (
+    <div id={`field-${f.key}`} className={`field-row ${selected ? 'on' : ''}`} onFocus={onSelect} onClick={onSelect} role="group" aria-label={`Field ${i + 1}: ${f.label}`}>
+      <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+        <label className="field grow" style={{ flex: '2 1 200px' }}><span>Label</span><input value={f.label} onChange={(e) => onChange({ label: e.target.value })} /></label>
+        <label className="field" style={{ flex: '1 1 130px' }}><span>Kind</span>
+          <select value={f.type} disabled={!!f.pdfName && f.type === 'signature'} onChange={(e) => {
+            const type = e.target.value as FormField['type'];
+            onChange({ type, ...(type === 'signature' ? { signer: f.signer ?? 'examiner', bind: undefined } : { signer: undefined }), ...(type === 'select' && !f.options?.length ? { options: ['Yes', 'No'] } : {}) });
+          }}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label className="check small" style={{ paddingBottom: 12 }}><input type="checkbox" checked={!!f.required} onChange={(e) => onChange({ required: e.target.checked })} /> Required</label>
+      </div>
+      <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+        {f.type === 'select' && <label className="field grow"><span>Choices <span className="hint">separated by commas</span></span><input value={(f.options ?? []).join(', ')} onChange={(e) => onChange({ options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20) })} /></label>}
+        {f.type === 'signature' ? (
+          <label className="field"><span>Signed by</span><select value={f.signer ?? 'examiner'} onChange={(e) => onChange({ signer: e.target.value as 'examiner' | 'candidate' })}><option value="examiner">The examiner</option><option value="candidate">The pilot</option></select></label>
+        ) : ['text', 'date'].includes(f.type) && (
+          <label className="field"><span>Fills itself in with</span><select value={f.bind ?? ''} onChange={(e) => onChange({ bind: (e.target.value || undefined) as FormField['bind'] })}>
+            <option value="">Nothing (typed in)</option>{BINDS.filter(([v]) => (f.type === 'date') === (v === 'today')).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        )}
+        <span className="tiny muted grow">{f.pdfName ? `Field "${f.pdfName}" in the PDF${f.place ? `, page ${f.place.page + 1}` : ''}` : fromPdf ? 'Not on the form: printed on the signing record page' : ''}</span>
+        <div className="row" style={{ gap: 4 }}>
+          <button className="btn small" aria-label="Move up" disabled={i === 0} onClick={() => onMove(-1)}>↑</button>
+          <button className="btn small" aria-label="Move down" disabled={last} onClick={() => onMove(1)}>↓</button>
+          <button className="btn small danger" onClick={onRemove}>Remove</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The blank form drawn with pdf.js, with a box over each field's place. */
+function FormPreview({ id, stamp, pages, fields, sel, onSelect }: { id: number; stamp: string; pages: { w: number; h: number }[]; fields: FormField[]; sel: string | null; onSelect: (k: string) => void }) {
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    let live = true; let d: PDFDocumentProxy | null = null;
+    openPdf(`/api/forms/templates/${id}/pdf?at=${encodeURIComponent(stamp)}`).then((x) => { d = x; if (live) setDoc(x); else void x.loadingTask.destroy(); }, (e) => live && setError(e.message));
+    return () => { live = false; if (d) void d.loadingTask.destroy(); };
+  }, [id, stamp]);
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth)); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // Follow the selected field to its page.
+  useEffect(() => { const f = fields.find((x) => x.key === sel); if (f?.place && f.place.page !== page) setPage(f.place.page); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const size = pages[page] ?? pages[0];
+  const scale = width && size ? width / size.w : 0;
+  useEffect(() => {
+    if (!doc || !scale) return;
+    let task: { cancel: () => void; promise: Promise<void> } | null = null; let live = true;
+    (async () => {
+      const p = await doc.getPage(page + 1);
+      if (!live) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vp = p.getViewport({ scale: scale * dpr });
+      const c = canvas.current!;
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      c.style.width = `${Math.floor(vp.width / dpr)}px`; c.style.height = `${Math.floor(vp.height / dpr)}px`;
+      task = p.render({ canvas: c, viewport: vp } as any);
+      await task!.promise;
+    })().catch((e) => { if (live && e?.name !== 'RenderingCancelledException') setError(e.message); });
+    return () => { live = false; task?.cancel(); };
+  }, [doc, page, scale]);
+  const onPage = useMemo(() => fields.filter((f) => f.place && f.place.page === page), [fields, page]);
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      {pages.length > 1 && (
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn small" disabled={page === 0} onClick={() => setPage(page - 1)}>‹</button>
+          <span className="small">Page {page + 1} of {pages.length}</span>
+          <button className="btn small" disabled={page >= pages.length - 1} onClick={() => setPage(page + 1)}>›</button>
+        </div>
+      )}
+      {error && <div className="flash err">{error}</div>}
+      <div ref={box} className="form-preview" style={{ height: size && scale ? size.h * scale : 400 }}>
+        <canvas ref={canvas} aria-label={`Blank form, page ${page + 1}`} role="img" />
+        {scale > 0 && onPage.map((f) => (
+          <button key={f.key} type="button" className={`form-box ${f.type} ${sel === f.key ? 'on' : ''}`} title={f.label} aria-label={`Place of ${f.label}`}
+            style={{ left: f.place!.x * scale, top: (size.h - f.place!.y - f.place!.h) * scale, width: Math.max(8, f.place!.w * scale), height: Math.max(8, f.place!.h * scale) }}
+            onClick={() => onSelect(f.key)} />
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -90,6 +90,12 @@ Every upload is read on this server with tesseract.js, an open-source OCR engine
 - **Suggestions:** the approval queue shows what each document looks like and the dates printed on it, beside what was entered, with the line each came from. They are only suggestions: approvers check the page, and a differing date is sent back to the pilot rather than changed by the approver (two people still see every record).
 - **Changing the master key** (`rekey`) also re-encrypts the stored text and rebuilds the search index.
 
+## Check forms from PDF
+
+Admins add check forms on **Check form templates**: upload the blank PDF from the authority or training provider, check the fields that were read, pick the binder item the form renews, and publish. Forms with scripts are cleaned on upload; if one still has active content it is refused, and IT can save a copy without scripts (in Acrobat, Tools, JavaScript, Document JavaScripts, delete them all) or ask the provider for a plain edition. A new edition of a form is uploaded on the same template and published as a new version; forms already filled are not touched. The blank forms are in the database, encrypted, so they are in the nightly backup and `rekey` re-encrypts them.
+
+Signed forms file themselves: the date and result are taken from the form, and the expiry from the item's rule, shown to the examiner before signing. The record still waits in the approval queue for a second person.
+
 ## Back-scanning the paper binders
 
 A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and split on the server. Everything is on the admin page **Back-scan paper binders**. Print separator sheets for a pilot there: a pilot sheet goes on top, a section sheet in front of each section, and a break sheet between two documents in the same section. Scan at 200 to 300 dpi, greyscale or black and white; duplex is fine, because blank backs are left out.

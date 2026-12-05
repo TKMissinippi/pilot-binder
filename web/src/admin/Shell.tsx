@@ -13,6 +13,7 @@ import { Tags } from './Tags';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { Backscan } from './Backscan';
+import { FormTemplates } from './FormTemplates';
 import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
@@ -25,6 +26,7 @@ const ALL = [
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/training', label: 'Training and qualifications', roles: ['admin'] },
   { path: '/integrations', label: 'AeroStudies training', roles: ['admin'] },
+  { path: '/forms', label: 'Check form templates', roles: ['admin'] },
   { path: '/tags', label: 'Tags and positions', roles: ['admin'] },
   { path: '/reminders', label: 'Reminders', roles: ['admin'] },
   { path: '/users', label: 'Users and access', roles: ['admin'] },
@@ -61,6 +63,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/users': page = <Users me={me} />; break;
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
+    case '/forms': page = <FormTemplates path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
     default: page = <Dashboard me={me} />;

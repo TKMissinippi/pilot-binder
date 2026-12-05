@@ -1,0 +1,282 @@
+// Check forms made from the company's own blank PDF forms (form wizard, phase 6).
+//
+// Reading: a blank PDF that already has fillable fields (AcroForm) is read with pdf-lib: each field's name, tooltip,
+// kind (text, multi-line text, checkbox, radio group, drop-down, signature box) and where it sits on which page.
+// That becomes the template's field list, which an admin then names, marks required and publishes.
+//
+// Filling: the answers are written into the original PDF's own fields, signatures are drawn into their boxes, and the
+// form is flattened so nothing can be edited afterwards. A last page records who signed, when, the template version
+// and a fingerprint of the filled form. Fields that have no place on the page (added by hand as a list) are printed
+// on that page too, so nothing entered is ever lost.
+import crypto from 'node:crypto';
+import {
+  PDFDocument, PDFName, PDFRef, PDFDict, PDFArray, PDFStream, StandardFonts, rgb,
+  PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFSignature,
+  type PDFField, type PDFFont,
+} from 'pdf-lib';
+import type { FieldDef } from './forms.js';
+import { fmt } from '../rules/dates.js';
+import { pdfActiveContent } from './scan.js';
+
+export const MAX_FORM_PDF = 15 * 1024 * 1024;
+export interface PageSize { w: number; h: number }
+export class FormPdfError extends Error { statusCode = 400; }
+
+const humanize = (s: string) => {
+  const t = s.replace(/\[\d+\]/g, '').split('.').pop()!.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return (t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()).slice(0, 120) || 'Field';
+};
+const keyOf = (s: string, used: Set<string>) => {
+  let base = humanize(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!/^[a-z]/.test(base)) base = `f_${base}`;
+  base = base.slice(0, 34) || 'field';
+  let k = base, n = 2;
+  while (used.has(k)) k = `${base}_${n++}`;
+  used.add(k);
+  return k;
+};
+/** What a field's name or tooltip says it holds: pilot details and today's date fill themselves in. */
+function guessBind(label: string): FieldDef['bind'] {
+  const l = label.toLowerCase();
+  if (/(candidate|pilot|crew ?member|trainee|applicant)?.*\bname\b/.test(l) && !/examiner|instructor|check pilot|inspector|company|signature/.test(l)) return 'pilot.name';
+  if (/licen[cs]e\s*(no|number|#)/.test(l)) return 'pilot.licenceNumber';
+  if (/licen[cs]e\s*type|type of licen[cs]e/.test(l)) return 'pilot.licenceType';
+  if (/\bbase\b/.test(l)) return 'pilot.base';
+  if (/(examiner|instructor|check pilot|inspector).*name|name of (examiner|instructor)/.test(l)) return 'examiner.name';
+  return undefined;
+}
+const signerOf = (label: string): 'examiner' | 'candidate' => (/candidate|pilot|trainee|applicant|crew ?member/i.test(label) && !/check pilot|examiner|instructor/i.test(label) ? 'candidate' : 'examiner');
+
+/** Blank forms from authorities and training providers often carry scripts (date formatting, "print" and "submit"
+ *  buttons) and an XFA copy of the form. None of that is needed here, so it is taken out before the form is kept:
+ *  every action, the XFA copy, attached files and script name trees. Whatever is left must pass the same active
+ *  content check as any upload, or the form is refused. */
+export async function sanitizeFormPdf(data: Buffer): Promise<{ pdf: Buffer; removed: string[] }> {
+  try { return await sanitize(data); }
+  catch (e) { if (e instanceof FormPdfError) throw e; throw new FormPdfError('This file could not be read as a PDF form. Save it again as a PDF and upload that.'); }
+}
+async function sanitize(data: Buffer): Promise<{ pdf: Buffer; removed: string[] }> {
+  let doc: PDFDocument;
+  try { doc = await PDFDocument.load(data, { updateMetadata: false }); }
+  catch (e) { throw new FormPdfError(/encrypt/i.test(String((e as Error).message)) ? 'This PDF is password-protected. Save an unprotected copy and upload that.' : 'This file could not be read as a PDF.'); }
+  const before = pdfActiveContent(data);
+  const N = (n: string) => PDFName.of(n);
+  const drop = (d: PDFDict | undefined, ...keys: string[]) => { for (const k of keys) d?.delete(N(k)); };
+  drop(doc.catalog, 'OpenAction', 'AA');
+  const names = doc.catalog.lookup(N('Names'));
+  if (names instanceof PDFDict) drop(names, 'JavaScript', 'EmbeddedFiles');
+  const acro = doc.catalog.lookup(N('AcroForm'));
+  if (acro instanceof PDFDict) drop(acro, 'XFA');
+  for (const page of doc.getPages()) {
+    drop(page.node, 'AA');
+    const annots = page.node.Annots();
+    if (!annots) continue;
+    for (let i = annots.size() - 1; i >= 0; i--) {
+      const a = annots.lookup(i);
+      if (!(a instanceof PDFDict)) continue;
+      const sub = a.lookup(N('Subtype'));
+      if (sub === N('FileAttachment') || sub === N('RichMedia') || sub === N('Screen') || sub === N('Movie') || sub === N('Sound')) { annots.remove(i); continue; }
+      drop(a, 'A', 'AA');
+    }
+  }
+  for (const f of doc.getForm().getFields()) { drop(f.acroField.dict, 'AA', 'A'); for (const w of f.acroField.getWidgets()) drop(w.dict, 'AA', 'A'); }
+  // Drop every object nothing points to any more (the scripts themselves), so they are not written out again.
+  const reach = new Set<string>();
+  const visit = (o: unknown) => {
+    if (o instanceof PDFRef) { if (reach.has(o.toString())) return; reach.add(o.toString()); visit(doc.context.lookup(o)); }
+    else if (o instanceof PDFDict) for (const [, v] of o.entries()) visit(v);
+    else if (o instanceof PDFArray) for (let i = 0; i < o.size(); i++) visit(o.get(i));
+    else if (o instanceof PDFStream) visit(o.dict);
+  };
+  visit(doc.context.trailerInfo.Root); visit(doc.context.trailerInfo.Info);
+  for (const [ref] of doc.context.enumerateIndirectObjects()) if (!reach.has(ref.toString())) doc.context.delete(ref);
+  const pdf = Buffer.from(await doc.save({ useObjectStreams: false }));
+  const left = pdfActiveContent(pdf);
+  if (left.length) throw new FormPdfError(`This form still contains active content (${left.join(', ')}) after scripts were removed, so it was not accepted. Ask IT to save a copy without scripts, and upload that.`);
+  return { pdf, removed: before };
+}
+
+/** Reads a blank form. Fields come back in reading order (page, then top to bottom, then left to right). */
+export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fields: FieldDef[]; title: string | null }> {
+  if (data.length > MAX_FORM_PDF) throw new FormPdfError('The form is larger than 15 MB.');
+  let doc: PDFDocument;
+  try { doc = await PDFDocument.load(data, { updateMetadata: false }); }
+  catch (e) { throw new FormPdfError(/encrypt/i.test(String((e as Error).message)) ? 'This PDF is password-protected. Save an unprotected copy and upload that.' : 'This file could not be read as a PDF.'); }
+  // An XFA form (Adobe LiveCycle) usually still carries AcroForm fields, which is what is read here.
+  const pages = doc.getPages();
+  const sizes = pages.map((p) => { const { width, height } = p.getSize(); return { w: width, h: height }; });
+  const pageOf = new Map<string, number>();
+  pages.forEach((p, i) => {
+    const annots = p.node.Annots();
+    if (annots) for (let j = 0; j < annots.size(); j++) { const r = annots.get(j); if (r instanceof PDFRef) pageOf.set(r.toString(), i); }
+  });
+  const used = new Set<string>();
+  const found: (FieldDef & { _order: number[] })[] = [];
+  for (const f of doc.getForm().getFields()) {
+    const name = f.getName();
+    const tu = f.acroField.dict.lookup(PDFName.of('TU'));
+    const tooltip = tu && 'decodeText' in (tu as any) ? String((tu as any).decodeText()).trim() : '';
+    const label = (tooltip || humanize(name)).slice(0, 120);
+    const widgets = f.acroField.getWidgets();
+    const w = widgets[0];
+    if (!w) continue;
+    const ref = doc.context.getObjectRef(w.dict);
+    let page = ref ? pageOf.get(ref.toString()) : undefined;
+    if (page === undefined) { const pr = w.P(); page = pr ? pages.findIndex((p) => p.ref === pr) : -1; }
+    if (page === undefined || page < 0) page = 0;
+    const r = w.getRectangle();
+    const place = { page, x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) };
+    let def: FieldDef | null = null;
+    if (f instanceof PDFTextField) def = { key: '', label, type: f.isMultiline() ? 'textarea' : /\bdate\b|\bd\.?o\.?b\b/i.test(label) ? 'date' : 'text', required: false };
+    else if (f instanceof PDFCheckBox) def = { key: '', label, type: 'checkbox', required: false };
+    else if (f instanceof PDFRadioGroup) def = { key: '', label, type: 'select', options: f.getOptions().slice(0, 20).map((o) => o.slice(0, 60)), required: false };
+    else if (f instanceof PDFDropdown || f instanceof PDFOptionList) def = { key: '', label, type: 'select', options: f.getOptions().slice(0, 20).map((o) => o.slice(0, 60)), required: false };
+    else if (f instanceof PDFSignature) def = { key: '', label, type: 'signature', signer: signerOf(label), required: true };
+    if (!def) continue; // push buttons and anything else that holds no answer
+    if (def.type === 'select' && !def.options?.length) def.type = 'text';
+    def.key = keyOf(name, used);
+    def.pdfName = name.slice(0, 200);
+    def.place = place;
+    const bind = def.type === 'text' ? guessBind(label) : undefined;
+    if (bind) def.bind = bind;
+    if (def.type === 'date' && /\bdate\b/i.test(label) && !/birth|expir|issue/i.test(label)) def.bind = 'today';
+    found.push({ ...def, _order: [page, -Math.round(r.y + r.height), Math.round(r.x)] });
+  }
+  found.sort((a, b) => a._order[0] - b._order[0] || a._order[1] - b._order[1] || a._order[2] - b._order[2]);
+  const title = doc.getTitle()?.trim() || null;
+  return { pages: sizes, fields: found.slice(0, 200).map(({ _order, ...f }) => f), title };
+}
+const round = (n: number) => Math.round(n * 10) / 10;
+
+export interface Signer { role: 'examiner' | 'candidate'; name: string; png: Buffer; at: string }
+
+/** Prints the answers onto the original form, flattens it and adds the signing record page. */
+export async function fillFormPdf(o: {
+  original: Buffer; template: string; version: number; pilot: string; completedOn: string; result: 'pass' | 'fail';
+  fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[];
+}): Promise<Buffer> {
+  const doc = await PDFDocument.load(o.original, { updateMetadata: false });
+  doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('Pilot Binder');
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const form = doc.getForm();
+  const byName = new Map<string, PDFField>(form.getFields().map((f) => [f.getName(), f]));
+  const pages = doc.getPages();
+  const printable = (f: FieldDef) => {
+    const v = o.data[f.key];
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    return f.type === 'date' && v ? fmt(String(v)) : String(v ?? '');
+  };
+  const unplaced: FieldDef[] = [];
+  const sigOf = (f: FieldDef) => o.signers.find((s) => s.role === (f.signer ?? 'examiner'));
+  for (const f of o.fields) {
+    if (f.type === 'signature') {
+      const s = sigOf(f);
+      if (s && f.place && pages[f.place.page]) await drawSignature(doc, pages[f.place.page], s.png, f.place);
+      continue;
+    }
+    const field = f.pdfName ? byName.get(f.pdfName) : undefined;
+    const v = o.data[f.key];
+    try {
+      if (field instanceof PDFTextField) {
+        // A readable, fixed size: "auto" sizing makes one huge word in a large comments box.
+        const h = f.place?.h ?? 20;
+        field.setFontSize(field.isMultiline() ? 9 : Math.max(6, Math.min(11, h - 6)));
+        field.setText(clean(printable(f)) || undefined);
+        continue;
+      }
+      if (field instanceof PDFCheckBox) { if (v === true) field.check(); else field.uncheck(); continue; }
+      if (field instanceof PDFRadioGroup) { if (v) field.select(String(v)); continue; }
+      if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
+        field.setFontSize(Math.max(6, Math.min(11, (f.place?.h ?? 20) - 6)));
+        if (v) field.select(String(v));
+        continue;
+      }
+    } catch { /* an odd field (e.g. a comb field shorter than the answer): print it on the record page instead */ }
+    if (f.place && pages[f.place.page] && !field) { drawInBox(pages[f.place.page], font, printable(f), f.place); continue; }
+    unplaced.push(f);
+  }
+  // Signature boxes in the PDF itself cannot be flattened by pdf-lib; they are removed, the drawn signature stays.
+  // (Removed by hand: pdf-lib's removeField needs an appearance that an empty signature box usually lacks.)
+  for (const f of form.getFields()) {
+    if (!(f instanceof PDFSignature)) continue;
+    for (const w of f.acroField.getWidgets()) {
+      const ref = doc.context.getObjectRef(w.dict);
+      for (const p of pages) { const annots = p.node.Annots(); if (!annots || !ref) continue; const i = annots.indexOf(ref); if (i !== undefined && i >= 0) annots.remove(i); }
+    }
+    const fieldRef = doc.context.getObjectRef(f.acroField.dict);
+    if (fieldRef) form.acroForm.removeField(f.acroField);
+  }
+  form.updateFieldAppearances(font);
+  form.flatten();
+
+  // The signing record.
+  const page = doc.addPage([595.28, 841.89]);
+  let y = 800;
+  const put = (t: string, size = 10, f: PDFFont = font, x = 42) => { page.drawText(clean(t), { x, y, size, font: f, maxWidth: 510 }); y -= size + 6; };
+  put('Signing record', 16, bold); y -= 4;
+  put(`${o.template} (version ${o.version})`, 11, bold);
+  put(`Pilot: ${o.pilot}`); put(`Date: ${fmt(o.completedOn)}`); put(`Result: ${o.result === 'pass' ? 'PASS' : 'NOT PASSED'}`);
+  y -= 6;
+  if (unplaced.length) {
+    put('Answers not printed on the form above', 11, bold);
+    for (const f of unplaced) {
+      if (y < 200) break;
+      const v = printable(f) || '—';
+      page.drawText(clean(f.label).slice(0, 60), { x: 42, y, size: 9, font: bold, maxWidth: 190 });
+      page.drawText(clean(v).slice(0, 300), { x: 240, y, size: 9, font, maxWidth: 310, lineHeight: 11 });
+      y -= 14 * Math.max(1, Math.ceil(font.widthOfTextAtSize(clean(v).slice(0, 300), 9) / 310));
+    }
+    y -= 6;
+  }
+  for (const s of o.signers) {
+    if (y < 120) break;
+    put(`${s.role === 'examiner' ? 'Examiner' : 'Pilot'}: ${s.name}, signed ${s.at.replace('T', ' ').slice(0, 16)} UTC`, 10, bold);
+    const img = await doc.embedPng(s.png);
+    const k = Math.min(200 / img.width, 50 / img.height);
+    page.drawImage(img, { x: 42, y: y - 50, width: img.width * k, height: img.height * k });
+    y -= 62;
+  }
+  // Copied into a fresh file. Flattening deletes the fields but can leave pointers to them (in page annotation lists,
+  // radio groups); those are cut first, or the copy would carry holes that PDF readers report as damage.
+  await doc.flush(); // fonts and pictures are written into the file only now
+  dropDangling(doc);
+  const fresh = await PDFDocument.create();
+  for (const p of await fresh.copyPages(doc, doc.getPageIndices())) fresh.addPage(p);
+  fresh.setTitle(`${o.template} – ${o.pilot}`); fresh.setProducer('Pilot Binder'); fresh.setCreator('Pilot Binder');
+  const body = Buffer.from(await fresh.save({ useObjectStreams: false }));
+  // A fingerprint of everything above, printed at the foot of the record page in a second pass.
+  const hash = crypto.createHash('sha256').update(body).digest('hex');
+  const final = await PDFDocument.load(body);
+  const last = final.getPage(final.getPageCount() - 1);
+  last.drawText(`Filled and signed in Pilot Binder. Fingerprint of the form above (SHA-256): ${hash}`, { x: 42, y: 40, size: 7, font: await final.embedFont(StandardFonts.Helvetica), color: rgb(0.35, 0.35, 0.35), maxWidth: 510 });
+  return Buffer.from(await final.save({ useObjectStreams: false }));
+}
+
+const clean = (s: string) => s.replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•\n]/g, '?');
+
+async function drawSignature(doc: PDFDocument, page: ReturnType<PDFDocument['getPage']>, png: Buffer, r: { x: number; y: number; w: number; h: number }) {
+  const img = await doc.embedPng(png);
+  const k = Math.min(r.w / img.width, r.h / img.height);
+  const w = img.width * k, h = img.height * k;
+  page.drawImage(img, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, width: w, height: h });
+}
+function drawInBox(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, text: string, r: { x: number; y: number; w: number; h: number }) {
+  const t = clean(text);
+  if (!t) return;
+  const size = Math.max(6, Math.min(11, r.h - 3));
+  page.drawText(t, { x: r.x + 2, y: r.y + Math.max(2, (r.h - size) / 2), size, font, maxWidth: Math.max(10, r.w - 4), lineHeight: size + 1 });
+}
+
+/** Removes every pointer to an object that no longer exists. */
+function dropDangling(doc: PDFDocument) {
+  const seen = new Set<string>();
+  const gone = (v: unknown) => v instanceof PDFRef && doc.context.lookup(v) === undefined;
+  const visit = (o: unknown) => {
+    if (o instanceof PDFRef) { if (seen.has(o.toString())) return; seen.add(o.toString()); visit(doc.context.lookup(o)); }
+    else if (o instanceof PDFDict) { for (const [k, v] of o.entries()) { if (gone(v)) o.delete(k); else visit(v); } }
+    else if (o instanceof PDFArray) { for (let i = o.size() - 1; i >= 0; i--) { if (gone(o.get(i))) o.remove(i); else visit(o.get(i)); } }
+    else if (o instanceof PDFStream) visit(o.dict);
+  };
+  visit(doc.context.trailerInfo.Root);
+}
