@@ -10,7 +10,7 @@ import { createBackup, verifyBackup, restoreBackup, listSnapshots } from '../src
 import { makeDocuments } from '../src/lib/documents.js';
 import { LocalStore } from '../src/storage/local.js';
 import { parseWorkbook, previewImport, applyImport } from '../src/lib/importMaster.js';
-import { planReminders, runReminders, retryFailedEmails, undeliveredEmails, staleApprovals, EMAIL_MAX_ATTEMPTS } from '../src/lib/reminders.js';
+import { planReminders, runReminders, seedDefaultReminders, retryFailedEmails, undeliveredEmails, staleApprovals, EMAIL_MAX_ATTEMPTS } from '../src/lib/reminders.js';
 import { memoryMailer } from '../src/lib/mailer.js';
 import { seedDemo } from '../src/lib/demo.js';
 import { makeEntra, linkUser } from '../src/security/entra.js';
@@ -108,10 +108,30 @@ describe('reminders and demo data', () => {
     expect(mailer.sent.length).toBe(first.emailed);
     // Each notice's item is due on a configured day, or overdue on a 7-day beat, or newly assigned.
     for (const n of plan) expect(['Coming due', 'Overdue', 'New requirement']).toContain(n.ruleName);
+    // One summary email per person, not one per item: the chief pilot gets a single roll-up.
+    const to = mailer.sent.map((m) => m.to);
+    expect(new Set(to).size).toBe(to.length);
+    const chief = mailer.sent.find((m) => m.subject.startsWith('Pilot Binder daily summary'))!;
+    expect(chief.text).toMatch(/Coming due \(\d+\):/);
+    expect(plan.filter((n) => n.channel === 'email' && n.to === chief.to).length).toBeGreaterThan(1);
+    // Office-filed items never tell the pilot to upload anything.
+    for (const n of plan.filter((x) => x.by === 'office')) expect(n.body).not.toMatch(/upload|send it through/i);
+    const pilotMail = mailer.sent.find((m) => m.text.includes('The office books and files these'))!;
+    expect(pilotMail.text.split('The office books and files these')[1]).not.toMatch(/upload|send/i);
     // Training captains never get reminders about medical or identity documents.
     const personal = new Set((db.prepare('SELECT id FROM training_items WHERE personal = 1').all() as any[]).map((x) => x.id));
     expect(plan.filter((n) => n.recipientRole === 'training_captain' && personal.has(n.itemId))).toHaveLength(0);
     expect(verifyAuditChain(db).ok).toBe(true);
+  });
+
+  it('rewords the old default messages that told pilots to upload office-filed checks', () => {
+    const db = openMemoryDb(); seedDefaults(db);
+    db.prepare("UPDATE reminder_rules SET message = '{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through the Pilot Binder.' WHERE name = 'Coming due'").run();
+    db.prepare("UPDATE reminder_rules SET message = 'My own words' WHERE name = 'Overdue'").run();
+    seedDefaultReminders(db);
+    const msg = (n: string) => (db.prepare('SELECT message FROM reminder_rules WHERE name = ?').get(n) as { message: string }).message;
+    expect(msg('Coming due')).toContain('{todo}');
+    expect(msg('Overdue')).toBe('My own words');
   });
 
   it('retries failed reminder emails, then reports the ones that never went', async () => {
