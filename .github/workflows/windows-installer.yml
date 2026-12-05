@@ -6,7 +6,19 @@
 name: Windows installer
 on:
   push: { branches: [main] }
+  # On pull requests only when something the installer or the service set-up uses changes (each run takes ~20 min);
+  # every merge to main and every release runs it in full.
   pull_request:
+    paths:
+      - 'deploy/**'
+      - 'scripts/package-release.mjs'
+      - 'server/src/setup/**'
+      - 'server/src/scripts/**'
+      - 'server/src/config.ts'
+      - 'server/src/index.ts'
+      - 'package-lock.json'
+      - 'e2e/setup-wizard.mjs'
+      - '.github/workflows/windows-installer.yml'
   workflow_call:
     inputs:
       version: { type: string, required: false, default: '' }
@@ -31,7 +43,14 @@ jobs:
           $v = '${{ inputs.version }}'.TrimStart('v')
           if ($v) { npm pkg set "version=$v" } else { $v = (Get-Content package.json -Raw | ConvertFrom-Json).version }
           "VERSION=$v" >> $env:GITHUB_ENV
-      - run: npm ci
+      # better-sqlite3 ships a ready-made Windows binary (prebuilds/win32-x64.node), but npm still tries to compile it
+      # from source, and node-gyp does not recognise the runner's Visual Studio. Install without scripts, run the
+      # install steps of the packages that need them, and check both native modules load.
+      - name: npm ci
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild argon2 esbuild tesseract.js
+          node -e "new (require(require.resolve('better-sqlite3',{paths:['server']})))(':memory:').prepare('select 1').get(); require(require.resolve('argon2',{paths:['server']})); console.log('native modules load')"
       - run: npm run build
       - name: Package the program with everything bundled (Node.js, service wrapper, libraries)
         run: |
@@ -41,7 +60,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; if ($LASTEXITCODE) { exit 1 } }
-          & $iscc /? | Select-Object -First 1
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup is not installed.' }
           "ISCC=$iscc" >> $env:GITHUB_ENV
       - name: Build the installer
         run: |
@@ -65,7 +84,9 @@ jobs:
           Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
           $progs = @("$env:ROOT\app\node\node.exe", "$env:ROOT\app.incoming\node\node.exe", "$env:ROOT\app.previous\node\node.exe",
                      "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", "$PWD\release\PilotBinder-Setup-$env:VERSION.exe")
-          $i = 0; foreach ($p in $progs) { $i++; New-NetFirewallRule -Name "pb-offline-$i" -DisplayName "PB offline test $i" -Direction Outbound -Program $p -RemoteAddress Internet -Action Block | Out-Null }
+          # Every address except this machine itself (127.x and ::1), so the browser test can still reach the service.
+          $notLocal = '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+          $i = 0; foreach ($p in $progs) { $i++; New-NetFirewallRule -Name "pb-offline-$i" -DisplayName "PB offline test $i" -Direction Outbound -Program $p -RemoteAddress $notLocal -Action Block | Out-Null }
           # The check that the block works: Windows PowerShell 5.1 must not reach the internet now.
           $ok = powershell.exe -NoProfile -Command "try { Invoke-WebRequest https://registry.npmjs.org -UseBasicParsing -TimeoutSec 15 | Out-Null; 'reached' } catch { 'blocked' }"
           "Windows PowerShell -> internet: $ok"
@@ -97,7 +118,8 @@ jobs:
           icacls C:\PBOffsite /grant 'NT SERVICE\PilotBinder:(OI)(CI)M' | Out-Null
       - name: Restore development packages for the browser test (the release build pruned them)
         run: |
-          npm ci
+          npm ci --ignore-scripts
+          npm rebuild argon2 esbuild tesseract.js
           npx playwright install chromium
       - name: Walk the setup wizard in a browser, sign in, open Server health
         run: node e2e/setup-wizard.mjs --url https://localhost:8443 --code (Get-Content D:\code.txt) --backups D:\PBBackups --offsite C:\PBOffsite --shots "$PWD\shots\1-setup"
@@ -113,7 +135,7 @@ jobs:
           Copy-Item -Recurse "release\pilot-binder-$env:VERSION-win-x64" "release\next"
           $pkg = Get-Content release\next\package.json -Raw | ConvertFrom-Json; $pkg.version = $next; $pkg | ConvertTo-Json -Depth 10 | Set-Content release\next\package.json
           & $env:ISCC /Qp "/DAppVersion=$next" "/DPayload=$PWD\release\next" "/DOutDir=$PWD\release" deploy\windows\installer\pilot-binder.iss
-          New-NetFirewallRule -Name pb-offline-up -DisplayName 'PB offline upgrade' -Direction Outbound -Program "$PWD\release\PilotBinder-Setup-$next.exe" -RemoteAddress Internet -Action Block | Out-Null
+          New-NetFirewallRule -Name pb-offline-up -DisplayName 'PB offline upgrade' -Direction Outbound -Program "$PWD\release\PilotBinder-Setup-$next.exe" -RemoteAddress '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255' -Action Block | Out-Null
           $p = Start-Process "release\PilotBinder-Setup-$next.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-2.log' -Wait -PassThru
           Get-Content "$env:ROOT\install.log" -Tail 25
           if ($p.ExitCode -ne 0) { throw "Upgrade exit code $($p.ExitCode)" }

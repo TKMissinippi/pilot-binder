@@ -35,13 +35,17 @@ function Save-Result {
   if ($ResultFile) { ($result.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`r`n" | Set-Content -Path $ResultFile -Encoding UTF8 }
 }
 function Fail([string]$m) { $result.STATUS = 'error'; $result.MESSAGE = $m; Log "ERROR: $m"; Save-Result; exit 1 }
+# Windows PowerShell 5.1 turns a program's stderr lines into errors, and with 'Stop' the first warning a program
+# prints would end this script. Programs' output is read with 'Continue', and their exit codes decide.
 function Node([string]$appDir, [string[]]$nodeArgs) {
+  $ErrorActionPreference = 'Continue'
   $out = & "$appDir\node\node.exe" @nodeArgs 2>&1 | ForEach-Object { "$_" }
   $code = $LASTEXITCODE
   foreach ($l in $out) { if ($l -notmatch 'SETUP_CODE=') { Log "  $l" } }
   return @{ Code = $code; Out = $out }
 }
 function Wait-Healthy([int]$seconds, [int]$port) {
+  $ErrorActionPreference = 'Continue'
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
     $h = & curl.exe -sk --max-time 5 "https://localhost:$port/healthz" 2>$null
@@ -154,8 +158,11 @@ try {
   Write-ServiceXml $app
   if (-not $svc) {
     Log 'Creating the PilotBinder service.'
+    $ErrorActionPreference = 'Continue'
     & "$app\deploy\windows\pilot-binder.exe" install 2>&1 | ForEach-Object { Log "  $_" }
-    if ($LASTEXITCODE -ne 0) { Fail 'Could not create the Windows service.' }
+    $installed = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($installed -ne 0) { Fail 'Could not create the Windows service.' }
     # Its own virtual account: Windows manages it, there is no password, and it has no rights beyond what the
     # folders below give it. On the network it acts as this computer (DOMAIN\SERVER$).
     & sc.exe config $svcName obj= "NT SERVICE\$svcName" | Out-Null
