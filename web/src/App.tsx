@@ -3,6 +3,7 @@ import { api, ApiError, setSignedOutHandler, type Me } from './api';
 import { navigate, usePath } from './router';
 import { SignIn } from './pages/SignIn';
 import { Welcome } from './pages/Welcome';
+import { Forgot } from './pages/Forgot';
 import { AdminShell } from './admin/Shell';
 import { Loading } from './ui';
 import { Setup, isSetupPath } from './setup/Setup';
@@ -29,6 +30,7 @@ export function App() {
   useIdleSignOut(me ? me.settings.idleMinutes : null, signOut);
 
   if (path.startsWith('/welcome')) return <Welcome />;
+  if (path.startsWith('/forgot')) return <Forgot />;
   if (isSetupPath(path)) return <Setup />;
   if (me === undefined) return <div className="center-page"><div className="auth-card"><Loading error={error} /></div></div>;
   if (me === null) return <SignIn onSignedIn={() => { loadMe(); navigate('/'); }} />;

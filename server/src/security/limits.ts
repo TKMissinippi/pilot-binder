@@ -49,7 +49,7 @@ export function addressCeiling(max = AUTH_PER_ADDRESS, windowMs = 60_000) {
     if (++h.n > max) {
       const wait = Math.ceil((h.until - now) / 1000);
       reply.header('retry-after', String(wait));
-      return reply.code(429).send({ statusCode: 429, error: 'Too Many Requests', message: `Too many sign-in attempts from this network. Try again in ${wait} seconds.` });
+      return reply.code(429).send({ statusCode: 429, error: 'Too Many Requests', message: `Too many sign-in attempts from this network. Try again in ${wait > 120 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.` });
     }
   };
 }

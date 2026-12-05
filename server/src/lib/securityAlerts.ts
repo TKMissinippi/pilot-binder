@@ -14,11 +14,12 @@ import { verifyAuditChain } from '../security/audit.js';
 export const THRESHOLDS = {
   failedPerAccount: 5,     // failed sign-ins for one account within one check
   failedTotal: 20,         // failed sign-ins across all accounts within one check
+  resetsPerAddress: 10,    // "Forgot password?" requests from one address within one check
   docViewsPerPerson: 40,   // documents opened by one person within one check (a binder leafed through counts as one)
   auditPacksPerPerson: 5,  // audit packs exported by one person within one check
 };
 
-const SECURITY_SETTINGS = ['idleMinutes', 'absoluteHours', 'maxFailedAttempts', 'minPasswordLength', 'twoStepStaff', 'twoStepPilots', 'pilotsCanSeeDocs'];
+const SECURITY_SETTINGS = ['idleMinutes', 'absoluteHours', 'maxFailedAttempts', 'minPasswordLength', 'twoStepStaff', 'twoStepPilots', 'pilotsCanSeeDocs', 'selfServiceReset'];
 
 interface Row { id: number; at: string; actor_label: string; action: string; entity: string | null; entity_id: string | null; detail: string | null; ip: string | null }
 
@@ -69,6 +70,12 @@ export function collectSecurityAlerts(db: DB): { alerts: string[]; checkedTo: nu
     total += e.n;
     if (e.n >= THRESHOLDS.failedPerAccount) alerts.push(`${e.n} failed sign-ins for ${who}${ips(e.ips)} in the last check period.`);
   }
+  const resets = (r: Row) => r.action === 'auth.reset_requested' || r.action === 'auth.reset_suppressed';
+  for (const [ip, e] of count((r) => resets(r) && !!r.ip, (r) => r.ip!)) {
+    if (e.n >= THRESHOLDS.resetsPerAddress) alerts.push(`${e.n} "Forgot password?" requests from ${ip} in the last check period. Someone may be probing for accounts or flooding mailboxes.`);
+  }
+  const capped = rows.filter((r) => r.action === 'auth.reset_suppressed' && detail(r).why === 'cap').length;
+  if (capped) alerts.push(`"Forgot password?" reached its daily limit of reset emails, so ${capped} request${capped === 1 ? ' was' : 's were'} not sent. Someone may be using it to flood mailboxes; check the audit log for auth.reset entries.`);
   if (total >= THRESHOLDS.failedTotal) alerts.push(`${total} failed sign-ins across the app in the last check period. Someone may be trying passwords against many accounts.`);
   // Documents opened one by one each count; a binder leafed through in the flip-through view counts once, however
   // many of its documents were shown (the server marks those views via=book only after a binder.flipped entry).

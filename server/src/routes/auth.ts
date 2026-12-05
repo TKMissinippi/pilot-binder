@@ -6,10 +6,11 @@ import { totpUri } from '../security/totp.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from '../security/audit.js';
 import { requireActor, HttpError } from '../app.js';
+import { requestPasswordReset, sendPasswordChanged, forgotMode, MICROSOFT_RESET_URL } from '../security/forgot.js';
 import { addressCeiling, signInKey, SIGNIN_PER_ACCOUNT, AUTH_PER_ADDRESS } from '../security/limits.js';
 
 export async function authRoutes(app: FastifyInstance) {
-  const { db, key, cfg, entra } = app.ctx;
+  const { db, key, cfg, entra, mailer } = app.ctx;
   const meta = (req: any) => ({ ip: req.ip, ua: req.headers['user-agent'] });
   // Each sign-in step: 10 a minute per address and account, and 300 a minute per address in all (security/limits.ts).
   // Counted after the body is read, so the account is known.
@@ -21,7 +22,20 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/auth/config', async () => ({
     local: cfg.authModes.includes('local'),
     microsoft: cfg.authModes.includes('entra') && !!entra,
+    forgot: forgotMode(cfg, db, mailer),
+    microsoftReset: MICROSOFT_RESET_URL,
   }));
+
+  // "Forgot password?" (security/forgot.ts). The same answer, after the same wait, whatever was typed.
+  // Limits: 10 a minute per address and email (like sign-in), and 20 an hour per address.
+  const forgotCeiling = addressCeiling(20, 3600_000);
+  app.post('/auth/forgot', { onRequest: [ceiling, forgotCeiling], config: strict.config }, async (req) => {
+    if (forgotMode(cfg, db, mailer) === 'off') throw new HttpError(404, 'Ask Flight Ops to send you a reset link.');
+    const b = z.object({ email: z.string().email().max(200) }).parse(req.body);
+    const r = await requestPasswordReset({ db, cfg, mailer }, b.email, { ip: req.ip });
+    r.done.catch((e) => req.log.error(e));
+    return { ok: true };
+  });
 
   app.post('/auth/signin', strict, async (req, reply) => {
     if (!cfg.authModes.includes('local')) throw new HttpError(400, 'Sign in with your Microsoft account.');
@@ -61,8 +75,9 @@ export async function authRoutes(app: FastifyInstance) {
   // Invite and password-reset links land here.
   app.post('/auth/redeem', strict, async (req) => {
     const b = z.object({ token: z.string().min(20).max(200), password: z.string().min(1).max(256) }).parse(req.body);
-    await redeemLink(db, b.token, b.password);
-    return { ok: true };
+    const r = await redeemLink(db, b.token, b.password, { ip: req.ip });
+    if (r.kind === 'reset') sendPasswordChanged(db, mailer, r).catch((e) => req.log.error(e));
+    return { ok: true, kind: r.kind };
   });
 
   app.get('/me', async (req) => {
