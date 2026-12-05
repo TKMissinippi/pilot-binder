@@ -319,7 +319,29 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_submissions ADD COLUMN template_version INTEGER;
   UPDATE form_submissions SET template_version = 1;
   `,
-  // 10: getting a binder to complete. Who files each item (NULL: worked out from the item, lib/binder.ts
+  // 10: sign-off steps. A form's workflow (JSON: steps and who signs each, who sees completed forms, safety rules);
+  // NULL is the one-step examiner form from before. A submission waits at a step until it is signed; each signature is
+  // kept (encrypted picture, who, when, a fingerprint of the answers at that moment) and withdrawn, never deleted,
+  // when the form is sent back.
+  `
+  ALTER TABLE form_templates ADD COLUMN workflow TEXT;
+  ALTER TABLE form_template_versions ADD COLUMN workflow TEXT;
+  ALTER TABLE form_submissions ADD COLUMN step INTEGER;                 -- the step waiting to be signed; NULL once final
+  ALTER TABLE form_submissions ADD COLUMN sent_back TEXT;               -- why it was sent back to this step
+  ALTER TABLE form_submissions ADD COLUMN document_id INTEGER REFERENCES documents(id);
+  UPDATE form_submissions SET document_id = json_extract(data, '$.documentId') WHERE json_valid(data);
+  CREATE INDEX form_submissions_doc ON form_submissions(document_id);
+  CREATE INDEX form_submissions_step ON form_submissions(step) WHERE step IS NOT NULL;
+  CREATE TABLE form_signatures (
+    id INTEGER PRIMARY KEY, submission_id INTEGER NOT NULL REFERENCES form_submissions(id), step INTEGER NOT NULL,
+    candidate INTEGER NOT NULL DEFAULT 0,                               -- 1: the candidate, in person on that step
+    user_id INTEGER REFERENCES users(id), name TEXT NOT NULL, role TEXT, signed_at TEXT NOT NULL,
+    png_enc TEXT NOT NULL, data_sha256 TEXT NOT NULL,
+    withdrawn_at TEXT, withdrawn_by INTEGER REFERENCES users(id), withdrawn_reason TEXT
+  );
+  CREATE INDEX form_signatures_sub ON form_signatures(submission_id);
+  `,
+  // 11: getting a binder to complete. Who files each item (NULL: worked out from the item, lib/binder.ts
   // defaultSuppliedBy), and an item marked not applicable for one pilot by an admin, with the reason.
   `
   ALTER TABLE training_items ADD COLUMN supplied_by TEXT CHECK (supplied_by IN ('pilot','office'));

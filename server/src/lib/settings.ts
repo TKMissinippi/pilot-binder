@@ -4,6 +4,8 @@ import { z } from 'zod';
 export const SettingsSchema = z.object({
   renewalWindowDays: z.number().int().min(0).max(365).default(90),
   autoSync: z.boolean().default(true),
+  // No longer used: a pilot always opens the documents they supply and never the ones the office files
+  // (security/permissions.ts). Kept so older saved settings still read.
   pilotsCanSeeDocs: z.boolean().default(false),
   pilotsCanUpload: z.boolean().default(true),
   pilotsCanEditProfile: z.boolean().default(true),

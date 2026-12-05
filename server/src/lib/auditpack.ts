@@ -9,6 +9,7 @@ import { verifyAuditChain } from '../security/audit.js';
 import { fmt, today } from '../rules/dates.js';
 import { loadTagGraph, directTagIds, pilotEffectiveTags, positionsOf } from './tags.js';
 import { getSettings } from './settings.js';
+import { mayOpenDocument } from './formFlow.js';
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 42;
@@ -121,7 +122,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   const docIds: { id: number; label: string }[] = [];
   w.table([{ h: 'Item', w: 2.4 }, { h: 'Ver.', w: 0.4 }, { h: 'Completed', w: 1 }, { h: 'Expires', w: 1 }, { h: 'Status', w: 0.9 }, { h: 'Entered', w: 1.4 }, { h: 'Decided', w: 1.6 }, { h: 'How the date was set', w: 3.2 }],
     hist.filter((r) => !(o.actor.role === 'training_captain' && r.personal)).map((r) => {
-      if (r.document_id && r.status !== 'rejected') docIds.push({ id: r.document_id, label: `${r.item}, version ${r.version}` });
+      if (r.document_id && r.status !== 'rejected' && mayOpenDocument(db, ctx.policy, o.actor, r.document_id)) docIds.push({ id: r.document_id, label: `${r.item}, version ${r.version}` });
       return [r.item, String(r.version), d(r.completed_on), d(r.expires_on), r.status, `${r.entered} ${d(r.created_at)}`, r.decided ? `${r.decided} ${d(r.decided_at)}${r.decision_note ? `: ${r.decision_note}` : ''}` : '—',
         [r.explanation, r.override_reason ? `Override: ${r.override_reason}` : '', r.note ? `Note: ${r.note}` : ''].filter(Boolean).join(' ')];
     }));

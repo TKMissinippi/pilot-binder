@@ -346,13 +346,15 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
 }
 
 function Forms({ pilotId }: { pilotId: number }) {
-  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string; completedOn: string; record_id: number | null }[]>(`/pilots/${pilotId}/forms`));
+  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string | null; completedOn: string | null; record_id: number | null; waitingFor: string | null }[]>(`/pilots/${pilotId}/forms`));
   if (!f.data) return <Loading error={f.error} />;
   return (
     <section className="card">
       {f.data.length === 0 ? <p className="muted">No check forms signed in the app yet.</p> : (
         <table className="list"><thead><tr><th>Form</th><th>Date</th><th>Result</th><th>Signed by</th></tr></thead>
-          <tbody>{f.data.map((s) => <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : 'Not passed'}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td></tr>)}</tbody>
+          <tbody>{f.data.map((s) => s.waitingFor
+            ? <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td></tr>
+            : <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : 'Not passed'}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td></tr>)}</tbody>
         </table>
       )}
     </section>

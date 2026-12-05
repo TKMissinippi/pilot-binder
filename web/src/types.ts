@@ -45,5 +45,9 @@ export interface FormField {
   key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature'; options?: string[]; required?: boolean;
   pdfName?: string; place?: { page: number; x: number; y: number; w: number; h: number };
   bind?: 'pilot.name' | 'pilot.licenceType' | 'pilot.licenceNumber' | 'pilot.base' | 'examiner.name' | 'today'; signer?: 'examiner' | 'candidate';
+  step?: number;
 }
-export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean }
+export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean; steps?: string[] }
+/** Who a sign-off step (or the view list) names: roles, tags (as permission groups) and specific people. */
+export interface Who { roles: string[]; tags: number[]; users: number[] }
+export interface Workflow { steps: { name: string; who: Who }[]; view: Who; rules: { notAboutSelf: boolean; differentPeople: boolean } }

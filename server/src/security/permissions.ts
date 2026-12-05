@@ -22,7 +22,7 @@ const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 
 
 export class Forbidden extends Error { statusCode = 403; }
 
-export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
+export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } = {}) {
 
   const itemFleets = db.prepare(`SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL`);
   const itemInfo = db.prepare('SELECT personal FROM training_items WHERE id = ?');
@@ -71,11 +71,11 @@ export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
         switch (action) {
           case 'pilot.view': case 'record.view': case 'pilot.viewProfile': case 'pilot.editProfile': case 'document.upload': return true;
           case 'record.create': return true; // creates a pending record that someone else must approve
-          // With the setting on, a pilot opens only the documents they supply themselves (licence, medical,
-          // passport, outside courses). Checks, flight training and anything else the office files, with its
-          // scores and comments, stay closed: the pilot sees the status and dates, never the document. (Without an
-          // item, e.g. a loose document, routes/pilots.ts allows only what the pilot uploaded.)
-          case 'document.view': return opts.pilotsCanSeeDocs() && (ctx.itemId == null || suppliedByOf(db, ctx.itemId) === 'pilot');
+          // A pilot always opens their own personal documents, the ones they supply (licence, medical, passport,
+          // outside courses): it is their own information. Checks, flight training and anything else the office
+          // files, with its scores and comments, stay closed: the pilot sees the status and dates, never the
+          // document. (Without an item, e.g. a loose document, routes/pilots.ts allows only what the pilot uploaded.)
+          case 'document.view': return ctx.itemId == null || suppliedByOf(db, ctx.itemId) === 'pilot';
           default: return false;
         }
     }

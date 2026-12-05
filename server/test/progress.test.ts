@@ -159,7 +159,7 @@ describe('setting a password from an invite', () => {
 });
 
 describe('what a pilot may open', () => {
-  it('opens only the documents they send, even with pilot document viewing on; staff still open the rest', async () => {
+  it('always opens the documents they send, never the ones the office files; staff still open the rest', async () => {
     const s = setup();
     t.addUser('a@x.ca', 'admin');
     t.addUser('tc@x.ca', 'training_captain', 'BE20');
@@ -173,10 +173,9 @@ describe('what a pilot may open', () => {
     const medDoc = await up(s.med, { documentExpiry: '2027-06-01' });
     const ppcDoc = await up(s.ppc, { completedOn: '2026-11-20' });
 
-    // Off (the default): nothing opens, and no document is offered.
-    expect((await pilot.get(`/api/documents/${medDoc}`)).status).toBe(403);
+    // Their own medical always opens (it is their own information); the PPC (filed by the office, with its scores)
+    // never does, whatever the client asks or the old setting says.
     updateSettings(t.db, { pilotsCanSeeDocs: true });
-    // On: their own medical opens; the PPC (filed by the office, with its scores) does not, whatever the client asks.
     expect((await pilot.get(`/api/documents/${medDoc}`)).status).toBe(200);
     expect((await pilot.get(`/api/documents/${ppcDoc}`)).status).toBe(403);
     const mine = (await pilot.get('/api/my/binder')).body.items;

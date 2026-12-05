@@ -29,7 +29,11 @@ export function ItemScreen({ binder, itemId, embedded }: { binder: MyBinder; ite
         {i.why && <div><dt>Why you have this</dt><dd>{Array.isArray(i.why) ? i.why.join(', ') : i.why}</dd></div>}
         {i.pending > 0 && <div><dt>Sent</dt><dd>{i.pending} document{i.pending === 1 ? '' : 's'} waiting for approval. The date above changes once it is approved.</dd></div>}
       </dl>
-      <p className="muted small">Your documents are kept in your binder at the office. For privacy, they are not shown in this app.</p>
+      {i.documentId
+        ? <a className="btn block" href={`/api/documents/${i.documentId}`} target="_blank" rel="noopener" data-testid="view-doc">View your document</a>
+        : i.by === 'office' && i.completedOn
+          ? <p className="muted small">Filed by the office or your training captain. You see its status and dates here; the record itself stays at the office.</p>
+          : null}
       {binder.canUpload && <button className="btn primary block big" onClick={() => navigate(`/scan?item=${i.itemId}`)}>Scan and send a new document</button>}
     </div>
   );
