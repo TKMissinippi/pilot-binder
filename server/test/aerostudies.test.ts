@@ -106,7 +106,7 @@ describe('AeroStudies connection', () => {
   it('waits for an admin to choose the pilot when the e-mail matches nobody', async () => {
     const { t, aero, other, item, admin } = await setup();
     aero.courses = [{ id: '501', name: 'DG' }];
-    done(aero, { user: '90', email: 'robert.personal@gmail.com', module: '501', at: '2026-10-02T15:00:00.000Z' });
+    done(aero, { user: '90', email: 'robert.personal@example.com', module: '501', at: '2026-10-02T15:00:00.000Z' });
     await connect(admin);
     await admin.post('/api/integrations/aerostudies/sync');
     await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
@@ -114,7 +114,7 @@ describe('AeroStudies connection', () => {
     expect(s).toMatchObject({ filed: 0, waiting: 1 });
     const page = (await admin.get('/api/integrations/aerostudies')).body;
     expect(page.completions[0]).toMatchObject({ state: 'waiting_person' });
-    expect(page.completions[0].note).toMatch(/robert.personal@gmail.com/);
+    expect(page.completions[0].note).toMatch(/robert.personal@example.com/);
     expect((await admin.put('/api/integrations/aerostudies/people/90', { pilotId: other.pid })).status).toBe(200);
     s = (await admin.post('/api/integrations/aerostudies/sync')).body;
     expect(s.filed).toBe(1);

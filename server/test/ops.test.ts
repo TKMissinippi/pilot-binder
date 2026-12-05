@@ -15,6 +15,7 @@ import { memoryMailer } from '../src/lib/mailer.js';
 import { seedDemo } from '../src/lib/demo.js';
 import { makeEntra, linkUser } from '../src/security/entra.js';
 import { verifyAuditChain } from '../src/security/audit.js';
+import { makePolicy } from '../src/security/permissions.js';
 
 const key = crypto.randomBytes(32);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pb-ops-'));
@@ -121,6 +122,15 @@ describe('reminders and demo data', () => {
     // Training captains never get reminders about medical or identity documents.
     const personal = new Set((db.prepare('SELECT id FROM training_items WHERE personal = 1').all() as any[]).map((x) => x.id));
     expect(plan.filter((n) => n.recipientRole === 'training_captain' && personal.has(n.itemId))).toHaveLength(0);
+    // ...nor about anything else their role does not let them open: only items record.view allows (their fleet's
+    // pilots, their fleet's and general items), the same rule as the binder and the dashboard.
+    const policy = makePolicy(db);
+    const captains = new Map((db.prepare("SELECT id, name, fleet FROM users WHERE role = 'training_captain'").all() as any[])
+      .map((u) => [u.id, { id: u.id, role: 'training_captain' as const, fleet: u.fleet, pilotId: null, name: u.name }]));
+    db.prepare(`UPDATE reminder_rules SET recipients = '["pilot","training_captain"]'`).run();
+    const tcNotices = planReminders(db, today).filter((n) => n.recipientRole === 'training_captain');
+    expect(tcNotices.length).toBeGreaterThan(0);
+    expect(tcNotices.filter((n) => !policy.can(captains.get(n.userId)!, 'record.view', { pilotId: n.pilotId, itemId: n.itemId }))).toEqual([]);
     expect(verifyAuditChain(db).ok).toBe(true);
   });
 
