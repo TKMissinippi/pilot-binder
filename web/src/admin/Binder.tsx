@@ -287,19 +287,38 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
   );
 }
 
+interface WaitingItem { itemId: number; itemName: string; needs: string }
+function waitingGroups(w: WaitingItem[]): [string, string[]][] {
+  const m = new Map<string, string[]>();
+  for (const x of w) (m.get(x.needs) ?? m.set(x.needs, []).get(x.needs)!).push(x.itemName);
+  return [...m];
+}
+/** What the save did, in words: never "auto-sync is off" when it is on, and why a tag changed nothing. */
+function tagsSavedText(r: { changes: SyncChange[]; autoSync?: boolean; waiting?: WaitingItem[] }) {
+  if (r.autoSync === false) return 'Auto-sync is off, so training has not changed yet. Press Sync training now on the binder.';
+  const added = r.changes.filter((c) => c.change !== 'archived').length, archived = r.changes.length - added;
+  const head = r.changes.length ? `${added} ${added === 1 ? 'item' : 'items'} assigned and ${archived} archived.` : 'No training changed.';
+  const why = (r.waiting ?? []).length ? ` ${waitingGroups(r.waiting!).map(([needs, names]) => `${names.length} ${names.length === 1 ? 'item still needs' : 'items still need'} ${needs}`).join('; ')}.` : '';
+  return head + why;
+}
+
 function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given: number[]; onClose: () => void; onDone: (m: string) => void }) {
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
   const [ids, setIds] = useState(given);
   const [preview, setPreview] = useState<SyncChange[]>([]);
+  const [waiting, setWaiting] = useState<WaitingItem[]>([]);
   const { busy, err, run } = useAction();
   useEffect(() => {
-    const h = setTimeout(() => { api.post<SyncChange[]>(`/pilots/${pilotId}/tags/preview`, { tagIds: ids }).then(setPreview, () => {}); }, 250);
+    const h = setTimeout(() => {
+      api.post<SyncChange[]>(`/pilots/${pilotId}/tags/preview`, { tagIds: ids }).then(setPreview, () => {});
+      api.post<WaitingItem[]>(`/pilots/${pilotId}/tags/waiting`, { tagIds: ids }).then(setWaiting, () => {});
+    }, 250);
     return () => clearTimeout(h);
   }, [ids, pilotId]);
   const add = preview.filter((c) => c.change !== 'archived'); const arch = preview.filter((c) => c.change === 'archived');
   async function save() {
-    const r = await run(() => api.put<{ changes: SyncChange[] }>(`/pilots/${pilotId}/tags`, { tagIds: ids }));
-    if (r) onDone(`Tags saved. ${r.changes.length ? `${r.changes.filter((c) => c.change !== 'archived').length} items assigned and ${r.changes.filter((c) => c.change === 'archived').length} archived.` : 'Auto-sync is off or nothing changed. If training needs to change, press Sync training now on the binder.'}`);
+    const r = await run(() => api.put<{ changes: SyncChange[]; autoSync: boolean; waiting: WaitingItem[] }>(`/pilots/${pilotId}/tags`, { tagIds: ids }));
+    if (r) onDone(`Tags saved. ${tagsSavedText(r)}`);
   }
   return (
     <Modal title="Edit tags" onClose={onClose} wide>
@@ -309,6 +328,12 @@ function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given
         <div><h3>Will be assigned ({add.length})</h3><ul className="small" style={{ paddingLeft: 18 }}>{add.map((c) => <li key={c.itemId}>{c.itemName}{c.change === 'restored' ? ' (restored from archive)' : ''}</li>)}</ul></div>
         <div><h3>Will be archived ({arch.length})</h3><ul className="small" style={{ paddingLeft: 18 }}>{arch.map((c) => <li key={c.itemId}>{c.itemName}</li>)}</ul><div className="tiny muted">Archived items keep their records for audits.</div></div>
       </div>
+      {waiting.length > 0 && (
+        <div className="small" data-testid="tags-waiting">
+          <h3>Not assigned: needs another tag ({waiting.length})</h3>
+          <ul style={{ paddingLeft: 18 }}>{waitingGroups(waiting).map(([needs, names]) => <li key={needs}>{names.length} {names.length === 1 ? 'item needs' : 'items need'} <b>{needs}</b>: {names.join(', ')}</li>)}</ul>
+        </div>
+      )}
       <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save tags</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );

@@ -24,6 +24,33 @@ export function requiredItemIds(db: DB, pilotId: number, tagIdsOverride?: number
   return out;
 }
 
+export interface WaitingItem { itemId: number; itemName: string; needs: string }
+
+/** Items a qualifier tag the pilot holds (Medevac, Right seat) points at, but that are not assigned because the rest of
+ *  the item's condition is not met: medevac training is for BE20 Captain or BE20 F/O only (TPM 6.2), right seat
+ *  conversion for captains only (TPM 6.20). Shown beside the tag editor so a tag that changes nothing says why. */
+export function waitingItems(db: DB, pilotId: number, tagIdsOverride?: number[]): WaitingItem[] {
+  const g = loadTagGraph(db);
+  const held = effectiveTags(g, tagIdsOverride ?? directTagIds(db, pilotId));
+  const need = requiredItemIds(db, pilotId, tagIdsOverride);
+  const items = db.prepare('SELECT id, name FROM training_items WHERE active = 1').all() as { id: number; name: string }[];
+  const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
+  const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
+  const name = (id: number) => g.tags.get(id)?.name ?? '?';
+  const out: WaitingItem[] = [];
+  for (const it of items) {
+    if (need.has(it.id)) continue;
+    const all = (allQ.all(it.id) as { tag_id: number }[]).map((r) => r.tag_id);
+    if (!all.some((t) => held.has(t))) continue;
+    const any = (anyQ.all(it.id) as { tag_id: number }[]).map((r) => r.tag_id);
+    const parts: string[] = [];
+    if (any.length && !any.some((t) => held.has(t))) parts.push(any.map(name).join(' or '));
+    for (const t of all) if (!held.has(t)) parts.push(name(t));
+    if (parts.length) out.push({ itemId: it.id, itemName: it.name, needs: parts.join(' and ') });
+  }
+  return out.sort((a, b) => a.needs.localeCompare(b.needs) || a.itemName.localeCompare(b.itemName));
+}
+
 /** What would change for this pilot with these tags. Pure: writes nothing. */
 export function previewSync(db: DB, pilotId: number, tagIds?: number[]): SyncChange[] {
   const need = requiredItemIds(db, pilotId, tagIds);

@@ -9,7 +9,7 @@ import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { encryptText, decryptText, sha256 } from '../security/crypto.js';
 import { binderFor, bindersFor, overallStatus, loadCatalog, progressOf, type BinderItem } from '../lib/binder.js';
-import { previewSync, applySync } from '../lib/assignment.js';
+import { previewSync, applySync, waitingItems } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
@@ -221,6 +221,13 @@ export async function pilotRoutes(app: FastifyInstance) {
     const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
     return previewSync(db, id, b.tagIds);
   });
+  // Items a tag in this set points at but that stay unassigned, and what else they need ("BE20 Captain or BE20 F/O").
+  app.post('/pilots/:id/tags/waiting', async (req) => {
+    const id = idParam(req);
+    g.allow(req, 'pilots.editTags', { pilotId: id });
+    const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
+    return waitingItems(db, id, b.tagIds);
+  });
   app.put('/pilots/:id/tags', async (req) => {
     const id = idParam(req);
     g.allow(req, 'pilots.editTags', { pilotId: id });
@@ -229,15 +236,16 @@ export async function pilotRoutes(app: FastifyInstance) {
     const b = z.object({ tagIds: z.array(z.number().int()) }).parse(req.body);
     const before = pilotTagIds(db, id);
     let recalculated = 0;
+    const autoSync = getSettings(db).autoSync;
     const changes = db.transaction(() => {
       const sppBefore = singlePilotTags(db, id).length > 0;
       setPilotTags(db, id, b.tagIds);
       // Gaining or losing a single-pilot tag (C208B Captain) changes the medical rule.
       if ((singlePilotTags(db, id).length > 0) !== sppBefore) recalculated = recalcMedicals(db, key, id, 'single-pilot flying (tags)', req.actor!.id);
-      return getSettings(db).autoSync ? applySync(db, id, 'Tags changed') : [];
+      return autoSync ? applySync(db, id, 'Tags changed') : [];
     })();
     g.log(req, 'pilot.tags_changed', 'pilot', id, { before, after: b.tagIds, changes, recalculatedMedicals: recalculated });
-    return { changes, recalculated };
+    return { changes, recalculated, autoSync, waiting: waitingItems(db, id) };
   });
   app.post('/pilots/:id/sync', async (req) => {
     const id = idParam(req);

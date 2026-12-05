@@ -65,3 +65,32 @@ describe('tag admin over the API', () => {
     await t.close();
   });
 });
+
+describe('a tag that changes nothing says why', () => {
+  it('Medevac on a C550 pilot assigns nothing and names what the medevac items need; on a BE20 pilot it assigns them', async () => {
+    const t = await testApp();
+    t.addUser('admin@x.ca', 'admin');
+    const a = await t.login('admin@x.ca');
+    const resp = t.addItem('Respirator', { section: '03', any: ['BE20 Captain', 'BE20 F/O'], all: ['Medevac'] });
+    t.addItem('C550 Right Seat Conversion', { section: '21', any: ['C550 Garmin Captain', 'C550 Proline Captain'], all: ['Right seat'] });
+    const jet = t.addPilot('Casey Jet', ['C550 Proline F/O']);
+    const king = t.addPilot('Alex King', ['BE20 Captain']);
+    const given = (pid: number) => (t.db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?').all(pid) as { tag_id: number }[]).map((r) => r.tag_id);
+
+    const put = await a.put(`/api/pilots/${jet.pid}/tags`, { tagIds: [...given(jet.pid), t.tagId('Medevac'), t.tagId('Right seat')] });
+    expect(put.status).toBe(200);
+    expect(put.body.changes).toEqual([]);
+    expect(put.body.autoSync).toBe(true);
+    expect(put.body.waiting).toEqual([
+      { itemId: expect.any(Number), itemName: 'Respirator', needs: 'BE20 Captain or BE20 F/O' },
+      { itemId: expect.any(Number), itemName: 'C550 Right Seat Conversion', needs: 'C550 Garmin Captain or C550 Proline Captain' },
+    ].sort((x, y) => x.needs.localeCompare(y.needs)));
+    const w = await a.post(`/api/pilots/${jet.pid}/tags/waiting`, { tagIds: given(jet.pid) });
+    expect(w.body.map((x: any) => x.itemName).sort()).toEqual(['C550 Right Seat Conversion', 'Respirator']);
+
+    const ok = await a.put(`/api/pilots/${king.pid}/tags`, { tagIds: [...given(king.pid), t.tagId('Medevac')] });
+    expect(ok.body.changes).toEqual([{ itemId: resp, itemName: 'Respirator', change: 'assigned' }]);
+    expect(ok.body.waiting).toEqual([]);
+    await t.close();
+  });
+});
