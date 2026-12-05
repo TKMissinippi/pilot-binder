@@ -161,8 +161,18 @@ jobs:
           if ($h -notmatch [regex]::Escape("`"version`":`"$env:UPGRADED`"")) { throw 'The previous version is not running again.' }
       - name: Uninstall, keeping the data; reinstall picks it up; uninstall removing everything
         run: |
+          # unins000.exe hands over to a copy of itself in TEMP and exits, so waiting for it is not enough:
+          # wait (up to 3 minutes) until the uninstall has really finished.
+          function Wait-Uninstalled {
+            $until = (Get-Date).AddMinutes(3)
+            while ((Get-Date) -lt $until) {
+              $busy = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:TEMP\*\_iu*.tmp" -or $_.ProcessName -like '_iu*' -or $_.ProcessName -like 'unins*' }
+              if (-not $busy -and -not (Get-Service PilotBinder -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:ROOT\app")) { return }
+              Start-Sleep 2
+            }
+          }
           Start-Process "$env:ROOT\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
-          Start-Sleep 5
+          Wait-Uninstalled
           if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { throw 'The service is still there.' }
           if (Test-Path "$env:ROOT\app") { throw 'The program is still there.' }
           if (-not (Test-Path "$env:ROOT\config\master.key") -or -not (Test-Path "$env:ROOT\data\binder.db")) { throw 'Uninstall removed the data.' }
@@ -171,7 +181,8 @@ jobs:
           $h = curl.exe -sk https://localhost:8443/healthz; "after reinstall: $h"
           if ($p.ExitCode -ne 0 -or $h -match '"setup":true' -or $h -notmatch '"ok":true') { throw 'The reinstall did not pick up the existing settings and data.' }
           Start-Process "$env:ROOT\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/DELETEDATA' -Wait
-          Start-Sleep 5
+          Wait-Uninstalled
+          $until = (Get-Date).AddSeconds(30); while ((Test-Path "$env:ROOT\config") -and (Get-Date) -lt $until) { Start-Sleep 2 }
           if (Test-Path "$env:ROOT\config") { throw '/DELETEDATA left the settings behind.' }
           'Uninstalled completely.'
       - if: always()

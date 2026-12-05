@@ -8,13 +8,19 @@ $svc = Get-Service PilotBinder -ErrorAction SilentlyContinue
 if ($svc) {
   if ($svc.Status -ne 'Stopped') { Stop-Service PilotBinder -Force; $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60)) }
   $wrapper = Join-Path $Root 'app\deploy\windows\pilot-binder.exe'
-  if (Test-Path $wrapper) { & $wrapper uninstall | Out-Null } else { & sc.exe delete PilotBinder | Out-Null }
+  if (Test-Path $wrapper) { & $wrapper uninstall | Out-Null }
+  if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { & sc.exe delete PilotBinder | Out-Null }
+  # Windows removes a deleted service once nothing holds it open: wait for that, so the program folder can go.
+  $until = (Get-Date).AddSeconds(60)
+  while ((Get-Service PilotBinder -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep 1 }
   Start-Sleep 2
 }
 Remove-NetFirewallRule -Name 'PilotBinder-HTTPS' -ErrorAction SilentlyContinue
 foreach ($d in 'app', 'app.previous', 'app.failed', 'app.incoming') {
   $p = Join-Path $Root $d
-  if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+  # node.exe may hold files for a few seconds after the service stops: try again for up to a minute.
+  $until = (Get-Date).AddSeconds(60)
+  while ((Test-Path $p) -and (Get-Date) -lt $until) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue; if (Test-Path $p) { Start-Sleep 2 } }
 }
 if ($DeleteData) {
   foreach ($d in 'config', 'data', 'backups') { $p = Join-Path $Root $d; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
