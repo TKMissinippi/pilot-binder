@@ -8,7 +8,8 @@ import nodemailer from 'nodemailer';
 import type { Config, GraphCredentials } from '../config.js';
 import { appTokenSource } from '../security/oauth.js';
 
-export interface Mailer { enabled: boolean; send(to: string, subject: string, text: string): Promise<void> }
+/** demo: the hosted beta's outbox. Messages are kept and shown in the email log, never delivered. */
+export interface Mailer { enabled: boolean; demo?: boolean; send(to: string, subject: string, text: string): Promise<void> }
 
 export function makeMailer(cfg: Config): Mailer {
   if (cfg.graphMail) return graphMailer(cfg.graphMail.from, cfg.graphMail.graph);
@@ -23,7 +24,12 @@ export function makeMailer(cfg: Config): Mailer {
   };
 }
 
-/** A mailer that keeps messages in memory, for tests and the demo. */
+/** The beta's outbox: like memoryMailer, but marked so nothing claims an email was delivered. */
+export function demoOutbox(): Mailer & { sent: { to: string; subject: string; text: string }[] } {
+  return { ...memoryMailer(), demo: true };
+}
+
+/** A mailer that keeps messages in memory, for tests. */
 export function memoryMailer(): Mailer & { sent: { to: string; subject: string; text: string }[] } {
   const sent: { to: string; subject: string; text: string }[] = [];
   return { enabled: true, sent, async send(to, subject, text) { sent.push({ to, subject, text }); } };

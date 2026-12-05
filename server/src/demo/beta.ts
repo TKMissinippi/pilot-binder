@@ -233,7 +233,7 @@ const HELP = `
     <li><b>Phone app</b>: on your phone or iPad, open this same link and sign in as <b>pilot1@demo.local</b>. The pilot sees only their expiry dates. Send a document with the scanner, then approve it as the admin under <b>Approvals</b>.</li>
     <li><b>Approvals</b>: two uploads are already waiting. Approve one, reject the other with a reason, and see the pilot's dates change.</li>
     <li><b>Tags and training sync</b>: under <b>Tags</b>, give a pilot a new position (for example C208B Captain) and watch the training items they need appear in their binder.</li>
-    <li><b>Reminders</b>: preview who would be reminded about what, and when. The beta doesn't send real email; reminders show in the app.</li>
+    <li><b>Reminders</b>: preview who would be reminded about what, and when, then press <b>Send today's reminders now</b>. The beta doesn't send real email: each email is kept in the <b>Email log</b> on that page so you can read it, and in-app reminders reach the pilots' phones.</li>
     <li><b>Crew currency and audit pack</b>: export an audit pack for a pilot as an inspector would ask for it.</li>
     <li><b>Training captain view</b>: sign in as <b>tc.be20@demo.local</b> and check you see only BE20 pilots and no medical documents.</li>
     <li><b>Audit log</b> (admin): every sign-in, view, approval and change is there.</li>
