@@ -171,3 +171,10 @@ a.btn.disabled { opacity: .5; pointer-events: none; }
 .tool-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; cursor: pointer; font: inherit; color: var(--ink); padding: 16px 18px; }
 .tool-card:hover { border-color: var(--accent); }
 .tool-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Users and access: one line per person; buttons stay on one row, lined up on the right. */
+table.list.users th { white-space: nowrap; }
+table.list.users td { vertical-align: middle; }
+table.list .cell-row { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+table.list .cell-select { min-height: 34px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; }
+table.list td.actions { width: 1%; }
+table.list td.actions > div { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; }
