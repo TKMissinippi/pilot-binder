@@ -210,3 +210,14 @@ table.list td.actions > div { display: flex; gap: 6px; justify-content: flex-end
 .queue-row.on { background: #F0F5FF; box-shadow: inset 3px 0 0 var(--accent); }
 .queue-row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
 .queue-row > button { flex: 1 1 auto; min-width: 0; border: 0; background: none; text-align: left; cursor: pointer; padding: 0; color: var(--ink); font: inherit; overflow-wrap: anywhere; }
+/* Two panes side by side (a list and what's picked in it): they stay side by side down to iPad portrait
+   and stack only on a phone, so the right-hand pane never drops below with empty space beside it. */
+.panes { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.panes.list-detail { grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); }
+.panes > * { min-width: 0; }
+@media (max-width: 640px) { .panes, .panes.list-detail { grid-template-columns: minmax(0, 1fr); } }
+/* Phones: wide tables scroll inside their card instead of pushing the whole page sideways. */
+code { overflow-wrap: anywhere; }
+input[type=file] { max-width: 100%; }
+@media (max-width: 640px) { .card { overflow-x: auto; } }
+.row > .field { min-width: 0; max-width: 100%; }

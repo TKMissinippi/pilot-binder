@@ -109,7 +109,7 @@ function Sections({ b, canEnter, onRecord, onHistory }: { b: Binder; canEnter: b
   const shown = (cur?.items ?? []).filter((i) => !onlyIssues || !['current', 'on_file'].includes(i.status));
   if (!cur) return <div className="card muted">No training is assigned yet. Give this pilot tags to fill the binder.</div>;
   return (
-    <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
+    <div className="panes">
       <nav className="card" style={{ flex: '0 1 300px', padding: 10 }} aria-label="Binder sections">
         {secs.map((s) => {
           const w = s.key === 'archive' ? 'on_file' : worst(s.items);
