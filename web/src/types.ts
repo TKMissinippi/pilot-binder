@@ -34,5 +34,9 @@ export interface TrainingItem {
   anyTags: number[]; allTags: number[]; alternates: number[];
 }
 export interface ExpiryCalc { expiresOn: string | null; steps: string[]; [k: string]: unknown }
-export interface FormField { key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox'; options?: string[]; required?: boolean }
-export interface FormTemplate { id: number; name: string; item_id: number | null; fields: FormField[] }
+export interface FormField {
+  key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature'; options?: string[]; required?: boolean;
+  pdfName?: string; place?: { page: number; x: number; y: number; w: number; h: number };
+  bind?: 'pilot.name' | 'pilot.licenceType' | 'pilot.licenceNumber' | 'pilot.base' | 'examiner.name' | 'today'; signer?: 'examiner' | 'candidate';
+}
+export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean }

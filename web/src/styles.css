@@ -164,6 +164,15 @@ a.btn.disabled { opacity: .5; pointer-events: none; }
 .book-tab .dot { width: 9px; height: 9px; border-radius: 5px; display: inline-block; }
 .dot.red { background: var(--bad); } .dot.amber { background: #F79009; }
 @media (max-width: 900px) { .book-desk { padding: 10px 36px; } .book-edge { width: 34px; } }
+
+/* ---------- Check form templates (admin/FormTemplates.tsx) ---------- */
+.field-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.field-row.on { border-color: var(--accent); box-shadow: 0 0 0 2px #D1E0FA; }
+.form-preview { position: relative; width: 100%; background: #F8F9FB; border: 1px solid var(--line); }
+.form-preview canvas { position: absolute; left: 0; top: 0; }
+.form-box { position: absolute; border: 1.5px solid rgba(36, 87, 197, .75); background: rgba(36, 87, 197, .10); border-radius: 2px; padding: 0; cursor: pointer; }
+.form-box.signature { border-color: rgba(181, 71, 8, .8); background: rgba(247, 144, 9, .12); }
+.form-box.on { border-width: 2.5px; background: rgba(36, 87, 197, .28); }
 /* Admin tools: the menu entry sits apart from the daily screens; the page lists the tools as cards. */
 .nav button.tools { margin-top: 10px; position: relative; }
 .nav button.tools::before { content: ''; position: absolute; left: 12px; right: 12px; top: -6px; border-top: 1px solid #2E4A63; }

@@ -13,6 +13,7 @@ import { Tags } from './Tags';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { Backscan } from './Backscan';
+import { FormTemplates } from './FormTemplates';
 import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
@@ -36,6 +37,7 @@ const ALL: Screen[] = [
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
+  { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
   { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
   { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in', blurb: 'File scanned paper binders into the right sections.' },
   { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
@@ -97,6 +99,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/users': page = <Users me={me} />; break;
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
+    case '/forms': page = <FormTemplates path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
     case '/recover': page = <Recover />; break;
