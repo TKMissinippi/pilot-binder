@@ -193,7 +193,12 @@ export async function fillFormPdf(o: {
         continue;
       }
     } catch { /* an odd field (e.g. a comb field shorter than the answer): print it on the record page instead */ }
-    if (f.place && pages[f.place.page] && !field) { drawInBox(pages[f.place.page], font, printable(f), f.place); continue; }
+    // A box drawn on the form by an admin (a flat PDF, or a field added by hand): the answer is printed in it.
+    if (f.place && pages[f.place.page] && !field) {
+      if (f.type === 'checkbox') { if (v === true) drawTick(pages[f.place.page], bold, f.place); }
+      else drawInBox(pages[f.place.page], font, printable(f), f.place, f.type === 'textarea');
+      continue;
+    }
     unplaced.push(f);
   }
   // Signature boxes in the PDF itself cannot be flattened by pdf-lib; they are removed, the drawn signature stays.
@@ -262,11 +267,20 @@ async function drawSignature(doc: PDFDocument, page: ReturnType<PDFDocument['get
   const w = img.width * k, h = img.height * k;
   page.drawImage(img, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, width: w, height: h });
 }
-function drawInBox(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, text: string, r: { x: number; y: number; w: number; h: number }) {
+function drawInBox(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, text: string, r: { x: number; y: number; w: number; h: number }, multiline = false) {
   const t = clean(text);
   if (!t) return;
-  const size = Math.max(6, Math.min(11, r.h - 3));
-  page.drawText(t, { x: r.x + 2, y: r.y + Math.max(2, (r.h - size) / 2), size, font, maxWidth: Math.max(10, r.w - 4), lineHeight: size + 1 });
+  // Long text starts at the top of its box and wraps down inside it; a one-line answer sits in the middle.
+  const size = multiline ? 9 : Math.max(6, Math.min(11, r.h - 3));
+  const top = multiline || r.h > 2 * size + 6;
+  page.drawText(t, { x: r.x + 2, y: top ? r.y + r.h - size - 2 : r.y + Math.max(2, (r.h - size) / 2), size, font, maxWidth: Math.max(10, r.w - 4), lineHeight: size + 1 });
+}
+
+/** A tick in a tick box drawn on the form. */
+function drawTick(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, r: { x: number; y: number; w: number; h: number }) {
+  const size = Math.max(6, Math.min(14, Math.min(r.w, r.h) - 2));
+  const w = font.widthOfTextAtSize('X', size);
+  page.drawText('X', { x: r.x + (r.w - w) / 2, y: r.y + (r.h - size * 0.72) / 2, size, font });
 }
 
 /** Removes every pointer to an object that no longer exists. */
