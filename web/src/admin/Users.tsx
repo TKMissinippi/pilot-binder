@@ -29,32 +29,36 @@ export function Users({ me }: { me: Me }) {
         <label className="field"><span className="small">Role</span><select value={role} onChange={(e) => setRole(e.target.value)}><option value="">All roles</option>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
       </section>
       <section className="card" style={{ overflowX: 'auto' }}>
-        <table className="list">
+        <table className="list users">
           <thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Two-step</th><th>Last sign-in</th><th /></tr></thead>
           <tbody>{list.map((x) => (
             <tr key={x.id}>
               <td><b>{x.name}</b><div className="tiny muted">{x.email}{x.microsoft ? ' · Microsoft account linked' : ''}</div></td>
               <td>
-                <select aria-label={`Role for ${x.name}`} value={x.role} disabled={x.id === me.id || x.role === 'pilot' || busy} onChange={(e) => {
+                <div className="cell-row">
+                {x.id === me.id || x.role === 'pilot' ? <span>{ROLE_LABEL[x.role]}{x.role === 'training_captain' && x.fleet ? ` · ${x.fleet}` : ''}</span> : (
+                <select className="cell-select" aria-label={`Role for ${x.name}`} value={x.role} disabled={busy} onChange={(e) => {
                   const r = e.target.value;
                   if (r === 'training_captain') return act(`${x.name} is now a training captain (BE20). Change the fleet if needed.`, () => api.patch(`/users/${x.id}`, { role: r, fleet: x.fleet ?? 'BE20' }));
                   if (r === 'auditor') return setFlash('Invite auditors with an end date instead.');
                   act(`${x.name} is now ${ROLE_LABEL[r]}.`, () => api.patch(`/users/${x.id}`, { role: r }));
                 }}>{ROLES.map((r) => <option key={r} value={r} disabled={r === 'pilot'}>{ROLE_LABEL[r]}</option>)}</select>
-                {x.role === 'training_captain' && <select aria-label="Fleet" value={x.fleet ?? ''} onChange={(e) => act('Fleet changed.', () => api.patch(`/users/${x.id}`, { fleet: e.target.value }))} style={{ marginLeft: 6 }}>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select>}
+                )}
+                {x.role === 'training_captain' && x.id !== me.id && <select className="cell-select" aria-label="Fleet" value={x.fleet ?? ''} onChange={(e) => act('Fleet changed.', () => api.patch(`/users/${x.id}`, { fleet: e.target.value }))}>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select>}
+                </div>
                 {x.access_expires_at && <div className="tiny muted">Access ends {fmtTime(x.access_expires_at)}</div>}
               </td>
               <td><span className={`badge ${STATUS[x.status] ?? ''}`}>{x.status}</span></td>
               <td className="small">{x.totp_enabled ? 'On' : 'Off'}</td>
               <td className="small">{fmtTime(x.last_login_at)}</td>
-              <td className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+              <td className="actions"><div>
                 {x.status === 'locked' && <button className="btn small" onClick={() => act(`${x.name} unlocked.`, () => api.post(`/users/${x.id}/unlock`))}>Unlock</button>}
                 {x.id !== me.id && x.status !== 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned off and signed out.`, () => api.patch(`/users/${x.id}`, { status: 'disabled' }))}>Turn off</button>}
                 {x.status === 'disabled' && x.role !== 'pilot' && <button className="btn small" onClick={() => act(`${x.name} turned back on.`, () => api.patch(`/users/${x.id}`, { status: 'active' }))}>Turn on</button>}
                 <button className="btn small" onClick={() => act(`Password reset link issued for ${x.name}.`, () => api.post(`/users/${x.id}/reset-password`))}>Reset password</button>
                 {!!x.totp_enabled && <button className="btn small" onClick={() => act(`Two-step reset for ${x.name}. They set it up again at next sign-in.`, () => api.post(`/users/${x.id}/reset-two-step`))}>Reset two-step</button>}
-                <button className="btn small" onClick={() => act(`${x.name} signed out of every device.`, () => api.post(`/users/${x.id}/sign-out-everywhere`))}>Sign out everywhere</button>
-              </td>
+                <button className="btn small" onClick={() => act(`${x.name} signed out of every device.`, () => api.post(`/users/${x.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out</button>
+              </div></td>
             </tr>
           ))}</tbody>
         </table>
