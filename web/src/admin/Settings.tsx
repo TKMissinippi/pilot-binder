@@ -3,7 +3,7 @@ import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
 interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; retentionNote: string }
-interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
+interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
 const SWITCHES: [keyof S, string, string][] = [
   ['autoSync', 'Auto-sync training when tags change', 'On: assign and archive straight away. Off: preview first, then sync from the binder.'],
@@ -52,6 +52,8 @@ export function Settings({ me }: { me: Me }) {
         {!st.data ? <Loading error={st.error} /> : <>
           <div className="small">Stored in <b>{st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'}</b>. Connection: {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}.</div>
           <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
+          <div className="small">{textLine(st.data.text)}
+            {st.data.text.failed.length > 0 && <> <button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</div>
           {st.data.stuck.length > 0 && <div className="flash err">{st.data.stuck.length} documents keep failing to copy: {st.data.stuck.map((x) => `${x.filename} (${x.last_error})`).join('; ')}</div>}
           {st.data.issues.length > 0 && (
             <table className="list"><thead><tr><th>Issue</th><th>Document</th><th>Found</th><th /></tr></thead>
@@ -81,4 +83,14 @@ function NumberField({ label, value, min, max, onSave }: { label: string; value:
 function RetentionNote({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
   return <><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. Keep offboarded pilots' records at least 5 years for Transport Canada." style={{ minHeight: 80, padding: 10, borderRadius: 8, border: '1px solid #C9CFD8' }} /><div><button className="btn small" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
+}
+
+/** "Text read in 120 documents, 3 waiting, 2 with no text found." */
+function textLine(t: { on: boolean; counts: Record<string, number>; failed: { filename: string; last_error: string | null }[] }) {
+  const c = t.counts;
+  const parts = [`Text read in ${(c.done ?? 0)} document${c.done === 1 ? '' : 's'}`];
+  if (c.pending) parts.push(`${c.pending} waiting`);
+  if (c.no_text) parts.push(`${c.no_text} with no text found`);
+  if (c.failed) parts.push(`${c.failed} could not be read (${t.failed.slice(0, 3).map((f) => f.filename).join(', ')}${c.failed > 3 ? '…' : ''})`);
+  return `${parts.join(', ')}.${t.on ? '' : ' Reading new documents is off (PB_OCR=off).'}`;
 }

@@ -28,6 +28,7 @@ function writeUrl(f: Filters) {
 
 export function Library({ me }: { me: Me }) {
   const [f, setF] = useState<Filters>(readUrl);
+  const [docQ, setDocQ] = useState('');
   const [more, setMore] = useState(() => !!(readUrl().aircraft || readUrl().seat || readUrl().tag || readUrl().section || readUrl().show !== 'active'));
   const pilots = useLoad(() => api.get<PilotRow[]>(`/pilots?status=${f.show}`), [f.show]);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
@@ -87,6 +88,9 @@ export function Library({ me }: { me: Me }) {
           <label className="field grow" style={{ minWidth: 200 }}><span className="sr">Search</span>
             <input type="search" placeholder="Search by name" value={f.q} onChange={(e) => set({ q: e.target.value })} aria-label="Search by name" />
           </label>
+          <label className="field grow" style={{ minWidth: 200 }}><span className="sr">Search inside documents</span>
+            <input type="search" placeholder="Search inside documents" value={docQ} onChange={(e) => setDocQ(e.target.value)} aria-label="Search inside documents" />
+          </label>
           <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer filters' : 'More filters'}{active.length > 0 && !more ? ` (${active.length})` : ''}</button>
           {saved.length > 0 && (
             <select className="btn" aria-label="Saved views" value="" onChange={(e) => { const s = saved.find((x) => x.name === e.target.value); if (s) { setF(s.f); setMore(!!(s.f.aircraft || s.f.seat || s.f.tag || s.f.section || s.f.show !== 'active')); } }}>
@@ -125,6 +129,8 @@ export function Library({ me }: { me: Me }) {
         )}
       </section>
 
+      {docQ.trim().length >= 2 && <DocSearch q={docQ.trim()} onClear={() => setDocQ('')} />}
+
       <section className="card" style={{ padding: '8px 16px' }}>
         {!pilots.data ? <Loading error={pilots.error} /> : (
           <>
@@ -139,6 +145,43 @@ export function Library({ me }: { me: Me }) {
       </section>
       {onboarding && tags.data && <Onboard tags={tags.data} onClose={() => setOnboarding(false)} onDone={(msg, id) => { setOnboarding(false); if (id) { flashNext(msg); navigate(`/pilots/${id}`); } else { setFlash(msg); pilots.reload(); } }} />}
     </>
+  );
+}
+
+interface DocHit { id: number; pilot_id: number; pilot: string; pilot_status: string; filename: string; created_at: string; item: string | null; section: string | null; completed_on: string | null; expires_on: string | null; record_status: string | null; snippet: string }
+
+/** Documents whose text has every word searched for (read on the server from scans and PDFs). */
+function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
+  const [debounced, setDebounced] = useState(q);
+  useEffect(() => { const h = setTimeout(() => setDebounced(q), 300); return () => clearTimeout(h); }, [q]);
+  const r = useLoad(() => api.get<{ results: DocHit[]; more: boolean; waiting: number; reading: boolean }>(`/documents/search?q=${encodeURIComponent(debounced)}`), [debounced]);
+  return (
+    <section className="card" aria-label="Documents found" style={{ padding: '8px 16px' }}>
+      <div className="row between" style={{ padding: '8px 8px 4px' }}>
+        <strong>Documents containing “{debounced}”</strong>
+        <button className="btn link small" onClick={onClear}>Close</button>
+      </div>
+      {!r.data ? <Loading error={r.error} /> : (
+        <>
+          <div className="small muted" style={{ padding: '0 8px 8px' }} aria-live="polite">
+            {r.data.results.length === 0 ? 'No documents contain all of those words.' : `${r.data.results.length}${r.data.more ? '+' : ''} found.`}
+            {r.data.waiting > 0 && ` ${r.data.waiting} newer document${r.data.waiting === 1 ? ' is' : 's are'} still being read and will show up shortly.`}
+            {!r.data.reading && ' Reading new documents is turned off on this server.'}
+          </div>
+          {r.data.results.map((d) => (
+            <div key={d.id} className="doc-hit">
+              <div className="row between">
+                <div><button className="btn link" onClick={() => navigate(`/pilots/${d.pilot_id}`)}>{d.pilot}</button>{d.pilot_status === 'offboarded' && <span className="muted small"> (offboarded)</span>}
+                  <span className="muted small"> · {d.item ?? d.section ?? 'Unsorted'}{d.expires_on ? ` · expires ${fmt(d.expires_on)}` : ''}</span></div>
+                <a className="btn small" href={`/api/documents/${d.id}`} target="_blank" rel="noopener">Open</a>
+              </div>
+              <div className="small">{d.filename} <span className="muted">· added {fmt(d.created_at.slice(0, 10))}</span></div>
+              {d.snippet && <div className="small muted snippet">{d.snippet}</div>}
+            </div>
+          ))}
+        </>
+      )}
+    </section>
   );
 }
 

@@ -8,6 +8,7 @@ For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` wi
 |---|---|---|
 | Every 5 minutes | Copies new documents from the server to SharePoint; retries failed copies. | After 5 failed attempts a document shows as stuck in Admin settings, Document storage. It stays safe on the server meanwhile. |
 | Nightly (default 02:00) | Storage check (reconcile), then backup, then a trial restore of that backup. | Admins get an in-app notice and email saying what failed. The dashboard shows it too. |
+| Straight after each upload, and every minute | Reads the text in new documents on this server (OCR for scans), one page at a time. Documents already on file are read too, oldest first, after an upgrade. | A document that can't be read after 3 tries shows in Admin settings, Document storage ("could not be read") with a Read again button. Uploads and approvals carry on without it. |
 | Daily (default 07:00) | Reminders by email and in the app, by the rules on the Reminders page. | Each notice is recorded before sending, so a crash never sends it twice. Bounces show on the Reminders page. |
 
 Times follow `PB_TIMEZONE` and Admin settings.
@@ -78,6 +79,16 @@ Restart the service after changing any of them.
 | stuck upload | A copy keeps failing. | Kept it on the server, retrying. | Read the error; usually credentials or permissions. |
 
 Mark each issue resolved with a note once handled.
+
+## Reading the text in documents (OCR)
+
+Every upload is read on this server with tesseract.js, an open-source OCR engine that ships with the app; no page leaves the server. Scans get an invisible text layer when they are opened, so Ctrl+F and copy work; the stored file is never changed (add `?original=1` to a document's address for the exact file uploaded). The words are kept encrypted, and the search index holds only keyed hashes of words, so neither can be read from the database.
+
+- **Speed:** about 1 to 3 seconds per scanned page on a normal server. A back-scanned binder of 80 pages takes a few minutes in the background.
+- **What reads well:** typed certificates and forms. Handwriting mostly doesn't; those documents show "no text found" in the approval queue and are checked by eye, as before.
+- **Turning it off:** `PB_OCR=off` in `pilot-binder.env` (for a very small server). Search then finds only documents read before.
+- **Changing the master key** (`rekey`) also re-encrypts the stored text and rebuilds the search index.
+
 
 ## People
 

@@ -82,6 +82,7 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
         VALUES (?,?,?,?,?,?,?, 'staged', 1, ?, ?)`)
         .run(o.pilotId, o.sectionId, name, mime, o.data.length, sha256(o.data), store.kind, o.uploadedBy, nowIso());
       const id = Number(info.lastInsertRowid);
+      db.prepare("INSERT INTO document_text (document_id, state) VALUES (?, 'pending')").run(id); // read in the background (doctext.ts)
       fs.writeFileSync(stagedPath(id), encryptBuffer(key, o.data), { mode: 0o600 });
       return { id, mime, size: o.data.length, filename: name };
     })();

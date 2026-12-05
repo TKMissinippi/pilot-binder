@@ -22,6 +22,7 @@ export interface Config {
   entra?: EntraConfig;      // optional: sign in with the company's Microsoft 365 accounts (their MFA applies)
   authModes: ('local' | 'entra')[];
   avScan: { mode: 'off' | 'defender' | 'command'; command?: string }; // virus scan of uploads (lib/scan.ts)
+  ocr: boolean;             // read the text in uploads on this server (lib/doctext.ts); PB_OCR=off turns it off
   beta?: { accessCode: string }; // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset). See demo/beta.ts.
 }
 
@@ -189,6 +190,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     entra: undefined,
     authModes: ['local'],
     avScan: overrides.avScan ?? loadAvScan(),
+    ocr: (env('PB_OCR') ?? 'on').toLowerCase() !== 'off',
     ...overrides,
   };
   if (!('entra' in overrides)) cfg.entra = loadEntra(cfg.publicUrl);

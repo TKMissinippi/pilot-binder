@@ -26,6 +26,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 | `lib/binder.ts` | A pilot's binder: items, current record, status, why it's required; crew currency. |
 | `lib/records.ts` | Records and versions; approval; corrections as new versions. |
 | `lib/documents.ts`, `storage/`, `lib/reconcile.ts` | Document flow and SharePoint sync (below). |
+| `lib/doctext.ts` | Text in documents: PDF text or OCR (tesseract.js, pdf.js for page images), the invisible text layer added when a scan is opened, the keyed-hash search index, the background reader. |
 | `lib/reminders.ts`, `lib/mailer.ts` | Reminder rules, planning, de-duplicated sending. |
 | `lib/auditpack.ts`, `lib/forms.ts` | Audit pack PDF; check forms and signed PDFs. |
 | `lib/importMaster.ts` | Training Master workbook import with preview. |
@@ -63,6 +64,8 @@ Writes go one way, through the app:
 2. **Flush:** within 5 minutes (straight away when possible) it is copied to SharePoint under `Pilot Binders\<Pilot>\<NN Section>\`, with `conflictBehavior=fail`. Large files use an upload session. 429 and 5xx are retried with back-off. The staged file then becomes the server copy in `data\mirror`.
 3. **Read:** from SharePoint, checked against the SHA-256; falls back to the server copy if SharePoint is unreachable.
 4. **Nightly reconcile:** compares the database, SharePoint (delta listing) and the server copy, and repairs or flags drift as listed in OPERATIONS.md. A rotating sample is fully re-hashed each night. Nothing unknown is ever deleted.
+
+5. **Read the text:** in the background, `lib/doctext.ts` reads each new document (its own text, or OCR on its page images), stores the words encrypted with their positions, and indexes each word as an HMAC. The stored file is never changed; the text layer is added on the fly when a scan is opened.
 
 The database is the source of truth for which documents exist; SharePoint is where people and auditors can see them; the server copy and backups are the safety net.
 

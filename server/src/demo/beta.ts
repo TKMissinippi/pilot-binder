@@ -72,6 +72,7 @@ async function seed(ctx: AppContext) {
   await seedDemo(ctx.db, ctx.key);
   await addSampleDocuments(ctx);
   await ctx.docs.flushPending(1000);
+  ctx.text?.kick(); // read the sample documents' text, so searching inside documents works in the demo
 }
 
 /** A sample PDF for every medical and document record, and for the uploads waiting for approval. */

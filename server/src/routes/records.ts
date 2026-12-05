@@ -86,13 +86,14 @@ export async function recordRoutes(app: FastifyInstance) {
     const a: Actor = g.allow(req, 'pilots.list');
     const rows = db.prepare(`SELECT r.id, r.pilot_id, p.name AS pilot, r.item_id, i.name AS item, s.num || ' ' || s.name AS section, i.rule, r.completed_on, r.expires_on, r.explanation,
       r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
-      (SELECT expires_on FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY id DESC LIMIT 1) AS current_expires_on
+      (SELECT expires_on FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY id DESC LIMIT 1) AS current_expires_on,
+      (SELECT state FROM document_text WHERE document_id = r.document_id) AS text_state
       FROM records r JOIN pilots p ON p.id = r.pilot_id JOIN training_items i ON i.id = r.item_id JOIN sections s ON s.id = i.section_id JOIN users u ON u.id = r.entered_by
       WHERE r.status = 'pending' ORDER BY r.created_at`).all() as any[];
     const visible = rows.filter((r) => ctx.policy.can(a, 'record.view', { pilotId: r.pilot_id, itemId: r.item_id }));
     return visible.map((r) => {
       const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
-      return { ...r, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null };
+      return { ...r, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: ctx.policy.can(a, 'document.view', c), document_id: ctx.policy.can(a, 'document.view', c) ? r.document_id : null, text_state: ctx.policy.can(a, 'document.view', c) ? r.text_state : null };
     });
   });
 }

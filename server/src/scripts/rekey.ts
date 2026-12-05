@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { loadConfig } from '../config.js';
 import { openDb } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
+import { reindexAll } from '../lib/doctext.js';
 import { audit } from '../security/audit.js';
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -60,6 +61,8 @@ db.transaction(() => {
       if (out) { db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify({ ...v, enc: out.toString('base64') }), r.key); fields++; }
     }
   }
+  // Document text is re-encrypted and its search index rebuilt, since the index is keyed from the master key.
+  fields += reindexAll(db, oldKey, newKey);
 })();
 
 function walk(dir: string) {

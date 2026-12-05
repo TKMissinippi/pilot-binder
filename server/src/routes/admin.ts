@@ -356,7 +356,10 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'settings.manage');
     const counts = db.prepare("SELECT state, COUNT(*) n FROM documents GROUP BY state").all();
     const last = db.prepare("SELECT value FROM settings WHERE key = 'reconcile.last'").get() as { value: string } | undefined;
-    return { kind: cfg.storage.kind, check: await ctx.docs.store.check(), counts, stuck: ctx.docs.stuck(), lastReconcile: last ? JSON.parse(last.value) : null, issues: openStorageIssues(db) };
+    const text = db.prepare('SELECT state, COUNT(*) n FROM document_text GROUP BY state').all() as { state: string; n: number }[];
+    const textFailed = db.prepare("SELECT t.document_id AS id, d.filename, t.last_error, t.updated_at FROM document_text t JOIN documents d ON d.id = t.document_id WHERE t.state = 'failed' ORDER BY t.document_id DESC LIMIT 20").all();
+    return { kind: cfg.storage.kind, check: await ctx.docs.store.check(), counts, stuck: ctx.docs.stuck(), lastReconcile: last ? JSON.parse(last.value) : null, issues: openStorageIssues(db),
+      text: { on: !!ctx.text, counts: Object.fromEntries(text.map((r) => [r.state, r.n])), failed: textFailed } };
   });
   app.post('/storage/reconcile', { config: { rateLimit: { max: 3, timeWindow: '10 minutes' } } }, async (req) => {
     g.allow(req, 'settings.manage');
@@ -364,6 +367,14 @@ export async function adminRoutes(app: FastifyInstance) {
     const r = await reconcile(db, ctx.docs, ctx.key);
     g.log(req, 'storage.reconcile_run', 'storage', undefined, r);
     return r;
+  });
+  // Read failed documents again (for example after an update to the reader).
+  app.post('/storage/text/retry', async (req) => {
+    g.allow(req, 'settings.manage');
+    const n = db.prepare("UPDATE document_text SET state = 'pending', attempts = 0, last_error = NULL WHERE state = 'failed'").run().changes;
+    ctx.text?.kick();
+    g.log(req, 'document.text_retry', 'storage', undefined, { documents: n });
+    return { documents: n };
   });
   app.post('/storage/issues/:id/resolve', async (req) => {
     const a = g.allow(req, 'settings.manage');
