@@ -53,6 +53,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ### Fixed
 
+- Binders open quickly again with many people at once. Who may open each document on a binder is checked by the document's records, and with no index on them every check read the whole records table; at three times the real crew, 95% of screens took up to 4.6 seconds and the server stalled for 6. Migration 14 adds the index (records by document); the same load now answers 95% of screens in about a second. Found by the scheduled multi-user stress test, 5 December 2026.
 - A damaged or unreadable picture sent from the phone app no longer stops the server. Reading its text (for search) failed inside the OCR engine in a way nothing could catch. Found by the nightly multi-user stress test. The document is still filed as sent; only its searchable text is missing, logged as a warning and tried again later.
 
 | Found in | Problem | Fix |
