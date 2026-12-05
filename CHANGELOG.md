@@ -23,6 +23,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - "Not allowed: pilot.view" and similar permission codes read "You don't have access to this. Ask an admin if you need it."
 
 ### Fixed (pilot app, scanner and OCR sweep, 5 December)
+- **Phone app tab bar floated mid-screen on iPhone** (Status, Scan, Reminders, My info), with the list showing below it. iPhone Safari moves `position: fixed` bars when its toolbar or the keyboard changes the screen height. The page itself no longer scrolls: the list scrolls inside the app and the tab bar is part of the layout, so it cannot come loose. Content also no longer slides under the clock and battery.
 - **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
 - **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.
 - **Reading dates from documents**: Canadian passports print the month in both languages ("14 MAR /MARS 2034"), and those dates were not read, so the approval queue showed no printed expiry for a passport. Dates written "March 14th, 2026", "14th March 2026", "the 2nd day of May, 2026" and "1er mars 2026" (common on course certificates) are read too.
