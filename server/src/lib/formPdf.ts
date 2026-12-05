@@ -27,7 +27,7 @@ const humanize = (s: string) => {
   const t = s.replace(/\[\d+\]/g, '').split('.').pop()!.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return (t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()).slice(0, 120) || 'Field';
 };
-const keyOf = (s: string, used: Set<string>) => {
+export const keyOf = (s: string, used: Set<string>) => {
   let base = humanize(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   if (!/^[a-z]/.test(base)) base = `f_${base}`;
   base = base.slice(0, 34) || 'field';
@@ -37,7 +37,7 @@ const keyOf = (s: string, used: Set<string>) => {
   return k;
 };
 /** What a field's name or tooltip says it holds: pilot details and today's date fill themselves in. */
-function guessBind(label: string): FieldDef['bind'] {
+export function guessBind(label: string): FieldDef['bind'] {
   const l = label.toLowerCase();
   if (/(candidate|pilot|crew ?member|trainee|applicant)?.*\bname\b/.test(l) && !/examiner|instructor|check pilot|inspector|company|signature/.test(l)) return 'pilot.name';
   if (/licen[cs]e\s*(no|number|#)/.test(l)) return 'pilot.licenceNumber';
@@ -46,7 +46,7 @@ function guessBind(label: string): FieldDef['bind'] {
   if (/(examiner|instructor|check pilot|inspector).*name|name of (examiner|instructor)/.test(l)) return 'examiner.name';
   return undefined;
 }
-const signerOf = (label: string): 'examiner' | 'candidate' => (/candidate|pilot|trainee|applicant|crew ?member/i.test(label) && !/check pilot|examiner|instructor/i.test(label) ? 'candidate' : 'examiner');
+export const signerOf = (label: string): 'examiner' | 'candidate' => (/candidate|pilot|trainee|applicant|crew ?member/i.test(label) && !/check pilot|examiner|instructor/i.test(label) ? 'candidate' : 'examiner');
 
 /** Blank forms from authorities and training providers often carry scripts (date formatting, "print" and "submit"
  *  buttons) and an XFA copy of the form. None of that is needed here, so it is taken out before the form is kept:

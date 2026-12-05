@@ -319,3 +319,9 @@ details.how .steps, details.how > div { margin-top: 4px; }
   .sec-jump { display: flex; flex: 1 1 100%; padding: 12px 14px; position: sticky; top: 0; z-index: 5; }
   .sec-list { display: none; }
 }
+/* Answer boxes found on the form (form wizard, phase 9): green while kept, faint when left out. */
+.found { border: 1px solid var(--line, #d0d5dd); border-left: 4px solid #12805c; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: #f6fef9; }
+.found-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.found-list .check { display: flex; gap: 8px; align-items: flex-start; }
+.form-box.found-box { border: 1.5px dashed rgba(18, 128, 92, .9); background: rgba(18, 183, 106, .16); }
+.form-box.found-box.drop { border-color: rgba(102, 112, 133, .5); background: transparent; }

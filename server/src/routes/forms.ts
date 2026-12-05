@@ -12,6 +12,7 @@ import {
 } from '../lib/forms.js';
 import { readFormPdf, sanitizeFormPdf, fillFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
 import { brandFor } from '../lib/branding.js';
+import { detectFields } from '../lib/formDetect.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
 import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
@@ -186,6 +187,27 @@ export async function formRoutes(app: FastifyInstance) {
     reply.header('content-security-policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'");
     reply.header('x-content-type-options', 'nosniff');
     return reply.send(f.pdf);
+  });
+
+  // Phase 9: the answer boxes found on a blank form that has no fillable fields (lines, empty boxes and table cells,
+  // tick boxes), named after the words beside them. Suggestions only: nothing is saved until the admin keeps them.
+  // Boxes already taken by a field are left out. A scanned form is read with OCR, which takes a few seconds a page.
+  app.post('/forms/templates/:id/detect', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    g.allow(req, 'training.manage');
+    const id = idParam(req);
+    const t = templateOr404(id);
+    if (!t.pdf_sha256) throw new HttpError(400, 'This form has no PDF to look at.');
+    const file = getFormFile(db, key, t.pdf_sha256)!;
+    const have = JSON.parse(t.fields) as FieldDef[];
+    const skip: { x: number; y: number; w: number; h: number }[][] = [];
+    for (const f of have) if (f.place) (skip[f.place.page] ??= []).push(f.place);
+    try {
+      const r = await detectFields(file.pdf, { used: new Set(have.map((f) => f.key)), skip });
+      return { fields: r.fields, pages: r.pages, scanned: r.scanned };
+    } catch (e) {
+      req.log.warn({ err: String((e as Error).message ?? e), template: id }, 'finding answer boxes failed');
+      throw new HttpError(422, 'The boxes on this form could not be read. Draw them on the form instead.');
+    }
   });
 
   app.post('/forms/templates/:id/publish', async (req) => {

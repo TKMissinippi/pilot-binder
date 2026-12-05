@@ -31,6 +31,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 | `routes/pilots.ts` (`/pilots/:id/book`), `web/src/admin/Book.tsx` | The flip-through view: the server lays the binder out (sections, items, current and older documents, other documents, known page counts) with the same permission rules as the list; the browser draws PDF pages with pdf.js, whose worker, WebAssembly decoders, fonts and character maps are served from `/pdfjs/` of the site (copied by `web/vite.config.ts`). |
 | `lib/reminders.ts`, `lib/mailer.ts` | Reminder rules, planning, de-duplicated sending. |
 | `lib/auditpack.ts`, `lib/forms.ts`, `lib/formPdf.ts` | Audit pack PDF; check forms: templates and their locked versions, reading a filled form's own date and result (auto-filing); `formPdf.ts` strips active content from uploaded blank PDF forms, reads their fields and fills, flattens and fingerprints them on signing (pdf-lib). |
+| `lib/formDetect.ts` | Finding the answer boxes on a blank form with no fillable fields: vector lines from pdf.js, or long runs of dark pixels on a scan (Otsu threshold, slant tolerated), into lines, cells and tick squares; labels from the page's words or OCR of the scan with its lines taken out; suggestions only, nothing saved. |
 | `lib/importMaster.ts` | Training Master workbook import with preview. |
 | `integrations/aerostudies/` | AeroStudies (Ascent) training: OAuth connection, pull sync, filing finished courses in binders (docs/AEROSTUDIES.md). |
 | `lib/backup.ts` | Snapshots, pruning, trial restore, restore. |

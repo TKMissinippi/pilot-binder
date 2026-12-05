@@ -99,11 +99,36 @@ function Editor({ id }: { id: number }) {
     const q = new URLSearchParams(location.search);
     if (!q.has('new')) return null;
     const n = Number(q.get('new'));
-    return `${n ? `${n} field${n === 1 ? '' : 's'} read from the form.` : 'No fillable fields were found in this PDF. Draw a box on the form where each answer goes (Draw a new field), or add fields that are printed on a signing record page after the form.'}${q.get('scripts') ? ' Scripts in the PDF (buttons, date formatting) were taken out.' : ''} Check each field, then publish.`;
+    return `${n ? `${n} field${n === 1 ? '' : 's'} read from the form.` : 'This PDF has no fillable fields, so the app looks for its answer boxes (lines, empty boxes, table cells and tick boxes). Keep the ones that are answers; draw any it missed on the form (Draw a new field), or add fields that are printed on a signing record page after the form.'}${q.get('scripts') ? ' Scripts in the PDF (buttons, date formatting) were taken out.' : ''} Check each field, then publish.`;
   });
+  // Answer boxes found on the form (phase 9): suggestions the admin ticks or unticks, then adds as fields.
+  const [found, setFound] = useState<{ fields: Found[]; keep: Set<string>; scanned: number; pages: number } | null>(null);
+  const [finding, setFinding] = useState(false);
+  const autoFind = useRef(new URLSearchParams(location.search).get('new') === '0');
   const { busy, err, run } = useAction();
   const asDraft = (x: Tpl) => ({ name: x.name, itemId: x.itemId, fields: x.fields, ...(x.workflow ? { workflow: x.workflow } : {}) });
   useEffect(() => { if (t.data) setDraft(asDraft(t.data)); }, [t.data]);
+  async function find() {
+    setFinding(true);
+    const r = await run(() => api.post<{ fields: Found[]; scanned: number; pages: number }>(`/forms/templates/${id}/detect`));
+    setFinding(false);
+    if (r) setFound({ ...r, keep: new Set(r.fields.map((f) => f.key)) });
+  }
+  // A form uploaded with no fillable fields: look for its answer boxes straight away.
+  useEffect(() => { if (autoFind.current && t.data?.pdf && !t.data.fields.length) { autoFind.current = false; void find(); } }, [t.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  function addFound() {
+    if (!found || !draft) return;
+    const used = new Set(draft.fields.map((f) => f.key));
+    const add = found.fields.filter((f) => found.keep.has(f.key)).map(({ why: _why, ...f }) => {
+      let k = f.key, n = 2; while (used.has(k)) k = `${f.key.slice(0, 34)}_${n++}`;
+      used.add(k);
+      return { ...f, key: k };
+    });
+    setDraft({ ...draft, fields: [...draft.fields, ...add] });
+    setFound(null);
+    setFlash(`${add.length} field${add.length === 1 ? '' : 's'} added. Check each name and kind (and who signs), then save.`);
+  }
+  const toggleFound = (k: string) => { if (!found) return; const keep = new Set(found.keep); if (keep.has(k)) keep.delete(k); else keep.add(k); setFound({ ...found, keep }); };
   if (!t.data || !draft) return <Loading error={t.error} />;
   const tpl = t.data;
   const dirty = JSON.stringify(asDraft(tpl)) !== JSON.stringify(draft);
@@ -191,7 +216,31 @@ function Editor({ id }: { id: number }) {
       <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
         <section className="card col" style={{ flex: '1 1 520px' }}>
           <div className="row between"><h2>Fields ({draft.fields.length})</h2><button className="btn small" onClick={addField}>Add a field</button></div>
-          {draft.fields.length === 0 && <p className="small muted">No fields yet. Add the questions, tick boxes and signatures the examiner fills in.</p>}
+          {(finding || found) && (
+            <div className="found" role="region" aria-label="Answer boxes found on the form">
+              {finding ? <p className="small" role="status">Looking for the answer boxes on the form… A scanned form is read page by page and takes a few seconds a page.</p>
+                : found && !found.fields.length ? <><p className="small" role="status">No answer boxes were found{found.scanned ? ' on the scan' : ''}{draft.fields.some((f) => f.place) ? ' that are not already fields' : ''}. Draw each one on the form instead.</p>
+                  <div><button className="btn small" onClick={() => setFound(null)}>Close</button></div></>
+                : found && <>
+                  <p className="small" role="status"><b>{found.fields.length} answer box{found.fields.length === 1 ? '' : 'es'} found</b>{found.scanned ? ` (read from the scan${found.scanned > 1 ? 's' : ''})` : ''}, named after the words beside them. Untick any that are not answers, then add the rest; you can rename, change, move or resize each one afterwards.</p>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn link small" onClick={() => setFound({ ...found, keep: new Set(found.fields.map((f) => f.key)) })}>Tick all</button>
+                    <button className="btn link small" onClick={() => setFound({ ...found, keep: new Set() })}>Untick all</button>
+                  </div>
+                  <ul className="found-list">{found.fields.map((f) => (
+                    <li key={f.key}><label className="check">
+                      <input type="checkbox" checked={found.keep.has(f.key)} onChange={() => toggleFound(f.key)} />
+                      <span><b>{f.label}</b> <span className="small muted">{TYPES.find(([v]) => v === f.type)?.[1]}{f.bind ? `, ${BINDS.find(([v]) => v === f.bind)?.[1]?.toLowerCase()}` : ''}{f.signer ? `, signed by the ${f.signer === 'candidate' ? 'pilot' : 'examiner'}` : ''} · {found.pages > 1 ? `page ${f.place.page + 1}, ` : ''}{f.why}</span></span>
+                    </label></li>
+                  ))}</ul>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn primary small" disabled={!found.keep.size} onClick={addFound}>Add {found.keep.size} field{found.keep.size === 1 ? '' : 's'}</button>
+                    <button className="btn small" onClick={() => setFound(null)}>Dismiss</button>
+                  </div>
+                </>}
+            </div>
+          )}
+          {draft.fields.length === 0 && !found && !finding && <p className="small muted">No fields yet. Add the questions, tick boxes and signatures the examiner fills in.</p>}
           {draft.fields.map((f, i) => (
             <FieldRow key={f.key} f={f} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf} steps={draft.workflow?.steps.map((x) => x.name) ?? []}
               onSelect={() => setSel(f.key)} onChange={(p) => setField(f.key, p)} onMove={(d) => move(i, d)}
@@ -208,9 +257,13 @@ function Editor({ id }: { id: number }) {
               {drawFor ? <>
                 <span className="small" role="status"><b>Drag on the form</b> to draw the box for {drawFor === 'new' ? 'a new field' : `“${draft.fields.find((f) => f.key === drawFor)?.label}”`}, or click to put a one-line box there.</span>
                 <button className="btn small" onClick={() => setDrawFor(null)}>Cancel</button>
-              </> : <button className="btn small" onClick={() => setDrawFor('new')}>Draw a new field</button>}
+              </> : <>
+                <button className="btn small" onClick={() => setDrawFor('new')}>Draw a new field</button>
+                <button className="btn small" disabled={finding || busy} onClick={() => void find()}>{finding ? 'Looking…' : 'Find the answer boxes'}</button>
+              </>}
             </div>
             <FormPreview id={id} stamp={tpl.updatedAt ?? ''} pages={tpl.pdf.pages} fields={draft.fields} sel={sel} drawFor={drawFor} onDrawn={drawn} onCancelDraw={() => setDrawFor(null)}
+              found={found ? found.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, place: f.place, keep: found.keep.has(f.key) })) : []} onToggleFound={toggleFound}
               onPlace={(k, place) => setField(k, { place })}
               onSelect={(k, scroll = true) => { setSel(k); if (scroll) document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />
             <div className="tiny muted">Boxes show where each answer is printed; click one to find its field. Boxes the app prints into (dashed) can be dragged, resized from their corner, or moved with the arrow keys (Shift: 10 points, Alt: resize). The PDF's own fillable fields stay where the PDF puts them.</div>
@@ -278,15 +331,18 @@ function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, on
 
 /** The blank form drawn with pdf.js, with a box over each field's place. */
 type Place = NonNullable<FormField['place']>;
+/** A field suggested from the boxes found on the form, with why it was suggested. */
+type Found = FormField & { place: Place; why: string };
 /** A box can be moved and resized when the app draws the answer into it (a flat PDF, or a field added by hand);
  *  a fillable field's place comes from the PDF itself. */
 const movable = (f: FormField) => !f.pdfName;
 
 /** The blank form drawn with pdf.js, with a box over each field's place. Boxes the app prints into can be dragged,
  *  resized from their corner (or moved with the arrow keys; Shift for bigger steps, Alt to resize), and new ones drawn. */
-function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace }: {
+function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace, found, onToggleFound }: {
   id: number; stamp: string; pages: { w: number; h: number }[]; fields: FormField[]; sel: string | null; onSelect: (k: string, scroll?: boolean) => void;
   drawFor: string | null; onDrawn: (p: Place) => void; onCancelDraw: () => void; onPlace: (key: string, p: Place) => void;
+  found: { key: string; label: string; type: FormField['type']; place: Place; keep: boolean }[]; onToggleFound: (key: string) => void;
 }) {
   const [temp, setTemp] = useState<Place | null>(null);
   const drag = useRef<{ key: string; mode: 'move' | 'size'; sx: number; sy: number; orig: Place } | null>(null);
@@ -398,6 +454,11 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn
             {movable(f) && sel === f.key && <span className="form-box-label">{f.label}</span>}
             {movable(f) && <span className="form-box-handle" aria-hidden="true" onPointerDown={(e) => startDrag(e, f, 'size')} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />}
           </button>
+        ))}
+        {scale > 0 && found.filter((f) => f.place.page === page).map((f) => (
+          <button key={`found-${f.key}`} type="button" className={`form-box found-box ${f.type} ${f.keep ? 'keep' : 'drop'}`} aria-pressed={f.keep}
+            title={`${f.label}: ${f.keep ? 'will be added (click to leave out)' : 'left out (click to add)'}`} aria-label={`Found: ${f.label}`} style={at(f.place)}
+            onClick={() => onToggleFound(f.key)} />
         ))}
         {scale > 0 && drawFor && (
           <div className="form-draw" role="application" aria-label="Draw the box on the form" onPointerDown={drawDown} onPointerMove={drawMove} onPointerUp={drawUp}>
