@@ -100,7 +100,8 @@ export function ProgressBar({ p, compact, label = 'on file' }: { p: { total: num
 
 /** The working behind an expiry date, folded away: most people only need the date. The audit pack prints it in full. */
 export function HowWorkedOut({ steps, text }: { steps?: string[]; text?: string | null }) {
-  const list = steps?.length ? steps : text ? [text] : [];
+  // A stored record keeps its steps as one text, a line each: show them as steps, not one run-on paragraph.
+  const list = steps?.length ? steps : text ? text.split('\n').filter((l) => l.trim()) : [];
   if (!list.length) return null;
   return (
     <details className="how">

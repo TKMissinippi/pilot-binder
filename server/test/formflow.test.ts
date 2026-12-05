@@ -130,6 +130,29 @@ describe('sign-off steps', () => {
     expect(hist[0].document_id).toBeNull();
   });
 
+  it("a training captain signs only forms for their own fleet's items, also on a later step", async () => {
+    const s = await setup();
+    // The pilot flies both fleets; the form renews a C208B check, which the BE20 captain does not cover.
+    const c208 = t.addItem('C208B PPC', { any: ['C208B Captain'] });
+    const both = t.addPilot('Sam Both', ['BE20 Captain', 'C208B Captain']);
+    t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(both.pid, c208);
+    const fields = s.tpl.fields.map((f: any) => (f.key === 'comments' ? { ...f, step: 1 } : f));
+    const workflow = { steps: [{ name: 'Chief Pilot', who: who({ roles: ['chief_pilot'] }) }, { name: 'Captain', who: who({ roles: ['training_captain'] }) }],
+      view: who({ roles: ['admin'] }), rules: { notAboutSelf: true, differentPeople: true } };
+    expect((await s.admin.put(`/api/forms/templates/${s.id}`, { name: s.tpl.name, itemId: c208, fields, workflow })).status).toBe(200);
+    expect((await s.admin.post(`/api/forms/templates/${s.id}/publish`)).status).toBe(200);
+    const start = await s.chief.post('/api/forms/submissions', { ...step1(s), pilotId: both.pid });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    const sid = start.body.submissionId;
+    expect((await s.tc.get('/api/forms/inbox')).body.toSign).toEqual([]);
+    expect((await s.tc.get(`/api/forms/submissions/${sid}`)).status).toBe(403);
+    expect((await s.tc.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: {}, signature: signature() })).status).toBe(403);
+    // A C208B captain does sign it.
+    t.addUser('tc208@x.ca', 'training_captain', 'C208B');
+    const tc208 = await t.login('tc208@x.ca');
+    expect((await tc208.get('/api/forms/inbox')).body.toSign).toMatchObject([{ id: sid }]);
+  });
+
   it('one person signs one step; tags and named people pick signers; a fail files the form and renews nothing', async () => {
     const s = await setup();
     // Both steps open to captains: the rule still makes it two different captains.
