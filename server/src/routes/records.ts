@@ -79,6 +79,13 @@ export async function recordRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'record.create', c);
     const b = RecordBody.omit({ pilotId: true, itemId: true }).partial().parse(req.body);
     if (b.overrideExpiry) g.allow(req, 'record.override', c);
+    if (r.status !== 'approved') throw new HttpError(400, 'Only an approved record can be corrected. A pending one can be sent back instead.');
+    if ((db.prepare('SELECT status FROM pilots WHERE id = ?').get(r.pilot_id) as { status: string }).status !== 'active') throw new HttpError(400, 'This binder is offboarded and read-only.');
+    if (db.prepare("SELECT 1 FROM records WHERE replaces_id = ? AND status = 'pending'").get(id)) throw new HttpError(409, 'A correction of this record is already waiting for approval.');
+    if (b.documentId) {
+      const d = db.prepare('SELECT pilot_id FROM documents WHERE id = ?').get(b.documentId) as { pilot_id: number } | undefined;
+      if (!d || d.pilot_id !== r.pilot_id) throw new HttpError(400, 'That document belongs to someone else.');
+    }
     const out = db.transaction(() => correctRecord(db, key, id, b, a.id))();
     g.log(req, 'record.correction_created', 'record', out.id, { replaces: id, pilotId: r.pilot_id, itemId: r.item_id });
     return out;

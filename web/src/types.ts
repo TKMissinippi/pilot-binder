@@ -17,6 +17,8 @@ export interface BinderItem {
 export interface Binder {
   id: number; name: string; status: 'active' | 'offboarded'; licenceType: string; singlePilotPax: boolean; onboardedAt: string | null; offboardedAt: string | null;
   tags: HeldTag[]; overall: Status; sections: { id: number; num: string; name: string; items: BinderItem[] }[]; canSeeDocuments: boolean;
+  /** Training changes waiting for Sync (auto-sync is off). Empty when in step, or for people who cannot sync. */
+  syncPending: SyncChange[];
 }
 export interface PilotRow {
   id: number; name: string; status: 'active' | 'offboarded'; licence_type: string; onboarded_at: string | null; offboarded_at: string | null; user_id: number | null;
