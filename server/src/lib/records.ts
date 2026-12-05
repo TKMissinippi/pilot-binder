@@ -6,6 +6,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { computeExpiry, RuleError, type LicenceType, type RuleKind } from '../rules/engine.js';
 import { getSettings } from './settings.js';
+import { today } from '../rules/dates.js';
 import { getPilot, getProfile } from './pilots.js';
 
 export class RecordError extends Error { statusCode = 400; }
@@ -26,6 +27,8 @@ export interface NewRecord {
 export function previewExpiry(db: DB, key: Buffer, r: NewRecord) {
   const item = db.prepare('SELECT rule, months, strict FROM training_items WHERE id = ?').get(r.itemId) as { rule: RuleKind; months: number | null; strict: number } | undefined;
   if (!item) throw new RecordError('Unknown training item.');
+  // A slip of the year would quietly add years of currency: the same rule as an approver correcting a date.
+  if (r.completedOn && r.completedOn > today()) throw new RecordError('The completed date cannot be in the future. Check the year.');
   const pilot = getPilot(db, r.pilotId);
   if (!pilot) throw new RecordError('Unknown pilot.');
   const prof = getProfile(key, pilot);

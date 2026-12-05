@@ -96,9 +96,22 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
     };
   }
 
+  /** Whether this person may see a document of this pilot's that is attached to records of these items. A document
+   *  can be attached to more than one record, so it is visible only if every one of those items lets this person
+   *  see documents: a training captain cannot reach a medical by attaching it to a record of an item they cover.
+   *  (No items: a loose document; the caller applies the uploaded-by rule.) */
+  function canSeeDocumentOf(a: Actor, pilotId: number, itemIds: number[]): boolean {
+    if (!itemIds.length) return can(a, 'document.view', { pilotId });
+    switch (a.role) {
+      case 'training_captain': return captainCoversPilot(a, pilotId) && itemIds.every((id) => captainCoversItem(a, id));
+      case 'pilot': return own(a, pilotId) && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
+      default: return itemIds.every((itemId) => can(a, 'document.view', { pilotId, itemId }));
+    }
+  }
+
   function assert(a: Actor, action: Action, ctx: Ctx = {}) {
     if (!can(a, action, ctx)) throw new Forbidden(`Not allowed: ${action}`);
   }
-  return { can, assert, captainItems };
+  return { can, assert, captainItems, canSeeDocumentOf };
 }
 export type Policy = ReturnType<typeof makePolicy>;

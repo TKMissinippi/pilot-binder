@@ -9,7 +9,7 @@ interface Dash {
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
   /** Binders with items still not done: one line per pilot instead of one per item. */
   progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
-  pendingProfile: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
+  pendingProfile: number; pendingForYou: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
 }
 type Win = 'all' | 'expired' | 'missing' | 'due30' | 'due90';
@@ -98,7 +98,11 @@ export function Dashboard({ me }: { me: Me }) {
 
 function AdminAlerts({ d }: { d: Dash }) {
   const notes: string[] = [];
-  if (d.counts.pending) notes.push(`${d.counts.pending} record${d.counts.pending === 1 ? '' : 's'} waiting for approval.`);
+  // Matches the approval queue's badge: what this person can approve. The rest wait for someone else (for example
+  // records this person entered), said separately so the two numbers never seem to disagree.
+  const others = Math.max(0, d.counts.pending - d.pendingForYou);
+  if (d.pendingForYou) notes.push(`${d.pendingForYou} record${d.pendingForYou === 1 ? '' : 's'} for you to approve${others ? ` (${others} more waiting for someone else)` : ''}.`);
+  else if (others) notes.push(`${others} record${others === 1 ? ' is' : 's are'} waiting for someone else to approve.`);
   if (d.pendingProfile) notes.push(`${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve.`);
   if (d.storage?.issues) notes.push(`${d.storage.issues} storage issue${d.storage.issues === 1 ? '' : 's'} to look at (Admin settings).`);
   if (d.storage?.staged) notes.push(`${d.storage.staged} document${d.storage.staged === 1 ? '' : 's'} not yet copied to SharePoint; they retry automatically.`);

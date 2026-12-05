@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtTime, Flash, Loading, useAction, useLoad, todayIso } from '../ui';
 import type { Section, TrainingItem } from '../types';
 
 interface Batch {
@@ -282,7 +282,8 @@ function PartCard(props: {
             </select>
           </label>
         )}
-        {item && <label className="field"><span>Completed / issued</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>}
+        {item && <label className="field"><span>Completed / issued</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
+          {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
         {item && item.rule === 'document' && <label className="field"><span>Expiry on the document</span><input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></label>}
       </div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
