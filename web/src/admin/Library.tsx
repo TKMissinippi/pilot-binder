@@ -226,9 +226,9 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
     return () => { live = false; clearTimeout(h); };
   }, [tagIds]);
   async function save() {
-    const r = await run(() => api.post<{ pilotId: number; assigned: number; emailed: boolean; link?: string }>('/pilots', { ...b, dob: b.dob || undefined, onboardedAt: b.onboardedAt || undefined, tagIds }));
+    const r = await run(() => api.post<{ pilotId: number; assigned: number; emailed: boolean; link?: string; why?: string }>('/pilots', { ...b, dob: b.dob || undefined, onboardedAt: b.onboardedAt || undefined, tagIds }));
     if (!r) return;
-    onDone(`${b.name} onboarded with ${r.assigned} training items assigned. ${r.emailed ? 'The sign-in invite was emailed.' : `Email is not set up, so send this invite link yourself: ${r.link}`}`, r.pilotId);
+    onDone(`${b.name} onboarded with ${r.assigned} training items assigned. ${r.emailed ? 'The sign-in invite was emailed.' : `${r.why ?? 'It was not emailed'}, so send this invite link yourself: ${r.link}`}`, r.pilotId);
   }
   return (
     <Modal title="Onboard a pilot" onClose={onClose} wide>

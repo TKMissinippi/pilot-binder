@@ -11,7 +11,7 @@ import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCom
 import { recalcMedicals } from '../lib/records.js';
 import { ruleLabel } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
-import { previewReminders } from '../lib/reminders.js';
+import { previewReminders, runReminders, emailLog } from '../lib/reminders.js';
 import { FLEETS } from '../lib/sections.js';
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
@@ -32,14 +32,16 @@ export async function adminRoutes(app: FastifyInstance) {
   });
 
   const inviteLink = (token: string) => `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
-  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset') {
-    if (!ctx.mailer.enabled) return false;
+  /** Emails a sign-in link. Says honestly whether it was delivered: if not, the admin is shown the link to pass on. */
+  async function sendLink(email: string, name: string, link: string, kind: 'invite' | 'reset'): Promise<{ emailed: boolean; why?: string }> {
+    if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up' };
     const subject = kind === 'invite' ? 'Your Pilot Binder account' : 'Reset your Pilot Binder password';
     const body = kind === 'invite'
       ? `Hello ${name},\n\nAn account has been made for you in the Pilot Binder. Set your password here (link works for 7 days):\n${link}\n${cfg.authModes.includes('entra') ? '\nYou can also sign in with your Microsoft work account.\n' : ''}`
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
-    await ctx.mailer.send(email, subject, body).catch(() => {});
-    return true;
+    try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})` }; }
+    if (ctx.mailer.demo) return { emailed: false, why: 'The beta sends no real email' };
+    return { emailed: true };
   }
 
   app.post('/users', async (req) => {
@@ -52,8 +54,8 @@ export async function adminRoutes(app: FastifyInstance) {
       .run(b.email, b.name, b.role, b.fleet ?? null, b.accessExpiresAt ? `${b.accessExpiresAt}T23:59:59.000Z` : null).lastInsertRowid);
     const link = inviteLink(issueLink(db, id, 'invite'));
     g.log(req, 'user.invited', 'user', id, { role: b.role, fleet: b.fleet });
-    const emailed = await sendLink(b.email, b.name, link, 'invite');
-    return { id, link: emailed ? undefined : link, emailed };
+    const s = await sendLink(b.email, b.name, link, 'invite');
+    return { id, link: s.emailed ? undefined : link, emailed: s.emailed, why: s.why };
   });
 
   app.patch('/users/:id', async (req) => {
@@ -86,8 +88,8 @@ export async function adminRoutes(app: FastifyInstance) {
     const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${issueLink(db, id, 'reset')}`;
     revokeAllSessions(db, id);
     g.log(req, 'user.password_reset_issued', 'user', id);
-    const emailed = await sendLink(u.email, u.name, link, 'reset');
-    return { link: emailed ? undefined : link, emailed };
+    const s = await sendLink(u.email, u.name, link, 'reset');
+    return { link: s.emailed ? undefined : link, emailed: s.emailed, why: s.why };
   });
 
   app.post('/users/:id/reset-two-step', async (req) => {
@@ -332,6 +334,17 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/reminders', async (req) => { g.allow(req, 'reminders.manage'); const b = ReminderBody.parse(req.body); const id = saveReminder(null, b); g.log(req, 'reminder.created', 'reminder', id, b); return { id }; });
   app.put('/reminders/:id', async (req) => { g.allow(req, 'reminders.manage'); const id = idParam(req); const b = ReminderBody.parse(req.body); saveReminder(id, b); g.log(req, 'reminder.updated', 'reminder', id, b); return { ok: true }; });
   app.delete('/reminders/:id', async (req) => { g.allow(req, 'reminders.manage'); const id = idParam(req); db.prepare('UPDATE reminder_rules SET active = 0 WHERE id = ?').run(id); g.log(req, 'reminder.disabled', 'reminder', id); return { ok: true }; });
+  app.get('/reminders/emails', async (req) => {
+    g.allow(req, 'reminders.manage');
+    return { demo: !!ctx.mailer.demo, configured: ctx.mailer.enabled, emails: emailLog(db) };
+  });
+  // The same job the server runs each morning at the reminder hour. Safe to press again: nobody gets a notice twice.
+  app.post('/reminders/run', async (req) => {
+    g.allow(req, 'reminders.manage');
+    const r = await runReminders(db, ctx.mailer);
+    g.log(req, 'reminders.run_now', 'reminder', undefined, r);
+    return r;
+  });
   app.get('/reminders/preview', async (req) => {
     g.allow(req, 'reminders.manage');
     const q = z.object({ date: isoDate.optional() }).parse(req.query);

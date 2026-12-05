@@ -16,7 +16,7 @@ export function Users({ me }: { me: Me }) {
   const [role, setRole] = useState('');
   const { busy, err, run } = useAction();
   if (!u.data) return <Loading error={u.error} />;
-  const act = async (label: string, f: () => Promise<any>) => { const r = await run(f); if (r) { setFlash(r.link ? `${label} Email is not set up, so send this link yourself: ${r.link}` : label); u.reload(); } };
+  const act = async (label: string, f: () => Promise<any>) => { const r = await run(f); if (r) { setFlash(r.link ? `${label} ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}` : r.emailed ? `${label} Emailed to them.` : label); u.reload(); } };
   const list = u.data.filter((x) => (!q || `${x.name} ${x.email}`.toLowerCase().includes(q.toLowerCase())) && (!role || x.role === role));
   return (
     <>
@@ -68,8 +68,8 @@ function Invite({ onClose, onDone }: { onClose: () => void; onDone: (m: string) 
   const [b, setB] = useState({ name: '', email: '', role: 'chief_pilot', fleet: 'BE20', accessExpiresAt: '' });
   const { busy, err, run } = useAction();
   async function go() {
-    const r = await run(() => api.post<{ emailed: boolean; link?: string }>('/users', { name: b.name, email: b.email, role: b.role, fleet: b.role === 'training_captain' ? b.fleet : null, accessExpiresAt: b.role === 'auditor' ? b.accessExpiresAt : null }));
-    if (r) onDone(r.emailed ? `Invite emailed to ${b.email}. The link works once and expires in 7 days.` : `Invite created. Email is not set up, so send this link yourself: ${r.link}`);
+    const r = await run(() => api.post<{ emailed: boolean; link?: string; why?: string }>('/users', { name: b.name, email: b.email, role: b.role, fleet: b.role === 'training_captain' ? b.fleet : null, accessExpiresAt: b.role === 'auditor' ? b.accessExpiresAt : null }));
+    if (r) onDone(r.emailed ? `Invite emailed to ${b.email}. The link works once and expires in 7 days.` : `Invite created. ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}`);
   }
   return (
     <Modal title="Invite someone" onClose={onClose}>

@@ -33,6 +33,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 14-settings | Switches, limits, partial changes, storage check, audit entries, audit log screen, every screen for every role |
 | 15-backup | Backup, trial restore, restore into an empty folder, encrypted copy, a damaged backup refused |
 | 16-pilot-app | Pilot redirected to the phone app, binder dates and reasons, sending documents, refused submissions leave nothing behind, notifications, personal details |
+| 18-working | Sync training by hand with auto-sync off, correcting an approved record from its history, sending the day's reminders now and the email log |
 
 The phone app's own screens (scanner, offline, push) have their own flows: `npm run e2e -w pilot`.
 
