@@ -288,4 +288,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX backscan_parts_batch ON backscan_parts(batch_id, seq);
   `,
+  // 8: where a record came from. NULL: entered in the app (or imported); 'paper': filed from a back-scanned paper binder.
+  `
+  ALTER TABLE records ADD COLUMN source TEXT;
+  `,
 ];

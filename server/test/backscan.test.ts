@@ -188,3 +188,79 @@ describe('active content check on large scans', () => {
     expect(pdfActiveContent(stream('<< /Filter /FlateDecode /Length LEN >>', '<< /S /Launch >>'))).toEqual(['Launch']);
   });
 });
+
+describe('confirming and filing a back-scan', () => {
+  it('suggests, lets the split be corrected, files records from the paper binder (older ones as history) and finishes', async () => {
+    const t = await testApp();
+    try {
+      const p = t.addPilot('Morgan Testpilot', ['BE20 Captain']);
+      const med = (t.db.prepare("SELECT id FROM sections WHERE num = '03'").get() as { id: number }).id;
+      const item = t.addItem('Medical certificate', { section: '03', rule: 'document' });
+      const other = t.addItem('Dangerous goods', { section: '07', months: 24 });
+      for (const i of [item, other]) t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(p.pid, i);
+      t.addUser('admin@x.ca', 'admin');
+      const admin = await t.login('admin@x.ca');
+      const pdf = await binder(p.pid, med, await separatorSheets(t.db, { pilotId: p.pid, sectionIds: [med] }));
+      const id = ((await admin.upload('/api/backscan', pdf, 'binder.pdf')).body as any).id;
+      const w = startBackscanWorker({ db: t.db, key: t.ctx.key, files: t.ctx.batches, autostart: false });
+      await w.runOnce();
+
+      let b = (await admin.get(`/api/backscan/${id}`)).body as any;
+      // Read from the scan: the medical certificate, its section, and the dates printed on it.
+      expect(b.parts[0].suggest).toMatchObject({ item: { id: item, name: 'Medical certificate' }, sectionId: med, expiry: { date: '2027-03-31' }, issued: { date: '2026-03-14' } });
+
+      // Corrections: a separator or a page twice is refused; the page taken for blank can be put back.
+      expect((await admin.put(`/api/backscan/${id}/parts`, { parts: [{ pages: [1, 2], pilotId: p.pid, sectionId: null }] })).status).toBe(400);
+      expect((await admin.put(`/api/backscan/${id}/parts`, { parts: [{ pages: [2], pilotId: p.pid, sectionId: null }, { pages: [2], pilotId: p.pid, sectionId: null }] })).status).toBe(400);
+      const parts = [{ pages: [2], pilotId: p.pid, sectionId: null }, { pages: [5, 3], pilotId: p.pid, sectionId: med }, { pages: [7], pilotId: p.pid, sectionId: med }];
+      expect((await admin.put(`/api/backscan/${id}/parts`, { parts })).status).toBe(200);
+      b = (await admin.get(`/api/backscan/${id}`)).body as any;
+      expect(b.parts.map((x: any) => x.pages)).toEqual([[2], [5, 3], [7]]);
+      const [first, second, third] = b.parts.map((x: any) => x.id);
+
+      // The document's pages as their own PDF, to check before filing.
+      const prev = await admin.get(`/api/backscan/parts/${second}/pdf`);
+      expect(prev.status).toBe(200);
+      expect((await PDFDocument.load(prev.body as Buffer)).getPageCount()).toBe(2);
+
+      // A record the rules refuse (a recurrent item without its completion date) leaves nothing behind.
+      const docsBefore = (t.db.prepare('SELECT COUNT(*) n FROM documents').get() as { n: number }).n;
+      const refused = await admin.post(`/api/backscan/parts/${first}/file`, { pilotId: p.pid, itemId: other });
+      expect(refused.status).toBe(400);
+      expect((refused.body as any).error ?? JSON.stringify(refused.body)).toMatch(/completion date/);
+      expect((t.db.prepare('SELECT COUNT(*) n FROM documents').get() as { n: number }).n).toBe(docsBefore);
+
+      // Filed straight away, marked as from the paper binder; its text is already there, so it is searchable at once.
+      const f1 = await admin.post(`/api/backscan/parts/${first}/file`, { pilotId: p.pid, itemId: item, completedOn: '2026-03-14', expiresOn: '2027-03-31' });
+      expect(f1.status).toBe(200);
+      expect(f1.body).toMatchObject({ status: 'approved', stored: true, batchDone: false });
+      const rec = t.db.prepare('SELECT * FROM records WHERE id = ?').get((f1.body as any).recordId) as any;
+      expect(rec).toMatchObject({ status: 'approved', source: 'paper', expires_on: '2027-03-31', document_id: (f1.body as any).documentId });
+      expect(rec.note).toMatch(/From the paper binder \(back-scan \d+, page 2\)/);
+      expect(rec.decision_note).toMatch(/Filed from the paper binder by admin/);
+      expect(t.db.prepare('SELECT state FROM document_text WHERE document_id = ?').get(rec.document_id)).toEqual({ state: 'done' });
+      const found = await admin.get('/api/documents/search?q=DEMO-123456');
+      expect((found.body as any).results.map((r: any) => r.id)).toContain(rec.document_id);
+      const doc = t.db.prepare('SELECT filename, section_id FROM documents WHERE id = ?').get(rec.document_id) as any;
+      expect(doc).toEqual({ filename: 'Medical certificate - paper binder.pdf', section_id: med });
+      expect((await admin.post(`/api/backscan/parts/${first}/file`, { pilotId: p.pid })).status).toBe(400); // only once
+
+      // An older certificate from further back in the binder goes in as history, behind the current one.
+      const f2 = await admin.post(`/api/backscan/parts/${second}/file`, { pilotId: p.pid, itemId: item, completedOn: '2024-03-01', expiresOn: '2025-03-31' });
+      expect(f2.body).toMatchObject({ status: 'superseded' });
+      expect((t.db.prepare("SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved'").get(p.pid, item) as any).expires_on).toBe('2027-03-31');
+      const binder2 = await admin.get(`/api/pilots/${p.pid}`);
+      const medRow = JSON.stringify(binder2.body);
+      expect(medRow).toMatch(/"paper":true/);
+
+      // The last one is skipped: the scan is finished and its file deleted; it can no longer be thrown away.
+      const s = await admin.post(`/api/backscan/parts/${third}/skip`, { skip: true });
+      expect(s.body).toMatchObject({ batchDone: true });
+      expect(fs.existsSync(path.join(t.dir, 'backscan', `${id}.pbe`))).toBe(false);
+      expect(((await admin.get(`/api/backscan/${id}`)).body as any).batch.state).toBe('done');
+      expect((await admin.del(`/api/backscan/${id}`)).status).toBe(409);
+      const log = t.db.prepare("SELECT action FROM audit_log WHERE action LIKE 'backscan.%' ORDER BY id").all().map((r: any) => r.action);
+      expect(log).toEqual(expect.arrayContaining(['backscan.uploaded', 'backscan.split_changed', 'backscan.filed', 'backscan.skipped', 'backscan.finished']));
+    } finally { await t.close(); }
+  }, 180_000);
+});

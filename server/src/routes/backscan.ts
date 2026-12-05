@@ -1,5 +1,5 @@
 // Back-scanning the paper binders (administrators only): separator sheets to print, the upload of a scanned
-// binder, and what was found in it. Filing the documents it is split into comes with the confirm queue.
+// binder, what was found in it, correcting the split, and filing each document after checking it.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
@@ -8,6 +8,8 @@ import { sniffMime } from '../lib/documents.js';
 import { pdfActiveContent } from '../lib/scan.js';
 import { safeName } from '../storage/types.js';
 import { separatorSheets, createBatch, removeBatch, unpackText, unpackThumb, BATCH_MAX_BYTES } from '../lib/backscan.js';
+import { setParts, suggestionsFor, partPdf, filePart, skipPart } from '../lib/backscanFile.js';
+import { today } from '../rules/dates.js';
 
 export async function backscanRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -98,11 +100,16 @@ export async function backscanRoutes(app: FastifyInstance) {
     const parts = db.prepare(`SELECT x.id, x.seq, x.pages, x.state, x.pilot_id, p.name AS pilot, x.section_id, s.num || ' ' || s.name AS section, x.document_id
       FROM backscan_parts x LEFT JOIN pilots p ON p.id = x.pilot_id LEFT JOIN sections s ON s.id = x.section_id WHERE x.batch_id = ? ORDER BY x.seq`).all(id) as any[];
     const textOf = db.prepare('SELECT text_enc FROM backscan_pages WHERE batch_id = ? AND n = ?');
+    const now = today();
     for (const part of parts) {
       part.pages = JSON.parse(part.pages);
       // The first words of the document, so it can be recognised in a list.
       const first = textOf.get(id, part.pages[0]) as { text_enc: string | null } | undefined;
       part.preview = first?.text_enc ? unpackText(key, first.text_enc).words.slice(0, 30).map((w) => w.t).join(' ') : '';
+      if (part.state === 'proposed') {
+        const s = suggestionsFor(db, key, id, part.pages, part.pilot_id, now);
+        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name } : null, sectionId: s.sectionId, expiry: s.expiry, issued: s.issued };
+      }
     }
     g.log(req, 'backscan.viewed', 'backscan', id);
     return { batch, pages, parts };
@@ -130,5 +137,66 @@ export async function backscanRoutes(app: FastifyInstance) {
     removeBatch(db, ctx.batches, id);
     g.log(req, 'backscan.discarded', 'backscan', id);
     return { ok: true };
+  });
+
+  // ---------- Confirming and filing ----------
+  const page = z.number().int().positive();
+  const idOrNull = z.number().int().positive().nullable();
+  app.put('/backscan/:id/parts', async (req) => {
+    g.allow(req, 'backscan.run');
+    const id = idParam(req);
+    batchOr404(id);
+    const b = z.object({ parts: z.array(z.object({ pages: z.array(page).min(1).max(2000), pilotId: idOrNull, sectionId: idOrNull })).max(2000) }).parse(req.body);
+    setParts(db, id, b.parts);
+    g.log(req, 'backscan.split_changed', 'backscan', id, { documents: b.parts.length });
+    return { ok: true };
+  });
+
+  function partOr404(partId: number) {
+    const p = db.prepare('SELECT id, batch_id, pages, state FROM backscan_parts WHERE id = ?').get(partId) as { id: number; batch_id: number; pages: string; state: string } | undefined;
+    if (!p) throw new HttpError(404, 'No such document');
+    return p;
+  }
+
+  // The document's pages as one PDF, to check against the paper before filing.
+  app.get('/backscan/parts/:id/pdf', async (req, reply) => {
+    g.allow(req, 'backscan.run');
+    const p = partOr404(idParam(req));
+    const b = db.prepare('SELECT state FROM backscan_batches WHERE id = ?').get(p.batch_id) as { state: string };
+    if (b.state !== 'ready') throw new HttpError(409, b.state === 'done' ? 'This scan is finished: open the filed document instead.' : 'The scan is still being read.');
+    const pdf = await partPdf(db, ctx.batches, p.batch_id, JSON.parse(p.pages));
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', `inline; filename="paper-binder-${p.batch_id}-${p.id}.pdf"`);
+    reply.header('cache-control', 'private, no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('content-security-policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'");
+    reply.header('cross-origin-resource-policy', 'same-origin');
+    return reply.send(pdf);
+  });
+
+  const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  app.post('/backscan/parts/:id/file', async (req) => {
+    const a = g.allow(req, 'backscan.run');
+    const partId = idParam(req);
+    const p = partOr404(partId);
+    const f = z.object({
+      pilotId: z.number().int().positive(), sectionId: idOrNull.optional(), itemId: idOrNull.optional(),
+      completedOn: isoDate.nullable().optional(), expiresOn: isoDate.nullable().optional(),
+    }).parse(req.body);
+    const r = await one.run(() => filePart({ db, key, docs: ctx.docs, files: ctx.batches }, partId, f, { id: a.id, name: a.name }));
+    g.log(req, 'backscan.filed', 'document', r.documentId, { batchId: p.batch_id, pilotId: f.pilotId, itemId: f.itemId ?? null, recordId: r.recordId, status: r.status, pages: JSON.parse(p.pages).length });
+    if (r.batchDone) g.log(req, 'backscan.finished', 'backscan', p.batch_id);
+    const stored = await ctx.docs.flush(r.documentId);
+    return { ...r, stored };
+  });
+
+  app.post('/backscan/parts/:id/skip', async (req) => {
+    const a = g.allow(req, 'backscan.run');
+    const partId = idParam(req);
+    const { skip } = z.object({ skip: z.boolean().default(true) }).parse(req.body ?? {});
+    const r = skipPart(db, ctx.batches, partId, a.id, skip);
+    g.log(req, skip ? 'backscan.skipped' : 'backscan.unskipped', 'backscan', r.batch_id, { partId });
+    if (r.batchDone) g.log(req, 'backscan.finished', 'backscan', r.batch_id);
+    return r;
   });
 }

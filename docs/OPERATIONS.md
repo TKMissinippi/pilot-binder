@@ -96,7 +96,7 @@ A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and sp
 
 - **Reading** runs in the background, one page at a time, also with `PB_OCR=off` (separators and blank pages are still found; there is just no text). It carries on where it stopped after a restart. A page that cannot be read is kept, with no text, to be checked by eye.
 - **Separators** are found by their QR code; if a code is smudged, the code printed under it is read instead. A sheet from another installation (unknown pilot) leaves the pilot blank for the administrator to choose.
-- **Nothing is filed by itself**: the split is a proposal that an administrator confirms.
+- **Nothing is filed by itself**: the split is a proposal that an administrator corrects if needed and confirms, document by document, checking each against the paper. Filed records are marked "from the paper binder" and go straight into the binder (the administrator's check counts as the approval, as with the spreadsheet import); an older certificate goes in as history behind a newer one. When every document is filed or skipped, the scan file is deleted.
 - **Storage:** the scan is kept encrypted in `<data>\backscan\` until its documents are filed, with each page's text and a small thumbnail encrypted in the database. These waiting scans are **not** in the nightly backup, so keep the paper until its documents show in the binders. `rekey` re-encrypts them.
 
 

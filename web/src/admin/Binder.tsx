@@ -102,7 +102,7 @@ function Sections({ b, canEnter, onRecord, onHistory }: { b: Binder; canEnter: b
               <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
               <div className="tiny muted">{i.why}{i.record?.viaAlternate ? ` · met by ${i.record.viaAlternate}` : ''}</div>
               <div className="small" style={{ marginTop: 4 }}>
-                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'} · v{i.record.version}</> : <span className="muted">No approved record</span>}
+                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'} · v{i.record.version}{i.record.paper && ' · from the paper binder'}</> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
             </div>
