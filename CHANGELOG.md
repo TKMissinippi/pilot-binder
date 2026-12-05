@@ -24,6 +24,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - One AeroStudies switch was smaller than the others.
 
 ### Added
+- **Drawing fields on a form** (form wizard, part 3): for a PDF with no fillable fields (a scanned or flat form), admins draw a box on the preview for each answer, then name it and choose its kind; boxes can be dragged, resized from the corner or with the keyboard, drawn again, or taken off the form. Signed answers are printed inside their boxes on the original page: tick boxes as an X, long text wrapped from the top of its box, signatures in their box. A fillable PDF's own fields stay where the PDF puts them.
 - **Test versions**: a tag with a dash (for example `v0.1.0-test`) publishes a GitHub pre-release, with what is new and a guide to trying the installer in Windows Sandbox on any Windows 10/11 Pro PC (docs/TEST-IN-SANDBOX.md).
 - **Microsoft 365 testing on the beta** (docs/BETA.md): with `PB_BETA_ALLOW_M365=true`, the hosted beta can use a real Microsoft sign-in (alongside the demo sign-ins) and store its demo files in a SharePoint test folder, to test both before the real server is installed. The Microsoft admin is named by `PB_BETA_M365_ADMIN` and kept after a reset; the SharePoint folder must be named as a test (`PB_SHAREPOINT_ROOT` with "beta" or "test"); email, production settings and off-site copies in SharePoint are still refused; the banner says it is connected. Off by default.
 - **How close a binder is to complete** (from the onboarding walkthrough): "9 of 67 on file" with a bar on the binder, on every section (the section list showed the total in red and never changed), on each pilot in the library, and in the pilot's phone app. On file means a record that has not expired, or marked not applicable; sent and waiting for approval shows beside it.
@@ -70,6 +71,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - The left menu now holds the daily screens (Dashboard, Library, Approval queue, Crew currency, Reminders). Setup and records screens moved to one **Admin tools** page, in groups, like Cirro's. Their web addresses and permissions are unchanged, and each has a link back to Admin tools. Only admins see Admin tools; a test checks the server refuses every one of its screens to chief pilots, training captains and auditors.
 
 ### Fixed
+
+- A damaged or unreadable picture sent from the phone app no longer stops the server. Reading its text (for search) failed inside the OCR engine in a way nothing could catch. Found by the nightly multi-user stress test. The document is still filed as sent; only its searchable text is missing, logged as a warning and tried again later.
 
 | Found in | Problem | Fix |
 |---|---|---|
