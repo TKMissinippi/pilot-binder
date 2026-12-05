@@ -4,7 +4,7 @@
 #
 # Three jobs, so a hiccup in one stage can be re-run on its own ("Re-run failed jobs") without rebuilding:
 #   installer-build      the installer (and two test installers: an upgrade, and a deliberately broken upgrade)
-#   installer-upgrade    install -> checks -> setup wizard in a browser -> sign in -> Server health -> backup
+#   installer-upgrade    install -> checks -> OCR reads scans offline -> setup wizard in a browser -> sign in -> Server health -> backup
 #                        -> upgrade -> failed upgrade rolled back
 #   installer-uninstall  install -> setup wizard -> upgrade -> uninstall keeping data -> reinstall picks the data up
 #                        -> uninstall removing everything
@@ -122,6 +122,10 @@ jobs:
           $net = & "$env:ROOT\app\node\node.exe" -e "fetch('https://registry.npmjs.org',{signal:AbortSignal.timeout(15000)}).then(()=>console.log('reached'),()=>console.log('blocked'))"
           "Installed Node.js -> internet: $net"
           if ($net -ne 'blocked') { throw 'The installed program can reach the internet: the offline test is not offline.' }
+      - name: Read scans offline with the installed program's own OCR (engine and English data from the install)
+        run: |
+          & "$env:ROOT\app\node\node.exe" e2e\ocr-offline.mjs "$env:ROOT\app" server\test\fixtures\scan-medical.pdf server\test\fixtures\scan-medical-g4.pdf
+          if ($LASTEXITCODE) { exit 1 }
       - name: Walk the setup wizard in a browser, sign in, open Server health
         run: |
           icacls D:\PBBackups /grant 'NT SERVICE\PilotBinder:(OI)(CI)M' | Out-Null
