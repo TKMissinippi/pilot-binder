@@ -4,6 +4,17 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added
+
+- **Off-site backup copies** (docs/DISASTER-RECOVERY.md): every snapshot is copied to another machine (`PB_OFFSITE_DIR`, with an append-only mode the server cannot delete from) and/or a SharePoint folder, checked nightly, and fully trial-restored from there every Sunday. `offsite --pull` brings a copy back onto a new server.
+- **Hourly database snapshots** (Admin settings), so at most about an hour of work can be lost; monthly snapshots kept 3 years (7 off-site) for CARs training-record retention.
+- **Server settings in each backup**: the `PB_` settings and certificate files, encrypted, never the master key; a restore puts them beside the data for IT.
+- **`/healthz/backup`** for outside monitoring, and dashboard notes when backups fail, run late, or stay on the server only.
+- **Bring back from a backup** (Admin): compare the live set-up with any backup and put back one deleted tag, a pilot's tags, a training item, a reminder rule or a setting, without restoring the whole system.
+- **Monthly readable binders**: every binder as an audit-pack PDF in `PB_BINDER_EXPORT_DIR`, for when the app is down (`export-binders` makes one now).
+- **Master key copies**: `key-check` compares a stored copy with the server's key by fingerprint; Admin settings records where the copies are and who can reach them, and the dashboard asks again after a year or a key change.
+- **Disaster drill in CI** (e2e 19-disaster): restore a lost server from the off-site copy alone, start it, and open a document.
+
 ### Changed
 
 - The left menu now holds the daily screens (Dashboard, Library, Approval queue, Crew currency, Reminders). Setup and records screens moved to one **Admin tools** page, in groups, like Cirro's. Their web addresses and permissions are unchanged, and each has a link back to Admin tools. Only admins see Admin tools; a test checks the server refuses every one of its screens to chief pilots, training captains and auditors.

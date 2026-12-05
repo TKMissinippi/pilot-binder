@@ -16,6 +16,7 @@ import { Backscan } from './Backscan';
 import { Import } from './Import';
 import { Settings } from './Settings';
 import { AuditLog } from './AuditLog';
+import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
@@ -39,6 +40,7 @@ const ALL: Screen[] = [
   { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in', blurb: 'File scanned paper binders into the right sections.' },
   { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
   { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
+  { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System', blurb: 'Put back one deleted or changed setting, tag or training rule from a backup.' },
 ];
 const TOOLS_PATH = '/admin-tools';
 
@@ -97,6 +99,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/settings': page = <Settings me={me} />; break;
     case '/audit': page = <AuditLog />; break;
+    case '/recover': page = <Recover />; break;
     case TOOLS_PATH: page = <AdminTools tools={tools} />; break;
     default: page = <Dashboard me={me} />;
   }

@@ -30,7 +30,9 @@ Every release goes to staging first, then production after a quick check. Never 
 - [ ] The security team has signed off and outside access works from a phone on mobile data.
 - [ ] Two-step sign-in is on for staff (or everyone signs in with Microsoft accounts).
 - [ ] `check-storage --write-test` passes, and an upload appears in SharePoint.
-- [ ] A backup and a trial restore have passed, and the master key is in the vault.
+- [ ] A backup and a trial restore have passed, and the master key is in the vault (two people can open it) and in a sealed offline copy.
+- [ ] An off-site copy is set up (`PB_OFFSITE_DIR`, ideally append-only, and/or `PB_OFFSITE_SHAREPOINT_FOLDER`), `.\pb.ps1 offsite --full` says GOOD, and monitoring watches `/healthz/backup`.
+- [ ] A restore from the off-site copy onto a spare machine has been done once (DISASTER-RECOVERY.md, Drills).
 - [ ] Reminder emails arrive and look right.
 - [ ] Every pilot's binder has been checked against paper.
 - [ ] At least one restore has been tested on staging.

@@ -19,7 +19,7 @@ export function AuditLog() {
       {check && <div className={`flash ${check.ok ? 'ok' : 'err'}`}>{check.ok ? `All ${check.checked} entries check out. Nothing has been altered.` : `The chain breaks at entry ${check.brokenAt}. Tell your security team.`}</div>}
       <section className="card row">
         <label className="field"><span className="small">Kind</span><select value={action} onChange={(e) => setAction(e.target.value)}>
-          <option value="">Everything</option>{[['auth.', 'Sign-ins'], ['record.', 'Records'], ['document.', 'Documents'], ['pilot.', 'Pilots'], ['user.', 'Users'], ['tag.', 'Tags'], ['training.', 'Training'], ['settings.', 'Settings'], ['storage.', 'Storage'], ['backup.', 'Backups']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          <option value="">Everything</option>{[['auth.', 'Sign-ins'], ['record.', 'Records'], ['document.', 'Documents'], ['pilot.', 'Pilots'], ['user.', 'Users'], ['tag.', 'Tags'], ['training.', 'Training'], ['settings.', 'Settings'], ['storage.', 'Storage'], ['backup.', 'Backups'], ['recover.', 'Brought back from backup']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select></label>
       </section>
       <section className="card" style={{ overflowX: 'auto' }}>

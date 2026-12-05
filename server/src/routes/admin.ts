@@ -5,6 +5,7 @@ import { guard, idParam, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
 import { verifyAuditChain } from '../security/audit.js';
+import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags } from '../lib/tags.js';
@@ -13,6 +14,8 @@ import { ruleLabel } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, runReminders, emailLog } from '../lib/reminders.js';
 import { FLEETS } from '../lib/sections.js';
+import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
+import path from 'node:path';
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
 const Fleet = z.enum(FLEETS).nullable().optional();
@@ -311,6 +314,54 @@ export async function adminRoutes(app: FastifyInstance) {
     g.log(req, 'settings.updated', 'settings', 'app', changed);
     if (patch.autoSync === true && !before.autoSync) syncAllPilots(db, 'Auto-sync turned on');
     return next;
+  });
+
+  // ---------- Bring something back from a backup (lib/recover.ts) ----------
+  const snapOf = (req: any) => {
+    const stamp = String(req.params.stamp ?? '');
+    if (!/^\d{8}-\d{6}$/.test(stamp)) throw new HttpError(400, 'Not a backup');
+    return { stamp, snap: openSnapshot({ backupDir: cfg.backupDir, scratchDir: path.join(cfg.dataDir, 'tmp'), key, stamp }) };
+  };
+  app.get('/recover', async (req) => { g.allow(req, 'settings.manage'); return snapshotList(cfg.backupDir); });
+  app.get('/recover/:stamp', async (req) => {
+    g.allow(req, 'settings.manage');
+    const { stamp, snap } = snapOf(req);
+    const differences = compareWithSnapshot(db, snap, stamp);
+    g.log(req, 'recover.compared', 'backup', stamp, { differences: differences.length });
+    return { stamp, differences };
+  });
+  app.post('/recover/:stamp/tags/:id', async (req) => {
+    g.allow(req, 'settings.manage');
+    g.allow(req, 'tags.manage');
+    const { stamp, snap } = snapOf(req);
+    const id = idParam(req);
+    const active = (db.prepare("SELECT id FROM pilots WHERE status = 'active'").all() as { id: number }[]).map((p) => p.id);
+    const spp = (pid: number) => singlePilotTags(db, pid).length > 0;
+    let recalculated = 0;
+    const r = db.transaction(() => {
+      const before = new Map(active.map((pid) => [pid, spp(pid)]));
+      const t = restoreDeletedTag(db, snap, id);
+      const n = resync(`Tag "${t.name}" brought back from backup ${stamp}`).size;
+      for (const pid of active) if (spp(pid) !== before.get(pid)) recalculated += recalcMedicals(db, key, pid, `single-pilot flying (tag "${t.name}" restored)`, req.actor!.id);
+      return { ...t, pilotsChanged: n };
+    })();
+    g.log(req, 'recover.tag_restored', 'tag', id, { backup: stamp, ...r, recalculatedMedicals: recalculated });
+    return { ok: true, ...r, recalculated };
+  });
+
+  // ---------- Master key copies (DISASTER-RECOVERY.md: two copies, two places, two people) ----------
+  app.get('/key-copies', async (req) => {
+    g.allow(req, 'settings.manage');
+    const r = db.prepare("SELECT value FROM settings WHERE key = 'key.copies'").get() as { value: string } | undefined;
+    return { fingerprint: keyFingerprint(key), confirmed: r ? JSON.parse(r.value) : null };
+  });
+  app.post('/key-copies', async (req) => {
+    g.allow(req, 'settings.manage');
+    const b = z.object({ where: z.string().min(3).max(500), people: z.string().min(3).max(200) }).strict().parse(req.body);
+    const rec = { ...b, fingerprint: keyFingerprint(key), at: nowIso(), by: req.actor!.name };
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('key.copies', ?)").run(JSON.stringify(rec));
+    g.log(req, 'settings.key_copies_confirmed', 'settings', 'key.copies', rec);
+    return rec;
   });
 
   // ---------- Reminders ----------
