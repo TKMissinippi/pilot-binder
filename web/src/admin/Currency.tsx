@@ -16,7 +16,7 @@ export function Currency() {
   return (
     <>
       <div className="row between">
-        <div><h1>Crew currency</h1><div className="muted small">Ready means every item that grounds a pilot is current. {legal} of {rows.length} ready today.</div></div>
+        <div><h1>Crew currency</h1><div className="muted small">Ready means every essential certificate is current. {legal} of {rows.length} ready today.</div></div>
         <label className="field" style={{ minWidth: 180 }}><span className="small">Fleet</span><select value={fleet} onChange={(e) => setFleet(e.target.value)}><option value="">All fleets</option>{fleets.map((f) => <option key={f}>{f}</option>)}</select></label>
       </div>
       <section className="card" style={{ overflowX: 'auto' }}>

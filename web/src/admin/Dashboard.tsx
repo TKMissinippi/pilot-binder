@@ -64,7 +64,7 @@ export function Dashboard({ me }: { me: Me }) {
                   <tr key={`${r.pilotId}-${r.itemId}`} className="click" onClick={() => navigate(`/pilots/${r.pilotId}?item=${r.itemId}`)}>
                     {/* The date says it all: coloured by how soon, so a separate status column isn't needed. */}
                     <td style={{ whiteSpace: 'nowrap' }}>{r.date ? <>{fmt(r.date)}<div className="tiny" style={{ color: DAY_COLOUR[r.status] ?? 'var(--muted)', fontWeight: r.status === 'expired' || r.status === 'due30' ? 600 : 400 }}>{r.status === 'expired' ? `Expired ${daysText(r.days)}` : daysText(r.days)}</div></> : <span className="muted">Not done</span>}</td>
-                    <td>{r.pilot}</td><td>{r.item}{!r.essential && <div className="tiny muted">Doesn't ground the pilot</div>}{r.pending && <div className="tiny" style={{ marginTop: 2, color: 'var(--info)' }}>Renewal waiting for approval</div>}</td><td className="small muted">{r.section}</td>
+                    <td>{r.pilot}</td><td>{r.item}{!r.essential && <div className="tiny muted">Not essential</div>}{r.pending && <div className="tiny" style={{ marginTop: 2, color: 'var(--info)' }}>Renewal waiting for approval</div>}</td><td className="small muted">{r.section}</td>
                   </tr>
                 ))}
               </tbody>

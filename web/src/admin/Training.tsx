@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { Section, TagInfo, TrainingItem } from '../types';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
-import { carsGrounds } from '../cars';
+import { carsEssential } from '../cars';
 
 const RULES: [string, string][] = [['recurrent', 'Months from completion'], ['medical', 'Age-based medical (CAR 404.04)'], ['document', 'Date on document'], ['initial', 'Initial only'], ['evidence', 'Evidence only'], ['confirm', 'Rule to confirm']];
 
@@ -15,7 +15,7 @@ export function Training() {
   const [sec, setSec] = useState('');
   const [tagF, setTagF] = useState('');
   const [edit, setEdit] = useState<TrainingItem | 'new' | null>(null);
-  const [grounding, setGrounding] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   if (!items.data || !tags.data || !sections.data) return <Loading error={items.error ?? tags.error ?? sections.error} />;
   const tn = (id: number) => tags.data!.find((t) => t.id === id)?.name ?? '?';
@@ -28,8 +28,8 @@ export function Training() {
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       <section className="card row between" style={{ padding: '14px 20px' }}>
-        <div className="small"><b>{items.data.filter((i) => i.essential && i.active).length} of {items.data.filter((i) => i.active).length} items ground a pilot</b> when expired or missing (Crew currency uses this).</div>
-        <button className="btn" onClick={() => setGrounding(true)}>Choose which items ground a pilot</button>
+        <div className="small"><b>{items.data.filter((i) => i.essential && i.active).length} of {items.data.filter((i) => i.active).length} items are essential certificates</b>: a pilot can't be rostered when one is expired or missing (Crew currency uses this).</div>
+        <button className="btn" onClick={() => setPicking(true)}>Choose essential certificates</button>
       </section>
       <section className="card row">
         <label className="field grow"><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
@@ -39,7 +39,7 @@ export function Training() {
       <section className="card" style={{ overflowX: 'auto' }}>
         <div className="small muted">{list.length} of {items.data.length} items</div>
         <table className="list">
-          <thead><tr><th>Item</th><th>Section</th><th>Rule</th><th>Who needs it</th><th>Grounds pilot</th><th>Pilots</th></tr></thead>
+          <thead><tr><th>Item</th><th>Section</th><th>Rule</th><th>Who needs it</th><th>Essential certificate</th><th>Pilots</th></tr></thead>
           <tbody>{list.map((i) => (
             <tr key={i.id} className="click" onClick={() => setEdit(i)}>
               <td><b>{i.name}</b><div className="tiny muted">{(i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Pilot sends it' : 'Office files it'}</div>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal (hidden from training captains)</div>}</td>
@@ -51,18 +51,18 @@ export function Training() {
           ))}</tbody>
         </table>
       </section>
-      {grounding && <GroundingPicker items={items.data} onClose={() => setGrounding(false)} onDone={(m) => { setGrounding(false); setFlash(m); items.reload(); }} />}
+      {picking && <EssentialPicker items={items.data} onClose={() => setPicking(false)} onDone={(m) => { setPicking(false); setFlash(m); items.reload(); }} />}
       {edit && <ItemEditor item={edit === 'new' ? null : edit} all={items.data} tags={tags.data} sections={sections.data} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setFlash(m); items.reload(); }} />}
     </>
   );
 }
 
-/** Tick the items that ground a pilot. Starts from the current choice; one button fills in what the CARs say. */
-function GroundingPicker({ items, onClose, onDone }: { items: TrainingItem[]; onClose: () => void; onDone: (m: string) => void }) {
+/** Tick the essential certificates. Starts from the current choice; one button fills in what the CARs say. */
+function EssentialPicker({ items, onClose, onDone }: { items: TrainingItem[]; onClose: () => void; onDone: (m: string) => void }) {
   const list = items.filter((i) => i.active);
   const [on, setOn] = useState(() => new Set(list.filter((i) => i.essential).map((i) => i.id)));
   const { busy, err, run } = useAction();
-  const suggested = list.filter((i) => carsGrounds(i.name));
+  const suggested = list.filter((i) => carsEssential(i.name));
   const flip = (id: number) => setOn((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const changed = list.filter((i) => i.essential !== on.has(i.id));
   async function save() {
@@ -73,19 +73,19 @@ function GroundingPicker({ items, onClose, onDone }: { items: TrainingItem[]; on
       }
       return true;
     });
-    if (r) onDone(`Saved. ${on.size} items now ground a pilot when expired or missing.`);
+    if (r) onDone(`Saved. ${on.size} items are now essential certificates.`);
   }
   return (
-    <Modal title="Which items ground a pilot?" onClose={onClose} wide>
+    <Modal title="Choose essential certificates" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
-      <p className="small" style={{ margin: 0 }}>A ticked item that is expired or missing means the pilot can't be rostered. Unticked items still show as due or expired, and still get reminders, but don't ground anyone.</p>
+      <p className="small" style={{ margin: 0 }}>When an essential certificate is expired or missing, the pilot can't be rostered. Other items still show as due or expired and still get reminders, but don't stop anyone flying.</p>
       <div className="row" style={{ gap: 8 }}>
         <button className="btn" onClick={() => setOn(new Set(suggested.map((i) => i.id)))}>Tick what the CARs require ({suggested.length})</button>
         <span className="tiny muted">A suggestion from the item names. Check it against your Operations Manual before saving.</span>
       </div>
       <div style={{ maxHeight: '55vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
         {list.map((i) => {
-          const why = carsGrounds(i.name);
+          const why = carsEssential(i.name);
           return (
             <label key={i.id} className="check" style={{ padding: '10px 12px', borderTop: '1px solid var(--soft)', alignItems: 'flex-start' }}>
               <input type="checkbox" checked={on.has(i.id)} onChange={() => flip(i.id)} />
@@ -154,7 +154,7 @@ function ItemEditor({ item, all, tags, sections, onClose, onDone }: { item: Trai
         <label className="field"><span>Manual reference</span><input value={b.manualRef} onChange={(e) => setB({ ...b, manualRef: e.target.value })} placeholder="e.g. TPM 2.8.1" /></label>
       </div>
       {b.rule === 'recurrent' && <label className="check small"><input type="checkbox" checked={b.strict} onChange={(e) => setB({ ...b, strict: e.target.checked })} /> Strict: expires on the exact day (otherwise the 1st of the month after, with the 90-day renewal window)</label>}
-      <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Grounds the pilot: they can't be rostered when it is expired or missing</label>
+      <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Essential certificate: the pilot can't be rostered when it is expired or missing</label>
       <label className="check small"><input type="checkbox" checked={b.personal} onChange={(e) => setB({ ...b, personal: e.target.checked })} /> Personal (medical or identity): hidden from training captains</label>
       <label className="field"><span>Who files it <span className="hint">splits the pilot's list into "you send these" and "the office does these"</span></span>
         <select value={b.suppliedBy ?? ''} onChange={(e) => setB({ ...b, suppliedBy: (e.target.value || null) as 'pilot' | 'office' | null })}>
