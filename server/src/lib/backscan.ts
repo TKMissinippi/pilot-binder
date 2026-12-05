@@ -169,7 +169,9 @@ export async function readPage(p: PdfPage, o: { ocr?: boolean } = {}): Promise<R
   const r = o.ocr === false ? { words: [], confidence: null } : await ocrImages(imgs); // PB_OCR=off: separators and blanks only
   const sep = parseSep(r.words.slice(0, 400).map((w) => w.t).join(' '));
   if (sep) return { kind: sep.kind, sep, thumb };                   // the printed code, when the QR code was unreadable
-  if (!r.words.length && (!big || looksBlank(big))) return { kind: 'blank', thumb };
+  // A page is blank only when its picture was seen and is empty. A scan that could not be decoded is kept as a page
+  // to check, so nothing on paper is ever dropped as a blank back.
+  if (!r.words.length && !imgs.undecoded && (!big || looksBlank(big))) return { kind: 'blank', thumb };
   return { kind: 'content', text: { w: p.w, h: p.h, source: r.words.length ? 'ocr' : 'none', words: r.words }, confidence: r.confidence, thumb };
 }
 
