@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { loadConfig } from '../src/config.js';
-import { prepareBeta } from '../src/demo/beta.js';
+import { banner, prepareBeta, resetBeta } from '../src/demo/beta.js';
 import { DEMO_PASSWORD } from '../src/lib/demo.js';
 import { verifyAuditChain } from '../src/security/audit.js';
 
@@ -42,6 +42,55 @@ describe('hosted beta', () => {
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_SMTP_HOST: 'smtp.example.com' }, () => loadConfig(base))).toThrow(/email/);
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_MAIL_FROM_GRAPH: 'binder@contoso.ca', PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 's' }, () => loadConfig(base))).toThrow(/does not send email/);
     expect((withEnv({ PB_BETA_ACCESS_CODE: CODE }, () => loadConfig(base)) as any).beta).toEqual({ accessCode: CODE });
+  });
+
+  it('Microsoft sign-in and SharePoint only with PB_BETA_ALLOW_M365, a named admin and a test folder', () => {
+    const base = { masterKey: Buffer.alloc(32), dataDir: '/tmp/pb-beta-cfg' } as const;
+    const withEnv = (env: Record<string, string>, fn: () => unknown) => {
+      const old = { ...process.env };
+      Object.assign(process.env, { PB_BETA: 'true', PB_STORAGE: 'local', PB_BETA_ACCESS_CODE: CODE }, env);
+      try { return fn(); } finally { process.env = old; }
+    };
+    const entra = { PB_ENTRA_CLIENT_ID: 'c', PB_ENTRA_TENANT_ID: 't', PB_ENTRA_CLIENT_SECRET: 's', PB_AUTH_MODES: 'local,entra' };
+    const graph = { PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 's', PB_SHAREPOINT_SITE_ID: 'site', PB_SHAREPOINT_DRIVE_ID: 'drive' };
+    // Off by default: both are refused, as before.
+    expect(() => withEnv(entra, () => loadConfig(base))).toThrow(/does not use Microsoft sign-in/);
+    expect(() => withEnv({ ...graph, PB_STORAGE: 'sharepoint' }, () => loadConfig(base))).toThrow(/PB_STORAGE=local/);
+    const on = { PB_BETA_ALLOW_M365: 'true', PB_BETA_M365_ADMIN: 'Test.Admin@Example.ca' };
+    expect(() => withEnv({ ...entra, PB_BETA_ALLOW_M365: 'true' }, () => loadConfig(base))).toThrow(/PB_BETA_M365_ADMIN/);
+    expect(() => withEnv({ ...on, PB_BETA_M365_ADMIN: '<b>@x.ca' }, () => loadConfig(base))).toThrow(/PB_BETA_M365_ADMIN/);
+    expect(() => withEnv(on, () => loadConfig(base))).toThrow(/set at least one/);
+    expect(() => withEnv({ ...on, ...entra, PB_AUTH_MODES: 'entra' }, () => loadConfig(base))).toThrow(/must include local/);
+    // Still never production, never email.
+    expect(() => withEnv({ ...on, ...entra, PB_ENV: 'production' }, () => loadConfig(base))).toThrow(/production/);
+    expect(() => withEnv({ ...on, ...entra, PB_SMTP_HOST: 'smtp.example.com' }, () => loadConfig(base))).toThrow(/email/);
+    expect((withEnv({ ...on, ...entra }, () => loadConfig(base)) as any).beta).toEqual({ accessCode: CODE, m365: { admin: 'test.admin@example.ca' } });
+    // SharePoint: only into a folder named as a test, never the default "Pilot Binders", no off-site copies there.
+    const sp = { ...on, ...graph, PB_STORAGE: 'sharepoint' };
+    expect(() => withEnv(sp, () => loadConfig(base))).toThrow(/test folder/);
+    expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binders' }, () => loadConfig(base))).toThrow(/test folder/);
+    expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binder beta', PB_OFFSITE_SHAREPOINT_FOLDER: 'Offsite beta' }, () => loadConfig(base))).toThrow(/off-site/);
+    const ok = withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binder beta' }, () => loadConfig(base)) as any;
+    expect(ok.storage).toMatchObject({ kind: 'sharepoint', rootFolder: 'Pilot Binder beta' });
+  });
+
+  it('with Microsoft 365 testing on, the Microsoft admin is there, says so in the banner, and survives a reset', async () => {
+    t = await testApp({ beta: { accessCode: CODE, m365: { admin: 'test.admin@example.ca' } } });
+    await prepareBeta(t.ctx);
+    const admin = () => t!.db.prepare('SELECT role, status, password_hash FROM users WHERE email = ?').get('test.admin@example.ca');
+    expect(admin()).toEqual({ role: 'admin', status: 'active', password_hash: null });   // Microsoft sign-in only
+    const r = await t.app.inject({ method: 'POST', url: '/beta/access', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ code: CODE, next: '/' }).toString() });
+    const c = r.cookies.find((x) => x.name.endsWith('pb_beta'))!;
+    const page = await t.app.inject({ method: 'GET', url: '/beta/help', headers: { cookie: `${c.name}=${c.value}` } });
+    const home = await t.app.inject({ method: 'GET', url: '/', headers: { cookie: `${c.name}=${c.value}` } });
+    if (home.headers['content-type']?.toString().startsWith('text/html') && home.body.includes('<body')) expect(home.body).toContain('Connected to Microsoft 365 for testing');
+    expect(page.statusCode).toBe(200);
+    expect(banner(true)).toContain('Connected to Microsoft 365 for testing');
+    expect(banner(false)).not.toContain('Microsoft');
+    await resetBeta(t.ctx, 'test');
+    expect(admin()).toEqual({ role: 'admin', status: 'active', password_hash: null });
+    expect(await prepareBeta(t.ctx)).toBe(false);
+    expect(admin()).toMatchObject({ role: 'admin' });
   });
 
   it('needs the access code for every page and API call', async () => {
