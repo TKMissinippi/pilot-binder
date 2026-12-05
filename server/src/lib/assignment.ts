@@ -74,7 +74,9 @@ export function applySync(db: DB, pilotId: number, reason: string): SyncChange[]
   const changes = previewSync(db, pilotId);
   const now = nowIso();
   const upsert = db.prepare(`INSERT INTO assignments (pilot_id, item_id, status, assigned_at, reason) VALUES (?, ?, 'active', ?, ?)
-    ON CONFLICT(pilot_id, item_id) DO UPDATE SET status = 'active', archived_at = NULL, reason = excluded.reason`);
+    ON CONFLICT(pilot_id, item_id) DO UPDATE SET status = 'active', archived_at = NULL, reason = excluded.reason, assigned_at = excluded.assigned_at`);
+  // A restore counts from now: the "New requirement" notice keys on assigned_at, so an item needed again (and still
+  // not done) is announced again. The audit log keeps when it was first assigned.
   const archive = db.prepare(`UPDATE assignments SET status = 'archived', archived_at = ?, reason = ? WHERE pilot_id = ? AND item_id = ?`);
   for (const c of changes) {
     if (c.change === 'archived') archive.run(now, reason, pilotId, c.itemId);
