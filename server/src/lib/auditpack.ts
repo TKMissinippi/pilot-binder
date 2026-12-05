@@ -8,6 +8,7 @@ import { binderFor, ruleLabel } from './binder.js';
 import { verifyAuditChain } from '../security/audit.js';
 import { fmt, today } from '../rules/dates.js';
 import { loadTagGraph, directTagIds, pilotEffectiveTags, positionsOf } from './tags.js';
+import { getSettings } from './settings.js';
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 42;
@@ -92,6 +93,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     ['Positions', positions.join(', ') || '—'],
     ['Items tracked', `${items.filter((i) => i.assignment === 'active').length} required, ${items.filter((i) => i.assignment === 'archived').length} no longer required (kept on file)`],
     ['Generated', `${new Date().toISOString().replace('T', ' ').slice(0, 16)} UTC by ${o.generatedBy}`],
+    ...(getSettings(db).retentionNote.trim() ? [['Records retention', getSettings(db).retentionNote.trim()]] : []),
     ['Audit log check', chain.ok ? `Intact: ${chain.checked} entries verified. Last entry #${lastHash.id}, hash ${String(lastHash.hash).slice(0, 16)}…` : `BROKEN at entry ${chain.brokenAt}. Report this to the administrator.`],
   ]);
   w.text('Expiry dates are calculated by the binder’s rules engine and checked by a second person before they count. Each record below shows the calculation that produced its date.', { size: 8, color: [0.35, 0.35, 0.4], gap: 10 });

@@ -11,7 +11,8 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`), [pilotId]);
   const [tab, setTab] = useState<Tab>('binder');
   const [flash, setFlash] = useState<string | null>(takeFlash);
-  const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' }>(null);
+  const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' }>(null);
+  const sync = useAction();
   const admin = me.role === 'admin';
   const canEnter = me.role !== 'auditor';
   const canSign = ['admin', 'chief_pilot', 'training_captain'].includes(me.role);
@@ -44,6 +45,19 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
             : <button className="btn" onClick={async () => { await api.post(`/pilots/${pilotId}/reinstate`); done(`${p.name} reinstated.`); }}>Reinstate</button>)}
         </div>
       </section>
+      {p.syncPending.length > 0 && (
+        <div className="card" style={{ borderColor: '#F2C46D', background: '#FFF8E6' }}>
+          <div className="row between">
+            <div><b>Training not in step with this pilot's tags.</b> <span className="small">Auto-sync is off, so these changes wait until you sync.</span></div>
+            <button className="btn primary" disabled={sync.busy} onClick={async () => {
+              const r = await sync.run(() => api.post<{ changes: SyncChange[] }>(`/pilots/${pilotId}/sync`));
+              if (r) done(`Synced: ${r.changes.filter((c) => c.change !== 'archived').length} assigned, ${r.changes.filter((c) => c.change === 'archived').length} archived.`);
+            }}>{sync.busy ? 'Syncing…' : 'Sync training now'}</button>
+          </div>
+          {sync.err && <div className="flash err">{sync.err}</div>}
+          <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{p.syncPending.map((c) => <li key={c.itemId}>{c.itemName}: {c.change === 'archived' ? 'will be archived (records kept)' : c.change === 'restored' ? 'will be restored from the archive' : 'will be assigned'}</li>)}</ul>
+        </div>
+      )}
       {p.status === 'offboarded' && <div className="flash ok" style={{ background: 'var(--grey-bg)', color: '#3A4250' }}>This binder is frozen and kept read-only for audits.</div>}
 
       <div className="chips" role="tablist">
@@ -55,8 +69,8 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
       {tab === 'forms' && <Forms pilotId={pilotId} />}
 
-      {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} admin={admin} onClose={() => setModal(null)} onDone={done} />}
-      {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} onClose={() => setModal(null)} />}
+      {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} admin={admin} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} canCorrect={canEnter && p.status === 'active'} onCorrect={(r) => setModal({ kind: 'record', item: modal.item, replaces: r })} onClose={() => setModal(null)} />}
       {modal?.kind === 'tags' && <TagsModal pilotId={pilotId} given={given.map((t) => t.id)} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'offboard' && <OffboardModal pilotId={pilotId} name={p.name} onClose={() => setModal(null)} onDone={done} />}
     </>
@@ -119,9 +133,12 @@ function Sections({ b, canEnter, onRecord, onHistory }: { b: Binder; canEnter: b
   );
 }
 
-function RecordModal({ pilotId, item, admin, onClose, onDone }: { pilotId: number; item: BinderItem; admin: boolean; onClose: () => void; onDone: (m: string) => void }) {
-  const [completedOn, setCompletedOn] = useState(todayIso());
-  const [documentExpiry, setDocumentExpiry] = useState('');
+/** The approved version being corrected: a correction is a new record that replaces it once someone else approves it. */
+interface Correcting { id: number; version: number; completed_on: string | null; expires_on: string | null }
+
+function RecordModal({ pilotId, item, admin, replaces, onClose, onDone }: { pilotId: number; item: BinderItem; admin: boolean; replaces?: Correcting; onClose: () => void; onDone: (m: string) => void }) {
+  const [completedOn, setCompletedOn] = useState(replaces ? replaces.completed_on ?? '' : todayIso());
+  const [documentExpiry, setDocumentExpiry] = useState(replaces && item.rule === 'document' ? replaces.expires_on ?? '' : '');
   const [note, setNote] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [override, setOverride] = useState({ on: false, date: '', reason: '' });
@@ -141,20 +158,23 @@ function RecordModal({ pilotId, item, admin, onClose, onDone }: { pilotId: numbe
         const fd = new FormData(); fd.append('itemId', String(item.itemId)); fd.append('file', file);
         documentId = (await api.upload<{ id: number }>(`/pilots/${pilotId}/documents`, fd)).id;
       }
-      await api.post('/records', { pilotId, itemId: item.itemId, completedOn: completedOn || null, documentExpiry: documentExpiry || null, documentId, note: note || null,
-        ...(override.on ? { overrideExpiry: override.date, overrideReason: override.reason } : {}) });
-      onDone(`${item.name} saved. Someone else must approve it before it counts.`);
+      const body = { completedOn: completedOn || null, documentExpiry: documentExpiry || null, note: note || null,
+        ...(documentId ? { documentId } : {}), ...(override.on ? { overrideExpiry: override.date, overrideReason: override.reason } : {}) };
+      if (replaces) await api.post(`/records/${replaces.id}/correct`, body);
+      else await api.post('/records', { pilotId, itemId: item.itemId, ...body, documentId });
+      onDone(replaces ? `Correction of ${item.name} v${replaces.version} saved. It replaces that version once someone else approves it.` : `${item.name} saved. Someone else must approve it before it counts.`);
     });
   }
   return (
-    <Modal title={`Add record: ${item.name}`} onClose={onClose}>
+    <Modal title={replaces ? `Correct v${replaces.version}: ${item.name}` : `Add record: ${item.name}`} onClose={onClose}>
       {err && <div className="flash err">{err}</div>}
+      {replaces && <div className="small muted">The approved version stays in the history. This correction replaces it only after someone else approves it.{' '}Leave the file empty to keep the current document.</div>}
       <div className="split">
         <label className="field"><span>Date completed</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>
         {isDoc && <label className="field"><span>Expiry printed on the document</span><input type="date" value={documentExpiry} onChange={(e) => setDocumentExpiry(e.target.value)} /></label>}
       </div>
       <label className="field"><span>Certificate or document <span className="hint">PDF or photo, up to 25 MB</span></span><input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
-      <label className="field"><span>Note</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <label className="field"><span>{replaces ? 'What was wrong' : 'Note'}</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={replaces ? 'e.g. Wrong completion date typed in' : undefined} /></label>
       {calc && (
         <div className="card" style={{ padding: 14, background: '#F8F9FB' }}>
           <b className="small">New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b>
@@ -171,14 +191,16 @@ function RecordModal({ pilotId, item, admin, onClose, onDone }: { pilotId: numbe
           </div>}
         </details>
       )}
-      <div className="row"><button className="btn primary" disabled={busy || (override.on && (!override.date || !override.reason))} onClick={save}>{busy ? 'Saving…' : 'Save for approval'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="row"><button className="btn primary" disabled={busy || (override.on && (!override.date || !override.reason))} onClick={save}>{busy ? 'Saving…' : replaces ? 'Save correction for approval' : 'Save for approval'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }
 
-interface Hist { id: number; completed_on: string | null; expires_on: string | null; explanation: string | null; status: string; version: number; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; decided_at: string | null; decision_note: string | null; entered_by: string; decided_by: string | null }
-function HistoryModal({ pilotId, item, onClose }: { pilotId: number; item: BinderItem; onClose: () => void }) {
+interface Hist { id: number; replaces_id: number | null; completed_on: string | null; expires_on: string | null; explanation: string | null; status: string; version: number; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; decided_at: string | null; decision_note: string | null; entered_by: string; decided_by: string | null }
+function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilotId: number; item: BinderItem; canCorrect: boolean; onCorrect: (r: Correcting) => void; onClose: () => void }) {
   const h = useLoad(() => api.get<Hist[]>(`/pilots/${pilotId}/items/${item.itemId}/history`));
+  // Only the approved version in use can be corrected, and only once at a time.
+  const correctable = (r: Hist) => canCorrect && r.status === 'approved' && !h.data!.some((x) => x.status === 'pending' && x.replaces_id === r.id);
   return (
     <Modal title={`History: ${item.name}`} onClose={onClose} wide>
       <div className="small muted">{item.why}</div>
@@ -190,7 +212,8 @@ function HistoryModal({ pilotId, item, onClose }: { pilotId: number; item: Binde
               <td>v{r.version}</td><td>{fmt(r.completed_on)}</td><td>{fmt(r.expires_on)}{r.override_reason && <div className="tiny muted">Override: {r.override_reason}</div>}</td>
               <td>{r.status}</td><td className="small">{r.entered_by}<div className="tiny muted">{fmtTime(r.created_at)}</div></td>
               <td className="small">{r.decided_by ?? '—'}{r.decided_at && <div className="tiny muted">{fmtTime(r.decided_at)}</div>}{r.decision_note && <div className="tiny">{r.decision_note}</div>}</td>
-              <td>{r.document_id && <a className="btn small" href={`/api/documents/${r.document_id}`} target="_blank" rel="noopener">View</a>}</td>
+              <td className="row" style={{ gap: 6 }}>{r.document_id && <a className="btn small" href={`/api/documents/${r.document_id}`} target="_blank" rel="noopener">View</a>}
+                {correctable(r) && <button className="btn small" onClick={() => onCorrect(r)}>Correct</button>}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -211,7 +234,7 @@ function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given
   const add = preview.filter((c) => c.change !== 'archived'); const arch = preview.filter((c) => c.change === 'archived');
   async function save() {
     const r = await run(() => api.put<{ changes: SyncChange[] }>(`/pilots/${pilotId}/tags`, { tagIds: ids }));
-    if (r) onDone(`Tags saved. ${r.changes.length ? `${r.changes.filter((c) => c.change !== 'archived').length} items assigned and ${r.changes.filter((c) => c.change === 'archived').length} archived.` : 'Auto-sync is off or nothing changed; use Sync when ready.'}`);
+    if (r) onDone(`Tags saved. ${r.changes.length ? `${r.changes.filter((c) => c.change !== 'archived').length} items assigned and ${r.changes.filter((c) => c.change === 'archived').length} archived.` : 'Auto-sync is off or nothing changed. If training needs to change, press Sync training now on the binder.'}`);
   }
   return (
     <Modal title="Edit tags" onClose={onClose} wide>

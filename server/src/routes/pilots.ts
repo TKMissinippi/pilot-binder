@@ -113,11 +113,13 @@ export async function pilotRoutes(app: FastifyInstance) {
     })();
     g.log(req, 'pilot.onboarded', 'pilot', r.pilotId, { tags: b.tagIds, assigned: r.assigned });
     const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${r.token}`;
-    let emailed = false;
+    let emailed = false; let why: string | undefined = 'Email is not set up';
     if (ctx.mailer.enabled) {
-      emailed = await ctx.mailer.send(b.email, 'Your Pilot Binder account', `Hello ${b.name},\n\nYour Pilot Binder account is ready. Set your password here (link works for 7 days):\n${link}\n\nAfter that, add the app to your phone's home screen to scan and send documents.`).then(() => true, () => false);
+      why = await ctx.mailer.send(b.email, 'Your Pilot Binder account', `Hello ${b.name},\n\nYour Pilot Binder account is ready. Set your password here (link works for 7 days):\n${link}\n\nAfter that, add the app to your phone's home screen to scan and send documents.`)
+        .then(() => (ctx.mailer.demo ? 'The beta sends no real email' : undefined), (e) => `The email could not be sent (${(e as Error).message})`);
+      emailed = !why;
     }
-    return { pilotId: r.pilotId, assigned: r.assigned, emailed, link: emailed ? undefined : link };
+    return { pilotId: r.pilotId, assigned: r.assigned, emailed, why, link: emailed ? undefined : link };
   });
 
   // ---------- Offboarding (nothing is deleted: the binder is frozen and kept for audits) ----------
@@ -163,6 +165,8 @@ export async function pilotRoutes(app: FastifyInstance) {
       tags, overall: overallStatus(items),
       sections: sections.map((s) => ({ ...s, items: items.filter((i) => i.sectionNum === s.num) })).filter((s) => s.items.length),
       canSeeDocuments: ctx.policy.can(a, 'document.view', { pilotId: id }),
+      // With auto-sync off, tag and training changes wait here until someone presses Sync in the binder.
+      syncPending: p.status === 'active' && ctx.policy.can(a, 'pilots.editTags', { pilotId: id }) ? previewSync(db, id) : [],
     };
   });
 
@@ -206,6 +210,8 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.post('/pilots/:id/sync', async (req) => {
     const id = idParam(req);
     g.allow(req, 'pilots.editTags', { pilotId: id });
+    pilotOr404(id);
+    assertActivePilot(db, id);
     const changes = db.transaction(() => applySync(db, id, 'Manual sync'))();
     g.log(req, 'pilot.synced', 'pilot', id, { changes });
     return { changes };
