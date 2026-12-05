@@ -123,7 +123,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>
           <div style={{ color: 'var(--nav-ink)' }}>{me.name}</div>
-          <div>{ROLE_LABEL[me.role]}{me.fleet ? ` · ${me.fleet}` : ''}</div>
+          <div>{me.roles.filter((r) => r !== 'pilot' || me.roles.length === 1).map((r) => ROLE_LABEL[r] + (r === 'training_captain' && me.fleets.length ? ` · ${me.fleets.join(', ')}` : '')).join(', ')}</div>
+          {me.pilotId != null && <a href="/pilot/" style={{ color: 'var(--nav-muted)', display: 'block', padding: '6px 0' }}>My own binder (pilot app)</a>}
           <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline' }} onClick={onSignOut}>Sign out</button>
         </div>
       </nav>
