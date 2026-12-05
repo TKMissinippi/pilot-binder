@@ -57,7 +57,7 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/requirements', 'What each tag requires'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
@@ -152,7 +152,7 @@ test('crew currency never names a medical, passport or other fleet\'s item to a 
 test('Admin tools shows a status line for each tool and lists what needs attention first', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const st = await api.get('/admin-tools/status');
-  for (const p of ['/users', '/tags', '/training', '/integrations', '/forms', '/import', '/backscan', '/settings', '/audit', '/recover', '/go-live']) expect(st[p]?.text, p).toBeTruthy();
+  for (const p of ['/users', '/tags', '/requirements', '/training', '/integrations', '/forms', '/import', '/backscan', '/settings', '/audit', '/recover', '/go-live']) expect(st[p]?.text, p).toBeTruthy();
   expect(st['/audit']).toMatchObject({ tone: 'ok', text: expect.stringMatching(/^Chain verified/) });
   // The test install has two-step sign-in off for staff, so Admin settings needs a look.
   expect(st['/settings'].tone).not.toBe('ok');
