@@ -11,6 +11,7 @@ import { seedFormTemplates } from './lib/forms.js';
 import { seedTags } from './lib/tags.js';
 import type { AppContext } from './context.js';
 import { makeScanner } from './lib/scan.js';
+import { makeBatchFiles } from './lib/backscan.js';
 import path from 'node:path';
 import { setTimeZone } from './rules/dates.js';
 import type { DocumentStore } from './storage/types.js';
@@ -30,6 +31,7 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
   return {
     cfg, db, key: cfg.masterKey,
     docs: makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store }),
+    batches: makeBatchFiles(cfg.dataDir, cfg.masterKey),
     policy: makePolicy(db, { pilotsCanSeeDocs: () => getSettings(db).pilotsCanSeeDocs }),
     mailer: over.mailer ?? (cfg.beta ? memoryMailer() : makeMailer(cfg)), // the beta never sends real email
     scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),

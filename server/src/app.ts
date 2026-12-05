@@ -23,6 +23,7 @@ import { overviewRoutes } from './routes/overview.js';
 import { formRoutes } from './routes/forms.js';
 import { importRoutes } from './routes/import.js';
 import { meRoutes } from './routes/me.js';
+import { backscanRoutes } from './routes/backscan.js';
 import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
 import { registerBeta } from './demo/beta.js';
@@ -119,6 +120,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(overviewRoutes, { prefix: '/api' });
   await app.register(formRoutes, { prefix: '/api' });
   await app.register(importRoutes, { prefix: '/api' });
+  await app.register(backscanRoutes, { prefix: '/api' });
   app.decorate('push', makePush(ctx.db, ctx.key, cfg.publicUrl));
   await app.register(meRoutes, { prefix: '/api' });
 

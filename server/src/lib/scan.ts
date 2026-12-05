@@ -50,6 +50,12 @@ export function pdfActiveContent(pdf: Buffer): string[] {
     if (end < 0) break;
     at = end + 9;
     if (pdf.subarray(start - 3, start).toString('latin1') === 'end') continue;
+    // Picture data is never read as PDF objects, so image streams are not inflated: a large scan in Flate
+    // compression no longer counts towards the limit below. (An object stream claiming to be an image is still read.)
+    const dict = pdf.subarray(Math.max(0, start - 2048), start).toString('latin1');
+    const heads = [...dict.matchAll(/\d+\s+\d+\s+obj\b/g)];
+    const own = heads.length ? dict.slice(heads[heads.length - 1].index!) : '';   // this stream's own dictionary only
+    if (/\/Subtype\s*\/Image\b/.test(own) && !/\/Type\s*\/(ObjStm|XRef)\b/.test(own)) continue;
     try {
       const out = zlib.inflateSync(pdf.subarray(body, end), { maxOutputLength: Math.max(1, MAX_INFLATED - inflated) });
       inflated += out.length;
