@@ -33,6 +33,13 @@ jobs:
           $text = Get-Content CHANGELOG.md -Raw
           $m = [regex]::Match($text, "(?ms)^## \[?v?$([regex]::Escape($v))\]?[^\n]*\n(.*?)(?=^## |\z)")
           $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { 'See CHANGELOG.md.' }
+          # A pre-release (a tag with a dash, such as v0.1.0-test) is for trying out: its notes are what is new
+          # (the Unreleased section) and how to try it in Windows Sandbox.
+          if ($v -match '-') {
+            $u = [regex]::Match($text, "(?ms)^## Unreleased[^\n]*\n(.*?)(?=^## |\z)")
+            $notes = "**Test version, not for the production server.**`n`n" + $(if ($u.Success) { $u.Groups[1].Value.Trim() } else { $notes })
+            $notes += "`n`n---`n`n" + ((Get-Content docs\TEST-IN-SANDBOX.md -Raw) -replace '<version>', $v)
+          }
           $notes += "`n`n**To install or upgrade:** run PilotBinder-Setup-$v.exe on the server as an administrator. Upgrades keep all settings and data, take a backup first, and put the previous version back by themselves if the new one does not start. Check the SHA-256 against the .sha256 file first (docs/INSTALL.md)."
           Set-Content release-notes.md $notes
       - name: Sign the installer (when a code-signing certificate is configured)
@@ -50,6 +57,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           body_path: release-notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             release/PilotBinder-Setup-*.exe
             release/PilotBinder-Setup-*.exe.sha256

@@ -109,7 +109,8 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
           <option value="">Pick a form</option>{t.data.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         {tpl && <>
           <div className="split">
-            {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} onChange={(e) => setCompletedOn(e.target.value)} /></label>}
+            {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
+              {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
             <label className="field"><span>Renews this binder item</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick one</option>
               {suggested.length > 0 && <optgroup label="Suggested for this form">{suggested.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup>}
               <optgroup label="All of this pilot's items">{items.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup></select>

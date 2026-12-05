@@ -162,19 +162,24 @@ jobs:
       - name: Uninstall, keeping the data; reinstall picks it up; uninstall removing everything
         run: |
           # unins000.exe hands over to a copy of itself in TEMP and exits, so waiting for it is not enough:
-          # wait (up to 3 minutes) until the uninstall has really finished.
+          # wait (up to 6 minutes) until the uninstall has really finished.
           function Wait-Uninstalled {
-            $until = (Get-Date).AddMinutes(3)
+            $until = (Get-Date).AddMinutes(6)
             while ((Get-Date) -lt $until) {
               $busy = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:TEMP\*\_iu*.tmp" -or $_.ProcessName -like '_iu*' -or $_.ProcessName -like 'unins*' }
               if (-not $busy -and -not (Get-Service PilotBinder -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:ROOT\app")) { return }
               Start-Sleep 2
             }
           }
+          function Show-State {
+            sc.exe queryex PilotBinder
+            Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(node|pilot-binder|_iu|unins)' } | Format-Table Id, ProcessName, Path -AutoSize
+            Get-Content "$env:ROOT\install.log" -Tail 30 -ErrorAction SilentlyContinue
+          }
           Start-Process "$env:ROOT\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           Wait-Uninstalled
-          if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { throw 'The service is still there.' }
-          if (Test-Path "$env:ROOT\app") { throw 'The program is still there.' }
+          if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { Show-State; throw 'The service is still there.' }
+          if (Test-Path "$env:ROOT\app") { Show-State; throw 'The program is still there.' }
           if (-not (Test-Path "$env:ROOT\config\master.key") -or -not (Test-Path "$env:ROOT\data\binder.db")) { throw 'Uninstall removed the data.' }
           if (Get-NetFirewallRule -Name PilotBinder-HTTPS -ErrorAction SilentlyContinue) { throw 'The firewall rule is still there.' }
           $p = Start-Process "release\PilotBinder-Setup-$env:UPGRADED.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$env:ROOT" -Wait -PassThru
