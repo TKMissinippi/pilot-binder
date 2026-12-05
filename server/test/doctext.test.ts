@@ -29,6 +29,25 @@ const has = (t: DocText, ...words: string[]) => { const all = new Set(wordsOf(pl
 
 afterAll(async () => { await closeOcr(); });
 
+describe('an image the OCR engine cannot read', () => {
+  it('fails that one document and keeps the server running (the stress test found a crash here)', async () => {
+    // A JPEG header followed by garbage: Leptonica refuses it. tesseract.js threw that from its worker's message
+    // handler, which is uncaught and stopped the whole server.
+    const bad = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), crypto.randomBytes(400)]);
+    const uncaught: unknown[] = [];
+    const on = (e: unknown) => { uncaught.push(e); };
+    process.on('uncaughtException', on);
+    try {
+      await expect(readText(bad, 'image/jpeg')).rejects.toBeTruthy();
+      await new Promise((r) => setTimeout(r, 200));
+      expect(uncaught).toEqual([]);
+      // The engine still works for the next document.
+      const t = await readText(SCAN, 'application/pdf');
+      expect(plainText(t).length).toBeGreaterThan(20);
+    } finally { process.off('uncaughtException', on); }
+  }, 120_000);
+});
+
 describe('reading the text in documents', () => {
   it('reads a scanned page with OCR and maps the words onto the page', async () => {
     const t = await readText(SCAN, 'application/pdf');
