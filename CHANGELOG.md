@@ -53,6 +53,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ### Fixed
 
+- **Validity rules checked against the Training Programs Manual** (Edition 2, Amendment 3) and the Training Master, item by item; a test now holds every TPM-covered item to its Chapter 10 cycle, fleet and role (test/tpm.test.ts). Where they disagreed the TPM wins:
+  - CPR / First Aid runs to the 1st of the 37th month (TPM 10.1 and 2.8.1), not 36 months to the day (migration 14; records already approved keep their expiry).
+  - Training done on the expiry date itself no longer keeps the anniversary: TPM 2.8.2 and 4.6 say within 90 days *before* it.
+  - Training renewed 24 months or more after it expired is flagged in its explanation: TPM 2.8.4 requires the initial course.
+- **Importing the Training Master failed**: the real workbook (saved by Excel for the web) could not be opened at all ("Cannot read properties of undefined"). Absolute part paths and comments in `xl/comments/` are now handled.
+- The import read "Aeromedical certificate and exam" as the pilot's CAR 404 medical (age-based expiry) instead of a one-time medevac course, and marked the medevac G1–G5, Blaze 200 and OB-30 modules as personal documents hidden from training captains. Fixed in the import and, for a server that already imported them, by migration 14.
 - A damaged or unreadable picture sent from the phone app no longer stops the server. Reading its text (for search) failed inside the OCR engine in a way nothing could catch. Found by the nightly multi-user stress test. The document is still filed as sent; only its searchable text is missing, logged as a warning and tried again later.
 
 | Found in | Problem | Fix |

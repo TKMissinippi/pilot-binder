@@ -50,16 +50,27 @@ function recurrent(input: ExpiryInput): ExpiryResult {
   const window = input.settings.renewalWindowDays;
   if (prev) {
     const before = daysBetween(done, prev);
-    if (before >= 0 && before <= window) {
+    // TPM 2.8.4: training expired for 24 months or more is regained with the initial course, not the recurrent one.
+    if (addMonthsClamped(prev, 24) <= done) {
+      steps.push(`The previous validity ended ${fmt(prev)}, 24 months or more before this completion: TPM 2.8.4 requires the initial training course. Check the record is for initial training.`);
+      return { ...restart(input, done, months, steps), needsReview: true };
+    }
+    // "Within 90 days prior to that date" (TPM 2.8.2, and 4.6 for a PPC or PCC). expires_on is the first day the
+    // item is no longer valid, so training done on that day is already late and restarts the cycle.
+    if (before >= 1 && before <= window) {
       const out = addMonthsClamped(prev, months);
       steps.push(`Renewed ${before} days before the current expiry (${fmt(prev)}), inside the ${window}-day window, so the anniversary is kept (TPM 2.8.2).`);
       steps.push(`New expiry ${fmt(out)}.`);
       return { expiresOn: out, steps };
     }
-    steps.push(before > window ? `Renewed ${before} days early, outside the ${window}-day window, so the cycle restarts.` : `Renewed after the previous expiry (${fmt(prev)}), so the cycle restarts.`);
+    steps.push(before > window ? `Renewed ${before} days early, outside the ${window}-day window, so the cycle restarts.` : `Renewed on or after the previous expiry (${fmt(prev)}), so the cycle restarts.`);
   }
+  return restart(input, done, months, steps);
+}
+
+function restart(input: ExpiryInput, done: ISODate, months: number, steps: string[]): ExpiryResult {
   const out = input.item.strict ? addMonthsClamped(done, months) : firstOfMonth(done, months + 1);
-  steps.push(input.item.strict ? `Strict: expires ${months} months to the day, ${fmt(out)}.` : `Valid to the 1st of month ${months + 1} after completion (TPM 2.8.1): ${fmt(out)}.`);
+  steps.push(input.item.strict ? `Strict: expires ${months} months to the day, ${fmt(out)}.` : `Valid to the 1st of month ${months + 1} after the month of completion (TPM 2.8.1): ${fmt(out)}.`);
   return { expiresOn: out, steps };
 }
 

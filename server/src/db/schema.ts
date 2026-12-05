@@ -375,4 +375,15 @@ export const MIGRATIONS: string[] = [
     WHERE name = 'RNP-C, RNAV, UNS-1K & GTN650' AND section_id = (SELECT id FROM sections WHERE num = '13')
       AND EXISTS (SELECT 1 FROM sections WHERE num = '20');
   `,
+  // 14: validity rules checked against the Training Programs Manual, Edition 2 Amendment 3 (December 2026).
+  // First Aid is a 36-month TPM program (10.1), so it runs to the 1st of the 37th month (2.8.1), not to the day.
+  // Two import mistakes: "Aeromedical certificate and exam" was read as the pilot's CAR 404 medical (it is a
+  // one-time medevac course, TPM 6.2 and 10.1), and the medevac modules in 03 were marked personal documents.
+  // Records already approved keep the expiry they were given.
+  `
+  UPDATE training_items SET strict = 0 WHERE name = 'CPR / First Aid' AND rule = 'recurrent' AND months = 36;
+  UPDATE training_items SET rule = 'initial', months = NULL WHERE name = 'Aeromedical certificate and exam' AND rule = 'medical';
+  UPDATE training_items SET personal = 0 WHERE name IN ('Respirator', 'G1 Critical Incident Reporting', 'G2 Critical Occurrence Reporting',
+    'G3 Internal Disclosure', 'G4 Occurrence Reporting', 'G5 Aviation Occurrence Reporting', 'Blaze 200 aircraft heater', 'Oxygen Booster OB-30');
+  `,
 ];

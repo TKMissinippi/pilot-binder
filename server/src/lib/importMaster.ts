@@ -5,6 +5,7 @@
 //   "Records"            -> existing completions: Pilot, Item, Completed on, Document expiry (optional), Email (optional, tells same-name pilots apart)
 // Nothing is written until the previewed import is applied; records arrive as pending, for a second person.
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import crypto from 'node:crypto';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -43,7 +44,8 @@ const asDate = (v: ExcelJS.CellValue): string | undefined => {
 /** A cell's value, or null when the column is not in this sheet. */
 const val = (row: ExcelJS.Row, col: number | undefined): ExcelJS.CellValue => (col ? row.getCell(col).value : null);
 const sectionNum = (s: string) => /^(\d{2})/.exec(s.trim())?.[1] ?? '';
-// Personal documents: hidden from training captains, sent by the pilot. Background checks are personal too.
+// Personal documents: hidden from training captains, sent by the pilot. Background checks are personal too. Nothing
+// else in 03 Aeromedical is personal: the G1–G5 reporting, Blaze 200 and OB-30 modules are medevac training.
 const PERSONAL = /medical|passport|driver|aeromedical|criminal record|child abuse|vulnerable sector/i;
 // Items the Training Master files under a fleet's section that every pilot takes: they go to a general section.
 const SECTION_FOR: Record<string, string> = { 'rnp-c, rnav, uns-1k & gtn650': '20' };
@@ -59,9 +61,27 @@ function headerRow(ws: ExcelJS.Worksheet, first: string): { row: number; cols: M
   return null;
 }
 
+/** Excel for the web and newer Excel save comments as xl/comments/comment1.xml and point at parts with absolute paths
+ *  (Target="/xl/tables/table1.xml"). ExcelJS 4.4 can read neither and stops with "Cannot read properties of
+ *  undefined", which is what the real Training Master did. The import never reads comments, so their links are
+ *  dropped, and absolute targets are made relative to the sheet, as ExcelJS expects. */
+export async function normaliseWorkbook(buf: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(buf);
+  let changed = false;
+  for (const name of Object.keys(zip.files)) {
+    if (!/^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(name)) continue;
+    const xml = await zip.file(name)!.async('string');
+    const out = xml
+      .replace(/<Relationship\b[^>]*\/relationships\/comments"[^>]*\/>/g, '')
+      .replace(/Target="\/xl\//g, 'Target="../');
+    if (out !== xml) { zip.file(name, out); changed = true; }
+  }
+  return changed ? zip.generateAsync({ type: 'nodebuffer' }) : buf;
+}
+
 export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf as any);
+  await wb.xlsx.load((await normaliseWorkbook(buf)) as any);
   const out: Parsed = { items: [], pilots: [], records: [], warnings: [] };
   const positions = POSITION_TAGS.map((p) => p.name as string);
 
@@ -84,7 +104,8 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
         const validity = text(val(row, c('Validity') ?? 3));
         const months = Number(text(val(row, c('Months') ?? 4))) || null;
         let rule: RuleKind;
-        if (/medical certificate/i.test(name)) rule = 'medical';
+        // The pilot's own medical only: "Aeromedical certificate and exam" is a one-time medevac course, not a CAR 404 medical.
+        if (/^\s*medical certificate/i.test(name)) rule = 'medical';
         else if (/recurrent/i.test(ruleText) && months) rule = 'recurrent';
         else if (/initial/i.test(ruleText) || /initial/i.test(validity)) rule = 'initial';
         else if (/per document/i.test(ruleText) || /per document/i.test(validity)) rule = 'document';
@@ -95,7 +116,7 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
         if (marks.includes('MED')) all.push('Medevac');
         if (marks.includes('RS')) all.push('Right seat');
         if (!sectionNum(section)) { out.warnings.push(`Row ${r}: section "${section}" has no number; skipped.`); continue; }
-        out.items.push({ section: SECTION_FOR[name.trim().toLowerCase()] ?? sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name) || sectionNum(section) === '03' && rule !== 'recurrent' });
+        out.items.push({ section: SECTION_FOR[name.trim().toLowerCase()] ?? sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name) });
       }
     }
   } else out.warnings.push('No "Role requirements" sheet: training descriptors will not change.');

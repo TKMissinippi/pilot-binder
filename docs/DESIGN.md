@@ -20,7 +20,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 
 | Folder | What |
 |---|---|
-| `rules/` | Expiry engine: recurrent (TPM 2.8.1, 1st of month N+1; TPM 2.8.2, 90-day renewal window keeps the anniversary), strict months, age-based medical (CAR 404.04), date on document, initial, evidence, to confirm. Each result carries plain-language steps. |
+| `rules/` | Expiry engine: recurrent (TPM 2.8.1, 1st of month N+1; TPM 2.8.2, 90-day renewal window keeps the anniversary; 2.8.4, 24 months expired flags the initial course; checked item by item against TPM Chapter 10 in test/tpm.test.ts), strict months, age-based medical (CAR 404.04), date on document, initial, evidence, to confirm. Each result carries plain-language steps. |
 | `lib/tags.ts` | Tag model (below). |
 | `lib/assignment.ts` | Works out which items each pilot needs from their tags; previews and applies the sync (assign, restore, archive). |
 | `lib/binder.ts` | A pilot's binder: items, current record, status, why it's required; crew currency. |
