@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeZone } from './rules/dates.js';
+import { readSecrets } from './setup/configfiles.js';
 
 // All settings come from environment variables (or a .env-style file the service manager loads).
 // Nothing secret has a default: the server refuses to start without a master key.
@@ -16,6 +17,8 @@ export interface Config {
   trustProxy: boolean | number | string; // behind a reverse proxy: number of proxy hops, or the proxy's IP/CIDR list (see parseTrustProxy)
   tlsCert?: string;         // optional: serve HTTPS directly
   tlsKey?: string;
+  tlsPfx?: string;          // or a PKCS#12 (.pfx) file from the company CA, with PB_TLS_PFX_PASSPHRASE in secrets.pbe
+  tlsPfxPassphrase?: string;
   smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
   graphMail?: { from: string; graph: GraphCredentials }; // email through Microsoft Graph sendMail (recommended on Microsoft 365)
   timezone: string;
@@ -59,8 +62,11 @@ export interface EntraConfig {
   redirectUri: string;         // <publicUrl>/api/auth/entra/callback
 }
 
+// Passwords and client secrets the setup wizard saved, encrypted, in secrets.pbe (setup/configfiles.ts). Read at
+// each loadConfig; an environment variable of the same name wins.
+let secrets: Record<string, string> = {};
 function env(name: string): string | undefined {
-  const v = process.env[name];
+  const v = process.env[name] ?? secrets[name];
   return v === undefined || v === '' ? undefined : v;
 }
 function required(name: string): string {
@@ -160,7 +166,7 @@ function loadAvScan(): Config['avScan'] {
   return { mode, command: env('PB_AV_COMMAND') };
 }
 
-function readKey(): Buffer {
+export function readKey(): Buffer {
   const fromEnv = process.env.PB_MASTER_KEY;
   const file = process.env.PB_MASTER_KEY_FILE;
   const raw = fromEnv ?? (file ? fs.readFileSync(file, 'utf8').trim() : undefined);
@@ -199,6 +205,8 @@ function loadBeta(cfg: Config): { accessCode: string } {
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
   const dataDir = path.resolve(process.env.PB_DATA_DIR ?? './data');
+  const masterKey = overrides.masterKey ?? readKey();
+  secrets = overrides.masterKey ? {} : readSecrets(masterKey);
   const cfg: Config = {
     dataDir,
     backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
@@ -207,16 +215,18 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     port: Number(process.env.PB_PORT ?? process.env.PORT ?? 8443),
     host: process.env.PB_HOST ?? '127.0.0.1',
     publicUrl: process.env.PB_PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'https://localhost:8443',
-    masterKey: overrides.masterKey ?? readKey(),
+    masterKey,
     trustProxy: parseTrustProxy(process.env.PB_TRUST_PROXY),
     tlsCert: process.env.PB_TLS_CERT,
     tlsKey: process.env.PB_TLS_KEY,
+    tlsPfx: env('PB_TLS_PFX'),
+    tlsPfxPassphrase: env('PB_TLS_PFX_PASSPHRASE'),
     smtp: process.env.PB_SMTP_HOST ? {
       host: process.env.PB_SMTP_HOST,
       port: Number(process.env.PB_SMTP_PORT ?? 587),
       secure: process.env.PB_SMTP_SECURE === 'true',
       user: process.env.PB_SMTP_USER,
-      pass: process.env.PB_SMTP_PASS,
+      pass: env('PB_SMTP_PASS'),
       from: process.env.PB_SMTP_FROM ?? 'Pilot Binder <no-reply@localhost>',
     } : undefined,
     graphMail: 'graphMail' in overrides ? overrides.graphMail : loadGraphMail(),
