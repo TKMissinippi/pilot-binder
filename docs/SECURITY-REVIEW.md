@@ -56,6 +56,10 @@ before real pilot data goes in.
   tenant-locked; a Microsoft account only gets in if an admin added that person first.
 - **Security headers:** CSP without inline scripts or `eval` (`'wasm-unsafe-eval'` allows WebAssembly only, for pdf.js's scan decoders in the flip-through view), `frame-ancestors 'none'`, no referrer, same-origin resource
   policy, `no-store` on every API response, service worker never caches personal data.
+- **Check forms:** each sign-off step is checked on the server (who may sign, never a form about yourself, one step
+  per person, the training captain's fleet limit); signatures are stored encrypted with a fingerprint of the answers
+  at that moment and are withdrawn, never deleted. A completed form's PDF opens only for the people its form allows,
+  on every route that returns a document (and for whoever may approve its pending record).
 - **Integrity:** audit log append-only (database triggers) and hash-chained; documents checksummed; backups
   encrypted, HMAC-signed and trial-restored every night.
 

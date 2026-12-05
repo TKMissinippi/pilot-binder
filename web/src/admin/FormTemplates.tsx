@@ -6,13 +6,19 @@ import { api } from '../api';
 import { navigate } from '../router';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
-import type { FormField, TrainingItem } from '../types';
+import type { FormField, TagInfo, TrainingItem, Who, Workflow } from '../types';
 
 interface Version { version: number; published_at: string; published_by: string | null; used: number }
 interface Tpl {
   id: number; name: string; itemId: number | null; fields: FormField[]; status: 'draft' | 'published' | 'retired'; version: number | null; changed: boolean;
   updatedAt: string | null; pdf: { filename: string; size: number; pages: { w: number; h: number }[] } | null; versions: Version[];
+  workflow: Workflow | null;
 }
+interface Person { id: number; name: string; role: string; status: string }
+const SIGN_ROLES: [string, string][] = [['admin', 'Admin'], ['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain']];
+const VIEW_ROLES: [string, string][] = [['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain'], ['auditor', 'Auditor']];
+const emptyWho = (): Who => ({ roles: [], tags: [], users: [] });
+export const defaultWorkflow = (): Workflow => ({ steps: [{ name: 'Examiner', who: { roles: ['admin', 'chief_pilot', 'training_captain'], tags: [], users: [] } }], view: { roles: ['admin', 'training_captain'], tags: [], users: [] }, rules: { notAboutSelf: true, differentPeople: true } });
 
 const TYPES: [FormField['type'], string][] = [['text', 'Text'], ['textarea', 'Long text'], ['date', 'Date'], ['select', 'Choice'], ['grade', 'Grade 1 to 4'], ['checkbox', 'Tick box'], ['signature', 'Signature']];
 const BINDS: [NonNullable<FormField['bind']>, string][] = [['pilot.name', "Pilot's name"], ['pilot.licenceType', 'Licence type'], ['pilot.licenceNumber', 'Licence number'], ['pilot.base', 'Home base'], ['examiner.name', "Examiner's name"], ['today', "Today's date"]];
@@ -83,7 +89,9 @@ function TemplateList() {
 function Editor({ id }: { id: number }) {
   const t = useLoad(() => api.get<Tpl>(`/forms/templates/${id}`), [id]);
   const items = useLoad(() => api.get<TrainingItem[]>('/training'));
-  const [draft, setDraft] = useState<{ name: string; itemId: number | null; fields: FormField[] } | null>(null);
+  const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  const people = useLoad(() => api.get<Person[]>('/users'));
+  const [draft, setDraft] = useState<{ name: string; itemId: number | null; fields: FormField[]; workflow?: Workflow } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search);
@@ -92,10 +100,11 @@ function Editor({ id }: { id: number }) {
     return `${n ? `${n} field${n === 1 ? '' : 's'} read from the form.` : 'No fillable fields were found in this PDF. Add the fields below; answers are printed on a signing record page after the form.'}${q.get('scripts') ? ' Scripts in the PDF (buttons, date formatting) were taken out.' : ''} Check each field, then publish.`;
   });
   const { busy, err, run } = useAction();
-  useEffect(() => { if (t.data) setDraft({ name: t.data.name, itemId: t.data.itemId, fields: t.data.fields }); }, [t.data]);
+  const asDraft = (x: Tpl) => ({ name: x.name, itemId: x.itemId, fields: x.fields, ...(x.workflow ? { workflow: x.workflow } : {}) });
+  useEffect(() => { if (t.data) setDraft(asDraft(t.data)); }, [t.data]);
   if (!t.data || !draft) return <Loading error={t.error} />;
   const tpl = t.data;
-  const dirty = JSON.stringify({ name: tpl.name, itemId: tpl.itemId, fields: tpl.fields }) !== JSON.stringify(draft);
+  const dirty = JSON.stringify(asDraft(tpl)) !== JSON.stringify(draft);
   const setField = (key: string, patch: Partial<FormField>) => setDraft({ ...draft, fields: draft.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) });
   const move = (i: number, d: -1 | 1) => { const f = [...draft.fields]; const j = i + d; if (j < 0 || j >= f.length) return; [f[i], f[j]] = [f[j], f[i]]; setDraft({ ...draft, fields: f }); };
   function addField() {
@@ -154,12 +163,25 @@ function Editor({ id }: { id: number }) {
         </div>
       </section>
 
+      <section className="card col" aria-label="Sign-off steps">
+        <h2>Sign-off steps and who sees it</h2>
+        {!draft.workflow ? (
+          <div className="row between">
+            <span className="small">One step: any examiner fills and signs it, and the pilot may sign on the same tablet. Completed forms are seen by whoever sees the pilot's documents. (This form was set up before sign-off steps.)</span>
+            <button className="btn small" onClick={() => setDraft({ ...draft, workflow: defaultWorkflow() })}>Set up steps and permissions</button>
+          </div>
+        ) : (
+          <StepsEditor wf={draft.workflow} tags={tags.data ?? []} people={(people.data ?? []).filter((p) => p.role !== 'pilot' && p.status !== 'disabled')}
+            onChange={(workflow) => setDraft({ ...draft, workflow, fields: draft.fields.map((f) => ((f.step ?? 0) >= workflow.steps.length ? { ...f, step: workflow.steps.length - 1 } : f)) })} />
+        )}
+      </section>
+
       <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
         <section className="card col" style={{ flex: '1 1 520px' }}>
           <div className="row between"><h2>Fields ({draft.fields.length})</h2><button className="btn small" onClick={addField}>Add a field</button></div>
           {draft.fields.length === 0 && <p className="small muted">No fields yet. Add the questions, tick boxes and signatures the examiner fills in.</p>}
           {draft.fields.map((f, i) => (
-            <FieldRow key={f.key} f={f} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf}
+            <FieldRow key={f.key} f={f} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf} steps={draft.workflow?.steps.map((x) => x.name) ?? []}
               onSelect={() => setSel(f.key)} onChange={(p) => setField(f.key, p)} onMove={(d) => move(i, d)}
               onRemove={() => setDraft({ ...draft, fields: draft.fields.filter((x) => x.key !== f.key) })} />
           ))}
@@ -192,8 +214,8 @@ function Editor({ id }: { id: number }) {
   );
 }
 
-function FieldRow({ f, i, last, selected, fromPdf, onSelect, onChange, onMove, onRemove }: {
-  f: FormField; i: number; last: boolean; selected: boolean; fromPdf: boolean;
+function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, onMove, onRemove }: {
+  f: FormField; i: number; last: boolean; selected: boolean; fromPdf: boolean; steps: string[];
   onSelect: () => void; onChange: (p: Partial<FormField>) => void; onMove: (d: -1 | 1) => void; onRemove: () => void;
 }) {
   return (
@@ -210,11 +232,13 @@ function FieldRow({ f, i, last, selected, fromPdf, onSelect, onChange, onMove, o
       <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
         {f.type === 'select' && <label className="field grow"><span>Choices <span className="hint">separated by commas</span></span><input value={(f.options ?? []).join(', ')} onChange={(e) => onChange({ options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20) })} /></label>}
         {f.type === 'signature' ? (
-          <label className="field"><span>Signed by</span><select value={f.signer ?? 'examiner'} onChange={(e) => onChange({ signer: e.target.value as 'examiner' | 'candidate' })}><option value="examiner">The examiner</option><option value="candidate">The pilot</option></select></label>
+          <label className="field"><span>Signed by</span><select value={f.signer ?? 'examiner'} onChange={(e) => onChange({ signer: e.target.value as 'examiner' | 'candidate' })}><option value="examiner">{steps.length > 1 ? "The step's signer" : 'The examiner'}</option><option value="candidate">The pilot, in person</option></select></label>
         ) : ['text', 'date'].includes(f.type) && (
           <label className="field"><span>Fills itself in with</span><select value={f.bind ?? ''} onChange={(e) => onChange({ bind: (e.target.value || undefined) as FormField['bind'] })}>
             <option value="">Nothing (typed in)</option>{BINDS.filter(([v]) => (f.type === 'date') === (v === 'today')).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         )}
+        {steps.length > 1 && <label className="field"><span>Step</span><select value={f.step ?? 0} onChange={(e) => onChange({ step: Number(e.target.value) || undefined })}>
+          {steps.map((n, k) => <option key={k} value={k}>{k + 1}. {n}</option>)}</select></label>}
         <span className="tiny muted grow">{f.pdfName ? `Field "${f.pdfName}" in the PDF${f.place ? `, page ${f.place.page + 1}` : ''}` : fromPdf ? 'Not on the form: printed on the signing record page' : ''}</span>
         <div className="row" style={{ gap: 4 }}>
           <button className="btn small" aria-label="Move up" disabled={i === 0} onClick={() => onMove(-1)}>↑</button>
@@ -282,6 +306,68 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect }: { id: number; 
             style={{ left: f.place!.x * scale, top: (size.h - f.place!.y - f.place!.h) * scale, width: Math.max(8, f.place!.w * scale), height: Math.max(8, f.place!.h * scale) }}
             onClick={() => onSelect(f.key)} />
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** The form's steps in order, who signs each, who sees completed forms, and the safety rules. */
+function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagInfo[]; people: Person[]; onChange: (w: Workflow) => void }) {
+  const setStep = (i: number, p: Partial<Workflow['steps'][number]>) => onChange({ ...wf, steps: wf.steps.map((x, k) => (k === i ? { ...x, ...p } : x)) });
+  const move = (i: number, d: -1 | 1) => { const s = [...wf.steps]; [s[i], s[i + d]] = [s[i + d], s[i]]; onChange({ ...wf, steps: s }); };
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <p className="small muted" style={{ margin: 0 }}>Each step is filled and signed by one person, in order. The first step's people start the form. Earlier steps lock once signed; the person on a step can send the form back one step with a reason. When the last step is signed the form is filed; on a form with two or more steps, the last signature also approves the record.</p>
+      <ol className="col" style={{ gap: 10, margin: 0, paddingLeft: 18 }}>
+        {wf.steps.map((st, i) => (
+          <li key={i}>
+            <div className="field-row" role="group" aria-label={`Step ${i + 1}`}>
+              <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+                <label className="field grow"><span>Step {i + 1}</span><input value={st.name} maxLength={60} onChange={(e) => setStep(i, { name: e.target.value })} placeholder="e.g. Chief Pilot countersign" /></label>
+                <button className="btn small" aria-label="Move step up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button className="btn small" aria-label="Move step down" disabled={i === wf.steps.length - 1} onClick={() => move(i, 1)}>↓</button>
+                <button className="btn small danger" disabled={wf.steps.length === 1} onClick={() => onChange({ ...wf, steps: wf.steps.filter((_, k) => k !== i) })}>Remove step</button>
+              </div>
+              <WhoPicker label="Signed by" who={st.who} roles={SIGN_ROLES} tags={tags} people={people} onChange={(who) => setStep(i, { who })} />
+            </div>
+          </li>
+        ))}
+      </ol>
+      {wf.steps.length < 5 && <div><button className="btn small" onClick={() => onChange({ ...wf, steps: [...wf.steps, { name: wf.steps.length === 1 ? 'Chief Pilot countersign' : `Step ${wf.steps.length + 1}`, who: emptyWho() }] })}>Add a step</button></div>}
+      <div className="field-row" role="group" aria-label="Who sees completed forms">
+        <b className="small">Who sees completed forms <span className="muted">(Admin always)</span></b>
+        <WhoPicker label="Seen by" who={wf.view} roles={VIEW_ROLES} tags={tags} people={people} onChange={(view) => onChange({ ...wf, view })} />
+      </div>
+      <div className="col" style={{ gap: 4 }}>
+        <label className="check small"><input type="checkbox" checked={wf.rules.notAboutSelf} onChange={(e) => onChange({ ...wf, rules: { ...wf.rules, notAboutSelf: e.target.checked } })} /> Nobody signs a step of a form about themselves</label>
+        <label className="check small"><input type="checkbox" checked={wf.rules.differentPeople} onChange={(e) => onChange({ ...wf, rules: { ...wf.rules, differentPeople: e.target.checked } })} /> One person signs only one step of a form</label>
+      </div>
+    </div>
+  );
+}
+
+/** Roles as tick boxes; tags (used as permission groups) and specific people added from a list. */
+function WhoPicker({ label, who, roles, tags, people, onChange }: { label: string; who: Who; roles: [string, string][]; tags: TagInfo[]; people: Person[]; onChange: (w: Who) => void }) {
+  const toggle = (r: string) => onChange({ ...who, roles: who.roles.includes(r) ? who.roles.filter((x) => x !== r) : [...who.roles, r] });
+  const tagName = (id: number) => tags.find((x) => x.id === id)?.name ?? `Tag ${id}`;
+  const personName = (id: number) => people.find((x) => x.id === id)?.name ?? `Person ${id}`;
+  return (
+    <div className="row" style={{ gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+      <div className="col" style={{ gap: 4 }}>
+        <span className="tiny muted">{label}: roles</span>
+        {roles.map(([v, l]) => <label key={v} className="check small"><input type="checkbox" checked={who.roles.includes(v)} onChange={() => toggle(v)} /> {l}</label>)}
+      </div>
+      <div className="col" style={{ gap: 4, minWidth: 200 }}>
+        <label className="field"><span className="tiny muted">{label}: people with a tag</span>
+          <select aria-label={`${label}: add a tag`} value="" onChange={(e) => { const id = Number(e.target.value); if (id && !who.tags.includes(id)) onChange({ ...who, tags: [...who.tags, id] }); }}>
+            <option value="">Add a tag…</option>{tags.filter((x) => !who.tags.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <div className="chips">{who.tags.map((id) => <button type="button" key={id} className="chip on" aria-label={`Remove tag ${tagName(id)}`} onClick={() => onChange({ ...who, tags: who.tags.filter((x) => x !== id) })}>{tagName(id)} ×</button>)}</div>
+      </div>
+      <div className="col" style={{ gap: 4, minWidth: 200 }}>
+        <label className="field"><span className="tiny muted">{label}: specific people</span>
+          <select aria-label={`${label}: add a person`} value="" onChange={(e) => { const id = Number(e.target.value); if (id && !who.users.includes(id)) onChange({ ...who, users: [...who.users, id] }); }}>
+            <option value="">Add a person…</option>{people.filter((x) => !who.users.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <div className="chips">{who.users.map((id) => <button type="button" key={id} className="chip on" aria-label={`Remove ${personName(id)}`} onClick={() => onChange({ ...who, users: who.users.filter((x) => x !== id) })}>{personName(id)} ×</button>)}</div>
       </div>
     </div>
   );
