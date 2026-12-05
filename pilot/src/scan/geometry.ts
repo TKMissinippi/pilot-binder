@@ -10,8 +10,6 @@ export const insetQuad = (w: number, h: number, f = 0.06): Quad => [
   { x: w * f, y: h * f }, { x: w * (1 - f), y: h * f }, { x: w * (1 - f), y: h * (1 - f) }, { x: w * f, y: h * (1 - f) },
 ];
 
-const polyArea = (q: Pt[]) => Math.abs(q.reduce((s, p, i) => { const n = q[(i + 1) % q.length]; return s + p.x * n.y - n.x * p.y; }, 0)) / 2;
-
 /** Otsu's threshold on 8-bit luminance values. */
 export function otsu(lum: Uint8Array): number {
   const hist = new Array<number>(256).fill(0);
@@ -29,57 +27,6 @@ export function otsu(lum: Uint8Array): number {
     if (between > best) { best = between; thr = t; }
   }
   return thr;
-}
-
-/**
- * Finds a page (a bright, roughly four-sided shape on a darker background) in a small RGBA image.
- * Returns its corners in that image's pixels, or null if nothing convincing was found.
- * Method: Otsu threshold -> largest bright 4-connected region -> its extreme points along the diagonals.
- */
-export function detectPage(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number): Quad | null {
-  const n = w * h;
-  const lum = new Uint8Array(n);
-  for (let i = 0; i < n; i++) lum[i] = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) / 1000;
-  const thr = otsu(lum);
-  const bright = new Uint8Array(n);
-  for (let i = 0; i < n; i++) bright[i] = lum[i] > thr ? 1 : 0;
-
-  // Largest connected bright region (iterative flood fill).
-  const label = new Int32Array(n);
-  const stack = new Int32Array(n);
-  let bestLabel = 0, bestSize = 0, next = 0;
-  for (let s = 0; s < n; s++) {
-    if (!bright[s] || label[s]) continue;
-    next++;
-    let top = 0, size = 0;
-    stack[top++] = s; label[s] = next;
-    while (top) {
-      const p = stack[--top]; size++;
-      const x = p % w, y = (p - x) / w;
-      if (x > 0 && bright[p - 1] && !label[p - 1]) { label[p - 1] = next; stack[top++] = p - 1; }
-      if (x < w - 1 && bright[p + 1] && !label[p + 1]) { label[p + 1] = next; stack[top++] = p + 1; }
-      if (y > 0 && bright[p - w] && !label[p - w]) { label[p - w] = next; stack[top++] = p - w; }
-      if (y < h - 1 && bright[p + w] && !label[p + w]) { label[p + w] = next; stack[top++] = p + w; }
-    }
-    if (size > bestSize) { bestSize = size; bestLabel = next; }
-  }
-  if (bestSize < n * 0.12 || bestSize > n * 0.97) return null;
-
-  // Extreme points: top-left minimises x+y, bottom-right maximises it; top-right maximises x-y, bottom-left minimises it.
-  let tl = { x: 0, y: 0, v: Infinity }, br = { x: 0, y: 0, v: -Infinity }, tr = { x: 0, y: 0, v: -Infinity }, bl = { x: 0, y: 0, v: Infinity };
-  for (let p = 0; p < n; p++) {
-    if (label[p] !== bestLabel) continue;
-    const x = p % w, y = (p - x) / w;
-    const s = x + y, d = x - y;
-    if (s < tl.v) tl = { x, y, v: s };
-    if (s > br.v) br = { x, y, v: s };
-    if (d > tr.v) tr = { x, y, v: d };
-    if (d < bl.v) bl = { x, y, v: d };
-  }
-  const q: Quad = [{ x: tl.x, y: tl.y }, { x: tr.x + 1, y: tr.y }, { x: br.x + 1, y: br.y + 1 }, { x: bl.x, y: bl.y + 1 }];
-  // The four points must enclose most of the region, or the shape was not a page (e.g. a blob of light).
-  if (polyArea(q) < bestSize * 0.8 || polyArea(q) < n * 0.1) return null;
-  return q;
 }
 
 /** Output size for a straightened page: the longer of each pair of opposite edges, capped. */
@@ -151,20 +98,90 @@ export function warp(src: Uint8ClampedArray, sw: number, sh: number, q: Quad, w:
 }
 
 /**
- * "Clean document" look: greyscale, then stretch so the paper is white and the ink is dark
- * (levels from the 2nd and 92nd percentiles), which also removes most shadows' greyness.
+ * The scanned look, as scanner apps do it: the paper's own brightness is measured across the page (it is rarely even:
+ * a shadow from the phone, a lamp to one side) and divided out, so the paper comes out white everywhere and the ink
+ * keeps its contrast.
+ *  - 'document': greyscale, paper white, ink near black, mid-greys pushed darker so text is crisp.
+ *  - 'colour': the same white paper, colours kept (stamps, signatures in blue, photos).
+ * The first version stretched the levels of the whole page at once. Any shadow, a photo on the card, or a bit of
+ * table inside the crop then set the levels for everything, and the page came out grey and washed out.
  */
-export function enhance(px: Uint8ClampedArray): Uint8ClampedArray {
-  const n = px.length / 4;
-  const g = new Uint8Array(n);
-  const hist = new Array<number>(256).fill(0);
-  for (let i = 0; i < n; i++) { const v = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000; g[i] = v; hist[g[i]]++; }
-  const pct = (p: number) => { let acc = 0; for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= n * p) return i; } return 255; };
-  const lo = pct(0.02), hi = Math.max(pct(0.92), lo + 20);
+export function enhance(px: Uint8ClampedArray, w: number, h: number, look: 'document' | 'colour' = 'document'): Uint8ClampedArray {
+  const n = w * h;
+  const L = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
+  const bg = paperLevel(L, w, h);
+  // Ratio to the paper: 1 on paper, lower for ink.
+  const ratio = new Float32Array(n);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) { const r = Math.min(1.2, L[i] / Math.max(bg[i], 1)); ratio[i] = r; hist[Math.min(255, Math.round(r * 212))]++; }
+  // The darkest ink (1st percentile) goes to black, but never lift a page with no real ink into black.
+  let acc = 0, lo = 0;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= n * 0.01) { lo = i / 212; break; } }
+  // Colour keeps its ink as it is (relative to the paper), so a blue signature is not pushed to black.
+  lo = look === 'colour' ? 0 : Math.min(lo, 0.45);
+  const white = 0.86; // within 14% of the paper's brightness: paper
   const out = new Uint8ClampedArray(px.length);
   for (let i = 0; i < n; i++) {
-    const v = Math.max(0, Math.min(255, ((g[i] - lo) * 255) / (hi - lo)));
-    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = v; out[i * 4 + 3] = 255;
+    const t = Math.max(0, Math.min(1, (ratio[i] - lo) / (white - lo)));
+    const o = i * 4;
+    if (look === 'document') {
+      const v = 255 * Math.pow(t, 1.6);
+      out[o] = out[o + 1] = out[o + 2] = v;
+    } else {
+      // Each colour scaled by the same factor as its brightness, so hues stay and the paper turns white.
+      const k = (255 * Math.pow(t, 1.25)) / Math.max(L[i], 1);
+      out[o] = px[o] * k; out[o + 1] = px[o + 1] * k; out[o + 2] = px[o + 2] * k;
+    }
+    out[o + 3] = 255;
+  }
+  return out;
+}
+
+/**
+ * The paper's brightness at each pixel: the bright end of each small block (ink is dark, paper is bright), spread
+ * over neighbouring blocks so a block that is all ink or photo borrows from the paper around it, then smoothed.
+ */
+export function paperLevel(L: Float32Array, w: number, h: number): Float32Array {
+  const B = Math.max(8, Math.round(Math.max(w, h) / 40));
+  const gw = Math.ceil(w / B), gh = Math.ceil(h / B);
+  let grid = new Float32Array(gw * gh);
+  const hist = new Uint32Array(256);
+  for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) {
+    hist.fill(0);
+    let cnt = 0;
+    const x1 = Math.min(w, (bx + 1) * B), y1 = Math.min(h, (by + 1) * B);
+    for (let y = by * B; y < y1; y += 2) for (let x = bx * B; x < x1; x += 2) { hist[L[y * w + x] | 0]++; cnt++; }
+    let acc = 0, v = 255;
+    for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= cnt * 0.1) { v = i; break; } } // 90th percentile
+    grid[by * gw + bx] = v;
+  }
+  // Spread the bright values (a 5x5 maximum), then smooth twice (a 3x3 mean): dark blocks take the paper around them.
+  const pass = (f: (vals: number[]) => number, r: number) => {
+    const g2 = new Float32Array(gw * gh);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const vals: number[] = [];
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < gw && yy < gh) vals.push(grid[yy * gw + xx]);
+      }
+      g2[y * gw + x] = f(vals);
+    }
+    grid = g2;
+  };
+  pass((v) => Math.max(...v), 2);
+  pass((v) => v.reduce((a, b) => a + b, 0) / v.length, 1);
+  pass((v) => v.reduce((a, b) => a + b, 0) / v.length, 1);
+  // Bilinear from block centres to every pixel.
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const gy = Math.min(gh - 1, Math.max(0, (y + 0.5) / B - 0.5)), y0 = Math.floor(gy), y1 = Math.min(gh - 1, y0 + 1), fy = gy - y0;
+    for (let x = 0; x < w; x++) {
+      const gx = Math.min(gw - 1, Math.max(0, (x + 0.5) / B - 0.5)), x0 = Math.floor(gx), x1 = Math.min(gw - 1, x0 + 1), fx = gx - x0;
+      const top = grid[y0 * gw + x0] * (1 - fx) + grid[y0 * gw + x1] * fx;
+      const bot = grid[y1 * gw + x0] * (1 - fx) + grid[y1 * gw + x1] * fx;
+      out[y * w + x] = top * (1 - fy) + bot * fy;
+    }
   }
   return out;
 }
