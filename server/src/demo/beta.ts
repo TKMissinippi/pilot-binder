@@ -34,9 +34,21 @@ const OPEN = ['/healthz', '/beta/access', '/missinippi-logo.png', '/favicon.ico'
 /** Seeds the demo on a fresh disk. Returns false when there is already data (a restart keeps it). */
 export async function prepareBeta(ctx: AppContext) {
   const n = (ctx.db.prepare('SELECT COUNT(*) AS n FROM pilots').get() as { n: number }).n;
-  if (n) return false;
+  if (n) { m365Admin(ctx); return false; }
   await seed(ctx);
   return true;
+}
+
+/** With PB_BETA_ALLOW_M365: the Microsoft account that is the beta's admin, there on every start and after a reset.
+ *  It has no password; it signs in with Microsoft only (matched by email on first sign-in). */
+function m365Admin(ctx: AppContext) {
+  const m = ctx.cfg.beta?.m365;
+  if (!m) return;
+  const ex = ctx.db.prepare('SELECT id, role, status FROM users WHERE email = ?').get(m.admin) as { id: number; role: string; status: string } | undefined;
+  if (!ex) {
+    ctx.db.prepare("INSERT INTO users (email, name, role, status) VALUES (?, 'Microsoft test admin', 'admin', 'active')").run(m.admin);
+    audit(ctx.db, { actorLabel: 'system', action: 'beta.m365_admin', detail: { email: m.admin } });
+  } else if (ex.role !== 'admin' || ex.status !== 'active') ctx.db.prepare("UPDATE users SET role = 'admin', status = 'active' WHERE id = ?").run(ex.id);
 }
 
 /** Wipes every table and document and seeds the demo again. Everyone is signed out. */
@@ -72,6 +84,7 @@ async function seed(ctx: AppContext) {
   await seedDemo(ctx.db, ctx.key);
   await addSampleDocuments(ctx);
   await ctx.docs.flushPending(1000);
+  m365Admin(ctx);
   ctx.text?.kick(); // read the sample documents' text, so searching inside documents works in the demo
 }
 
@@ -125,6 +138,7 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   const gateValue = crypto.createHmac('sha256', code).update('pilot-binder-beta-v1').digest('base64url');
   const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
   const codeHash = hash(code);
+  const BANNER = banner(!!ctx.cfg.beta!.m365);
   const hasPass = (req: FastifyRequest) => {
     const v = req.cookies[gateName];
     return !!v && v.length === gateValue.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(gateValue));
@@ -180,7 +194,8 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   app.get('/beta/reset', async (req, reply) => {
     const a = adminOf(req);
     if (!a) return page(reply, 'Reset the demo data', `<p>Only the demo admin can reset the beta. <a href="/">Sign in</a> as <b>admin@demo.local</b>, then come back to this page (or use the link in the banner).</p>`);
-    return page(reply, 'Reset the demo data', `<p>This puts the beta back to the original demo data: every change, upload and sign-in made since is wiped, and everyone is signed out. It takes a few seconds.</p>
+    return page(reply, 'Reset the demo data', `<p>This puts the beta back to the original demo data: every change, upload and sign-in made since is wiped, and everyone is signed out. It takes a few seconds.</p>${ctx.cfg.beta!.m365 ? `
+      <p>Microsoft 365 test settings: the Microsoft admin account (${ctx.cfg.beta!.m365.admin}) is kept. Files already in the SharePoint test folder are not deleted: empty that folder in SharePoint if you want it clean.</p>` : ''}
       <form method="post" action="/beta/reset"><input type="hidden" name="t" value="${resetToken(req)}"><button class="btn danger" type="submit">Reset the demo data</button> <a class="btn" href="/">Cancel</a></form>`);
   });
   app.post('/beta/reset', strict, async (req, reply) => {
@@ -209,7 +224,7 @@ async function asString(payload: unknown): Promise<string | null> {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-const BANNER = `<div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data. Made-up pilots only; please don't enter real records. <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a> · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a></div>`;
+export const banner = (m365: boolean) => `<div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data. Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''} <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a> · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a></div>`;
 
 function accessForm(next: string, error: string) {
   return `<p>This is the <b>beta</b> of Missinippi Airways' Pilot Binder, with made-up demo data. Enter the access code you were given.</p>
