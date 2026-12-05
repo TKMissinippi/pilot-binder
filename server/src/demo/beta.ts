@@ -67,16 +67,19 @@ export async function resetBeta(ctx: AppContext, by: string) {
   } finally {
     db.pragma('foreign_keys = ON');
   }
-  for (const dir of ['files', 'staging', 'mirror', 'scan', 'tmp']) {
-    const p = path.join(cfg.dataDir, dir);
-    fs.rmSync(p, { recursive: true, force: true });
-    fs.mkdirSync(p, { recursive: true });
-  }
+  // Empty the folders but keep them: on Render the backup folder's parent (/data) belongs to root, so removing the
+  // folder itself failed after the tables were wiped, and nobody could sign in until a restart.
+  for (const dir of ['files', 'staging', 'mirror', 'scan', 'tmp']) emptyDir(path.join(cfg.dataDir, dir));
   // Backups copy documents by id, and the new demo reuses the ids: start the backups afresh too.
-  fs.rmSync(cfg.backupDir, { recursive: true, force: true });
-  fs.mkdirSync(cfg.backupDir, { recursive: true });
+  emptyDir(cfg.backupDir);
   await seed(ctx);
   audit(db, { actorLabel: by, action: 'beta.reset', detail: {} });
+}
+
+/** Removes what is inside a folder but keeps the folder itself, so it works where the app may not write to the parent. */
+function emptyDir(dir: string) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const e of fs.readdirSync(dir)) fs.rmSync(path.join(dir, e), { recursive: true, force: true });
 }
 
 async function seed(ctx: AppContext) {

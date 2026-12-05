@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { loadConfig } from '../src/config.js';
@@ -179,7 +181,14 @@ describe('hosted beta', () => {
     r = await app.inject({ method: 'POST', url: '/beta/reset', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: admin }, payload: 't=wrong' });
     expect(r.statusCode).toBe(302);
     expect((db.prepare('SELECT name FROM pilots WHERE id = 1').get() as any).name).toBe('Changed Name');
+    // The reset empties the backup folder but keeps the folder itself (its parent may not be writable, as on Render).
+    const backupDir = t!.ctx.cfg.backupDir;
+    fs.mkdirSync(backupDir, { recursive: true });
+    fs.writeFileSync(path.join(backupDir, 'old.bak'), 'x');
+    const folderId = fs.statSync(backupDir).ino;
     r = await app.inject({ method: 'POST', url: '/beta/reset', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: admin }, payload: `t=${encodeURIComponent(token)}` });
+    expect(fs.statSync(backupDir).ino).toBe(folderId);
+    expect(fs.existsSync(path.join(backupDir, 'old.bak'))).toBe(false);
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain('back to the original demo data');
     expect((db.prepare("SELECT COUNT(*) n FROM pilots WHERE name = 'Changed Name'").get() as any).n).toBe(0);
@@ -190,5 +199,7 @@ describe('hosted beta', () => {
     expect((db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'beta.reset'").get() as any).n).toBe(1);
     // The audit log is append-only again after the reset.
     expect(() => db.prepare('DELETE FROM audit_log').run()).toThrow(/append-only/);
+    // The demo accounts work again straight after the reset.
+    for (const e of ['admin@demo.local', 'chief@demo.local', 'pilot1@demo.local']) expect(await signIn(await open(), e)).toBeTruthy();
   });
 });
