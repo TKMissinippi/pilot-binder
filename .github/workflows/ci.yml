@@ -2,6 +2,7 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
+  workflow_call:   # the scheduled full run (scheduled.yml) reuses these jobs
 permissions: { contents: read }
 jobs:
   test:

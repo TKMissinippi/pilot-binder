@@ -36,6 +36,27 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 
 The phone app's own screens (scanner, offline, push) have their own flows: `npm run e2e -w pilot`.
 
+## Many people at once (stress test)
+
+`node e2e/stress/stress.mjs` (after `npm run build`) starts its own throwaway server with made-up pilots and
+staff, then has them all use it together: everyone signs in within a few seconds, every pilot sends three
+scans at once while staff browse and approve, several admins approve the same item at the same moment, two
+admins change the same pilot's tags at once, pilots double-tap Send, and then a stretch of ordinary use with the
+nightly backup and the reminders running underneath. Afterwards it checks the data itself: nothing approved
+twice, training in step with tags, every document stored and readable, the audit chain and the database file
+intact. Report: `e2e/.state/stress/report.md`.
+
+| Option | |
+|---|---|
+| `--scale 1` | the real size: 50 pilots, 5 admins and chief pilots, 4 training captains. `--scale 5` is five times that |
+| `--shared-ip` | everyone comes from one network address, like a crew room on one Wi-Fi |
+| `--steady 90` | seconds of ordinary use at the end |
+
+It passes when there are no server errors, nobody is turned away, 95% of screens load within 2 seconds, the
+server never stalls for more than 3 seconds, and every data check holds. The scheduled full run
+(`.github/workflows/scheduled.yml`, every 12 hours) runs it at the real size, at 3 times the size and from one
+shared network.
+
 ## The improvement loop
 
 Run everything, fix each failure at its cause (not in the test, unless the test was wrong), run everything

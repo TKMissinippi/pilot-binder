@@ -10,7 +10,7 @@ import type { AppContext } from '../context.js';
 import { getSettings } from '../lib/settings.js';
 import { runReminders, retryFailedEmails, undeliveredEmails, staleApprovals } from '../lib/reminders.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
-import { createBackup, verifyBackup } from '../lib/backup.js';
+import { createBackup, verifyBackupPaced } from '../lib/backup.js';
 import { audit } from '../security/audit.js';
 import path from 'node:path';
 import { collectSecurityAlerts } from '../lib/securityAlerts.js';
@@ -80,7 +80,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
     } catch (e) { problems.push(`Reconcile failed: ${(e as Error).message}`); }
     try {
       const b = await createBackup(db, { dataDir: ctx.cfg.dataDir, backupDir: ctx.cfg.backupDir, key: ctx.key, storage: ctx.cfg.storage.kind, keepDays: s.backupKeepDays });
-      const v = verifyBackup({ backupDir: ctx.cfg.backupDir, key: ctx.key, scratchDir: path.join(ctx.cfg.dataDir, 'tmp'), stamp: b.stamp });
+      const v = await verifyBackupPaced({ backupDir: ctx.cfg.backupDir, key: ctx.key, scratchDir: path.join(ctx.cfg.dataDir, 'tmp'), stamp: b.stamp });
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ...b, ok: v.ok, verified: v.ok, checks: v.checks }));
       audit(db, { actorLabel: 'system:backup', action: v.ok ? 'backup.verified' : 'backup.verify_failed', detail: { stamp: b.stamp, docs: b.docs, checks: v.checks.filter((c) => !c.ok) } });
       if (!v.ok) problems.push(`Backup ${b.stamp} failed its trial restore: ${v.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);

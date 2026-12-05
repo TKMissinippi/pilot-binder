@@ -9,6 +9,7 @@
 // check, and every document decrypted and compared with its SHA-256. The nightly job runs it on every new
 // snapshot and the result is shown on the admin dashboard. The master key is NOT in the backup: keep a copy
 // of it somewhere else (see docs/OPERATIONS.md), or the backups cannot be read.
+import { breathe } from './pace.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -39,19 +40,36 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
   const plainDb = path.join(work, `backup-${stamp}.db`);
   try {
     await db.backup(plainDb); // consistent online copy, even while the app is writing
+    // Everything the manifest says about the data (documents, row counts, audit head) is read from that copy, not
+    // the live database: people keep saving while the documents are copied, and a manifest that mixed the two
+    // failed its own trial restore ("row counts"), found by the stress test.
+    const snap = new Database(plainDb, { readonly: true });
+    let rows: any[]; let counts: Record<string, number>; let head: { id: number; hash: string } | undefined;
+    try {
+      rows = snap.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents ORDER BY id').all() as any[];
+      counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (snap.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
+      head = snap.prepare('SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1').get() as { id: number; hash: string } | undefined;
+    } finally { snap.close(); }
     const enc = encryptBuffer(o.key, fs.readFileSync(plainDb));
     const tmpSnap = path.join(snapsDir, `.tmp-${stamp}`);
     fs.mkdirSync(tmpSnap, { recursive: true });
     writeAtomic(path.join(tmpSnap, 'binder.db.pbe'), enc);
 
-    const rows = db.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents ORDER BY id').all() as any[];
     const docs: Manifest['docs'] = [];
     let copied = 0, bytes = enc.length;
-    for (const d of rows) {
-      let src: string | null = null; let origin: Manifest['docs'][number]['origin'] = 'mirror';
-      if (d.state === 'staged') { src = path.join(o.dataDir, 'staging', `${d.id}.pbe`); origin = 'staging'; }
-      else if (d.store === 'local') { src = path.join(o.dataDir, 'files', d.storage_ref); origin = 'files'; }
-      else if (d.mirrored) { src = path.join(o.dataDir, 'mirror', `${d.id}.pbe`); origin = 'mirror'; }
+    const locate = (d: any): { src: string | null; origin: Manifest['docs'][number]['origin'] } =>
+      d.state === 'staged' ? { src: path.join(o.dataDir, 'staging', `${d.id}.pbe`), origin: 'staging' }
+        : d.store === 'local' ? { src: path.join(o.dataDir, 'files', d.storage_ref), origin: 'files' }
+        : d.mirrored ? { src: path.join(o.dataDir, 'mirror', `${d.id}.pbe`), origin: 'mirror' }
+        : { src: null, origin: 'mirror' };
+    for (let d of rows) {
+      await breathe(); // let people's requests through between documents
+      let { src, origin } = locate(d);
+      // Sent on to the store since the copy was taken: the same file, now in its new place.
+      if (!src || !fs.existsSync(src)) {
+        const now = db.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents WHERE id = ?').get(d.id);
+        if (now) { d = now; ({ src, origin } = locate(d)); }
+      }
       if (!src || !fs.existsSync(src)) continue; // reconcile reports anything missing
       const file = `docs/${d.id}.pbe`;
       const dest = path.join(o.backupDir, file);
@@ -60,8 +78,6 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
       bytes += data.length;
       docs.push({ id: d.id, file, sha256: sha256(data), origin, ref: d.storage_ref });
     }
-    const counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
-    const head = db.prepare('SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1').get() as { id: number; hash: string } | undefined;
     const m: Omit<Manifest, 'hmac'> = { format: 1, createdAt: nowIso(), stamp, dbFile: 'binder.db.pbe', dbSha256: sha256(enc), storage: o.storage, docs, counts, auditHead: head ?? null };
     writeAtomic(path.join(tmpSnap, 'manifest.json'), JSON.stringify({ ...m, hmac: sign(o.key, m) }, null, 1));
     fs.renameSync(tmpSnap, path.join(snapsDir, stamp));
@@ -102,8 +118,19 @@ export function readManifest(backupDir: string, stamp: string, key: Buffer): Man
 
 export interface VerifyReport { ok: boolean; stamp: string; checks: { name: string; ok: boolean; detail: string }[] }
 
+type VerifyOpts = { backupDir: string; key: Buffer; scratchDir: string; stamp?: string };
+
 /** A full trial restore into a scratch folder, then checks. Nothing in the live data is touched. */
-export function verifyBackup(o: { backupDir: string; key: Buffer; scratchDir: string; stamp?: string }): VerifyReport {
+export function verifyBackup(o: VerifyOpts): VerifyReport {
+  const steps = verifySteps(o);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; }
+}
+/** The same, pausing between documents so the running server keeps answering people (the nightly job uses this). */
+export async function verifyBackupPaced(o: VerifyOpts): Promise<VerifyReport> {
+  const steps = verifySteps(o);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; await breathe(); }
+}
+function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
   const stamp = o.stamp ?? listSnapshots(o.backupDir).at(-1);
   if (!stamp) return { ok: false, stamp: '', checks: [{ name: 'snapshot', ok: false, detail: 'No backups found' }] };
   const checks: VerifyReport['checks'] = [];
@@ -128,6 +155,7 @@ export function verifyBackup(o: { backupDir: string; key: Buffer; scratchDir: st
       const expected = new Map((rdb.prepare('SELECT id, sha256 FROM documents').all() as { id: number; sha256: string }[]).map((d) => [d.id, d.sha256]));
       let good = 0; const bad: string[] = [];
       for (const d of m.docs) {
+        yield;
         try {
           const data = fs.readFileSync(path.join(o.backupDir, d.file));
           if (sha256(data) !== d.sha256) { bad.push(`${d.id}: copy changed`); continue; }

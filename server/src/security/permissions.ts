@@ -77,9 +77,23 @@ export function makePolicy(db: DB, opts: { pilotsCanSeeDocs: () => boolean }) {
     return false;
   }
 
+  /** For a training captain reading many items: which items their fleet and role let them see, worked out once
+   *  (the same rule as captainCoversItem). The pilot side is checked separately with pilot.view. */
+  function captainItems(a: Actor): (itemId: number) => boolean {
+    const personal = new Map((db.prepare('SELECT id, personal FROM training_items').all() as { id: number; personal: number }[]).map((r) => [r.id, !!r.personal]));
+    const fleets = new Map<number, string[]>();
+    for (const r of db.prepare('SELECT DISTINCT it.item_id, t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE t.fleet IS NOT NULL').all() as { item_id: number; fleet: string }[])
+      (fleets.get(r.item_id) ?? fleets.set(r.item_id, []).get(r.item_id)!).push(r.fleet);
+    return (itemId) => {
+      if (!personal.has(itemId) || personal.get(itemId)) return false;
+      const f = fleets.get(itemId) ?? [];
+      return f.length === 0 || f.includes(a.fleet!);
+    };
+  }
+
   function assert(a: Actor, action: Action, ctx: Ctx = {}) {
     if (!can(a, action, ctx)) throw new Forbidden(`Not allowed: ${action}`);
   }
-  return { can, assert };
+  return { can, assert, captainItems };
 }
 export type Policy = ReturnType<typeof makePolicy>;

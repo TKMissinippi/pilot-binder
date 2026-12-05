@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
 import type { AppContext } from './context.js';
 import { getSession, actorFor } from './security/auth.js';
+import { personKey } from './security/limits.js';
 import { MAX_BYTES } from './lib/documents.js';
 import { authRoutes } from './routes/auth.js';
 import { adminRoutes } from './routes/admin.js';
@@ -69,7 +70,8 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   app.addHook('onSend', async (_req, reply) => {
     reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()');
   });
-  await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
+  // Counted per signed-in session, or per address before sign-in (security/limits.ts explains why).
+  await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName) });
   await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
 
   app.decorate('ctx', ctx);

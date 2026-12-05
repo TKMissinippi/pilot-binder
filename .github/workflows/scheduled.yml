@@ -1,0 +1,58 @@
+# Every 12 hours on main: the whole test suite, the security checks and the multi-user stress test, as if the
+# binder were in constant use. A failure opens an issue labelled scheduled-test-failure, which the build's
+# fix flow picks up (not assigned to anyone, so it sends no personal alert); a later passing run closes it. Every run adds a line to TEST-HISTORY.md on the test-history branch.
+#   tests      type checks, server and phone-app unit tests, build, production dependency audit   (ci.yml)
+#   e2e        64 end-to-end tests through the browser and the API, then the phone and iPad flows   (ci.yml)
+#   security   secrets in history, all dependencies, registry signatures                            (security.yml)
+#   stress     e2e/stress at the real size (50 pilots) and at 3 times that, then from one shared network
+# Run it by hand: Actions > Scheduled full test run > Run workflow.
+name: Scheduled full test run
+on:
+  schedule: [{ cron: "23 5,17 * * *" }]   # 05:23 and 17:23 UTC (11:23 pm and 11:23 am Winnipeg); within the free Actions minutes
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: scheduled-full-run, cancel-in-progress: false }
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  security:
+    uses: ./.github/workflows/security.yml
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Real size (50 pilots, 11 staff)
+        run: node e2e/stress/stress.mjs --scale 1 --steady 90 --out-name scale-1
+      # A hosted runner has 2 to 4 processor cores shared with the load generator itself, so at 3 times the
+      # size "slow" means 95% of screens over 3 s or a 5 s stall rather than 2 s and 3 s.
+      - name: Three times the real size
+        if: success() || failure()
+        run: node e2e/stress/stress.mjs --scale 3 --steady 90 --out-name scale-3 --p95-limit 3000 --stall-limit 5000
+      - name: Everyone from one shared network (a crew room's Wi-Fi)
+        if: success() || failure()
+        run: node e2e/stress/stress.mjs --scale 1 --steady 45 --shared-ip --out-name shared-network
+      - name: Summary
+        if: always()
+        run: cat e2e/.state/stress-*/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: stress-reports, path: "e2e/.state/stress-*/report.*", retention-days: 30 }
+
+  report:
+    needs: [ci, security, stress]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: { contents: write, issues: write }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Record the result and raise or close the alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/scheduled-report.mjs
