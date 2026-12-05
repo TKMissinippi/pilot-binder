@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (check forms on a tablet, form wizard phase 10)
+- **Grades 1 to 4** are four big buttons side by side (the number, and "Standard" or "Below standard" under it) instead of a drop-down: one tap a question instead of opening a list for each of the 11 PPC manoeuvres. Tapping the chosen grade again clears it; the arrow keys move between grades. Same on the pilot app's form to sign, and read-only on later steps.
+- **Form editor on an iPad**: the form comes first at the full width, above the list of fields, instead of 18 fields down the page; drawing a box for a field brings the form into view. Laptops keep the form beside the list.
+- **One signature box** fills the width instead of half of it when the form has no second signer (e.g. the chief's countersign).
+- **With a finger**, the corner handles that resize a box on the form are bigger, and grade buttons are 56px tall.
+
+### Fixed (check forms on a tablet)
+- The "Renews this binder item" drop-down ran past the right edge of the card on an iPad when an item's name was long. Drop-downs now stay inside their box and cut the name short with "…".
+
 ### Changed (office screens decluttered, from the 5 December audit)
 - **Dashboard**: IT items (backups, storage, master key) are one line, "N server items for IT to look at", pointing to Admin tools, instead of a red box mixing them with approvals. Approvals waiting are a blue link to the queue. The status column is gone: the date's "in 27 days" is coloured instead.
 - **Binder**: rows no longer repeat "Required because of… · filed by…" and "v1" (both are in History). Add record is blue only on rows that need action. A key explains the section dots. No red "Not done" tag on a binder still being filled (also in the Library): the bar says it.
