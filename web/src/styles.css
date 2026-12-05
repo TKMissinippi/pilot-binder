@@ -204,3 +204,9 @@ table.list .cell-select { min-height: 34px; padding: 4px 8px; border: 1px solid 
 table.list td.actions { width: 1%; }
 table.list td.actions > div { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; }
 .tool-list.attention .tool-row { align-items: start; } .tool-list.attention .dot { margin-top: 6px; }
+/* Approval queue list: tick box and text side by side; long names wrap beside the box, never under it. */
+.queue-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 10px; border-top: 1px solid var(--soft); border-radius: 8px; }
+.queue-row:first-of-type { border-top: 0; }
+.queue-row.on { background: #F0F5FF; box-shadow: inset 3px 0 0 var(--accent); }
+.queue-row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
+.queue-row > button { flex: 1 1 auto; min-width: 0; border: 0; background: none; text-align: left; cursor: pointer; padding: 0; color: var(--ink); font: inherit; overflow-wrap: anywhere; }
