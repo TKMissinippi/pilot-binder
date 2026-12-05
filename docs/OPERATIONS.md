@@ -61,7 +61,8 @@ Do this if the key may have been exposed, or on the company's rotation schedule.
 | TLS certificate | `config\tls` | Browsers refuse the site. |
 | Sign-in app credential (certificate or secret) | Entra app "Pilot Binder sign-in" | Microsoft sign-in fails; email and password still work if enabled. |
 | Storage app credential | Entra app "Pilot Binder storage" | Uploads queue on the server and the nightly check alerts; nothing is lost. |
-| SMTP password | `pilot-binder.env` | Reminders and invites stop; in-app notices continue. |
+| Storage app credential, when used for email (`PB_MAIL_FROM_GRAPH`) | Entra app "Pilot Binder storage" | Same credential as storage: reminders and invites also fail and are retried hourly; in-app notices continue. |
+| SMTP password (only if you use SMTP instead of Graph) | `pilot-binder.env` | Reminders and invites stop; in-app notices continue. |
 
 Restart the service after changing any of them.
 

@@ -8,6 +8,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 | Found in | Problem | Fix |
 |---|---|---|
+| CI | The registry-signature check kept failing on packages that were fine: `npm audit signatures` reads provenance attestations and Sigstore's root through registry caches that are sometimes stale (npm/cli#10300), and retries 20 s apart did not always outlast them (PR 18, lru-cache@11.5.4). | The gate is now scripts/verify-registry-signatures.mjs: every lockfile package's registry signature is verified against keys pinned in the repo (scripts/npm-registry-keys.json), and the signed integrity must equal the lockfile's. Tested to fail on an edited integrity, a non-registry URL, a bad signature and an unknown key. `npm audit signatures` still runs, report-only. |
 | CI | A dashboard test failed every evening from 6 PM to midnight Winnipeg time: it worked out "10 days from now" from the UTC date, while the app (correctly) counts from the company's date. The app was right. | The test counts from the company's date. The once-a-day audit-chain alert now also uses the company's date. |
 | Build | Saving a tag without every field silently turned a combined tag back into an independent one (zod `.partial()` still applied defaults). | Tag updates use their own schema with no defaults. |
 | Build | Saving one setting reset every other setting to its default, for the same reason. | Only the settings actually sent are changed; test added. |
@@ -54,7 +55,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 | CI | The signature check failed again on main with EMISSINGSIGNATUREKEY ("lru-cache@11.5.4 has attestations but no corresponding public key(s)") while the same lockfile passed on its PR minutes earlier: a CDN edge served a stale copy of that package's attestations, and npm caches it (npm/cli#10300). | scripts/audit-signatures.mjs runs the check up to 3 times, 20 s apart, each with a fresh npm cache and the Sigstore root fetched first. A real problem fails all 3 and fails the job; a passing retry still shows the earlier failure as a warning. |
 
 ### Added
+- Hosted beta for showing and testing (docs/BETA.md): made-up demo data with sample PDF certificates, an access code before anything else, a BETA banner on every page, demo sign-ins for every role, and a reset for the demo admin. Render Blueprint (render.yaml) and a CI job that builds and checks the beta image.
 
+- Email through Microsoft Graph (`PB_MAIL_FROM_GRAPH`): reminders and invites are sent as one mailbox with the storage app's certificate, no SMTP password. Exchange RBAC for Applications limits it to that mailbox (INSTALL step 4b). SMTP still works.
 - Admin web app: dashboard, library with quick filters, more filters and saved views, binder by section, approval queue, crew currency, training, tags and positions, reminders, users, import, settings and storage health, audit log, check forms with signatures.
 - Missinippi Airways logo in the apps; home-screen icons.
 - Deployment: configuration example, Windows service (WinSW), install and upgrade script, admin command wrapper (`pb.ps1`), Docker, Windows release package with checksums, CI.

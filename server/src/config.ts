@@ -15,12 +15,14 @@ export interface Config {
   tlsCert?: string;         // optional: serve HTTPS directly
   tlsKey?: string;
   smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
+  graphMail?: { from: string; graph: GraphCredentials }; // email through Microsoft Graph sendMail (recommended on Microsoft 365)
   timezone: string;
   devInsecureCookies: boolean; // only for local testing over http
   storage: StorageConfig;
   entra?: EntraConfig;      // optional: sign in with the company's Microsoft 365 accounts (their MFA applies)
   authModes: ('local' | 'entra')[];
   avScan: { mode: 'off' | 'defender' | 'command'; command?: string }; // virus scan of uploads (lib/scan.ts)
+  beta?: { accessCode: string }; // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset). See demo/beta.ts.
 }
 
 // Where documents go. SharePoint is the primary store in production; 'local' keeps encrypted files on the
@@ -59,10 +61,8 @@ function required(name: string): string {
   return v;
 }
 
-function loadStorage(): StorageConfig {
-  const kind = env('PB_STORAGE') ?? 'local';
-  if (kind === 'local') return { kind };
-  if (kind !== 'sharepoint') throw new Error('PB_STORAGE must be "sharepoint" or "local".');
+/** The app registration the server uses for Microsoft Graph (SharePoint storage and email). */
+function loadGraphCreds(what: string): GraphCredentials {
   const graph: GraphCredentials = {
     tenantId: required('PB_GRAPH_TENANT_ID'),
     clientId: required('PB_GRAPH_CLIENT_ID'),
@@ -73,7 +73,24 @@ function loadStorage(): StorageConfig {
     graphBase: env('PB_GRAPH_BASE') ?? 'https://graph.microsoft.com/v1.0',
   };
   if (!graph.clientSecret && !(graph.certPath && graph.certThumbprint))
-    throw new Error('SharePoint storage needs PB_GRAPH_CERT_KEY_FILE + PB_GRAPH_CERT_THUMBPRINT (preferred) or PB_GRAPH_CLIENT_SECRET.');
+    throw new Error(`${what} needs PB_GRAPH_CERT_KEY_FILE + PB_GRAPH_CERT_THUMBPRINT (preferred) or PB_GRAPH_CLIENT_SECRET.`);
+  return graph;
+}
+
+/** PB_MAIL_FROM_GRAPH: the mailbox reminders are sent from, through Graph sendMail (no SMTP password). */
+function loadGraphMail(): Config['graphMail'] {
+  const from = env('PB_MAIL_FROM_GRAPH');
+  if (!from) return undefined;
+  if (env('PB_SMTP_HOST')) throw new Error('Choose one way to send email: PB_MAIL_FROM_GRAPH (Microsoft Graph) or PB_SMTP_HOST (SMTP), not both.');
+  if (!/^[^@\s]+@[^@\s]+$/.test(from)) throw new Error('PB_MAIL_FROM_GRAPH must be the sending mailbox, for example pilotbinder@example.ca.');
+  return { from, graph: loadGraphCreds('Email through Microsoft Graph') };
+}
+
+function loadStorage(): StorageConfig {
+  const kind = env('PB_STORAGE') ?? 'local';
+  if (kind === 'local') return { kind };
+  if (kind !== 'sharepoint') throw new Error('PB_STORAGE must be "sharepoint" or "local".');
+  const graph = loadGraphCreds('SharePoint storage');
   return {
     kind,
     graph,
@@ -134,14 +151,25 @@ export function parseTrustProxy(v: string | undefined): boolean | number | strin
   return t;
 }
 
+/** The hosted beta only ever runs on made-up data: it refuses anything that could reach real records or accounts. */
+function loadBeta(cfg: Config): { accessCode: string } {
+  const accessCode = (process.env.PB_BETA_ACCESS_CODE ?? '').trim();
+  if (accessCode.length < 8) throw new Error('PB_BETA=true needs PB_BETA_ACCESS_CODE (8 characters or more): the code people type to open the beta.');
+  if (process.env.PB_ENV === 'production') throw new Error('PB_BETA=true is refused when PB_ENV=production.');
+  if (cfg.storage.kind !== 'local') throw new Error('The beta keeps demo files on its own disk: set PB_STORAGE=local.');
+  if (cfg.entra || cfg.authModes.includes('entra')) throw new Error('The beta does not use Microsoft sign-in: remove the PB_ENTRA_* settings.');
+  if (cfg.smtp || cfg.graphMail) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings.');
+  return { accessCode };
+}
+
 export function loadConfig(overrides: Partial<Config> = {}): Config {
   const dataDir = path.resolve(process.env.PB_DATA_DIR ?? './data');
   const cfg: Config = {
     dataDir,
     backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
-    port: Number(process.env.PB_PORT ?? 8443),
+    port: Number(process.env.PB_PORT ?? process.env.PORT ?? 8443),
     host: process.env.PB_HOST ?? '127.0.0.1',
-    publicUrl: process.env.PB_PUBLIC_URL ?? 'https://localhost:8443',
+    publicUrl: process.env.PB_PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? 'https://localhost:8443',
     masterKey: overrides.masterKey ?? readKey(),
     trustProxy: parseTrustProxy(process.env.PB_TRUST_PROXY),
     tlsCert: process.env.PB_TLS_CERT,
@@ -154,6 +182,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
       pass: process.env.PB_SMTP_PASS,
       from: process.env.PB_SMTP_FROM ?? 'Pilot Binder <no-reply@localhost>',
     } : undefined,
+    graphMail: 'graphMail' in overrides ? overrides.graphMail : loadGraphMail(),
     timezone: process.env.PB_TIMEZONE ?? 'America/Winnipeg',
     devInsecureCookies: process.env.PB_DEV_INSECURE_COOKIES === 'true',
     storage: overrides.storage ?? loadStorage(),
@@ -169,6 +198,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     if (cfg.authModes.includes('entra') && !cfg.entra) throw new Error('PB_AUTH_MODES includes entra but PB_ENTRA_CLIENT_ID is not set.');
     if (cfg.authModes.length === 0) throw new Error('PB_AUTH_MODES must include local and/or entra.');
   }
+  if (!('beta' in overrides) && process.env.PB_BETA === 'true') cfg.beta = loadBeta(cfg);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   setTimeZone(cfg.timezone);
   return cfg;

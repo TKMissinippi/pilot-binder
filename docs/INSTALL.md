@@ -15,7 +15,7 @@ Placeholders: `D:\PilotBinder` is the install root, `E:\PilotBinderBackups` the 
 | Microsoft Entra ID P1 or P2 | Needed for application proxy (step 7). |
 | Someone with Global Administrator or Privileged Role Administrator | To consent to the two app registrations in step 3 and 4. |
 | A SharePoint site for the binders | For example `https://<tenant>.sharepoint.com/sites/FlightOps`, with a document library such as "Pilot Binders". |
-| An SMTP account for reminders | For example a Microsoft 365 mailbox allowed to send with SMTP AUTH, or the company relay. |
+| A mailbox for reminders, for example a shared mailbox `pilotbinder@example.ca` | The app sends as it through Microsoft Graph (step 4b), so it needs no password. An Exchange administrator scopes the permission to this one mailbox. SMTP still works if you prefer it. |
 | The release zip and its `.sha256` | From the GitHub release page of the repository. |
 
 ## 1. Check the release
@@ -66,6 +66,25 @@ Content-Type: application/json
 
 The app then sees that one site and nothing else in SharePoint.
 
+## 4b. Email through Microsoft Graph
+
+Reminders and invites are sent as one mailbox through Graph `sendMail`, using the storage app registration from step 4. There is no SMTP password to keep, and SMTP AUTH can stay off for the tenant.
+
+Do **not** add `Mail.Send` under API permissions in Entra: granted there, it lets the app send as *any* mailbox. Instead, an Exchange administrator (Organization Management in Exchange, Exchange Administrator in Entra) gives it to the app for the one mailbox with RBAC for Applications, in Exchange Online PowerShell:
+
+```powershell
+# IDs from Enterprise applications > Pilot Binder storage (not from App registrations, which shows a different object ID)
+New-ServicePrincipal -AppId <storage client ID> -ObjectId <enterprise app object ID> -DisplayName "Pilot Binder storage"
+New-ManagementScope -Name "Pilot Binder mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'pilotbinder@example.ca'"
+New-ManagementRoleAssignment -App <storage client ID> -Role "Application Mail.Send" -CustomResourceScope "Pilot Binder mailbox"
+
+# Check: InScope should be True for the binder mailbox and False for anyone else's
+Test-ServicePrincipalAuthorization -Identity "Pilot Binder storage" -Resource pilotbinder@example.ca | Format-Table
+Test-ServicePrincipalAuthorization -Identity "Pilot Binder storage" -Resource someone.else@example.ca | Format-Table
+```
+
+The assignment can take up to two hours to apply. Then set `PB_MAIL_FROM_GRAPH=pilotbinder@example.ca` and leave the `PB_SMTP_*` lines out. If Graph refuses, the error in Reminders says why (403: the permission above is missing; 404: the address is not a mailbox), and failed emails are retried hourly. See Microsoft's [RBAC for Applications in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac).
+
 ## 5. Install and configure
 
 In an elevated PowerShell:
@@ -79,7 +98,7 @@ This copies the app to `D:\PilotBinder\app`, locks `config` and `data` to Admini
 
 1. **Put a copy of `D:\PilotBinder\config\master.key` in the company password vault now.** Without it, the data and every backup are unreadable.
 2. Put the TLS certificate and key in `D:\PilotBinder\config\tls\`, and the two app registrations' private keys in `config\entra\` and `config\graph\`.
-3. Fill in `config\pilot-binder.env`. Every setting is explained in the file. At least: `PB_PUBLIC_URL`, `PB_DATA_DIR`, `PB_BACKUP_DIR`, `PB_MASTER_KEY_FILE`, the TLS paths, the `PB_ENTRA_*` lines from step 3, the `PB_GRAPH_*` lines from step 4, and SMTP.
+3. Fill in `config\pilot-binder.env`. Every setting is explained in the file. At least: `PB_PUBLIC_URL`, `PB_DATA_DIR`, `PB_BACKUP_DIR`, `PB_MASTER_KEY_FILE`, the TLS paths, the `PB_ENTRA_*` lines from step 3, the `PB_GRAPH_*` lines from step 4, and `PB_MAIL_FROM_GRAPH` from step 4b.
 4. Find the SharePoint IDs and test the connection:
 
 ```powershell
