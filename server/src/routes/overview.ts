@@ -54,7 +54,8 @@ export async function overviewRoutes(app: FastifyInstance) {
   app.get('/currency', async (req) => {
     const a = g.allow(req, 'currency.view');
     const vis = new Set(pilotsFor(a).map((p) => p.id));
-    return currency(db).filter((c) => vis.has(c.pilotId));
+    const sees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : undefined;
+    return currency(db, undefined, sees).filter((c) => vis.has(c.pilotId));
   });
 
   app.get('/my/notifications', async (req) => {
