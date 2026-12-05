@@ -294,6 +294,14 @@ await check('a PDF file can be sent instead of scanning', async () => {
   await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();
 });
 
+await check('"Scan another document" starts with nothing chosen, so the next one is not sent as the same item', async () => {
+  await page.getByRole('button', { name: 'Scan another document' }).click();
+  const pdf = await PDFDocument.create(); pdf.addPage([612, 792]);
+  await page.getByTestId('pick-pdf').setInputFiles({ name: 'whmis.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+  assert.equal(await page.getByTestId('item-select').inputValue(), '', 'the last item is not carried over');
+  assert.ok(!page.url().includes('item='), 'the link to the last item is gone');
+});
+
 await check('a document-type item asks for the printed expiry and refuses to send without it', async () => {
   const binder = await (await page.request.get('/api/my/binder')).json();
   const docItem = binder.items.find((i: any) => i.rule === 'document');

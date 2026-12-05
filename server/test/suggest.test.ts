@@ -28,6 +28,21 @@ describe('dates on documents', () => {
     expect(datesIn('Issued 2026-03-14 Expires 2027-03-31')).toEqual(['2026-03-14', '2027-03-31']);
   });
 
+  it('reads Canadian passport dates (month in both languages) and dates written with 14th or 1er', () => {
+    expect(datesIn('14 MAR /MARS 2034')).toEqual(['2034-03-14']);
+    expect(datesIn('21 JAN/JANV 2031')).toEqual(['2031-01-21']);
+    expect(datesIn('03 AUG /AOÛT 2030')).toEqual(['2030-08-03']);
+    expect(datesIn('10 DEC /DÉC 2029')).toEqual(['2029-12-10']);
+    expect(datesIn('Completed March 14th, 2026')).toEqual(['2026-03-14']);
+    expect(datesIn('Completed 14th March 2026')).toEqual(['2026-03-14']);
+    expect(datesIn('on the 2nd day of May, 2026')).toEqual(['2026-05-02']);
+    expect(datesIn('le 1er mars 2026')).toEqual(['2026-03-01']);
+    expect(datesIn('12 Street 2026')).toEqual([]);              // not a month
+    const s = suggest(doc('PASSPORT / PASSEPORT', 'Date of birth / Date de naissance', '02 FEB /FÉVR 1985', 'Date of issue / Date de délivrance', '14 MAR /MARS 2024',
+      "Date of expiry / Date d'expiration", '14 MAR /MARS 2034'), [], '2026-12-05');
+    expect([s.issued?.date, s.expiry?.date]).toEqual(['2024-03-14', '2034-03-14']);
+  });
+
   it('labels dates by the words beside them or on the line above', () => {
     const s = suggest(doc('Medical Certificate', 'Date of examination 2026-03-14', 'Date of expiry', '2027-03-31'), [], '2026-12-05');
     expect(s.issued).toEqual({ date: '2026-03-14', line: 'Date of examination 2026-03-14' });
