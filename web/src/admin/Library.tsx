@@ -218,8 +218,12 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
   const [preview, setPreview] = useState<SyncChange[] | null>(null);
   const { busy, err, run } = useAction();
   useEffect(() => {
-    const h = setTimeout(() => { api.post<SyncChange[]>('/pilots/onboard-preview', { tagIds }).then(setPreview, () => setPreview(null)); }, 250);
-    return () => clearTimeout(h);
+    // The count shown is always for the tags chosen now: the old count goes as soon as the tags change, and an
+    // answer that comes back after a newer choice is dropped.
+    let live = true;
+    setPreview(null);
+    const h = setTimeout(() => { api.post<SyncChange[]>('/pilots/onboard-preview', { tagIds }).then((r) => live && setPreview(r), () => live && setPreview(null)); }, 250);
+    return () => { live = false; clearTimeout(h); };
   }, [tagIds]);
   async function save() {
     const r = await run(() => api.post<{ pilotId: number; assigned: number; emailed: boolean; link?: string }>('/pilots', { ...b, dob: b.dob || undefined, onboardedAt: b.onboardedAt || undefined, tagIds }));
