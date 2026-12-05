@@ -13,6 +13,8 @@ export interface BinderItem {
   na: null | { reason: string; at: string; byName: string | null };
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
+  /** For an item no longer required: since when, and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
+  archivedAt?: string | null; archivedReason?: string | null;
 }
 
 export type SuppliedBy = 'pilot' | 'office';
@@ -102,7 +104,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
   const IN = 'IN (SELECT value FROM json_each(?))';
   const rows = groupBy(db.prepare(`
     SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, i.supplied_by, s.num, s.name AS section_name,
-      a.na_reason, a.na_at, u.name AS na_by_name
+      a.na_reason, a.na_at, u.name AS na_by_name, a.archived_at, a.reason AS assignment_reason
     FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id LEFT JOIN users u ON u.id = a.na_by
     WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, s.num, i.name`).all(ids) as any[], (r) => r.pilot_id);
   // The latest approved record per pilot and item: the first row per item in this order.
@@ -138,6 +140,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
         by: r.supplied_by ?? (cat.office.has(r.item_id) ? 'office' : defaultSuppliedBy({ personal: r.personal, rule: r.rule, sectionNum: r.num })),
         na: r.na_reason ? { reason: r.na_reason, at: r.na_at, byName: r.na_by_name ?? null } : null,
         daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
+        ...(r.assignment === 'archived' ? { archivedAt: r.archived_at ?? null, archivedReason: r.assignment_reason ?? null } : {}),
         record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate, ...(rec.source === 'paper' ? { paper: true } : {}), ...(rec.source === 'aerostudies' ? { lms: 'AeroStudies' } : {}) } : null,
       };
     }));

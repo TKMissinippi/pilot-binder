@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
@@ -142,7 +142,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
             </ul>
             {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
           </div>
-          <div className="split">
+          <div className={showCandidate ? 'split' : 'sign-one'}>
             <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span><SignaturePad ref={examiner} label="Examiner signature" /></div>
             {showCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
           </div>
@@ -157,15 +157,48 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
 
 /** One question of a form, as an input. */
 export function FieldInput({ f, grades, value, onChange, readOnly }: { f: FormField; grades: string[]; value: unknown; onChange: (v: unknown) => void; readOnly?: boolean }) {
+  if (f.type === 'grade') return <GradePick label={`${f.label}${f.required && !readOnly ? ' *' : ''}`} grades={grades} value={String(value ?? '')} onChange={onChange} readOnly={readOnly} />;
   return (
     <label className={f.type === 'checkbox' ? 'check' : 'field'}>
       {f.type === 'checkbox' ? <><input type="checkbox" disabled={readOnly} checked={value === true} onChange={(e) => onChange(e.target.checked)} />{f.label}</> : <>
         <span>{f.label}{f.required && !readOnly && ' *'}</span>
         {f.type === 'textarea' ? <textarea readOnly={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
-          : f.type === 'select' || f.type === 'grade' ? <select disabled={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="" />{(f.type === 'grade' ? grades : f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
+          : f.type === 'select' ? <select disabled={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="" />{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
           : <input readOnly={readOnly} type={f.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />}
       </>}
     </label>
+  );
+}
+
+/** A grade from 1 to 4 as four buttons side by side: one tap each on a tablet, instead of opening a list 18 times.
+ *  Tapping the chosen grade again clears it. The arrow keys move between grades, as in any set of radio buttons. */
+export function GradePick({ label, grades, value, onChange, readOnly }: { label: string; grades: string[]; value: string; onChange: (v: string) => void; readOnly?: boolean }) {
+  const id = useId();
+  const at = grades.indexOf(value);
+  const key = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step || readOnly) return;
+    e.preventDefault();
+    const n = (i + step + grades.length) % grades.length;
+    onChange(grades[n]);
+    (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <div className="field">
+      <span id={id}>{label}</span>
+      <div className="grades" role="radiogroup" aria-labelledby={id} aria-readonly={readOnly || undefined}>
+        {grades.map((g, i) => {
+          const [num, ...rest] = g.split(/\s+[–-]\s+/);
+          return (
+            <button key={g} type="button" role="radio" aria-checked={value === g} aria-label={g} disabled={readOnly && value !== g}
+              tabIndex={(at < 0 ? i === 0 : at === i) ? 0 : -1} className={value === g ? 'on' : ''}
+              onClick={() => { if (!readOnly) onChange(value === g ? '' : g); }} onKeyDown={(e) => key(e, i)}>
+              <b>{rest.length ? num : g}</b>{rest.length > 0 && <span>{rest.join(' – ')}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -203,7 +236,7 @@ export function SignaturePad({ ref, label }: { ref: React.Ref<SignatureHandle>; 
   return (
     <div className="col" style={{ gap: 4 }}>
       <canvas ref={c} className="sign" aria-label={label} />
-      <button type="button" className="btn link small" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+      <button type="button" className="btn link small" style={{ alignSelf: 'center' }} onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
     </div>
   );
 }

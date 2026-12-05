@@ -1,6 +1,6 @@
 // A check form waiting for the pilot's own signature (a "candidate" sign-off step the admin set up): the earlier steps
 // read-only, this step's questions, a signature box, and a way to send it back with a reason if something is wrong.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api, type FormToSign } from '../api';
 import { navigate } from '../router';
 import { Header, Loading, errText, fmtWhen } from '../ui';
@@ -120,13 +120,45 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
 
 function Input({ f, grades, value, onChange, readOnly }: { f: Field; grades: string[]; value: unknown; onChange: (v: unknown) => void; readOnly: boolean }) {
   if (f.type === 'checkbox') return <label className="check"><input type="checkbox" disabled={readOnly} checked={value === true} onChange={(e) => onChange(e.target.checked)} /> {f.label}</label>;
+  if (f.type === 'grade') return <Grades label={`${f.label}${f.required && !readOnly ? ' *' : ''}`} grades={grades} value={String(value ?? '')} onChange={onChange} readOnly={readOnly} />;
   return (
     <label className="field">
       <span>{f.label}{f.required && !readOnly && ' *'}</span>
       {f.type === 'textarea' ? <textarea readOnly={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
-        : f.type === 'select' || f.type === 'grade' ? <select disabled={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="" />{(f.type === 'grade' ? grades : f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
+        : f.type === 'select' ? <select disabled={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="" />{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
         : <input readOnly={readOnly} type={f.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />}
     </label>
+  );
+}
+
+/** A grade from 1 to 4 as four big buttons: one tap each. Tapping the chosen grade again clears it. */
+function Grades({ label, grades, value, onChange, readOnly }: { label: string; grades: string[]; value: string; onChange: (v: string) => void; readOnly: boolean }) {
+  const id = useId();
+  const at = grades.indexOf(value);
+  const key = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step || readOnly) return;
+    e.preventDefault();
+    const n = (i + step + grades.length) % grades.length;
+    onChange(grades[n]);
+    (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <div className="field">
+      <span id={id}>{label}</span>
+      <div className="grades" role="radiogroup" aria-labelledby={id} aria-readonly={readOnly || undefined}>
+        {grades.map((g, i) => {
+          const [num, ...rest] = g.split(/\s+[–-]\s+/);
+          return (
+            <button key={g} type="button" role="radio" aria-checked={value === g} aria-label={g} disabled={readOnly && value !== g}
+              tabIndex={(at < 0 ? i === 0 : at === i) ? 0 : -1} className={value === g ? 'on' : ''}
+              onClick={() => { if (!readOnly) onChange(value === g ? '' : g); }} onKeyDown={(e) => key(e, i)}>
+              <b>{rest.length ? num : g}</b>{rest.length > 0 && <span>{rest.join(' – ')}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
