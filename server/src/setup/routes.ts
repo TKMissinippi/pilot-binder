@@ -550,12 +550,24 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
   // --- 8. Outside access, virus scan ---------------------------------------------------------------------------------------
 
   app.put('/api/setup/access', async (req) => {
-    const b = z.object({ mode: z.enum(['appproxy', 'vpn', 'later']) }).parse(req.body);
-    return { ok: true, answers: save({ access: { ...answers().access, mode: b.mode } }) };
+    const b = z.object({
+      mode: z.enum(['appproxy', 'vpn', 'later']), signIn: z.enum(['microsoft', 'both']).optional(),
+      signUrl: z.string().trim().max(200).optional().or(z.literal('')), signPort: z.number().int().min(1).max(65535).optional(),
+    }).parse(req.body);
+    const signUrl = b.signUrl ? b.signUrl.replace(/\/+$/, '') : undefined;
+    if (signUrl) {
+      let u: URL;
+      try { u = new URL(signUrl); } catch { throw bad('The signing address is not a web address (for example https://sign.example.ca).'); }
+      if (u.protocol !== 'https:') throw bad('The signing address must start with https://.');
+      if (u.origin === new URL(publicUrl()).origin) throw bad('The signing address must be different from the main address in step 1.');
+      if (!b.signPort) throw bad('Choose the port for the signing address.');
+      if (b.signPort === (answers().company?.port ?? 8443)) throw bad('The signing port must be different from the main port.');
+    }
+    return { ok: true, answers: save({ access: { ...answers().access, mode: b.mode, signIn: b.signIn, signUrl, signPort: signUrl ? b.signPort : undefined } }) };
   });
   app.post('/api/setup/access/test', async () => {
     const r = await probePublicUrl(publicUrl());
-    save({ access: { mode: answers().access?.mode ?? 'later', test: { ok: r.ok, detail: r.detail, at: new Date().toISOString() } } });
+    save({ access: { ...answers().access, mode: answers().access?.mode ?? 'later', test: { ok: r.ok, detail: r.detail, at: new Date().toISOString() } } });
     return r;
   });
 
@@ -599,6 +611,8 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
       if (!a.backups.tested?.dir?.ok) p.push({ step: 'backups', level: 'warn', text: 'The backup folder has not passed its write test.' });
       if (!a.backups.offsiteDir && !a.backups.spFolder) p.push({ step: 'backups', level: 'warn', text: 'No off-site copy of the backups.' });
     }
+    if (env.get('PB_AUTH_MODES') === 'entra' && a.admin) p.push({ step: 'access', level: 'warn', text: `Microsoft accounts only: the administrator signs in with the Microsoft account for ${a.admin.email}. Check that account exists before finishing.` });
+    if (a.mail && a.mail.mode !== 'off' && a.access?.mode !== 'vpn' && !env.get('PB_SIGN_URL')) p.push({ step: 'access', level: 'warn', text: 'No signing address: an outside examiner cannot open an emailed signing link (they can still sign in person on a staff tablet).' });
     if ((a.av?.mode ?? env.get('PB_AV_SCAN')) !== 'defender') p.push({ step: 'av', level: 'warn', text: 'Uploads will not be virus-scanned.' });
     const cert = await currentCert();
     if (!cert.verdict.ok) p.push({ step: 'tls', level: 'stop', text: cert.verdict.detail });

@@ -32,7 +32,7 @@ Any change to an approved record creates a new version that someone else must ap
 ## Sign-in and sessions
 
 - **Microsoft work accounts** (Entra ID, OpenID Connect with PKCE, state and nonce, tokens checked against the tenant's signing keys, issuer locked to the tenant). The company's own MFA and conditional access apply. Accounts are linked to existing users only; signing in with Microsoft never creates an account.
-- **Email and password** for anyone without a Microsoft account: argon2id, minimum length set by the admin (12 by default), lockout after repeated failures (5 by default), and an authenticator code (TOTP) required for staff by default and optionally for pilots. Each code works only once.
+- **Email and password** for anyone without a Microsoft account (off with Microsoft accounts only, apart from the admins' emergency sign-in): argon2id, minimum length set by the admin (12 by default), lockout after repeated failures (5 by default), and an authenticator code (TOTP) required for staff by default and optionally for pilots. Each code works only once.
 - Sessions: random 256-bit tokens stored only as hashes; cookie `__Host-pb_session` (HttpOnly, Secure, SameSite=Lax); idle timeout (30 minutes by default) and a maximum length (12 hours); turning someone off, changing their role or resetting their password ends their sessions at once.
 - Invite and reset links work once and expire (7 days and 24 hours). The token is in the part of the address after `#`, so it never reaches server logs.
 - "Forgot password?" (security/forgot.ts; on by default, Admin settings can turn it off; shown only when email is set up): the sign-in page emails a one-time reset link that lasts 30 minutes, and asking again replaces any earlier link, an admin's included. The answer and the time it takes (400-500 ms) are the same whether or not the email has an account, and the email is sent after the answer. Nothing is sent to unknown, turned-off or expired accounts; Microsoft-only accounts get an email pointing to Microsoft's reset (aka.ms/sspr). Asking signs no one out; using the link ends every session, clears failed attempts and unlocks a locked account, never changes two-step sign-in, and emails "your password was changed". Limits: 3 emails a day per account at least 2 minutes apart (silent), 200 a day for the app, 10 a minute per address and email, 20 an hour per address. Every request is in the audit log (auth.reset_requested / suppressed / sent / send_failed), and the security alerts report 10 or more requests from one address, or the daily cap being reached. Real reset emails are never copied into the database.
@@ -58,7 +58,11 @@ Every 15 minutes the app reads the new audit-log entries and emails the admins (
 
 ## Outside access
 
-The app is not exposed directly to the internet. Pilots and staff reach it from outside through **Microsoft Entra application proxy** (Entra ID pre-authentication, so only signed-in company accounts reach the server), or through the company VPN. The choice and its configuration belong to the security team; see [docs/INSTALL.md](docs/INSTALL.md), step 7.
+The app is not exposed directly to the internet. Pilots and staff reach it from outside through **Microsoft Entra application proxy** (Entra ID pre-authentication, so only signed-in company accounts, and invited guest accounts, reach the server), or through the company VPN. The choice and its configuration belong to the security team; see [docs/INSTALL.md](docs/INSTALL.md), section D.
+
+- **Inspectors and pilots without a company account** are invited as Entra guests with their own email, so they pass the same Microsoft sign-in and Conditional Access (INSTALL.md, D4).
+- **The signing address** (optional, `PB_SIGN_URL` and `PB_SIGN_PORT`) is the one door published without Microsoft sign-in, for an outside examiner's emailed link. It is a separate port that answers only the signing page, its files and four `/api/outside/` calls; everything else is 404 before any other code runs, no session cookie is read, the overall limit is 120 requests a minute per address (20 a minute on the signing calls), and its `/healthz` gives no version. The examiner needs the one-time link (256-bit, hash stored, 7 days, used once, cancelled by a newer one) and a six-digit code emailed to the invited address (10 minutes, 5 tries, 5 codes per link). An examiner never approves a record. It is the first item in the penetration test scope ([docs/PENTEST-SCOPE.md](docs/PENTEST-SCOPE.md)).
+- **Microsoft accounts only** (`PB_AUTH_MODES=entra`): no binder passwords at all, except one emergency sign-in for admins when Microsoft is down, which always asks for the authenticator code and alerts the admins on every use.
 
 ## SharePoint access
 
@@ -75,11 +79,13 @@ The full checklist is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md#what-
 
 1. Turn on BitLocker (or equivalent) on the server's data and backup disks.
 2. Keep the master key in the password vault, and the backup disk or share away from the server.
-3. Choose application proxy or VPN for outside access and keep it to company accounts with MFA.
+3. Choose application proxy or VPN for outside access and keep it to company and guest accounts with MFA; publish the signing address (if used) with Passthrough to the signing port only.
 4. Patch Windows and update Pilot Binder releases (each release has a SHA-256 checksum to check before installing).
 5. Review users each quarter (Users and access), and end auditor access after inspections.
 6. Set App Proxy pre-authentication to Microsoft Entra ID, and turn on the upload virus scan (`PB_AV_SCAN=defender`).
-7. Have an outside penetration test done before real pilot data goes in.
+7. Have an outside penetration test done before real pilot data goes in ([docs/PENTEST-SCOPE.md](docs/PENTEST-SCOPE.md)).
+
+The app's **Go-live checklist** (Admin tools) tracks the items it can see and records the rest.
 
 ## Reporting a problem
 

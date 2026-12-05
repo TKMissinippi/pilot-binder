@@ -15,7 +15,7 @@ interface Answers {
     sharepoint?: { siteId: string; siteName: string; siteUrl: string; driveId: string; driveName: string; root: string; ok?: boolean; detail?: string } };
   mail?: { mode: 'graph' | 'smtp' | 'off'; from?: string; smtpHost?: string; smtpPort?: number; smtpSecure?: boolean; smtpUser?: string; smtpFrom?: string };
   backups?: { dir: string; offsiteDir?: string; appendOnly?: boolean; spFolder?: string; tested?: Record<string, { ok: boolean; detail: string }> };
-  access?: { mode: 'appproxy' | 'vpn' | 'later'; test?: Probe };
+  access?: { mode: 'appproxy' | 'vpn' | 'later'; test?: Probe; signIn?: 'microsoft' | 'both'; signUrl?: string; signPort?: number };
   av?: { mode: 'defender' | 'off' };
 }
 interface State {
@@ -510,6 +510,12 @@ function Access({ st, reload, next }: StepProps) {
   const port = st.answers.company?.port ?? st.defaults.company.port;
   const internal = `https://${st.machine.fqdn}:${port}/`;
   const [mode, setMode] = useState<'appproxy' | 'vpn' | 'later'>(a?.mode ?? 'appproxy');
+  const microsoft = st.answers.m365?.mode !== 'off' && !!st.answers.m365?.useSignIn;
+  const [signIn, setSignIn] = useState<'microsoft' | 'both'>(a?.signIn ?? 'both');
+  const [signUrl, setSignUrl] = useState(a?.signUrl ?? '');
+  const [signPort, setSignPort] = useState(a?.signPort ?? port + 1);
+  const signInternal = `https://${st.machine.fqdn}:${signPort}/`;
+  const accessBody = () => ({ mode, signIn: microsoft ? signIn : undefined, signUrl: mode === 'appproxy' ? signUrl.trim() : '', signPort: mode === 'appproxy' && signUrl.trim() ? signPort : undefined });
   const [av, setAv] = useState<'defender' | 'off'>(st.answers.av?.mode ?? st.defaults.av);
   const [res, setRes] = useState<Probe | null>(a?.test ?? null);
   const [avRes, setAvRes] = useState<Probe | null>(null);
@@ -537,8 +543,31 @@ function Access({ st, reload, next }: StepProps) {
           <li>Users and groups: assign the Flight Ops and pilot groups. Apply the company's Conditional Access (MFA).</li>
           <li>For a custom domain, upload the same certificate as step 4 and add the CNAME Entra shows.</li>
         </ol>
+        <h3>People without a company Microsoft account</h3>
+        <p className="small" style={{ margin: 0 }}>Microsoft asks for a company account before anyone reaches the binder. Two kinds of people do not have one:</p>
+        <ul className="small" style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 6 }}>
+          <li><b>A Transport Canada inspector, or a pilot without a company account:</b> invite them as a guest in Entra (Users › New user › Invite external user) with their own email, and add them to a group assigned above. Microsoft emails them a code to sign in; no licence is needed. Then add them in the binder with the same email.</li>
+          <li><b>An outside examiner signing a check form</b> from an emailed link: give the signing links their own address, published with no Microsoft sign-in in front. It answers signing links only, nothing else of the binder.</li>
+        </ul>
+        <label className="field"><span>Signing address (leave empty to skip; outside examiners then sign in person on a staff tablet)</span><input value={signUrl} placeholder={signExample(url)} onChange={(e) => setSignUrl(e.target.value)} /></label>
+        {signUrl.trim() && <>
+          <label className="field" style={{ maxWidth: 200 }}><span>Port on this server for it</span><input type="number" min={1} max={65535} value={signPort} onChange={(e) => setSignPort(Number(e.target.value))} /></label>
+          <p className="small" style={{ margin: 0 }}>In Entra, add a <b>second</b> on-premises application, <b>Pilot Binder signing</b>, with:</p>
+          <table className="list"><tbody>
+            <tr><td>Internal URL</td><td><code>{signInternal}</code></td><td><Copy text={signInternal} /></td></tr>
+            <tr><td>External URL</td><td><code>{signUrl.trim().replace(/\/+$/, '')}/</code></td><td><Copy text={`${signUrl.trim().replace(/\/+$/, '')}/`} /></td></tr>
+            <tr><td>Pre-authentication</td><td><b>Passthrough</b> (examiners have no company account)</td><td /></tr>
+            <tr><td>Users and groups</td><td>None needed</td><td /></tr>
+          </tbody></table>
+          <p className="tiny muted" style={{ margin: 0 }}>If the connector runs on another server, open the port here: <code>{`New-NetFirewallRule -Name PilotBinder-Signing -DisplayName "Pilot Binder signing (${signPort})" -Direction Inbound -Protocol TCP -LocalPort ${signPort} -Action Allow -Profile Domain`}</code>. Server health tests the address after Finish.</p>
+        </>}
       </div>}
-      {mode !== 'later' && <div className="row"><button className="btn small" disabled={busy} onClick={async () => { const r = await run(() => api.post<Probe>('/setup/access/test')); if (r) setRes(r); }}>Test {url} from this server</button></div>}
+      {microsoft && <div className="setup-box col">
+        <h3>How people sign in</h3>
+        <label className="check"><input type="radio" checked={signIn === 'microsoft'} onChange={() => setSignIn('microsoft')} /><span><b>Company Microsoft account only</b><span className="tiny muted" style={{ display: 'block' }}>Best when every pilot and staff member has a company account (or a guest account, above). People sign in once, with Microsoft's own two-step sign-in, and there are no binder passwords to set, forget or reset. You, the administrator, also sign in with Microsoft.</span></span></label>
+        <label className="check"><input type="radio" checked={signIn === 'both'} onChange={() => setSignIn('both')} /><span><b>Microsoft account, or an email and binder password</b><span className="tiny muted" style={{ display: 'block' }}>For when some people have no Microsoft account. With the application proxy in front, people with a password sign in to Microsoft first and then to the binder.</span></span></label>
+      </div>}
+      {mode !== 'later' && <div className="row"><button className="btn small" disabled={busy} onClick={async () => { if (!(await run(() => api.put('/setup/access', accessBody())))) return; const r = await run(() => api.post<Probe>('/setup/access/test')); if (r) setRes(r); }}>Test {url} from this server</button></div>}
       <Result r={res} />
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
       <Head title="Virus scan of uploads" />
@@ -547,9 +576,14 @@ function Access({ st, reload, next }: StepProps) {
       {av === 'defender' && <div className="row"><button className="btn small" disabled={busy} onClick={async () => { if (!(await run(() => api.put('/setup/av', { mode: av })))) return; const r = await run(() => api.post<Probe>('/setup/av/test')); if (r) setAvRes(r); }}>Test the scanner as the service</button></div>}
       <Result r={avRes} />
       <Err err={err} />
-      <div><button className="btn primary" disabled={busy} onClick={async () => { if (await run(async () => { await api.put('/setup/access', { mode }); return api.put('/setup/av', { mode: av }); })) { await reload(); next(); } }}>Save and continue</button></div>
+      <div><button className="btn primary" disabled={busy} onClick={async () => { if (await run(async () => { await api.put('/setup/access', accessBody()); return api.put('/setup/av', { mode: av }); })) { await reload(); next(); } }}>Save and continue</button></div>
     </section>
   );
+}
+
+/** https://binder.example.ca -> https://sign.example.ca, as an example for the signing address. */
+function signExample(publicUrl: string) {
+  try { const h = new URL(publicUrl).hostname.split('.'); return `https://sign.${h.length > 2 ? h.slice(1).join('.') : h.join('.')}`; } catch { return 'https://sign.example.ca'; }
 }
 
 // --- 9 ---------------------------------------------------------------------------------------------------------------

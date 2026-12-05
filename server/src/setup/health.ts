@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { AppContext } from '../context.js';
 import { VERSION } from '../version.js';
 import { readSetupState } from './configfiles.js';
-import { servedCertificate, judgeCertificate, probeFolder, freeSpace, sameDisk, probeAppCredential, probePublicUrl } from './probes.js';
+import { servedCertificate, judgeCertificate, probeFolder, freeSpace, sameDisk, probeAppCredential, probePublicUrl, probeSignDoor } from './probes.js';
 import { getMailTest } from './mailtest.js';
 
 export type HealthStatus = 'ok' | 'warn' | 'fail' | 'off';
@@ -123,6 +123,16 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     if (!opts.deep) return { status: 'ok', detail: `People use ${cfg.publicUrl}.` };
     const r = await probePublicUrl(cfg.publicUrl);
     return { status: r.ok ? 'ok' : 'warn', detail: r.detail };
+  });
+
+  await guard('signdoor', 'Signing links for outside examiners', async () => {
+    if (!cfg.signDoor) {
+      if (!ctx.mailer.enabled) return { status: 'off', detail: 'Off: email is not set up, so outside examiners sign in person on a staff tablet.' };
+      return { status: 'warn', detail: 'There is no separate signing address. An emailed signing link opens the main address, which asks for a company Microsoft account an outside examiner does not have (unless outside access is by VPN only, where they cannot reach it at all). Signing in person on a staff tablet still works.', fix: 'Set up the signing address: the setup wizard, Outside access step (docs/INSTALL.md, D2).' };
+    }
+    if (!opts.deep) return { status: 'ok', detail: `Emailed links use ${cfg.signDoor.url} (port ${cfg.signDoor.port} on this server, signing links only).` };
+    const r = await probeSignDoor(cfg.signDoor.url);
+    return { status: r.ok ? 'ok' : r.warn ? 'warn' : 'fail', detail: r.ok ? `${r.detail} It answers signing links only (port ${cfg.signDoor.port}).` : r.detail };
   });
 
   await guard('disk', 'Disk space', () => {
