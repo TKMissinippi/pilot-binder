@@ -5,7 +5,7 @@ import type { DocText } from './doctext.js';
 import { wordsOf } from './doctext.js';
 
 export interface DateHit { date: string; line: string }
-export interface ItemHit { id: number; name: string; matched: string[] }
+export interface ItemHit { id: number; name: string; matched: string[]; /** An item the pilot no longer needs (kept on file). */ noLongerRequired?: boolean }
 export interface Suggestions { item: ItemHit | null; expiry: DateHit | null; issued: DateHit | null; lines: number }
 
 // English and French, as on Canadian documents.

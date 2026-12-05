@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (Taiyo, 5 December)
+- **Medevac on any aircraft**: the Medevac tag now makes someone a medevac pilot whatever position they fly, and assigns the medevac training (aeromedical certificate and exam, respirator, G1–G5, Blaze 200, OB-30). Before, it only did anything for BE20 Captain and BE20 F/O. The Training Master import reads MED rows the same way.
+- **Aeromedical licence – Pilot 2026** replaces the medevac-only "Aeromedical licence" and is required for every pilot. Records already filed under the old name stay with it.
+- **Switching a pilot's position keeps everything they hold** (Taiyo, 5 December). Edit tags now shows what the switch does in three groups: items that stay (untouched), new items for the new position (with "already on file" where a record exists from earlier), and items no longer required (kept on file under Archive, nothing deleted). The save message says the same. Two aircraft with both seats ticked no longer silently make four positions: the editor asks which positions the pilot holds, and the server refuses a save whose positions differ from what the editor showed. The archive shows each record's date and "No longer required since … (BE20 Captain to C550 Garmin F/O)"; archived items never done are hidden. The pilot app has a read-only "Kept on file" group. Paper backscan suggests a no-longer-required item when nothing current matches, and the office can add a record to an archived item. A restored item that is still not done sends a new "New requirement" notice. The audit log names the positions and the counts.
+- Existing databases are moved over once on the next start, and pilots' training is re-synced (when auto-sync is on).
+
 ### Changed (check forms on a tablet, form wizard phase 10)
 - **Grades 1 to 4** are four big buttons side by side (the number, and "Standard" or "Below standard" under it) instead of a drop-down: one tap a question instead of opening a list for each of the 11 PPC manoeuvres. Tapping the chosen grade again clears it; the arrow keys move between grades. Same on the pilot app's form to sign, and read-only on later steps.
 - **Form editor on an iPad**: the form comes first at the full width, above the list of fields, instead of 18 fields down the page; drawing a box for a field brings the form into view. Laptops keep the form beside the list.
@@ -30,6 +36,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - Fixed: an auditor's end date stayed on the account if they were later given a staff role, and would have cut them off on that day.
 
 ### Fixed (Render beta test, 5 December)
+- **Tags that change nothing now say why**: giving Medevac to a C550 pilot saved with no change and the message "Auto-sync is off or nothing changed", although auto-sync was on. Medevac training is for BE20 Captain and BE20 F/O only (Training Master; TPM 6.2), and right seat conversion for captains only (TPM 6.20). The tag editor now lists the items such a tag points at and what else they need ("10 items need BE20 Captain or BE20 F/O"), and the save message says "No training changed" plus why, mentioning auto-sync only when it is really off. Right seat on an F/O, for example, now says the conversion needs a captain's position.
 - **Beta reminders**: on a fresh or reset beta the scheduler sent the day's reminders five seconds after start, so "Send today's reminders now" (step 6 of the beta help) sent nothing. The demo seed now leaves today's reminders for the button; tomorrow's run is automatic.
 - **Staff app install**: its manifest link now sends cookies (`crossorigin="use-credentials"`, as the pilot app's already did), so it loads behind the beta access code and Microsoft App Proxy.
 - **Approval queue**: a photo showed at full size in the preview box, only its top-left corner visible. Photos are now fitted to the box; PDFs are unchanged.
