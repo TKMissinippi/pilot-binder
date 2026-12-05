@@ -216,7 +216,7 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
     essential: item?.essential ?? true, personal: item?.personal ?? false, active: item?.active ?? true, manualRef: item?.manual_ref ?? '', notes: item?.notes ?? '',
     anyTags: item?.anyTags ?? [] as number[], allTags: item?.allTags ?? [] as number[], alternates: item?.alternates ?? [] as number[],
     suppliedBy: item?.suppliedBy ?? null as 'pilot' | 'office' | null,
-    kindId: item?.kind_id ?? null as number | null, description: item?.description ?? '',
+    kindId: item?.kind_id ?? null as number | null, description: item?.description ?? '', requiredFrom: item?.required_from ?? '',
     validityRuleId: item?.validity_rule_id ?? (rules.find((r) => r.name === '12 months, to the end of the month') ?? rules.find((r) => !r.fixed) ?? rules[0])?.id ?? null as number | null,
   });
   /** The rule that matches an expiry rule and months, as a kind's defaults give them: a company rule with the
@@ -248,7 +248,7 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
       return;
     }
     const cols = vr ? vr.columns : { rule: b.rule, months: b.rule === 'recurrent' ? Number(b.months) : null, strict: b.strict };
-    const body = { ...b, ...cols, validityRuleId: vr?.id, manualRef: b.manualRef || null, notes: b.notes || null, description: b.description.trim() || null };
+    const body = { ...b, ...cols, validityRuleId: vr?.id, manualRef: b.manualRef || null, notes: b.notes || null, description: b.description.trim() || null, requiredFrom: b.requiredFrom || null };
     const r = await run(() => (item ? api.put<{ pilotsChanged: number }>(`/training/${item.id}`, body) : api.post<{ pilotsChanged: number }>('/training', body)));
     if (r) onDone(`"${b.name}" saved. ${r.pilotsChanged} pilots' binders changed.`);
   }
@@ -291,6 +291,9 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
       {vr && <div className="small muted" data-testid="rule-sentence">{vr.sentence}</div>}
       <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Essential certificate: the pilot can't be rostered when it is expired or missing</label>
       <h3 style={{ margin: 0 }}>Who needs it</h3>
+      <label className="field" style={{ maxWidth: 360 }}><span>New from <span className="hint">optional</span></span>
+        <input type="date" value={b.requiredFrom} onChange={(e) => setB({ ...b, requiredFrom: e.target.value })} />
+        <span className="tiny muted">{b.requiredFrom ? `Until then, pilots who haven't done it see "New, due by" and are not made Not ready by it. Reminders still go out.` : 'Leave empty to require it as soon as it is saved.'}</span></label>
       <WhoNeedsChips any={b.anyTags} all={b.allTags} tags={tags} onChange={(v) => setB({ ...b, anyTags: v.any, allTags: v.all })} />
       {preview && <div className="small" data-testid="who-preview">{b.anyTags.length + b.allTags.length === 0 ? <>Nobody gets it until you pick who needs it. </> : ''}{preview.gain.length ? <>Will be assigned to <b>{preview.gain.join(', ')}</b>. </> : ''}{preview.lose.length ? <>Will be archived for <b>{preview.lose.join(', ')}</b>. </> : ''}{preview.keep} pilots keep it.</div>}
       <details><summary className="small">Either of these satisfies it (alternates)</summary>

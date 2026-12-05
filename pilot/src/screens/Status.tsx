@@ -99,7 +99,7 @@ export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlin
                     <span className="grow">
                       <span className="row-title">{i.name}</span>
                       <span className="row-sub">
-                        {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
+                        {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.newDueBy ? <>New, due by {fmt(i.newDueBy)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
                         {i.pending > 0 && <> · <span className="pending-dot">sent, waiting for approval</span></>}
                       </span>
                     </span>

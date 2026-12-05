@@ -444,4 +444,9 @@ export const MIGRATIONS: string[] = [
     ('Kept on file, no date', 'evidence'), ('To be confirmed', 'confirm');
   ALTER TABLE training_items ADD COLUMN validity_rule_id INTEGER REFERENCES validity_rules(id);
   `,
+  // 20: "New from" (reviews/2026-12-05-tag-requirements-design.md): an item newly required can be given a date it is
+  // required from. Until then a pilot who has not done it sees "New, due by …" and is not made Not ready by it.
+  `
+  ALTER TABLE training_items ADD COLUMN required_from TEXT;
+  `,
 ];

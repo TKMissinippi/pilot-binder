@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added ("New from" date)
+- **New from** on an item (optional): the date a newly required item is required from. Until then, a pilot who hasn't done it sees "New, due by …" in the binder and the phone app, is not made Not ready by it, and the dashboard doesn't count it missing or expiring. "New requirement" reminders still go out. From that date it is missing like any other item. Without a date, an item is required as soon as it is saved, as before.
+
 ### Added (Validity rules)
 - **Admin tools › Validity rules**: how long each item lasts. Fixed rules (Medical CAR 404.04, Date printed on the document, Does not expire, Kept on file, To be confirmed) can be used and tested but not changed. Company rules have a name, count from the completion or the issue date, last N months, years or days, end at the end of the month (expiring on the 1st of the next, TPM 2.8.1) or to the day, keep the anniversary for early renewal within N days (or the window in Settings), and need the initial course after N months lapsed (TPM 2.8.4: 24).
 - **Test a date** on every rule: enter a completion date (and a current expiry) and see the result and each step, worked out by the same engine that sets record dates.

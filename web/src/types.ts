@@ -18,6 +18,8 @@ export interface BinderItem {
   na: null | { reason: string; at: string; byName: string | null };
   /** No longer required: since when and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
   archivedAt?: string | null; archivedReason?: string | null;
+  /** A new item not done yet, required from this date. */
+  newDueBy?: string;
 }
 /** How far a binder is from complete (server lib/binder.ts progressOf). */
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
@@ -55,6 +57,7 @@ export interface TrainingItem {
   /** Licence or permit, Medical...: a label and a filter. */
   kind_id: number | null; kind_name: string | null;
   validity_rule_id: number | null; validity_rule_name: string | null;
+  required_from: string | null;
   /** What it is and what to send, shown to the pilot and the approver. */
   description: string | null;
 }

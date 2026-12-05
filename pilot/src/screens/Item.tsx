@@ -18,7 +18,8 @@ export function ItemScreen({ binder, itemId, embedded }: { binder: MyBinder; ite
     <div className="screen">
       <Header title={i.name} back={embedded ? undefined : () => (history.length > 1 ? history.back() : navigate('/'))} />
       <section className={`hero small t-${tone(i.status)}`}>
-        <div className="hero-title">{STATUS_LABEL[i.status]}</div>
+        <div className="hero-title">{i.newDueBy ? 'New: not done yet' : STATUS_LABEL[i.status]}</div>
+        {!i.expiresOn && i.newDueBy && <div className="hero-next">New: due by <b>{fmt(i.newDueBy)}</b></div>}
         {i.expiresOn && <div className="hero-next">Expires <b>{fmt(i.expiresOn)}</b> · {daysText(i.daysLeft)}</div>}
       </section>
       {i.description && <p className="item-description" data-testid="item-description">{i.description}</p>}
