@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, ADMIN, STATE, serverEnv, pageAs } from '../lib';
+import { test, expect, ADMIN, CHIEF, STATE, serverEnv, pageAs } from '../lib';
 
 const dist = path.resolve(STATE, '..', '..', 'server', 'dist', 'scripts');
 const run = (script: string, args: string[]) => {
@@ -33,7 +33,18 @@ test('master key copies: checked by fingerprint, confirmed on the settings page,
   await page.getByLabel('Who can get to them').fill('Director of Flight Operations, IT manager');
   await page.getByRole('button', { name: 'I checked both copies' }).click();
   await expect(page.getByText(/Last confirmed .* Vault entry/)).toBeVisible();
+  // One person is not enough: a second, different person checks the copies on the Go-live checklist.
+  expect((await api.get('/dashboard')).keyCopies).toMatch(/A second person .* still has to check them/);
+  await page.goto('/go-live');
+  await expect(page.locator('[data-item="key-copies"]')).toContainText('A second person still has to check them');
+  await expect(page.getByRole('button', { name: /I am the second person/ })).toHaveCount(0);
+  const chief = await pageAs(browser, CHIEF);
+  await chief.page.goto('/go-live');
+  await chief.page.getByRole('button', { name: /I am the second person/ }).click();
+  await expect(chief.page.getByText('The master key copies are now checked by two people.')).toBeVisible();
+  await expect(chief.page.locator('[data-item="key-copies"]')).toContainText(/checked them on/);
   expect((await api.get('/dashboard')).keyCopies).toBeNull();
+  expect(chief.errors).toEqual([]);
   expect(errors).toEqual([]);
 });
 

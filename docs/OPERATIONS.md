@@ -50,6 +50,7 @@ Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encry
 One file (`config\master.key`) unlocks the database fields, the server copy of documents and every backup.
 
 - Keep a copy in the company password vault that two named people can open, and a second copy offline (sealed, in the safe), never with the off-site backups. See DISASTER-RECOVERY.md.
+- Two people check the copies: one confirms where they are (Admin settings, Master key copies), then a different person (another admin or the chief pilot) checks them and presses "I am the second person" on the Go-live checklist. Until both have, the dashboard and the checklist keep asking. A new confirmation needs a new second check.
 - If the server is lost: install fresh, put the key back in `config\master.key`, restore the latest backup.
 
 ### Changing the master key
@@ -105,7 +106,7 @@ Signed forms file themselves: the date and result are taken from the form, and t
 
 **Sign-off steps.** On a form's page, under "Sign-off steps and who sees it", add steps (for example "Chief Pilot countersign"), tick who signs each, and give fields to a step. Forms waiting for someone are on their **Forms to sign** page. The last signature on a form with two or more steps approves the record, so it goes straight into the binder. "Who sees completed forms" decides who can open the filed PDF (Admin always); if someone reports a 403 on a form, check that list. Tags work as permission groups here, but only for staff accounts linked to a pilot record. Pilots are not picked by name: choose "The candidate" for a step the pilot signs in their own app (they need an active pilot login; otherwise the form waits), or use a candidate signature box on an examiner's step to have them sign in person on the tablet.
 
-**Outside signers.** Choose "An outside person, by invitation" for a step signed by someone without a login (an inspector, another operator's check pilot). When the form reaches that step, the person who signed the step before (or an admin) opens it under Forms to sign and either emails a signing link or has them sign there in person. The link works once, for 7 days, for that form only; the outside person confirms a six-digit code sent to the same address. If they say the link does not work: it was used, replaced by a newer one, expired, or the form was sent back; send a new one from the same page. Needs email set up (Microsoft 365 or SMTP); without it, only in-person signing is offered. Everything they do is in the audit log under "outside signer". Their signature never approves the record; approve it from the queue as usual.
+**Outside signers.** If the emailed link stops at a Microsoft sign-in page, the signing address is not set up (INSTALL.md, D2): Server health says so. Choose "An outside person, by invitation" for a step signed by someone without a login (an inspector, another operator's check pilot). When the form reaches that step, the person who signed the step before (or an admin) opens it under Forms to sign and either emails a signing link or has them sign there in person. The link works once, for 7 days, for that form only; the outside person confirms a six-digit code sent to the same address. If they say the link does not work: it was used, replaced by a newer one, expired, or the form was sent back; send a new one from the same page. Needs email set up (Microsoft 365 or SMTP); without it, only in-person signing is offered. Everything they do is in the audit log under "outside signer". Their signature never approves the record; approve it from the queue as usual.
 
 ## Back-scanning the paper binders
 
@@ -122,7 +123,9 @@ A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and sp
 - **Someone leaves:** Library, open their binder, Offboard. Their sign-in stops at once, and their binder is frozen and kept for audits. Their SharePoint folder moves to `_Offboarded`.
 - **Lost phone or leaked password:** Users and access, "Sign out everywhere", then "Reset password" (and "Reset two-step" if their authenticator was on that phone).
 - **Locked out:** Users and access, Unlock.
-- **Transport Canada inspection:** invite an Auditor with an end date. They see binders read-only. Or export an audit pack PDF from each binder.
+- **Transport Canada inspection:** IT invites the inspector as a guest in Entra with their own email (INSTALL.md, D4); then, in Users and access, add an Auditor with the same email and an end date. They sign in with a code Microsoft emails them and see binders read-only until that date. Or export an audit pack PDF from each binder.
+- **Lost phone or leaked password, with Microsoft accounts only:** "Sign out everywhere" in Users and access, and IT resets the Microsoft password and sign-in methods. There is no binder password to reset.
+- **Microsoft sign-in is down, with Microsoft accounts only:** an admin uses the emergency sign-in (the link under "Sign in with Microsoft", or `/signin?admin`) with their binder password from the vault and their authenticator. The other admins get an alert.
 
 ## Incidents
 

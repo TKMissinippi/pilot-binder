@@ -75,14 +75,19 @@ before real pilot data goes in.
 Tick each line and keep this list with the go-live sign-off.
 
 ### Microsoft 365 and Entra ID
-- [ ] **App Proxy pre-authentication = Microsoft Entra ID** (not passthrough). Only company accounts then reach
-      the binder at all. This is the single most important setting.
+- [ ] **App Proxy pre-authentication = Microsoft Entra ID** (not passthrough) on the main application. Only company
+      and guest accounts then reach the binder at all. This is the single most important setting.
+- [ ] If the signing address is used (INSTALL.md, D2): its own application, **Passthrough**, Internal URL on the
+      signing port only. Server health's "Signing links" line is green.
+- [ ] Inspectors and pilots without a company account: Entra **guests** in the binder's group (INSTALL.md, D4),
+      removed after the inspection.
 - [ ] **Conditional Access policy** for the binder's app: require MFA (phishing-resistant methods such as the
       Authenticator app with number matching or passkeys for admins and chief pilots), block legacy
       authentication, block sign-ins from outside Canada and the US unless a pilot is travelling (or require a
       compliant device for admin roles).
-- [ ] `PB_AUTH_MODES=entra` once every pilot has a Microsoft account. Keep **one** local break-glass admin
-      account, with a long password in the company vault, and test it twice a year.
+- [ ] `PB_AUTH_MODES=entra` (setup wizard: "Company Microsoft account only") once every pilot has a company or
+      guest account. Keep **one** admin with a binder password and authenticator for the emergency sign-in
+      (`/signin?admin`), the password in the company vault, and test it twice a year.
 - [ ] **Graph app (documents):** application permission `Sites.Selected` only, granted **write on the binder site
       only**. No `Sites.ReadWrite.All`, `Files.ReadWrite.All` or delegated permissions. Use a **certificate**, not
       a client secret. Where the tenant supports it, `Lists.SelectedOperations.Selected` on the one document
@@ -154,6 +159,7 @@ and archived). The company must still decide and write down:
 Recommended: a **web application penetration test** by an independent firm, about 3 to 5 days of effort, after the
 IT checklist is done and before real pilot data is loaded. Scope:
 
+- **The signing address**, the only door open without a company account (outside examiners' emailed links).
 - The binder through the App Proxy, exactly as pilots reach it, with one test account per role (admin, chief
   pilot, training captain, pilot, auditor), to test that each role really is limited to what it should see.
 - The pilot phone app (PWA) and its upload and camera flow.
@@ -161,7 +167,8 @@ IT checklist is done and before real pilot data is loaded. Scope:
 - The Windows server from the inside network (patching, services, folder permissions).
 
 Ask for testers with OSCP, OSWE, GWAPT or CREST certification, a written report with risk ratings, and a free
-re-test after fixes. Give them SECURITY.md and this page. Fix any high finding before go-live; schedule a re-test
+re-test after fixes. Give them the scope document ([PENTEST-SCOPE.md](PENTEST-SCOPE.md); the app's Go-live checklist
+downloads it with this install's addresses filled in), SECURITY.md and this page. Record the test in the Go-live checklist. Fix any high finding before go-live; schedule a re-test
 every year or after major changes.
 
 ## Keeping it secure

@@ -90,7 +90,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Training and qualifications'],
-    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Server health']];
+    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Server health']];
   for (const [group, name] of tools) {
     await page.getByRole('region', { name: group }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -104,9 +104,9 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
 
 test('only admins can reach anything behind Admin tools, at the server as well as in the menu', async ({ browser }) => {
   const reads = ['/users', '/settings', '/storage', '/reminders', '/reminders/emails', '/reminders/preview?date=2026-01-01', '/audit', '/audit/verify',
-    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies', '/admin-tools/status', '/admin/health'];
+    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies', '/admin-tools/status', '/admin/health', '/go-live/pentest-scope'];
   const writes: [string, string, unknown][] = [['POST', '/users', { email: 'x@demo.local', name: 'X', role: 'admin' }], ['PATCH', '/settings', { pilotsCanUpload: false }],
-    ['POST', '/tags', { name: 'Nope' }], ['POST', '/training', { name: 'Nope' }], ['POST', '/reminders/run', {}], ['POST', '/import/preview', {}], ['POST', '/integrations/aerostudies/sync', {}], ['POST', '/admin/health/mail-test', {}]];
+    ['POST', '/tags', { name: 'Nope' }], ['POST', '/training', { name: 'Nope' }], ['POST', '/reminders/run', {}], ['POST', '/import/preview', {}], ['POST', '/integrations/aerostudies/sync', {}], ['POST', '/admin/health/mail-test', {}], ['POST', '/go-live/drill', {}], ['DELETE', '/go-live/drill', undefined]];
   for (const email of [CHIEF, TC, AUDITOR]) {
     const api = await signIn(email);
     for (const u of reads) expect((await api.call('GET', u)).status, `${email} GET ${u}`).toBe(403);
@@ -151,7 +151,7 @@ test('crew currency never names a medical, passport or other fleet\'s item to a 
 test('Admin tools shows a status line for each tool and lists what needs attention first', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const st = await api.get('/admin-tools/status');
-  for (const p of ['/users', '/tags', '/training', '/integrations', '/forms', '/import', '/backscan', '/settings', '/audit', '/recover']) expect(st[p]?.text, p).toBeTruthy();
+  for (const p of ['/users', '/tags', '/training', '/integrations', '/forms', '/import', '/backscan', '/settings', '/audit', '/recover', '/go-live']) expect(st[p]?.text, p).toBeTruthy();
   expect(st['/audit']).toMatchObject({ tone: 'ok', text: expect.stringMatching(/^Chain verified/) });
   // The test install has two-step sign-in off for staff, so Admin settings needs a look.
   expect(st['/settings'].tone).not.toBe('ok');
