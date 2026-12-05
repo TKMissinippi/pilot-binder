@@ -8,6 +8,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 | Found in | Problem | Fix |
 |---|---|---|
+| Build | Black-and-white scans stored the usual feeder way (CCITT Group 4, or JBIG2) came out with no picture at all on the server: pdf.js needs its WebAssembly decoders for them and was not told where they are. Uploads of such scans got no searchable text, and a back-scan took every such page for a blank back and left it out. | pdf.js is pointed at its decoders in the installed package (they ship with node_modules in the image and the release). A page whose picture still cannot be decoded is now kept as a page to check, never marked blank. Tested with a Group 4 fixture and a damaged JBIG2 page. |
 | Feature audit | With auto-sync off, tag and training changes could never reach a binder: the message said "use Sync when ready" but there was no Sync button. | The binder shows the waiting changes and a **Sync training now** button (admins). |
 | Feature audit | An approved record with a mistake could not be corrected from the app, although the server supported corrections. | **Correct** in an item's history opens the record form filled in; the correction replaces that version once someone else approves it. |
 | Feature audit | Invites and password resets said "emailed" even when the email failed, and in the beta (which sends no email) the link was lost. | The app says whether the email really went, and if not, why, and shows the link to pass on. |

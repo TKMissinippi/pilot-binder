@@ -87,6 +87,13 @@ describe('reading the text in documents', () => {
     expect(has(t, 'medical', 'certificate', 'expiry')).toBe(true);
   }, 60_000);
 
+  it('reads Group 4 (CCITT) black-and-white scans, the usual feeder format', async () => {
+    const g4 = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'scan-medical-g4.pdf'));
+    const t = await readText(g4, 'application/pdf');
+    expect(t.pages[0].source).toBe('ocr');
+    expect(has(t, 'medical', 'certificate')).toBe(true);
+  }, 60_000);
+
   it('uses the text already in a PDF made on a computer, and adds no layer to it', async () => {
     const pdf = await PDFDocument.create();
     const font = await pdf.embedFont(StandardFonts.Helvetica);

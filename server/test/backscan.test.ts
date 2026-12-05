@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { closeOcr, eachPdfPage } from '../src/lib/doctext.js';
 import { parseSep, sepCode, separatorSheets, readPage, startBackscanWorker, proposeParts, looksBlank, qrIn, type ReadPage } from '../src/lib/backscan.js';
 import { grayPng } from '../src/lib/png.js';
@@ -99,6 +99,31 @@ describe('reading a scanned binder', () => {
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules.get(r, c)) for (let y = 0; y < m; y++) sheet.fill(30, (1100 + r * m + y) * W + 750 + c * m, (1100 + r * m + y) * W + 750 + c * m + m);
     expect(qrIn({ gray: sheet, w: W, h: H })).toBe('PB-SEP:v1:P123:S45');
   });
+
+  it('reads black-and-white (CCITT Group 4) scans, and never takes a page it cannot decode for a blank back', async () => {
+    // The made-up certificate as a feeder scanner stores it in black-and-white mode: one bit per pixel, Group 4.
+    const g4 = fs.readFileSync(path.join(here, 'fixtures', 'scan-medical-g4.pdf'));
+    expect(g4.includes('CCITTFaxDecode')).toBe(true);
+    const read: ReadPage[] = [];
+    await eachPdfPage(g4, async (p) => { read.push(await readPage(p)); });
+    expect(read[0].kind).toBe('content');
+    expect(read[0].kind === 'content' && read[0].text.source).toBe('ocr');
+    expect(read[0].kind === 'content' && read[0].text.words.map((w) => w.t.toLowerCase()).join(' ')).toMatch(/medical/);
+    expect(read[0].thumb).not.toBeNull();
+    // A page whose picture cannot be decoded (damaged, or a format the reader lacks) stays in as a page to check.
+    const pdf = await PDFDocument.create();
+    const bad = pdf.context.register(pdf.context.stream(Buffer.from('garbage-not-a-jbig2-stream'.repeat(50)), { Type: 'XObject', Subtype: 'Image', Width: 2480, Height: 3508, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'JBIG2Decode' }));
+    const pg = pdf.addPage([612, 792]);
+    pg.node.setXObject(PDFName.of('Im0'), bad);
+    pg.node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.stream('q 612 0 0 792 0 0 cm /Im0 Do Q')));
+    const out: ReadPage[] = [];
+    await eachPdfPage(Buffer.from(await pdf.save()), async (p) => {
+      const imgs = await p.images();
+      expect(imgs.undecoded).toBe(1);
+      out.push(await readPage(p));
+    });
+    expect(out[0].kind).toBe('content');
+  }, 60_000);
 
   it('finds QR codes on scans (even upside down), leaves blank backs out and splits by pilot and section', async () => {
     const t = await testApp();
