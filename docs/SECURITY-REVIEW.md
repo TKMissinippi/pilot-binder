@@ -54,7 +54,7 @@ before real pilot data goes in.
 - **CSRF:** a custom header on every change plus an Origin check.
 - **Microsoft sign-in:** authorization code with PKCE, state and nonce, ID token signature and claims checked,
   tenant-locked; a Microsoft account only gets in if an admin added that person first.
-- **Security headers:** CSP without inline scripts, `frame-ancestors 'none'`, no referrer, same-origin resource
+- **Security headers:** CSP without inline scripts or `eval` (`'wasm-unsafe-eval'` allows WebAssembly only, for pdf.js's scan decoders in the flip-through view), `frame-ancestors 'none'`, no referrer, same-origin resource
   policy, `no-store` on every API response, service worker never caches personal data.
 - **Integrity:** audit log append-only (database triggers) and hash-chained; documents checksummed; backups
   encrypted, HMAC-signed and trial-restored every night.

@@ -28,9 +28,11 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 | `lib/documents.ts`, `storage/`, `lib/reconcile.ts` | Document flow and SharePoint sync (below). |
 | `lib/doctext.ts` | Text in documents: PDF text or OCR (tesseract.js, pdf.js for page images), the invisible text layer added when a scan is opened, the keyed-hash search index, the background reader. `lib/suggest.ts` reads item, issue and expiry dates from that text for the approval queue. |
 | `lib/backscan.ts`, `lib/png.ts` | Back-scanning paper binders: separator sheets with QR codes (qrcode, pdf-lib), the encrypted batch file, the page reader (jsqr for separators, OCR through `doctext.eachPdfPage`, blank backs, thumbnails) and the split into proposed documents. |
+| `routes/pilots.ts` (`/pilots/:id/book`), `web/src/admin/Book.tsx` | The flip-through view: the server lays the binder out (sections, items, current and older documents, other documents, known page counts) with the same permission rules as the list; the browser draws PDF pages with pdf.js, whose worker, WebAssembly decoders, fonts and character maps are served from `/pdfjs/` of the site (copied by `web/vite.config.ts`). |
 | `lib/reminders.ts`, `lib/mailer.ts` | Reminder rules, planning, de-duplicated sending. |
 | `lib/auditpack.ts`, `lib/forms.ts` | Audit pack PDF; check forms and signed PDFs. |
 | `lib/importMaster.ts` | Training Master workbook import with preview. |
+| `integrations/aerostudies/` | AeroStudies (Ascent) training: OAuth connection, pull sync, filing finished courses in binders (docs/AEROSTUDIES.md). |
 | `lib/backup.ts` | Snapshots, pruning, trial restore, restore. |
 | `security/` | Sessions and sign-in, Entra OpenID Connect, TOTP, encryption, permissions, audit chain. |
 | `routes/` | HTTP endpoints; each one checks permissions through `guard(ctx).allow(...)`. |

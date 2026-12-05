@@ -9,6 +9,9 @@ import { VERSION } from './version.js';
 import { prepareBeta } from './demo/beta.js';
 import { startTextWorker } from './lib/doctext.js';
 import { startBackscanWorker } from './lib/backscan.js';
+import { startAeroSync } from './integrations/aerostudies/sync.js';
+import { aeroDeps } from './integrations/aerostudies/routes.js';
+import { loadAeroConfig } from './integrations/aerostudies/adapter.js';
 
 async function main() {
   const cfg = loadConfig();
@@ -32,10 +35,12 @@ async function main() {
   if (cfg.ocr) ctx.text = startTextWorker({ db: ctx.db, key: ctx.key, read: (id) => ctx.docs.read(id), log: app.log });
   else app.log.info('Reading text in documents is off (PB_OCR=off).');
   ctx.backscan = startBackscanWorker({ db: ctx.db, key: ctx.key, files: ctx.batches, log: app.log, ocr: cfg.ocr });
+  const aero = startAeroSync(() => aeroDeps(ctx), loadAeroConfig().syncMinutes, app.log); // AeroStudies training, while connected
   await app.listen({ port: cfg.port, host: cfg.host });
   const stop = async (sig: string) => {
     app.log.info(`${sig}: shutting down`);
     jobs.stop();
+    aero.stop();
     await ctx.backscan?.stop();
     await ctx.text?.stop();
     await app.close();

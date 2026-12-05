@@ -4,12 +4,17 @@ import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, SyncChange, TagInfo } from '../types';
 import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, StatusBadge, useAction, useLoad, todayIso } from '../ui';
 import { TagPicker } from '../TagPicker';
+import { BookView } from './Book';
 
 type Tab = 'binder' | 'profile' | 'forms';
 
 export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`), [pilotId]);
   const [tab, setTab] = useState<Tab>('binder');
+  // List or book (flip-through), remembered for each person on this device.
+  const viewKey = `pb.binderView.${me.id}`;
+  const [view, setView] = useState<'list' | 'book'>(() => (localStorage.getItem(viewKey) === 'book' ? 'book' : 'list'));
+  const pickView = (v: 'list' | 'book') => { setView(v); localStorage.setItem(viewKey, v); };
   const [flash, setFlash] = useState<string | null>(takeFlash);
   const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' }>(null);
   const sync = useAction();
@@ -60,12 +65,21 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       )}
       {p.status === 'offboarded' && <div className="flash ok" style={{ background: 'var(--grey-bg)', color: '#3A4250' }}>This binder is frozen and kept read-only for audits.</div>}
 
+      <div className="row between">
       <div className="chips" role="tablist">
         {([['binder', 'Binder'], ['profile', 'Personal details'], ['forms', 'Check forms']] as [Tab, string][]).filter(([k]) => k !== 'profile' || me.role !== 'auditor')
           .map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
+      {tab === 'binder' && p.canSeeDocuments && (
+        <div className="seg" role="group" aria-label="How to show the binder">
+          <button aria-pressed={view === 'list'} onClick={() => pickView('list')}>List</button>
+          <button aria-pressed={view === 'book'} onClick={() => pickView('book')}>Flip through</button>
+        </div>
+      )}
+      </div>
 
-      {tab === 'binder' && <Sections b={p} canEnter={canEnter && p.status === 'active'} onRecord={(item) => setModal({ kind: 'record', item })} onHistory={(item) => setModal({ kind: 'history', item })} />}
+      {tab === 'binder' && view === 'book' && p.canSeeDocuments && <BookView pilotId={pilotId} />}
+      {tab === 'binder' && (view === 'list' || !p.canSeeDocuments) && <Sections b={p} canEnter={canEnter && p.status === 'active'} onRecord={(item) => setModal({ kind: 'record', item })} onHistory={(item) => setModal({ kind: 'history', item })} />}
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
       {tab === 'forms' && <Forms pilotId={pilotId} />}
 
@@ -116,7 +130,7 @@ function Sections({ b, canEnter, onRecord, onHistory }: { b: Binder; canEnter: b
               <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
               <div className="tiny muted">{i.why}{i.record?.viaAlternate ? ` · met by ${i.record.viaAlternate}` : ''}</div>
               <div className="small" style={{ marginTop: 4 }}>
-                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'} · v{i.record.version}{i.record.paper && ' · from the paper binder'}</> : <span className="muted">No approved record</span>}
+                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</> : 'no expiry'} · v{i.record.version}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
             </div>

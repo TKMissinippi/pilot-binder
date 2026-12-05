@@ -25,7 +25,7 @@ export function Currency() {
           <tbody>{rows.map((r) => (
             <tr key={r.pilotId} className="click" onClick={() => navigate(`/pilots/${r.pilotId}`)}>
               <td><b>{r.name}</b></td><td className="small">{r.positions.join(', ') || '—'}</td>
-              <td>{r.blockers.length === 0 ? <span className="badge b-current">Legal</span> : <><span className="badge b-expired">Not legal</span><div className="tiny" style={{ marginTop: 4 }}>{r.blockers.map((b) => `${b.item} (${b.status === 'missing' ? 'not done' : b.status})`).join(', ')}</div></>}</td>
+              <td>{r.blockers.length === 0 ? <span className="badge b-current">Legal</span> : <><span className="badge b-expired">Not legal</span><div className="tiny" style={{ marginTop: 4 }}>{r.blockers.map((b) => b.status === 'hidden' ? `${b.item} (ask the Chief Pilot)` : `${b.item} (${b.status === 'missing' ? 'not done' : b.status})`).join(', ')}</div></>}</td>
               <td className="small">{r.nextLapse ? <>{r.nextLapse.item}<div className="tiny muted">{fmt(r.nextLapse.on)}, {daysText(r.nextLapse.daysLeft)}</div></> : '—'}</td>
             </tr>
           ))}</tbody>

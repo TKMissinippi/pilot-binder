@@ -1,0 +1,190 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import { navigate } from '../router';
+import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+
+interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string> }
+interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null }
+interface Course { module_id: string; name: string; status: string | null; number: string | null; active: number; item_id: number | null; item: string | null; filed: number; waiting: number }
+interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
+interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
+interface Data { setup: Setup; connection: Connection | null; courses: Course[]; people: Person[]; completions: Completion[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
+
+const STATE: Record<string, [string, string]> = {
+  in_progress: ['In progress', 'b-on_file'], waiting_course: ['Needs a training item', 'b-due30'], waiting_person: ['Needs a pilot', 'b-due30'],
+  failed: ['Trying again', 'b-expired'], filed: ['In the binder', 'b-current'], skipped: ['Left out', 'b-on_file'],
+};
+
+/** Admin > Integrations: the AeroStudies (Ascent) connection. Finished courses are read from AeroStudies and filed in binders. */
+export function Integrations() {
+  const d = useLoad(() => api.get<Data>('/integrations/aerostudies'));
+  const [flash, setFlash] = useState<string | null>(null);
+  const [back, setBack] = useState<string | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const { busy, err, run } = useAction();
+
+  // Coming back from AeroStudies after the approval.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const s = q.get('aerostudies');
+    if (!s) return;
+    if (s === 'connected') setFlash('AeroStudies is connected. The first sync is running now.');
+    else setBack(q.get('msg') ?? 'The approval did not finish.');
+    navigate('/integrations');
+  }, []);
+
+  if (!d.data) return <Loading error={d.error} />;
+  const { setup, connection: c, courses, people, completions, items, pilots } = d.data;
+  const act = async (f: () => Promise<unknown>, msg?: string) => { const r = await run(f); if (r !== undefined) { if (msg) setFlash(msg); d.reload(); } return r; };
+  const sync = async () => {
+    const r = await run(() => api.post<{ ok: boolean; courses: number; seen: number; filed: number; waiting: number; error?: string; skipped?: string }>('/integrations/aerostudies/sync'));
+    if (r) { setFlash(r.ok ? `Synced: ${r.courses} courses, ${r.seen} training entries read, ${r.filed} filed in binders${r.waiting ? `, ${r.waiting} waiting for you below` : ''}.` : `Sync did not run: ${r.error ?? r.skipped}`); d.reload(); }
+  };
+  const approve = async () => { const r = await run(() => api.post<{ url: string }>('/integrations/aerostudies/approve')); if (r) window.location.href = r.url; };
+
+  const waitingCourses = courses.filter((k) => k.waiting > 0).length;
+  const waitingPeople = people.filter((p) => p.waiting > 0).length;
+
+  return (
+    <>
+      <div>
+        <h1>AeroStudies training</h1>
+        <div className="muted small">Training from AeroStudies (Ascent). When a pilot finishes a course there, the binder files the certificate in their binder and works out the expiry from the matching training item, the same way as any other record.</div>
+      </div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {back && <Flash kind="err" msg={back} onClose={() => setBack(null)} />}
+      {err && <div className="flash err">{err}</div>}
+
+      {(!c || c.status !== 'connected') && (
+        <section className="card col">
+          <div className="row between"><h2>{c?.status === 'needs_reauth' ? 'AeroStudies needs to be approved again' : 'Connect AeroStudies'}</h2>{c && <StatusPill c={c} />}</div>
+          {c?.status === 'needs_reauth' && <div className="flash err">{c.last_error ?? 'AeroStudies no longer accepts the connection.'} Finished courses are not being filed until it is approved again.</div>}
+          <div className="col">
+            <div className="col" style={{ gap: 6 }}>
+              <b>1. Give the server your AeroStudies API Access ID</b>
+              {setup.apiIdSet || setup.clientPreset
+                ? <span className="ok-text small">Done: the server has it. (It stays on the server: this page never shows it.)</span>
+                : <div className="small col" style={{ gap: 4 }}>
+                    <span>In Ascent, go to Utilities, then API Management. Turn on "Enable API access" and copy the API Access ID.</span>
+                    <span>Then add it to the server's secret settings as <code>PB_AEROSTUDIES_API_ID</code> (on Render: the service's Environment page). Don't paste it here or in an email.</span>
+                  </div>}
+            </div>
+            <div className="col" style={{ gap: 6 }}>
+              <b>2. Register the binder with AeroStudies</b>
+              {c?.status === 'registered' || c?.status === 'needs_reauth'
+                ? <span className="ok-text small">Done.</span>
+                : <><span className="small muted">The server introduces itself to AeroStudies with that ID. AeroStudies will send people back to <code>{setup.redirectUri}</code>.</span>
+                    <div><button className="btn primary" disabled={busy || !(setup.apiIdSet || setup.clientPreset)} onClick={() => act(() => api.post('/integrations/aerostudies/register'), 'Registered with AeroStudies. Now approve it.')}>Register</button></div></>}
+            </div>
+            <div className="col" style={{ gap: 6 }}>
+              <b>3. Approve it in AeroStudies</b>
+              <span className="small muted">You sign in to AeroStudies as a Registrar and allow the Pilot Binder to read training. You come back here when it is done.</span>
+              <div><button className="btn primary" disabled={busy || !c} onClick={approve}>Approve in AeroStudies</button></div>
+            </div>
+          </div>
+          <div className="tiny muted">The binder only reads from AeroStudies. It never creates students, assigns courses or requests tokens, so it never uses your student tokens.</div>
+        </section>
+      )}
+
+      {c?.status === 'connected' && (
+        <section className="card col">
+          <div className="row between">
+            <h2>AeroStudies</h2>
+            <div className="row"><StatusPill c={c} /><button className="btn" disabled={busy} onClick={sync}>Sync now</button></div>
+          </div>
+          <div className="small">Connected since {fmtTime(c.connected_at)} · checks for new training every few minutes · last check: {c.last_sync_at ? <>{fmtTime(c.last_sync_at)} {c.last_sync_ok ? <span className="ok-text">worked</span> : <span style={{ color: 'var(--bad)' }}>failed: {c.last_error}</span>}</> : 'not yet'}</div>
+          {(waitingCourses > 0 || waitingPeople > 0) && <div className="flash err">Finished courses are waiting for you: {[waitingCourses && `${waitingCourses} course${waitingCourses === 1 ? '' : 's'} to match to a training item`, waitingPeople && `${waitingPeople} ${waitingPeople === 1 ? 'person' : 'people'} to match to a pilot`].filter(Boolean).join(' and ')}.</div>}
+          <label className="check" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
+            <span><b style={{ fontWeight: 500 }}>File finished courses as approved</b>
+              <span className="tiny muted" style={{ display: 'block' }}>On: the AeroStudies certificate is the evidence, so the record goes straight into the binder. Off: each one waits in the approval queue for someone other than the admin who connected AeroStudies.</span></span>
+            <input type="checkbox" role="switch" checked={c.autoApprove} disabled={busy} onChange={(e) => act(() => api.patch('/integrations/aerostudies/settings', { autoApprove: e.target.checked }), 'Saved.')} />
+          </label>
+        </section>
+      )}
+
+      {c && courses.length > 0 && (
+        <section className="card col">
+          <h2>Courses</h2>
+          <div className="small muted">Choose which binder training item each AeroStudies course counts for. The expiry comes from that item's rule (for example recurrent, 12 months), not from AeroStudies. Courses left on "Not used" are ignored.</div>
+          <table className="list">
+            <thead><tr><th>AeroStudies course</th><th>Counts for</th><th>Filed</th></tr></thead>
+            <tbody>{courses.map((k) => (
+              <tr key={k.module_id}>
+                <td>{k.name}<div className="tiny muted">{[k.number, k.status, !k.active && 'no longer listed in AeroStudies'].filter(Boolean).join(' · ')}</div>{k.waiting > 0 && <div className="tiny warn-text">{k.waiting} finished, waiting for this choice</div>}</td>
+                <td><select aria-label={`Training item for ${k.name}`} value={k.item_id ?? ''} disabled={busy} onChange={(e) => act(() => api.put(`/integrations/aerostudies/courses/${encodeURIComponent(k.module_id)}`, { itemId: e.target.value ? Number(e.target.value) : null }), 'Saved. Sync now to file anything that was waiting.')} style={{ minHeight: 38, maxWidth: 360 }}>
+                  <option value="">Not used</option>
+                  {items.map((i) => <option key={i.id} value={i.id}>{i.section} · {i.name}</option>)}
+                </select></td>
+                <td className="small">{k.filed}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+
+      {c && people.length > 0 && (
+        <section className="card col">
+          <h2>People</h2>
+          <div className="small muted">People are matched to pilots by e-mail (their sign-in or the one in their profile). Choose the pilot for anyone the e-mail did not match.</div>
+          <table className="list">
+            <thead><tr><th>In AeroStudies</th><th>Pilot</th></tr></thead>
+            <tbody>{people.map((p) => (
+              <tr key={p.lms_user_id}>
+                <td>{p.name ?? `User ${p.lms_user_id}`}<div className="tiny muted">{p.email ?? 'no e-mail sent'}</div>{p.waiting > 0 && <div className="tiny warn-text">{p.waiting} finished, waiting for this choice</div>}</td>
+                <td><select aria-label={`Pilot for ${p.name ?? p.lms_user_id}`} value={p.pilot_id ?? ''} disabled={busy} onChange={(e) => act(() => api.put(`/integrations/aerostudies/people/${encodeURIComponent(p.lms_user_id)}`, { pilotId: e.target.value ? Number(e.target.value) : null }), 'Saved. Sync now to file anything that was waiting.')} style={{ minHeight: 38 }}>
+                  <option value="">{p.pilot_id ? 'Match by e-mail' : 'Not matched'}</option>
+                  {pilots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>{p.matched_by && <div className="tiny muted">{p.matched_by === 'email' ? 'matched by e-mail' : 'chosen by hand'}</div>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+
+      {c && (
+        <section className="card col">
+          <h2>Training from AeroStudies</h2>
+          {completions.length === 0 ? <div className="small muted">Nothing yet. Finished and in-progress courses appear here after a sync.</div> : (
+            <table className="list">
+              <thead><tr><th>Course</th><th>Person</th><th>Progress</th><th>What happened</th><th /></tr></thead>
+              <tbody>{completions.map((x) => (
+                <tr key={x.id}>
+                  <td className="small">{x.course ?? x.module_id}</td>
+                  <td className="small">{x.pilot_id ? <button className="btn link small" onClick={() => navigate(`/pilots/${x.pilot_id}`)}>{x.pilot}</button> : x.person ?? x.email ?? '—'}{x.pilot && x.person && x.person !== x.pilot && <div className="tiny muted">{x.person}</div>}</td>
+                  <td className="small">{x.completed_at ? `Finished ${fmt(x.completed_at.slice(0, 10))}` : `${x.percent ?? 0}%`}</td>
+                  <td className="small"><span className={`badge ${STATE[x.state]?.[1] ?? ''}`}>{STATE[x.state]?.[0] ?? x.state}</span>{x.note && <div className="tiny muted">{x.note}</div>}</td>
+                  <td>{['waiting_course', 'waiting_person', 'failed'].includes(x.state) && <button className="btn small" disabled={busy} onClick={() => act(() => api.post(`/integrations/aerostudies/completions/${x.id}/skip`, { skip: true }), 'Left out.')}>Leave out</button>}
+                    {x.state === 'skipped' && <button className="btn small" disabled={busy} onClick={() => act(() => api.post(`/integrations/aerostudies/completions/${x.id}/skip`, { skip: false }), 'Put back. Sync now to file it.')}>Put back</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {c && (
+        <section className="card col">
+          <details>
+            <summary className="small">Technical details (for IT or AeroStudies support)</summary>
+            <div className="small col" style={{ gap: 6, marginTop: 8 }}>
+              <div>AeroStudies address: <code>{setup.baseUrl}</code></div>
+              <div>Return address registered with AeroStudies: <code>{setup.redirectUri}</code></div>
+              {Object.keys(setup.found).length === 0 ? <div className="muted">No API calls answered yet since the server started.</div>
+                : Object.entries(setup.found).map(([k, v]) => <div key={k}>{k}: <code>{v}</code>{setup.shapes[k] && <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>Answer fields: {setup.shapes[k]}</div>}</div>)}
+            </div>
+          </details>
+          <div className="row between" style={{ borderTop: '1px solid var(--soft)', paddingTop: 12 }}>
+            <span className="small muted">Disconnecting forgets the keys. Everything already filed stays in the binders.</span>
+            {!confirmOff ? <button className="btn danger" disabled={busy} onClick={() => setConfirmOff(true)}>Disconnect AeroStudies</button>
+              : <div className="row"><button className="btn danger" disabled={busy} onClick={async () => { await act(() => api.del('/integrations/aerostudies'), 'AeroStudies is disconnected.'); setConfirmOff(false); }}>Yes, disconnect</button><button className="btn" onClick={() => setConfirmOff(false)}>Cancel</button></div>}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function StatusPill({ c }: { c: Connection }) {
+  const [label, cls] = c.status === 'connected' ? ['Connected', 'b-current'] : c.status === 'registered' ? ['Waiting for approval', 'b-pending'] : ['Needs approval again', 'b-expired'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}

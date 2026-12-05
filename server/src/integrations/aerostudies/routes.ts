@@ -1,0 +1,167 @@
+// The admin Integrations page's API for AeroStudies (admins only, through settings.manage). The browser only ever
+// sees what is listed here: never the API Access ID, the client secret or a token.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../../context.js';
+import { guard, HttpError } from '../../routes/util.js';
+import { nowIso } from '../../db/db.js';
+import { ensureLmsSchema } from './schema.js';
+import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
+import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
+
+const adapters = new WeakMap<AppContext, AeroAdapter>();
+/** Tests swap in a stand-in here; the app always uses the real AeroStudies. */
+export function setAeroAdapter(ctx: AppContext, a: AeroAdapter) { adapters.set(ctx, a); }
+export function aeroDeps(ctx: AppContext): AeroDeps {
+  let a = adapters.get(ctx);
+  if (!a) { a = httpAdapter(loadAeroConfig()); adapters.set(ctx, a); }
+  return { db: ctx.db, key: ctx.key, docs: ctx.docs, adapter: a, publicUrl: ctx.cfg.publicUrl };
+}
+
+/** Turns AeroStudies' and setup errors into plain answers for the page. */
+async function plain<T>(f: () => Promise<T>): Promise<T> {
+  try { return await f(); } catch (e) {
+    if (e instanceof AeroError) throw new HttpError(400, e.message);
+    if (e instanceof AeroSetupError) throw new HttpError(400, e.message);
+    throw e;
+  }
+}
+
+export async function aerostudiesRoutes(app: FastifyInstance) {
+  const ctx = app.ctx;
+  const { db } = ctx;
+  ensureLmsSchema(db);
+  const g = guard(ctx);
+  const deps = () => aeroDeps(ctx);
+  const base = '/integrations/aerostudies';
+
+  app.get(base, async (req) => {
+    g.allow(req, 'settings.manage');
+    const d = deps();
+    const c = currentConnection(db);
+    const setup = { ...d.adapter.setup(), redirectUri: redirectUriFor(ctx.cfg.publicUrl) };
+    const items = db.prepare(`SELECT i.id, i.name, s.num AS section, i.rule, i.months FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.active = 1 ORDER BY s.num, i.name`).all();
+    const pilots = db.prepare(`SELECT p.id, p.name FROM pilots p WHERE p.status = 'active' ORDER BY p.name`).all();
+    if (!c) return { setup, connection: null, courses: [], people: [], completions: [], items, pilots };
+    const courses = db.prepare(`SELECT k.module_id, k.name, k.status, k.number, k.active, k.item_id, i.name AS item,
+      (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'filed') AS filed,
+      (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'waiting_course') AS waiting
+      FROM lms_courses k LEFT JOIN training_items i ON i.id = k.item_id WHERE k.connection_id = ? ORDER BY k.active DESC, k.name`).all(c.id);
+    const people = db.prepare(`SELECT pp.lms_user_id, pp.email, pp.name, pp.pilot_id, p.name AS pilot, pp.matched_by,
+      (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = pp.connection_id AND x.lms_user_id = pp.lms_user_id AND x.state = 'waiting_person') AS waiting
+      FROM lms_people pp LEFT JOIN pilots p ON p.id = pp.pilot_id WHERE pp.connection_id = ? ORDER BY pp.pilot_id IS NOT NULL, pp.name`).all(c.id);
+    const completions = db.prepare(`SELECT x.id, x.module_id, k.name AS course, x.lms_user_id, pp.name AS person, pp.email, p.id AS pilot_id, p.name AS pilot,
+      x.percent, x.completed_at, x.state, x.note, x.record_id, x.updated_at
+      FROM lms_completions x LEFT JOIN lms_courses k ON k.connection_id = x.connection_id AND k.module_id = x.module_id
+      LEFT JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id LEFT JOIN pilots p ON p.id = pp.pilot_id
+      WHERE x.connection_id = ? ORDER BY x.updated_at DESC, x.id DESC LIMIT 300`).all(c.id);
+    const { client_enc: _c, tokens_enc: _t, state_hash: _s, state_user: _u, cursor: _k, ...connection } = c;
+    return { setup, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, people, completions, items, pilots };
+  });
+
+  // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.
+  app.post(`${base}/register`, async (req) => {
+    const a = g.allow(req, 'settings.manage');
+    const id = await plain(() => registerConnection(deps(), a, 'Missinippi Airways'));
+    g.log(req, 'aerostudies.registered', 'integration', id);
+    return { ok: true };
+  });
+
+  // Step 3: where to send the person who approves it in AeroStudies (a Registrar).
+  app.post(`${base}/approve`, async (req) => {
+    const a = g.allow(req, 'settings.manage');
+    const url = await plain(async () => startApproval(deps(), a));
+    g.log(req, 'aerostudies.approval_started', 'integration', currentConnection(db)?.id);
+    return { url };
+  });
+
+  // AeroStudies sends the browser back here after the approval. The one-time code is swapped for tokens on the server.
+  app.get(`${base}/callback`, async (req, reply) => {
+    const a = g.allow(req, 'settings.manage');
+    const q = z.object({ code: z.string().max(2000).optional(), state: z.string().max(200).optional(), error: z.string().max(200).optional(), error_description: z.string().max(500).optional() }).parse(req.query);
+    const back = (status: string, msg?: string) => reply.redirect(`/integrations?aerostudies=${status}${msg ? `&msg=${encodeURIComponent(msg.slice(0, 300))}` : ''}`);
+    if (q.error || !q.code || !q.state) {
+      g.log(req, 'aerostudies.approval_refused', 'integration', currentConnection(db)?.id, { error: q.error ?? 'no code' });
+      return back('error', q.error_description ?? (q.error === 'access_denied' ? 'The connection was not approved in AeroStudies.' : 'AeroStudies did not send an approval code.'));
+    }
+    try {
+      const id = await finishApproval(deps(), a, q.code, q.state);
+      g.log(req, 'aerostudies.connected', 'integration', id);
+      void syncNow(deps()).catch(() => {});
+      return back('connected');
+    } catch (e) {
+      if (!(e instanceof AeroError || e instanceof AeroSetupError)) throw e;
+      g.log(req, 'aerostudies.approval_failed', 'integration', currentConnection(db)?.id, { error: e.message });
+      return back('error', e.message);
+    }
+  });
+
+  app.post(`${base}/sync`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    g.allow(req, 'settings.manage');
+    const r = await syncNow(deps());
+    g.log(req, 'aerostudies.sync', 'integration', currentConnection(db)?.id, r);
+    return r;
+  });
+
+  app.patch(`${base}/settings`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const b = z.object({ autoApprove: z.boolean() }).parse(req.body);
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    db.prepare('UPDATE lms_connections SET auto_approve = ? WHERE id = ?').run(b.autoApprove ? 1 : 0, c.id);
+    g.log(req, 'aerostudies.settings', 'integration', c.id, b);
+    return { ok: true };
+  });
+
+  // Which binder training item a course counts for. Its finished courses waiting for this are filed on the next sync.
+  app.put(`${base}/courses/:moduleId`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const moduleId = z.string().min(1).max(100).parse((req.params as any).moduleId);
+    const b = z.object({ itemId: z.number().int().positive().nullable() }).parse(req.body);
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    if (b.itemId != null && !db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(b.itemId)) throw new HttpError(404, 'No such training item');
+    const r = db.prepare('UPDATE lms_courses SET item_id = ? WHERE connection_id = ? AND module_id = ?').run(b.itemId, c.id, moduleId);
+    if (!r.changes) throw new HttpError(404, 'No such course');
+    g.log(req, 'aerostudies.course_matched', 'integration', c.id, { moduleId, itemId: b.itemId });
+    return { ok: true };
+  });
+
+  // Which pilot a person in AeroStudies is (when their e-mail did not match). null puts them back to e-mail matching.
+  app.put(`${base}/people/:lmsUserId`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const lmsUserId = z.string().min(1).max(100).parse((req.params as any).lmsUserId);
+    const b = z.object({ pilotId: z.number().int().positive().nullable() }).parse(req.body);
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    if (b.pilotId != null && !db.prepare("SELECT 1 FROM pilots WHERE id = ? AND status = 'active'").get(b.pilotId)) throw new HttpError(404, 'No such active pilot');
+    const r = db.prepare('UPDATE lms_people SET pilot_id = ?, matched_by = ? WHERE connection_id = ? AND lms_user_id = ?').run(b.pilotId, b.pilotId ? 'manual' : null, c.id, lmsUserId);
+    if (!r.changes) throw new HttpError(404, 'No such person');
+    if (b.pilotId == null) matchPeople(db, ctx.key, c.id);
+    g.log(req, 'aerostudies.person_matched', 'integration', c.id, { lmsUserId, pilotId: b.pilotId });
+    return { ok: true };
+  });
+
+  // Leave a finished course out of the binder (a test, a duplicate), or bring it back.
+  app.post(`${base}/completions/:id/skip`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const id = z.coerce.number().int().positive().parse((req.params as any).id);
+    const { skip } = z.object({ skip: z.boolean() }).parse(req.body);
+    const x = db.prepare('SELECT state FROM lms_completions WHERE id = ?').get(id) as { state: string } | undefined;
+    if (!x) throw new HttpError(404, 'Not found');
+    if (x.state === 'filed') throw new HttpError(409, 'This one is already in the binder. Correct the record there instead.');
+    if (x.state === 'in_progress') throw new HttpError(409, 'This course is not finished yet.');
+    db.prepare("UPDATE lms_completions SET state = ?, note = ?, updated_at = ? WHERE id = ?").run(skip ? 'skipped' : 'waiting_course', skip ? 'Left out by an admin.' : null, nowIso(), id);
+    g.log(req, skip ? 'aerostudies.skipped' : 'aerostudies.unskipped', 'integration', id);
+    return { ok: true };
+  });
+
+  // Forgets the keys. Everything filed stays in the binders.
+  app.delete(base, async (req) => {
+    g.allow(req, 'settings.manage');
+    const id = disconnect(db);
+    if (!id) throw new HttpError(404, 'AeroStudies is not set up.');
+    g.log(req, 'aerostudies.disconnected', 'integration', id);
+    return { ok: true };
+  });
+}

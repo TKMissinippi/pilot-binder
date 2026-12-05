@@ -24,6 +24,7 @@ import { formRoutes } from './routes/forms.js';
 import { importRoutes } from './routes/import.js';
 import { meRoutes } from './routes/me.js';
 import { backscanRoutes } from './routes/backscan.js';
+import { aerostudiesRoutes } from './integrations/aerostudies/routes.js';
 import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
 import { backupHealth } from './lib/backupRun.js';
@@ -58,7 +59,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
-        defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"],
+        defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], fontSrc: ["'self'"], objectSrc: ["'none'"],
         frameSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'", 'https://login.microsoftonline.com'],
         workerSrc: ["'self'"], manifestSrc: ["'self'"],
@@ -129,6 +130,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(formRoutes, { prefix: '/api' });
   await app.register(importRoutes, { prefix: '/api' });
   await app.register(backscanRoutes, { prefix: '/api' });
+  await app.register(aerostudiesRoutes, { prefix: '/api' });
   app.decorate('push', makePush(ctx.db, ctx.key, cfg.publicUrl));
   await app.register(meRoutes, { prefix: '/api' });
 
