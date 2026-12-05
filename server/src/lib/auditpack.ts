@@ -18,7 +18,7 @@ const M = 42;
 const EXTRA = new Set('–—‘’“”•…€'.split(''));
 const clean = (s: unknown) => String(s ?? '').normalize('NFC').split('').map((c) => (c.charCodeAt(0) < 256 && c.charCodeAt(0) >= 32) || EXTRA.has(c) ? c : c === '\n' ? ' ' : '?').join('');
 const d = (s?: string | null) => (s ? fmt(s.slice(0, 10)) : '—');
-const STATUS: Record<string, string> = { expired: 'Expired', due30: 'Due ≤30 d', due60: 'Due ≤60 d', due90: 'Due ≤90 d', current: 'Current', on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Pending approval', na: 'Not applicable' };
+const STATUS: Record<string, string> = { expired: 'Expired', due30: 'Due within 30 days', due60: 'Due within 60 days', due90: 'Due within 90 days', current: 'Current', on_file: 'On file', confirm: 'Rule to confirm', missing: 'Missing', pending: 'Pending approval', na: 'Not applicable' };
 
 class Writer {
   page!: PDFPage; y = 0; pages = 0;
@@ -77,7 +77,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   doc.setTitle(`Training record – ${p.name}`); doc.setProducer('Pilot Binder'); doc.setCreationDate(new Date());
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const brand = brandFor(db, ctx.cfg.dataDir);
+  const brand = brandFor(db, ctx.cfg?.dataDir);
   const w = new Writer(doc, font, bold, `${brand.name} · Pilot training record · ${p.name} · generated ${fmt(today())} by ${o.generatedBy}`);
   drawBrand(w.page, await embedLogo(doc, brand), brand.name, bold);
   w.y -= 34;
