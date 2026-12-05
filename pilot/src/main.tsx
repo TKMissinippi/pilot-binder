@@ -135,11 +135,12 @@ function useIdleSignOut(minutes: number | null, signOut: () => void) {
     if (!minutes) return;
     const bump = () => { last.current = Date.now(); };
     const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-    evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
+    // capture: scrolling happens inside <main>, and scroll events do not bubble up to the window
+    evs.forEach((e) => window.addEventListener(e, bump, { passive: true, capture: true }));
     const check = () => { if (Date.now() - last.current > minutes * 60_000) signOut(); };
     const t = window.setInterval(check, 30_000);
     document.addEventListener('visibilitychange', check); // phones pause timers in the background
-    return () => { evs.forEach((e) => window.removeEventListener(e, bump)); window.clearInterval(t); document.removeEventListener('visibilitychange', check); };
+    return () => { evs.forEach((e) => window.removeEventListener(e, bump, { capture: true })); window.clearInterval(t); document.removeEventListener('visibilitychange', check); };
   }, [minutes, signOut]);
 }
 
