@@ -16,18 +16,23 @@ test('a training captain signs a line check on the tablet; it files a PDF and wa
   await page.getByRole('combobox', { name: 'Renews this binder item' }).selectOption(String(item.itemId));
   await page.getByLabel(/Aircraft type and registration/).fill('BE20 C-GXYZ');
   await page.getByLabel(/^Route/).fill('CYWG-CYTH');
-  // Fill any other required grade fields with the first grade.
-  for (const sel of await page.locator('select').all()) {
-    const label = await sel.evaluate((e) => e.closest('label')?.textContent ?? '');
-    if (label.includes('*') && !(await sel.inputValue())) {
-      const opts = await sel.locator('option').allTextContents();
-      const first = opts.find((o) => o.trim());
-      if (first) await sel.selectOption({ label: first });
-    }
-  }
+  // Grades are four buttons each, one tap a question (a tablet). Grade every required question 3.
+  const grades = page.getByRole('radiogroup', { name: /\*$/ });
+  expect(await grades.count()).toBeGreaterThan(0);
+  for (const g of await grades.all()) await g.getByRole('radio', { name: '3 – Standard' }).click();
+  const first = grades.first();
+  await expect(first.getByRole('radio', { name: '3 – Standard' })).toHaveAttribute('aria-checked', 'true');
+  // Tapping the chosen grade again clears it; the arrow keys move between grades.
+  await first.getByRole('radio', { name: '3 – Standard' }).click();
+  await expect(first.getByRole('radio', { checked: true })).toHaveCount(0);
+  await first.getByRole('radio', { name: '1 – Unsatisfactory' }).focus();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  await expect(first.getByRole('radio', { name: '3 – Standard' })).toHaveAttribute('aria-checked', 'true');
+  await expect(first.getByRole('radio', { name: '3 – Standard' })).toBeFocused();
   await page.getByRole('radio', { name: 'Pass', exact: true }).click();
   // Sign with the mouse, as with a finger or pen on a tablet.
   const pad = page.getByLabel('Examiner signature');
+  await pad.scrollIntoViewIfNeeded();
   const box = (await pad.boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + box.height / 2);
   await page.mouse.down();
