@@ -15,6 +15,7 @@ import { memoryMailer } from '../src/lib/mailer.js';
 import { seedDemo } from '../src/lib/demo.js';
 import { makeEntra, linkUser } from '../src/security/entra.js';
 import { verifyAuditChain } from '../src/security/audit.js';
+import { makePolicy } from '../src/security/permissions.js';
 
 const key = crypto.randomBytes(32);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pb-ops-'));
@@ -92,6 +93,58 @@ describe('spreadsheet import', () => {
     expect((db.prepare('SELECT status, expires_on FROM records').get() as any)).toEqual({ status: 'approved', expires_on: '2027-07-01' });
     expect(previewImport(db, parsed).items.unchanged).toBe(3);
   });
+
+  it('takes manual references from the Skyline tracker row the workbook links, not only from an exact name', async () => {
+    // As in the Training Master: the tracker calls it "Towing training" (one row per fleet), the binder "BE20 towing training".
+    const wb = new ExcelJS.Workbook();
+    const rr = wb.addWorksheet('Role requirements');
+    rr.addRow(['PTR section', 'Licence', 'Validity', 'Months', 'Rule', 'BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O', 'Strict', 'Tracker course', 'Tracker aircraft', 'Tracker row']);
+    rr.addRow(['09  Aircraft Service and Ground Handling', 'BE20 towing training', 'Initial only', 0, 'Initial only', 1, 1, 0, 0, 0, 0, 0, 0, 'No']);
+    rr.addRow(['09  Aircraft Service and Ground Handling', 'C208B towing training', 'Initial only', 0, 'Initial only', 0, 0, 0, 0, 0, 0, 1, 1, 'No']);
+    rr.addRow(['21  Right Seat', 'BE20 Right Seat Conversion', '12 months', 12, 'Recurrent', 'RS', 0, 0, 0, 0, 0, 0, 0, 'Yes', 'Right seat currency / conversion training record', 'BE20', 3]);
+    rr.addRow(['23  CRM', 'CFIT course certificate', '24 months', 24, 'Recurrent', 1, 1, 1, 1, 1, 1, 1, 1, 'No']);
+    const tb = wb.addWorksheet('Template build');
+    tb.addRow(['Licence in template', 'Validity', 'Note', 'BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O', 'Tracker course', 'Tracker aircraft', 'Tracker row', 'Strict expire']);
+    tb.addRow(['BE20 towing training', 'Initial only', '', '✓', '✓', '', '', '', '', '', '', 'Towing training', 'BE20', 1, 'No']);
+    tb.addRow(['C208B towing training', 'Initial only', '', '', '', '', '', '', '', '✓', '✓', 'Towing training', 'C208B', 2, 'No']);
+    const st = wb.addWorksheet('Skyline tracker');
+    st.addRow(['PTR section', 'Course or document', 'Aircraft', 'Validity rule', 'Months', 'Skyline status', 'STRICT EXPIRE', 'Manual ref', 'Notes']);
+    st.addRow(['09  Aircraft Service and Ground Handling', 'Towing training', 'BE20', 'Initial only', null, 'Verified', null, 'p78-20', 'BE20 towing']);
+    st.addRow(['09  Aircraft Service and Ground Handling', 'Towing training', 'C208B', 'Initial only', null, 'Verified', null, 'p80-16', null]);
+    st.addRow(['21  Right Seat', 'Right seat currency / conversion training record', 'BE20', 'Recurrent', 12, 'Verified', 'Yes', 'p78-22', 'Captains only']);
+    st.addRow(['23  CRM', 'CFIT course certificate', 'General', 'Recurrent', 24, 'Verified', null, 'p77-06', null]);
+    const p = await parseWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    const ref = Object.fromEntries(p.items.map((i) => [i.name, [i.manualRef, i.notes]]));
+    expect(ref).toEqual({
+      'BE20 towing training': ['p78-20', 'BE20 towing'],
+      'C208B towing training': ['p80-16', undefined],
+      'BE20 Right Seat Conversion': ['p78-22', 'Captains only'],
+      'CFIT course certificate': ['p77-06', undefined],   // no tracker row given: matched by section and name
+    });
+  });
+
+  it('files imported records oldest first, so a renewal keeps its anniversary whatever order the sheet is in', async () => {
+    const wb = new ExcelJS.Workbook();
+    const rr = wb.addWorksheet('Role requirements');
+    rr.addRow(['PTR section', 'Licence', 'Validity', 'Months', 'Rule', 'BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O', 'Strict']);
+    rr.addRow(['15  BE20 Flight Training', 'BE20 Recurrent Training and PPC/PCC', '12 months', 12, 'Recurrent', 1, 1, 0, 0, 0, 0, 0, 0, 'No']);
+    const pr = wb.addWorksheet('Pilot roles');
+    pr.addRow(['Pilot', 'Department', 'Crew status', 'BE20 Captain']);
+    pr.addRow(['Test Pilot', 'Sked/Charter', 'Active', '✓']);
+    const rs = wb.addWorksheet('Records');
+    rs.addRow(['Pilot', 'Item', 'Completed on']);
+    // Newest first. Sept 20, 2025 is valid to Oct 1, 2026; Aug 15, 2026 is 47 days before that, so it keeps Oct 1.
+    rs.addRow(['Test Pilot', 'BE20 Recurrent Training and PPC/PCC', '2026-08-15']);
+    rs.addRow(['Test Pilot', 'BE20 Recurrent Training and PPC/PCC', '2025-09-20']);
+    const parsed = await parseWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    const db = openMemoryDb(); seedDefaults(db);
+    db.prepare("INSERT INTO users (id, email, name, role, status) VALUES (1, 'a@x', 'A', 'admin', 'active')").run();
+    expect(applyImport(db, key, parsed, 1, { items: true, pilots: true, records: true })).toMatchObject({ recordsAdded: 2, recordProblems: [] });
+    expect(db.prepare('SELECT completed_on, expires_on, status FROM records ORDER BY completed_on').all()).toEqual([
+      { completed_on: '2025-09-20', expires_on: '2026-10-01', status: 'superseded' },
+      { completed_on: '2026-08-15', expires_on: '2027-10-01', status: 'approved' },
+    ]);
+  });
 });
 
 describe('reminders and demo data', () => {
@@ -121,6 +174,15 @@ describe('reminders and demo data', () => {
     // Training captains never get reminders about medical or identity documents.
     const personal = new Set((db.prepare('SELECT id FROM training_items WHERE personal = 1').all() as any[]).map((x) => x.id));
     expect(plan.filter((n) => n.recipientRole === 'training_captain' && personal.has(n.itemId))).toHaveLength(0);
+    // ...nor about anything else their role does not let them open: only items record.view allows (their fleet's
+    // pilots, their fleet's and general items), the same rule as the binder and the dashboard.
+    const policy = makePolicy(db);
+    const captains = new Map((db.prepare("SELECT id, name, fleet FROM users WHERE role = 'training_captain'").all() as any[])
+      .map((u) => [u.id, { id: u.id, role: 'training_captain' as const, fleet: u.fleet, pilotId: null, name: u.name }]));
+    db.prepare(`UPDATE reminder_rules SET recipients = '["pilot","training_captain"]'`).run();
+    const tcNotices = planReminders(db, today).filter((n) => n.recipientRole === 'training_captain');
+    expect(tcNotices.length).toBeGreaterThan(0);
+    expect(tcNotices.filter((n) => !policy.can(captains.get(n.userId)!, 'record.view', { pilotId: n.pilotId, itemId: n.itemId }))).toEqual([]);
     expect(verifyAuditChain(db).ok).toBe(true);
   });
 

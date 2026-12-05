@@ -12,6 +12,7 @@ import { bindersFor, loadCatalog } from './binder.js';
 import { today, fmt } from '../rules/dates.js';
 import type { Mailer } from './mailer.js';
 import { audit } from '../security/audit.js';
+import { makePolicy } from '../security/permissions.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf } from './tags.js';
 
 export interface ReminderRule {
@@ -61,6 +62,11 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   const staff = db.prepare(`SELECT id, email, name, role, fleet FROM users WHERE status = 'active' AND role IN ('chief_pilot','training_captain','admin')`).all() as { id: number; email: string; name: string; role: string; fleet: string | null }[];
   const cat = loadCatalog(db);
   const g = cat.graph;
+  // A training captain hears only about what they may open: their fleet's pilots (checked below) and, of those,
+  // their fleet's and general items, never personal ones (the same rule as record.view, the binder and the dashboard).
+  const policy = makePolicy(db);
+  const captainSees = new Map(staff.filter((s) => s.role === 'training_captain' && s.fleet)
+    .map((s) => [s.id, policy.captainItems({ id: s.id, role: 'training_captain', fleet: s.fleet, pilotId: null, name: s.name })]));
   const binders = bindersFor(db, pilots.map((p: { id: number }) => p.id), onDate, cat);
   const assignedAt = db.prepare("SELECT assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
   const out: PlannedNotice[] = [];
@@ -100,7 +106,7 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
         const who: { id: number; email: string; name: string; role: string }[] = [];
         for (const r of rule.recipients) {
           if (r === 'pilot') { if (p.user_id && p.user_status === 'active') who.push({ id: p.user_id, email: p.email, name: p.user_name ?? p.name, role: 'pilot' }); }
-          else if (r === 'training_captain') { if (!it.personal) who.push(...staff.filter((s) => s.role === r && s.fleet && fleets.has(s.fleet))); }
+          else if (r === 'training_captain') who.push(...staff.filter((s) => s.role === r && s.fleet && fleets.has(s.fleet) && captainSees.get(s.id)!(it.itemId)));
           else who.push(...staff.filter((s) => s.role === r));
         }
         const seen = new Set<number>();

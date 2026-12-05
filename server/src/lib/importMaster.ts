@@ -16,7 +16,7 @@ import { syncAllPilots } from './assignment.js';
 import { createRecord, decideRecord } from './records.js';
 import type { RuleKind } from '../rules/engine.js';
 
-export interface ParsedItem { section: string; name: string; rule: RuleKind; months: number | null; strict: boolean; any: string[]; all: string[]; manualRef?: string; notes?: string; personal: boolean }
+export interface ParsedItem { section: string; name: string; rule: RuleKind; months: number | null; strict: boolean; any: string[]; all: string[]; manualRef?: string; notes?: string; personal: boolean; trackerRow?: number }
 export interface ParsedPilot { name: string; email?: string; tags: string[] }
 export interface ParsedRecord { pilot: string; email?: string; item: string; completedOn?: string; documentExpiry?: string; row: number }
 export interface Parsed { items: ParsedItem[]; pilots: ParsedPilot[]; records: ParsedRecord[]; warnings: string[] }
@@ -116,23 +116,44 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
         if (marks.includes('MED')) all.push('Medevac');
         if (marks.includes('RS')) all.push('Right seat');
         if (!sectionNum(section)) { out.warnings.push(`Row ${r}: section "${section}" has no number; skipped.`); continue; }
-        out.items.push({ section: SECTION_FOR[name.trim().toLowerCase()] ?? sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name) });
+        const trackerRow = Number(text(val(row, c('Tracker row')))) || undefined;
+        out.items.push({ section: SECTION_FOR[name.trim().toLowerCase()] ?? sectionNum(section), name, rule, months: rule === 'recurrent' ? months : null, strict: text(val(row, c('Strict') ?? 0)) === 'Yes', any, all, personal: PERSONAL.test(name), trackerRow });
       }
     }
   } else out.warnings.push('No "Role requirements" sheet: training descriptors will not change.');
 
+  // The manual reference and notes come from the Skyline tracker. Its names are not always the binder's ("Towing
+  // training" for BE20, C550 and C208B; "Right seat currency / conversion training record"), so each item is linked by
+  // the workbook's own "Tracker row" (the nth item row of the Skyline tracker): Role requirements gives it for
+  // record-only rows and Template build for template rows. An item without one is matched by section and name.
+  const tb = wb.getWorksheet('Template build');
+  const tbh = tb && headerRow(tb, 'Licence in template');
+  const tbCol = tbh?.cols.get('Tracker row');
+  if (tb && tbh && tbCol) {
+    const rows = new Map<string, number>();
+    for (let r = tbh.row + 1; r <= tb.rowCount; r++) {
+      const row = tb.getRow(r);
+      const n = Number(text(val(row, tbCol)));
+      if (n) rows.set(text(val(row, 1)), n);
+    }
+    for (const it of out.items) it.trackerRow ??= rows.get(it.name);
+  }
   const st = wb.getWorksheet('Skyline tracker');
   const sh = st && headerRow(st, 'PTR section');
   if (st && sh) {
     const nameCol = sh.cols.get('Course or document') ?? 2;
+    const tracker: { sec: string; name: string; manualRef?: string; notes?: string }[] = [];
     for (let r = sh.row + 1; r <= st.rowCount; r++) {
       const row = st.getRow(r);
-      const sec = sectionNum(text(val(row, 1)));
-      const name = text(val(row, nameCol));
-      const it = out.items.find((i) => i.section === sec && i.name === name);
-      if (!it) continue;
-      it.manualRef = text(val(row, sh.cols.get('Manual ref') ?? 0)) || undefined;
-      it.notes = text(val(row, sh.cols.get('Notes') ?? 0)) || undefined;
+      const sec = text(val(row, 1)); const name = text(val(row, nameCol));
+      if (!sec || !name) continue;
+      tracker.push({ sec: sectionNum(sec), name, manualRef: text(val(row, sh.cols.get('Manual ref') ?? 0)) || undefined, notes: text(val(row, sh.cols.get('Notes') ?? 0)) || undefined });
+    }
+    for (const it of out.items) {
+      const t = (it.trackerRow ? tracker[it.trackerRow - 1] : undefined) ?? tracker.find((x) => x.sec === it.section && x.name === it.name);
+      if (!t) continue;
+      it.manualRef = t.manualRef;
+      it.notes = t.notes;
     }
   }
 
@@ -271,7 +292,10 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
     }
     syncAllPilots(db, 'Spreadsheet import');
     if (opts.records) {
-      for (const r of p.records) {
+      // Oldest first, whatever order the sheet is in: each record's expiry counts from the one before it (a renewal
+      // within 90 days keeps the anniversary, TPM 2.8.2), so that one must already be on file.
+      const byDate = [...p.records].sort((a, b) => (a.completedOn ?? a.documentExpiry ?? '').localeCompare(b.completedOn ?? b.documentExpiry ?? '') || a.row - b.row);
+      for (const r of byDate) {
         const f = findPilot(db, r.pilot, r.email);
         if (f === 'ambiguous') { result.recordProblems.push(`Row ${r.row}: more than one pilot is called "${r.pilot}"`); continue; }
         const pilot = f ?? undefined;
