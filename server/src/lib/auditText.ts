@@ -17,6 +17,8 @@ const VERB: Record<string, string> = {
   'profile.updated': 'changed the personal details of', 'profile.change_approved': 'approved a personal details change for', 'profile.change_declined': 'declined a personal details change for',
   'item.marked_not_applicable': 'marked an item not applicable for', 'item.not_applicable_removed': 'made an item required again for',
   'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'backscan.sheets_printed': 'printed separator sheets for',
+  'person.deleted': 'permanently deleted the account of', 'person.erased': 'permanently deleted the personal details and files of',
+  'person.delete_not_confirmed': 'tried to permanently delete, with the wrong password or code,',
   'user.invited': 'invited', 'user.updated': 'changed the account of', 'user.unlocked': 'unlocked', 'user.password_reset_issued': 'issued a password reset link for',
   'user.two_step_reset': 'reset two-step sign-in for', 'user.sessions_revoked': 'signed {s} out of every device', 'user.admin_created': 'created the admin account',
   'tag.created': 'created the tag', 'tag.updated': 'changed the tag', 'tag.deleted': 'deleted the tag', 'recover.tag_restored': 'brought back from a backup the tag',
@@ -53,8 +55,8 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
   const id = r.entity_id;
   const pilot = (pid: unknown) => (pid != null ? nameOf(db, 'SELECT name n FROM pilots WHERE id = ?', pid) : null);
   switch (r.entity) {
-    case 'pilot': return pilot(id);
-    case 'user': return nameOf(db, 'SELECT name n FROM users WHERE id = ?', id);
+    case 'pilot': return pilot(id) ?? d?.name ?? null;
+    case 'user': return nameOf(db, 'SELECT name n FROM users WHERE id = ?', id) ?? d?.name ?? null;
     case 'tag': return nameOf(db, 'SELECT name n FROM tags WHERE id = ?', id) ?? d?.name ?? null;
     case 'validity_rule': return `“${nameOf(db, 'SELECT name n FROM validity_rules WHERE id = ?', id) ?? d?.name ?? d?.after?.name ?? '?'}”`;
     case 'item_kind': return `“${nameOf(db, 'SELECT name n FROM item_kinds WHERE id = ?', id) ?? d?.name ?? d?.after?.name ?? '?'}”`;

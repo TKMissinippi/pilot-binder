@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (permanent delete, 6 December)
+- **Archive or permanently delete.** Removing a person (Users and access, or Remove… on a binder) asks whether to archive them (offboard a pilot, turn off a staff account: nothing deleted, can be undone) or permanently delete them. Permanent delete is for admins and needs their own password, or their authenticator code if they sign in with Microsoft and have no password.
+- **Only when nothing Transport Canada could ask for is lost.** Someone with nothing ever filed, sent or approved (a mistaken invite, a test account) is deleted for good at once. Anyone with records or documents can be permanently deleted only after they have been archived for the keeping period (3 years, or longer if backups are kept longer), counted from when the app archived them, not a typed-in date. Then their sign-in, personal details and stored files are removed, and their training records stay under a stand-in name ("Former pilot 12"). Staff whose name is on other people's records keep their name there. The audit log keeps one entry saying who deleted whom.
+
 ### Fixed (backups after a restore, 6 December)
 - **A full restore is safe for other accounts.** A restore puts every account back to the backup. On the first start after it, everyone is signed out and unused reset, invite and signing links are cancelled, so an offboarded pilot's old session or an already-used reset link no longer works again. The restore is written in the audit log, and the admin dashboard lists what was done after the backup (access changes, filings, settings) so it can be redone. Found by testing a full restore with other accounts still working.
 - **Records waiting for approval follow rule changes.** A record sent before a validity rule or an item's length changed was approved with the old date (a 12-month PPC approved after the rule became 6 months still showed 12). The approval queue now shows the date the rules give today, and approving files it with that date, saying so in the record's explanation and the audit log.

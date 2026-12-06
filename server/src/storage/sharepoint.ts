@@ -5,8 +5,8 @@
 // or Teams data in the tenant. Layout in the library:
 //   <root>/<Pilot_Folder>/<NN Section>/<id>-<name>
 //   <root>/_Offboarded/<Pilot_Folder>/...        (moved there at offboarding; item ids do not change)
-// SharePoint keeps every version and the site's retention policy decides how long; this app never
-// deletes a document.
+// SharePoint keeps every version and the site's retention policy decides how long; this app deletes a document
+// only when an admin permanently deletes a person after the keeping period (lib/removal.ts).
 import type { GraphCredentials } from '../config.js';
 import { appTokenSource } from '../security/oauth.js';
 import type { DocumentStore, PutInput, PutResult, RemoteItem } from './types.js';
@@ -169,8 +169,9 @@ export class SharePointStore implements DocumentStore {
     return null; // item ids survive a move, so stored refs stay valid
   }
 
-  // Used only by the off-site backup copy (lib/offsite.ts), whose root folder holds encrypted backup files, to thin
-  // old snapshots. Binder documents are never deleted. A removed item goes to the site's recycle bin.
+  // Used by the off-site backup copy (lib/offsite.ts) to thin old snapshots, and by a permanent delete after the
+  // keeping period (lib/removal.ts). Nothing else removes a binder document. A removed item goes to the site's recycle
+  // bin, and the site's own retention policy still applies.
   async removePath(segments: string[]) {
     await this.call('DELETE', `/drives/${encodeURIComponent(this.o.driveId)}/root:/${this.drivePath(segments)}:`, { expect: [204, 404] });
   }
