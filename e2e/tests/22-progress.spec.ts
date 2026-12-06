@@ -57,7 +57,7 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
 
   // The invite: setting the password signs the pilot in (two-step first, if it is on) and opens the phone app,
   // where what they send is split from what the office files.
-  const ctx = await browser.newContext({ baseURL: page.url().replace(/\/library.*$/, ''), ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({ baseURL: page.url().replace(/\/library.*$/, ''), ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const phone = await ctx.newPage();
   await phone.goto(r.link!.replace(/^https:\/\/[^/]+/, ''));
   await phone.getByLabel('New password').fill('A long enough passphrase 42');
