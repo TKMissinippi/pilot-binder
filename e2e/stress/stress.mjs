@@ -14,6 +14,7 @@
 //     --out-name   write to e2e/.state/stress-<name> instead of e2e/.state/stress
 // Exits 1 if anything failed. Report: e2e/.state/stress/report.md (and report.json).
 import { spawn, execFileSync } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -170,18 +171,27 @@ async function submit(c, item, opName = 'send document', scan) {
 }
 
 // The event loop probe: if the server is busy with one request, everyone waits. Measures how long.
-let probing = true;
+// It runs in a worker thread with its own event loop. On the test's main thread a reading also counted the time
+// the load generator itself was busy (building multi-megabyte uploads, reading 50-binder library answers), and on a
+// two-core runner that alone came to 3 s while the server answered other health checks in under 300 ms.
 const stalls = [];
 const stallLog = [];
-(async () => {
-  while (probing) {
-    const t0 = performance.now();
-    try { await fetch(`${BASE}/healthz`, { signal: AbortSignal.timeout(30_000) }); } catch {}
-    stalls.push(performance.now() - t0);
-    stallLog.push({ at: Date.now(), ms: performance.now() - t0 });
-    await sleep(200);
-  }
-})();
+const probe = new Worker(`
+  const { parentPort } = require('node:worker_threads');
+  let probing = true;
+  parentPort.on('message', () => { probing = false; });
+  (async () => {
+    while (probing) {
+      const t0 = performance.now();
+      try { await fetch(${JSON.stringify(`${BASE}/healthz`)}, { signal: AbortSignal.timeout(30_000) }); } catch {}
+      parentPort.postMessage({ at: Date.now(), ms: performance.now() - t0 });
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    parentPort.close();
+  })();
+`, { eval: true });
+probe.on('message', (x) => { stalls.push(x.ms); stallLog.push(x); });
+const probeDone = new Promise((r) => probe.once('exit', r));
 const rss = [];
 const rssTimer = setInterval(() => {
   try { const m = /VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${server.pid}/status`, 'utf8')); if (m) rss.push(Number(m[1]) / 1024); } catch {}
@@ -374,7 +384,8 @@ for (let i = 0; i < 90; i++) {
   if (marks === 2 && backup && JSON.parse(backup.value).at > rearmedAt) break;
   await sleep(2000);
 }
-probing = false;
+probe.postMessage('stop');
+await probeDone;
 clearInterval(rssTimer);
 const aliveAtEnd = !serverExit && (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false));
 server.kill('SIGTERM');
