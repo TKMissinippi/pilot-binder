@@ -108,7 +108,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
 });
 
 test('a signing link that no longer works says so, without an account', async ({ browser }) => {
-  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
+  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
   const page = await ctx.newPage();
   await page.goto(`/outside-sign#${'x'.repeat(43)}`);
   await expect(page.getByRole('heading', { name: 'Link not working' })).toBeVisible();
