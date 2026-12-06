@@ -2,6 +2,7 @@
 import type { DB } from '../db/db.js';
 import { statusFor, type RuleKind, type Status } from '../rules/engine.js';
 import { today, daysBetween } from '../rules/dates.js';
+import { SECTION_ORDER, ITEM_ORDER } from './sections.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, positionsOf, fleetOfCombined, type TagGraph } from './tags.js';
 
 export interface BinderItem {
@@ -111,7 +112,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
     SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, i.supplied_by, i.description, i.required_from, s.num, s.name AS section_name,
       a.na_reason, a.na_at, u.name AS na_by_name, a.archived_at, a.reason AS assignment_reason
     FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id LEFT JOIN users u ON u.id = a.na_by
-    WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, s.num, i.name`).all(ids) as any[], (r) => r.pilot_id);
+    WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all(ids) as any[], (r) => r.pilot_id);
   // The latest approved record per pilot and item: the first row per item in this order.
   const latest = new Map<number, Map<number, any>>();
   for (const r of db.prepare(`SELECT id, pilot_id, item_id, completed_on, expires_on, version, document_id, explanation, source FROM records

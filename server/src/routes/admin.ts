@@ -21,7 +21,7 @@ import { requirementsView, reviewChanges, saveChanges, RequirementsError } from 
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
-import { FLEETS } from '../lib/sections.js';
+import { FLEETS, SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
 import { accessOf, setAccess, fleetChoices, type Access } from '../security/access.js';
 import { makeActor, primaryRole, ROLE_RANK } from '../security/permissions.js';
 import { AREAS, LEVEL_ROLES, RULES, describeLevels, setLevels, levelReader, personLevels } from '../security/levels.js';
@@ -300,7 +300,7 @@ export async function adminRoutes(app: FastifyInstance) {
   }
 
   // ---------- Sections, tags, training descriptors ----------
-  app.get('/sections', async (req) => { g.allow(req, 'pilots.list'); return db.prepare('SELECT * FROM sections ORDER BY num').all(); });
+  app.get('/sections', async (req) => { g.allow(req, 'pilots.list'); return db.prepare(`SELECT * FROM sections s ORDER BY ${SECTION_ORDER()}`).all(); });
 
   app.get('/tags', async (req) => {
     g.allow(req, 'pilots.list');
@@ -444,7 +444,7 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'pilots.list');
     const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name, k.name AS kind_name, v.name AS validity_rule_name,
       (SELECT COUNT(*) FROM assignments a WHERE a.item_id = i.id AND a.status = 'active') AS assigned
-      FROM training_items i JOIN sections s ON s.id = i.section_id LEFT JOIN item_kinds k ON k.id = i.kind_id LEFT JOIN validity_rules v ON v.id = i.validity_rule_id ORDER BY s.num, i.name`).all() as any[];
+      FROM training_items i JOIN sections s ON s.id = i.section_id LEFT JOIN item_kinds k ON k.id = i.kind_id LEFT JOIN validity_rules v ON v.id = i.validity_rule_id ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as any[];
     const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
     const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
     const altQ = db.prepare('SELECT alt_item_id FROM item_alternates WHERE item_id = ?');
@@ -493,6 +493,8 @@ export async function adminRoutes(app: FastifyInstance) {
         id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active, supplied_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
           .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy).lastInsertRowid);
       } else {
+        // Moved to another section: it has no place there yet, so it goes after the placed items (Binder layout).
+        db.prepare('UPDATE training_items SET sort = NULL WHERE id = ? AND section_id <> ?').run(id, b.sectionId);
         db.prepare('UPDATE training_items SET name=?, section_id=?, rule=?, months=?, strict=?, essential=?, personal=?, manual_ref=?, notes=?, active=?, supplied_by=? WHERE id=?')
           .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy, id);
         for (const t of ['item_any_tags', 'item_all_tags', 'item_alternates']) db.prepare(`DELETE FROM ${t} WHERE item_id = ?`).run(id);
