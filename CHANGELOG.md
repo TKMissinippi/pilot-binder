@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (admin scanning, 6 December)
+- Add record on the admin site can scan the paper with the camera ("Scan with camera"), using the phone app's scanner: live outline, automatic photo when the page holds still, edges found and straightened, Document or Colour look. Scan as many pages as needed; they are saved on the record as one PDF. Choosing a file still works as before. Works with a laptop webcam, a phone or an iPad.
+
 ### Fixed (phone tab bar size, 6 December)
 - The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
 

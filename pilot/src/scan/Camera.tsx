@@ -1,4 +1,4 @@
-import { FullScreen } from '../ui';
+import { FullScreen } from './FullScreen';
 import { useEffect, useRef, useState } from 'react';
 import { detectInVideo, photoFromVideo, type Photo } from './image';
 import type { Quad } from './geometry';
@@ -97,11 +97,12 @@ export function Camera({ onShot, onClose, onUnavailable, count }: { onShot: (p: 
     try { localStorage.setItem(AUTO_KEY, next ? 'on' : 'off'); } catch { /* private mode */ }
   }
 
-  // Video pixels to screen: the video is scaled to cover the space and centred.
+  // Video pixels to screen: the video is scaled to cover the space (whole on a computer screen) and centred.
   const v = video.current;
   let pts = '';
   if (seen && v?.videoWidth && box.w) {
-    const k = Math.max(box.w / v.videoWidth, box.h / v.videoHeight);
+    const fit = getComputedStyle(v).objectFit === 'contain' ? Math.min : Math.max;
+    const k = fit(box.w / v.videoWidth, box.h / v.videoHeight);
     const ox = (box.w - v.videoWidth * k) / 2, oy = (box.h - v.videoHeight * k) / 2;
     pts = seen.map((p) => `${p.x * k + ox},${p.y * k + oy}`).join(' ');
   }
