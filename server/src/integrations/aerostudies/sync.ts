@@ -249,9 +249,12 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: 
     }
 
     try {
-      const res = fileOne(d, c, r, pdf, certNote);
-      db.prepare("UPDATE lms_completions SET state = 'filed', note = ?, record_id = ?, document_id = ?, updated_at = ? WHERE id = ?").run(res.note, res.recordId, res.documentId, nowIso(), r.id);
-      audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: r.pilot_id, itemId: r.item_id, module: r.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId } });
+      const res = db.transaction(() => { // the record and its audit entry are saved together
+        const res = fileOne(d, c, r, pdf, certNote);
+        db.prepare("UPDATE lms_completions SET state = 'filed', note = ?, record_id = ?, document_id = ?, updated_at = ? WHERE id = ?").run(res.note, res.recordId, res.documentId, nowIso(), r.id);
+        audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: r.pilot_id, itemId: r.item_id, module: r.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId } });
+        return res;
+      })();
       if (res.documentId) void docs.flush(res.documentId).catch(() => {});
       filed++;
     } catch (e) {

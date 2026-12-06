@@ -12,9 +12,9 @@ export function openDb(dataDir: string, file = 'binder.db'): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = FULL');
-  // The service and a command-line tool (backup, import, create-admin) can write at the same moment. Wait up to 10
+  // The service and a command-line tool (backup, import, create-admin) can write at the same moment. Wait up to 5
   // seconds for the other to finish instead of failing at once with "database is locked".
-  db.pragma('busy_timeout = 10000');
+  db.pragma('busy_timeout = 5000');
   migrate(db);
   return cacheStatements(db);
 }

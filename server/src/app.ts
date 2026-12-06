@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
 import type { AppContext } from './context.js';
 import { getSession, actorFor } from './security/auth.js';
+import { takeAuditFailure } from './security/audit.js';
 import { personKey } from './security/limits.js';
 import { MAX_BYTES } from './lib/documents.js';
 import { authRoutes } from './routes/auth.js';
@@ -93,6 +94,19 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   // must be added after the rate-limit plugin: routes added before it never get its limits (10 wrong codes a minute).
   if (cfg.beta) registerBeta(app, ctx, { secureCookies, sessionCookie: cookieName });
   await app.register(multipart, { limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 1024 * 1024 } });
+
+  // A change and its audit entry are saved together, or not at all. Each state-changing request runs in one database
+  // transaction from the start of its handler until the handler first waits (for a file, an email, the network) or
+  // finishes. Almost every handler changes the database and writes its audit entry without waiting in between, so
+  // both land in the same commit: a crash or power cut can no longer leave a change on file with no entry for it.
+  // A handler that does wait commits what it did so far at that point, as before; those few save their change and
+  // its entry in their own transaction (see the routes). Errors keep their old meaning: what a handler wrote before
+  // refusing (a wrong password counted, say) is still saved.
+  app.addHook('onRoute', (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    if (methods.every((m) => m === 'GET' || m === 'HEAD')) return;
+    route.handler = atomicHandler(ctx.db, route.handler as any) as any;
+  });
 
   app.decorate('ctx', ctx);
   app.decorate('cookieName', cookieName);
@@ -196,6 +210,34 @@ export function signDoorAllows(method: string, url: string): boolean {
 const SIGN_DOOR_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pilot Binder</title>'
   + '<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 1em;color:#1f2a37}</style></head>'
   + '<body><h1 style="font-size:1.3em">This address is only for signing links</h1><p>Open the link from the email you were sent. If it does not work, ask the person who sent it for a new one.</p></body></html>';
+
+/** Wraps a route handler so what it does before it first waits is one transaction (see buildApp). */
+export function atomicHandler<T extends (this: any, ...a: any[]) => any>(db: AppContext['db'], h: T): T {
+  return function (this: any, ...args: any[]) {
+    if (db.inTransaction) return h.apply(this, args);
+    takeAuditFailure(db);
+    db.exec('BEGIN IMMEDIATE');
+    let out: any;
+    let thrown: { e: unknown } | null = null;
+    try { out = h.apply(this, args); } catch (e) { thrown = { e }; } // only a plain (not async) handler throws here
+    const auditFailed = takeAuditFailure(db);
+    try {
+      // An audit entry that could not be written: nothing is saved. Otherwise what the handler wrote is kept, even
+      // when it then refused the request (a wrong password counted, say), as before.
+      if (auditFailed !== undefined) { if (db.inTransaction) db.exec('ROLLBACK'); }
+      else if (db.inTransaction) db.exec('COMMIT');
+    } catch (e) {
+      if (db.inTransaction) db.exec('ROLLBACK');
+      thrown = { e };
+    }
+    const failure = auditFailed !== undefined ? { e: auditFailed } : thrown;
+    if (!failure) return out;
+    if (out && typeof out.then === 'function') out.then(() => {}, () => {});
+    if (!out || typeof out.then !== 'function') throw failure.e;
+    // Nothing (or not everything) was saved, so the request must not report success.
+    return Promise.reject(failure.e);
+  } as T;
+}
 
 export class HttpError extends Error { constructor(public statusCode: number, message: string) { super(message); } }
 

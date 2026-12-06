@@ -120,7 +120,9 @@ export async function partPdf(db: DB, files: BatchFiles, batchId: number, pages:
 export interface FileInput { pilotId: number; sectionId?: number | null; itemId?: number | null; completedOn?: string | null; expiresOn?: string | null }
 
 /** Files one document: stored like an upload and, with an item, recorded as from the paper binder. */
-export async function filePart(deps: { db: DB; key: Buffer; docs: Documents; files: BatchFiles }, partId: number, f: FileInput, actor: { id: number; name: string }) {
+/** onFiled runs inside the transaction that files it, for the caller's audit entry: both are saved, or neither. */
+export async function filePart(deps: { db: DB; key: Buffer; docs: Documents; files: BatchFiles }, partId: number, f: FileInput, actor: { id: number; name: string },
+  onFiled?: (r: { documentId: number; recordId: number | null; status: string | null; batchDone: boolean }) => void) {
   const { db, key, docs, files } = deps;
   const part = db.prepare('SELECT * FROM backscan_parts WHERE id = ?').get(partId) as PartRow | undefined;
   if (!part) throw new BackscanError('No such document');
@@ -161,7 +163,9 @@ export async function filePart(deps: { db: DB; key: Buffer; docs: Documents; fil
     }
     db.prepare(`UPDATE backscan_parts SET state = 'filed', pilot_id = ?, section_id = ?, item_id = ?, completed_on = ?, expires_on = ?, document_id = ?, record_id = ?, decided_by = ?, decided_at = ? WHERE id = ?`)
       .run(f.pilotId, sectionId, f.itemId ?? null, f.completedOn ?? null, f.expiresOn ?? null, doc.id, recordId, actor.id, nowIso(), partId);
-    return { documentId: doc.id, recordId, status, batchDone: finishIfDone(db, part.batch_id) };
+    const out = { documentId: doc.id, recordId, status, batchDone: finishIfDone(db, part.batch_id) };
+    onFiled?.(out);
+    return out;
   })();
   return res;
 }

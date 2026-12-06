@@ -141,10 +141,11 @@ export async function pilotRoutes(app: FastifyInstance) {
     db.transaction(() => {
       db.prepare("UPDATE pilots SET status = 'offboarded', offboarded_at = ? WHERE id = ?").run(b.date ?? nowIso().slice(0, 10), id);
       if (p.user_id) { db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(p.user_id); revokeAllSessions(db, p.user_id); }
+      g.log(req, 'pilot.offboarded', 'pilot', id, { reason: b.reason, date: b.date ?? nowIso().slice(0, 10) }); // saved with the change
     })();
     let archived = true;
     try { await ctx.docs.archivePilot(id); } catch (e) { archived = false; req.log.warn(e, 'archive folder move failed; will show in storage check'); }
-    g.log(req, 'pilot.offboarded', 'pilot', id, { reason: b.reason, foldersMoved: archived });
+    if (!archived) g.log(req, 'pilot.archive_move_failed', 'pilot', id, { foldersMoved: false });
     return { ok: true, foldersMoved: archived };
   });
   app.post('/pilots/:id/reinstate', async (req) => {
@@ -423,8 +424,11 @@ export async function pilotRoutes(app: FastifyInstance) {
       const fieldSection = asId.parse(up.fields.sectionId || undefined);
       if (itemId !== undefined) asId.parse(itemId);
       const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any)?.section_id ?? null : fieldSection ?? null;
-      const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
-      g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
+      const doc = db.transaction(() => { // saved with its audit entry
+        const doc = ctx.docs.stage({ pilotId: id, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
+        g.log(req, 'document.uploaded', 'document', doc.id, { pilotId: id, itemId, size: doc.size, mime: doc.mime });
+        return doc;
+      })();
       const stored = await ctx.docs.flush(doc.id);
       ctx.text?.kick();
       return { ...doc, stored };
@@ -586,9 +590,12 @@ export async function pilotRoutes(app: FastifyInstance) {
         .get(pilotId, f.itemId, a.id, sha256(up.data), new Date(Date.now() - 24 * 3600_000).toISOString()) as { id: number; expires_on: string | null; explanation: string | null } | undefined;
       if (again) return { recordId: again.id, expiresOn: again.expires_on, steps: (again.explanation ?? '').split('\n').filter(Boolean), status: 'pending', alreadyReceived: true };
       const sectionId = (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(f.itemId) as any).section_id;
-      const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
-      const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);
-      g.log(req, 'record.submitted', 'record', rec.id, { pilotId, itemId: f.itemId, documentId: doc.id });
+      const { doc, rec } = db.transaction(() => { // saved with its audit entry
+        const doc = ctx.docs.stage({ pilotId, sectionId, filename: up.filename, data: up.data, uploadedBy: a.id });
+        const rec = createRecord(db, key, { pilotId, itemId: f.itemId, completedOn: f.completedOn, documentExpiry: f.documentExpiry, documentId: doc.id, note: f.note }, a.id);
+        g.log(req, 'record.submitted', 'record', rec.id, { pilotId, itemId: f.itemId, documentId: doc.id });
+        return { doc, rec };
+      })();
       await ctx.docs.flush(doc.id);
       ctx.text?.kick();
       // The pilot sees the date the rules give, but not the document once it is sent.

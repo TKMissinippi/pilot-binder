@@ -89,9 +89,13 @@ export async function authRoutes(app: FastifyInstance) {
     const u = db.prepare('SELECT email, role, status, totp_enabled FROM users WHERE id = ?').get(userId) as { email: string; role: any; status: string; totp_enabled: number };
     if (!cfg.authModes.includes('local') || u.status !== 'active') return { ok: true, kind: r.kind, stage: null };
     const stage = needsTwoStep(db, u.role) || u.totp_enabled ? 'password' : 'full';
-    app.setSessionCookie(reply, createSession(db, userId, stage, meta(req)));
-    audit(db, { actorId: userId, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', detail: { via: 'password set from link' }, ip: req.ip });
-    if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+    const session = db.transaction(() => { // saved with its audit entry
+      const s = createSession(db, userId, stage, meta(req));
+      audit(db, { actorId: userId, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', detail: { via: 'password set from link' }, ip: req.ip });
+      if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+      return s;
+    })();
+    app.setSessionCookie(reply, session);
     return { ok: true, kind: r.kind, stage, enrolNeeded: stage === 'password' && !u.totp_enabled, pilot: u.role === 'pilot' };
   });
 

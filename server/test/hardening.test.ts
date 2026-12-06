@@ -191,7 +191,7 @@ describe('two processes writing at once', () => {
     const a = useAuditKey(openDb(dir), key);
     const b = useAuditKey(openDb(dir), key); // a second connection, as a command-line tool would open
     audit(a, { actorLabel: 'service', action: 'one' });
-    expect(b.pragma('busy_timeout', { simple: true })).toBe(10000);
+    expect(b.pragma('busy_timeout', { simple: true })).toBe(5000);
     // b holds the write lock for a moment; a's entry waits for it, then chains onto b's.
     b.exec('BEGIN IMMEDIATE');
     b.prepare("INSERT INTO settings (key, value) VALUES ('t', '1')").run();
@@ -205,5 +205,69 @@ describe('two processes writing at once', () => {
     const r = verifyAuditChain(a);
     expect(r).toMatchObject({ ok: true, checked: 3 });
     a.close(); b.close(); fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('a change and its audit entry are saved together', () => {
+  it('saves neither when the audit entry cannot be written', async () => {
+    const { testApp } = await import('./helpers/app.js');
+    const t = await testApp();
+    t.addUser('admin@x.ca', 'admin');
+    const admin = await t.login('admin@x.ca');
+    const before = (await admin.get('/api/settings')).body.idleMinutes;
+    t.db.exec("CREATE TEMP TRIGGER audit_fails BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'disk full'); END;");
+    const r = await admin.patch('/api/settings', { idleMinutes: before + 5 });
+    expect(r.status).toBe(500);
+    t.db.exec('DROP TRIGGER audit_fails');
+    expect((await admin.get('/api/settings')).body.idleMinutes).toBe(before); // not saved without its entry
+    expect(t.db.inTransaction).toBe(false);
+    const ok = await admin.patch('/api/settings', { idleMinutes: before + 5 });
+    expect(ok.status).toBe(200);
+    expect((await admin.get('/api/settings')).body.idleMinutes).toBe(before + 5);
+    expect(verifyAuditChain(t.db).ok).toBe(true);
+    await t.close();
+  });
+
+  it('still saves what a refused request counted (a wrong password)', async () => {
+    const { testApp } = await import('./helpers/app.js');
+    const t = await testApp();
+    t.addUser('p@x.ca', 'pilot');
+    const res = await t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email: 'p@x.ca', password: 'wrong password here' } });
+    expect(res.statusCode).toBe(401);
+    expect((t.db.prepare("SELECT failed_attempts n FROM users WHERE email = 'p@x.ca'").get() as { n: number }).n).toBe(1);
+    expect((t.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'auth.signin_failed'").get() as { n: number }).n).toBe(1);
+    await t.close();
+  });
+});
+
+describe('edits record the old value as well as the new', () => {
+  it('a training item, a tag, a reminder and an account', async () => {
+    const { testApp } = await import('./helpers/app.js');
+    const { auditSentence } = await import('../src/lib/auditText.js');
+    const t = await testApp();
+    t.addUser('admin@x.ca', 'admin');
+    const admin = await t.login('admin@x.ca');
+    const id = t.addItem('PPC', { months: 12 });
+    const item = (await admin.get('/api/training')).body.find((i: any) => i.id === id);
+    const put = await admin.put(`/api/training/${id}`, { name: item.name, sectionId: item.section_id, rule: 'recurrent', months: 6, anyTags: item.anyTags, allTags: item.allTags, alternates: [] });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    const last = (action: string) => t.db.prepare('SELECT * FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT 1').get(action) as any;
+    const e = last('training.updated');
+    expect(JSON.parse(e.detail).changes).toEqual(expect.arrayContaining([{ field: 'months', from: 12, to: 6 }]));
+    expect(auditSentence(t.db, e)).toMatch(/months from 12 to 6/);
+
+    const tagId = t.tagId('BE20');
+    expect((await admin.patch(`/api/tags/${tagId}`, { color: '#112233' })).status).toBe(200);
+    expect(JSON.parse(last('tag.updated').detail).changes).toEqual([expect.objectContaining({ field: 'color', to: '#112233' })]);
+
+    const rem = (await admin.get('/api/reminders')).body[0];
+    const body = { name: rem.name, scopeType: rem.scopeType ?? rem.scope_type, scopeValue: rem.scopeValue ?? rem.scope_value ?? null, daysBefore: rem.daysBefore ?? (typeof rem.days_before === 'string' ? JSON.parse(rem.days_before) : rem.days_before), overdueEveryDays: rem.overdueEveryDays ?? rem.overdue_every_days ?? null, recipients: typeof rem.recipients === 'string' ? JSON.parse(rem.recipients) : rem.recipients, channels: typeof rem.channels === 'string' ? JSON.parse(rem.channels) : rem.channels, message: 'New wording', active: true };
+    expect((await admin.put(`/api/reminders/${rem.id}`, body)).status).toBe(200);
+    expect(JSON.parse(last('reminder.updated').detail).changes).toEqual([expect.objectContaining({ field: 'message', to: 'New wording' })]);
+
+    const uid = t.addUser('sam@x.ca', 'chief_pilot');
+    expect((await admin.patch(`/api/users/${uid}`, { name: 'Sam Okafor' })).status).toBe(200);
+    expect(JSON.parse(last('user.updated').detail).changes).toEqual([{ field: 'name', from: 'sam', to: 'Sam Okafor' }]);
+    await t.close();
   });
 });

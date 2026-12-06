@@ -77,8 +77,21 @@ export function audit(db: DB, e: AuditEntry): void {
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
       .run(at, e.actorId ?? null, e.actorLabel, e.action, e.entity ?? null, e.entityId == null ? null : String(e.entityId), detail, e.ip ?? null, prev, hash, k ? seal(k, hash) : null);
   };
-  if (db.inTransaction) write();
-  else db.transaction(write).immediate();
+  if (!db.inTransaction) return db.transaction(write).immediate();
+  try { write(); } catch (e) {
+    // Inside a caller's transaction: remember it, so the request's transaction is rolled back rather than saving a
+    // change that has no audit entry (app.ts, atomicHandler).
+    failedAudits.set(db, e);
+    throw e;
+  }
+}
+
+const failedAudits = new WeakMap<DB, unknown>();
+/** The error from an audit entry that could not be written since the last call, if any (and forgets it). */
+export function takeAuditFailure(db: DB): unknown {
+  const e = failedAudits.get(db);
+  failedAudits.delete(db);
+  return e;
 }
 
 export interface ChainReport {

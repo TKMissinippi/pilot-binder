@@ -105,7 +105,7 @@ export async function formRoutes(app: FastifyInstance) {
       db.prepare('UPDATE form_templates SET name = ?, item_id = ?, fields = ?, workflow = ?, changed = 1, updated_at = ? WHERE id = ?').run(b.name, b.itemId ?? null, JSON.stringify(b.fields), wf ? JSON.stringify(wf) : null, nowIso(), id);
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, 'A form with that name already exists.'); throw e; }
     // Who may sign and see a form is a permission: each change is in the audit log with the new lists.
-    if (b.workflow && JSON.stringify(b.workflow) !== JSON.stringify(t.workflow ? workflowOf(t.workflow) : null)) g.log(req, 'form_template.permissions_changed', 'form_template', id, { name: b.name, workflow: b.workflow });
+    if (b.workflow && JSON.stringify(b.workflow) !== JSON.stringify(t.workflow ? workflowOf(t.workflow) : null)) g.log(req, 'form_template.permissions_changed', 'form_template', id, { name: b.name, workflow: b.workflow, before: t.workflow ? workflowOf(t.workflow) : null });
     g.log(req, 'form_template.updated', 'form_template', id, { name: b.name, fields: b.fields.length });
     return manageView(templateOr404(id));
   });
@@ -141,12 +141,14 @@ export async function formRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'training.manage');
     const f = await blankForm(req);
     const name = f.name || f.title || f.filename.replace(/\.pdf$/i, '');
-    const sha = putFormFile(db, key, { pdf: f.pdf, pages: f.pages, filename: f.filename, by: a.id });
     try {
-      const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, pdf_sha256, changed, updated_at, workflow) VALUES (?, NULL, ?, 'draft', ?, 1, ?, ?)")
-        .run(name.slice(0, 120), JSON.stringify(f.fields), sha, nowIso(), JSON.stringify(defaultWorkflow())).lastInsertRowid);
-      g.log(req, 'form_template.uploaded', 'form_template', id, { name, filename: f.filename, pages: f.pages.length, fields: f.fields.length, scriptsRemoved: f.removed });
-      return { id, fields: f.fields.length, pages: f.pages.length, removed: f.removed };
+      return db.transaction(() => { // saved with its audit entry
+        const sha = putFormFile(db, key, { pdf: f.pdf, pages: f.pages, filename: f.filename, by: a.id });
+        const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, pdf_sha256, changed, updated_at, workflow) VALUES (?, NULL, ?, 'draft', ?, 1, ?, ?)")
+          .run(name.slice(0, 120), JSON.stringify(f.fields), sha, nowIso(), JSON.stringify(defaultWorkflow())).lastInsertRowid);
+        g.log(req, 'form_template.uploaded', 'form_template', id, { name, filename: f.filename, pages: f.pages.length, fields: f.fields.length, scriptsRemoved: f.removed });
+        return { id, fields: f.fields.length, pages: f.pages.length, removed: f.removed };
+      })();
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, `A form called "${name}" already exists. Rename that one, or upload this as a new version of it.`); throw e; }
   });
 
@@ -168,9 +170,11 @@ export async function formRoutes(app: FastifyInstance) {
     });
     // Fields added by hand (no field in the PDF) stay, if their page still exists.
     for (const x of old) if (!x.pdfName && !used.has(x.key) && (!x.place || x.place.page < f.pages.length)) { merged.push(x); used.add(x.key); }
+    db.transaction(() => { // saved with its audit entry
     const sha = putFormFile(db, key, { pdf: f.pdf, pages: f.pages, filename: f.filename, by: a.id });
     db.prepare('UPDATE form_templates SET fields = ?, pdf_sha256 = ?, changed = 1, updated_at = ? WHERE id = ?').run(JSON.stringify(merged), sha, nowIso(), id);
     g.log(req, 'form_template.pdf_replaced', 'form_template', id, { filename: f.filename, pages: f.pages.length, fields: merged.length, kept: f.fields.filter((n) => byPdf.has(n.pdfName!)).length, scriptsRemoved: f.removed });
+    })();
     return manageView(templateOr404(id));
   });
 
@@ -373,10 +377,11 @@ export async function formRoutes(app: FastifyInstance) {
           approved = true;
         }
       }
+      // The audit entries are saved with the change, in the same transaction.
+      audit(db, { actorId: signer.id, actorLabel: signer.actor ? signer.name : `outside signer: ${signer.name}`, action: result === 'pass' ? 'form.signed' : 'form.failed', entity: 'form_submission', entityId: sub.id, ip: req.ip, detail: { pilotId: sub.pilot_id, itemId, template: t.name, version: t.version, recordId, final: true } });
+      if (approved) g.log(req, 'record.approved', 'record', recordId!, { pilotId: sub.pilot_id, itemId, expiresOn, via: 'form countersignature', submissionId: sub.id });
       return { submissionId: sub.id, documentId: doc.id, recordId, expiresOn, approved };
     })();
-    audit(db, { actorId: signer.id, actorLabel: signer.actor ? signer.name : `outside signer: ${signer.name}`, action: result === 'pass' ? 'form.signed' : 'form.failed', entity: 'form_submission', entityId: sub.id, ip: req.ip, detail: { pilotId: sub.pilot_id, itemId, template: t.name, version: t.version, recordId: out.recordId, final: true } });
-    if (out.approved) g.log(req, 'record.approved', 'record', out.recordId!, { pilotId: sub.pilot_id, itemId, expiresOn: out.expiresOn, via: 'form countersignature', submissionId: sub.id });
     await ctx.docs.flush(out.documentId);
     ctx.text?.kick();
     return { ...out, final: true as const, waitingFor: null };
@@ -606,8 +611,10 @@ export async function formRoutes(app: FastifyInstance) {
     const now = nowIso();
     const inviteId = db.transaction(() => {
       db.prepare('UPDATE form_invites SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL').run(now, id);
-      return Number(db.prepare('INSERT INTO form_invites (submission_id, step, token_hash, name, email, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      const invite = Number(db.prepare('INSERT INTO form_invites (submission_id, step, token_hash, name, email, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)')
         .run(id, sub.step, sha256(token), b.name, b.email.toLowerCase(), plus(INVITE_DAYS * 86_400_000), a.id, now).lastInsertRowid);
+      g.log(req, 'form.outside_invited', 'form_submission', id, { pilotId: sub.pilot_id, template: t.name, step: sub.step! + 1, name: b.name, email: b.email, inviteId: invite });
+      return invite;
     })();
     const pilot = (db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string }).name;
     // The signing address when there is one: the main address needs a company Microsoft account (INSTALL.md, D2).
@@ -620,7 +627,7 @@ export async function formRoutes(app: FastifyInstance) {
         + 'If you were not expecting this, ignore this email.');
     } catch (e) { emailed = false; why = `The email could not be sent (${(e as Error).message})`; }
     if (heldBack(ctx.mailer, b.email)) { emailed = false; why = heldWhy(ctx.mailer); }
-    g.log(req, 'form.outside_invited', 'form_submission', id, { pilotId: sub.pilot_id, template: t.name, step: sub.step! + 1, name: b.name, email: b.email, inviteId, emailed });
+    if (!emailed) g.log(req, 'form.outside_invite_not_emailed', 'form_submission', id, { inviteId, why });
     // In the beta (no real email) the link is shown to pass on, as for staff invitations.
     return { emailed, why, link: emailed ? undefined : link };
   });

@@ -61,6 +61,9 @@ export async function resetBeta(ctx: AppContext, by: string) {
   // The phone notification key survives a reset: with a new key, every phone that had notifications on could not
   // be reached again until someone switched them off and on (the app re-registers phones by itself on opening).
   const vapid = db.prepare("SELECT value FROM settings WHERE key = 'push.vapid'").get() as { value: string } | undefined;
+  // Turning foreign keys off does nothing inside a transaction, and the wipe would then fail half way. Its route is
+  // added before app.ts wraps state-changing routes in one, so this never happens; the check keeps it that way.
+  if (db.inTransaction) throw new Error('The beta reset cannot run inside a transaction.');
   db.pragma('foreign_keys = OFF');
   try {
     db.transaction(() => {
