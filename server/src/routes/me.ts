@@ -48,7 +48,7 @@ export async function meRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post('/my/push/test', { config: { rateLimit: { max: 3, timeWindow: '10 minutes' } } }, async (req) => {
+  app.post('/my/push/test', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
     const a = me(req);
     const sent = await push.sendTo(a.id, { title: 'Notifications are on', body: 'You will get reminders here before anything in your binder expires.', tag: 'test' });
     g.log(req, 'push.test', 'user', a.id, { phones: sent });

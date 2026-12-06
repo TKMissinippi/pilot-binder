@@ -20,7 +20,7 @@ export interface PushMessage { title: string; body: string; url?: string; tag?: 
 export type PushSender = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, vapid: { subject: string; publicKey: string; privateKey: string }) => Promise<{ statusCode: number }>;
 
 export const webPushSender: PushSender = (sub, payload, vapid) =>
-  webpush.sendNotification(sub, payload, { vapidDetails: vapid, TTL: 24 * 3600, urgency: 'normal', timeout: 15_000 });
+  webpush.sendNotification(sub, payload, { vapidDetails: vapid, TTL: 24 * 3600, urgency: 'high', timeout: 15_000 });
 
 export function makePush(db: DB, key: Buffer, publicUrl: string, sender: PushSender = webPushSender) {
   let send = sender;

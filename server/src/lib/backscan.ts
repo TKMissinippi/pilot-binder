@@ -192,6 +192,7 @@ export function makeBatchFiles(dataDir: string, key: Buffer) {
       if (sha256(plain) !== expectSha) throw new Error(`Back-scan ${id} failed its integrity check`);
       return plain;
     },
+    has(id: number) { return fs.existsSync(file(id)); },
     remove(id: number) { fs.rmSync(file(id), { force: true }); },
   };
 }

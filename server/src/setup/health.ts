@@ -82,7 +82,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   });
 
   await guard('email', 'Email', () => {
-    if (cfg.beta || ctx.mailer.demo) return { status: 'off', detail: 'Not used in the beta: it sends no real email. Every email it would send is kept in Reminders, Email log, so you can read it.' };
+    if ((cfg.beta && !cfg.beta.email) || ctx.mailer.demo) return { status: 'off', detail: 'Not used in the beta: it sends no real email. Every email it would send is kept in Reminders, Email log, so you can read it.' };
     if (!ctx.mailer.enabled) return { status: 'warn', detail: 'No email is set up: reminders and invitations are not sent.', fix: 'Set up email in the setup wizard.' };
     const how = cfg.graphMail ? `as ${cfg.graphMail.from} through Microsoft Graph` : cfg.smtp ? `through ${cfg.smtp.host}` : 'configured';
     const t = getMailTest(db);

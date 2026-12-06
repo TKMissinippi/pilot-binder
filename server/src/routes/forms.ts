@@ -1,5 +1,6 @@
 // Check forms: templates (made in the app, or from the company's own blank PDF forms), their published versions,
 // and filling and signing a form for a pilot. Templates are managed by admins; filling needs form.sign.
+import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
@@ -599,7 +600,7 @@ export async function formRoutes(app: FastifyInstance) {
         + `Open this link within ${INVITE_DAYS} days:\n${link}\n\nWhen you open it, a six-digit code is emailed to this address to confirm it is you. The link works for this one form only, and you need no account.\n\n`
         + 'If you were not expecting this, ignore this email.');
     } catch (e) { emailed = false; why = `The email could not be sent (${(e as Error).message})`; }
-    if (ctx.mailer.demo) { emailed = false; why = 'The beta sends no real email'; }
+    if (heldBack(ctx.mailer, b.email)) { emailed = false; why = heldWhy(ctx.mailer); }
     g.log(req, 'form.outside_invited', 'form_submission', id, { pilotId: sub.pilot_id, template: t.name, step: sub.step! + 1, name: b.name, email: b.email, inviteId, emailed });
     // In the beta (no real email) the link is shown to pass on, as for staff invitations.
     return { emailed, why, link: emailed ? undefined : link };
@@ -647,7 +648,7 @@ export async function formRoutes(app: FastifyInstance) {
       .catch((e) => { throw new HttpError(503, `The code could not be emailed (${(e as Error).message}). Try again in a few minutes.`); });
     outsideLog(req, inv, 'form.outside_code_sent');
     // The beta sends no real email, so there it shows the code on the page (made-up data only).
-    return { sent: true, ...(ctx.mailer.demo ? { betaCode: code } : {}) };
+    return { sent: true, ...(heldBack(ctx.mailer, inv.email) ? { betaCode: code } : {}) };
   });
 
   app.post('/outside/verify', outsideLimit, async (req) => {

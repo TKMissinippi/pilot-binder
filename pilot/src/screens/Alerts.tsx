@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, type Notice } from '../api';
-import { disablePush, enablePush, pushState, PUSH_TEXT, type PushState } from '../push';
+import { api, ApiError, type Notice } from '../api';
+import { disablePush, enablePush, pushState, syncPush, PUSH_TEXT, type PushState } from '../push';
 import { Header, Loading, errText, fmtWhen, useLoad } from '../ui';
 
 export function AlertsScreen({ onRead }: { onRead: () => void }) {
@@ -16,8 +16,13 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
   }
   async function test() {
     setBusy(true); setMsg(null);
-    try { const r = await api.post<{ sent: number }>('/my/push/test'); setMsg(r.sent ? 'Test sent. It should appear on this phone in a few seconds.' : 'No phone is set up for notifications yet.'); }
-    catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
+    try {
+      await syncPush(); // re-registers this phone first if the server had lost it
+      const r = await api.post<{ sent: number }>('/my/push/test');
+      setMsg(r.sent ? 'Test sent. It should appear on this phone in a few seconds.' : 'This phone could not be reached. Switch notifications off and on again, then send another test.');
+    } catch (e) {
+      setMsg(e instanceof ApiError && e.status === 429 ? 'You have sent several tests in a row. Wait a few minutes, then try again.' : errText(e));
+    } finally { setBusy(false); }
   }
   async function readAll() {
     await api.post('/my/notifications/read-all').catch(() => {});
