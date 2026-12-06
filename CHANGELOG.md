@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (phone tab bar size, 6 December)
+- The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
+
 ### Fixed (real onboarding on the beta, 6 December)
 - **Invite links on the beta**: someone opening their invite link for the first time had to type the beta access code, and the link's token was lost on the way, so the set-password page said the link was incomplete. The access page now keeps the token, and the person lands on Set your password.
 
