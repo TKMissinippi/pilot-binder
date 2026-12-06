@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, Holds, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
@@ -6,6 +6,9 @@ import { effectiveIds } from '../tags';
 import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
+import type { Page } from '../../../pilot/src/scan/image';
+// The phone app's scanner, loaded only when someone opens the camera (it brings the page finder and the PDF maker).
+const ScanCapture = lazy(() => import('../../../pilot/src/scan/ScanCapture').then((m) => ({ default: m.ScanCapture })));
 
 type Tab = 'binder' | 'profile' | 'forms';
 
@@ -207,6 +210,13 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
   const [documentExpiry, setDocumentExpiry] = useState(replaces && item.rule === 'document' ? replaces.expires_on ?? '' : '');
   const [note, setNote] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [pages, setPages] = useState<Page[]>([]);       // scanned with the camera, sent as one PDF
+  const [scanning, setScanning] = useState(false);
+  const [scanMsg, setScanMsg] = useState<string | null>(null);
+  const [fileKey, setFileKey] = useState(0);            // clears the file box when a scan takes its place
+  const pagesRef = useRef(pages); pagesRef.current = pages;
+  useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+  const removePage = (i: number) => setPages((ps) => { URL.revokeObjectURL(ps[i].url); return ps.filter((_, j) => j !== i); });
   const [override, setOverride] = useState({ on: false, date: '', reason: '' });
   const [calc, setCalc] = useState<ExpiryCalc | null>(null);
   const { busy, err, run } = useAction();
@@ -221,8 +231,10 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
   async function save() {
     await run(async () => {
       let documentId: number | null = null;
-      if (file) {
-        const fd = new FormData(); fd.append('itemId', String(item.itemId)); fd.append('file', file);
+      const doc = pages.length ? new File([await (await import('../../../pilot/src/scan/image')).pagesToPdf(pages)], `${item.name.replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'Document'} ${completedOn || todayIso()}.pdf`, { type: 'application/pdf' }) : file;
+      if (doc) {
+        if (doc.size > 25 * 1024 * 1024) throw new Error(`The scan is ${(doc.size / 1048576).toFixed(1)} MB. The limit is 25 MB: scan fewer pages.`);
+        const fd = new FormData(); fd.append('itemId', String(item.itemId)); fd.append('file', doc);
         documentId = (await api.upload<{ id: number }>(`/pilots/${pilotId}/documents`, fd)).id;
       }
       const body = { completedOn: completedOn || null, documentExpiry: documentExpiry || null, note: note || null,
@@ -241,7 +253,30 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
           {future && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>
         {isDoc && <label className="field"><span>Expiry printed on the document</span><input type="date" value={documentExpiry} onChange={(e) => setDocumentExpiry(e.target.value)} /></label>}
       </div>
-      <label className="field"><span>Certificate or document <span className="hint">PDF or photo, up to 25 MB</span></span><input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+      <div className="field">
+        <label htmlFor="record-file">Certificate or document <span className="hint">PDF or photo, up to 25 MB, or scan the paper with a camera</span></label>
+        {pages.length ? (
+          <div className="scan-pages">
+            <ol aria-label="Scanned pages">
+              {pages.map((p, i) => <li key={p.id}><img src={p.url} alt={`Page ${i + 1}`} /><button type="button" className="btn small" onClick={() => removePage(i)} aria-label={`Remove page ${i + 1}`}>Remove</button></li>)}
+            </ol>
+            <div className="row" style={{ gap: 8 }}>
+              <span className="small muted">{pages.length} scanned page{pages.length === 1 ? '' : 's'}, saved as one PDF.</span>
+              <button type="button" className="btn small" onClick={() => { setScanMsg(null); setScanning(true); }}>Scan another page</button>
+            </div>
+          </div>
+        ) : (
+          <div className="row" style={{ gap: 8 }}>
+            <input id="record-file" key={fileKey} type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} style={{ flex: '1 1 220px' }} />
+            <button type="button" className="btn" onClick={() => { setScanMsg(null); setScanning(true); }}>Scan with camera</button>
+          </div>
+        )}
+        {scanMsg && <span className="small" style={{ color: 'var(--bad)' }} role="alert">{scanMsg}</span>}
+      </div>
+      {scanning && <Suspense fallback={null}><ScanCapture count={pages.length}
+        onPage={(p) => { setPages((ps) => [...ps, p]); setFile(null); setFileKey((k) => k + 1); }}
+        onClose={() => setScanning(false)}
+        onUnavailable={(why) => { setScanning(false); setScanMsg(`${why.replace(/ Use "Choose photos" instead\.| You can allow it.*$/, '')} Choose a file instead.`.trim()); }} /></Suspense>}
       <label className="field"><span>{replaces ? 'What was wrong' : 'Note'}</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={replaces ? 'e.g. Wrong completion date typed in' : undefined} /></label>
       {calc && (
         <div className="card" style={{ padding: 14, background: '#F8F9FB' }}>

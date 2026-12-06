@@ -1,4 +1,4 @@
-import { FullScreen } from '../ui';
+import { FullScreen } from './FullScreen';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findPage, makePage, rotatePhoto, type Page, type Photo } from './image';
 import { insetQuad, type Pt, type Quad } from './geometry';
