@@ -307,3 +307,47 @@ describe('configuration', () => {
     expect(() => withEnv({ PB_DATA_DIR: path.join(d, 'data'), PB_OFFSITE_DIR: path.join(d, 'nas'), PB_OFFSITE_KEEP_MONTHS: '12' }, () => loadConfig())).toThrow(/36 or more/);
   });
 });
+
+describe('backups after a restore', () => {
+  it('a document that gets an id the replaced data had used is still backed up, and every backup reads back', async () => {
+    const i = await install();
+    await i.add('kept');
+    const b1 = await backup(i);
+    await sleepToNextSecond();
+    const lost = await i.add('lost'); // uploaded after the backup: gone once it is restored
+    await backup(i, { hourly: true });
+    i.db.close();
+    restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b1.stamp });
+
+    const db = openDb(i.data);
+    const docs = makeDocuments({ db, dataDir: i.data, key, store: new LocalStore(i.data) });
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\nnew after restore\n'), crypto.randomBytes(1500)]);
+    const { id } = docs.stage({ pilotId: 1, sectionId: null, filename: 'new.pdf', data: file, uploadedBy: 1 });
+    await docs.flush(id);
+    expect(id).toBe(lost.id); // the database hands the id out again
+
+    await sleepToNextSecond();
+    const b3 = await createBackup(db, { dataDir: i.data, backupDir: i.backups, key, storage: 'local', keepDays: 35 });
+    expect(b3.newDocs).toBe(1);
+    const v = verifyBackup({ backupDir: i.backups, key, scratchDir: path.join(i.data, 'tmp'), stamp: b3.stamp });
+    expect(v.ok, JSON.stringify(v.checks.filter((c) => !c.ok))).toBe(true);
+    // Both copies are kept: the earlier snapshot of the replaced data still reads back too.
+    for (const s of listSnapshots(i.backups)) expect(verifyBackup({ backupDir: i.backups, key, scratchDir: path.join(i.data, 'tmp'), stamp: s }).ok, s).toBe(true);
+
+    // The next backup reuses the copy it made, without reading it again.
+    await sleepToNextSecond();
+    const b4 = await createBackup(db, { dataDir: i.data, backupDir: i.backups, key, storage: 'local', keepDays: 35 });
+    expect(b4.newDocs).toBe(0);
+    const m = JSON.parse(fs.readFileSync(path.join(i.backups, 'snapshots', b4.stamp, 'manifest.json'), 'utf8'));
+    expect(m.docs.find((d: any) => d.id === id).file).toMatch(new RegExp(`^docs/${id}-[0-9a-f]{16}\\.pbe$`));
+
+    // And a restore of that backup puts the new document back, not the lost one.
+    db.close();
+    fs.rmSync(path.join(i.data, 'files'), { recursive: true, force: true });
+    restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b4.stamp });
+    const db2 = openDb(i.data);
+    const docs2 = makeDocuments({ db: db2, dataDir: i.data, key, store: new LocalStore(i.data) });
+    expect(Buffer.compare((await docs2.read(id))!.data, file)).toBe(0);
+    db2.close();
+  });
+});

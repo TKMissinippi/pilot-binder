@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (backups after a restore, 6 December)
+- **Documents uploaded after a restore are backed up.** A restore brings the database back to an earlier point, so the next uploads are given the same document numbers as uploads that were in the replaced data. Their backup copies were still on disk under those numbers, so the nightly backup skipped the new documents and its trial restore failed ("content does not match the database"). A new document now gets a backup copy of its own when its number was used before, and the old copy is kept for the older snapshots. Found by testing a full restore with other accounts still working.
+
 ### Hardened foundations (Taiyo, 6 December)
 - **Audit log seals.** Each new audit entry is sealed with a secret audit key, itself kept encrypted with the master key. Someone who edits the database file without the master key can no longer rebuild the chain so it passes the check. Entries from before keep working.
 - **Audit log checked against the last backup.** The tamper check (Audit log > Verify, `verify-audit`, and the 15-minute security check) also makes sure the newest entry recorded by the last backup is still in the log, unchanged, which catches entries cut off the end. After a restore, backups of the replaced data are left out of that comparison.
