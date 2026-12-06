@@ -10,7 +10,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { bindersFor, loadCatalog } from './binder.js';
 import { today, fmt } from '../rules/dates.js';
-import type { Mailer } from './mailer.js';
+import { heldBack, type Mailer } from './mailer.js';
 import { audit } from '../security/audit.js';
 import { makePolicy } from '../security/permissions.js';
 import { accessOf } from '../security/access.js';
@@ -230,7 +230,7 @@ async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: 
     if (!mailer.enabled) throw new Error('Email not configured');
     await mailer.send(to, subject, `${body}\n\n— Pilot Binder`);
     // 'demo': the beta keeps the message in its outbox and delivers nothing, so it is never shown as sent.
-    db.prepare("UPDATE notifications SET status = ?, sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(mailer.demo ? 'demo' : 'sent', nowIso(), id);
+    db.prepare("UPDATE notifications SET status = ?, sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(heldBack(mailer, to) ? 'demo' : 'sent', nowIso(), id);
     return true;
   } catch (e) {
     db.prepare("UPDATE notifications SET status = 'failed', error = ?, attempts = attempts + 1 WHERE id = ?").run(String((e as Error).message).slice(0, 300), id);
