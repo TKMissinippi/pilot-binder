@@ -101,6 +101,34 @@ test('a line pilot is made a training captain from the screen, keeps their own b
   expect(errors).toEqual([]);
 });
 
+test('taking Admin off a pilot: a change not yet saved is never dropped without a word, and once saved admin is gone', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  const name = uniq('E2E Admin pilot');
+  const email = `${name.replace(/\W+/g, '.').toLowerCase()}@demo.local`;
+  const on = await admin.post('/pilots', { name, email, tagIds: [await tagId(admin, 'BE20'), await tagId(admin, 'Captain')] });
+  await (await anon()).post('/auth/redeem', { token: on.link.split('#')[1], password: 'Pilot passphrase 2026!' });
+  const uid = (await admin.get<any[]>('/users')).find((x) => x.email === email)!.id;
+  await admin.patch(`/users/${uid}`, { roles: ['admin'] });
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/users');
+  await page.getByRole('searchbox').fill(name);
+  const row = page.locator('tr', { hasText: name });
+  await row.getByRole('button', { name: `Change ${name}` }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Admin', exact: true }).click();
+  // Not saved yet: said so, and the sign-in buttons (which close the panel) wait until it is saved or cancelled.
+  await expect(dlg.getByTestId('access-unsaved')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Sign out everywhere' })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dlg.getByRole('alert')).toContainText('not saved');
+  await dlg.getByRole('button', { name: 'Keep editing' }).click();
+  await dlg.getByRole('button', { name: /^Save and sign/ }).click();
+  await expect(page.getByRole('status')).toContainText('access changed');
+  const me = await (await signIn(email, 'Pilot passphrase 2026!')).get('/me');
+  expect(me.roles).toEqual(['pilot']);
+  expect(errors).toEqual([]);
+});
+
 test('changing access or turning someone off signs them out everywhere', async ({ browser }) => {
   const admin = await signIn(ADMIN);
   const u = await makeUser(admin, 'chief_pilot');

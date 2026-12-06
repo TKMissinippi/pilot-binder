@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (taking access away, 6 December)
+- **Users and access:** taking a chip off (Admin, Chief Pilot, Training Captain) only counts once it is saved. Before, closing the panel or pressing a sign-in button (Sign out everywhere, Reset password), which also closes it, dropped the change without a word, so Admin looked taken off but was still there. Now an unsaved change says "Not saved yet", the sign-in buttons wait until it is saved or cancelled, and closing asks "Keep editing" or "Close without saving". Found on the beta.
+- **Beta with Microsoft 365 testing:** the `PB_BETA_M365_ADMIN` account was made admin again on every restart, so taking admin away from it lasted only until the next deploy. It is now only added when missing (first start and after a reset) and otherwise keeps the access it was given.
+
 ### Added ("New from" date)
 - **New from** on an item (optional): the date a newly required item is required from. Until then, a pilot who hasn't done it sees "New, due by …" in the binder and the phone app, is not made Not ready by it, and the dashboard doesn't count it missing or expiring. "New requirement" reminders still go out. From that date it is missing like any other item. Without a date, an item is required as soon as it is saved, as before.
 
