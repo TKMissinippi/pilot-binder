@@ -11,6 +11,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - The item editor picks a validity rule instead of an expiry rule, months and a strict tick, and shows the rule in a sentence.
 - Every existing item is moved onto the rule that computes exactly what it does today (one company rule per months and strict pair in use, with the Settings window and the 24-month lapse). No expiry date changes: a test recomputes every approved record and 4,000 random dates both ways.
 
+### Added (admin scanning, 6 December)
+- Add record on the admin site can scan the paper with the camera ("Scan with camera"), using the phone app's scanner: live outline, automatic photo when the page holds still, edges found and straightened, Document or Colour look. Scan as many pages as needed; they are saved on the record as one PDF. Choosing a file still works as before. Works with a laptop webcam, a phone or an iPad.
+
 ### Added (Licences, certificates and training)
 - **Training and qualifications is now "Licences, certificates and training"**, and its button is "New licence, certificate or training item". The editor is laid out as Basic information, How long it lasts, Who needs it.
 - **Kind** on every item: Licence or permit, Medical, Identity or security document, Outside course certificate, Company training, Check or flight training, Other. Admins add their own under "Kinds". A kind fills in the defaults for a new item (expiry rule, who files it, personal) and is a filter and a column on the list. It never changes who needs an item or how long it lasts. Existing items get a kind guessed once from their rule, section and name; nothing else about them changes.
