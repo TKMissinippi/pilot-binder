@@ -5,7 +5,7 @@
   --bad: #B42318; --bad-bg: #FEE4E2; --warn: #B54708; --warn-bg: #FEF0C7; --ok: #05603A; --ok-bg: #DCF5E7; --info: #175CD3; --info-bg: #D1E9FF; --grey: #475467; --grey-bg: #EEF0F3;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   --app-top: var(--safe-t); /* space for the phone's clock and battery above the app (none under the beta banner, which has it) */
-  font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg);
+  font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; /* white below the tab bar if Safari shows any page under it */
   -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
 }
 * { box-sizing: border-box; }
@@ -16,6 +16,8 @@ html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
 #root { flex: 1; min-height: 0; }
 body > [role=note] ~ #root { --app-top: 0px; }
+/* Camera and crop screen open: nothing else on screen (no tab bar, no beta banner), see FullScreen in ui.tsx. */
+body.pb-fullscreen > [role=note], body.pb-fullscreen .tabs { display: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 h1 { font-size: 18px; margin: 0; text-align: center; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 { font-size: 16px; margin: 0; }

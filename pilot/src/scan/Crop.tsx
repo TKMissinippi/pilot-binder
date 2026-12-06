@@ -1,3 +1,4 @@
+import { FullScreen } from '../ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findPage, makePage, rotatePhoto, type Page, type Photo } from './image';
 import { insetQuad, type Pt, type Quad } from './geometry';
@@ -73,7 +74,7 @@ export function Crop({ photo: initial, onDone, onCancel }: { photo: Photo; onDon
 
   const pts = quad.map((p) => `${p.x * k},${p.y * k}`).join(' ');
   const lens = drag != null ? quad[drag] : null;
-  return (
+  return <FullScreen>
     <div className="crop" role="dialog" aria-label="Adjust page edges">
       <div className="crop-head"><button className="btn ghost" onClick={onCancel}>Retake</button><strong>Adjust edges</strong><button className="btn ghost" onClick={() => setQuad(insetQuad(photo.w, photo.h, 0))}>Full</button></div>
       <div className="crop-stage" ref={wrap}>
@@ -103,5 +104,5 @@ export function Crop({ photo: initial, onDone, onCancel }: { photo: Photo; onDon
         <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Use page'}</button>
       </div>
     </div>
-  );
+  </FullScreen>;
 }
