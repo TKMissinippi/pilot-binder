@@ -120,6 +120,22 @@ describe('hosted beta', () => {
     expect(r.body).toContain('admin@demo.local');
   });
 
+  it('an invite link opened without the code keeps its token through the code step', async () => {
+    const { app } = await beta();
+    // /welcome#token: the server only sees /welcome, and sends the visitor to the access page.
+    let r = await app.inject({ method: 'GET', url: '/welcome' });
+    expect(r.headers.location).toBe('/beta/access?next=%2Fwelcome');
+    // The form has no action, so the browser posts to the page's own address with the #token still on it, and keeps
+    // the token on the redirect that follows (it has no fragment of its own). An action would drop the token.
+    r = await app.inject({ method: 'GET', url: '/beta/access?next=%2Fwelcome' });
+    expect(r.body).toMatch(/<form method="post">/);
+    expect(r.body).not.toMatch(/<form[^>]*action=/);
+    r = await app.inject({ method: 'POST', url: '/beta/access?next=%2Fwelcome', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: `code=${CODE}&next=%2Fwelcome` });
+    expect(r.statusCode).toBe(302);
+    expect(r.headers.location).toBe('/welcome');
+    expect(r.cookies.find((c) => c.name.endsWith('pb_beta'))).toBeDefined();
+  });
+
   it('leaves today\'s reminders for the "Send today\'s reminders now" button, after a first start and a reset', async () => {
     const { db } = await beta();
     const marker = () => (db.prepare("SELECT value FROM settings WHERE key = 'job.reminders'").get() as { value: string } | undefined)?.value;
