@@ -31,12 +31,42 @@ export async function enablePush(): Promise<PushState> {
   if (!publicKey) return 'not-configured';
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return perm === 'denied' ? 'blocked' : 'off';
+  await register(publicKey);
+  return 'on';
+}
+
+const sameKey = (a: ArrayBuffer | null | undefined, b: Uint8Array) => {
+  if (!a || a.byteLength !== b.length) return false;
+  const x = new Uint8Array(a);
+  return x.every((v, i) => v === b[i]);
+};
+
+/** Makes sure this phone's subscription uses the server's current key, then tells the server about it. */
+async function register(publicKey: string) {
+  const key = keyBytes(publicKey);
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  // A subscription made for an older server key can never be delivered to: the push service refuses it.
+  if (sub && !sameKey(sub.options?.applicationServerKey, key)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   const j = sub.toJSON();
   await api.post('/my/push', { endpoint: j.endpoint, keys: j.keys });
-  return 'on';
+}
+
+/**
+ * Run each time the app opens. The phone keeps its subscription even when the server forgets it (a demo reset, a
+ * new server key, someone else signing in on this phone, repeated delivery failures), and then the switch said "On"
+ * while no reminder could reach the phone until notifications were switched off and on again. This puts it back.
+ * Quiet: never asks for permission and never shows an error.
+ */
+export async function syncPush(): Promise<void> {
+  try {
+    if (!supported() || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.getRegistration('/pilot/');
+    if (!(await reg?.pushManager.getSubscription())) return;
+    const { publicKey } = await api.get<{ publicKey: string | null }>('/my/push/key');
+    if (publicKey) await register(publicKey);
+  } catch { /* offline or not signed in: the next open tries again */ }
 }
 
 export async function disablePush(): Promise<PushState> {

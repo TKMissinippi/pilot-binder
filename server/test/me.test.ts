@@ -72,9 +72,11 @@ describe('phone notifications', () => {
     expect((await c.post('/api/my/push', { ...SUB('x'), endpoint: 'http://evil.example/x' })).status).toBe(400);
     await c.post('/api/my/push', SUB('phone1'));
     expect((await c.post('/api/my/push/test')).body).toEqual({ sent: 1 });
-    expect((await c.post('/api/my/push/test')).status).toBe(200);
-    expect((await c.post('/api/my/push/test')).status).toBe(200);
-    expect((await c.post('/api/my/push/test')).status).toBe(429);
+    for (let i = 0; i < 9; i++) expect((await c.post('/api/my/push/test')).status).toBe(200);
+    const limited = await c.post('/api/my/push/test');
+    expect(limited.status).toBe(429);
+    // Plain words, not the rate-limit plugin's "Rate limit exceeded, retry in 9 minutes".
+    expect(limited.body.error).toMatch(/^That was tried too many times in a row\. Please wait \d+ minutes? and try again\.$/);
     const del = await t.app.inject({ method: 'DELETE', url: '/api/my/push', headers: { cookie: c.cookie, 'x-pb-request': '1' }, payload: { endpoint: SUB('phone1').endpoint } });
     expect(del.statusCode).toBe(200);
     expect(t.app.push.count(p.uid)).toBe(0);

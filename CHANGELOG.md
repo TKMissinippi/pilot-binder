@@ -9,6 +9,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.
 - docs/OPERATIONS.md said back-scanned records go straight into the binder; they wait in the approval queue.
 
+### Fixed (phone reminders, Taiyo, 6 December)
+- **Phone reminders stopped or arrived late while the switch said "On".** The phone kept its notification sign-up when the server forgot it ("Reset demo data" wiped the server's list of phones and its notification key), so reminders had nowhere to go until notifications were switched off and on. The pilot app now re-registers the phone each time it opens and before "Send a test", making a fresh sign-up if the server's key changed, and a demo reset keeps the key. Reminders are sent as urgent so Low Power Mode does not hold them back.
+- **"Rate limit exceeded, retry in 9 minutes"**: too many tries now reads "That was tried too many times in a row. Please wait 9 minutes and try again." everywhere, and "Send a test" allows 10 tests in 10 minutes instead of 3.
+
 ### Added (real onboarding on the beta, 5 December)
 - **Real invite emails on the beta** (opt-in, `PB_BETA_ALLOW_EMAIL=true` with an SMTP or Microsoft Graph sending mailbox): onboarding a pilot or inviting staff with a real address sends the real "Your Pilot Binder account" email, so a new person sets their own password and signs in to the binder and the phone app, as on the real install. The demo accounts (`@demo.local`) still get no real email; their invites show the link on screen and their reminders stay in the Email log. The reset page warns that onboarded people are wiped too. See docs/BETA.md.
 
