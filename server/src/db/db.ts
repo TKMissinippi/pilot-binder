@@ -15,7 +15,8 @@ export function openDb(dataDir: string, file = 'binder.db'): DB {
   // The service and a command-line tool (backup, import, create-admin) can write at the same moment. Wait up to 5
   // seconds for the other to finish instead of failing at once with "database is locked".
   db.pragma('busy_timeout = 5000');
-  migrate(db);
+  // A failed upgrade closes the file again, so it is not left locked (Windows will not let it be moved or restored).
+  try { migrate(db); } catch (e) { db.close(); throw e; }
   return cacheStatements(db);
 }
 
