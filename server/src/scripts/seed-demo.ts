@@ -2,6 +2,7 @@
 //   npm run seed-demo                    (with sample scanned documents, so the approval queue has something to read)
 //   npm run seed-demo -- --no-documents  (records only; the end-to-end tests use this)
 import { loadConfig } from '../config.js';
+import { useAuditKey } from '../security/audit.js';
 import { openDb } from '../db/db.js';
 import { seedDefaults } from '../bootstrap.js';
 import { seedDemo } from '../lib/demo.js';
@@ -11,7 +12,7 @@ import { makeStore } from '../storage/index.js';
 
 if (process.env.PB_ENV === 'production') { console.error('Refusing: PB_ENV=production.'); process.exit(1); }
 const cfg = loadConfig();
-const db = openDb(cfg.dataDir);
+const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
 seedDefaults(db);
 const real = (db.prepare("SELECT COUNT(*) n FROM pilots").get() as { n: number }).n;
 if (real && !process.argv.includes('--force')) { console.error('There are already pilots in this database. Use --force only on a throwaway copy.'); process.exit(1); }

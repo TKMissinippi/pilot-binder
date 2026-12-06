@@ -4,6 +4,16 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Hardened foundations (Taiyo, 6 December)
+- **Audit log seals.** Each new audit entry is sealed with a secret audit key, itself kept encrypted with the master key. Someone who edits the database file without the master key can no longer rebuild the chain so it passes the check. Entries from before keep working.
+- **Audit log checked against the last backup.** The tamper check (Audit log > Verify, `verify-audit`, and the 15-minute security check) also makes sure the newest entry recorded by the last backup is still in the log, unchanged, which catches entries cut off the end. After a restore, backups of the replaced data are left out of that comparison.
+- **A change and its audit entry are saved together.** Every change made through the app is saved in the same transaction as its audit entry, so a crash or power cut can't leave a change with no entry. If the entry can't be written, the change isn't saved either.
+- **Decided records and stored documents are guarded by the database itself.** An approved, superseded or rejected record can't be edited or deleted, and a stored document can't be changed or deleted, even outside the app, without first removing the guards. Corrections still go through the approval queue as new records.
+- **Old values in the audit log.** Changing a training item, tag, reminder rule, account or a form's sign-off steps records the old value next to the new one, and the audit log reads it out ("months from 12 to 6").
+- **Command-line tools wait for the service.** A backup, import or account script run while the service is busy waits up to 5 seconds instead of failing with "database is locked", and two programs writing audit entries at once can't break the chain.
+- **Heavy PDF work in a worker thread.** Reading the text of uploaded documents, adding the text layer when a document is opened, and drawing a signed check form no longer hold up everyone else's requests.
+- **Safety nets in the tests.** Every route is listed with who may use it (server/test/route-access.ts), and a test tries each one: nothing answers without a sign-in except sign-in itself, and a pilot is refused every office route. A first-version database full of data is upgraded through every migration with nothing lost. Test coverage is measured in CI, with floors just under today's level (81% of statements).
+
 ### Fixed (taking access away, 6 December)
 - **Users and access:** taking a chip off (Admin, Chief Pilot, Training Captain) only counts once it is saved. Before, closing the panel or pressing a sign-in button (Sign out everywhere, Reset password), which also closes it, dropped the change without a word, so Admin looked taken off but was still there. Now an unsaved change says "Not saved yet", the sign-in buttons wait until it is saved or cancelled, and closing asks "Keep editing" or "Close without saving". Found on the beta.
 - **Beta with Microsoft 365 testing:** the `PB_BETA_M365_ADMIN` account was made admin again on every restart, so taking admin away from it lasted only until the next deploy. It is now only added when missing (first start and after a reset) and otherwise keeps the access it was given.

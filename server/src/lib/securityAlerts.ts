@@ -9,7 +9,7 @@
 // Thresholds are deliberately low for an airline of ~50 pilots; tune them in THRESHOLDS if they are noisy.
 import type { DB } from '../db/db.js';
 import { today as companyToday } from '../rules/dates.js';
-import { verifyAuditChain } from '../security/audit.js';
+import { auditIntegrity, type BackupPlaces } from './auditCheck.js';
 
 export const THRESHOLDS = {
   failedPerAccount: 5,     // failed sign-ins for one account within one check
@@ -26,18 +26,18 @@ interface Row { id: number; at: string; actor_label: string; action: string; ent
 const KEY = 'job.security_alerts_last_id';
 
 /** Finds what needs an admin's attention since the last check. Returns plain-language lines (empty if none). */
-export function collectSecurityAlerts(db: DB): { alerts: string[]; checkedTo: number } {
+export function collectSecurityAlerts(db: DB, places?: BackupPlaces): { alerts: string[]; checkedTo: number } {
   const lastRow = db.prepare('SELECT value FROM settings WHERE key = ?').get(KEY) as { value: string } | undefined;
   const maxId = (db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM audit_log').get() as { m: number }).m;
   const save = (id: number) => db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(KEY, String(id));
   const alerts: string[] = [];
 
-  const chain = verifyAuditChain(db);
+  const chain = auditIntegrity(db, places);
   const today = companyToday(); // the company's day, like every other date in the app
   const chainKey = 'job.security_chain_alerted';
   const chainAlerted = (db.prepare('SELECT value FROM settings WHERE key = ?').get(chainKey) as { value: string } | undefined)?.value;
   if (!chain.ok && chainAlerted !== today) db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(chainKey, today);
-  if (!chain.ok && chainAlerted !== today) alerts.push(`The audit log's tamper check FAILED at entry ${chain.brokenAt}. Someone may have edited the database directly. Follow the incident response plan (docs/INCIDENT-RESPONSE.md) now.`);
+  if (!chain.ok && chainAlerted !== today) alerts.push(`The audit log's tamper check FAILED at entry ${chain.brokenAt}${chain.reason ? ` (${chain.reason})` : ''}. Someone may have edited the database directly. Follow the incident response plan (docs/INCIDENT-RESPONSE.md) now.`);
 
   // First run: start from now, do not alert on history.
   if (!lastRow) { save(maxId); return { alerts, checkedTo: maxId }; }

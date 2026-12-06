@@ -66,8 +66,11 @@ export async function backscanRoutes(app: FastifyInstance) {
         g.log(req, 'security.malware_blocked', 'upload', undefined, { filename: file.filename, size: data.length, engine: scan.engine, threat: scan.threat });
         throw new HttpError(400, 'The virus scan flagged this file, so it was not accepted.');
       }
-      const id = createBatch(db, ctx.batches, { filename: safeName(file.filename || 'scan.pdf'), data, pilotId, uploadedBy: a.id });
-      g.log(req, 'backscan.uploaded', 'backscan', id, { size: data.length, pilotId });
+      const id = db.transaction(() => { // saved with its audit entry
+        const id = createBatch(db, ctx.batches, { filename: safeName(file.filename || 'scan.pdf'), data, pilotId, uploadedBy: a.id });
+        g.log(req, 'backscan.uploaded', 'backscan', id, { size: data.length, pilotId });
+        return id;
+      })();
       ctx.backscan?.kick();
       return { id };
     });
@@ -184,9 +187,10 @@ export async function backscanRoutes(app: FastifyInstance) {
       pilotId: z.number().int().positive(), sectionId: idOrNull.optional(), itemId: idOrNull.optional(),
       completedOn: isoDate.nullable().optional(), expiresOn: isoDate.nullable().optional(),
     }).parse(req.body);
-    const r = await one.run(() => filePart({ db, key, docs: ctx.docs, files: ctx.batches }, partId, f, { id: a.id, name: a.name }));
-    g.log(req, 'backscan.filed', 'document', r.documentId, { batchId: p.batch_id, pilotId: f.pilotId, itemId: f.itemId ?? null, recordId: r.recordId, status: r.status, pages: JSON.parse(p.pages).length });
-    if (r.batchDone) g.log(req, 'backscan.finished', 'backscan', p.batch_id);
+    const r = await one.run(() => filePart({ db, key, docs: ctx.docs, files: ctx.batches }, partId, f, { id: a.id, name: a.name }, (r) => {
+      g.log(req, 'backscan.filed', 'document', r.documentId, { batchId: p.batch_id, pilotId: f.pilotId, itemId: f.itemId ?? null, recordId: r.recordId, status: r.status, pages: JSON.parse(p.pages).length });
+      if (r.batchDone) g.log(req, 'backscan.finished', 'backscan', p.batch_id);
+    }));
     const stored = await ctx.docs.flush(r.documentId);
     return { ...r, stored };
   });

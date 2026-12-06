@@ -453,4 +453,29 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE form_template_versions ADD COLUMN note TEXT;
   `,
+  // 22: hardening (CHANGELOG, "Hardened foundations"). The audit log gets a keyed seal on each entry (security/audit.ts),
+  // so the chain cannot be rebuilt by someone who can edit the database file but does not hold the master key.
+  // Decided records and stored documents are guarded by the database itself, like the audit log: the program never
+  // edits them, and now nothing else can either without first removing these triggers.
+  `
+  ALTER TABLE audit_log ADD COLUMN mac TEXT;
+
+  CREATE TRIGGER records_no_delete BEFORE DELETE ON records BEGIN SELECT RAISE(ABORT, 'records are never deleted'); END;
+  CREATE TRIGGER records_decided_frozen BEFORE UPDATE ON records WHEN OLD.status <> 'pending' AND (
+       NOT (NEW.status = OLD.status OR (OLD.status = 'approved' AND NEW.status = 'superseded'))
+    OR NEW.pilot_id IS NOT OLD.pilot_id OR NEW.item_id IS NOT OLD.item_id
+    OR NEW.completed_on IS NOT OLD.completed_on OR NEW.expires_on IS NOT OLD.expires_on OR NEW.explanation IS NOT OLD.explanation
+    OR NEW.version IS NOT OLD.version OR NEW.replaces_id IS NOT OLD.replaces_id OR NEW.override_reason IS NOT OLD.override_reason
+    OR NEW.note IS NOT OLD.note OR NEW.entered_by IS NOT OLD.entered_by OR NEW.created_at IS NOT OLD.created_at
+    OR NEW.decided_by IS NOT OLD.decided_by OR NEW.decided_at IS NOT OLD.decided_at OR NEW.decision_note IS NOT OLD.decision_note
+    OR NEW.form_submission_id IS NOT OLD.form_submission_id OR NEW.self_approved IS NOT OLD.self_approved
+    OR (OLD.document_id IS NOT NULL AND NEW.document_id IS NOT OLD.document_id)
+  ) BEGIN SELECT RAISE(ABORT, 'a decided record is never changed: enter a correction instead'); END;
+
+  CREATE TRIGGER documents_no_delete BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'documents are never deleted'); END;
+  CREATE TRIGGER documents_content_frozen BEFORE UPDATE ON documents WHEN
+       NEW.sha256 IS NOT OLD.sha256 OR NEW.size IS NOT OLD.size OR NEW.pilot_id IS NOT OLD.pilot_id
+    OR NEW.uploaded_by IS NOT OLD.uploaded_by OR NEW.created_at IS NOT OLD.created_at
+  BEGIN SELECT RAISE(ABORT, 'a stored document is never changed'); END;
+  `,
 ];

@@ -21,7 +21,7 @@ import Database from 'better-sqlite3';
 import type { Config, OffsiteConfig } from '../config.js';
 import { SharePointStore } from '../storage/sharepoint.js';
 import { decryptBuffer, sha256 } from '../security/crypto.js';
-import { verifyAuditChain } from '../security/audit.js';
+import { verifyAuditChain, useAuditKey } from '../security/audit.js';
 import { listSnapshots, parseManifest, snapshotsToPrune, type Manifest } from './backup.js';
 import { breathe } from './pace.js';
 
@@ -177,7 +177,7 @@ export async function checkOffsite(t: OffsiteTarget, o: { backupDir: string; key
     const tmp = path.join(o.scratchDir, `offsite-check-${stamp}-${process.pid}.db`);
     try {
       fs.writeFileSync(tmp, decryptBuffer(o.key, enc), { mode: 0o600 });
-      const rdb = new Database(tmp, { readonly: true });
+      const rdb = useAuditKey(new Database(tmp, { readonly: true }), o.key);
       try {
         const ic = (rdb.pragma('integrity_check') as { integrity_check: string }[])[0]?.integrity_check;
         add('database integrity', ic === 'ok', `SQLite integrity check: ${ic}`);
