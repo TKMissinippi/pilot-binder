@@ -6,8 +6,20 @@ import { guard, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
 import type { Push } from '../lib/push.js';
 
+// The push services browsers use (Chrome, Edge, Firefox, Safari and iOS). Anything else is refused, so a
+// signed-in person cannot make the server send requests to an address of their choosing, such as one inside
+// the company network.
+export const PUSH_HOSTS = ['fcm.googleapis.com', 'android.googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com'];
+export function isPushService(u: string): boolean {
+  let url: URL;
+  try { url = new URL(u); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
 const Subscription = z.object({
-  endpoint: z.string().url().max(1000).refine((u) => u.startsWith('https://'), 'Push endpoints use https'),
+  endpoint: z.string().url().max(1000).refine(isPushService, 'That is not a browser push service address.'),
   keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }),
 });
 

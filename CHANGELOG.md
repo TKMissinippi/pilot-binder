@@ -45,6 +45,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Description** (up to 600 characters): what the item is and what to send. Pilots see it on the item in the phone app, and approvers see it beside the record in the approval queue. "Notes" is now "Office notes" and stays office-only.
 - **Who needs it** uses the same chips as "What each tag requires": All pilots, each aircraft, extras such as Medevac, and "Choose positions…" for single positions and other tags. Changing who needs an existing item shows the same review (who gets it, who keeps it on file) before saving.
 
+### Fixed (security test, 6 December)
+- **Phone notification sign-up accepted any address.** Any signed-in person could register an "https" address of their own choosing, even one inside the company network, and the server would then send requests to it. Only the browsers' own push services (Chrome, Edge, Firefox, Safari and iOS) are accepted now. Security test.
+- **"Pilots can send documents" off was not kept everywhere.** With it off, the phone app's Send was refused, but a pilot could still upload a file to their own binder through the office's upload address. That is refused now too; the office still files documents as before. Security test.
+
 ### Fixed (phone tab bar size, 6 December)
 - The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
 

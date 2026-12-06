@@ -415,7 +415,9 @@ export async function pilotRoutes(app: FastifyInstance) {
 
   app.post('/pilots/:id/documents', uploadLimit, async (req, reply) => {
     const id = idParam(req);
-    g.allow(req, 'document.upload', { pilotId: id });
+    const who = g.allow(req, 'document.upload', { pilotId: id });
+    // A pilot sending to their own binder follows the same switch as the phone app's Send (POST /my/submit).
+    if (hatFor(who, id) === 'pilot' && !getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
     pilotOr404(id);
     assertActivePilot(db, id);
     return handleUpload(req, reply, async (up) => {
