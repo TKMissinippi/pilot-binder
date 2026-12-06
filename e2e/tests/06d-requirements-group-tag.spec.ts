@@ -21,13 +21,6 @@ test('Ramp Attendant adds its holders; nobody loses an item', async ({ browser }
   await dlg.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/2-review-nobody-loses.png` : test.info().outputPath('review.png') });
   await dlg.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText(/Saved\./)).toBeVisible();
-  // The tag says what ticking items for it does, and can be set to narrow instead (Medevac-style).
-  await page.goto('/tags');
-  await page.getByRole('row', { name: /Ramp Attendant/ }).getByRole('button', { name: 'Edit' }).click();
-  const ed = page.getByRole('dialog', { name: 'Edit Ramp Attendant' });
-  await expect(ed.getByTestId('tag-requires').getByRole('radio', { name: /Add its holders/ })).toBeChecked();
-  if (process.env.SHOT_DIR) await ed.screenshot({ path: `${process.env.SHOT_DIR}/1-tag-setting.png` });
-  await ed.getByRole('button', { name: 'Cancel' }).click();
   // Leave the shared demo as it was for the specs after this one.
   await api.del(`/tags/${ra}?confirm=1`);
 });

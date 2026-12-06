@@ -4,8 +4,6 @@ import type { Status } from './api';
 export interface TagInfo {
   id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null;
   components: number[]; pilots: number; items: number; directly: number; single_pilot_pax?: number;
-  /** What ticking items for this tag does: its holders need them too (true), or only pilots who also hold it (false). */
-  requires?: 'adds' | 'narrows' | null; adds?: boolean;
 }
 /** A tag a pilot holds, and how: given directly, combined from given tags, or implied by a position given directly. */
 export interface HeldTag { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; how: 'given' | 'combined' | 'implied'; components: string[] }

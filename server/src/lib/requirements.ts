@@ -7,11 +7,10 @@
 //   aircraft  the positions made with that aircraft   "BE20" = BE20 Captain + BE20 F/O
 //   seat      the positions made with that seat       "Captain"
 //   position  one position
-//   extra     every other independent tag, in one of two ways set on the tag (tags.requires; tagAdds below):
-//             narrows  (Medevac, Right seat): ticking an item puts the tag in its "all" list, so the item is for
-//                      pilots in a position who ALSO hold the tag ("All pilots with Medevac")
-//             adds     (Ramp Attendant, a department): ticking an item puts the tag in its "any" list, so its
-//                      holders need the item TOO and nobody who needed it before loses it
+//   extra     every other independent tag (Medevac, Ramp Attendant, a department). Ticking an item here puts the tag
+//             in the item's "any" list: its holders need the item TOO, and nobody who needed it before loses it.
+//             A tick never takes an item away from anyone. "Only pilots who ALSO hold the tag" (an "all" list, such as
+//             BE20 Captain with Right seat) is set in the item's own editor; such items are read-only on this page.
 import crypto from 'node:crypto';
 import type { DB } from '../db/db.js';
 import { loadTagGraph, type TagGraph } from './tags.js';
@@ -21,7 +20,7 @@ import { getSettings } from './settings.js';
 import { ruleLabel } from './binder.js';
 import { today } from '../rules/dates.js';
 
-export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[]; group?: boolean }
+export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
 export interface ItemTags { itemId: number; any: number[]; all: number[] }
 
 const sorted = (a: Iterable<number>) => [...new Set(a)].sort((x, y) => x - y);
@@ -41,19 +40,12 @@ export function scopesOf(db: DB, g = loadTagGraph(db)): Scope[] {
   for (const t of [...g.tags.values()].filter((t) => t.kind === 'independent' && t.category === 'Seat').sort((a, b) => a.name.localeCompare(b.name)))
     out.push({ key: `tag:${t.id}`, kind: 'seat', label: t.name, tagId: t.id, positions: madeWith(t.id) });
   for (const p of [...positions].sort(byName)) out.push({ key: `tag:${p}`, kind: 'position', label: name(p), tagId: p, positions: [p] });
-  const usedAll = new Set((db.prepare('SELECT DISTINCT tag_id FROM item_all_tags').all() as { tag_id: number }[]).map((r) => r.tag_id));
   for (const t of [...g.tags.values()].sort((a, b) => a.name.localeCompare(b.name))) {
     if (t.kind !== 'independent' || t.category === 'Aircraft' || t.category === 'Seat') continue;
     // Every other independent tag can carry requirements, so a tag added later (Ramp Attendant, a base) works at once.
-    out.push({ key: `tag:${t.id}`, kind: 'extra', label: t.name, tagId: t.id, positions: [], group: tagAdds(t, usedAll) });
+    out.push({ key: `tag:${t.id}`, kind: 'extra', label: t.name, tagId: t.id, positions: [] });
   }
   return out;
-}
-
-/** Does ticking an item for this extra add its holders (true) or narrow the item to pilots who also hold it (false)?
- *  The tag's own setting, or, when it has none, how it is used today (in an item's "all" list = narrows). */
-export function tagAdds(t: { id: number; requires?: string | null }, usedAll: Set<number>) {
-  return t.requires ? t.requires === 'adds' : !usedAll.has(t.id);
 }
 
 export function itemTags(db: DB, ids?: number[]): Map<number, ItemTags> {

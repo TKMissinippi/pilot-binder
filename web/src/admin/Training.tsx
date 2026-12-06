@@ -185,7 +185,7 @@ function KindsEditor({ kinds, onClose, onChanged }: { kinds: ItemKind[]; onClose
  *  Medevac. Single positions and other tags are under "Choose positions…". */
 function WhoNeedsChips({ any, all, tags, onChange }: { any: number[]; all: number[]; tags: TagInfo[]; onChange: (v: { any: number[]; all: number[] }) => void }) {
   const v = useLoad(() => api.get<{ scopes: Scope[] }>('/tags/requirements'));
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(all.length > 0);
   if (!v.data) return <Loading error={v.error} />;
   const scopes = v.data.scopes;
   const positions = scopes.find((s) => s.kind === 'all')?.positions ?? [];
@@ -197,25 +197,21 @@ function WhoNeedsChips({ any, all, tags, onChange }: { any: number[]; all: numbe
   const chip = (key: string, label: string, on: boolean, partial: boolean, click: () => void, testid?: string) => (
     <button key={key} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} data-testid={testid} onClick={click}>{label}{partial && !on ? ' (some seats)' : ''}</button>
   );
-  const otherAny = any.filter((x) => !positions.includes(x) && !scopes.some((s) => s.group && s.tagId === x));
+  const otherAny = any.filter((x) => !positions.includes(x) && !scopes.some((s) => s.kind === 'extra' && s.tagId === x));
   return (
     <div className="col" style={{ gap: 8 }} data-testid="who-needs">
       <div className="chips">
         {chip('all', 'All pilots', has(positions), false, () => setPositions(positions, !has(positions)))}
         {scopes.filter((s) => s.kind === 'aircraft').map((s) => chip(s.key, s.label, has(s.positions), some(s.positions), () => setPositions(s.positions, !has(s.positions))))}
       </div>
-      {scopes.some((s) => s.kind === 'extra' && s.group) && <>
-        <div className="small muted">Also anyone with</div>
-        <div className="chips" data-testid="group-chips">{scopes.filter((s) => s.kind === 'extra' && s.group).map((s) => chip(s.key, s.label, any.includes(s.tagId!), false, () => flipAny(s.tagId!)))}</div>
-      </>}
-      {scopes.some((s) => s.kind === 'extra' && !s.group) && <>
-        <div className="small muted">And only for people with</div>
-        <div className="chips">{scopes.filter((s) => s.kind === 'extra' && !s.group).map((s) => chip(s.key, s.label, all.includes(s.tagId!), false, () => flipAll(s.tagId!)))}</div>
-      </>}
+      <div className="small muted">Also anyone with</div>
+      <div className="chips" data-testid="group-chips">{scopes.filter((s) => s.kind === 'extra').map((s) => chip(s.key, s.label, any.includes(s.tagId!), false, () => flipAny(s.tagId!)))}</div>
       <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide positions' : 'Choose positions…'}</button>
       {more && (
         <div className="col" style={{ gap: 6 }}>
           <div className="chips" data-testid="position-chips">{scopes.filter((s) => s.kind === 'position').map((s) => chip(s.key, s.label, any.includes(s.tagId!), false, () => flipAny(s.tagId!)))}</div>
+          <div className="small muted">Only for people who also hold (for example BE20 Captain with Right seat)</div>
+          <div className="chips">{scopes.filter((s) => s.kind === 'extra').map((s) => chip(`all${s.key}`, s.label, all.includes(s.tagId!), false, () => flipAll(s.tagId!)))}</div>
           <div className="small muted">Other tags (any of these)</div>
           <div className="chips">{tags.filter((t) => !positions.includes(t.id) && !scopes.some((s) => s.kind === 'extra' && s.tagId === t.id)).map((t) => chip(`t${t.id}`, t.name, any.includes(t.id), false, () => flipAny(t.id)))}</div>
         </div>

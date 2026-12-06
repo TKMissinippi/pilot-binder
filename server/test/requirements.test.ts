@@ -91,8 +91,7 @@ describe('what each tag requires', () => {
     t.db.prepare("INSERT INTO tags (name, kind, category) VALUES ('Ramp Attendant', 'independent', 'Department')").run();
     const ra = t.tagId('Ramp Attendant');
     const v = await view();
-    expect(v.scopes.find((s) => s.label === 'Ramp Attendant')).toMatchObject({ kind: 'extra', group: true });
-    expect(v.scopes.find((s) => s.label === 'Medevac')).toMatchObject({ kind: 'extra', group: false });
+    expect(v.scopes.find((s) => s.label === 'Ramp Attendant')).toMatchObject({ kind: 'extra' });
     const lic = v.items.find((i) => i.name === 'Pilot licence');
     const changes = [{ itemId: lic.id, any: [...lic.any, ra], all: lic.all }];
     const rv = (await a.post('/api/tags/requirements/review', { changes })).body;
@@ -111,30 +110,6 @@ describe('what each tag requires', () => {
       const r2 = (await a.post('/api/tags/requirements/review', { changes: [{ itemId: nobody.id, any: [ra], all: [] }] })).body;
       expect(r2.items[0].after.who).toBe('Anyone with Ramp Attendant');
     }
-    await t.close();
-  });
-
-  it('each tag says what ticking items for it does; a new tag works either way, and the setting is guarded', async () => {
-    const { t, a, view } = await world();
-    const base = (await a.post('/api/tags', { name: 'Thompson base', kind: 'independent', category: 'Base' })).body.id;
-    const hems = (await a.post('/api/tags', { name: 'Night HEMS', kind: 'independent', category: 'Qualification', requires: 'narrows' })).body.id;
-    const v = await view();
-    expect(v.scopes.find((s) => s.tagId === base)).toMatchObject({ kind: 'extra', group: true });
-    expect(v.scopes.find((s) => s.tagId === hems)).toMatchObject({ kind: 'extra', group: false });
-    const tags = (await a.get('/api/tags')).body as any[];
-    expect(tags.find((x) => x.id === base).adds).toBe(true);
-    expect(tags.find((x) => x.id === hems).adds).toBe(false);
-    expect(tags.find((x) => x.name === 'Medevac').adds).toBe(false);
-    // Hang an item on the base tag; switching it to narrows is then refused until the item is unticked.
-    const lic = v.items.find((i) => i.name === 'Pilot licence');
-    const changes = [{ itemId: lic.id, any: [...lic.any, base], all: [] }];
-    const rv = (await a.post('/api/tags/requirements/review', { changes })).body;
-    await a.put('/api/tags/requirements', { changes, expect: rv.expect, scope: 'Thompson base' });
-    const refused = await a.patch(`/api/tags/${base}`, { requires: 'narrows' });
-    expect(refused.status).toBe(400);
-    expect(refused.body.error ?? refused.body.message).toMatch(/1 item uses "Thompson base" the other way/);
-    expect((await a.patch(`/api/tags/${hems}`, { requires: 'adds' })).status).toBe(200);
-    expect((await view()).scopes.find((s) => s.tagId === hems).group).toBe(true);
     await t.close();
   });
 
