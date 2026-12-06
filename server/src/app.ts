@@ -102,8 +102,11 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   // A handler that does wait commits what it did so far at that point, as before; those few save their change and
   // its entry in their own transaction (see the routes). Errors keep their old meaning: what a handler wrote before
   // refusing (a wrong password counted, say) is still saved.
+  const routeList: string[] = [];
+  app.decorate('routeList', routeList);
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
+    for (const m of methods) if (m !== 'HEAD') routeList.push(`${m} ${route.url}`); // every route, for test/routes.test.ts
     if (methods.every((m) => m === 'GET' || m === 'HEAD')) return;
     route.handler = atomicHandler(ctx.db, route.handler as any) as any;
   });
@@ -192,6 +195,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     ctx: AppContext;
     cookieName: string;
+    /** Every route added after the session check, as "METHOD /path" (test/routes.test.ts checks each one's access). */
+    routeList: string[];
     setSessionCookie(reply: FastifyReply, token: string | null): void;
   }
 }
