@@ -23,6 +23,11 @@ export interface DocumentStore {
   /** Everything currently in the store under the binder root, keyed by ref. */
   list(): Promise<Map<string, RemoteItem>>;
   check(): Promise<StoreCheck>;
+  /** Permanent delete after the keeping period only (lib/removal.ts): removes one stored file. Gone already is fine. */
+  removeItem(ref: string): Promise<void>;
+  /** Permanent delete only: removes a pilot's folder (in place or under _Offboarded). The caller first checks that
+   *  no file is left in it, so nothing dropped in by hand is lost. Gone already is fine. */
+  removePath(segments: string[]): Promise<void>;
 }
 export interface RemoteItem { ref: string; size: number; path: string }
 
