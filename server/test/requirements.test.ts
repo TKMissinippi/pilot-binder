@@ -113,6 +113,29 @@ describe('what each tag requires', () => {
     await t.close();
   });
 
+  it('a combined tag that is not a position (Pilot + Ramp Attendant) carries its own requirements', async () => {
+    const { t, a, pilots, view } = await world();
+    const pilot = (await a.post('/api/tags', { name: 'Pilot', kind: 'independent', category: 'Qualification' })).body.id;
+    const ra = (await a.post('/api/tags', { name: 'Ramp Attendant', kind: 'independent', category: 'Department' })).body.id;
+    const both = (await a.post('/api/tags', { name: 'Pilot Ramp Attendant', kind: 'combined', category: 'Department', components: [pilot, ra] })).body.id;
+    const v = await view();
+    expect(v.scopes.find((s) => s.tagId === both)).toMatchObject({ kind: 'extra' });
+    expect(v.scopes.find((s) => s.kind === 'all').positions).not.toContain(both);
+    const lic = v.items.find((i) => i.name === 'Pilot licence');
+    const changes = [{ itemId: lic.id, any: [...lic.any, both], all: lic.all }];
+    const rv = (await a.post('/api/tags/requirements/review', { changes })).body;
+    expect(rv.items[0].after.who).toBe('All pilots, and anyone with Pilot Ramp Attendant');
+    expect(rv.items[0].pilots.filter((p: any) => p.change === 'removed')).toEqual([]);
+    expect((await a.put('/api/tags/requirements', { changes, expect: rv.expect, scope: 'Pilot Ramp Attendant' })).status).toBe(200);
+    // Ramp Attendant alone: no licence. Pilot + Ramp Attendant: licence.
+    const [p1, p2] = pilots;
+    await a.put(`/api/pilots/${p1.id}/tags`, { tagIds: [ra] });
+    await a.put(`/api/pilots/${p2.id}/tags`, { tagIds: [ra, pilot] });
+    expect(requiredItemIds(t.db, p1.id).has(lic.id)).toBe(false);
+    expect(requiredItemIds(t.db, p2.id).has(lic.id)).toBe(true);
+    await t.close();
+  });
+
   it('refuses a save whose review is stale, and saving an unchanged scope changes nothing', async () => {
     const { t, a, view } = await world();
     const v = await view();

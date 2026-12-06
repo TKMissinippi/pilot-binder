@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (combined tags beyond positions, 6 December)
+- **A combined tag such as Pilot + Ramp Attendant can carry its own requirements.** Only people who hold every part get its items: a ramp attendant who is also a pilot needs the licence and medical, a ramp attendant alone needs only the ramp items. Combined tags that aren't aircraft-and-seat positions now show under What each tag requires. A new combination made without an aircraft or seat is filed as a Department, not a position, unless you pick otherwise.
+
 ### Fixed (tags that add people, 6 December)
 - **Ticking items for a tag like Ramp Attendant no longer takes them away from everyone else.** On What each tag requires, every tag in the Extras list worked like Medevac: ticking Pilot licence under Ramp Attendant changed it from "All pilots" to "All pilots with Ramp Attendant", so every pilot without the new tag would have had it moved to their Archive. The tag now adds its holders ("All pilots, and anyone with Ramp Attendant"), nobody loses the item, and a holder with no aircraft or seat yet still gets it. Found by Taiyo adding a Ramp Attendant tag. Nothing had been saved.
 - **A tick on What each tag requires only ever adds people.** Ticking an item under any tag (Medevac, Ramp Attendant, a department, a base) means its holders need it too; unticking takes only them away. Every tag other than an aircraft or seat is listed there as soon as it is made. The rare "only pilots who also hold it" case (BE20 Captain with Right seat) is set in the item's own editor, under Choose positions, and those items show read-only on the tag page.
