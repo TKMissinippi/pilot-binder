@@ -1,3 +1,4 @@
+import { FullScreen } from '../ui';
 import { useEffect, useRef, useState } from 'react';
 import { detectInVideo, photoFromVideo, type Photo } from './image';
 import type { Quad } from './geometry';
@@ -106,7 +107,7 @@ export function Camera({ onShot, onClose, onUnavailable, count }: { onShot: (p: 
   }
   const tip = !ready ? null : !seen ? 'Lay the page on a plain surface and fit it in the screen.'
     : auto ? (steady > 0 ? 'Hold still…' : 'Page found. Hold still to take it, or press the button.') : 'Page found. Press the button to take it.';
-  return (
+  return <FullScreen>
     <div className="camera" role="dialog" aria-label="Camera">
       <div className="camera-view">
         <video ref={video} playsInline muted autoPlay />
@@ -129,5 +130,5 @@ export function Camera({ onShot, onClose, onUnavailable, count }: { onShot: (p: 
       {!ready && <div className="camera-msg">Opening camera…</div>}
       {tip && <p className="camera-tip" role="status">{tip}</p>}
     </div>
-  );
+  </FullScreen>;
 }

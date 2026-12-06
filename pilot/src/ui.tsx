@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiError, type Status } from './api';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -75,4 +76,17 @@ export function Progress({ p }: { p: { total: number; done: number; waiting: num
       </div>
     </div>
   );
+}
+
+/**
+ * The camera and the crop screen take the whole screen: drawn straight into <body>, outside the scrolling list
+ * (iPhone Safari clips a fixed layer inside a scrolling one, so the tab bar covered the shutter), with the tab bar
+ * and the beta banner hidden while they are open.
+ */
+export function FullScreen({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    document.body.classList.add('pb-fullscreen');
+    return () => document.body.classList.remove('pb-fullscreen');
+  }, []);
+  return createPortal(children, document.body);
 }

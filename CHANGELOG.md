@@ -10,6 +10,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Description** (up to 600 characters): what the item is and what to send. Pilots see it on the item in the phone app, and approvers see it beside the record in the approval queue. "Notes" is now "Office notes" and stays office-only.
 - **Who needs it** uses the same chips as "What each tag requires": All pilots, each aircraft, extras such as Medevac, and "Choose positions…" for single positions and other tags. Changing who needs an existing item shows the same review (who gets it, who keeps it on file) before saving.
 
+### Changed (Render beta decisions, 5 December)
+- **Restarts**: while the server restarts (each beta deploy, or a service restart) both apps try reads again on their own for about half a minute and say "The binder is restarting. Try again in a minute." instead of "Request failed (502)". Changes such as approvals and uploads are never repeated by themselves.
+- **Beta banner**: "Reset demo data" only for the admin, never in the pilot app; on phones the banner is one line.
+- **Render** deploys the beta only after all of main's checks pass (`autoDeployTrigger: checksPass`).
+
 ### Added (What each tag requires, set by an admin)
 - **Admin tools › What each tag requires**: pick All pilots, an aircraft, a seat, a position or an extra such as Medevac, and tick the items it requires. "Copy from" another tag. Before saving, a review lists every pilot affected and what happens to each item (will show Not done, already on file, record kept in Archive). Saving re-syncs pilots in one step; nothing a pilot holds is deleted. Each change is in the audit log in a plain sentence ("Requirements changed for BE20: − 1300 Differences, + TKS Training") with Undo, which goes through the same review.
 - **The Training Master import no longer overwrites who needs an item.** Re-importing adds new items as before, but an existing item's tags, rule and months change only when you tick "Use the spreadsheet's" on that row. The preview shows where the spreadsheet's "who needs it" differs from the app. The command-line import has `--update-existing` for the same.
@@ -82,6 +87,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - The crop screen says whether the edges were found or need dragging.
 
 ### Fixed (pilot app, scanner and OCR sweep, 5 December)
+- **Camera controls hidden under the tab bar on iPhone**: with the camera open, the tab bar covered the shutter, Cancel and Auto (iPhone Safari keeps a full-screen layer inside the scrolling list below the tab bar). The camera and the crop screen are now drawn above everything, with the tab bar and the beta banner hidden while they are open.
 - **Phone app tab bar floated mid-screen on iPhone** (Status, Scan, Reminders, My info), with the list showing below it. iPhone Safari moves `position: fixed` bars when its toolbar or the keyboard changes the screen height. The page itself no longer scrolls: the list scrolls inside the app and the tab bar is part of the layout, so it cannot come loose. Content also no longer slides under the clock and battery.
 - **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
 - **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.
