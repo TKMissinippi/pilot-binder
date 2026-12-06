@@ -40,16 +40,16 @@ export async function prepareBeta(ctx: AppContext) {
   return true;
 }
 
-/** With PB_BETA_ALLOW_M365: the Microsoft account that is the beta's admin, there on every start and after a reset.
- *  It has no password; it signs in with Microsoft only (matched by email on first sign-in). */
+/** With PB_BETA_ALLOW_M365: the Microsoft account that is the beta's admin, added on the first start and after a
+ *  reset. It has no password; it signs in with Microsoft only (matched by email on first sign-in).
+ *  Only added when missing: an account that is already there keeps the access an admin gave it on Users and access.
+ *  (This used to make it admin again on every restart, so taking admin away lasted only until the next deploy.) */
 function m365Admin(ctx: AppContext) {
   const m = ctx.cfg.beta?.m365;
   if (!m) return;
-  const ex = ctx.db.prepare('SELECT id, role, status FROM users WHERE email = ?').get(m.admin) as { id: number; role: string; status: string } | undefined;
-  if (!ex) {
-    ctx.db.prepare("INSERT INTO users (email, name, role, status) VALUES (?, 'Microsoft test admin', 'admin', 'active')").run(m.admin);
-    audit(ctx.db, { actorLabel: 'system', action: 'beta.m365_admin', detail: { email: m.admin } });
-  } else if (ex.role !== 'admin' || ex.status !== 'active') ctx.db.prepare("UPDATE users SET role = 'admin', status = 'active' WHERE id = ?").run(ex.id);
+  if (ctx.db.prepare('SELECT 1 FROM users WHERE email = ?').get(m.admin)) return;
+  ctx.db.prepare("INSERT INTO users (email, name, role, status) VALUES (?, 'Microsoft test admin', 'admin', 'active')").run(m.admin);
+  audit(ctx.db, { actorLabel: 'system', action: 'beta.m365_admin', detail: { email: m.admin } });
 }
 
 /** Wipes every table and document and seeds the demo again. Everyone is signed out. */

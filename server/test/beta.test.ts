@@ -8,6 +8,7 @@ import { localNow } from '../src/jobs/scheduler.js';
 import { judgeDisk, runHealthChecks } from '../src/setup/health.js';
 import { DEMO_PASSWORD } from '../src/lib/demo.js';
 import { verifyAuditChain } from '../src/security/audit.js';
+import { accessOf, setAccess } from '../src/security/access.js';
 
 const CODE = 'beta-test-code';
 let t: Awaited<ReturnType<typeof testApp>> | null = null;
@@ -95,6 +96,11 @@ describe('hosted beta', () => {
     expect(admin()).toEqual({ role: 'admin', status: 'active', password_hash: null });
     expect(await prepareBeta(t.ctx)).toBe(false);
     expect(admin()).toMatchObject({ role: 'admin' });
+    // Admin taken away on Users and access stays taken away after a restart (a restart used to make it admin again).
+    const id = (t.db.prepare('SELECT id FROM users WHERE email = ?').get('test.admin@example.ca') as { id: number }).id;
+    setAccess(t.db, id, ['chief_pilot'], []);
+    expect(await prepareBeta(t.ctx)).toBe(false);
+    expect(accessOf(t.db, id).roles).toEqual(['chief_pilot']);
   });
 
   it('needs the access code for every page and API call', async () => {
