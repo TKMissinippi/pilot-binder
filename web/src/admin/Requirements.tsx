@@ -4,7 +4,9 @@ import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
 
-export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
+/** group: an extra such as Ramp Attendant whose holders need its items too (the tag goes in the item's "any" list).
+ *  Otherwise an extra is a qualifier such as Medevac: its items are for pilots in a position who also hold it. */
+export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[]; group?: boolean }
 interface Item { id: number; name: string; sectionNum: string; sectionName: string; active: boolean; essential: boolean; lasts: string; pilots: number; any: number[]; all: number[]; who: string }
 interface View { scopes: Scope[]; items: Item[] }
 interface Change { itemId: number; any: number[]; all: number[] }
@@ -23,14 +25,20 @@ const GROUP: Record<Scope['kind'], string> = { all: 'Everyone', aircraft: 'Aircr
 const same = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 /** Is the item required by this scope? Positions: every position of the scope is in its "any" list and it needs no
- *  extra. Extras: the extra is in its "all" list. */
+ *  extra. Qualifier extras (Medevac): the extra is in its "all" list. Group extras (Ramp Attendant): the tag is in
+ *  its "any" list and it needs no qualifier. */
 function ticked(s: Scope, i: { any: number[]; all: number[] }) {
-  return s.kind === 'extra' ? i.all.includes(s.tagId!) : !i.all.length && s.positions.length > 0 && s.positions.every((p) => i.any.includes(p));
+  if (s.kind === 'extra') return s.group ? !i.all.length && i.any.includes(s.tagId!) : i.all.includes(s.tagId!);
+  return !i.all.length && s.positions.length > 0 && s.positions.every((p) => i.any.includes(p));
 }
 function toggled(s: Scope, i: { any: number[]; all: number[] }, allPositions: number[]): { any: number[]; all: number[] } {
+  // A group adds its holders to whoever already needs the item, and takes only them away again.
+  if (s.kind === 'extra' && s.group) return ticked(s, i) ? { any: i.any.filter((x) => x !== s.tagId), all: i.all } : { any: [...new Set([...i.any, s.tagId!])], all: i.all };
   if (s.kind === 'extra') return i.all.includes(s.tagId!) ? { any: [], all: [] } : { any: i.any.length ? i.any : allPositions, all: [s.tagId!] };
   return ticked(s, i) ? { any: i.any.filter((x) => !s.positions.includes(x)), all: i.all } : { any: [...new Set([...i.any, ...s.positions])], all: i.all };
 }
+/** Items that belong to a qualifier extra are changed there, not from a position or a group. */
+const locked = (s: Scope, i: { all: number[] }) => (s.kind !== 'extra' || !!s.group) && i.all.length > 0;
 
 export function Requirements() {
   const v = useLoad(() => api.get<View>('/tags/requirements'));
@@ -54,7 +62,7 @@ export function Requirements() {
   const shown = data.items.filter((i) => (show === 'all' || edits.has(i.id) || (show === 'required') === ticked(scope, cur(i))) && (!q || i.name.toLowerCase().includes(q.toLowerCase())));
   const sections = [...new Set(shown.map((i) => `${i.sectionNum}|${i.sectionName}`))];
   const added = changes.filter((c) => { const i = data.items.find((x) => x.id === c.itemId)!; return ticked(scope, c) && !ticked(scope, i); }).length;
-  const extraOf = (i: Item) => scope.kind !== 'extra' && cur(i).all.length ? data.scopes.filter((s) => s.kind === 'extra' && cur(i).all.includes(s.tagId!)).map((s) => s.label).join(' + ') : null;
+  const extraOf = (i: Item) => locked(scope, cur(i)) ? data.scopes.filter((s) => s.kind === 'extra' && cur(i).all.includes(s.tagId!)).map((s) => s.label).join(' + ') : null;
   const partly = (i: Item) => scope.kind !== 'extra' && !ticked(scope, cur(i)) && !cur(i).all.length && scope.positions.some((p) => cur(i).any.includes(p));
 
   async function openReview(cs: Change[], scopeLabel: string | null, undoOf?: number) {
@@ -75,7 +83,7 @@ export function Requirements() {
   }
   function copyFrom(from: Scope) {
     const next = new Map(edits);
-    for (const i of data!.items) if (ticked(from, cur(i)) && !ticked(scope!, cur(i)) && !(scope!.kind !== 'extra' && cur(i).all.length)) next.set(i.id, toggled(scope!, cur(i), allPositions));
+    for (const i of data!.items) if (ticked(from, cur(i)) && !ticked(scope!, cur(i)) && !locked(scope!, cur(i))) next.set(i.id, toggled(scope!, cur(i), allPositions));
     setEdits(next); setCopyOpen(false);
   }
 
@@ -107,7 +115,7 @@ export function Requirements() {
         <section className="card col" style={{ gap: 10 }}>
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div><h2 style={{ margin: 0 }} data-testid="scope-title">{scope.label} requires {req.length} items</h2>
-              <div className="small muted">{scope.kind === 'extra' ? `Ticked items are required for anyone with ${scope.label} (and a position).` : `Ticks here apply to ${scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}.`}</div></div>
+              <div className="small muted">{scope.kind === 'extra' ? (scope.group ? `Ticking an item makes it required for anyone with ${scope.label} as well. Nobody who already needs it loses it. (Set on the Tags page.)` : `Ticked items are required only for pilots in a position who also have ${scope.label}. (Set on the Tags page.)`) : `Ticks here apply to ${scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}.`}</div></div>
             <div className="row" role="group" aria-label="Show">
               {(['required', 'not', 'all'] as const).map((k) => <button key={k} className={`btn small ${show === k ? 'primary' : ''}`} onClick={() => setShow(k)}>{k === 'required' ? `Required (${req.length})` : k === 'not' ? `Not required (${data.items.length - req.length})` : `All ${data.items.length}`}</button>)}
             </div>
@@ -172,10 +180,19 @@ export function ReviewItems({ r }: { r: Review }) {
   return (
     <>
       {r.items.length === 0 && <p className="small">Nothing would change.</p>}
+      {(() => {
+        const lose = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'removed'));
+        const gain = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'added'));
+        if (!r.items.length) return null;
+        const who = (n: number) => `${n} ${n === 1 ? 'pilot' : 'pilots'}`;
+        return lose.length
+          ? <div className="flash err" data-testid="review-removes">This takes items away: {who(new Set(lose.map((p) => p.pilotId)).size)} would no longer need {lose.length === 1 ? 'an item' : 'some items'} they need today. Check this is what you meant before saving.</div>
+          : <div className="small" data-testid="review-removes">Nobody loses an item.{gain.length ? ` ${who(new Set(gain.map((p) => p.pilotId)).size)} start needing something new.` : ''}</div>;
+      })()}
       {r.items.map((it) => (
         <div key={it.itemId} className="card col" style={{ gap: 6 }} data-testid="review-item">
           <div><b>{it.name}</b>: <span className="muted">{it.before.who}</span> → <b>{it.after.who}</b></div>
-          {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot holds these tags yet.</div>}
+          {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot gains or loses this item right now.</div>}
           {it.essential && it.pilots.some((p) => p.outcome === 'not_done') && <div className="tiny" style={{ color: 'var(--bad)' }}>Essential: {it.pilots.filter((p) => p.outcome === 'not_done').length} {it.pilots.filter((p) => p.outcome === 'not_done').length === 1 ? 'pilot becomes' : 'pilots become'} Not ready as soon as this is saved.</div>}
           {it.nobodyAfter && <div className="tiny" style={{ color: 'var(--warn)' }}>Nobody will need this item after this change.</div>}
         </div>

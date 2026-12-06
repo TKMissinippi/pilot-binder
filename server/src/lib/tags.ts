@@ -14,7 +14,7 @@
 import type { DB } from '../db/db.js';
 import { AIRCRAFT_TAGS, SEAT_TAGS, POSITION_TAGS, EXTRA_TAGS } from './sections.js';
 
-export interface TagRow { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; single_pilot_pax: number }
+export interface TagRow { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; single_pilot_pax: number; requires: 'adds' | 'narrows' | null }
 
 export function loadTagGraph(db: DB) {
   const tags = new Map((db.prepare('SELECT * FROM tags').all() as TagRow[]).map((t) => [t.id, t]));

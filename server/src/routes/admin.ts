@@ -17,7 +17,7 @@ import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js'
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags, positionsOf } from '../lib/tags.js';
 import { recalcMedicals } from '../lib/records.js';
-import { requirementsView, reviewChanges, saveChanges, RequirementsError } from '../lib/requirements.js';
+import { requirementsView, reviewChanges, saveChanges, RequirementsError, tagAdds } from '../lib/requirements.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
@@ -309,8 +309,9 @@ export async function adminRoutes(app: FastifyInstance) {
     for (const p of pilots) for (const t of pilotEffectiveTags(db, p.id, graph)) counts.set(t, (counts.get(t) ?? 0) + 1);
     const items = db.prepare('SELECT tag_id, COUNT(*) n FROM (SELECT tag_id FROM item_any_tags UNION ALL SELECT tag_id FROM item_all_tags) GROUP BY tag_id').all() as { tag_id: number; n: number }[];
     const itemCount = new Map(items.map((r) => [r.tag_id, r.n]));
+    const usedAll = new Set((db.prepare('SELECT DISTINCT tag_id FROM item_all_tags').all() as { tag_id: number }[]).map((r) => r.tag_id));
     return [...graph.tags.values()].sort((x, y) => (x.category ?? 'z').localeCompare(y.category ?? 'z') || x.name.localeCompare(y.name)).map((t) => ({
-      ...t, components: graph.comps.get(t.id) ?? [], pilots: counts.get(t.id) ?? 0, items: itemCount.get(t.id) ?? 0,
+      ...t, components: graph.comps.get(t.id) ?? [], pilots: counts.get(t.id) ?? 0, items: itemCount.get(t.id) ?? 0, adds: tagAdds(t, usedAll),
       directly: (db.prepare("SELECT COUNT(*) n FROM pilot_tags pt JOIN pilots p ON p.id = pt.pilot_id WHERE pt.tag_id = ? AND p.status = 'active'").get(t.id) as { n: number }).n,
     }));
   });
@@ -318,7 +319,16 @@ export async function adminRoutes(app: FastifyInstance) {
     name: z.string().min(1).max(60), kind: z.enum(['independent', 'combined']).default('independent'),
     category: z.string().max(40).nullable().optional(), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, singlePilotPax: z.boolean().optional(),
     components: z.array(z.number().int()).max(10).default([]),
+    requires: z.enum(['adds', 'narrows']).nullable().optional(),
   });
+  // A tag's requirement mode can change only while no item uses it the other way: an item hung on it as "narrows"
+  // (its "all" list) would otherwise silently start meaning something else, and the reverse.
+  function checkRequires(id: number, name: string, requires: 'adds' | 'narrows' | null | undefined) {
+    if (!requires) return;
+    const other = requires === 'adds' ? 'item_all_tags' : 'item_any_tags';
+    const n = (db.prepare(`SELECT COUNT(*) n FROM ${other} WHERE tag_id = ?`).get(id) as { n: number }).n;
+    if (n) throw new HttpError(400, `${n} ${n === 1 ? 'item uses' : 'items use'} "${name}" the other way. Untick ${n === 1 ? 'it' : 'them'} under What each tag requires first, then change this.`);
+  }
   function saveComponents(id: number, kind: string, components: number[]) {
     db.prepare('DELETE FROM tag_components WHERE tag_id = ?').run(id);
     if (kind !== 'combined') return;
@@ -347,7 +357,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const b = TagBody.parse(req.body);
     if (db.prepare('SELECT 1 FROM tags WHERE name = ?').get(b.name)) throw new HttpError(409, 'That tag already exists.');
     const r = db.transaction(() => {
-      const id = Number(db.prepare('INSERT INTO tags (name, kind, category, color, fleet, single_pilot_pax) VALUES (?,?,?,?,?,?)').run(b.name, b.kind, b.category ?? null, b.color ?? null, b.fleet ?? null, b.singlePilotPax ? 1 : 0).lastInsertRowid);
+      const id = Number(db.prepare('INSERT INTO tags (name, kind, category, color, fleet, single_pilot_pax, requires) VALUES (?,?,?,?,?,?,?)').run(b.name, b.kind, b.category ?? null, b.color ?? null, b.fleet ?? null, b.singlePilotPax ? 1 : 0, b.kind === 'independent' ? b.requires ?? null : null).lastInsertRowid);
       saveComponents(id, b.kind, b.components);
       return { id, pilotsChanged: resync(`Tag "${b.name}" created`).size };
     })();
@@ -361,17 +371,19 @@ export async function adminRoutes(app: FastifyInstance) {
     const b = z.object({
       name: z.string().min(1).max(60).optional(), kind: z.enum(['independent', 'combined']).optional(), category: z.string().max(40).nullable().optional(),
       color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, components: z.array(z.number().int()).max(10).optional(),
-      singlePilotPax: z.boolean().optional(),
+      singlePilotPax: z.boolean().optional(), requires: z.enum(['adds', 'narrows']).nullable().optional(),
     }).strict().parse(req.body);
     const t = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
     if (!t) throw new HttpError(404, 'No such tag');
     const compsBefore = [...(loadTagGraph(db).comps.get(id) ?? [])];
     const kind = b.kind ?? t.kind;
+    if (b.requires !== undefined && b.requires !== t.requires) checkRequires(id, t.name, b.requires);
     if (kind === 'independent' && t.kind === 'combined' && db.prepare('SELECT 1 FROM tag_components WHERE tag_id = ?').get(id) && b.components === undefined) b.components = [];
     const apply = () => {
       db.prepare('UPDATE tags SET name = ?, kind = ?, category = ?, color = ?, fleet = ? WHERE id = ?').run(b.name ?? t.name, kind, b.category === undefined ? t.category : b.category, b.color === undefined ? t.color : b.color, b.fleet === undefined ? t.fleet : b.fleet, id);
       if (b.components !== undefined || b.kind !== undefined) saveComponents(id, kind, b.components ?? (loadTagGraph(db).comps.get(id) ?? []));
       if (b.singlePilotPax !== undefined) db.prepare('UPDATE tags SET single_pilot_pax = ? WHERE id = ?').run(b.singlePilotPax ? 1 : 0, id);
+      if (b.requires !== undefined) db.prepare('UPDATE tags SET requires = ? WHERE id = ?').run(b.requires, id);
     };
     if ((req.query as any).preview === '1') return { impact: tagImpact(apply) };
     const holders = (db.prepare("SELECT id FROM pilots WHERE status = 'active'").all() as { id: number }[]).map((p) => p.id);
@@ -386,7 +398,7 @@ export async function adminRoutes(app: FastifyInstance) {
       return n;
     })();
     const now = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
-    const asSaved = (x: any, comps: number[]) => ({ name: x.name, kind: x.kind, category: x.category, color: x.color, fleet: x.fleet, singlePilotPax: !!x.single_pilot_pax, components: comps });
+    const asSaved = (x: any, comps: number[]) => ({ name: x.name, kind: x.kind, category: x.category, color: x.color, fleet: x.fleet, singlePilotPax: !!x.single_pilot_pax, requires: x.requires ?? null, components: comps });
     g.log(req, 'tag.updated', 'tag', id, { ...b, recalculatedMedicals: recalculated, changes: changesBetween(asSaved(t, compsBefore), asSaved(now, loadTagGraph(db).comps.get(id) ?? [])) });
     return { ok: true, pilotsChanged: r, recalculated };
   });

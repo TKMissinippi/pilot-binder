@@ -86,6 +86,58 @@ describe('what each tag requires', () => {
     await t.close();
   });
 
+  it('a group tag such as Ramp Attendant adds its holders to an item; nobody who needed it loses it', async () => {
+    const { t, a, pilots, view } = await world();
+    t.db.prepare("INSERT INTO tags (name, kind, category) VALUES ('Ramp Attendant', 'independent', 'Department')").run();
+    const ra = t.tagId('Ramp Attendant');
+    const v = await view();
+    expect(v.scopes.find((s) => s.label === 'Ramp Attendant')).toMatchObject({ kind: 'extra', group: true });
+    expect(v.scopes.find((s) => s.label === 'Medevac')).toMatchObject({ kind: 'extra', group: false });
+    const lic = v.items.find((i) => i.name === 'Pilot licence');
+    const changes = [{ itemId: lic.id, any: [...lic.any, ra], all: lic.all }];
+    const rv = (await a.post('/api/tags/requirements/review', { changes })).body;
+    expect(rv.items[0].before.who).toBe('All pilots');
+    expect(rv.items[0].after.who).toBe('All pilots, and anyone with Ramp Attendant');
+    expect(rv.items[0].pilots).toEqual([]);
+    expect((await a.put('/api/tags/requirements', { changes, expect: rv.expect, scope: 'Ramp Attendant' })).status).toBe(200);
+    // A ramp attendant with no position picks it up; every pilot keeps it.
+    const pid = pilots[0].id;
+    await a.put(`/api/pilots/${pid}/tags`, { tagIds: [ra] });
+    expect(requiredItemIds(t.db, pid).has(lic.id)).toBe(true);
+    for (const p of pilots.slice(1)) expect(requiredItemIds(t.db, p.id).has(lic.id)).toBe(true);
+    // An item nobody needed yet reads "Anyone with Ramp Attendant".
+    const nobody = (await view()).items.find((i) => !i.any.length && !i.all.length);
+    if (nobody) {
+      const r2 = (await a.post('/api/tags/requirements/review', { changes: [{ itemId: nobody.id, any: [ra], all: [] }] })).body;
+      expect(r2.items[0].after.who).toBe('Anyone with Ramp Attendant');
+    }
+    await t.close();
+  });
+
+  it('each tag says what ticking items for it does; a new tag works either way, and the setting is guarded', async () => {
+    const { t, a, view } = await world();
+    const base = (await a.post('/api/tags', { name: 'Thompson base', kind: 'independent', category: 'Base' })).body.id;
+    const hems = (await a.post('/api/tags', { name: 'Night HEMS', kind: 'independent', category: 'Qualification', requires: 'narrows' })).body.id;
+    const v = await view();
+    expect(v.scopes.find((s) => s.tagId === base)).toMatchObject({ kind: 'extra', group: true });
+    expect(v.scopes.find((s) => s.tagId === hems)).toMatchObject({ kind: 'extra', group: false });
+    const tags = (await a.get('/api/tags')).body as any[];
+    expect(tags.find((x) => x.id === base).adds).toBe(true);
+    expect(tags.find((x) => x.id === hems).adds).toBe(false);
+    expect(tags.find((x) => x.name === 'Medevac').adds).toBe(false);
+    // Hang an item on the base tag; switching it to narrows is then refused until the item is unticked.
+    const lic = v.items.find((i) => i.name === 'Pilot licence');
+    const changes = [{ itemId: lic.id, any: [...lic.any, base], all: [] }];
+    const rv = (await a.post('/api/tags/requirements/review', { changes })).body;
+    await a.put('/api/tags/requirements', { changes, expect: rv.expect, scope: 'Thompson base' });
+    const refused = await a.patch(`/api/tags/${base}`, { requires: 'narrows' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error ?? refused.body.message).toMatch(/1 item uses "Thompson base" the other way/);
+    expect((await a.patch(`/api/tags/${hems}`, { requires: 'adds' })).status).toBe(200);
+    expect((await view()).scopes.find((s) => s.tagId === hems).group).toBe(true);
+    await t.close();
+  });
+
   it('refuses a save whose review is stale, and saving an unchanged scope changes nothing', async () => {
     const { t, a, view } = await world();
     const v = await view();

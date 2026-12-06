@@ -508,4 +508,10 @@ export const MIGRATIONS: string[] = [
   CREATE TRIGGER pilots_reinstated_at AFTER UPDATE OF status ON pilots WHEN NEW.status <> 'offboarded' AND OLD.status = 'offboarded'
   BEGIN UPDATE pilots SET archived_at = NULL WHERE id = NEW.id; END;
   `,
+  // 24: what ticking items for a tag does (lib/requirements.ts). 'adds': the tag's holders need the items too (Ramp
+  // Attendant, a department). 'narrows': the items are only for pilots in a position who also hold it (Medevac).
+  // NULL: worked out from how the tag is used today, so existing tags keep behaving as they do.
+  `
+  ALTER TABLE tags ADD COLUMN requires TEXT CHECK (requires IN ('adds', 'narrows'));
+  `,
 ];

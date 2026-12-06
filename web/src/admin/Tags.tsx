@@ -34,7 +34,7 @@ export function Tags() {
   const Row = ({ x }: { x: TagInfo }) => (
     <tr>
       <td><span className="tag"><i style={{ background: x.color ?? '#98A2B3' }} />{x.name}</span></td>
-      <td className="small">{x.kind === 'combined' ? `= ${x.components.map(name).join(' + ')}` : x.category ?? '—'}{x.fleet ? ` · fleet ${x.fleet}` : ''}{x.single_pilot_pax ? ' · single-pilot with passengers' : ''}</td>
+      <td className="small">{x.kind === 'combined' ? `= ${x.components.map(name).join(' + ')}` : x.category ?? '—'}{x.fleet ? ` · fleet ${x.fleet}` : ''}{x.single_pilot_pax ? ' · single-pilot with passengers' : ''}{x.kind === 'independent' && x.category !== 'Aircraft' && x.category !== 'Seat' ? (x.adds === false ? ' · items only for pilots who hold it' : ' · items add its holders') : ''}</td>
       <td className="small">{x.pilots} pilots{x.kind === 'combined' && x.directly ? ` (${x.directly} set directly)` : ''}</td>
       <td className="small">{x.items} training items</td>
       <td className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><button className="btn small" onClick={() => setEdit(x)}>Edit</button><button className="btn small danger" disabled={busy} onClick={() => askDelete(x)}>Delete</button></td>
@@ -83,11 +83,13 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
   const [fleet, setFleet] = useState(tag?.fleet ?? '');
   const [parts, setParts] = useState<number[]>(tag?.components ?? []);
   const [spp, setSpp] = useState<boolean>(!!tag?.single_pilot_pax);
+  const [requires, setRequires] = useState<'adds' | 'narrows'>(tag ? (tag.adds === false ? 'narrows' : 'adds') : 'adds');
+  const carries = !combined && category !== 'Aircraft' && category !== 'Seat';
   const [impact, setImpact] = useState<Impact[] | null>(null);
   const { busy, err, run } = useAction();
   const candidates = tags.filter((x) => x.id !== tag?.id);
   const autoName = parts.map((id) => tags.find((x) => x.id === id)?.name).join(' ');
-  const body = () => ({ name: name.trim() || autoName, category: category || null, color, fleet: fleet || null, singlePilotPax: spp, ...(combined ? { kind: 'combined', components: parts } : tag ? {} : { kind: 'independent' }) });
+  const body = () => ({ name: name.trim() || autoName, category: category || null, color, fleet: fleet || null, singlePilotPax: spp, ...(carries && (!tag || requires !== (tag.adds === false ? 'narrows' : 'adds')) ? { requires } : {}), ...(combined ? { kind: 'combined', components: parts } : tag ? {} : { kind: 'independent' }) });
 
   async function save() {
     if (tag && !impact) {
@@ -113,6 +115,13 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
         <label className="field"><span>Fleet <span className="hint">for training captains' access</span></span><select value={fleet} onChange={(e) => setFleet(e.target.value)}><option value="">{combined ? 'From its parts' : 'None'}</option>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select></label>
         <label className="field"><span>Colour</span><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>
       </div>
+      {carries && (
+        <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }} data-testid="tag-requires">
+          <legend className="small" style={{ fontWeight: 600, marginBottom: 4 }}>When you tick items for this tag under What each tag requires</legend>
+          <label className="check small"><input type="radio" name="requires" checked={requires === 'adds'} onChange={() => setRequires('adds')} /> <span><b>Add its holders</b>: anyone with this tag needs the items too. Nobody else loses them. For a group of people, such as Ramp Attendant or a department.</span></label>
+          <label className="check small"><input type="radio" name="requires" checked={requires === 'narrows'} onChange={() => setRequires('narrows')} /> <span><b>Only pilots who also hold it</b>: the items are extra training just for pilots in a position who have this tag, such as Medevac.</span></label>
+        </fieldset>
+      )}
       <label className="check small"><input type="checkbox" checked={spp} onChange={(e) => { setImpact(null); setSpp(e.target.checked); }} /> Pilots with this tag fly single-pilot with passengers (6-month medical from age 40)</label>
       {impact && <><div className="small"><b>This changes training for {impact.length} pilots:</b></div><ImpactList impact={impact} /></>}
       <div className="row"><button className="btn primary" disabled={busy || (combined && parts.length < 2)} onClick={save}>{impact ? 'Save and re-sync' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></div>

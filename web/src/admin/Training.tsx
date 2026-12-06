@@ -112,7 +112,16 @@ function EssentialPicker({ items, onClose, onDone }: { items: TrainingItem[]; on
  *  list is in the item's editor (and on hover). */
 export function whoNeeds(i: Pick<TrainingItem, 'anyTags' | 'allTags'>, tags: TagInfo[]): string {
   const byId = new Map(tags.map((t) => [t.id, t]));
-  const any = i.anyTags.map((id) => byId.get(id)).filter((t): t is TagInfo => !!t);
+  // A group tag (Ramp Attendant, a department) in the "any" list adds its holders: "All pilots, and anyone with …".
+  const isGroup = (t: TagInfo) => t.kind === 'independent' && !t.fleet && !['Aircraft', 'Seat', 'Position'].includes(t.category ?? '');
+  const anyAll = i.anyTags.map((id) => byId.get(id)).filter((t): t is TagInfo => !!t);
+  const groups = anyAll.filter(isGroup);
+  if (groups.length) {
+    const rest = whoNeeds({ anyTags: anyAll.filter((t) => !isGroup(t)).map((t) => t.id), allTags: i.allTags }, tags);
+    const g = groups.map((t) => t.name).join(' or ');
+    return anyAll.length === groups.length && !i.allTags.length ? `Anyone with ${g}` : `${rest}, and anyone with ${g}`;
+  }
+  const any = anyAll;
   const all = i.allTags.map((id) => byId.get(id)?.name).filter(Boolean) as string[];
   const withAll = all.length ? ` with ${all.join(' and ')}` : '';
   if (!any.length) return `All pilots${withAll}`;
@@ -188,15 +197,21 @@ function WhoNeedsChips({ any, all, tags, onChange }: { any: number[]; all: numbe
   const chip = (key: string, label: string, on: boolean, partial: boolean, click: () => void, testid?: string) => (
     <button key={key} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} data-testid={testid} onClick={click}>{label}{partial && !on ? ' (some seats)' : ''}</button>
   );
-  const otherAny = any.filter((x) => !positions.includes(x));
+  const otherAny = any.filter((x) => !positions.includes(x) && !scopes.some((s) => s.group && s.tagId === x));
   return (
     <div className="col" style={{ gap: 8 }} data-testid="who-needs">
       <div className="chips">
         {chip('all', 'All pilots', has(positions), false, () => setPositions(positions, !has(positions)))}
         {scopes.filter((s) => s.kind === 'aircraft').map((s) => chip(s.key, s.label, has(s.positions), some(s.positions), () => setPositions(s.positions, !has(s.positions))))}
       </div>
-      <div className="small muted">And only for people with</div>
-      <div className="chips">{scopes.filter((s) => s.kind === 'extra').map((s) => chip(s.key, s.label, all.includes(s.tagId!), false, () => flipAll(s.tagId!)))}</div>
+      {scopes.some((s) => s.kind === 'extra' && s.group) && <>
+        <div className="small muted">Also anyone with</div>
+        <div className="chips" data-testid="group-chips">{scopes.filter((s) => s.kind === 'extra' && s.group).map((s) => chip(s.key, s.label, any.includes(s.tagId!), false, () => flipAny(s.tagId!)))}</div>
+      </>}
+      {scopes.some((s) => s.kind === 'extra' && !s.group) && <>
+        <div className="small muted">And only for people with</div>
+        <div className="chips">{scopes.filter((s) => s.kind === 'extra' && !s.group).map((s) => chip(s.key, s.label, all.includes(s.tagId!), false, () => flipAll(s.tagId!)))}</div>
+      </>}
       <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide positions' : 'Choose positions…'}</button>
       {more && (
         <div className="col" style={{ gap: 6 }}>
