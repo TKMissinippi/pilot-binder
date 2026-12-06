@@ -57,6 +57,9 @@ export async function resetBeta(ctx: AppContext, by: string) {
   const { db, cfg } = ctx;
   const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_log'").all() as { sql: string }[];
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_version', 'sections')").all() as { name: string }[]).map((t) => t.name);
+  // The phone notification key survives a reset: with a new key, every phone that had notifications on could not
+  // be reached again until someone switched them off and on (the app re-registers phones by itself on opening).
+  const vapid = db.prepare("SELECT value FROM settings WHERE key = 'push.vapid'").get() as { value: string } | undefined;
   db.pragma('foreign_keys = OFF');
   try {
     db.transaction(() => {
@@ -64,6 +67,7 @@ export async function resetBeta(ctx: AppContext, by: string) {
       for (const t of tables) db.exec(`DELETE FROM "${t}"`);
       if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get()) db.exec('DELETE FROM sqlite_sequence');
       for (const t of triggers) db.exec(t.sql);
+      if (vapid) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('push.vapid', ?)").run(vapid.value);
     })();
   } finally {
     db.pragma('foreign_keys = ON');

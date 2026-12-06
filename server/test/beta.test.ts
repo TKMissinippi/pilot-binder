@@ -129,6 +129,13 @@ describe('hosted beta', () => {
     expect(marker()).toBe(localNow(t!.ctx.cfg.timezone).date);
   });
 
+  it('keeps the phone notification key through a reset, so phones that had notifications on can still be reached', async () => {
+    await beta();
+    const key = t!.app.push.publicKey();
+    await resetBeta(t!.ctx, 'test');
+    expect(t!.app.push.publicKey()).toBe(key);
+  });
+
   it('keeps the access page out of search engines and out of saved passwords, and tells the apps when the code lapsed', async () => {
     const { app } = await beta();
     let r = await app.inject({ method: 'GET', url: '/beta/access' });
