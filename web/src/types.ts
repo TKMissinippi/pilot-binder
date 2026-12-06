@@ -54,8 +54,15 @@ export interface TrainingItem {
   suppliedBy: 'pilot' | 'office' | null; suppliedByAuto: 'pilot' | 'office';
   /** Licence or permit, Medical...: a label and a filter. */
   kind_id: number | null; kind_name: string | null;
+  validity_rule_id: number | null; validity_rule_name: string | null;
   /** What it is and what to send, shown to the pilot and the approver. */
   description: string | null;
+}
+export interface ValidityRule {
+  id: number; name: string; fixed: 'medical' | 'document' | 'initial' | 'evidence' | 'confirm' | null;
+  countsFrom: 'completion' | 'issue'; n: number | null; unit: 'months' | 'years' | 'days' | null; ends: 'end_of_month' | 'same_day' | null;
+  windowDays: number | null; lapseMonths: number; items: number; records: number; sentence: string;
+  columns: { rule: string; months: number | null; strict: boolean };
 }
 export interface ItemKind { id: number; key: string | null; name: string; sort: number; personal: boolean | null; suppliedBy: 'pilot' | 'office' | null; rule: string | null; months: number | null; items: number }
 export interface ExpiryCalc { expiresOn: string | null; steps: string[]; [k: string]: unknown }

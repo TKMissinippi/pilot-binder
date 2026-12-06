@@ -3,7 +3,21 @@ import { ISODate, addMonthsClamped, ageOn, birthday, daysBetween, firstOfMonth, 
 export type RuleKind = 'recurrent' | 'medical' | 'document' | 'initial' | 'evidence' | 'confirm';
 export type LicenceType = 'ATPL' | 'CPL' | 'MPL' | 'PPL';
 
-export interface ItemRule { rule: RuleKind; months?: number | null; strict?: boolean; }
+export interface ItemRule { rule: RuleKind; months?: number | null; strict?: boolean; params?: CycleParams | null }
+/** A company validity rule (Admin tools, Validity rules). Without one, a recurrent item uses its months and strict
+ *  flag with the renewal window in Settings and the 24-month lapse of TPM 2.8.4, which is the same as these:
+ *  { n: months, unit: 'months', ends: strict ? 'same_day' : 'end_of_month', windowDays: null, lapseMonths: 24 }. */
+export interface CycleParams {
+  /** What the cycle counts from. Only the wording differs: the date entered is the completion or the issue date. */
+  countsFrom?: 'completion' | 'issue';
+  n: number; unit: 'months' | 'years' | 'days';
+  /** end_of_month: valid to the end of the month, so it expires on the 1st of the next (TPM 2.8.1). same_day: to the day. */
+  ends: 'end_of_month' | 'same_day';
+  /** Early renewal keeps the anniversary within this many days before expiry. null: the window in Settings. 0: off. */
+  windowDays: number | null;
+  /** After a lapse of this many months the initial course is needed (TPM 2.8.4: 24). 0: off. */
+  lapseMonths: number;
+}
 export interface PilotFacts { dob?: ISODate | null; licenceType: LicenceType; singlePilotPax: boolean; }
 export interface Settings { renewalWindowDays: number; }
 
@@ -40,37 +54,60 @@ export function computeExpiry(input: ExpiryInput): ExpiryResult {
   }
 }
 
-function recurrent(input: ExpiryInput): ExpiryResult {
-  const months = input.item.months;
+/** The cycle of a recurrent item: its company rule, or the one its months and strict flag stand for. */
+export function cycleOf(item: ItemRule): CycleParams {
+  if (item.params) return item.params;
+  const months = item.months;
   if (!months || months < 1) throw new RuleError('A recurrent item needs a cycle in months.');
-  if (!input.completedOn) throw new RuleError('A completion date is needed.');
+  return { n: months, unit: 'months', ends: item.strict ? 'same_day' : 'end_of_month', windowDays: null, lapseMonths: 24 };
+}
+const addDays = (d: ISODate, n: number): ISODate => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const cycleText = (c: CycleParams) => c.unit === 'days' ? `${c.n} days` : c.unit === 'years' ? `${c.n} ${c.n === 1 ? 'year' : 'years'}` : `${c.n} months`;
+/** The date one cycle after d, before any end-of-month rounding. */
+const plusCycle = (d: ISODate, c: CycleParams) => c.unit === 'days' ? addDays(d, c.n) : addMonthsClamped(d, c.unit === 'years' ? c.n * 12 : c.n);
+
+function recurrent(input: ExpiryInput): ExpiryResult {
+  const c = cycleOf(input.item);
+  if (!c.n || c.n < 1) throw new RuleError('A recurrent item needs a cycle.');
+  if (!input.completedOn) throw new RuleError(c.countsFrom === 'issue' ? 'The issue date is needed.' : 'A completion date is needed.');
   const done = input.completedOn;
-  const steps = [`Completed ${fmt(done)}; cycle ${months} months${input.item.strict ? ', strict' : ''}.`];
+  const steps = [`${c.countsFrom === 'issue' ? 'Issued' : 'Completed'} ${fmt(done)}; cycle ${cycleText(c)}${c.ends === 'same_day' ? ', strict' : ''}.`];
   const prev = input.previousExpiry;
-  const window = input.settings.renewalWindowDays;
+  const window = c.windowDays ?? input.settings.renewalWindowDays;
   if (prev) {
     const before = daysBetween(done, prev);
     // TPM 2.8.4: training expired for 24 months or more is regained with the initial course, not the recurrent one.
-    if (addMonthsClamped(prev, 24) <= done) {
-      steps.push(`The previous validity ended ${fmt(prev)}, 24 months or more before this completion: TPM 2.8.4 requires the initial training course. Check the record is for initial training.`);
-      return { ...restart(input, done, months, steps), needsReview: true };
+    if (c.lapseMonths > 0 && addMonthsClamped(prev, c.lapseMonths) <= done) {
+      steps.push(`The previous validity ended ${fmt(prev)}, ${c.lapseMonths} months or more before this completion: ${c.lapseMonths === 24 ? 'TPM 2.8.4 requires' : 'this rule requires'} the initial training course. Check the record is for initial training.`);
+      return { ...restart(done, c, steps), needsReview: true };
     }
     // "Within 90 days prior to that date" (TPM 2.8.2, and 4.6 for a PPC or PCC). expires_on is the first day the
     // item is no longer valid, so training done on that day is already late and restarts the cycle.
-    if (before >= 1 && before <= window) {
-      const out = addMonthsClamped(prev, months);
+    if (window > 0 && before >= 1 && before <= window) {
+      const out = plusCycle(prev, c);
       steps.push(`Renewed ${before} days before the current expiry (${fmt(prev)}), inside the ${window}-day window, so the anniversary is kept (TPM 2.8.2).`);
       steps.push(`New expiry ${fmt(out)}.`);
       return { expiresOn: out, steps };
     }
-    steps.push(before > window ? `Renewed ${before} days early, outside the ${window}-day window, so the cycle restarts.` : `Renewed on or after the previous expiry (${fmt(prev)}), so the cycle restarts.`);
+    steps.push(before > window ? (c.windowDays === 0 ? 'This rule keeps no anniversary for early renewal, so the cycle restarts.' : `Renewed ${before} days early, outside the ${window}-day window, so the cycle restarts.`) : `Renewed on or after the previous expiry (${fmt(prev)}), so the cycle restarts.`);
   }
-  return restart(input, done, months, steps);
+  return restart(done, c, steps);
 }
 
-function restart(input: ExpiryInput, done: ISODate, months: number, steps: string[]): ExpiryResult {
-  const out = input.item.strict ? addMonthsClamped(done, months) : firstOfMonth(done, months + 1);
-  steps.push(input.item.strict ? `Strict: expires ${months} months to the day, ${fmt(out)}.` : `Valid to the 1st of month ${months + 1} after the month of completion (TPM 2.8.1): ${fmt(out)}.`);
+function restart(done: ISODate, c: CycleParams, steps: string[]): ExpiryResult {
+  if (c.ends === 'same_day') {
+    const out = plusCycle(done, c);
+    steps.push(`Strict: expires ${cycleText(c)} to the day, ${fmt(out)}.`);
+    return { expiresOn: out, steps };
+  }
+  if (c.unit === 'days') {
+    const out = firstOfMonth(addDays(done, c.n), 1);
+    steps.push(`Valid to the end of the month ${cycleText(c)} after ${fmt(done)}: expires ${fmt(out)}.`);
+    return { expiresOn: out, steps };
+  }
+  const months = c.unit === 'years' ? c.n * 12 : c.n;
+  const out = firstOfMonth(done, months + 1);
+  steps.push(`Valid to the 1st of month ${months + 1} after the month of completion (TPM 2.8.1): ${fmt(out)}.`);
   return { expiresOn: out, steps };
 }
 

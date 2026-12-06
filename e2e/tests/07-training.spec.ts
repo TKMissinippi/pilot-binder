@@ -9,8 +9,8 @@ test('a new training item shows who will get it, assigns on save, and archives w
   await page.getByRole('button', { name: 'New licence, certificate or training item' }).click();
   const dlg = page.getByRole('dialog', { name: 'New licence, certificate or training item' });
   await dlg.getByLabel('Name', { exact: true }).fill(name);
-  await dlg.getByRole('combobox', { name: 'Expiry rule' }).selectOption('recurrent');
-  await dlg.getByRole('spinbutton', { name: 'Months' }).fill('24');
+  await dlg.getByRole('combobox', { name: /Validity rule/ }).selectOption({ label: '24 months, to the end of the month' });
+  await expect(dlg.getByTestId('rule-sentence')).toContainText('24 months from completion');
   await dlg.getByTestId('who-needs').getByRole('button', { name: /^C208B/ }).click();
   await expect(dlg.getByText(/Will be assigned to/)).toBeVisible();
   for (const n of c208) await expect(dlg.getByText(/Will be assigned to/)).toContainText(n);
@@ -86,7 +86,7 @@ test('licences, certificates and training: a kind fills in the defaults, the des
   await dlg.getByLabel('Name', { exact: true }).fill(name);
   await dlg.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Licence or permit' });
   // Licence or permit: dated document, sent by the pilot.
-  await expect(dlg.getByRole('combobox', { name: 'Expiry rule' })).toHaveValue('document');
+  await expect(dlg.getByRole('combobox', { name: /Validity rule/ }).locator('option:checked')).toHaveText('Date printed on the document');
   await expect(dlg.getByRole('combobox', { name: /Who files it/ })).toHaveValue('pilot');
   const text = 'Your float endorsement. Send the page of your licence that shows it.';
   await dlg.getByLabel(/^Description/).fill(text);

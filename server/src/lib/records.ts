@@ -1,6 +1,7 @@
 // Records: one per completion. A new record is 'pending' until a second person approves it.
 // Approving supersedes the previous approved record (kept forever as history), so the binder
 // shows the initial record and every recurrent after it.
+import { itemParams } from './validityRules.js';
 import { singlePilotTags } from './tags.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -45,7 +46,7 @@ export function previewExpiry(db: DB, key: Buffer, r: NewRecord, o: { whatIf?: b
   const spp = !!pilot.single_pilot_pax || fromTags.length > 0;
   try {
     const out = computeExpiry({
-      item: { rule: item.rule, months: item.months, strict: !!item.strict },
+      item: { rule: item.rule, months: item.months, strict: !!item.strict, params: item.rule === 'recurrent' ? itemParams(db, r.itemId) : null },
       pilot: { dob: prof.dob ?? null, licenceType: pilot.licence_type as LicenceType, singlePilotPax: spp },
       completedOn: r.completedOn ?? null, documentExpiry: r.documentExpiry ?? null, previousExpiry: prev?.expires_on ?? null,
       settings: { renewalWindowDays: getSettings(db).renewalWindowDays },
@@ -131,6 +132,26 @@ export function correctRecord(db: DB, key: Buffer, recordId: number, patch: Part
     replacesId: recordId,
   }, enteredBy);
   return created;
+}
+
+/** After a validity rule changes, with "queue recalculated dates" ticked: each pilot's current approved record of
+ *  an item using the rule is worked out again, and a different date is queued as a correction for someone else to
+ *  approve. Approved records are never changed in place. */
+export function recalcRule(db: DB, key: Buffer, ruleId: number, reason: string, enteredBy: number): number {
+  const recs = db.prepare(`SELECT r.* FROM records r JOIN training_items i ON i.id = r.item_id JOIN pilots p ON p.id = r.pilot_id
+    WHERE i.validity_rule_id = ? AND r.status = 'approved' AND p.status = 'active'
+      AND r.id = (SELECT x.id FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY COALESCE(x.expires_on, '9999') DESC, x.id DESC LIMIT 1)`).all(ruleId) as any[];
+  let n = 0;
+  for (const m of recs) {
+    if (!m.completed_on || m.override_reason) continue; // a date set by hand stays
+    if (db.prepare(`SELECT 1 FROM records WHERE replaces_id = ? AND status = 'pending'`).get(m.id)) continue;
+    let calc;
+    try { calc = previewExpiry(db, key, { pilotId: m.pilot_id, itemId: m.item_id, completedOn: m.completed_on, replacesId: m.id }); } catch { continue; }
+    if (calc.expiresOn === m.expires_on) continue;
+    createRecord(db, key, { pilotId: m.pilot_id, itemId: m.item_id, completedOn: m.completed_on, documentId: m.document_id, note: `Recalculated after ${reason}`, replacesId: m.id }, enteredBy);
+    n++;
+  }
+  return n;
 }
 
 /** Date of birth, licence type and single-pilot flying drive the medical rule. After any of them changes, each

@@ -1,6 +1,7 @@
 // Demo and staging data: the real catalogue of training items with made-up pilots and dates.
 // Never run against production (the script refuses when PB_ENV=production).
 import { fillKinds } from './itemKinds.js';
+import { linkRules } from './validityRules.js';
 import catalog from '../demo/catalog.json' with { type: 'json' };
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -48,6 +49,7 @@ export async function seedDemo(db: DB, key: Buffer, o: { today?: string } = {}) 
       for (const t of it.all) db.prepare('INSERT OR IGNORE INTO item_all_tags VALUES (?,?)').run(id, tag(t));
     }
     fillKinds(db);
+    linkRules(db);
     const admin = user('admin@demo.local', 'Demo Admin', 'admin');
     const chief = user('chief@demo.local', 'Demo Chief Pilot', 'chief_pilot');
     user('tc.be20@demo.local', 'Demo Training Captain (BE20)', 'training_captain', 'BE20');
