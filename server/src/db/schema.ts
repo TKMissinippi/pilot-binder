@@ -449,4 +449,8 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE training_items ADD COLUMN required_from TEXT;
   `,
+  // 21: forms changed in the app by staff: each published version says what changed, in the publisher's words.
+  `
+  ALTER TABLE form_template_versions ADD COLUMN note TEXT;
+  `,
 ];

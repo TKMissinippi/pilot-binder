@@ -31,6 +31,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 11-import | Template, preview without changes, apply, positions, past records as history, problems reported |
 | 12-forms | Tablet check form with a drawn signature, signed PDF, approval by someone else, failed checks |
 | 27-form-on-page | An official form filled in on the page itself: fields read from the PDF (pilot's name and licence fill themselves in), rules set per box, Validate listing and outlining what is wrong and keeping up as boxes are fixed, signing in the form's own box, sent to the approval queue in one go; the server refusing the same mistakes; the typing panel on a phone |
+| 28-form-layout | Staff changing a form in use: moving one of the PDF's own boxes, trying the form out with Validate, publishing version 2 with the changes listed and a note that is kept with the version |
 | 13-dashboard | Tile numbers against every binder, filtering, look-ahead, backup notes, training captain view, crew currency |
 | 14-settings | Switches, limits, partial changes, storage check, audit entries, audit log screen, every screen for every role |
 | 15-backup | Backup, trial restore, restore into an empty folder, encrypted copy, a damaged backup refused |
