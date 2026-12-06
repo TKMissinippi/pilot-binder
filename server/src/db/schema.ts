@@ -449,7 +449,11 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE training_items ADD COLUMN required_from TEXT;
   `,
-  // 21: hardening (CHANGELOG, "Hardened foundations"). The audit log gets a keyed seal on each entry (security/audit.ts),
+  // 21: forms changed in the app by staff: each published version says what changed, in the publisher's words.
+  `
+  ALTER TABLE form_template_versions ADD COLUMN note TEXT;
+  `,
+  // 22: hardening (CHANGELOG, "Hardened foundations"). The audit log gets a keyed seal on each entry (security/audit.ts),
   // so the chain cannot be rebuilt by someone who can edit the database file but does not hold the master key.
   // Decided records and stored documents are guarded by the database itself, like the audit log: the program never
   // edits them, and now nothing else can either without first removing these triggers.

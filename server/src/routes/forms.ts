@@ -56,13 +56,15 @@ export async function formRoutes(app: FastifyInstance) {
 
   // ---------- Managing templates (admins) ----------
   function manageView(t: TemplateRow) {
-    const versions = db.prepare(`SELECT v.version, v.published_at, u.name AS published_by, (SELECT COUNT(*) FROM form_submissions s WHERE s.template_id = v.template_id AND s.template_version = v.version) AS used
+    const versions = db.prepare(`SELECT v.version, v.published_at, v.note, u.name AS published_by, (SELECT COUNT(*) FROM form_submissions s WHERE s.template_id = v.template_id AND s.template_version = v.version) AS used
       FROM form_template_versions v LEFT JOIN users u ON u.id = v.published_by WHERE v.template_id = ? ORDER BY v.version DESC`).all(t.id);
     const file = t.pdf_sha256 ? db.prepare('SELECT filename, size, pages FROM form_files WHERE sha256 = ?').get(t.pdf_sha256) as any : null;
     return {
       id: t.id, name: t.name, itemId: t.item_id, fields: JSON.parse(t.fields), status: t.status, version: t.current_version, changed: !!t.changed, updatedAt: t.updated_at,
       workflow: t.workflow ? workflowOf(t.workflow) : null,
       pdf: file ? { filename: file.filename, size: file.size, pages: JSON.parse(file.pages) } : null, versions,
+      // The version in use, to show what publishing would change.
+      published: t.current_version ? JSON.parse((db.prepare('SELECT fields FROM form_template_versions WHERE template_id = ? AND version = ?').get(t.id, t.current_version) as { fields: string }).fields) : null,
     };
   }
   app.get('/forms/templates/manage', async (req) => {
@@ -240,9 +242,10 @@ export async function formRoutes(app: FastifyInstance) {
     const t = templateOr404(id);
     const problems = [...checkFields(JSON.parse(t.fields), pagesOf(t.pdf_sha256)?.length ?? null), ...(t.workflow ? checkWorkflow(db, workflowOf(t.workflow), JSON.parse(t.fields)) : [])];
     if (problems.length) throw new HttpError(400, problems.join(' '));
+    const { note } = z.object({ note: z.string().max(500).optional() }).parse(req.body ?? {});
     let version: number;
-    try { version = publishTemplate(db, id, a.id); } catch (e: any) { throw new HttpError(e.statusCode ?? 500, e.message); }
-    g.log(req, 'form_template.published', 'form_template', id, { name: t.name, version });
+    try { version = publishTemplate(db, id, a.id, note ?? null); } catch (e: any) { throw new HttpError(e.statusCode ?? 500, e.message); }
+    g.log(req, 'form_template.published', 'form_template', id, { name: t.name, version, note: note?.trim() || undefined });
     return { version };
   });
   app.post('/forms/templates/:id/retire', async (req) => {

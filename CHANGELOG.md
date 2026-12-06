@@ -14,6 +14,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Heavy PDF work in a worker thread.** Reading the text of uploaded documents, adding the text layer when a document is opened, and drawing a signed check form no longer hold up everyone else's requests.
 - **Safety nets in the tests.** Every route is listed with who may use it (server/test/route-access.ts), and a test tries each one: nothing answers without a sign-in except sign-in itself, and a pilot is refused every office route. A first-version database full of data is upgraded through every migration with nothing lost. Test coverage is measured in CI, with floors just under today's level (81% of statements).
 
+### Added (staff edit forms in the app, Taiyo, 6 December)
+- **Move and resize any box on a form**, including the PDF's own fillable boxes. The answer is printed where the box is now, so a form's layout can be fixed without a new PDF or a developer. New boxes can be drawn and boxes removed, as before.
+- **Try it out**: fill the form in as an examiner would, with Validate, using the changes not yet published. Nothing is saved or sent.
+- **Publishing a new version of a form in use lists what changes** (fields added, removed, renamed, moved, or with new rules) and needs a sentence saying why. The note is kept with the version, shown in Published versions and written to the audit log.
+
 ### Added (official forms filled in on the page, Taiyo, 6 December; step 1 of 5)
 - **Fill in a form on the real page.** A form made from the company's own fillable PDF (such as the 11.16 Pilot Competency Check Record) now opens as the page itself, with each answer box where the PDF has it: type in the boxes, tick the tick boxes, sign in the form's own signature box with a finger or a stylus. Boxes that fill themselves in from the binder are tinted green. On a phone, tapping a box opens a large typing panel with Back and Next. "Fill in as a list" still gives the old list.
 - **Validate.** One button checks every rule on the form, lists what is wrong, outlines each box and goes to it when tapped. The list keeps up as boxes are fixed. When nothing is wrong the form is signed, locked and sent to the approval queue (or the next sign-off step) at once. The server checks the same rules again, from the same code (server/src/lib/formRules.ts).

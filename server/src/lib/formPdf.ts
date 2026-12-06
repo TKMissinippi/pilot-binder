@@ -182,6 +182,13 @@ export async function fillFormPdf(o: {
     }
     const field = f.pdfName ? byName.get(f.pdfName) : undefined;
     const v = o.data[f.key];
+    // A fillable field an admin moved or resized in the app: its box goes where they put it (same page only).
+    const w0 = field?.acroField.getWidgets()[0];
+    if (w0 && f.place) {
+      const r = w0.getRectangle();
+      if (Math.abs(r.x - f.place.x) > 0.5 || Math.abs(r.y - f.place.y) > 0.5 || Math.abs(r.width - f.place.w) > 0.5 || Math.abs(r.height - f.place.h) > 0.5)
+        w0.setRectangle({ x: f.place.x, y: f.place.y, width: f.place.w, height: f.place.h });
+    }
     try {
       if (field instanceof PDFTextField) {
         // A readable, fixed size: "auto" sizing makes one huge word in a large comments box.

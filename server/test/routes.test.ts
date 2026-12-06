@@ -28,7 +28,8 @@ const call = (route: string, cookie?: string, ids?: { pilot?: number }) => {
 describe('every route is listed with who may use it', () => {
   it('the list matches the routes the server has', () => {
     const listed = [...ROUTE_ACCESS.public, ...ROUTE_ACCESS.pilot, ...ROUTE_ACCESS.staff];
-    const actual = t.app.routeList;
+    // The web and phone apps' own files (served when they are built) are not API routes.
+    const actual = t.app.routeList.filter((r) => /^\S+ \/(api\/|healthz)/.test(r));
     const missing = actual.filter((r) => !listed.includes(r));
     const gone = listed.filter((r) => !actual.includes(r));
     expect(missing, 'New routes: add each to test/route-access.ts, in the group that says who may use it').toEqual([]);
