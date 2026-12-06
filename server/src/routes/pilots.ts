@@ -4,6 +4,7 @@ import { accountReadyEmail } from '../lib/invites.js';
 import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { offthread } from '../lib/offthread.js';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
 import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
@@ -17,7 +18,7 @@ import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, 
 import { makeGate, within } from '../lib/pace.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
 import { hatFor, type Actor } from '../security/permissions.js';
-import { loadText, withTextLayer, searchDocuments, snippet } from '../lib/doctext.js';
+import { loadText, searchDocuments, snippet } from '../lib/doctext.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -478,7 +479,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     let body = d!.data;
     if (d!.mime === 'application/pdf' && !(req.query as any).original) {
       const t = loadText(db, key, id);
-      if (t) body = await withTextLayer(body, t).catch(() => d!.data);
+      if (t) body = await offthread('withTextLayer', body, t).catch(() => d!.data);
     }
     reply.header('content-type', d!.mime);
     reply.header('content-disposition', contentDisposition((req.query as any).download ? 'attachment' : 'inline', d!.filename));

@@ -3,15 +3,16 @@
 import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { offthread } from '../lib/offthread.js';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
 import { requireActor } from '../app.js';
 import { audit } from '../security/audit.js';
 import { nowIso } from '../db/db.js';
 import {
-  FieldDef, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, renderFormPdf, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
+  FieldDef, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
   type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
-import { readFormPdf, sanitizeFormPdf, fillFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
+import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
 import { brandFor } from '../lib/branding.js';
 import { detectFields } from '../lib/formDetect.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
@@ -353,8 +354,8 @@ export async function formRoutes(app: FastifyInstance) {
     }));
     const answers = Object.fromEntries(fields.filter((f) => f.type !== 'signature').map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
     const pdf = t.pdf_sha256
-      ? await fillFormPdf({ original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) })
-      : await renderFormPdf({ template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) });
+      ? await offthread('fillFormPdf', { original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) })
+      : await offthread('renderFormPdf', { template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) });
     if (itemId != null && result === 'pass') previewExpiry(db, key, { pilotId: sub.pilot_id, itemId, completedOn });
     const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any).section_id : null;
     const starter = db.prepare('SELECT id, name FROM users WHERE id = ?').get(sub.created_by) as { id: number; name: string };

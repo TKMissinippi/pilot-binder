@@ -1,4 +1,5 @@
 // Service entry point. Started by the Windows service wrapper (or Docker); see docs/INSTALL.md.
+import { stopOffthread } from './lib/offthread.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.js';
@@ -67,6 +68,7 @@ async function main() {
     await ctx.text?.stop();
     await signDoor?.close();
     await app.close();
+    await stopOffthread();
     ctx.db.close();
     fs.rmSync(pidFile, { force: true });
     process.exit(0);
