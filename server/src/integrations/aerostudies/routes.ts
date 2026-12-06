@@ -8,6 +8,7 @@ import { nowIso } from '../../db/db.js';
 import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
+import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
 /** Tests swap in a stand-in here; the app always uses the real AeroStudies. */
@@ -40,7 +41,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const d = deps();
     const c = currentConnection(db);
     const setup = { ...d.adapter.setup(), redirectUri: redirectUriFor(ctx.cfg.publicUrl) };
-    const items = db.prepare(`SELECT i.id, i.name, s.num AS section, i.rule, i.months FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.active = 1 ORDER BY s.num, i.name`).all();
+    const items = db.prepare(`SELECT i.id, i.name, s.num AS section, i.rule, i.months FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.active = 1 ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all();
     const pilots = db.prepare(`SELECT p.id, p.name FROM pilots p WHERE p.status = 'active' ORDER BY p.name`).all();
     if (!c) return { setup, connection: null, courses: [], people: [], completions: [], items, pilots };
     const courses = db.prepare(`SELECT k.module_id, k.name, k.status, k.number, k.active, k.item_id, i.name AS item,

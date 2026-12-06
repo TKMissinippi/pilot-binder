@@ -508,4 +508,10 @@ export const MIGRATIONS: string[] = [
   CREATE TRIGGER pilots_reinstated_at AFTER UPDATE OF status ON pilots WHEN NEW.status <> 'offboarded' AND OLD.status = 'offboarded'
   BEGIN UPDATE pilots SET archived_at = NULL WHERE id = NEW.id; END;
   `,
+  // 24: the binder layout (lib/sections.ts SECTION_ORDER, Admin tools > Binder layout). One company-wide order of the
+  // sections and of the items within each, set by an admin. Empty means the Training Master order (PTR number, then name).
+  `
+  ALTER TABLE sections ADD COLUMN sort INTEGER;
+  ALTER TABLE training_items ADD COLUMN sort INTEGER;
+  `,
 ];
