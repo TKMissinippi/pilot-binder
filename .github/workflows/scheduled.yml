@@ -41,7 +41,8 @@ jobs:
         run: cat e2e/.state/stress-*/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: stress-reports, path: "e2e/.state/stress-*/report.*", retention-days: 30 }
+        # .state is a hidden folder, which upload-artifact skips unless told otherwise (the reports never uploaded).
+        with: { name: stress-reports, path: "e2e/.state/stress-*/report.*", retention-days: 30, include-hidden-files: true }
 
   report:
     needs: [ci, security, stress]
