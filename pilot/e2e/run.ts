@@ -489,6 +489,36 @@ await check('the tab bar stays pinned to the bottom while scrolling, when the sc
   assert.equal(await page.locator('main').evaluate((m) => m.scrollTop), 0, 'new screen starts at the top');
 });
 
+await check('the tab bar is sized like a phone\'s own: about 49pt, never more than 12% of the screen, on small and large phones', async () => {
+  for (const [name, dev] of [['small-phone', devices['iPhone SE']], ['large-phone', devices['iPhone 15 Pro Max']]] as const) {
+    const c = await browser.newContext({ ...dev, userAgent: devices['Pixel 7'].userAgent, baseURL: base });
+    const p = await c.newPage();
+    await signIn(p);
+    await p.getByTestId('overall').waitFor();
+    await shot(p, `19-tabs-${name}`);
+    const nav = (await p.locator('nav.tabs').boundingBox())!;
+    const vh = p.viewportSize()!.height;
+    assert.ok(Math.abs(nav.y + nav.height - vh) < 2, `${name}: bar at the bottom`);
+    assert.ok(nav.height <= 51 && nav.height <= vh * 0.12, `${name}: bar ${nav.height}px tall on a ${vh}px screen`);
+    // As on an iPhone with a home bar (Chromium has no safe area): 49pt of buttons plus 34pt for the home bar.
+    await p.addStyleTag({ content: ':root { --safe-b: 34px; }' });
+    await shot(p, `19-tabs-${name}-home-bar`);
+    const withBar = (await p.locator('nav.tabs').boundingBox())!;
+    assert.ok(withBar.height <= 84 && withBar.height <= vh * 0.12, `${name}: bar with home bar ${withBar.height}px tall on a ${vh}px screen`);
+    await c.close();
+  }
+  // iPhone home-screen app whose viewport comes up short of the screen (a band of empty page under the bar): the
+  // page is sized to the whole screen.
+  const c = await browser.newContext({ viewport: { width: 430, height: 870 }, screen: { width: 430, height: 932 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base });
+  await c.addInitScript({ content: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+  const p = await c.newPage();
+  await signIn(p);
+  await p.getByTestId('overall').waitFor();
+  const fit = await p.evaluate(() => ({ short: document.documentElement.classList.contains('pb-short'), h: document.body.getBoundingClientRect().height }));
+  assert.deepEqual(fit, { short: true, h: 932 }, 'home-screen app filled to the full screen height');
+  await c.close();
+});
+
 // A business card lying on a white desk, shot with the phone upright (the case that came out uncropped and grey).
 const CARD_SCENE: SceneOpts = {
   w: 720, h: 1280, doc: card, desk: desks.white, shadow: true, light: 0.2, noise: 6,

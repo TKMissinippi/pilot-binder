@@ -10,6 +10,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Description** (up to 600 characters): what the item is and what to send. Pilots see it on the item in the phone app, and approvers see it beside the record in the approval queue. "Notes" is now "Office notes" and stays office-only.
 - **Who needs it** uses the same chips as "What each tag requires": All pilots, each aircraft, extras such as Medevac, and "Choose positions…" for single positions and other tags. Changing who needs an existing item shows the same review (who gets it, who keeps it on file) before saving.
 
+### Fixed (phone tab bar size, 6 December)
+- The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
+
+### Fixed (real onboarding on the beta, 6 December)
+- **Invite links on the beta**: someone opening their invite link for the first time had to type the beta access code, and the link's token was lost on the way, so the set-password page said the link was incomplete. The access page now keeps the token, and the person lands on Set your password.
+
 ### Fixed (back-scan review, 5 December)
 - **A weak guess is no longer picked as the training item.** A one-word item name matched any page with that word on it, and was picked for you: a check form with an "Examiner signature" line came up as the "Signature" item, ready to file. The item is now picked only when its name reads as the document's title (two or more words in a row, or a one-word name on one of the first lines of the page). A weaker guess shows as a hint and the box stays on "None".
 - **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.

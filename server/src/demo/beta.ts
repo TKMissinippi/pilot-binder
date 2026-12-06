@@ -211,7 +211,9 @@ export const banner = (m365: boolean, resetLink = true) => `<style>@media (max-w
 function accessForm(next: string, error: string) {
   return `<p>This is the <b>beta</b> of Missinippi Airways' Pilot Binder, with made-up demo data. Enter the access code you were given.</p>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
-    <form method="post" action="/beta/access">
+    <!-- No action: the form posts to this page's own address, #fragment included, so an invite link's token
+         (/welcome#token) survives the code step: the redirect after it has no fragment, and browsers keep the old one. -->
+    <form method="post">
       <input type="hidden" name="next" value="${esc(next)}">
       <label>Access code<br><input name="code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required autofocus></label>
       <button class="btn primary" type="submit">Open the beta</button>

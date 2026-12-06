@@ -13,7 +13,11 @@ html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 /* The page itself never scrolls: only <main> does, and the tab bar is a normal part of the layout below it, not
    position: fixed. iPhone Safari moves fixed bars when its toolbar or the keyboard changes the viewport, and the
    tab bar was left floating in the middle of the screen with the list showing below it. */
-body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+/* The page is pinned to the whole screen (inset: 0) rather than 100dvh: on an iPhone home-screen app the viewport
+   height comes up short by the status bar, which left a band of empty page under the tab bar. fitScreen() in main.tsx
+   sets --app-h if that still happens. */
+body { display: flex; flex-direction: column; position: fixed; inset: 0; overflow: hidden; }
+html.pb-short body { bottom: auto; height: var(--app-h); }
 #root { flex: 1; min-height: 0; }
 body > [role=note] ~ #root { --app-top: 0px; }
 /* Camera and crop screen open: nothing else on screen (no tab bar, no beta banner), see FullScreen in ui.tsx. */
@@ -105,8 +109,10 @@ h2 { font-size: 16px; margin: 0; }
 .progress > div { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 30%, transparent); transition: width .2s; }
 .progress > span { position: relative; font-weight: 600; }
 
-.tabs { order: 2; flex: none; z-index: 10; display: flex; background: #fff; border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
-.tabs a { flex: 1; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: var(--muted); text-decoration: none; }
+/* Sized like a phone's own tab bar: 49pt of buttons plus the space for the home bar, and never more than 12% of the
+   screen (small phones and landscape get a slimmer bar). */
+.tabs { order: 2; flex: none; z-index: 10; display: flex; background: #fff; border-top: 1px solid var(--line); padding-bottom: min(var(--safe-b), 34px); max-height: max(12dvh, 64px); }
+.tabs a { flex: 1; min-height: clamp(44px, 6dvh, 49px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: var(--muted); text-decoration: none; }
 .tabs a.on { color: var(--accent); font-weight: 600; }
 .tab-icon { position: relative; font-size: 20px; line-height: 1; }
 .tab-badge { position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-style: normal; font-weight: 700; display: flex; align-items: center; justify-content: center; }
@@ -179,7 +185,7 @@ h2 { font-size: 16px; margin: 0; }
   :root { font-size: 17px; }
   .app { flex-direction: row; padding-top: 0; }
   .app > main { padding-top: var(--app-top); }
-  .tabs { order: 0; overflow-y: auto; width: calc(96px + env(safe-area-inset-left, 0px)); flex-direction: column; justify-content: flex-start; gap: 6px;
+  .tabs { order: 0; max-height: none; overflow-y: auto; width: calc(96px + env(safe-area-inset-left, 0px)); flex-direction: column; justify-content: flex-start; gap: 6px;
     padding: calc(16px + var(--app-top)) 0 calc(16px + var(--safe-b)) env(safe-area-inset-left, 0px); border-top: 0; border-right: 1px solid var(--line); }
   .tabs a { flex: none; min-height: 72px; font-size: 13px; border-radius: 12px; margin: 0 8px; }
   .tabs a.on { background: #EEF4FF; }
