@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (essential certificates, 6 December)
+- **New setups start with only the CARs essential certificates.** Items from the demo seed, a beta reset and the training master import used to all start essential, so a new pilot showed every item (68 for a BE20 seat) as blocking. They now start with the list that **Tick what the CARs require** gives (41 of the 111 demo items, 23 of a BE20 seat's 68). Change it on Training > Choose essential certificates. Items already in the database and items added by hand are not changed. Asked for by Taiyo.
+
 ### Fixed (backups after a restore, 6 December)
 - **A full restore is safe for other accounts.** A restore puts every account back to the backup. On the first start after it, everyone is signed out and unused reset, invite and signing links are cancelled, so an offboarded pilot's old session or an already-used reset link no longer works again. The restore is written in the audit log, and the admin dashboard lists what was done after the backup (access changes, filings, settings) so it can be redone. Found by testing a full restore with other accounts still working.
 - **Records waiting for approval follow rule changes.** A record sent before a validity rule or an item's length changed was approved with the old date (a 12-month PPC approved after the rule became 6 months still showed 12). The approval queue now shows the date the rules give today, and approving files it with that date, saying so in the record's explanation and the audit log.
