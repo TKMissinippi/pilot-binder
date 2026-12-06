@@ -62,7 +62,8 @@ export function Users({ me }: { me: Me }) {
   const opts = useLoad(() => api.get<{ fleets: string[] }>('/users/access-options'));
   const [flash, setFlash] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
-  const [open, setOpen] = useState<number | null>(null);
+  // Who can do what links here with ?person=<id> to open that person straight away.
+  const [open, setOpen] = useState<number | null>(() => Number(new URLSearchParams(location.search).get('person')) || null);
   const [q, setQ] = useState('');
   const [role, setRole] = useState<Role | ''>('');
   if (!u.data || !opts.data) return <Loading error={u.error ?? opts.error} />;
