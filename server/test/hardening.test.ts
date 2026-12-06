@@ -1,4 +1,4 @@
-// Foundations hardening (reviews/2026-12-06-foundations): the audit log's seals and backup check, the database's own
+// Foundations hardening (CHANGELOG, "Hardened foundations"): the audit log's seals and backup check, the database's own
 // guard on decided records and stored documents, and two processes writing at once.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
