@@ -11,11 +11,11 @@
 import crypto from 'node:crypto';
 import {
   PDFDocument, PDFName, PDFRef, PDFDict, PDFArray, PDFStream, StandardFonts, rgb,
-  PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFSignature,
+  PDFTextField, PDFCheckBox, TextAlignment, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFSignature,
   type PDFField, type PDFFont,
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
-import { formatDate } from './formRules.js';
+import { boxText, formatDate } from './formRules.js';
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
@@ -185,8 +185,18 @@ export async function fillFormPdf(o: {
     try {
       if (field instanceof PDFTextField) {
         // A readable, fixed size: "auto" sizing makes one huge word in a large comments box.
-        const h = f.place?.h ?? 20;
-        field.setFontSize(field.isMultiline() ? 9 : Math.max(6, Math.min(11, h - 6)));
+        const bt = boxText(o.fields, f);
+        // One size for the form; a long answer in a narrow box shrinks just enough to stay inside it.
+        const text = clean(printable(f));
+        const fit = f.place && text ? (f.place.w - 4) / Math.max(1, font.widthOfTextAtSize(text, 1)) : bt.size;
+        field.setFontSize(field.isMultiline() ? Math.min(9, bt.size) : Math.max(4, Math.min(bt.size, fit)));
+        // A tall one-line box: printed on its top line by hand (a fillable field always centres it on the rule).
+        if (bt.top && !field.isMultiline() && f.place && pages[f.place.page] && text) {
+          field.setText(undefined);
+          drawInBox(pages[f.place.page], font, text, { ...f.place, h: bt.size * 1.6, y: f.place.y + f.place.h - bt.size * 1.6 }, false, { ...bt, size: Math.max(4, Math.min(bt.size, fit)) });
+          continue;
+        }
+        if (bt.center) field.setAlignment(TextAlignment.Center);
         field.setText(clean(printable(f)) || undefined);
         continue;
       }
@@ -201,7 +211,7 @@ export async function fillFormPdf(o: {
     // A box drawn on the form by an admin (a flat PDF, or a field added by hand): the answer is printed in it.
     if (f.place && pages[f.place.page] && !field) {
       if (f.type === 'checkbox') { if (v === true) drawTick(pages[f.place.page], bold, f.place); }
-      else drawInBox(pages[f.place.page], font, printable(f), f.place, f.type === 'textarea');
+      else drawInBox(pages[f.place.page], font, printable(f), f.place, f.type === 'textarea', boxText(o.fields, f));
       continue;
     }
     unplaced.push(f);
@@ -216,6 +226,12 @@ export async function fillFormPdf(o: {
     }
     const fieldRef = doc.context.getObjectRef(f.acroField.dict);
     if (fieldRef) form.acroForm.removeField(f.acroField);
+  }
+  // The filed copy reads like a printed form: no coloured backgrounds or borders that a form editor gave its boxes.
+  for (const f of form.getFields()) for (const w of f.acroField.getWidgets()) {
+    const mk = w.dict.lookup(PDFName.of('MK'));
+    if (mk instanceof PDFDict) { mk.delete(PDFName.of('BG')); mk.delete(PDFName.of('BC')); }
+    w.dict.delete(PDFName.of('BS'));
   }
   form.updateFieldAppearances(font);
   form.flatten();
@@ -273,12 +289,13 @@ async function drawSignature(doc: PDFDocument, page: ReturnType<PDFDocument['get
   const w = img.width * k, h = img.height * k;
   page.drawImage(img, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, width: w, height: h });
 }
-function drawInBox(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, text: string, r: { x: number; y: number; w: number; h: number }, multiline = false) {
+function drawInBox(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, text: string, r: { x: number; y: number; w: number; h: number }, multiline = false, bt?: { size: number; center: boolean; top?: boolean }) {
   const t = clean(text);
   if (!t) return;
   // Long text starts at the top of its box and wraps down inside it; a one-line answer sits in the middle.
-  const size = multiline ? 9 : Math.max(6, Math.min(11, r.h - 3));
-  const top = multiline || r.h > 2 * size + 6;
+  const size = multiline ? 9 : bt?.size ?? Math.max(6, Math.min(11, r.h - 3));
+  if (bt?.center && !multiline) { const w = font.widthOfTextAtSize(t, size); if (w < r.w - 4) { page.drawText(t, { x: r.x + (r.w - w) / 2, y: bt.top ? r.y + r.h - size - 1.5 : r.y + Math.max(1, (r.h - size * 0.75) / 2), size, font }); return; } }
+  const top = multiline || bt?.top || r.h > 2 * size + 6;
   page.drawText(t, { x: r.x + 2, y: top ? r.y + r.h - size - 2 : r.y + Math.max(2, (r.h - size) / 2), size, font, maxWidth: Math.max(10, r.w - 4), lineHeight: size + 1 });
 }
 

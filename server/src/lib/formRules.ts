@@ -162,3 +162,17 @@ export function withImplicitRules<F extends RuleField>(fields: F[]): F[] {
   if (!b || b.pass.group || b.fail.group) return fields;
   return fields.map((f) => (f === b.pass || f === b.fail ? { ...f, group: { name: 'result', pick: 'one' as const } } : f));
 }
+
+// ---------- How an answer sits in its box (the same on the screen and in the filed PDF) ----------
+/** One text size for the whole form, from its usual one-line box height, so a mark in a taller row is not bigger
+ *  than the rest; a box too short for it gets a smaller size. Short boxes (a mark, initials) are centred. Points. */
+export function boxText(fields: { type: FieldType; place?: { h: number; w: number } }[], f: { type: FieldType; place?: { h: number; w: number } }): { size: number; center: boolean; top: boolean } {
+  const hs = fields.filter((x) => x.place && (x.type === 'text' || x.type === 'date')).map((x) => x.place!.h).sort((a, b) => a - b);
+  const usual = hs.length ? hs[Math.floor(hs.length / 2)] : 14;
+  const base = Math.max(6, Math.min(10, usual * 0.8));
+  const h = f.place?.h ?? usual, w = f.place?.w ?? 200;
+  const size = f.type === 'textarea' ? Math.min(9, base) : Math.max(5, Math.min(base, h * 0.85));
+  // A one-line box much taller than its text (it spans a two-line row) takes the answer on its top line, level
+  // with the row's label, instead of across the rule in its middle.
+  return { size: Math.round(size * 10) / 10, center: f.type !== 'textarea' && w <= 60, top: f.type !== 'textarea' && h > size * 2.2 };
+}

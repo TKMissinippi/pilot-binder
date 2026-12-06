@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 import type { FormField } from '../types';
-import { FORMATS, formatDate, parseDate } from '../../../server/src/lib/formRules';
+import { FORMATS, boxText, formatDate, parseDate } from '../../../server/src/lib/formRules';
 import { SignaturePad, type SignatureHandle } from './CheckForm';
 
 export type Who = 'examiner' | 'candidate';
@@ -76,7 +76,7 @@ export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSi
         {!doc && !error && <div className="muted small" style={{ padding: 20 }}>Opening the form…</div>}
         {doc && width > 0 && Array.from({ length: pages }, (_, i) => (
           <PageView key={i} doc={doc} index={i} width={(width - 24) * zoom} fields={fields.filter((f) => f.place?.page === i)} step={step} data={data} onChange={onChange}
-            errors={errors} sigs={sigs} grades={grades} narrow={narrow} locked={!!locked} onOpen={setSheet} onSign={(f) => setSigning({ who: whoOf(f), label: f.label })} />
+            all={fields} errors={errors} sigs={sigs} grades={grades} narrow={narrow} locked={!!locked} onOpen={setSheet} onSign={(f) => setSigning({ who: whoOf(f), label: f.label })} />
         ))}
       </div>
       {sheet && (() => {
@@ -106,8 +106,8 @@ export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSi
   );
 }
 
-function PageView({ doc, index, width, fields, step, data, onChange, errors, sigs, grades, narrow, locked, onOpen, onSign }: {
-  doc: PDFDocumentProxy; index: number; width: number; fields: FormField[]; step: number; data: Record<string, unknown>; onChange: (key: string, v: unknown) => void;
+function PageView({ doc, index, width, fields, all, step, data, onChange, errors, sigs, grades, narrow, locked, onOpen, onSign }: {
+  doc: PDFDocumentProxy; index: number; width: number; fields: FormField[]; all: FormField[]; step: number; data: Record<string, unknown>; onChange: (key: string, v: unknown) => void;
   errors: Map<string, string>; sigs: Partial<Record<Who, string | null>>; grades: string[]; narrow: boolean; locked: boolean;
   onOpen: (key: string) => void; onSign: (f: FormField) => void;
 }) {
@@ -143,8 +143,11 @@ function PageView({ doc, index, width, fields, step, data, onChange, errors, sig
         const style: React.CSSProperties = {
           left: `${(Math.min(x1, x2) / vp1.w) * 100}%`, top: `${(Math.min(y1, y2) / vp1.h) * 100}%`,
           width: `${(Math.abs(x2 - x1) / vp1.w) * 100}%`, height: `${(Math.abs(y2 - y1) / vp1.h) * 100}%`,
-          fontSize: `${Math.max(6, Math.min(f.type === 'textarea' ? 9 : 10, p.h * 0.72)) * k}px`,
         };
+        const bt = boxText(all, f);
+        style.fontSize = `${bt.size * k}px`;
+        if (bt.center) style.textAlign = 'center';
+        if (bt.top && f.type !== 'checkbox' && f.type !== 'signature') style.height = `${((bt.size * 1.6) / vp1.h) * 100}%`;
         const err = errors.get(f.key);
         const later = (f.step ?? 0) !== step;
         const cls = `fp-box${err ? ' err' : ''}${f.bind && !later ? ' bound' : ''}${later ? ' later' : ''}`;
@@ -184,9 +187,26 @@ function SignBox({ title, who, onCancel, onUse }: { title: string; who: string; 
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={() => onUse(null)}>Remove signature</button>
           <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn primary" onClick={() => { const d = pad.current?.data(); if (!d) { setEmpty(true); return; } onUse(d); }}>Use this signature</button>
+          <button type="button" className="btn primary" onClick={async () => { const d = pad.current?.data(); if (!d) { setEmpty(true); return; } onUse(await cropInk(d)); }}>Use this signature</button>
         </div>
       </div>
     </div>
   );
+}
+
+/** The signature trimmed to its ink (with a little margin), so it fills the form's box instead of sitting small in
+ *  the middle of the whole pad. */
+async function cropInk(dataUrl: string): Promise<string> {
+  const img = new Image(); img.src = dataUrl; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+  const px = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3] > 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return dataUrl;
+  const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.04) + 4;
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+  const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+  o.getContext('2d')!.drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  return o.toDataURL('image/png');
 }

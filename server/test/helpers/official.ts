@@ -25,6 +25,8 @@ export async function officialPdf(title = 'DEMO Competency Check Record') {
   t('Check details', 60, 590, 9, bold); t('Mark', 245, 590, 9, bold); t('Comments', 300, 590, 9, bold);
   ['Flight planning', 'Take-off', 'Steep turns'].forEach((s, i) => { const y = 572 - i * 16; t(`${i + 1}. ${s}`, 60, y + 3); text(`row${i + 1}_mark`, 245, y, 40, 13); text(`row${i + 1}_comments`, 300, y, 240, 13); });
   t('4.', 60, 527); text('Text58', 75, 524, 160, 13); text('row4_mark', 245, 524, 40, 13); text('row4_comments', 300, 524, 240, 13);
+  // A taller row, as official forms have (a two-line item): its mark must print the same size as the others.
+  t('5. Landings and approaches', 60, 514); text('row5_mark', 245, 496, 40, 28); text('row5_comments', 300, 496, 240, 28);
   t('Passed', 60, 480); tick('passed', 100, 479); t('Failed', 130, 480); tick('failed', 165, 479);
   t('Valid to', 60, 455); text('valid_to', 105, 450, 100);
   t('I certify that', 260, 480); text('certify_name', 325, 476, 180);
