@@ -417,3 +417,9 @@ select.fp-box { -webkit-appearance: none; appearance: none; }
 .fp-problems ol { margin: 6px 0 0; padding-left: 20px; } .fp-problems li { margin: 3px 0; }
 .fp-problems button { color: var(--bad); text-align: left; }
 @media (max-width: 720px) { .fp-scroll { padding: 6px; } .fp-box:not(.fp-check):not(.fp-sig) { caret-color: transparent; cursor: pointer; } }
+/* Add record: pages scanned with the camera (the camera and crop screens themselves are in pilot/src/scan/scan.css). */
+.scan-pages { display: flex; flex-direction: column; gap: 10px; }
+.scan-pages ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; counter-reset: pg; }
+.scan-pages li { display: flex; flex-direction: column; gap: 6px; align-items: center; counter-increment: pg; position: relative; }
+.scan-pages li::before { content: counter(pg); position: absolute; top: 4px; left: 4px; background: rgba(15,34,51,.8); color: #fff; font-size: 11px; font-weight: 700; border-radius: 8px; padding: 0 6px; }
+.scan-pages img { height: 120px; width: auto; max-width: 110px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: var(--grey-bg); }

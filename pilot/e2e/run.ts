@@ -489,6 +489,36 @@ await check('the tab bar stays pinned to the bottom while scrolling, when the sc
   assert.equal(await page.locator('main').evaluate((m) => m.scrollTop), 0, 'new screen starts at the top');
 });
 
+await check('the tab bar is sized like a phone\'s own: about 49pt, never more than 12% of the screen, on small and large phones', async () => {
+  for (const [name, dev] of [['small-phone', devices['iPhone SE']], ['large-phone', devices['iPhone 15 Pro Max']]] as const) {
+    const c = await browser.newContext({ ...dev, userAgent: devices['Pixel 7'].userAgent, baseURL: base });
+    const p = await c.newPage();
+    await signIn(p);
+    await p.getByTestId('overall').waitFor();
+    await shot(p, `19-tabs-${name}`);
+    const nav = (await p.locator('nav.tabs').boundingBox())!;
+    const vh = p.viewportSize()!.height;
+    assert.ok(Math.abs(nav.y + nav.height - vh) < 2, `${name}: bar at the bottom`);
+    assert.ok(nav.height <= 51 && nav.height <= vh * 0.12, `${name}: bar ${nav.height}px tall on a ${vh}px screen`);
+    // As on an iPhone with a home bar (Chromium has no safe area): 49pt of buttons plus 34pt for the home bar.
+    await p.addStyleTag({ content: ':root { --safe-b: 34px; }' });
+    await shot(p, `19-tabs-${name}-home-bar`);
+    const withBar = (await p.locator('nav.tabs').boundingBox())!;
+    assert.ok(withBar.height <= 84 && withBar.height <= vh * 0.12, `${name}: bar with home bar ${withBar.height}px tall on a ${vh}px screen`);
+    await c.close();
+  }
+  // iPhone home-screen app whose viewport comes up short of the screen (a band of empty page under the bar): the
+  // page is sized to the whole screen.
+  const c = await browser.newContext({ viewport: { width: 430, height: 870 }, screen: { width: 430, height: 932 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base });
+  await c.addInitScript({ content: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+  const p = await c.newPage();
+  await signIn(p);
+  await p.getByTestId('overall').waitFor();
+  const fit = await p.evaluate(() => ({ short: document.documentElement.classList.contains('pb-short'), h: document.body.getBoundingClientRect().height }));
+  assert.deepEqual(fit, { short: true, h: 932 }, 'home-screen app filled to the full screen height');
+  await c.close();
+});
+
 // A business card lying on a white desk, shot with the phone upright (the case that came out uncropped and grey).
 const CARD_SCENE: SceneOpts = {
   w: 720, h: 1280, doc: card, desk: desks.white, shadow: true, light: 0.2, noise: 6,
@@ -586,6 +616,60 @@ await check('live camera: outlines the document it sees and takes the photo by i
     assert.equal(await p.getByText('Edges found.').count(), 0, 'no photo taken with Auto off');
     await p.getByRole('button', { name: 'Take photo' }).click();
     await p.getByText('Edges found.').waitFor();
+    await c.close();
+  } finally { await b.close(); }
+});
+
+await check('admin site: Add record can scan the paper with the camera (auto-crop and auto-capture), saved as one PDF', async () => {
+  const feed = path.join(dir, 'card-admin.y4m');
+  writeY4m(feed, CARD_SCENE);
+  const b = await chromium.launch({ headless: true, executablePath: process.env.PB_E2E_CHROME || undefined, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${feed}`] });
+  try {
+    const c = await b.newContext({ viewport: { width: 1400, height: 900 }, baseURL: base, permissions: ['camera'] });
+    const p = await c.newPage();
+    const errs: string[] = [];
+    p.on('pageerror', (e) => errs.push(e.message));
+    await signIn(p, 'admin@demo.local');
+    await p.waitForURL((u) => !u.pathname.startsWith('/signin') && !u.pathname.startsWith('/pilot'));
+    await p.goto(`/pilots/${pilot.pid}`);
+    const binder = await (await p.request.get(`/api/pilots/${pilot.pid}`, { headers: { 'x-pb-request': '1' } })).json();
+    const item = binder.sections.flatMap((s: any) => s.items).find((i: any) => i.assignment === 'active' && i.rule === 'recurrent' && !i.na)!;
+    const sec = binder.sections.find((s: any) => s.items.some((i: any) => i.itemId === item.itemId));
+    await p.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: new RegExp(`^${sec.num}`) }).click();
+    await p.locator(`#item-${item.itemId}`).getByRole('button', { name: 'Add record' }).click();
+    const rec = p.getByRole('dialog', { name: `Add record: ${item.name}` });
+    await rec.getByLabel('Date completed').fill('2026-03-15');
+    await shot(p, '40-admin-add-record');
+    await rec.getByRole('button', { name: 'Scan with camera' }).click();
+    await p.getByTestId('live-outline').waitFor({ timeout: 10_000 });
+    await shot(p, '41-admin-camera');
+    // On a computer screen the whole webcam picture shows (nothing cut off) and the outline still sits on the card.
+    const off = await p.evaluate((truth) => {
+      const v = document.querySelector('.camera video') as HTMLVideoElement;
+      const k = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
+      const ox = (v.clientWidth - v.videoWidth * k) / 2, oy = (v.clientHeight - v.videoHeight * k) / 2;
+      const pts = document.querySelector('[data-testid=live-outline] polygon')!.getAttribute('points')!.split(' ').map((s) => s.split(',').map(Number));
+      return { fit: getComputedStyle(v).objectFit, err: Math.max(...pts.map(([x, y], i) => Math.hypot((x - ox) / k - truth[i].x, (y - oy) / k - truth[i].y))) };
+    }, CARD_SCENE.quad);
+    assert.equal(off.fit, 'contain');
+    assert.ok(off.err < 20, `outline on the card's corners (off by ${off.err.toFixed(1)} video pixels)`);
+    // Auto is on: the photo is taken by itself and the edges are found on the card.
+    await p.getByText('Edges found.').waitFor({ timeout: 10_000 });
+    await shot(p, '42-admin-crop');
+    await p.getByRole('button', { name: 'Use page' }).click();
+    // The camera opens again for the next page; Escape closes it and leaves the record dialog open.
+    await p.getByRole('button', { name: 'Done' }).waitFor();
+    await p.keyboard.press('Escape');
+    await rec.getByText('1 scanned page, saved as one PDF.').waitFor();
+    assert.equal(await rec.isVisible(), true, 'Escape on the camera did not close the record');
+    await shot(p, '43-admin-scanned');
+    await rec.getByRole('button', { name: 'Save for approval' }).click();
+    await p.getByText(`${item.name} saved. Someone else must approve it before it counts.`).waitFor();
+    const r = db.prepare("SELECT d.mime, d.size, d.filename FROM records r JOIN documents d ON d.id = r.document_id WHERE r.pilot_id = ? AND r.item_id = ? ORDER BY r.id DESC").get(pilot.pid, item.itemId) as { mime: string; size: number; filename: string } | undefined;
+    assert.ok(r, 'the record has the scanned document');
+    assert.equal(r!.mime, 'application/pdf');
+    assert.match(r!.filename, /\.pdf$/);
+    assert.deepEqual(errs, []);
     await c.close();
   } finally { await b.close(); }
 });

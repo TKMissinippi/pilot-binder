@@ -11,6 +11,27 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - A form's own **Passed and Failed tick boxes** now count as its result, like a pass or fail choice did.
 - **Answers look like they belong on the form** (Taiyo: "especially the S part"): one text size for the whole form, so a mark in a taller row is no bigger than the rest; marks and initials centred in their column; a tall row's answer on its top line, level with the row's label; a long answer shrinks just enough to stay inside its box; the filed copy drops the coloured box backgrounds a form editor added; a signature is trimmed to its ink so it fills its box. The same sizes on screen and in the filed PDF (formRules.boxText), checked by server/test/formprint.test.ts.
 - Reading a new PDF: "Valid to", "dated" and expiry boxes are read as dates, a second licence number is no longer taken for the pilot's, and the Chief Pilot's or Training Pilot's name is no longer filled with the pilot's.
+### Added ("New from" date)
+- **New from** on an item (optional): the date a newly required item is required from. Until then, a pilot who hasn't done it sees "New, due by …" in the binder and the phone app, is not made Not ready by it, and the dashboard doesn't count it missing or expiring. "New requirement" reminders still go out. From that date it is missing like any other item. Without a date, an item is required as soon as it is saved, as before.
+
+### Added (Validity rules)
+- **Admin tools › Validity rules**: how long each item lasts. Fixed rules (Medical CAR 404.04, Date printed on the document, Does not expire, Kept on file, To be confirmed) can be used and tested but not changed. Company rules have a name, count from the completion or the issue date, last N months, years or days, end at the end of the month (expiring on the 1st of the next, TPM 2.8.1) or to the day, keep the anniversary for early renewal within N days (or the window in Settings), and need the initial course after N months lapsed (TPM 2.8.4: 24).
+- **Test a date** on every rule: enter a completion date (and a current expiry) and see the result and each step, worked out by the same engine that sets record dates.
+- **Changing a rule in use** says how many items and approved records use it. Approved records keep their dates; new records use the changed rule. A tick also works out each pilot's current date again and queues any that change as corrections in the approval queue, never an in-place edit. A rule in use can't be deleted: duplicate it and move the items. Every change is in the audit log.
+- The item editor picks a validity rule instead of an expiry rule, months and a strict tick, and shows the rule in a sentence.
+- Every existing item is moved onto the rule that computes exactly what it does today (one company rule per months and strict pair in use, with the Settings window and the 24-month lapse). No expiry date changes: a test recomputes every approved record and 4,000 random dates both ways.
+
+### Added (admin scanning, 6 December)
+- Add record on the admin site can scan the paper with the camera ("Scan with camera"), using the phone app's scanner: live outline, automatic photo when the page holds still, edges found and straightened, Document or Colour look. Scan as many pages as needed; they are saved on the record as one PDF. Choosing a file still works as before. Works with a laptop webcam, a phone or an iPad.
+
+### Added (Licences, certificates and training)
+- **Training and qualifications is now "Licences, certificates and training"**, and its button is "New licence, certificate or training item". The editor is laid out as Basic information, How long it lasts, Who needs it.
+- **Kind** on every item: Licence or permit, Medical, Identity or security document, Outside course certificate, Company training, Check or flight training, Other. Admins add their own under "Kinds". A kind fills in the defaults for a new item (expiry rule, who files it, personal) and is a filter and a column on the list. It never changes who needs an item or how long it lasts. Existing items get a kind guessed once from their rule, section and name; nothing else about them changes.
+- **Description** (up to 600 characters): what the item is and what to send. Pilots see it on the item in the phone app, and approvers see it beside the record in the approval queue. "Notes" is now "Office notes" and stays office-only.
+- **Who needs it** uses the same chips as "What each tag requires": All pilots, each aircraft, extras such as Medevac, and "Choose positions…" for single positions and other tags. Changing who needs an existing item shows the same review (who gets it, who keeps it on file) before saving.
+
+### Fixed (phone tab bar size, 6 December)
+- The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
 
 ### Fixed (real onboarding on the beta, 6 December)
 - **Invite links on the beta**: someone opening their invite link for the first time had to type the beta access code, and the link's token was lost on the way, so the set-password page said the link was incomplete. The access page now keeps the token, and the person lands on Set your password.

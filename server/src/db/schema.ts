@@ -406,4 +406,47 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE records ADD COLUMN self_approved INTEGER NOT NULL DEFAULT 0;
   `,
+  // 18: licences, certificates and training (reviews/2026-12-05-tag-requirements-design.md, screen 2). Each item has a
+  // kind (licence or permit, medical, identity document...) that admins can add to, and a description the pilot and
+  // the approver see. The kinds an item gets first are guessed once from its rule, section and name (lib/itemKinds.ts).
+  `
+  CREATE TABLE item_kinds (
+    id INTEGER PRIMARY KEY, key TEXT UNIQUE, name TEXT NOT NULL UNIQUE, sort INTEGER NOT NULL DEFAULT 100,
+    personal INTEGER, supplied_by TEXT CHECK (supplied_by IN ('pilot','office')),
+    rule TEXT CHECK (rule IN ('recurrent','medical','document','initial','evidence','confirm')), months INTEGER
+  );
+  INSERT INTO item_kinds (key, name, sort, personal, supplied_by, rule, months) VALUES
+    ('licence', 'Licence or permit', 10, 0, 'pilot', 'document', NULL),
+    ('medical', 'Medical', 20, 1, 'pilot', 'medical', NULL),
+    ('identity', 'Identity or security document', 30, 1, 'pilot', 'document', NULL),
+    ('course', 'Outside course certificate', 40, 0, 'pilot', 'recurrent', 24),
+    ('company', 'Company training', 50, 0, 'office', 'recurrent', 12),
+    ('check', 'Check or flight training', 60, 0, 'office', 'recurrent', 12),
+    ('other', 'Other', 90, NULL, NULL, NULL, NULL);
+  ALTER TABLE training_items ADD COLUMN kind_id INTEGER REFERENCES item_kinds(id);
+  ALTER TABLE training_items ADD COLUMN description TEXT;
+  `,
+  // 19: validity rules (reviews/2026-12-05-tag-requirements-design.md, screen 3). Fixed rules (medical, date on the
+  // document, initial only, kept on file, to be confirmed) and company rules an admin names and edits: a cycle in
+  // months, years or days, valid to the end of the month or to the day, the early-renewal window and the lapse after
+  // which the initial course is needed. Items point at a rule; their rule, months and strict columns are kept in step
+  // with it (lib/validityRules.ts). Every existing item gets the rule that computes exactly what it does today.
+  `
+  CREATE TABLE validity_rules (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    fixed TEXT UNIQUE CHECK (fixed IN ('medical','document','initial','evidence','confirm')),
+    counts_from TEXT NOT NULL DEFAULT 'completion' CHECK (counts_from IN ('completion','issue')),
+    n INTEGER, unit TEXT CHECK (unit IN ('months','years','days')), ends TEXT CHECK (ends IN ('end_of_month','same_day')),
+    window_days INTEGER, lapse_months INTEGER NOT NULL DEFAULT 24, created_at TEXT, updated_at TEXT
+  );
+  INSERT INTO validity_rules (name, fixed) VALUES
+    ('Medical (CAR 404.04)', 'medical'), ('Date printed on the document', 'document'), ('Does not expire (initial only)', 'initial'),
+    ('Kept on file, no date', 'evidence'), ('To be confirmed', 'confirm');
+  ALTER TABLE training_items ADD COLUMN validity_rule_id INTEGER REFERENCES validity_rules(id);
+  `,
+  // 20: "New from" (reviews/2026-12-05-tag-requirements-design.md): an item newly required can be given a date it is
+  // required from. Until then a pilot who has not done it sees "New, due by …" and is not made Not ready by it.
+  `
+  ALTER TABLE training_items ADD COLUMN required_from TEXT;
+  `,
 ];

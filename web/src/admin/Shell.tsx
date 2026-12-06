@@ -11,6 +11,7 @@ import { Training } from './Training';
 import { Integrations } from './Integrations';
 import { Tags } from './Tags';
 import { Requirements } from './Requirements';
+import { ValidityRules } from './ValidityRules';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { AccessLevels } from './AccessLevels';
@@ -46,7 +47,8 @@ const ALL: Screen[] = [
   { path: '/who-can', label: 'Who can do what', roles: ADMIN, group: 'People and access', blurb: 'Everyone and what their access lets them do, in one table. Print it or download a CSV for an audit.' },
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training', blurb: 'Tick what each aircraft, seat, position or extra such as Medevac requires. Review who is affected before saving.' },
-  { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
+  { path: '/training', label: 'Licences, certificates and training', roles: ADMIN, group: 'Training', blurb: 'Licence and certificate types, training items, how long each lasts and who needs it.' },
+  { path: '/validity-rules', label: 'Validity rules', roles: ADMIN, group: 'Training', blurb: 'How long each item lasts: the fixed rules, and company rules you name, change and test on a date.' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
   { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
   { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
@@ -94,6 +96,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/integrations': page = <Integrations />; break;
     case '/tags': page = <Tags />; break;
     case '/requirements': page = <Requirements />; break;
+    case '/validity-rules': page = <ValidityRules />; break;
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;
     case '/access-levels': page = <AccessLevels />; break;

@@ -7,6 +7,8 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import crypto from 'node:crypto';
+import { fillKinds } from './itemKinds.js';
+import { linkRules } from './validityRules.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { POSITION_TAGS } from './sections.js';
@@ -282,6 +284,8 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
         if (ex && !(opts.updateItems === 'all' || (opts.updateItems ?? []).includes(it.name))) continue;
         if (ex) {
           id = ex.id;
+          // A different rule from the spreadsheet: the item gets the validity rule matching it (linkRules below).
+          db.prepare('UPDATE training_items SET validity_rule_id = NULL WHERE id = ? AND NOT (rule IS ? AND months IS ? AND strict = ?)').run(ex.id, it.rule, it.months, +it.strict);
           db.prepare('UPDATE training_items SET section_id=?, rule=?, months=?, strict=?, personal=?, manual_ref=COALESCE(?, manual_ref), notes=COALESCE(?, notes) WHERE id=?').run(sid, it.rule, it.months, +it.strict, +it.personal, it.manualRef ?? null, it.notes ?? null, id);
           db.prepare('DELETE FROM item_any_tags WHERE item_id = ?').run(id); db.prepare('DELETE FROM item_all_tags WHERE item_id = ?').run(id);
           result.itemsUpdated++;
@@ -293,6 +297,7 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
         for (const t of it.all) db.prepare('INSERT OR IGNORE INTO item_all_tags (item_id, tag_id) VALUES (?,?)').run(id, tagId(t));
       }
     }
+    if (opts.items) { fillKinds(db); linkRules(db); }
     if (opts.pilots) {
       for (const x of p.pilots) {
         if (findPilot(db, x.name, x.email) !== null) continue;

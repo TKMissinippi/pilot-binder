@@ -57,7 +57,7 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/currency', 'Crew currency'], ['/training', 'Training and qualifications'], ['/requirements', 'What each tag requires'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/currency', 'Crew currency'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
@@ -90,7 +90,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, /^Forms to sign/, 'Crew currency', 'Reminders', 'Admin tools', 'Sign out']);
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
-  const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Training and qualifications'],
+  const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Licences, certificates and training'],
     ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Server health']];
   for (const [group, name] of tools) {
     await page.getByRole('region', { name: group }).getByRole('button', { name: new RegExp(`^${name}`) }).click();

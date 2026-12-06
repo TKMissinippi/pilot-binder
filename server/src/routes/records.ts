@@ -112,7 +112,7 @@ export async function recordRoutes(app: FastifyInstance) {
   // The approval queue: what this person can act on, and what is waiting for someone else.
   app.get('/approvals', async (req) => {
     const a: Actor = g.allow(req, 'pilots.list');
-    const rows = db.prepare(`SELECT r.id, r.pilot_id, p.name AS pilot, r.item_id, i.name AS item, s.num || ' ' || s.name AS section, i.rule, r.completed_on, r.expires_on, r.explanation,
+    const rows = db.prepare(`SELECT r.id, r.pilot_id, p.name AS pilot, r.item_id, i.name AS item, i.description AS item_description, s.num || ' ' || s.name AS section, i.rule, r.completed_on, r.expires_on, r.explanation,
       r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.source, r.entered_by AS entered_by_id, u.name AS entered_by, r.form_submission_id,
       (SELECT expires_on FROM records x WHERE x.pilot_id = r.pilot_id AND x.item_id = r.item_id AND x.status = 'approved' ORDER BY id DESC LIMIT 1) AS current_expires_on,
       (SELECT state FROM document_text WHERE document_id = r.document_id) AS text_state,
@@ -139,7 +139,7 @@ export async function recordRoutes(app: FastifyInstance) {
       const c = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by_id, pilot_id: r.pilot_id } };
       const seeDoc = ctx.policy.can(a, 'document.view', c) && mayOpenDocument(db, ctx.policy, a, r.document_id);
       // TPM 2.8.4: lapsed 24 months or more, so this has to be the initial course. Said in the steps; shown as a warning.
-      const initialCourse = /TPM 2\.8\.4/.test(r.explanation ?? '');
+      const initialCourse = /TPM 2\.8\.4|requires the initial training course/.test(r.explanation ?? '');
       return { ...r, initialCourse, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, document_mime: seeDoc ? r.document_mime : null, text_state: seeDoc ? r.text_state : null };
     });
   });

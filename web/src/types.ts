@@ -18,6 +18,8 @@ export interface BinderItem {
   na: null | { reason: string; at: string; byName: string | null };
   /** No longer required: since when and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
   archivedAt?: string | null; archivedReason?: string | null;
+  /** A new item not done yet, required from this date. */
+  newDueBy?: string;
 }
 /** How far a binder is from complete (server lib/binder.ts progressOf). */
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
@@ -52,7 +54,20 @@ export interface TrainingItem {
   essential: boolean; personal: boolean; active: boolean; manual_ref: string | null; notes: string | null; ruleLabel: string; assigned: number;
   anyTags: number[]; allTags: number[]; alternates: number[];
   suppliedBy: 'pilot' | 'office' | null; suppliedByAuto: 'pilot' | 'office';
+  /** Licence or permit, Medical...: a label and a filter. */
+  kind_id: number | null; kind_name: string | null;
+  validity_rule_id: number | null; validity_rule_name: string | null;
+  required_from: string | null;
+  /** What it is and what to send, shown to the pilot and the approver. */
+  description: string | null;
 }
+export interface ValidityRule {
+  id: number; name: string; fixed: 'medical' | 'document' | 'initial' | 'evidence' | 'confirm' | null;
+  countsFrom: 'completion' | 'issue'; n: number | null; unit: 'months' | 'years' | 'days' | null; ends: 'end_of_month' | 'same_day' | null;
+  windowDays: number | null; lapseMonths: number; items: number; records: number; sentence: string;
+  columns: { rule: string; months: number | null; strict: boolean };
+}
+export interface ItemKind { id: number; key: string | null; name: string; sort: number; personal: boolean | null; suppliedBy: 'pilot' | 'office' | null; rule: string | null; months: number | null; items: number }
 export interface ExpiryCalc { expiresOn: string | null; steps: string[]; [k: string]: unknown }
 export interface FormField {
   key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature'; options?: string[]; required?: boolean;
