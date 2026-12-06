@@ -13,7 +13,7 @@ const VERB: Record<string, string> = {
   'record.created': 'added', 'record.submitted': 'sent {s} from the phone', 'record.approved': 'approved', 'record.rejected': 'sent back',
   'record.correction_created': 'entered a correction to', 'record.date_corrected': 'approved with a corrected date', 'record.override': 'set an expiry by hand on',
   'document.uploaded': 'uploaded a document', 'document.viewed': 'opened a document', 'document.searched': 'searched inside documents', 'document.text_retry': 'asked the server to read documents again',
-  'pilot.onboarded': 'onboarded', 'pilot.offboarded': 'offboarded', 'pilot.reinstated': 'reinstated', 'pilot.tags_changed': 'changed the tags of', 'tag.requirements_changed': 'changed what tags require', 'pilot.synced': 'synced the training of',
+  'pilot.onboarded': 'onboarded', 'pilot.offboarded': 'offboarded', 'pilot.archive_move_failed': 'could not move to the archive the folders of', 'pilot.reinstated': 'reinstated', 'pilot.tags_changed': 'changed the tags of', 'tag.requirements_changed': 'changed what tags require', 'pilot.synced': 'synced the training of',
   'profile.updated': 'changed the personal details of', 'profile.change_approved': 'approved a personal details change for', 'profile.change_declined': 'declined a personal details change for',
   'item.marked_not_applicable': 'marked an item not applicable for', 'item.not_applicable_removed': 'made an item required again for',
   'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'backscan.sheets_printed': 'printed separator sheets for',
@@ -24,7 +24,7 @@ const VERB: Record<string, string> = {
   'item_kind.created': 'added the kind of item', 'item_kind.updated': 'changed the kind of item', 'item_kind.deleted': 'deleted the kind of item',
   'validity_rule.created': 'made the validity rule', 'validity_rule.updated': 'changed the validity rule', 'validity_rule.deleted': 'deleted the validity rule',
   'form.signed': 'signed a check form', 'form.step_signed': 'signed a step of a check form', 'form.failed': 'filed a failed check form', 'form.sent_back': 'sent back a check form',
-  'form.viewed': 'opened a check form', 'form.outside_invited': 'invited an outside person to sign a check form', 'form.outside_code_sent': 'was emailed a signing code',
+  'form.viewed': 'opened a check form', 'form.outside_invited': 'invited an outside person to sign a check form', 'form.outside_invite_not_emailed': 'could not email a signing invitation', 'form.outside_code_sent': 'was emailed a signing code',
   'form.outside_code_wrong': 'entered a wrong signing code', 'form.outside_verified': 'confirmed their signing code',
   'form_template.created': 'created the check form', 'form_template.updated': 'changed the check form', 'form_template.published': 'published the check form',
   'form_template.retired': 'retired the check form', 'form_template.restored': 'restored the check form', 'form_template.deleted': 'deleted the check form',
@@ -78,6 +78,11 @@ export function auditSentence(db: DB, r: AuditRow): string {
     : r.action === 'tag.requirements_changed' && d?.reason ? `${String(d.reason).replace(/^Requirements changed/, '')}. ${d.autoSync === false ? 'Auto-sync is off: binders change on Sync training now' : `${d.pilotsChanged} ${d.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced`}, no records deleted`
     : r.action === 'validity_rule.updated' && d?.before ? ` (used by ${d.items} ${d.items === 1 ? 'item' : 'items'} and ${d.records} approved ${d.records === 1 ? 'record' : 'records'}; approved records keep their dates${d.queued ? `, ${d.queued} recalculated ${d.queued === 1 ? 'date' : 'dates'} queued for approval` : ''})`
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
+  // Field-by-field edits (routes/util.ts changesBetween): the old value and the new.
+  const fields = Array.isArray(d?.changes) && d.changes.length && d.changes.every((c: any) => typeof c?.field === 'string')
+    ? `: ${d.changes.slice(0, 8).map((c: any) => `${c.field.replace(/([A-Z])/g, ' $1').toLowerCase()} from ${shown(c.from)} to ${shown(c.to)}`).join('; ')}${d.changes.length > 8 ? '; …' : ''}` : '';
   const body = verb.includes('{s}') ? verb.replace(' {s}', what ? ` ${what}` : '') : `${verb}${what ? ` ${what}` : ''}`;
-  return `${who} ${body}${extra}.`;
+  return `${who} ${body}${extra}${fields}.`;
 }
+
+const shown = (v: unknown) => (v == null || v === '' ? 'blank' : typeof v === 'string' ? `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"` : Array.isArray(v) ? `[${v.join(', ')}]` : String(v));

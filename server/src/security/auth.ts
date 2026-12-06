@@ -49,10 +49,10 @@ export function releaseExpiredLocks(db: DB, userId?: number): number {
   const rows = db.prepare(`SELECT u.id, u.email FROM users u WHERE u.status = 'locked' ${userId != null ? 'AND u.id = ?' : ''}
     AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'auth.locked' AND a.actor_id = u.id AND a.at > ?)`)
     .all(...(userId != null ? [userId, cutoff] : [cutoff])) as { id: number; email: string }[];
-  for (const r of rows) {
+  for (const r of rows) db.transaction(() => { // the unlock and its audit entry are saved together
     db.prepare("UPDATE users SET status = 'active', failed_attempts = 0 WHERE id = ? AND status = 'locked'").run(r.id);
     audit(db, { actorId: r.id, actorLabel: r.email, action: 'auth.lock_expired', detail: { minutes: LOCK_MINUTES } });
-  }
+  })();
   return rows.length;
 }
 
@@ -77,17 +77,22 @@ export async function signInPassword(db: DB, key: Buffer, email: string, passwor
   if (!ok) {
     const attempts = u.failed_attempts + 1;
     const lock = attempts >= s.maxFailedAttempts;
-    db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
-    if (lock) audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts }, ip: meta.ip });
-    throw fail('wrong password');
+    // The count, the lock and their audit entries are saved together (the password check above waited).
+    throw db.transaction(() => {
+      db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
+      if (lock) audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts }, ip: meta.ip });
+      return fail('wrong password');
+    })();
   }
-  db.prepare('UPDATE users SET failed_attempts = 0 WHERE id = ?').run(u.id);
-  const twoStepRequired = opts.breakGlass || needsTwoStep(db, u.role);
-  const stage = twoStepRequired || u.totp_enabled ? 'password' : 'full';
-  const token = createSession(db, u.id, stage, meta);
-  audit(db, { actorId: u.id, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', ...(opts.breakGlass ? { detail: { breakGlass: true } } : {}), ip: meta.ip });
-  if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
-  return { token, stage, enrolNeeded: stage === 'password' && !u.totp_enabled };
+  return db.transaction(() => { // the session and its audit entry are saved together
+    db.prepare('UPDATE users SET failed_attempts = 0 WHERE id = ?').run(u.id);
+    const twoStepRequired = opts.breakGlass || needsTwoStep(db, u.role);
+    const stage = twoStepRequired || u.totp_enabled ? 'password' : 'full';
+    const token = createSession(db, u.id, stage, meta);
+    audit(db, { actorId: u.id, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', ...(opts.breakGlass ? { detail: { breakGlass: true } } : {}), ip: meta.ip });
+    if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
+    return { token, stage: stage as 'password' | 'full', enrolNeeded: stage === 'password' && !u.totp_enabled };
+  })();
 }
 
 /** Step 2: the six-digit code. Upgrades the same session to 'full' (the token is rotated). */
@@ -187,6 +192,8 @@ export async function redeemLink(db: DB, token: string, newPassword: string, met
   const hash = await hashPassword(newPassword);
   const unlocked = kind === 'reset' && u.status === 'locked';
   // The token is checked again in the same statement: two tabs sending the same link at once set the password once.
+  // The new password and its audit entry are saved together.
+  return db.transaction(() => {
   const r = db.prepare(`UPDATE users SET password_hash = ?,
       status = CASE WHEN status = 'invited' THEN 'active' WHEN status = 'locked' AND ? THEN 'active' ELSE status END,
       invite_token_hash = NULL, invite_expires_at = NULL, reset_token_hash = NULL, reset_expires_at = NULL, failed_attempts = 0
@@ -195,4 +202,5 @@ export async function redeemLink(db: DB, token: string, newPassword: string, met
   revokeAllSessions(db, u.id);
   audit(db, { actorId: u.id, actorLabel: `user:${u.id}`, action: 'auth.password_set', detail: { via: kind, unlocked }, ip: meta.ip });
   return { userId: u.id, kind, unlocked, email: u.email, name: u.name };
+  })();
 }

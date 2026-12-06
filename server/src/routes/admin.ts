@@ -8,10 +8,10 @@ import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance } from 'fastify';
 import { auditSentence, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, changesBetween } from './util.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions, releaseExpiredLocks } from '../security/auth.js';
-import { verifyAuditChain } from '../security/audit.js';
+import { auditIntegrity } from '../lib/auditCheck.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
@@ -196,7 +196,9 @@ export async function adminRoutes(app: FastifyInstance) {
     if (signedOut) revokeAllSessions(db, id);
     // `role: 'admin'` only when admin access was newly given: the security alert looks for it (lib/securityAlerts.ts).
     const { role: _r, fleet: _f, roles: _rs, fleets: _fs, ...rest } = b;
-    g.log(req, 'user.updated', 'user', id, changed ? { ...rest, ...(staysAdmin && !wasAdmin ? { role: 'admin' } : {}), access: { before, after } } : rest);
+    const v = db.prepare('SELECT name, status, access_expires_at FROM users WHERE id = ?').get(id) as any;
+    const fieldChanges = changesBetween({ name: u.name, status: u.status, accessExpiresAt: u.access_expires_at }, { name: v.name, status: v.status, accessExpiresAt: v.access_expires_at });
+    g.log(req, 'user.updated', 'user', id, { ...(changed ? { ...rest, ...(staysAdmin && !wasAdmin ? { role: 'admin' } : {}), access: { before, after } } : rest), changes: fieldChanges });
     return { ok: true, signedOut };
   });
 
@@ -305,6 +307,7 @@ export async function adminRoutes(app: FastifyInstance) {
     }).strict().parse(req.body);
     const t = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
     if (!t) throw new HttpError(404, 'No such tag');
+    const compsBefore = [...(loadTagGraph(db).comps.get(id) ?? [])];
     const kind = b.kind ?? t.kind;
     if (kind === 'independent' && t.kind === 'combined' && db.prepare('SELECT 1 FROM tag_components WHERE tag_id = ?').get(id) && b.components === undefined) b.components = [];
     const apply = () => {
@@ -324,7 +327,9 @@ export async function adminRoutes(app: FastifyInstance) {
       for (const pid of holders) if (spp(pid) !== before.get(pid)) recalculated += recalcMedicals(db, key, pid, `single-pilot flying (tag "${t.name}")`, req.actor!.id);
       return n;
     })();
-    g.log(req, 'tag.updated', 'tag', id, { ...b, recalculatedMedicals: recalculated });
+    const now = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
+    const asSaved = (x: any, comps: number[]) => ({ name: x.name, kind: x.kind, category: x.category, color: x.color, fleet: x.fleet, singlePilotPax: !!x.single_pilot_pax, components: comps });
+    g.log(req, 'tag.updated', 'tag', id, { ...b, recalculatedMedicals: recalculated, changes: changesBetween(asSaved(t, compsBefore), asSaved(now, loadTagGraph(db).comps.get(id) ?? [])) });
     return { ok: true, pilotsChanged: r, recalculated };
   });
   // Deleting shows its impact first (?confirm=1 to go ahead). Assignments it drove are archived, not lost.
@@ -393,6 +398,18 @@ export async function adminRoutes(app: FastifyInstance) {
     }));
   });
 
+  /** A training item as its form shows it, to record what an edit changed. */
+  const itemAsSaved = (id: number): Record<string, unknown> => {
+    const i = db.prepare('SELECT * FROM training_items WHERE id = ?').get(id) as any;
+    const ids = (sql: string) => (db.prepare(sql).all(id) as { t: number }[]).map((r) => r.t);
+    return {
+      name: i.name, sectionId: i.section_id, rule: i.rule, months: i.months, strict: !!i.strict, essential: !!i.essential, personal: !!i.personal,
+      manualRef: i.manual_ref, notes: i.notes, active: !!i.active, kindId: i.kind_id, description: i.description, validityRuleId: i.validity_rule_id,
+      requiredFrom: i.required_from, suppliedBy: i.supplied_by,
+      anyTags: ids('SELECT tag_id t FROM item_any_tags WHERE item_id = ?'), allTags: ids('SELECT tag_id t FROM item_all_tags WHERE item_id = ?'),
+      alternates: ids('SELECT alt_item_id t FROM item_alternates WHERE item_id = ?'),
+    };
+  };
   const ItemBody = z.object({
     name: z.string().min(1).max(160), sectionId: z.number().int(), rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']),
     months: z.number().int().min(1).max(240).nullable().optional(), strict: z.boolean().default(false), essential: z.boolean().default(true), personal: z.boolean().default(false),
@@ -452,8 +469,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const id = idParam(req);
     if (!db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(id)) throw new HttpError(404, 'No such item');
     const b = ItemBody.parse(req.body);
+    const before = itemAsSaved(id);
     const r = saveItem(id, b);
-    g.log(req, 'training.updated', 'training_item', id, b);
+    g.log(req, 'training.updated', 'training_item', id, { ...b, changes: changesBetween(before, itemAsSaved(id)) });
     return r;
   });
   // Kinds of item (Licence or permit, Medical...): admins can add their own and change the defaults a kind fills in.
@@ -680,7 +698,17 @@ export async function adminRoutes(app: FastifyInstance) {
     return id;
   };
   app.post('/reminders', async (req) => { g.allow(req, 'reminders.manage'); const b = ReminderBody.parse(req.body); const id = saveReminder(null, b); g.log(req, 'reminder.created', 'reminder', id, b); return { id }; });
-  app.put('/reminders/:id', async (req) => { g.allow(req, 'reminders.manage'); const id = idParam(req); const b = ReminderBody.parse(req.body); saveReminder(id, b); g.log(req, 'reminder.updated', 'reminder', id, b); return { ok: true }; });
+  const reminderAsSaved = (id: number): Record<string, unknown> => {
+    const r = db.prepare('SELECT * FROM reminder_rules WHERE id = ?').get(id) as any;
+    return r ? { name: r.name, scopeType: r.scope_type, scopeValue: r.scope_value, daysBefore: JSON.parse(r.days_before), overdueEveryDays: r.overdue_every_days, recipients: JSON.parse(r.recipients), channels: JSON.parse(r.channels), message: r.message, active: !!r.active } : {};
+  };
+  app.put('/reminders/:id', async (req) => {
+    g.allow(req, 'reminders.manage'); const id = idParam(req); const b = ReminderBody.parse(req.body);
+    const before = reminderAsSaved(id);
+    saveReminder(id, b);
+    g.log(req, 'reminder.updated', 'reminder', id, { ...b, changes: changesBetween(before, reminderAsSaved(id)) });
+    return { ok: true };
+  });
   app.delete('/reminders/:id', async (req) => { g.allow(req, 'reminders.manage'); const id = idParam(req); db.prepare('UPDATE reminder_rules SET active = 0 WHERE id = ?').run(id); g.log(req, 'reminder.disabled', 'reminder', id); return { ok: true }; });
   app.get('/reminders/emails', async (req) => {
     g.allow(req, 'reminders.manage');
@@ -717,7 +745,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const rows = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit) as AuditRow[];
     return rows.map((r) => ({ ...r, text: auditSentence(db, r) }));
   });
-  app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return verifyAuditChain(db); });
+  app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return auditIntegrity(db, { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key }); });
 
   // ---------- Storage health (SharePoint + server copy) ----------
   app.get('/storage', async (req) => {

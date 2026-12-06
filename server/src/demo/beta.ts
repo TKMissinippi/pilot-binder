@@ -55,15 +55,19 @@ function m365Admin(ctx: AppContext) {
 /** Wipes every table and document and seeds the demo again. Everyone is signed out. */
 export async function resetBeta(ctx: AppContext, by: string) {
   const { db, cfg } = ctx;
-  const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_log'").all() as { sql: string }[];
+  // The guards that refuse deletes (the audit log, records, documents) are lifted for the wipe and put back after it.
+  const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('audit_log', 'records', 'documents')").all() as { name: string; sql: string }[];
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_version', 'sections')").all() as { name: string }[]).map((t) => t.name);
   // The phone notification key survives a reset: with a new key, every phone that had notifications on could not
   // be reached again until someone switched them off and on (the app re-registers phones by itself on opening).
   const vapid = db.prepare("SELECT value FROM settings WHERE key = 'push.vapid'").get() as { value: string } | undefined;
+  // Turning foreign keys off does nothing inside a transaction, and the wipe would then fail half way. Its route is
+  // added before app.ts wraps state-changing routes in one, so this never happens; the check keeps it that way.
+  if (db.inTransaction) throw new Error('The beta reset cannot run inside a transaction.');
   db.pragma('foreign_keys = OFF');
   try {
     db.transaction(() => {
-      db.exec("DROP TRIGGER IF EXISTS audit_no_update; DROP TRIGGER IF EXISTS audit_no_delete;");
+      for (const t of triggers) db.exec(`DROP TRIGGER IF EXISTS "${t.name}"`);
       for (const t of tables) db.exec(`DELETE FROM "${t}"`);
       if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get()) db.exec('DELETE FROM sqlite_sequence');
       for (const t of triggers) db.exec(t.sql);

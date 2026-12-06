@@ -1,5 +1,6 @@
 import type { Config } from './config.js';
 import { openDb, type DB } from './db/db.js';
+import { useAuditKey } from './security/audit.js';
 import { makeStore } from './storage/index.js';
 import { makeDocuments } from './lib/documents.js';
 import { makePolicy } from './security/permissions.js';
@@ -31,7 +32,7 @@ export function seedDefaults(db: DB) {
 
 export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store?: DocumentStore } = {}): AppContext {
   setTimeZone(cfg.timezone);
-  const db = over.db ?? openDb(cfg.dataDir);
+  const db = useAuditKey(over.db ?? openDb(cfg.dataDir), cfg.masterKey);
   seedDefaults(db);
   const store = over.store ?? makeStore(cfg);
   return {

@@ -1,3 +1,4 @@
+import { auditIntegrity, type BackupPlaces } from './auditCheck.js';
 // One line of status for each screen on the Admin tools page, and what needs an admin's attention.
 // Keyed by the screen's path in the web app (web/src/admin/Shell.tsx). Admins only (the route checks).
 import type { DB } from '../db/db.js';
@@ -5,7 +6,6 @@ import type { Config } from '../config.js';
 import { getSettings } from './settings.js';
 import { backupHealth } from './backupRun.js';
 import { openStorageIssues } from './reconcile.js';
-import { verifyAuditChain } from '../security/audit.js';
 import { releaseExpiredLocks } from '../security/auth.js';
 
 export type Tone = 'ok' | 'warn' | 'bad' | null;
@@ -16,7 +16,7 @@ const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? o
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Toronto' });
 const hasTable = (db: DB, t: string) => n(db, "SELECT COUNT(*) n FROM sqlite_master WHERE type = 'table' AND name = ?", t) > 0;
 
-export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, keyCopies: string | null): Record<string, ToolStatus> {
+export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, keyCopies: string | null, places?: BackupPlaces): Record<string, ToolStatus> {
   const out: Record<string, ToolStatus> = {};
   const settings = getSettings(db);
 
@@ -59,10 +59,10 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   out['/settings'] = notes.length
     ? { text: issues ? plural(issues, 'storage issue') : keyCopies ? 'Master key copies to confirm' : !settings.twoStepStaff ? 'Two-step sign-in is off' : `${staged} waiting to copy`, tone: issues || keyCopies ? 'bad' : 'warn', notes }
     : { text: 'All set', tone: 'ok' };
-  const chain = verifyAuditChain(db);
+  const chain = auditIntegrity(db, places);
   out['/audit'] = chain.ok
     ? { text: `Chain verified · ${plural(chain.checked, 'entry', 'entries')}`, tone: 'ok' }
-    : { text: `Chain broken at entry ${chain.brokenAt}`, tone: 'bad', notes: [`The audit log's chain check fails at entry ${chain.brokenAt}: an entry was changed or removed outside the app.`] };
+    : { text: `Chain broken at entry ${chain.brokenAt}`, tone: 'bad', notes: [`The audit log's tamper check fails at entry ${chain.brokenAt}: ${chain.reason ?? 'an entry was changed or removed outside the app.'}`] };
   const backup = backupHealth(db, cfg);
   out['/recover'] = backup.ok
     ? { text: `Last backup ${day(backup.lastBackup!)}`, tone: 'ok' }

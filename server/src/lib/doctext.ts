@@ -21,6 +21,7 @@ import { PDFDocument, PDFName, PDFNumber, PDFOperator, StandardFonts, TextRender
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
+import { offthread } from './offthread.js';
 
 export interface Word { t: string; x: number; y: number; w: number; h: number }   // page points, origin bottom-left
 export interface PageText { w: number; h: number; source: 'pdf' | 'ocr' | 'none'; words: Word[] }
@@ -402,7 +403,7 @@ export function startTextWorker(deps: { db: DB; key: Buffer; read: (id: number) 
     try {
       const doc = await deps.read(next.id);
       if (!doc) { db.prepare("UPDATE document_text SET state = 'failed', last_error = 'document not found', updated_at = ? WHERE document_id = ?").run(nowIso(), next.id); return true; }
-      const t = await readText(doc.data, doc.mime);
+      const t = await offthread('readText', doc.data, doc.mime); // off the main thread (lib/offthread.ts)
       saveText(db, key, next.id, t);
       deps.log?.info({ documentId: next.id, pages: t.pages.length, words: t.pages.reduce((n, p) => n + p.words.length, 0) }, 'document text read');
     } catch (e) {

@@ -82,7 +82,7 @@ export async function overviewRoutes(app: FastifyInstance) {
   // A status line for each screen on the Admin tools page (admins only).
   app.get('/admin-tools/status', async (req) => {
     g.allow(req, 'settings.manage');
-    const out = adminToolStatus(db, ctx.cfg, ctx.cfg.beta ? null : keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)));
+    const out = adminToolStatus(db, ctx.cfg, ctx.cfg.beta ? null : keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)), { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key });
     const golive = goLiveSummary(goLiveItems(db, ctx.cfg, { scanOn: ctx.scanner.mode !== 'off', mailOn: ctx.mailer.enabled, fingerprint: keyFingerprint(ctx.key) }));
     out['/go-live'] = golive.readyForRealRecords ? { text: 'All done', tone: 'ok' } : { text: `${golive.done} of ${golive.total} done`, tone: ctx.cfg.beta ? null : 'warn' };
     return out;

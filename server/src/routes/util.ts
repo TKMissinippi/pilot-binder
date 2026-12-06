@@ -19,6 +19,13 @@ export function guard(ctx: AppContext) {
   };
 }
 
+/** What changed, field by field, for an audit entry: an auditor can see the old value as well as the new one
+ *  ("months from 12 to 6"). Only the fields given in `after` are compared. */
+export function changesBetween(before: Record<string, unknown>, after: Record<string, unknown>): { field: string; from: unknown; to: unknown }[] {
+  const norm = (v: unknown) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v ?? null);
+  return Object.keys(after).filter((k) => k in before && norm(before[k]) !== norm(after[k])).map((k) => ({ field: k, from: before[k] ?? null, to: after[k] ?? null }));
+}
+
 export const idParam = (req: FastifyRequest) => {
   const id = Number((req.params as { id?: string }).id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Bad id');

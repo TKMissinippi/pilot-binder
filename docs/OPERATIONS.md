@@ -23,7 +23,7 @@ Times follow `PB_TIMEZONE` and Admin settings.
 - `https://<server>:8443/healthz` returns `{"ok":true,"version":"…"}`. Point monitoring at it.
 - `https://<server>:8443/healthz/backup` answers 200 while backups are recent, checked and copied off-site, 503 otherwise. Point monitoring at it too: a stopped server can't send its own alerts.
 - `.\pb.ps1 check-storage` checks SharePoint (or local storage). Add `--write-test` to write and read back a small file in `_healthcheck`.
-- `.\pb.ps1 verify-audit` checks the audit log's hash chain end to end.
+- `.\pb.ps1 verify-audit` checks the audit log end to end: the hash chain, each entry's seal (made with a key that only opens with the master key), and that the newest entry recorded by the last backup is still there unchanged. The same check runs every 15 minutes and emails the admins if it fails.
 
 ## Backups
 
