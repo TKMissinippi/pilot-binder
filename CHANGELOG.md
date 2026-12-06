@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (official forms filled in on the page, Taiyo, 6 December; step 1 of 5)
+- **Fill in a form on the real page.** A form made from the company's own fillable PDF (such as the 11.16 Pilot Competency Check Record) now opens as the page itself, with each answer box where the PDF has it: type in the boxes, tick the tick boxes, sign in the form's own signature box with a finger or a stylus. Boxes that fill themselves in from the binder are tinted green. On a phone, tapping a box opens a large typing panel with Back and Next. "Fill in as a list" still gives the old list.
+- **Validate.** One button checks every rule on the form, lists what is wrong, outlines each box and goes to it when tapped. The list keeps up as boxes are fixed. When nothing is wrong the form is signed, locked and sent to the approval queue (or the next sign-off step) at once. The server checks the same rules again, from the same code (server/src/lib/formRules.ts).
+- **Rules per box** in the form editor ("Rules for Validate"): formats (licence number, registration C-XXXX, initials, S or U, grade 1 to 4, a number, or your own pattern), dates printed as dd/mm/yy and not in the future or after another date, "needed when" another box is filled in or has a given answer (a U mark needs a comment), and tick boxes that go together (exactly one of Passed or Failed, at most one of PA, NPA or Circling).
+- A form's own **Passed and Failed tick boxes** now count as its result, like a pass or fail choice did.
+- Reading a new PDF: "Valid to", "dated" and expiry boxes are read as dates, a second licence number is no longer taken for the pilot's, and the Chief Pilot's or Training Pilot's name is no longer filled with the pilot's.
+
 ### Fixed (real onboarding on the beta, 6 December)
 - **Invite links on the beta**: someone opening their invite link for the first time had to type the beta access code, and the link's token was lost on the way, so the set-password page said the link was incomplete. The access page now keeps the token, and the person lands on Set your password.
 

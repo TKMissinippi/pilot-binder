@@ -96,6 +96,8 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   const tc = await pageAs(browser, TC);
   await tc.page.goto(`/pilots/${pid}/check`);
   await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  // This test fills the form as a list; filling on the page itself is 27-form-on-page.
+  await tc.page.getByRole('button', { name: 'Fill in as a list' }).click();
   await tc.page.getByLabel(/^Aircraft/).fill('BE20 C-DEMO');
   await tc.page.getByRole('radio', { name: 'Pass', exact: true }).click();
   await sign(tc.page, 'Examiner signature');

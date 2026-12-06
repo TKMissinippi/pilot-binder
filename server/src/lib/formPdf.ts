@@ -15,6 +15,7 @@ import {
   type PDFField, type PDFFont,
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
+import { formatDate } from './formRules.js';
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
@@ -39,7 +40,7 @@ export const keyOf = (s: string, used: Set<string>) => {
 /** What a field's name or tooltip says it holds: pilot details and today's date fill themselves in. */
 export function guessBind(label: string): FieldDef['bind'] {
   const l = label.toLowerCase();
-  if (/(candidate|pilot|crew ?member|trainee|applicant)?.*\bname\b/.test(l) && !/examiner|instructor|check pilot|inspector|company|signature/.test(l)) return 'pilot.name';
+  if (/(candidate|pilot|crew ?member|trainee|applicant)?.*\bname\b/.test(l) && !/examiner|instructor|check pilot|inspector|company|signature|chief|training pilot|designated|sent by/.test(l)) return 'pilot.name';
   if (/licen[cs]e\s*(no|number|#)/.test(l)) return 'pilot.licenceNumber';
   if (/licen[cs]e\s*type|type of licen[cs]e/.test(l)) return 'pilot.licenceType';
   if (/\bbase\b/.test(l)) return 'pilot.base';
@@ -128,7 +129,7 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
     const r = w.getRectangle();
     const place = { page, x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) };
     let def: FieldDef | null = null;
-    if (f instanceof PDFTextField) def = { key: '', label, type: f.isMultiline() ? 'textarea' : /\bdate\b|\bd\.?o\.?b\b/i.test(label) ? 'date' : 'text', required: false };
+    if (f instanceof PDFTextField) def = { key: '', label, type: f.isMultiline() ? 'textarea' : /\bdated?\b|\bd\.?o\.?b\b|\bvalid (to|until)\b|\bexpir/i.test(label) ? 'date' : 'text', required: false };
     else if (f instanceof PDFCheckBox) def = { key: '', label, type: 'checkbox', required: false };
     else if (f instanceof PDFRadioGroup) def = { key: '', label, type: 'select', options: f.getOptions().slice(0, 20).map((o) => o.slice(0, 60)), required: false };
     else if (f instanceof PDFDropdown || f instanceof PDFOptionList) def = { key: '', label, type: 'select', options: f.getOptions().slice(0, 20).map((o) => o.slice(0, 60)), required: false };
@@ -144,6 +145,9 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
     found.push({ ...def, _order: [page, -Math.round(r.y + r.height), Math.round(r.x)] });
   }
   found.sort((a, b) => a._order[0] - b._order[0] || a._order[1] - b._order[1] || a._order[2] - b._order[2]);
+  // A second "licence number" further down is usually the examiner's own, not the pilot's.
+  let licence = false;
+  for (const f of found) if (f.bind === 'pilot.licenceNumber') { if (licence) delete f.bind; licence = true; }
   const title = doc.getTitle()?.trim() || null;
   return { pages: sizes, fields: found.slice(0, 200).map(({ _order, ...f }) => f), title };
 }
@@ -165,7 +169,7 @@ export async function fillFormPdf(o: {
   const printable = (f: FieldDef) => {
     const v = o.data[f.key];
     if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-    return f.type === 'date' && v ? fmt(String(v)) : String(v ?? '');
+    return f.type === 'date' && v ? (f.dateStyle ? formatDate(String(v), f.dateStyle) : fmt(String(v))) : String(v ?? '');
   };
   const unplaced: FieldDef[] = [];
   // A box marked for the candidate takes the candidate's signature on that step; any other box, the step's signer.

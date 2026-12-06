@@ -3,12 +3,12 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt } from '../ui';
+import { FormPage, type Who } from './FormPage';
+import { checkAnswers, formResult, hasOwnResult, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 
-// The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question.
-const PASS = /^(pass|passed|satisfactory|sat|competent|yes)\b/i;
-const FAIL = /^(fail|failed|not passed|unsatisfactory|unsat|not yet competent|nyc|no)\b/i;
-export const resultField = (fields: FormField[]) => fields.find((f) => f.type === 'select' && f.options?.some((o) => PASS.test(o)) && f.options.some((o) => FAIL.test(o)));
-export const resultOf = (v: unknown): 'pass' | 'fail' | null => (typeof v !== 'string' || !v ? null : PASS.test(v) ? 'pass' : FAIL.test(v) ? 'fail' : null);
+// The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question
+// (a choice, or Passed and Failed tick boxes). One copy of the code: server/src/lib/formRules.ts.
+export { resultField, resultOf };
 export const dateField = (fields: FormField[]) => fields.find((f) => f.type === 'date' && f.bind === 'today');
 
 // Which binder items a form most likely renews, from the words they share ("BE20 PPC" → "BE20 Recurrent Training
@@ -42,6 +42,11 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   const [sigErr, setSigErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [calc, setCalc] = useState<ExpiryCalc | null>(null);
+  // Filling in on the page: signatures drawn in the form's own boxes, what Validate found, the box to show.
+  const [sigs, setSigs] = useState<Partial<Record<Who, string | null>>>({});
+  const [problems, setProblems] = useState<Problem[] | null>(null);
+  const [focus, setFocus] = useState<{ key: string; n: number } | null>(null);
+  const [asList, setAsList] = useState(false);
   const tpl = t.data?.templates.find((x) => x.id === tid) ?? null;
   // When the form has its own date and result questions, those are what gets filed: no second date or result to fill in.
   const df = tpl ? dateField(tpl.fields) : undefined;
@@ -51,7 +56,11 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   const multi = steps.length > 1;
   const later = (f?: FormField) => !!f && (f.step ?? 0) > 0;
   const date = df ? (/^\d{4}-\d{2}-\d{2}$/.test(String(data[df.key] ?? '')) ? String(data[df.key]) : '') : completedOn;
-  const res = rf ? resultOf(data[rf.key]) : result;
+  const own = !!tpl && hasOwnResult(tpl.fields);
+  const res = own ? formResult(tpl!.fields, data) : result;
+  // The real page, when the form came from a PDF and has its boxes placed on it (unless asked for the list instead).
+  const onPage = !!tpl?.fromPdf && !asList && tpl.fields.some((f) => f.place && (f.step ?? 0) === 0);
+  const sigBox = (who: Who) => tpl?.fields.find((f) => f.type === 'signature' && (f.step ?? 0) === 0 && !!f.place && (f.signer === 'candidate') === (who === 'candidate'));
   const fileTo = itemId ?? tpl?.item_id ?? null;
   useEffect(() => {
     setCalc(null);
@@ -65,18 +74,21 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   const candidateBox = tpl?.fields.find((f) => f.type === 'signature' && f.signer === 'candidate' && (f.step ?? 0) === 0);
   const candidateRequired = !!candidateBox?.required;
   const showCandidate = !multi || !!candidateBox;
+  // On the page, a signature box of the form's own replaces the pad below it.
+  const padExaminer = !onPage || !sigBox('examiner');
+  const padCandidate = showCandidate && (!onPage || !sigBox('candidate'));
   const suggested = tpl && !tpl.item_id ? suggestItems(tpl.name, items) : [];
   // What is still missing, said beside the button instead of leaving it greyed out with no reason.
   const todo = !tpl ? [] : [
     ...(!multi && res === 'pass' && !fileTo ? ['pick the binder item this check renews'] : []),
     ...(!date ? [df ? `fill in “${df.label}”` : 'fill in the date'] : []),
-    ...(!res ? [rf ? `answer “${rf.label}”` : 'choose pass or not passed'] : []),
+    ...(!res ? [rf ? `answer “${rf.label}”` : own ? 'tick Passed or Failed' : 'choose pass or not passed'] : []),
     ...((empty) => (empty.length > 3 ? [`answer ${empty.length} required questions (marked *)`] : empty.map((f) => `fill in “${f.label}”`)))(
       tpl.fields.filter((f) => (f.step ?? 0) === 0 && f.required && f.type !== 'signature' && f.type !== 'checkbox' && !String(data[f.key] ?? '').trim())),
   ];
   // Picking a form fills in what it can by itself: the pilot's details, the examiner, today's date.
   async function pick(id: number | null) {
-    setTid(id); setData({});
+    setTid(id); setData({}); setSigs({}); setProblems(null);
     // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
@@ -84,17 +96,40 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
     if (r) setData((d) => ({ ...r.values, ...d }));
   }
 
+  /** Every rule on the form, the signatures, and what filing needs: what Validate lists. */
+  function findProblems(d: Record<string, unknown>, sg: Partial<Record<Who, string | null>>): Problem[] {
+    const step0 = tpl!.fields.filter((f) => (f.step ?? 0) === 0).map((f) => (f === rf || f === df ? { ...f, required: true } : f));
+    const found = checkAnswers(withImplicitRules(step0), d, { today: todayIso() });
+    const exBox = sigBox('examiner'), caBox = sigBox('candidate');
+    if (!(exBox ? sg.examiner : examiner.current?.data())) found.push({ key: exBox?.key ?? '', message: `${exBox?.label ?? 'Examiner signature'}: sign it` });
+    if (candidateRequired && !(caBox ? sg.candidate : candidate.current?.data())) found.push({ key: caBox?.key ?? '', message: `${caBox?.label ?? 'Pilot signature'}: ${b.data!.name} must sign` });
+    if (!df && !completedOn) found.push({ key: '', message: 'Fill in the date of the check' });
+    if (!multi && (own ? formResult(tpl!.fields, d) : result) === 'pass' && !fileTo) found.push({ key: '', message: 'Pick the binder item this check renews' });
+    return found;
+  }
+  /** Validate: lists and outlines what is wrong; when nothing is, the form is signed and sent at once. */
+  async function validate() {
+    const found = findProblems(data, sigs);
+    setProblems(found);
+    if (found.length) { const k = found.find((p) => p.key)?.key; if (k) setFocus({ key: k, n: Date.now() }); return; }
+    await submit();
+  }
+  // After a first Validate, the list keeps itself up to date as boxes are fixed.
+  const change = (k: string, v: unknown) => { const d = { ...data, [k]: v }; setData(d); if (problems) setProblems(findProblems(d, sigs)); };
+  const signed = (w: Who, png: string | null) => { const sg = { ...sigs, [w]: png }; setSigs(sg); if (problems) setProblems(findProblems(data, sg)); };
+
   async function submit() {
-    const sig = examiner.current?.data();
-    const cand = candidate.current?.data() ?? null;
+    const exBox = onPage ? sigBox('examiner') : undefined, caBox = onPage ? sigBox('candidate') : undefined;
+    const sig = exBox ? sigs.examiner ?? null : examiner.current?.data();
+    const cand = (caBox ? sigs.candidate : candidate.current?.data()) ?? null;
     if (!sig) { setSigErr('Sign in the examiner box first.'); return; }
     if (candidateRequired && !cand) { setSigErr(`This form needs ${b.data!.name}'s signature too.`); return; }
     setSigErr(null);
     const r = await run(() => api.post<{ recordId: number | null; expiresOn?: string | null; final: boolean; waitingFor: string | null; approved?: boolean }>('/forms/submissions', { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo,
-      ...(df ? {} : { completedOn }), ...(rf ? {} : { result }), data, examinerSignature: sig, candidateSignature: showCandidate ? cand : null }));
+      ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data, examinerSignature: sig, candidateSignature: showCandidate ? cand : null }));
     if (r && !r.final) { setDone(`Step 1 signed and locked. The form now waits for ${r.waitingFor}, who will find it under Forms to sign. It is filed in the binder when the last step is signed.`); return; }
     if (r) setDone(r.recordId
-      ? `Signed and locked. The PDF is filed in the binder${itemName ? ` under ${itemName}` : ''}${r.expiresOn ? `, with a new expiry of ${fmt(r.expiresOn)}` : ''}. The record is waiting for a second person to approve it.`
+      ? `Signed and locked. The PDF is filed in the binder${itemName ? ` under ${itemName}` : ''}${r.expiresOn ? `, with a new expiry of ${fmt(r.expiresOn)}` : ''}. The record is waiting for a second person to approve it${onPage ? ', in the approval queue' : ''}.`
       : 'Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
 
@@ -122,10 +157,23 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
           </div>
           {tpl.fromPdf && <div className="small muted">Your answers are printed onto the original form ({tpl.name}, version {tpl.version}), which is then locked and filed in the binder.</div>}
           {multi && <div className="small" aria-label="Sign-off steps">This form is signed in {steps.length} steps: {steps.map((n, i) => <span key={i}>{i > 0 && ' → '}<b>{i + 1}. {n}</b>{i === 0 && ' (you, now)'}</span>)}.</div>}
-          {tpl.fields.filter((f) => f.type !== 'signature' && (f.step ?? 0) === 0).map((f) => (
-            <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => setData({ ...data, [f.key]: v })} />
-          ))}
-          {!rf && <div className="chips" role="radiogroup" aria-label="Result">
+          {onPage ? <>
+            <FormPage url={`/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onChange={change}
+              errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs} onSigned={signed} grades={t.data.grades} focus={focus}
+              locked={busy} names={{ examiner: me.name, candidate: b.data.name }}
+              toolbar={<><button type="button" className="btn link small" onClick={() => setAsList(true)}>Fill in as a list</button>
+                <button type="button" className="btn primary" disabled={busy} onClick={validate}>{busy ? 'Sending…' : 'Validate'}</button></>} />
+            {/* Boxes the form has no place for are filled in here, and printed on the signing record page. */}
+            {tpl.fields.filter((f) => f.type !== 'signature' && (f.step ?? 0) === 0 && !f.place).map((f) => (
+              <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
+            ))}
+          </> : <>
+            {tpl.fromPdf && asList && <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setAsList(false)}>Fill in on the form instead</button>}
+            {tpl.fields.filter((f) => f.type !== 'signature' && (f.step ?? 0) === 0).map((f) => (
+              <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => setData({ ...data, [f.key]: v })} />
+            ))}
+          </>}
+          {!own && <div className="chips" role="radiogroup" aria-label="Result">
             <button type="button" className={`chip ${result === 'pass' ? 'on' : ''}`} aria-checked={result === 'pass'} role="radio" onClick={() => setResult('pass')}>Pass</button>
             <button type="button" className={`chip ${result === 'fail' ? 'on' : ''}`} aria-checked={result === 'fail'} role="radio" onClick={() => setResult('fail')}>Not passed</button>
           </div>}
@@ -134,7 +182,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
             <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               <li>Pilot: {b.data.name}</li>
               <li>Date of the check: {later(df) ? <i>filled in at step {(df!.step ?? 0) + 1} ({steps[df!.step ?? 0]})</i> : date ? fmt(date) : <i>not filled in yet</i>}{df && <> (from “{df.label}”)</>}</li>
-              <li>Result: {later(rf) ? <i>filled in at step {(rf!.step ?? 0) + 1} ({steps[rf!.step ?? 0]})</i> : res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf && <> (from “{rf.label}”)</>}</li>
+              <li>Result: {later(rf) ? <i>filled in at step {(rf!.step ?? 0) + 1} ({steps[rf!.step ?? 0]})</i> : res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf ? <> (from “{rf.label}”)</> : own && <> (from the form's own boxes)</>}</li>
               <li>Renews: {itemName ?? <i>pick a binder item</i>}</li>
               {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
               {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
@@ -142,13 +190,21 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
             </ul>
             {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
           </div>
-          <div className={showCandidate ? 'split' : 'sign-one'}>
-            <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span><SignaturePad ref={examiner} label="Examiner signature" /></div>
-            {showCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
-          </div>
-          <div className="row"><button className="btn primary" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : multi ? `Sign and send to ${steps[1]}` : 'Sign and file'}</button>
+          {(padExaminer || padCandidate) && <div className={padExaminer && padCandidate ? 'split' : 'sign-one'}>
+            {padExaminer && <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span><SignaturePad ref={examiner} label="Examiner signature" /></div>}
+            {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
+          </div>}
+          {onPage ? <>
+            {problems && problems.length > 0 && <div className="fp-problems" role="alert" aria-label="What to fix">
+              <b style={{ color: 'var(--bad)' }}>{problems.length === 1 ? '1 thing to fix' : `${problems.length} things to fix`} before this can be sent</b>
+              <ol>{problems.map((p, i) => <li key={i}>{p.key ? <button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button> : <span className="small">{p.message}</span>}</li>)}</ol>
+            </div>}
+            {problems && problems.length === 0 && busy && <div className="flash ok" role="status">Everything checks out. Signing and sending…</div>}
+            <div className="row"><button className="btn primary" disabled={busy} onClick={validate}>{busy ? 'Sending…' : multi ? `Validate and send to ${steps[1]}` : 'Validate and send for approval'}</button>
+              <span className="small muted">Checks every box on the form. If nothing is wrong, it is signed, locked and {multi ? `sent to ${steps[1]}` : 'sent to the approval queue'} at once.</span></div>
+          </> : <div className="row"><button className="btn primary" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : multi ? `Sign and send to ${steps[1]}` : 'Sign and file'}</button>
             {!busy && todo.length > 0 && <span className="small muted" data-testid="sign-hint">{!multi && res === 'pass' && !fileTo ? 'Sign and file turns on once you ' : 'Still to do: '}{todo.join(', ')}.</span>}
-          </div>
+          </div>}
         </>}
       </section>
     </>

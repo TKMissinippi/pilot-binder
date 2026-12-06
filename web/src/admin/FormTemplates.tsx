@@ -7,6 +7,7 @@ import { navigate } from '../router';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
 import type { FormField, TagInfo, TrainingItem, Who, Workflow } from '../types';
+import { FORMATS, FORMAT_NAMES } from '../../../server/src/lib/formRules';
 
 interface Version { version: number; published_at: string; published_by: string | null; used: number }
 interface Tpl {
@@ -249,7 +250,7 @@ function Editor({ id }: { id: number }) {
           )}
           {draft.fields.length === 0 && !found && !finding && <p className="small muted">No fields yet. Add the questions, tick boxes and signatures the examiner fills in.</p>}
           {draft.fields.map((f, i) => (
-            <FieldRow key={f.key} f={f} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf} steps={draft.workflow?.steps.map((x) => x.name) ?? []}
+            <FieldRow key={f.key} f={f} all={draft.fields} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf} steps={draft.workflow?.steps.map((x) => x.name) ?? []}
               onSelect={() => setSel(f.key)} onChange={(p) => setField(f.key, p)} onMove={(d) => move(i, d)}
               onPlace={tpl.pdf && !f.pdfName ? () => { setSel(f.key); setDrawFor(f.key); } : undefined} drawing={drawFor === f.key}
               onRemove={() => setDraft({ ...draft, fields: draft.fields.filter((x) => x.key !== f.key) })} />
@@ -295,8 +296,8 @@ function Editor({ id }: { id: number }) {
   );
 }
 
-function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, onMove, onRemove, onPlace, drawing }: {
-  f: FormField; i: number; last: boolean; selected: boolean; fromPdf: boolean; steps: string[];
+function FieldRow({ f, all, i, last, selected, fromPdf, steps, onSelect, onChange, onMove, onRemove, onPlace, drawing }: {
+  f: FormField; all: FormField[]; i: number; last: boolean; selected: boolean; fromPdf: boolean; steps: string[];
   onSelect: () => void; onChange: (p: Partial<FormField>) => void; onMove: (d: -1 | 1) => void; onRemove: () => void;
   onPlace?: () => void; drawing?: boolean;
 }) {
@@ -332,7 +333,50 @@ function FieldRow({ f, i, last, selected, fromPdf, steps, onSelect, onChange, on
           <button className="btn small danger" onClick={onRemove}>Remove</button>
         </div>
       </div>
+      {f.type !== 'signature' && <FieldRules f={f} all={all} onChange={onChange} />}
     </div>
+  );
+}
+
+/** What Validate checks on a box, beyond "required" (server/src/lib/formRules.ts runs the same rules). */
+function FieldRules({ f, all, onChange }: { f: FormField; all: FormField[]; onChange: (p: Partial<FormField>) => void }) {
+  const others = all.filter((x) => x.key !== f.key && x.type !== 'signature');
+  const dates = others.filter((x) => x.type === 'date');
+  const groups = [...new Set(all.map((x) => x.group?.name).filter(Boolean))] as string[];
+  const custom = !f.format && f.pattern != null;
+  const n = [f.format || f.pattern, f.notFuture, f.after, f.requiredIf, f.group, f.dateStyle].filter(Boolean).length;
+  return (
+    <details className="small" onClick={(e) => e.stopPropagation()}>
+      <summary>Rules for Validate{n ? ` (${n} set)` : ''}</summary>
+      <div className="row" style={{ gap: 8, alignItems: 'flex-end', marginTop: 8 }}>
+        {(f.type === 'text' || f.type === 'textarea') && <label className="field"><span>Format</span>
+          <select aria-label="Format" value={f.format ?? (custom ? '__custom' : '')} onChange={(e) => { const v = e.target.value; onChange(v === '__custom' ? { format: undefined, pattern: f.pattern ?? '' } : { format: (v || undefined) as FormField['format'], pattern: undefined, patternHint: undefined }); }}>
+            <option value="">Anything</option>{FORMAT_NAMES.map((k) => <option key={k} value={k}>{FORMATS[k].label} ({FORMATS[k].hint})</option>)}<option value="__custom">My own pattern…</option></select></label>}
+        {custom && <>
+          <label className="field"><span>Pattern <span className="hint">a regular expression</span></span><input aria-label="Pattern" value={f.pattern ?? ''} onChange={(e) => onChange({ pattern: e.target.value })} /></label>
+          <label className="field"><span>Said as</span><input aria-label="Pattern said as" placeholder="e.g. 6 digits" value={f.patternHint ?? ''} onChange={(e) => onChange({ patternHint: e.target.value || undefined })} /></label>
+        </>}
+        {f.type === 'date' && <>
+          <label className="field"><span>Printed as</span><select aria-label="Printed as" value={f.dateStyle ?? 'long'} onChange={(e) => onChange({ dateStyle: e.target.value === 'long' ? undefined : e.target.value as FormField['dateStyle'] })}>
+            <option value="long">Dec 4, 2026</option><option value="dd/mm/yy">dd/mm/yy</option><option value="dd/mm/yyyy">dd/mm/yyyy</option></select></label>
+          <label className="check small" style={{ paddingBottom: 12 }}><input type="checkbox" checked={!!f.notFuture} onChange={(e) => onChange({ notFuture: e.target.checked || undefined })} /> Not in the future</label>
+          {dates.length > 0 && <label className="field"><span>Must be after</span><select aria-label="Must be after" value={f.after ?? ''} onChange={(e) => onChange({ after: e.target.value || undefined })}>
+            <option value="">Any date</option>{dates.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>}
+        </>}
+        {f.type === 'checkbox' ? <>
+          <label className="field"><span>Goes with <span className="hint">same name = one group</span></span><input aria-label="Group" list="form-groups" placeholder="e.g. result" value={f.group?.name ?? ''}
+            onChange={(e) => onChange({ group: e.target.value ? { pick: 'one', ...f.group, name: e.target.value.slice(0, 40) } : undefined })} /><datalist id="form-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist></label>
+          {f.group && <label className="field"><span>Tick</span><select aria-label="Tick" value={f.group.pick} onChange={(e) => onChange({ group: { ...f.group!, pick: e.target.value as 'one' } })}>
+            <option value="one">Exactly one of the group</option><option value="max1">At most one</option><option value="min1">At least one</option></select></label>}
+          {f.group && <label className="field"><span>Only when this is filled in</span><select aria-label="Group only when" value={f.group.when ?? ''} onChange={(e) => onChange({ group: { ...f.group!, when: e.target.value || undefined } })}>
+            <option value="">Always</option>{others.filter((x) => x.type !== 'checkbox').map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>}
+        </> : <>
+          <label className="field"><span>Needed when</span><select aria-label="Needed when" value={f.requiredIf?.key ?? ''} onChange={(e) => onChange({ requiredIf: e.target.value ? { key: e.target.value, is: f.requiredIf?.is } : undefined })}>
+            <option value="">{f.required ? 'Always (required)' : 'Never asked for'}</option>{others.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
+          {f.requiredIf && <label className="field"><span>…is <span className="hint">blank = filled in or ticked</span></span><input aria-label="Needed when it is" placeholder="e.g. U" value={f.requiredIf.is ?? ''} onChange={(e) => onChange({ requiredIf: { key: f.requiredIf!.key, is: e.target.value || undefined } })} /></label>}
+        </>}
+      </div>
+    </details>
   );
 }
 
