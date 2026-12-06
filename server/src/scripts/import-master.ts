@@ -25,8 +25,8 @@ for (const w of [...p.warnings, ...p.records.problems]) console.log(`  ! ${w}`);
 if (process.argv.includes('--apply')) {
   const admin = db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").get() as { id: number } | undefined;
   if (!admin) { console.error('Create an admin first (npm run create-admin).'); process.exit(1); }
-  const r = applyImport(db, cfg.masterKey, parsed, admin.id, { items: true, pilots: process.argv.includes('--pilots'), records: process.argv.includes('--records') });
+  const r = applyImport(db, cfg.masterKey, parsed, admin.id, { items: true, pilots: process.argv.includes('--pilots'), records: process.argv.includes('--records'), updateItems: process.argv.includes('--update-existing') ? 'all' : [] });
   audit(db, { actorLabel: 'console:import-master', action: 'import.applied', detail: { ...r, recordProblems: r.recordProblems.length } });
   console.log('Applied:', r);
-} else console.log('\nPreview only. Add --apply to write it.');
+} else console.log('\nPreview only. Add --apply to write it (existing items are kept as they are in the app; add --update-existing to take the spreadsheet\'s).');
 db.close();

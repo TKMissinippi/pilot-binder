@@ -25,9 +25,12 @@ export const pilotEmail = (n: number) => `pilot${n}@demo.local`;
 export const serverEnv = () => JSON.parse(fs.readFileSync(path.join(STATE, 'env.json'), 'utf8')) as Record<string, string>;
 
 /** Today in the server's time zone (America/Winnipeg), as the server computes "today". */
+/** The server's time zone (PB_TIMEZONE default). Browsers in the tests use it too, so "today" is the same day on
+ *  both sides even in the hours when UTC has already moved to the next day. */
+export const TZ = 'America/Winnipeg';
 export function today(offsetDays = 0) {
   const d = new Date(Date.now() + offsetDays * 86_400_000);
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Winnipeg', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A date as the web app shows it: "Mar 15, 2026". */
@@ -113,7 +116,7 @@ export async function signIn(email: string, password = PW, ip = freshIp(), base 
 export async function pageAs(browser: Browser, email: string, password = PW): Promise<{ page: Page; api: Api; errors: string[] }> {
   const api = await signIn(email, password);
   const storageState = await api.ctx.storageState();
-  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1400, height: 900 }, storageState, extraHTTPHeaders: { 'x-forwarded-for': api.ip } });
+  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', timezoneId: TZ, viewport: { width: 1400, height: 900 }, storageState, extraHTTPHeaders: { 'x-forwarded-for': api.ip } });
   open.push(ctx);
   const page = await ctx.newPage();
   return { page, api, errors: watchErrors(page) };
