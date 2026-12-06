@@ -3,7 +3,8 @@
 //   <backupDir>/snapshots/<stamp>/binder.db.pbe   the whole database, AES-256-GCM encrypted
 //   <backupDir>/snapshots/<stamp>/manifest.json   what the snapshot holds, with an HMAC so it cannot be edited unnoticed
 //   <backupDir>/docs/<id>.pbe                      the server's encrypted copy of each document, shared by all
-//                                                  snapshots (documents never change, so each is copied once)
+//                                                  snapshots (documents never change, so each is copied once);
+//                                                  docs/<id>-<checksum>.pbe when a restore made the id be used again
 //
 // verifyBackup() is a real restore into a scratch folder: decrypt, open, SQLite integrity check, audit-chain
 // check, and every document decrypted and compared with its SHA-256. The nightly job runs it on every new
@@ -30,7 +31,9 @@ import { verifyAuditChain, auditHead, useAuditKey } from '../security/audit.js';
 
 export interface Manifest {
   format: 1; createdAt: string; stamp: string; dbFile: string; dbSha256: string; storage: string;
-  docs: { id: number; file: string; sha256: string; origin: 'mirror' | 'files' | 'staging'; ref: string }[];
+  // plainSha: the document's own SHA-256 (as the database has it), so a later backup can tell whether docs/<id>.pbe
+  // still holds this document. Older manifests do not have it.
+  docs: { id: number; file: string; sha256: string; origin: 'mirror' | 'files' | 'staging'; ref: string; plainSha?: string }[];
   counts: Record<string, number>; auditHead: { id: number; hash: string; mac?: string } | null; hmac?: string;
   settingsFile?: string; settingsSha256?: string;
   hourly?: boolean; // a between-nightlies database snapshot
@@ -71,7 +74,7 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
     const snap = new Database(plainDb, { readonly: true });
     let rows: any[]; let counts: Record<string, number>; let head: { id: number; hash: string; mac?: string } | undefined;
     try {
-      rows = snap.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents ORDER BY id').all() as any[];
+      rows = snap.prepare('SELECT id, state, store, storage_ref, mirrored, sha256 FROM documents ORDER BY id').all() as any[];
       counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (snap.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
       head = auditHead(snap) ?? undefined;
     } finally { snap.close(); }
@@ -86,10 +89,32 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
     // again (an hourly snapshot would otherwise read every document every hour). The nightly trial restore still
     // reads and decrypts every one, so a copy damaged on disk is caught within a day.
     const known = new Map<string, string>();
+    const prevById = new Map<number, Manifest['docs'][number]>();
+    const plainOfFile = new Map<string, string>();
     const prevStamp = listSnapshots(o.backupDir).at(-1);
     if (prevStamp) {
-      try { for (const d of (JSON.parse(fs.readFileSync(path.join(snapsDir, prevStamp, 'manifest.json'), 'utf8')) as Manifest).docs) known.set(d.file, d.sha256); } catch { /* read them all */ }
+      try {
+        for (const d of (JSON.parse(fs.readFileSync(path.join(snapsDir, prevStamp, 'manifest.json'), 'utf8')) as Manifest).docs) {
+          known.set(d.file, d.sha256); prevById.set(d.id, d);
+          if (d.plainSha) plainOfFile.set(d.file, d.plainSha);
+        }
+      } catch { /* read them all */ }
     }
+    // Which backup file holds this document. Normally docs/<id>.pbe. After a restore, the database hands out again
+    // the ids of documents that were in the replaced data, and their copies are still in docs/: a new document with
+    // the same id gets a name of its own (docs/<id>-<checksum>.pbe), so it is backed up and the old copy is not
+    // taken for it.
+    const plainShaOf = (file: string): string | null => {
+      if (plainOfFile.has(file)) return plainOfFile.get(file)!;
+      try { return sha256(decryptBuffer(o.key, fs.readFileSync(path.join(o.backupDir, file)))); } catch { return null; }
+    };
+    const fileFor = (id: number, plain: string): string => {
+      const prev = prevById.get(id);
+      if (prev?.plainSha === plain && fs.existsSync(path.join(o.backupDir, prev.file))) return prev.file;
+      const base = `docs/${id}.pbe`;
+      if (!fs.existsSync(path.join(o.backupDir, base)) || plainShaOf(base) === plain) return base;
+      return `docs/${id}-${plain.slice(0, 16)}.pbe`;
+    };
     const locate = (d: any): { src: string | null; origin: Manifest['docs'][number]['origin'] } =>
       d.state === 'staged' ? { src: path.join(o.dataDir, 'staging', `${d.id}.pbe`), origin: 'staging' }
         : d.store === 'local' ? { src: path.join(o.dataDir, 'files', d.storage_ref), origin: 'files' }
@@ -100,18 +125,18 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
       let { src, origin } = locate(d);
       // Sent on to the store since the copy was taken: the same file, now in its new place.
       if (!src || !fs.existsSync(src)) {
-        const now = db.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents WHERE id = ?').get(d.id);
+        const now = db.prepare('SELECT id, state, store, storage_ref, mirrored, sha256 FROM documents WHERE id = ?').get(d.id);
         if (now) { d = now; ({ src, origin } = locate(d)); }
       }
       if (!src || !fs.existsSync(src)) continue; // reconcile reports anything missing
-      const file = `docs/${d.id}.pbe`;
+      const file = fileFor(d.id, d.sha256);
       const dest = path.join(o.backupDir, file);
       let fresh = false;
       if (!fs.existsSync(dest)) { fs.copyFileSync(src, `${dest}.part`); fs.renameSync(`${dest}.part`, dest); copied++; fresh = true; }
       const size = fs.statSync(dest).size;
       bytes += size;
       const sum = !fresh && known.get(file) ? known.get(file)! : sha256(fs.readFileSync(dest));
-      docs.push({ id: d.id, file, sha256: sum, origin, ref: d.storage_ref });
+      docs.push({ id: d.id, file, sha256: sum, origin, ref: d.storage_ref, plainSha: d.sha256 });
     }
     let settings: { settingsFile?: string; settingsSha256?: string } = {};
     if (o.serverSettings) {
