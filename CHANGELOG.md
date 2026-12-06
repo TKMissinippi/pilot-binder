@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (account lockout, Taiyo, 6 December)
+- **A lock lasts 15 minutes.** After 5 wrong passwords or codes an account is locked for 15 minutes and then opens again by itself (audit log: "was unlocked automatically after 15 minutes"). Before, it stayed locked until an admin unlocked it, so anyone who knew an admin's email could lock every admin out. An admin can still unlock it at once, a reset link still unlocks it, and every lock is still a security alert. Security test, finding 1.
+
 ### Fixed (taking access away, 6 December)
 - **Users and access:** taking a chip off (Admin, Chief Pilot, Training Captain) only counts once it is saved. Before, closing the panel or pressing a sign-in button (Sign out everywhere, Reset password), which also closes it, dropped the change without a word, so Admin looked taken off but was still there. Now an unsaved change says "Not saved yet", the sign-in buttons wait until it is saved or cancelled, and closing asks "Keep editing" or "Close without saving". Found on the beta.
 - **Beta with Microsoft 365 testing:** the `PB_BETA_M365_ADMIN` account was made admin again on every restart, so taking admin away from it lasted only until the next deploy. It is now only added when missing (first start and after a reset) and otherwise keeps the access it was given.

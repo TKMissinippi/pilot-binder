@@ -11,7 +11,7 @@ import type { EntraConfig } from '../config.js';
 import { b64url, postToken } from './oauth.js';
 import { encryptJson, decryptJson } from './crypto.js';
 import { audit } from './audit.js';
-import { createSession, AuthError } from './auth.js';
+import { createSession, AuthError, releaseExpiredLocks } from './auth.js';
 
 export interface EntraClaims { oid: string; tid: string; email: string; name: string }
 
@@ -112,6 +112,7 @@ export function linkUser(db: DB, c: EntraClaims, meta: { ip?: string } = {}): nu
     audit(db, { actorLabel: c.email || c.oid, action: 'auth.signin_failed', detail: { why: 'no binder account', via: 'entra' }, ip: meta.ip });
     throw new AuthError('You signed in with Microsoft, but you do not have a binder account yet. Ask an admin to add you.');
   }
+  if (u.status === 'locked' && releaseExpiredLocks(db, u.id)) u.status = 'active';
   if (u.status !== 'active' || (u.access_expires_at && u.access_expires_at < nowIso())) {
     audit(db, { actorId: u.id, actorLabel: c.email, action: 'auth.signin_failed', detail: { why: u.status, via: 'entra' }, ip: meta.ip });
     throw new AuthError('This binder account is not active. Ask an admin.');

@@ -7,7 +7,7 @@ export interface AuditRow { id: number; at: string; actor_label: string; action:
 
 const VERB: Record<string, string> = {
   'auth.signin': 'signed in', 'auth.signin_failed': 'failed to sign in (wrong password or unknown email)', 'auth.signout': 'signed out',
-  'auth.locked': 'was locked out after too many wrong passwords', 'auth.password_set': 'set a new password', 'auth.password_ok': 'confirmed their password',
+  'auth.locked': 'was locked out after too many wrong passwords', 'auth.lock_expired': 'was unlocked automatically after 15 minutes', 'auth.password_set': 'set a new password', 'auth.password_ok': 'confirmed their password',
   'auth.code_failed': 'entered a wrong two-step code', 'auth.entra_linked': 'linked their Microsoft account', 'auth.reset_requested': 'asked for a password reset link',
   'auth.reset_sent': 'was emailed a password reset link', 'auth.reset_send_failed': 'could not be emailed a password reset link', 'auth.reset_suppressed': 'asked for a reset link (not sent)',
   'record.created': 'added', 'record.submitted': 'sent {s} from the phone', 'record.approved': 'approved', 'record.rejected': 'sent back',

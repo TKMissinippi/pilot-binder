@@ -6,6 +6,7 @@ import { getSettings } from './settings.js';
 import { backupHealth } from './backupRun.js';
 import { openStorageIssues } from './reconcile.js';
 import { verifyAuditChain } from '../security/audit.js';
+import { releaseExpiredLocks } from '../security/auth.js';
 
 export type Tone = 'ok' | 'warn' | 'bad' | null;
 export interface ToolStatus { text: string; tone: Tone; notes?: string[] }
@@ -20,11 +21,12 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   const settings = getSettings(db);
 
   // People and access
+  releaseExpiredLocks(db); // a lock lasts 15 minutes: count only the ones still running
   const people = n(db, "SELECT COUNT(*) n FROM users WHERE status IN ('active','invited','locked')");
   const invited = n(db, "SELECT COUNT(*) n FROM users WHERE status = 'invited'");
   const locked = n(db, "SELECT COUNT(*) n FROM users WHERE status = 'locked'");
   out['/users'] = locked
-    ? { text: `${plural(locked, 'person')} locked out`, tone: 'warn', notes: [`${plural(locked, 'person is', 'people are')} locked out after wrong passwords. Unlock them in Users and access.`] }
+    ? { text: `${plural(locked, 'person')} locked out`, tone: 'warn', notes: [`${plural(locked, 'person is', 'people are')} locked out after wrong passwords. Each opens again by itself after 15 minutes; unlock sooner in Users and access.`] }
     : { text: `${plural(people, 'person', 'people')}${invited ? ` · ${invited} invited` : ''}`, tone: null };
   const admins = n(db, "SELECT COUNT(*) n FROM users u WHERE u.status IN ('active','invited','locked') AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'admin'))");
   out['/who-can'] = { text: `${plural(admins, 'person', 'people')} with admin access`, tone: null };
