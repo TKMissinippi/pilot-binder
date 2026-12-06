@@ -3,7 +3,8 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, Holds, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
 import { effectiveIds } from '../tags';
-import { fmt, fmtTime, daysText, Flash, takeFlash, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
+import { RemoveModal } from './Remove';
+import { fmt, fmtTime, daysText, Flash, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
 import type { Page } from '../../../pilot/src/scan/image';
@@ -20,10 +21,11 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const [view, setView] = useState<'list' | 'book'>(() => (localStorage.getItem(viewKey) === 'book' ? 'book' : 'list'));
   const pickView = (v: 'list' | 'book') => { setView(v); localStorage.setItem(viewKey, v); };
   const [flash, setFlash] = useState<string | null>(takeFlash);
-  const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'offboard' } | { kind: 'na'; item: BinderItem }>(null);
+  const [modal, setModal] = useState<null | { kind: 'record'; item: BinderItem; replaces?: Correcting } | { kind: 'history'; item: BinderItem } | { kind: 'tags' } | { kind: 'remove' } | { kind: 'na'; item: BinderItem }>(null);
   const sync = useAction();
   const reinstate = useAction();
   const admin = me.role === 'admin';
+  const isAdmin = me.roles.includes('admin');
 
   if (!b.data) return <Loading error={b.error} />;
   const p = b.data;
@@ -52,8 +54,9 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           {canSign && p.status === 'active' && <button className="btn" onClick={() => navigate(`/pilots/${pilotId}/check`)}>Sign a check form</button>}
           {admin && p.status === 'active' && <button className="btn" onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
           {p.can.offboard && (p.status === 'active'
-            ? <button className="btn danger" onClick={() => setModal({ kind: 'offboard' })}>Offboard</button>
+            ? <button className="btn danger" onClick={() => setModal({ kind: 'remove' })}>Remove…</button>
             : <button className="btn" disabled={reinstate.busy} onClick={async () => { if (await reinstate.run(() => api.post(`/pilots/${pilotId}/reinstate`))) done(`${p.name} reinstated.`); }}>Reinstate</button>)}
+          {isAdmin && p.status === 'offboarded' && <button className="btn danger" onClick={() => setModal({ kind: 'remove' })}>Permanently delete…</button>}
         </div>
       </section>
       {p.syncPending.length > 0 && (
@@ -99,7 +102,9 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} canCorrect={canEnter && p.status === 'active'} onCorrect={(r) => setModal({ kind: 'record', item: modal.item, replaces: r })} onClose={() => setModal(null)} />}
       {modal?.kind === 'tags' && <TagsModal pilotId={pilotId} given={given.map((t) => t.id)} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'na' && <NaModal pilotId={pilotId} pilot={p.name} item={modal.item} onClose={() => setModal(null)} onDone={done} />}
-      {modal?.kind === 'offboard' && <OffboardModal pilotId={pilotId} name={p.name} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.kind === 'remove' && <RemoveModal kind="pilot" id={pilotId} name={p.name} isAdmin={isAdmin}
+        archive={p.status === 'active' ? { pilotId } : null} onClose={() => setModal(null)} onArchived={done}
+        onDeleted={(m) => { flashNext(m); navigate('/library'); }} />}
     </>
   );
 }
@@ -424,25 +429,6 @@ function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given
         </div>
       )}
       <div className="row"><button className="btn primary" disabled={busy || ambiguous} onClick={save}>Save tags</button><button className="btn" onClick={onClose}>Cancel</button></div>
-    </Modal>
-  );
-}
-
-function OffboardModal({ pilotId, name, onClose, onDone }: { pilotId: number; name: string; onClose: () => void; onDone: (m: string) => void }) {
-  const [reason, setReason] = useState('');
-  const [date, setDate] = useState(todayIso());
-  const { busy, err, run } = useAction();
-  async function go() {
-    const r = await run(() => api.post<{ foldersMoved: boolean }>(`/pilots/${pilotId}/offboard`, { reason, date }));
-    if (r) onDone(`${name} offboarded. Their sign-in is off and the binder is read-only in the archive.${r.foldersMoved ? '' : ' The SharePoint folder move will be retried; see Admin settings.'}`);
-  }
-  return (
-    <Modal title={`Offboard ${name}`} onClose={onClose}>
-      {err && <div className="flash err">{err}</div>}
-      <p className="small" style={{ margin: 0 }}>Nothing is deleted. Their account is turned off right away, and the binder is kept read-only for Transport Canada audits. You can reinstate them later.</p>
-      <label className="field"><span>Last day</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-      <label className="field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Resigned" /></label>
-      <div className="row"><button className="btn danger" disabled={busy || !reason} onClick={go}>Offboard</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }

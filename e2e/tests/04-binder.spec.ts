@@ -101,10 +101,12 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await (await anon()).post('/auth/redeem', { token: invite.split('#')[1], password: 'Pilot passphrase 2026!' });
   const pilot = await signIn(email, 'Pilot passphrase 2026!');
   expect((await pilot.get('/my/binder')).items.length).toBe(planned);
-  await page.getByRole('button', { name: 'Offboard' }).click();
-  const off = page.getByRole('dialog', { name: `Offboard ${name}` });
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  const off = page.getByRole('dialog', { name: `Remove ${name}` });
+  await expect(off).toContainText(`Would you like ${name} archived or permanently deleted?`);
+  await off.getByRole('radio', { name: /Archive \(recommended\)/ }).click();
   await off.getByLabel('Reason').fill('Resigned');
-  await off.getByRole('button', { name: 'Offboard' }).click();
+  await off.getByRole('button', { name: `Archive ${name}` }).click();
   await expect(page.getByText('This binder is frozen and kept read-only for audits.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add record' })).toHaveCount(0);
   expect((await pilot.call('GET', '/my/binder')).status).toBe(401);

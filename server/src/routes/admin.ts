@@ -28,6 +28,10 @@ import { AREAS, LEVEL_ROLES, RULES, describeLevels, setLevels, levelReader, pers
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
 import { dismissRestoreReport } from '../lib/afterRestore.js';
 import path from 'node:path';
+import argon2 from 'argon2';
+import { decryptText } from '../security/crypto.js';
+import { verifyTotp } from '../security/totp.js';
+import { removalCheck, deleteNow, eraseNow, removeErasedFiles, type Person } from '../lib/removal.js';
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
 type Role = z.infer<typeof Role>;
@@ -45,13 +49,13 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/users', async (req) => {
     g.allow(req, 'users.manage');
     const rows = db.prepare(`SELECT u.id, u.email, u.name, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.invite_expires_at, u.password_hash IS NOT NULL AS has_password, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id, p.status AS pilot_status
-      FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all() as any[];
+      FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.erased_at IS NULL ORDER BY u.name`).all() as any[];
     const graph = loadTagGraph(db);
     return rows.map(({ pilot_status, ...u }) => {
       const acc = accessOf(db, u.id);
       const actor = makeActor({ id: u.id, name: u.name, ...acc, pilotId: u.pilot_id });
       return {
-        ...u, role: actor.role, roles: actor.roles, fleets: actor.fleets, fleet: actor.fleets[0] ?? null,
+        ...u, role: actor.role, roles: actor.roles, fleets: actor.fleets, fleet: actor.fleets[0] ?? null, pilot_offboarded: pilot_status === 'offboarded' ? 1 : 0,
         // What a pilot flies, from their tags: changed in their binder, where it also changes what training they need.
         positions: u.pilot_id != null && pilot_status === 'active' ? positionsOf(graph, pilotEffectiveTags(db, u.pilot_id, graph)).map((t) => t.name).sort() : [],
       };
@@ -114,7 +118,7 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'users.manage');
     const level = levelReader(db);
     const rows = db.prepare(`SELECT u.id, u.name, u.email, u.status, u.access_expires_at, u.last_login_at, p.id AS pilot_id, p.status AS pilot_status
-      FROM users u LEFT JOIN pilots p ON p.user_id = u.id ORDER BY u.name`).all() as { id: number; name: string; email: string; status: string; access_expires_at: string | null; last_login_at: string | null; pilot_id: number | null; pilot_status: string | null }[];
+      FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.erased_at IS NULL ORDER BY u.name`).all() as { id: number; name: string; email: string; status: string; access_expires_at: string | null; last_login_at: string | null; pilot_id: number | null; pilot_status: string | null }[];
     return {
       areas: AREAS,
       rules: RULES.map((r) => ({ key: r.key, area: r.area, label: r.label })),
@@ -239,6 +243,60 @@ export async function adminRoutes(app: FastifyInstance) {
     g.log(req, 'user.sessions_revoked', 'user', id);
     return { ok: true };
   });
+
+  // ---------- Remove a person: archive, or permanently delete (lib/removal.ts) ----------
+  // Archive is the existing offboarding (pilots) or turning the account off (staff). Permanent delete is for admins
+  // only, and they confirm it with their own password, or their authenticator code when they sign in with Microsoft.
+  const confirmWith = (userId: number): 'password' | 'code' | null => {
+    const me = db.prepare('SELECT password_hash, totp_enabled, totp_secret_enc FROM users WHERE id = ?').get(userId) as { password_hash: string | null; totp_enabled: number; totp_secret_enc: string | null } | undefined;
+    return me?.password_hash ? 'password' : me?.totp_enabled && me.totp_secret_enc ? 'code' : null;
+  };
+  const adminOnly = (req: any) => {
+    const a = g.allow(req, 'users.manage');
+    if (!a.roles.includes('admin')) throw new HttpError(403, 'Only an admin can permanently delete someone.');
+    return a;
+  };
+  const personOf = (req: any, kind: 'user' | 'pilot'): Person => (kind === 'user' ? { userId: idParam(req), pilotId: null } : { userId: null, pilotId: idParam(req) });
+  for (const kind of ['user', 'pilot'] as const) {
+    app.get(`/${kind}s/:id/removal`, async (req) => {
+      const a = adminOnly(req);
+      const c = removalCheck(db, personOf(req, kind), a.id);
+      if (!c) throw new HttpError(404, kind === 'user' ? 'No such user' : 'No such pilot');
+      return { ...c, confirmWith: confirmWith(a.id) };
+    });
+    app.post(`/${kind}s/:id/delete`, { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req) => {
+      const a = adminOnly(req);
+      const b = z.object({ password: z.string().max(256).optional(), code: z.string().max(12).optional() }).parse(req.body ?? {});
+      const person = personOf(req, kind);
+      if (!removalCheck(db, person, a.id)) throw new HttpError(404, kind === 'user' ? 'No such user' : 'No such pilot');
+      // Confirm it is really the admin at the keyboard, before anything is changed.
+      const how = confirmWith(a.id);
+      const me = db.prepare('SELECT password_hash, totp_secret_enc FROM users WHERE id = ?').get(a.id) as { password_hash: string | null; totp_secret_enc: string | null };
+      let ok = false;
+      if (how === 'password') ok = !!b.password && await argon2.verify(me.password_hash!, b.password).catch(() => false);
+      else if (how === 'code') ok = !!b.code && verifyTotp(decryptText(key, me.totp_secret_enc!), b.code.replace(/\s/g, ''));
+      else throw new HttpError(400, 'Your account has no password or authenticator code to confirm with. Set up two-step sign-in first.');
+      if (!ok) {
+        g.log(req, 'person.delete_not_confirmed', kind, idParam(req), { via: how });
+        throw new HttpError(403, how === 'password' ? 'That password is not right. Nothing was deleted.' : 'That code is not right. Nothing was deleted.');
+      }
+      // Checked again after the wait: something may have been filed meanwhile.
+      const c = removalCheck(db, person, a.id)!;
+      if (c.mode === 'refused' || c.mode === 'wait') throw new HttpError(409, c.why);
+      const detail = { name: c.name, userId: c.userId, pilotId: c.pilotId, how: c.mode === 'delete' ? 'nothing on file' : 'after the keeping period', onFile: c.onFile, confirmedWith: how };
+      const entity = c.pilotId != null ? 'pilot' : 'user';
+      const entityId = c.pilotId ?? c.userId!;
+      db.transaction(() => {
+        if (c.mode === 'delete') deleteNow(db, c); else eraseNow(db, key, c);
+        g.log(req, c.mode === 'delete' ? 'person.deleted' : 'person.erased', entity, entityId, detail); // saved with the change
+      })();
+      let files = { removed: 0, failed: 0 };
+      if (c.mode === 'erase' && c.pilotId != null) {
+        try { files = await removeErasedFiles(db, ctx.docs, c.pilotId); } catch (e) { req.log.warn(e, 'removing erased files failed; the storage check tries again'); }
+      }
+      return { ok: true, mode: c.mode, filesRemoved: files.removed, filesLeft: files.failed };
+    });
+  }
 
   // ---------- Sections, tags, training descriptors ----------
   app.get('/sections', async (req) => { g.allow(req, 'pilots.list'); return db.prepare('SELECT * FROM sections ORDER BY num').all(); });
