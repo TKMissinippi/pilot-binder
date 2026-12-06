@@ -6,6 +6,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ### Fixed (phone tab bar size, 6 December)
 - The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
+
 ### Fixed (back-scan review, 5 December)
 - **A weak guess is no longer picked as the training item.** A one-word item name matched any page with that word on it, and was picked for you: a check form with an "Examiner signature" line came up as the "Signature" item, ready to file. The item is now picked only when its name reads as the document's title (two or more words in a row, or a one-word name on one of the first lines of the page). A weaker guess shows as a hint and the box stays on "None".
 - **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.
