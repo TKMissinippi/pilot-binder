@@ -12,6 +12,7 @@ import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js'
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags, positionsOf } from '../lib/tags.js';
 import { recalcMedicals } from '../lib/records.js';
+import { requirementsView, reviewChanges, saveChanges, RequirementsError } from '../lib/requirements.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
@@ -314,6 +315,36 @@ export async function adminRoutes(app: FastifyInstance) {
     })();
     g.log(req, 'tag.deleted', 'tag', id, { name: t.name, pilots, items, pilotsChanged: changes.size });
     return { ok: true, pilotsChanged: changes.size };
+  });
+
+  // ---------- What each tag requires (lib/requirements.ts) ----------
+  const Changes = z.array(z.object({ itemId: z.number().int(), any: z.array(z.number().int()).max(50), all: z.array(z.number().int()).max(10) })).min(1).max(500);
+  const reqErr = <T>(f: () => T): T => { try { return f(); } catch (e) { if (e instanceof RequirementsError) throw new HttpError(e.status, e.message); throw e; } };
+  // Read by chief pilots too; saving is admin only.
+  app.get('/tags/requirements', async (req) => { g.allow(req, 'pilots.list'); return requirementsView(db); });
+  app.post('/tags/requirements/review', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = z.object({ changes: Changes }).parse(req.body);
+    return reqErr(() => reviewChanges(db, b.changes));
+  });
+  app.put('/tags/requirements', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = z.object({ changes: Changes, expect: z.string().min(8).max(64), scope: z.string().max(80).nullable().optional(), undoOf: z.number().int().optional() }).parse(req.body);
+    const r = reqErr(() => saveChanges(db, b.changes, b.expect, b.scope ?? null));
+    g.log(req, 'tag.requirements_changed', undefined, undefined, {
+      scope: b.scope ?? null, undoOf: b.undoOf ?? null, reason: r.reason, pilotsChanged: r.pilotsChanged, archived: r.archived, autoSync: r.review.autoSync,
+      items: r.review.items.map((i) => ({ itemId: i.itemId, name: i.name, before: { any: i.before.any, all: i.before.all }, after: { any: i.after.any, all: i.after.all } })),
+    });
+    return { ok: true, pilotsChanged: r.pilotsChanged, archived: r.archived, autoSync: r.review.autoSync, reason: r.reason };
+  });
+  // The last ten requirement changes, each with what Undo would send (the reverse, reviewed like any change).
+  app.get('/tags/requirements/history', async (req) => {
+    g.allow(req, 'pilots.list');
+    const rows = db.prepare("SELECT * FROM audit_log WHERE action = 'tag.requirements_changed' ORDER BY id DESC LIMIT 10").all() as AuditRow[];
+    return rows.map((r) => {
+      const d = JSON.parse(r.detail ?? '{}');
+      return { id: r.id, at: r.at, text: auditSentence(db, r), undo: (d.items ?? []).map((i: any) => ({ itemId: i.itemId, any: i.before.any, all: i.before.all })), undoOf: d.undoOf ?? null };
+    });
   });
 
   app.get('/training', async (req) => {

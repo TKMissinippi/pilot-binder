@@ -30,6 +30,7 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   out['/tags'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM tags'), 'tag')} · ${plural(positions, 'position')}`, tone: null };
 
   // Training
+  out['/requirements'] = { text: `${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined' AND category = 'Position'"), 'position')} · ${plural(n(db, "SELECT COUNT(*) n FROM audit_log WHERE action = 'tag.requirements_changed'"), 'change')} saved`, tone: null };
   out['/training'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM training_items WHERE active = 1'), 'item')} in use`, tone: null };
   out['/integrations'] = aerostudies(db);
   const published = n(db, "SELECT COUNT(*) n FROM form_templates WHERE status = 'published'");

@@ -10,7 +10,7 @@ const pilotBuilt = fs.existsSync(path.resolve(STATE, '..', '..', 'pilot', 'dist'
 
 test('a pilot signing in at the main address is sent to the phone app', async ({ browser }) => {
   test.skip(!pilotBuilt, 'phone app not built');
-  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
+  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block', viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
   const page = await ctx.newPage();
   await page.goto('/');
   await page.getByLabel('Email').fill(pilotEmail(6));
