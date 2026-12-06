@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { ItemKind, Section, TagInfo, TrainingItem } from '../types';
+import type { ItemKind, Section, TagInfo, TrainingItem, ValidityRule } from '../types';
 import { ReviewItems, type Review, type Scope } from './Requirements';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
 import { carsEssential } from '../cars';
@@ -11,6 +11,7 @@ const RULES: [string, string][] = [['recurrent', 'Months from completion'], ['me
 export function Training() {
   const items = useLoad(() => api.get<TrainingItem[]>('/training'));
   const kinds = useLoad(() => api.get<ItemKind[]>('/item-kinds'));
+  const rules = useLoad(() => api.get<ValidityRule[]>('/validity-rules'));
   const [kindF, setKindF] = useState('');
   const [kindsOpen, setKindsOpen] = useState(false);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
@@ -21,7 +22,7 @@ export function Training() {
   const [edit, setEdit] = useState<TrainingItem | 'new' | null>(null);
   const [picking, setPicking] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
-  if (!items.data || !tags.data || !sections.data || !kinds.data) return <Loading error={items.error ?? tags.error ?? sections.error ?? kinds.error} />;
+  if (!items.data || !tags.data || !sections.data || !kinds.data || !rules.data) return <Loading error={items.error ?? tags.error ?? sections.error ?? kinds.error ?? rules.error} />;
   const tn = (id: number) => tags.data!.find((t) => t.id === id)?.name ?? '?';
   const list = items.data.filter((i) => (!q || i.name.toLowerCase().includes(q.toLowerCase())) && (!sec || String(i.section_id) === sec) && (!tagF || [...i.anyTags, ...i.allTags].includes(Number(tagF))) && (!kindF || String(i.kind_id ?? '') === kindF));
   return (
@@ -59,7 +60,7 @@ export function Training() {
       </section>
       {picking && <EssentialPicker items={items.data} onClose={() => setPicking(false)} onDone={(m) => { setPicking(false); setFlash(m); items.reload(); }} />}
       {kindsOpen && <KindsEditor kinds={kinds.data} onClose={() => setKindsOpen(false)} onChanged={() => kinds.reload()} />}
-      {edit && <ItemEditor item={edit === 'new' ? null : edit} all={items.data} tags={tags.data} sections={sections.data} kinds={kinds.data} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setFlash(m); items.reload(); }} />}
+      {edit && <ItemEditor item={edit === 'new' ? null : edit} all={items.data} tags={tags.data} sections={sections.data} kinds={kinds.data} rules={rules.data} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setFlash(m); items.reload(); rules.reload(); }} />}
     </>
   );
 }
@@ -209,14 +210,20 @@ function WhoNeedsChips({ any, all, tags, onChange }: { any: number[]; all: numbe
   );
 }
 
-function ItemEditor({ item, all, tags, sections, kinds, onClose, onDone }: { item: TrainingItem | null; all: TrainingItem[]; tags: TagInfo[]; sections: Section[]; kinds: ItemKind[]; onClose: () => void; onDone: (m: string) => void }) {
+function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }: { item: TrainingItem | null; all: TrainingItem[]; tags: TagInfo[]; sections: Section[]; kinds: ItemKind[]; rules: ValidityRule[]; onClose: () => void; onDone: (m: string) => void }) {
   const [b, setB] = useState({
     name: item?.name ?? '', sectionId: item?.section_id ?? sections[0]?.id, rule: item?.rule ?? 'recurrent', months: item?.months ?? 12, strict: item?.strict ?? false,
     essential: item?.essential ?? true, personal: item?.personal ?? false, active: item?.active ?? true, manualRef: item?.manual_ref ?? '', notes: item?.notes ?? '',
     anyTags: item?.anyTags ?? [] as number[], allTags: item?.allTags ?? [] as number[], alternates: item?.alternates ?? [] as number[],
     suppliedBy: item?.suppliedBy ?? null as 'pilot' | 'office' | null,
     kindId: item?.kind_id ?? null as number | null, description: item?.description ?? '',
+    validityRuleId: item?.validity_rule_id ?? (rules.find((r) => r.name === '12 months, to the end of the month') ?? rules.find((r) => !r.fixed) ?? rules[0])?.id ?? null as number | null,
   });
+  /** The rule that matches an expiry rule and months, as a kind's defaults give them: a company rule with the
+   *  Settings window and the 24-month lapse, or the fixed rule. */
+  const ruleFor = (rule: string, months: number | null) => rules.find((r) => (rule === 'recurrent'
+    ? !r.fixed && r.unit === 'months' && r.n === months && r.ends === 'end_of_month' && r.windowDays == null && r.lapseMonths === 24 : r.fixed === rule))?.id ?? null;
+  const vr = rules.find((r) => r.id === b.validityRuleId) ?? null;
   const [preview, setPreview] = useState<{ gain: string[]; lose: string[]; keep: number } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const { busy, err, run } = useAction();
@@ -230,7 +237,8 @@ function ItemEditor({ item, all, tags, sections, kinds, onClose, onDone }: { ite
   function pickKind(id: number | null) {
     const k = kinds.find((x) => x.id === id);
     if (item || !k) return setB({ ...b, kindId: id });
-    setB({ ...b, kindId: id, ...(k.personal != null ? { personal: k.personal } : {}), ...(k.suppliedBy ? { suppliedBy: k.suppliedBy } : {}), ...(k.rule ? { rule: k.rule } : {}), ...(k.rule === 'recurrent' && k.months ? { months: k.months } : {}) });
+    const r = k.rule ? ruleFor(k.rule, k.months) : null;
+    setB({ ...b, kindId: id, ...(k.personal != null ? { personal: k.personal } : {}), ...(k.suppliedBy ? { suppliedBy: k.suppliedBy } : {}), ...(r ? { validityRuleId: r } : {}) });
   }
   async function save(reviewed = false) {
     // Changing who needs an existing item shows the same review as "What each tag requires" first.
@@ -239,7 +247,8 @@ function ItemEditor({ item, all, tags, sections, kinds, onClose, onDone }: { ite
       if (r) setReview(r);
       return;
     }
-    const body = { ...b, months: b.rule === 'recurrent' ? Number(b.months) : null, manualRef: b.manualRef || null, notes: b.notes || null, description: b.description.trim() || null };
+    const cols = vr ? vr.columns : { rule: b.rule, months: b.rule === 'recurrent' ? Number(b.months) : null, strict: b.strict };
+    const body = { ...b, ...cols, validityRuleId: vr?.id, manualRef: b.manualRef || null, notes: b.notes || null, description: b.description.trim() || null };
     const r = await run(() => (item ? api.put<{ pilotsChanged: number }>(`/training/${item.id}`, body) : api.post<{ pilotsChanged: number }>('/training', body)));
     if (r) onDone(`"${b.name}" saved. ${r.pilotsChanged} pilots' binders changed.`);
   }
@@ -274,11 +283,12 @@ function ItemEditor({ item, all, tags, sections, kinds, onClose, onDone }: { ite
       </label>
       <label className="check small"><input type="checkbox" checked={b.active} onChange={(e) => setB({ ...b, active: e.target.checked })} /> In use</label>
       <h3 style={{ margin: 0 }}>How long it lasts</h3>
-      <div className="split">
-        <label className="field"><span>Expiry rule</span><select value={b.rule} onChange={(e) => setB({ ...b, rule: e.target.value })}>{RULES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-        {b.rule === 'recurrent' && <label className="field"><span>Months</span><input type="number" min={1} max={240} value={b.months} onChange={(e) => setB({ ...b, months: Number(e.target.value) })} /></label>}
-      </div>
-      {b.rule === 'recurrent' && <label className="check small"><input type="checkbox" checked={b.strict} onChange={(e) => setB({ ...b, strict: e.target.checked })} /> Strict: expires on the exact day (otherwise the 1st of the month after, with the 90-day renewal window)</label>}
+      <label className="field"><span>Validity rule <span className="hint">make or change rules in Admin tools, Validity rules</span></span>
+        <select value={b.validityRuleId ?? ''} onChange={(e) => setB({ ...b, validityRuleId: Number(e.target.value) })}>
+          <optgroup label="Fixed">{rules.filter((r) => r.fixed).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
+          <optgroup label="Company rules">{rules.filter((r) => !r.fixed).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
+        </select></label>
+      {vr && <div className="small muted" data-testid="rule-sentence">{vr.sentence}</div>}
       <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Essential certificate: the pilot can't be rostered when it is expired or missing</label>
       <h3 style={{ margin: 0 }}>Who needs it</h3>
       <WhoNeedsChips any={b.anyTags} all={b.allTags} tags={tags} onChange={(v) => setB({ ...b, anyTags: v.any, allTags: v.all })} />

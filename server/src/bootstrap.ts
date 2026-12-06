@@ -11,6 +11,7 @@ import { seedFormTemplates } from './lib/forms.js';
 import { seedTags } from './lib/tags.js';
 import { applyCatalogUpdates } from './lib/catalogUpdates.js';
 import { fillKinds } from './lib/itemKinds.js';
+import { linkRules } from './lib/validityRules.js';
 import type { AppContext } from './context.js';
 import { makeScanner } from './lib/scan.js';
 import { makeBatchFiles } from './lib/backscan.js';
@@ -25,6 +26,7 @@ export function seedDefaults(db: DB) {
   seedFormTemplates(db);
   applyCatalogUpdates(db);
   fillKinds(db);
+  linkRules(db);
 }
 
 export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store?: DocumentStore } = {}): AppContext {

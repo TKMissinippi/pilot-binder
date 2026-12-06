@@ -1,4 +1,7 @@
 // Admin-only areas: users and access, tags, training descriptors, settings, reminders, audit log, storage health.
+import { computeExpiry, RuleError, type RuleKind } from '../rules/engine.js';
+import { recalcRule } from '../lib/records.js';
+import { columnsFor, getRule, listRules, paramsOf, ruleForColumns, setItemRule, syncItemsOfRule } from '../lib/validityRules.js';
 import { listKinds } from '../lib/itemKinds.js';
 import { accountReadyEmail, microsoftOnly } from '../lib/invites.js';
 import { heldBack, heldWhy } from '../lib/mailer.js';
@@ -374,15 +377,15 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.get('/training', async (req) => {
     g.allow(req, 'pilots.list');
-    const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name, k.name AS kind_name,
+    const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name, k.name AS kind_name, v.name AS validity_rule_name,
       (SELECT COUNT(*) FROM assignments a WHERE a.item_id = i.id AND a.status = 'active') AS assigned
-      FROM training_items i JOIN sections s ON s.id = i.section_id LEFT JOIN item_kinds k ON k.id = i.kind_id ORDER BY s.num, i.name`).all() as any[];
+      FROM training_items i JOIN sections s ON s.id = i.section_id LEFT JOIN item_kinds k ON k.id = i.kind_id LEFT JOIN validity_rules v ON v.id = i.validity_rule_id ORDER BY s.num, i.name`).all() as any[];
     const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
     const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
     const altQ = db.prepare('SELECT alt_item_id FROM item_alternates WHERE item_id = ?');
     const cat = loadCatalog(db);
     return items.map((i) => ({
-      ...i, strict: !!i.strict, essential: !!i.essential, personal: !!i.personal, active: !!i.active, ruleLabel: ruleLabel(i.rule, i.months, !!i.strict),
+      ...i, strict: !!i.strict, essential: !!i.essential, personal: !!i.personal, active: !!i.active, ruleLabel: i.validity_rule_name ?? ruleLabel(i.rule, i.months, !!i.strict),
       suppliedBy: i.supplied_by ?? null, suppliedByAuto: cat.office.has(i.id) ? 'office' : defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.section_num }),
       anyTags: (anyQ.all(i.id) as any[]).map((r) => r.tag_id), allTags: (allQ.all(i.id) as any[]).map((r) => r.tag_id),
       alternates: (altQ.all(i.id) as any[]).map((r) => r.alt_item_id),
@@ -395,6 +398,8 @@ export async function adminRoutes(app: FastifyInstance) {
     manualRef: z.string().max(200).nullable().optional(), notes: z.string().max(2000).nullable().optional(), active: z.boolean().default(true),
     // What kind of thing it is (Licence or permit, Medical...), and what it is and what to send, shown to pilots and approvers.
     kindId: z.number().int().nullable().optional(), description: z.string().max(600).nullable().optional(),
+    // How long it lasts (Validity rules). Without it, the rule matching rule, months and strict is used.
+    validityRuleId: z.number().int().optional(),
     // Who files it: null works it out from the item (lib/binder.ts defaultSuppliedBy).
     suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
     anyTags: z.array(z.number().int()).default([]), allTags: z.array(z.number().int()).default([]), alternates: z.array(z.number().int()).default([]),
@@ -402,6 +407,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   function saveItem(id: number | null, b: z.infer<typeof ItemBody>) {
     if (b.kindId != null && !db.prepare('SELECT 1 FROM item_kinds WHERE id = ?').get(b.kindId)) throw new HttpError(400, 'No such kind');
+    if (b.validityRuleId != null && !getRule(db, b.validityRuleId)) throw new HttpError(400, 'No such validity rule');
+    const linked = id == null ? null : (db.prepare('SELECT v.* FROM training_items i JOIN validity_rules v ON v.id = i.validity_rule_id WHERE i.id = ?').get(id) as any);
     return db.transaction(() => {
       if (id == null) {
         id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active, supplied_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
@@ -414,6 +421,14 @@ export async function adminRoutes(app: FastifyInstance) {
       // Kind and description are only changed when sent, so older callers (the essential-certificates picker) keep them.
       if (b.kindId !== undefined) db.prepare('UPDATE training_items SET kind_id = ? WHERE id = ?').run(b.kindId, id);
       if (b.description !== undefined) db.prepare('UPDATE training_items SET description = ? WHERE id = ?').run(b.description?.trim() || null, id);
+      // The validity rule: the one chosen; else the item keeps its rule while rule, months and strict still say the
+      // same (the essential-certificates picker and the recover screen send those); else the rule that matches them.
+      if (b.validityRuleId != null) setItemRule(db, id!, b.validityRuleId);
+      else {
+        const c = linked ? columnsFor({ fixed: linked.fixed, n: linked.n, unit: linked.unit, ends: linked.ends }) : null;
+        if (c && c.rule === b.rule && (c.rule !== 'recurrent' || (c.months === (b.months ?? null) && c.strict === b.strict))) setItemRule(db, id!, linked.id);
+        else { const r = ruleForColumns(db, { rule: b.rule, months: b.months ?? null, strict: b.strict }); if (r) setItemRule(db, id!, r); else db.prepare('UPDATE training_items SET validity_rule_id = NULL WHERE id = ?').run(id); }
+      }
       const ins = (t: string, col: string, vals: number[]) => { const s = db.prepare(`INSERT OR IGNORE INTO ${t} (item_id, ${col}) VALUES (?, ?)`); for (const v of vals) if (v !== id) s.run(id, v); };
       ins('item_any_tags', 'tag_id', b.anyTags); ins('item_all_tags', 'tag_id', b.allTags); ins('item_alternates', 'alt_item_id', b.alternates);
       const changes = resync(`Training item "${b.name}" ${id == null ? 'created' : 'changed'}`);
@@ -475,6 +490,90 @@ export async function adminRoutes(app: FastifyInstance) {
     db.prepare('DELETE FROM item_kinds WHERE id = ?').run(id);
     g.log(req, 'item_kind.deleted', 'item_kind', id, k);
     return { ok: true };
+  });
+
+  // ---------- Validity rules: how long each item lasts ----------
+  const window = () => getSettings(db).renewalWindowDays;
+  app.get('/validity-rules', async (req) => { g.allow(req, 'pilots.list'); return listRules(db, window()); });
+  const RuleBody = z.object({
+    name: z.string().trim().min(1).max(80), countsFrom: z.enum(['completion', 'issue']).default('completion'),
+    n: z.number().int().min(1).max(3650), unit: z.enum(['months', 'years', 'days']), ends: z.enum(['end_of_month', 'same_day']),
+    windowDays: z.number().int().min(0).max(365).nullable().default(null), lapseMonths: z.number().int().min(0).max(240).default(24),
+  }).refine((b) => (b.unit === 'months' ? b.n <= 240 : b.unit === 'years' ? b.n <= 20 : true), { message: 'That cycle is too long', path: ['n'] });
+  const ruleRow = (id: number) => listRules(db, window()).find((r) => r.id === id)!;
+  const nameTaken = (name: string, id = 0) => !!db.prepare('SELECT 1 FROM validity_rules WHERE lower(name) = lower(?) AND id != ?').get(name, id);
+  app.post('/validity-rules', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = RuleBody.parse(req.body);
+    if (nameTaken(b.name)) throw new HttpError(409, 'A rule with that name exists.');
+    const id = Number(db.prepare('INSERT INTO validity_rules (name, counts_from, n, unit, ends, window_days, lapse_months, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(b.name, b.countsFrom, b.n, b.unit, b.ends, b.windowDays, b.lapseMonths, new Date().toISOString()).lastInsertRowid);
+    g.log(req, 'validity_rule.created', 'validity_rule', id, b);
+    return ruleRow(id);
+  });
+  app.post('/validity-rules/:id/duplicate', async (req) => {
+    g.allow(req, 'training.manage');
+    const r = getRule(db, idParam(req));
+    if (!r || r.fixed) throw new HttpError(r ? 409 : 404, r ? 'Fixed rules are not copied. Make a company rule instead.' : 'No such rule');
+    let name = `${r.name} (copy)`;
+    for (let k = 2; nameTaken(name); k++) name = `${r.name} (copy ${k})`;
+    const id = Number(db.prepare('INSERT INTO validity_rules (name, counts_from, n, unit, ends, window_days, lapse_months, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(name, r.countsFrom, r.n, r.unit, r.ends, r.windowDays, r.lapseMonths, new Date().toISOString()).lastInsertRowid);
+    g.log(req, 'validity_rule.created', 'validity_rule', id, { copyOf: r.id, name });
+    return ruleRow(id);
+  });
+  // Changing a rule in use: approved records keep their dates; new records use the new rule. With recalc ticked,
+  // each current record that would now get a different date is queued as a correction for someone to approve.
+  app.put('/validity-rules/:id', async (req) => {
+    g.allow(req, 'training.manage');
+    const id = idParam(req);
+    const before = listRules(db, window()).find((r) => r.id === id);
+    if (!before) throw new HttpError(404, 'No such rule');
+    if (before.fixed) throw new HttpError(409, `"${before.name}" is fixed and can't be changed.`);
+    const b = RuleBody.parse(req.body);
+    const recalc = z.object({ recalc: z.boolean().default(false) }).parse(req.body ?? {}).recalc;
+    if (nameTaken(b.name, id)) throw new HttpError(409, 'A rule with that name exists.');
+    const out = db.transaction(() => {
+      db.prepare('UPDATE validity_rules SET name=?, counts_from=?, n=?, unit=?, ends=?, window_days=?, lapse_months=?, updated_at=? WHERE id=?')
+        .run(b.name, b.countsFrom, b.n, b.unit, b.ends, b.windowDays, b.lapseMonths, new Date().toISOString(), id);
+      syncItemsOfRule(db, id);
+      return { queued: recalc ? recalcRule(db, key, id, `the validity rule "${b.name}" changed`, req.actor!.id) : 0 };
+    })();
+    g.log(req, 'validity_rule.updated', 'validity_rule', id, { before, after: b, items: before.items, records: before.records, queued: out.queued });
+    return { ...ruleRow(id), queued: out.queued };
+  });
+  app.delete('/validity-rules/:id', async (req) => {
+    g.allow(req, 'training.manage');
+    const id = idParam(req);
+    const r = listRules(db, window()).find((x) => x.id === id);
+    if (!r) throw new HttpError(404, 'No such rule');
+    if (r.fixed) throw new HttpError(409, `"${r.name}" is fixed and can't be deleted.`);
+    if (r.items) throw new HttpError(409, `${r.items} ${r.items === 1 ? 'item uses' : 'items use'} this rule. Duplicate it, point the items at the copy, then delete.`);
+    db.prepare('DELETE FROM validity_rules WHERE id = ?').run(id);
+    g.log(req, 'validity_rule.deleted', 'validity_rule', id, r);
+    return { ok: true };
+  });
+  // Test a date: the real engine, with the rule as saved or as being edited.
+  app.post('/validity-rules/test', async (req) => {
+    g.allow(req, 'pilots.list');
+    const b = z.object({
+      ruleId: z.number().int().optional(), rule: RuleBody.optional(),
+      completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), previousExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      documentExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), licenceType: z.enum(['ATPL', 'CPL', 'MPL', 'PPL']).default('CPL'), singlePilotPax: z.boolean().default(false),
+    }).parse(req.body);
+    const saved = b.ruleId != null ? getRule(db, b.ruleId) : null;
+    if (b.ruleId != null && !saved) throw new HttpError(404, 'No such rule');
+    const r = b.rule ? { fixed: null, ...b.rule } : saved;
+    if (!r) throw new HttpError(400, 'Give a rule');
+    const item = r.fixed ? { rule: r.fixed as RuleKind } : { rule: 'recurrent' as RuleKind, params: paramsOf(r as any) };
+    try {
+      return computeExpiry({ item, pilot: { dob: b.dob ?? null, licenceType: b.licenceType, singlePilotPax: b.singlePilotPax }, completedOn: b.completedOn ?? null,
+        previousExpiry: b.previousExpiry ?? null, documentExpiry: b.documentExpiry ?? null, settings: { renewalWindowDays: window() } });
+    } catch (e) {
+      if (e instanceof RuleError) throw new HttpError(400, e.message);
+      throw e;
+    }
   });
 
   // Who would get / lose an item with these tags, before saving.

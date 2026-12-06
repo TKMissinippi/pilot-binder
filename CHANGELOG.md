@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (Validity rules)
+- **Admin tools › Validity rules**: how long each item lasts. Fixed rules (Medical CAR 404.04, Date printed on the document, Does not expire, Kept on file, To be confirmed) can be used and tested but not changed. Company rules have a name, count from the completion or the issue date, last N months, years or days, end at the end of the month (expiring on the 1st of the next, TPM 2.8.1) or to the day, keep the anniversary for early renewal within N days (or the window in Settings), and need the initial course after N months lapsed (TPM 2.8.4: 24).
+- **Test a date** on every rule: enter a completion date (and a current expiry) and see the result and each step, worked out by the same engine that sets record dates.
+- **Changing a rule in use** says how many items and approved records use it. Approved records keep their dates; new records use the changed rule. A tick also works out each pilot's current date again and queues any that change as corrections in the approval queue, never an in-place edit. A rule in use can't be deleted: duplicate it and move the items. Every change is in the audit log.
+- The item editor picks a validity rule instead of an expiry rule, months and a strict tick, and shows the rule in a sentence.
+- Every existing item is moved onto the rule that computes exactly what it does today (one company rule per months and strict pair in use, with the Settings window and the 24-month lapse). No expiry date changes: a test recomputes every approved record and 4,000 random dates both ways.
+
 ### Added (admin scanning, 6 December)
 - Add record on the admin site can scan the paper with the camera ("Scan with camera"), using the phone app's scanner: live outline, automatic photo when the page holds still, edges found and straightened, Document or Colour look. Scan as many pages as needed; they are saved on the record as one PDF. Choosing a file still works as before. Works with a laptop webcam, a phone or an iPad.
 
