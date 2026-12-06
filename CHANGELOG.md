@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (real onboarding on the beta, 5 December)
+- **Real invite emails on the beta** (opt-in, `PB_BETA_ALLOW_EMAIL=true` with an SMTP or Microsoft Graph sending mailbox): onboarding a pilot or inviting staff with a real address sends the real "Your Pilot Binder account" email, so a new person sets their own password and signs in to the binder and the phone app, as on the real install. The demo accounts (`@demo.local`) still get no real email; their invites show the link on screen and their reminders stay in the Email log. The reset page warns that onboarded people are wiped too. See docs/BETA.md.
+
 ### Changed (Render beta decisions, 5 December)
 - **Restarts**: while the server restarts (each beta deploy, or a service restart) both apps try reads again on their own for about half a minute and say "The binder is restarting. Try again in a minute." instead of "Request failed (502)". Changes such as approvals and uploads are never repeated by themselves.
 - **Beta banner**: "Reset demo data" only for the admin, never in the pilot app; on phones the banner is one line.

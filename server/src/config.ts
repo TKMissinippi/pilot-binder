@@ -33,7 +33,7 @@ export interface Config {
   ocr: boolean;             // read the text in uploads on this server (lib/doctext.ts); PB_OCR=off turns it off
   // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset). See demo/beta.ts. m365: PB_BETA_ALLOW_M365=true,
   // the beta may also use Microsoft sign-in and a SharePoint test folder; admin is the Microsoft account kept as its admin.
-  beta?: { accessCode: string; m365?: { admin: string } };
+  beta?: { accessCode: string; m365?: { admin: string }; email?: boolean };
 }
 
 // Where documents go. SharePoint is the primary store in production; 'local' keeps encrypted files on the
@@ -218,12 +218,16 @@ function loadBeta(cfg: Config): NonNullable<Config['beta']> {
   if (accessCode.length < 8) throw new Error('PB_BETA=true needs PB_BETA_ACCESS_CODE (8 characters or more): the code people type to open the beta.');
   if (process.env.PB_ENV === 'production') throw new Error('PB_BETA=true is refused when PB_ENV=production.');
   if (cfg.signDoor) throw new Error('The beta has no separate signing address: remove PB_SIGN_URL and PB_SIGN_PORT.');
-  if (cfg.smtp || cfg.graphMail) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings.');
+  // Real email is opt-in (PB_BETA_ALLOW_EMAIL=true), so people onboarded on the beta get a real invite. The made-up demo
+  // accounts' email still stays in the outbox (lib/mailer.ts, betaMailer).
+  const email = process.env.PB_BETA_ALLOW_EMAIL === 'true';
+  if ((cfg.smtp || cfg.graphMail) && !email) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings, or set PB_BETA_ALLOW_EMAIL=true to send real invites.');
+  if (email && !cfg.smtp && !cfg.graphMail) throw new Error('PB_BETA_ALLOW_EMAIL=true needs a way to send: PB_SMTP_HOST (with PB_SMTP_FROM) or PB_MAIL_FROM_GRAPH.');
   if (cfg.offsite.some((o) => o.kind === 'sharepoint')) throw new Error('The beta keeps no off-site copies in SharePoint: remove PB_OFFSITE_SHAREPOINT_FOLDER.');
   if (process.env.PB_BETA_ALLOW_M365 !== 'true') {
     if (cfg.storage.kind !== 'local') throw new Error('The beta keeps demo files on its own disk: set PB_STORAGE=local (or PB_BETA_ALLOW_M365=true to test a SharePoint test folder).');
     if (cfg.entra || cfg.authModes.includes('entra')) throw new Error('The beta does not use Microsoft sign-in: remove the PB_ENTRA_* settings (or set PB_BETA_ALLOW_M365=true to test it).');
-    return { accessCode };
+    return { accessCode, ...(email ? { email } : {}) };
   }
   // Opt-in for testing Microsoft 365 before the real server: still demo data, still no email; SharePoint only in a
   // folder named as a test, so a beta pointed at the real site can never write into the real binders.
@@ -233,7 +237,7 @@ function loadBeta(cfg: Config): NonNullable<Config['beta']> {
   if (cfg.entra && !cfg.authModes.includes('local')) throw new Error('The beta keeps its demo sign-ins: PB_AUTH_MODES must include local.');
   if (cfg.storage.kind === 'sharepoint' && (!process.env.PB_SHAREPOINT_ROOT || !/\b(beta|test)\b/i.test(cfg.storage.rootFolder)))
     throw new Error('In the beta, PB_SHAREPOINT_ROOT must name a test folder with "beta" or "test" in its name (for example "Pilot Binder beta"), so demo files never land in real binders.');
-  return { accessCode, m365: { admin } };
+  return { accessCode, m365: { admin }, ...(email ? { email } : {}) };
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
