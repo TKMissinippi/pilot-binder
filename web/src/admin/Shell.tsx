@@ -14,6 +14,7 @@ import { Requirements } from './Requirements';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { AccessLevels } from './AccessLevels';
+import { WhoCan } from './WhoCan';
 import { Backscan } from './Backscan';
 import { FormTemplates } from './FormTemplates';
 import { Import } from './Import';
@@ -42,6 +43,7 @@ const ALL: Screen[] = [
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
   { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access', blurb: 'What each kind of access can do: who approves what, who enters records, who onboards pilots.' },
+  { path: '/who-can', label: 'Who can do what', roles: ADMIN, group: 'People and access', blurb: 'Everyone and what their access lets them do, in one table. Print it or download a CSV for an audit.' },
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training', blurb: 'Tick what each aircraft, seat, position or extra such as Medevac requires. Review who is affected before saving.' },
   { path: '/training', label: 'Training and qualifications', roles: ADMIN, group: 'Training', blurb: 'Training items, validity rules and who they apply to.' },
@@ -95,6 +97,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;
     case '/access-levels': page = <AccessLevels />; break;
+    case '/who-can': page = <WhoCan />; break;
     case '/import': page = <Import />; break;
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;
