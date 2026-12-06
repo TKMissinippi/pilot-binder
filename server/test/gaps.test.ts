@@ -3,9 +3,11 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { saveText, type DocText } from '../src/lib/doctext.js';
 import { applySync } from '../src/lib/assignment.js';
 import { testApp, pdfBytes } from './helpers/app.js';
+import { today } from '../src/rules/dates.js';
 
 const text = (s: string): DocText => ({ pages: [{ w: 612, h: 792, source: 'ocr', words: s.split(' ').map((t, i) => ({ t, x: i * 10, y: 700, w: 9, h: 10 })) }], confidence: 90 });
-const isoDaysFromNow = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Days from the server's today (its time zone), not the test machine's: they differ for a few hours after midnight UTC.
+const isoDaysFromNow = (n: number) => { const d = new Date(`${today()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 let t: Awaited<ReturnType<typeof testApp>>;
 afterEach(async () => { await t?.close(); });
