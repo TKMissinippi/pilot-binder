@@ -19,6 +19,7 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     serviceWorkers: 'block',
     viewport: { width: 1400, height: 900 },
+    timezoneId: 'America/Winnipeg', // the server's time zone: see TZ in lib.ts
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     launchOptions: { executablePath: process.env.PB_E2E_CHROME || undefined },

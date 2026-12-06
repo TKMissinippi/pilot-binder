@@ -6,7 +6,7 @@ test('without email set up, the sign-in page says to ask Flight Ops and self-ser
   const a = await anon();
   expect((await a.call('GET', '/auth/config')).body.forgot).toBe('off');
   expect((await a.call('POST', '/auth/forgot', { email: 'admin@demo.local' })).status).toBe(404);
-  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
+  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
   const page = await ctx.newPage();
   await page.goto('/');
   await expect(page.getByText('Ask Flight Ops to send you a reset link')).toBeVisible();
