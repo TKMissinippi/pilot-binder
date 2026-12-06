@@ -163,7 +163,8 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   // Only what the pilot sends: checks, company courses and flight training are filed by the office or a training
   // captain, and a pilot could never open one of those again after sending it. Items marked not needed are left out.
   const items = useMemo(() => binder.items.filter(pilotSends)
-    .sort((a, b) => a.section.localeCompare(b.section) || a.name.localeCompare(b.name)), [binder]);
+    // In the binder's order, as the office laid it out (an older server sends no pos: by section, then name).
+    .sort((a, b) => (a.pos != null && b.pos != null ? a.pos - b.pos : a.section.localeCompare(b.section) || a.name.localeCompare(b.name))), [binder]);
   const [itemId, setItemId] = useState<number | ''>(initialItem && items.some((i) => i.itemId === initialItem) ? initialItem : '');
   const item: BinderItem | undefined = items.find((i) => i.itemId === itemId);
   const df = item ? DATE_FIELD[item.rule] ?? DATE_FIELD.recurrent : null;

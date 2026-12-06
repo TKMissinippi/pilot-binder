@@ -36,3 +36,11 @@ export const SEAT_TAGS = ['Captain', 'F/O'] as const;
 export const POSITION_TAGS = AIRCRAFT_TAGS.flatMap((a) => SEAT_TAGS.map((seat) => ({ name: `${a.name} ${seat}`, fleet: a.fleet, aircraft: a.name, seat })));
 export const EXTRA_TAGS = ['Medevac', 'Right seat'] as const;
 export const FLEETS = ['BE20', 'C550', 'C208B'] as const;
+
+// The company's binder layout (Admin tools, Binder layout): the order of the sections, and of the items inside each
+// section, the same for every pilot. sections.sort and training_items.sort hold it; until an admin saves a layout
+// (or after "Back to the Training Master order") they are empty and the order is the PTR number, then the name.
+// An item added later, or moved to another section, has no place yet and goes after the placed ones, by name.
+// Every list in binder order (list view, flip view, phone app, separator sheets, audit pack) sorts with these.
+export const SECTION_ORDER = (s = 's') => `COALESCE(${s}.sort, 1000 + CAST(${s}.num AS INTEGER)), ${s}.num`;
+export const ITEM_ORDER = (i = 'i') => `COALESCE(${i}.sort, 1000000), ${i}.name`;

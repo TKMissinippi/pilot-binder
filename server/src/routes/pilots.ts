@@ -20,6 +20,7 @@ import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '
 import { hatFor, type Actor } from '../security/permissions.js';
 import { loadText, searchDocuments, snippet } from '../lib/doctext.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
+import { SECTION_ORDER } from '../lib/sections.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ProfileBody = z.object({
@@ -170,7 +171,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const items = binderView(a, id);
     // Every tag the pilot holds and how: given directly, combined from given tags, or implied by a position.
     const tags = tagSources(loadTagGraph(db), directTagIds(db, id));
-    const sections = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
+    const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
       tags, overall: overallStatus(items), progress: progressOf(items),
@@ -533,7 +534,7 @@ export async function pilotRoutes(app: FastifyInstance) {
         documents: [...docs.filter((d) => d.id === curId).map((d) => asDoc(d, true)), ...docs.filter((d) => d.id !== curId).map((d) => asDoc(d, false))],
       };
     };
-    const sections = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
+    const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
     const out = sections.map((s) => ({ key: s.num, num: s.num, name: s.name, items: items.filter((i) => i.sectionNum === s.num && i.assignment === 'active').map(bookItem) })).filter((s) => s.items.length);
     const archived = items.filter((i) => i.assignment === 'archived').map(bookItem).filter((i) => i.documents.length);
     if (archived.length) out.push({ key: 'archive', num: '', name: 'Archive (no longer required)', items: archived });
@@ -568,7 +569,8 @@ export async function pilotRoutes(app: FastifyInstance) {
     return {
       kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: i.record?.documentId ?? null })),
       overall: overallStatus(items), progress: progressOf(items),
-      items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null,
+      // pos: the item's place in the company's binder layout (the list below is sorted by date instead).
+      items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null,
         by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
       canUpload: getSettings(db).pilotsCanUpload,
