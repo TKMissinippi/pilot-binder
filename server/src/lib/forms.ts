@@ -9,6 +9,8 @@ import nodeCrypto from 'node:crypto';
 
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
+import { checkAnswers, withImplicitRules, FORMAT_NAMES } from './formRules.js';
+export { resultField, resultOf, resultBoxes, formResult, hasOwnResult } from './formRules.js';
 
 export const BINDS = ['pilot.name', 'pilot.licenceType', 'pilot.licenceNumber', 'pilot.base', 'examiner.name', 'today'] as const;
 export const FieldDef = z.object({
@@ -24,6 +26,16 @@ export const FieldDef = z.object({
   signer: z.enum(['examiner', 'candidate']).optional(),
   // Which sign-off step fills this field (0 = the first; see formFlow.ts).
   step: z.number().int().min(0).max(4).optional(),
+  // Rules checked by Validate on the tablet and again by the server (lib/formRules.ts).
+  format: z.enum(FORMAT_NAMES as [typeof FORMAT_NAMES[number], ...typeof FORMAT_NAMES]).optional(),
+  pattern: z.string().max(200).refine((p) => { try { new RegExp(p); return true; } catch { return false; } }, 'Not a valid pattern').optional(),
+  patternHint: z.string().max(80).optional(),
+  notFuture: z.boolean().optional(),
+  after: z.string().max(40).optional(),
+  requiredIf: z.object({ key: z.string().max(40), is: z.string().max(60).optional() }).optional(),
+  group: z.object({ name: z.string().min(1).max(40), pick: z.enum(['one', 'max1', 'min1']), when: z.string().max(40).optional() }).optional(),
+  // How a date is printed on the form: the form's own style (dd/mm/yy), or written out (Dec 4, 2026).
+  dateStyle: z.enum(['dd/mm/yy', 'dd/mm/yyyy', 'long']).optional(),
 });
 export type FieldDef = z.infer<typeof FieldDef>;
 
@@ -73,21 +85,16 @@ export function seedFormTemplates(db: DB) {
 
 export const gradeOptions = GRADES;
 
-/** Checks submitted values against the template. Returns a clean copy. */
-export function validateFormData(fields: FieldDef[], data: Record<string, unknown>) {
+/** Checks submitted values against the template (the same rules Validate runs on the tablet). Returns a clean copy. */
+export function validateFormData(fields: FieldDef[], data: Record<string, unknown>, o: { today?: string } = {}) {
   const out: Record<string, string | boolean> = {};
-  const problems: string[] = [];
   for (const f of fields) {
     if (f.type === 'signature') continue; // drawn on the signature pads, not typed
     const v = data[f.key];
-    if (f.type === 'checkbox') { out[f.key] = v === true; if (f.required && v !== true) problems.push(`${f.label} must be ticked`); continue; }
-    const s = v == null ? '' : String(v).slice(0, f.type === 'textarea' ? 4000 : 200);
-    if (f.required && !s.trim()) problems.push(`${f.label} is required`);
-    if (s && f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(s)) problems.push(`${f.label} must be a date`);
-    if (s && f.type === 'select' && f.options && !f.options.includes(s)) problems.push(`${f.label} is not one of the choices`);
-    if (s && f.type === 'grade' && !GRADES.includes(s)) problems.push(`${f.label} needs a grade`);
-    out[f.key] = s;
+    if (f.type === 'checkbox') { out[f.key] = v === true; continue; }
+    out[f.key] = v == null ? '' : String(v).slice(0, f.type === 'textarea' ? 4000 : 200);
   }
+  const problems = checkAnswers(withImplicitRules(fields), out, o).map((p) => p.message);
   return { data: out, problems };
 }
 
@@ -175,6 +182,13 @@ export function checkFields(fields: FieldDef[], pages: number | null): string[] 
     if (f.place && (pages == null || f.place.page >= pages)) out.push(`${f.label}: its place is on a page the form does not have.`);
     if (f.type === 'signature' && !f.signer) out.push(`${f.label}: say who signs here.`);
   }
+  // Rules that point at another box must point at one the form has.
+  const has = (k?: string) => !k || keys.has(k);
+  for (const f of fields) {
+    if (!has(f.after)) out.push(`${f.label}: "must be after" names a field the form no longer has.`);
+    if (!has(f.requiredIf?.key)) out.push(`${f.label}: "needed when" names a field the form no longer has.`);
+    if (!has(f.group?.when)) out.push(`${f.label}: its group's "only when" names a field the form no longer has.`);
+  }
   return out;
 }
 
@@ -196,10 +210,5 @@ export function publishTemplate(db: DB, id: number, by: number): number {
 }
 
 // ---------- What a filled form says about itself (auto-filing) ----------
-const PASS = /^(pass|passed|satisfactory|sat|competent|yes)\b/i;
-const FAIL = /^(fail|failed|not passed|unsatisfactory|unsat|not yet competent|nyc|no)\b/i;
-/** The form's own result question (a choice with a pass and a fail option), if it has one. */
-export const resultField = (fields: FieldDef[]) => fields.find((f) => f.type === 'select' && f.options?.some((o) => PASS.test(o)) && f.options.some((o) => FAIL.test(o)));
-export const resultOf = (v: unknown): 'pass' | 'fail' | null => (typeof v !== 'string' || !v ? null : PASS.test(v) ? 'pass' : FAIL.test(v) ? 'fail' : null);
 /** The form's own date of the check (the date field that fills itself with today's date), if it has one. */
 export const dateField = (fields: FieldDef[]) => fields.find((f) => f.type === 'date' && f.bind === 'today');

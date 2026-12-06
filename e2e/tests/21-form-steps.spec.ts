@@ -44,6 +44,8 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   const tc = await pageAs(browser, TC);
   await tc.page.goto(`/pilots/${pid}/check`);
   await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  // This test fills the form as a list; filling on the page itself is 27-form-on-page.
+  await tc.page.getByRole('button', { name: 'Fill in as a list' }).click();
   await expect(tc.page.getByLabel('Sign-off steps')).toContainText('2. Chief Pilot countersign');
   await expect(tc.page.getByLabel('Examiner comments')).toHaveCount(0);   // that is the Chief Pilot's
   await tc.page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');

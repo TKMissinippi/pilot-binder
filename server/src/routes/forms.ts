@@ -8,7 +8,7 @@ import { requireActor } from '../app.js';
 import { audit } from '../security/audit.js';
 import { nowIso } from '../db/db.js';
 import {
-  FieldDef, validateFormData, resultField, resultOf, dateField, decodeSignature, renderFormPdf, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
+  FieldDef, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, renderFormPdf, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
   type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
 import { readFormPdf, sanitizeFormPdf, fillFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
@@ -190,6 +190,24 @@ export async function formRoutes(app: FastifyInstance) {
     return reply.send(f.pdf);
   });
 
+  // The blank form of a published version, for whoever may start it: the page the examiner fills in on the tablet.
+  app.get('/forms/templates/:id/blank', async (req, reply) => {
+    const a = g.allow(req, 'pilots.list');
+    const id = idParam(req);
+    const q = z.object({ version: z.coerce.number().int().positive() }).parse(req.query);
+    const v = db.prepare(`SELECT v.pdf_sha256, v.workflow FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+      WHERE v.template_id = ? AND v.version = ? AND t.status = 'published'`).get(id, q.version) as { pdf_sha256: string | null; workflow: string | null } | undefined;
+    if (!v?.pdf_sha256) throw new HttpError(404, 'This form has no PDF.');
+    if (a.role === 'pilot' || a.role === 'auditor' || !whoMatches(db, a, workflowOf(v.workflow).steps[0].who)) throw new HttpError(403, 'You may not fill in this form.');
+    const f = getFormFile(db, key, v.pdf_sha256)!;
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', contentDisposition('inline', f.filename));
+    reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'self'");
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('cache-control', 'private, max-age=3600');
+    return reply.send(f.pdf);
+  });
+
   // Phase 9: the answer boxes found on a blank form that has no fillable fields (lines, empty boxes and table cells,
   // tick boxes), named after the words beside them. Suggestions only: nothing is saved until the admin keeps them.
   // Boxes already taken by a field are left out. A scanned form is read with OCR, which takes a few seconds a page.
@@ -294,7 +312,7 @@ export async function formRoutes(app: FastifyInstance) {
     const mine = fields.filter((f) => stepOf(f) === step);
     const rf = resultField(fields), df = dateField(fields);
     // The form files itself, so its own date and result questions must be answered.
-    const v = validateFormData(mine.map((f) => (f === rf || f === df ? { ...f, required: true } : f)), data);
+    const v = validateFormData(mine.map((f) => (f === rf || f === df ? { ...f, required: true } : f)), data, { today: today() });
     const candidateBox = mine.find((f) => f.type === 'signature' && f.signer === 'candidate' && f.required);
     if (candidateBox && !sig.candidate) v.problems.push(`${candidateBox.label}: the pilot must sign`);
     if (v.problems.length) throw new HttpError(400, v.problems.join('; '));
@@ -311,12 +329,14 @@ export async function formRoutes(app: FastifyInstance) {
     const a = signer.actor;
     const fields = JSON.parse(t.fields) as FieldDef[];
     const data = answersOf(sub);
-    const rf = resultField(fields), df = dateField(fields);
+    const df = dateField(fields);
     const completedOn: string | null = (df && /^\d{4}-\d{2}-\d{2}$/.test(String(data[df.key] ?? '')) ? String(data[df.key]) : null) ?? data.completedOn ?? null;
-    const result: 'pass' | 'fail' | null = rf ? resultOf(data[rf.key]) : data.result ?? null;
+    const own = hasOwnResult(fields);
+    const result: 'pass' | 'fail' | null = own ? formResult(fields, data) : data.result ?? null;
     if (!completedOn) throw new HttpError(400, 'Enter the date of the check');
     if (completedOn > today()) throw new HttpError(400, 'The date of the check cannot be in the future. Check the year.');
-    if (!result) throw new HttpError(400, rf ? `${rf.label}: choose a pass or a fail` : 'Choose the result');
+    const rf = resultField(fields);
+    if (!result) throw new HttpError(400, rf ? `${rf.label}: choose a pass or a fail` : own ? 'Tick Passed or Failed' : 'Choose the result');
     const itemId: number | null = data.itemId ?? t.item_id ?? null;
     if (result === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
     const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string };
@@ -388,10 +408,9 @@ export async function formRoutes(app: FastifyInstance) {
     if (b.completedOn && b.completedOn > today()) throw new HttpError(400, 'The date of the check cannot be in the future. Check the year.');
     // On a one-step form, check now what the final step needs, before anything is stored.
     if (wf.steps.length === 1) {
-      const rf = resultField(fields);
-      if (!rf && !b.result) throw new HttpError(400, 'Choose the result');
+      if (!hasOwnResult(fields) && !b.result) throw new HttpError(400, 'Choose the result');
       if (!dateField(fields) && !b.completedOn) throw new HttpError(400, 'Enter the date of the check');
-      if ((rf ? resultOf(answers[rf.key]) : b.result) === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
+      if ((hasOwnResult(fields) ? formResult(fields, answers) : b.result) === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
     }
     const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(b.pilotId) as { name: string };
     const at = nowIso();

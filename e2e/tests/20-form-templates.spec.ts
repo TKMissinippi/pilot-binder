@@ -47,6 +47,8 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
   const { page, errors } = await pageAs(browser, TC);
   await page.goto(`/pilots/${pid}/check`);
   await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  // This test fills the form as a list; filling on the page itself is 27-form-on-page.
+  await page.getByRole('button', { name: 'Fill in as a list' }).click();
   await expect(page.getByLabel('Candidate name')).toHaveValue('Alex Gauthier');
   await expect(page.getByLabel('Date of check')).toHaveValue(today());
   // The form has its own date and result questions, so there is no second date box or pass chip to fill in.
