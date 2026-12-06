@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { navigate } from '../router';
 import type { ItemKind, Section, TagInfo, TrainingItem, ValidityRule } from '../types';
 import { ReviewItems, type Review, type Scope } from './Requirements';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
@@ -29,7 +30,7 @@ export function Training() {
     <>
       <div className="row between">
         <div><h1>Licences, certificates and training</h1><div className="muted small">Licence and certificate types, training items, how long each lasts and who needs it. Click an item to change it.</div></div>
-        <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setKindsOpen(true)}>Kinds</button><button className="btn primary" onClick={() => setEdit('new')}>New licence, certificate or training item</button></div>
+        <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => navigate('/binder-layout')}>Binder layout</button><button className="btn" onClick={() => setKindsOpen(true)}>Kinds</button><button className="btn primary" onClick={() => setEdit('new')}>New licence, certificate or training item</button></div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       <section className="card row between" style={{ padding: '14px 20px' }}>

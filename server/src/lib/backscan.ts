@@ -24,6 +24,7 @@ import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
 import { eachPdfPage, ocrImages, closeOcr, type PdfPage, type PageImage, type PageText } from './doctext.js';
 import { shrink, inkShare, grayPng } from './png.js';
 import { breathe } from './pace.js';
+import { SECTION_ORDER } from './sections.js';
 
 // jsqr is a CommonJS bundle; under Node's ESM loader its default export is the function itself.
 const jsQR = ((jsQRModule as any).default ?? jsQRModule) as (data: Uint8ClampedArray, w: number, h: number, o?: { inversionAttempts?: 'dontInvert' | 'onlyInvert' | 'attemptBoth' | 'invertFirst' }) => { data: string } | null;
@@ -102,7 +103,7 @@ export async function separatorSheets(db: DB, o: { pilotId?: number; sectionIds?
     const p = db.prepare('SELECT id, name FROM pilots WHERE id = ?').get(o.pilotId) as { id: number; name: string } | undefined;
     if (!p) throw new Error('No such pilot');
     sheet(doc, f, { kind: 'pilot', pilotId: p.id }, p.name, 'Start of binder', ['Put this sheet on top of the binder\'s pages and scan it with them.', 'Every page after it is filed for this pilot until the next pilot sheet.']);
-    const all = db.prepare('SELECT id, num, name FROM sections ORDER BY num').all() as { id: number; num: string; name: string }[];
+    const all = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
     const ids = o.sectionIds === 'all' ? null : new Set(o.sectionIds ?? []);
     const want = ids ? all.filter((s) => ids.has(s.id)) : all;
     for (const s of want) {

@@ -423,3 +423,27 @@ select.fp-box { -webkit-appearance: none; appearance: none; }
 .scan-pages li { display: flex; flex-direction: column; gap: 6px; align-items: center; counter-increment: pg; position: relative; }
 .scan-pages li::before { content: counter(pg); position: absolute; top: 4px; left: 4px; background: rgba(15,34,51,.8); color: #fff; font-size: 11px; font-weight: 700; border-radius: 8px; padding: 0 6px; }
 .scan-pages img { height: 120px; width: auto; max-width: 110px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: var(--grey-bg); }
+
+/* Admin tools > Binder layout: two lists that are reordered by dragging a grip, the arrows or the keyboard. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.layout-panes { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .layout-panes { grid-template-columns: minmax(0, 1fr); } }
+.layout-pane h2 { margin: 0 0 10px; font-size: 16px; }
+.layout-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.layout-list li { border-radius: 10px; transition: box-shadow .12s, transform .12s; }
+.layout-list.dragging { user-select: none; -webkit-user-select: none; }
+.layout-list li.lifted { box-shadow: 0 8px 24px rgba(15, 34, 51, .18); transform: scale(1.01); position: relative; z-index: 2; }
+.layout-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 4px 6px; min-height: 52px; }
+.layout-row.on { border-color: var(--accent); background: #F2F6FD; }
+.layout-list li.lifted .layout-row { border-color: var(--accent); }
+.layout-grip { flex: 0 0 44px; height: 44px; border: 0; background: transparent; border-radius: 8px; font-size: 20px; color: var(--muted); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.layout-list.dragging .layout-grip { cursor: grabbing; }
+.layout-grip:hover, .layout-grip:focus-visible { background: var(--soft); color: var(--ink); }
+.layout-name { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; border: 0; background: none; text-align: left; font-size: 14px; color: var(--ink); padding: 6px 4px; min-height: 44px; }
+button.layout-name { cursor: pointer; }
+.layout-name .layout-sub { flex-basis: 100%; }
+.layout-pos { min-width: 22px; margin-right: -4px; }
+.layout-arrows { display: flex; gap: 4px; flex: 0 0 auto; }
+.layout-arrows .btn.small { min-width: 40px; min-height: 40px; padding: 0; font-size: 16px; }
+.layout-save { position: sticky; bottom: 12px; z-index: 5; box-shadow: 0 8px 24px rgba(15, 34, 51, .15); padding: 12px 16px; }
+@media (prefers-reduced-motion: reduce) { .layout-list li { transition: none; } }

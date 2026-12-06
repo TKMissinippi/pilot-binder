@@ -62,6 +62,8 @@ export interface Me {
 }
 export interface BinderItem {
   itemId: number; name: string; section: string; rule: string; status: Status;
+  /** Place in the company's binder layout (sections and items in the order the office set). */
+  pos?: number;
   expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; why: string | string[] | null; documentId?: number | null;
   /** Who files it: the pilot sends it, or the office / a training captain does. */
   by?: 'pilot' | 'office'; naReason?: string | null;
