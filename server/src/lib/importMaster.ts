@@ -7,6 +7,7 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import crypto from 'node:crypto';
+import { fillKinds } from './itemKinds.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { POSITION_TAGS } from './sections.js';
@@ -293,6 +294,7 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
         for (const t of it.all) db.prepare('INSERT OR IGNORE INTO item_all_tags (item_id, tag_id) VALUES (?,?)').run(id, tagId(t));
       }
     }
+    if (opts.items) fillKinds(db);
     if (opts.pilots) {
       for (const x of p.pilots) {
         if (findPilot(db, x.name, x.email) !== null) continue;

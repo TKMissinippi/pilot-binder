@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (Licences, certificates and training)
+- **Training and qualifications is now "Licences, certificates and training"**, and its button is "New licence, certificate or training item". The editor is laid out as Basic information, How long it lasts, Who needs it.
+- **Kind** on every item: Licence or permit, Medical, Identity or security document, Outside course certificate, Company training, Check or flight training, Other. Admins add their own under "Kinds". A kind fills in the defaults for a new item (expiry rule, who files it, personal) and is a filter and a column on the list. It never changes who needs an item or how long it lasts. Existing items get a kind guessed once from their rule, section and name; nothing else about them changes.
+- **Description** (up to 600 characters): what the item is and what to send. Pilots see it on the item in the phone app, and approvers see it beside the record in the approval queue. "Notes" is now "Office notes" and stays office-only.
+- **Who needs it** uses the same chips as "What each tag requires": All pilots, each aircraft, extras such as Medevac, and "Choose positions…" for single positions and other tags. Changing who needs an existing item shows the same review (who gets it, who keeps it on file) before saving.
+
 ### Fixed (phone tab bar size, 6 December)
 - The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
 

@@ -52,7 +52,12 @@ export interface TrainingItem {
   essential: boolean; personal: boolean; active: boolean; manual_ref: string | null; notes: string | null; ruleLabel: string; assigned: number;
   anyTags: number[]; allTags: number[]; alternates: number[];
   suppliedBy: 'pilot' | 'office' | null; suppliedByAuto: 'pilot' | 'office';
+  /** Licence or permit, Medical...: a label and a filter. */
+  kind_id: number | null; kind_name: string | null;
+  /** What it is and what to send, shown to the pilot and the approver. */
+  description: string | null;
 }
+export interface ItemKind { id: number; key: string | null; name: string; sort: number; personal: boolean | null; suppliedBy: 'pilot' | 'office' | null; rule: string | null; months: number | null; items: number }
 export interface ExpiryCalc { expiresOn: string | null; steps: string[]; [k: string]: unknown }
 export interface FormField {
   key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature'; options?: string[]; required?: boolean;
