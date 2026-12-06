@@ -105,7 +105,8 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   const gateValue = crypto.createHmac('sha256', code).update('pilot-binder-beta-v1').digest('base64url');
   const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
   const codeHash = hash(code);
-  const BANNER = banner(!!ctx.cfg.beta!.m365);
+  const BANNER = banner(!!ctx.cfg.beta!.m365, true);
+  const BANNER_NO_RESET = banner(!!ctx.cfg.beta!.m365, false);
   const hasPass = (req: FastifyRequest) => {
     const v = req.cookies[gateName];
     return !!v && v.length === gateValue.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(gateValue));
@@ -131,7 +132,10 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
     if (html == null || !html.includes('<body')) return payload;
     reply.removeHeader('content-length');
     reply.removeHeader('etag');
-    return html.replace(/<body([^>]*)>/, `<body$1>${BANNER}`);
+    // The reset link is for the demo admin: not in the pilot app, and not for someone signed in with another role.
+    const s = getSession(ctx.db, req.cookies[o.sessionCookie], { touch: false });
+    const resetLink = !req.url.startsWith('/pilot') && (!s || actorFor(ctx.db, s.user_id).role === 'admin');
+    return html.replace(/<body([^>]*)>/, `<body$1>${resetLink ? BANNER : BANNER_NO_RESET}`);
   });
 
   const strict = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
@@ -196,7 +200,9 @@ async function asString(payload: unknown): Promise<string | null> {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-export const banner = (m365: boolean) => `<div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data. Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''} <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a> · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a></div>`;
+// On a phone the banner is one short line (the long sentence is on the help page), so it doesn't take two lines on
+// every screen. The CSP allows inline styles, not scripts.
+export const banner = (m365: boolean, resetLink = true) => `<style>@media (max-width:600px){.pb-beta-long{display:none}}</style><div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data.<span class="pb-beta-long"> Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''}</span> <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a>${resetLink ? ' · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a>' : ''}</div>`;
 
 function accessForm(next: string, error: string) {
   return `<p>This is the <b>beta</b> of Missinippi Airways' Pilot Binder, with made-up demo data. Enter the access code you were given.</p>

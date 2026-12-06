@@ -13,7 +13,7 @@ const VERB: Record<string, string> = {
   'record.created': 'added', 'record.submitted': 'sent {s} from the phone', 'record.approved': 'approved', 'record.rejected': 'sent back',
   'record.correction_created': 'entered a correction to', 'record.date_corrected': 'approved with a corrected date', 'record.override': 'set an expiry by hand on',
   'document.uploaded': 'uploaded a document', 'document.viewed': 'opened a document', 'document.searched': 'searched inside documents', 'document.text_retry': 'asked the server to read documents again',
-  'pilot.onboarded': 'onboarded', 'pilot.offboarded': 'offboarded', 'pilot.reinstated': 'reinstated', 'pilot.tags_changed': 'changed the tags of', 'pilot.synced': 'synced the training of',
+  'pilot.onboarded': 'onboarded', 'pilot.offboarded': 'offboarded', 'pilot.reinstated': 'reinstated', 'pilot.tags_changed': 'changed the tags of', 'tag.requirements_changed': 'changed what tags require', 'pilot.synced': 'synced the training of',
   'profile.updated': 'changed the personal details of', 'profile.change_approved': 'approved a personal details change for', 'profile.change_declined': 'declined a personal details change for',
   'item.marked_not_applicable': 'marked an item not applicable for', 'item.not_applicable_removed': 'made an item required again for',
   'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'backscan.sheets_printed': 'printed separator sheets for',
@@ -71,6 +71,7 @@ export function auditSentence(db: DB, r: AuditRow): string {
   if (r.action === 'access.levels_changed' && Array.isArray(d?.changes))
     return `${who} changed what ${d.roleLabel ?? d.role} can do: ${d.changes.map((c: any) => `${c.label} from "${c.from}" to "${c.to}"`).join('; ')}.`;
   const extra = r.action === 'record.approved' && d?.ownEntry ? ' (entered and approved by the same person)' : r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}`
+    : r.action === 'tag.requirements_changed' && d?.reason ? `${String(d.reason).replace(/^Requirements changed/, '')}. ${d.autoSync === false ? 'Auto-sync is off: binders change on Sync training now' : `${d.pilotsChanged} ${d.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced`}, no records deleted`
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
   const body = verb.includes('{s}') ? verb.replace(' {s}', what ? ` ${what}` : '') : `${verb}${what ? ` ${what}` : ''}`;
   return `${who} ${body}${extra}.`;
