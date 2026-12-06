@@ -3,7 +3,7 @@ import { test, expect, ADMIN, BASE, PW, anon, pageAs, signIn, totp, uniq, nextWi
 
 test.describe('sign-in', () => {
   test('signs in with email and password and lands on the dashboard with the logo', async ({ browser }) => {
-    const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
+    const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
     const page = await ctx.newPage();
     const errors = watchErrors(page);
     await page.goto('/');
@@ -70,7 +70,7 @@ test.describe('accounts', () => {
     const email = `${uniq('invitee').replace(' ', '.')}@demo.local`;
     const r = await admin.post<{ link?: string }>('/users', { email, name: 'E2E Invitee', role: 'chief_pilot', fleet: null });
     expect(r.link).toMatch(/\/welcome#/);
-    const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+    const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block' });
     const page = await ctx.newPage();
     await page.goto(r.link!.replace(/^https:\/\/[^/]+/, ''));
     await page.getByLabel('New password').fill('short-pw-1');
@@ -126,7 +126,7 @@ test.describe('two-step sign-in', () => {
     try {
 
     // First sign-in in the browser: password, then the QR code and key, then the code.
-    const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
+    const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, timezoneId: 'America/Winnipeg', serviceWorkers: 'block', extraHTTPHeaders: { 'x-forwarded-for': freshIp() } });
     const page = await ctx.newPage();
     await page.goto('/');
     await page.getByLabel('Email').fill(email);
