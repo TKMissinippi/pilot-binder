@@ -4,6 +4,7 @@ Every scheduled full test run on main, newest first (Winnipeg time). Details: cl
 
 | When | Result | Tests | Security | Stress | Commit | Run |
 |---|---|---|---|---|---|---|
+| Dec 6, 2026, 1:19 a.m. | **FAIL** | pass | pass | **FAIL** | 2d70bd0 | [run](https://github.com/TKMissinippi/pilot-binder/actions/runs/47616689473) |
 | Dec 5, 2026, 1:06 p.m. | pass | pass | pass | pass | dd4919f | [run](https://github.com/TKMissinippi/pilot-binder/actions/runs/47551013368) |
 | Dec 5, 2026, 9:34 a.m. | pass | pass | pass | pass | d9d3707 | [run](https://github.com/TKMissinippi/pilot-binder/actions/runs/47530610997) |
 | Dec 5, 2026, 9:23 a.m. | pass | pass | pass | pass | 72c316b | [run](https://github.com/TKMissinippi/pilot-binder/actions/runs/47529640140) |
