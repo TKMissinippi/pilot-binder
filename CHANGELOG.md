@@ -85,6 +85,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - The crop screen says whether the edges were found or need dragging.
 
 ### Fixed (pilot app, scanner and OCR sweep, 5 December)
+- **Camera controls hidden under the tab bar on iPhone**: with the camera open, the tab bar covered the shutter, Cancel and Auto (iPhone Safari keeps a full-screen layer inside the scrolling list below the tab bar). The camera and the crop screen are now drawn above everything, with the tab bar and the beta banner hidden while they are open.
 - **Phone app tab bar floated mid-screen on iPhone** (Status, Scan, Reminders, My info), with the list showing below it. iPhone Safari moves `position: fixed` bars when its toolbar or the keyboard changes the screen height. The page itself no longer scrolls: the list scrolls inside the app and the tab bar is part of the layout, so it cannot come loose. Content also no longer slides under the clock and battery.
 - **Scan another document** kept the item just sent, so the next scan (say a WHMIS certificate) was ready to go as the CPR course. It now starts with nothing chosen.
 - **Signature box after turning a tablet or phone**: the ink landed away from the finger (about 160px to the right on an iPad mini turned to landscape), or not at all past two thirds of the box. The box now resizes and clears when it changes size. Both the pilot's phone app and the office check form on a tablet.

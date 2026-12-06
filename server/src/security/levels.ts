@@ -168,3 +168,20 @@ export function describeLevels(db: DB) {
     })),
   }));
 }
+
+/** What one person can do, rule by rule: for each rule the most permissive level any of their roles gives
+ *  (options are listed from least to most), and which role gives it. `roles` is every role they hold, with
+ *  'pilot' when they have a binder. Auditor access is never combined, so it never mixes with another role. */
+export function personLevels(level: (role: Role, key: string) => string, roles: Role[]) {
+  return RULES.map((rule) => {
+    let best: { value: string; role: Role; at: number } | null = null;
+    for (const role of roles) {
+      if (!LEVEL_ROLES.includes(role)) continue;
+      const value = level(role, rule.key);
+      const at = rule.options.findIndex((o) => o.value === value);
+      if (!best || at > best.at) best = { value, role, at };
+    }
+    const opt = best ? rule.options[best.at] : null;
+    return { key: rule.key, value: best?.value ?? null, label: opt?.label ?? 'No', says: opt?.says ?? '', from: best?.role ?? null };
+  });
+}
