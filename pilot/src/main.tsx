@@ -154,4 +154,26 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     .catch(() => { /* the app still works without it */ });
 }
 
+/**
+ * iPhone home-screen app: the page should fill the whole screen, but iOS can report a viewport short by the status bar
+ * (a band of empty page under the tab bar). If the page ends above the bottom of the screen, size it to the screen.
+ * iPhone only: an iPad window can be smaller than its screen (Split View, Stage Manager).
+ */
+function fitScreen() {
+  const standalone = (navigator as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (!standalone || !/iPhone|iPod/.test(navigator.userAgent)) return;
+  const root = document.documentElement;
+  root.classList.remove('pb-short');
+  const portrait = matchMedia('(orientation: portrait)').matches;
+  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height); // never swapped on iOS
+  if (document.body.getBoundingClientRect().bottom < full - 1) {
+    root.style.setProperty('--app-h', `${full}px`);
+    root.classList.add('pb-short');
+  }
+}
+fitScreen();
+window.addEventListener('resize', fitScreen);
+// innerHeight is stale straight after turning the phone: measure again once it has settled.
+window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
+
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
