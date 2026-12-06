@@ -114,7 +114,7 @@ function EssentialPicker({ items, onClose, onDone }: { items: TrainingItem[]; on
 export function whoNeeds(i: Pick<TrainingItem, 'anyTags' | 'allTags'>, tags: TagInfo[]): string {
   const byId = new Map(tags.map((t) => [t.id, t]));
   // A group tag (Ramp Attendant, a department) in the "any" list adds its holders: "All pilots, and anyone with …".
-  const isGroup = (t: TagInfo) => t.kind === 'independent' && !t.fleet && !['Aircraft', 'Seat', 'Position'].includes(t.category ?? '');
+  const isGroup = (t: TagInfo) => !t.fleet && !['Aircraft', 'Seat', 'Position'].includes(t.category ?? '');
   const anyAll = i.anyTags.map((id) => byId.get(id)).filter((t): t is TagInfo => !!t);
   const groups = anyAll.filter(isGroup);
   if (groups.length) {

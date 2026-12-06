@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (combined tags beyond positions, 6 December)
+- **A combined tag such as Pilot + Ramp Attendant can carry its own requirements.** Only people who hold every part get its items: a ramp attendant who is also a pilot needs the licence and medical, a ramp attendant alone needs only the ramp items. Combined tags that aren't aircraft-and-seat positions now show under What each tag requires. A new combination made without an aircraft or seat is filed as a Department, not a position, unless you pick otherwise.
+- **Medevac items can be shared with another tag.** Items for every pilot with Medevac were greyed out under other tags ("Belongs to Medevac. Change it there."). Ticking one now makes it "Anyone with Medevac or Ramp Attendant", and nobody loses it. Only items for some positions with an extra tag (BE20 Captain with Right seat) stay greyed, and say who they are for.
+
 ### Added (binder layout, 6 December)
 - **Binder layout** (Admin tools > Training, next to Licences, certificates and training). An admin drags the sections, and the licences, certificates and training inside each, into the company's order. One layout for every pilot: the binder's list view, the flip-through view, the phone app's list of what a scan is, the back-scan separator sheets, the audit pack and the training list all follow it. Rows move by dragging the grip with a mouse, a finger or Apple Pencil, with the up and down arrows on each row, or with the keyboard. Section numbers stay as in the Training Master. Saving and going back to the Training Master order are written in the audit log, with what moved. A new item, or one moved to another section, goes after the placed items until it is placed.
 
