@@ -7,7 +7,10 @@
 //   aircraft  the positions made with that aircraft   "BE20" = BE20 Captain + BE20 F/O
 //   seat      the positions made with that seat       "Captain"
 //   position  one position
-//   extra     an independent tag used in an item's "all" list, or any other non-aircraft, non-seat tag with items
+//   extra     every other independent tag (Medevac, Ramp Attendant, a department). Ticking an item here puts the tag
+//             in the item's "any" list: its holders need the item TOO, and nobody who needed it before loses it.
+//             A tick never takes an item away from anyone. "Only pilots who ALSO hold the tag" (an "all" list, such as
+//             BE20 Captain with Right seat) is set in the item's own editor; such items are read-only on this page.
 import crypto from 'node:crypto';
 import type { DB } from '../db/db.js';
 import { loadTagGraph, type TagGraph } from './tags.js';
@@ -37,12 +40,10 @@ export function scopesOf(db: DB, g = loadTagGraph(db)): Scope[] {
   for (const t of [...g.tags.values()].filter((t) => t.kind === 'independent' && t.category === 'Seat').sort((a, b) => a.name.localeCompare(b.name)))
     out.push({ key: `tag:${t.id}`, kind: 'seat', label: t.name, tagId: t.id, positions: madeWith(t.id) });
   for (const p of [...positions].sort(byName)) out.push({ key: `tag:${p}`, kind: 'position', label: name(p), tagId: p, positions: [p] });
-  const usedAll = new Set((db.prepare('SELECT DISTINCT tag_id FROM item_all_tags').all() as { tag_id: number }[]).map((r) => r.tag_id));
-  const usedAny = new Set((db.prepare('SELECT DISTINCT tag_id FROM item_any_tags').all() as { tag_id: number }[]).map((r) => r.tag_id));
   for (const t of [...g.tags.values()].sort((a, b) => a.name.localeCompare(b.name))) {
     if (t.kind !== 'independent' || t.category === 'Aircraft' || t.category === 'Seat') continue;
-    if (usedAll.has(t.id) || usedAny.has(t.id) || t.category === 'Department' || t.category === 'Qualification')
-      out.push({ key: `tag:${t.id}`, kind: 'extra', label: t.name, tagId: t.id, positions: [] });
+    // Every other independent tag can carry requirements, so a tag added later (Ramp Attendant, a base) works at once.
+    out.push({ key: `tag:${t.id}`, kind: 'extra', label: t.name, tagId: t.id, positions: [] });
   }
   return out;
 }
@@ -57,17 +58,21 @@ export function itemTags(db: DB, ids?: number[]): Map<number, ItemTags> {
   return out;
 }
 
-/** "All pilots", "BE20, C208B", "BE20 Captain with Right seat": who needs an item, in words. */
+/** "All pilots", "BE20, C208B", "BE20 Captain with Right seat", "All pilots, and anyone with Ramp Attendant": who
+ *  needs an item, in words. A group tag (not an aircraft, seat or position) in the "any" list is an addition. */
 export function whoNeeds(g: TagGraph, t: ItemTags): string {
   if (!t.any.length && !t.all.length) return 'Nobody';
   const positions = positionTagIds(g);
   const name = (id: number) => g.tags.get(id)?.name ?? '?';
+  const isGroup = (id: number) => { const x = g.tags.get(id); return !!x && x.kind === 'independent' && !['Aircraft', 'Seat', 'Position'].includes(x.category ?? ''); };
+  const groups = t.any.filter(isGroup).sort((x, y) => name(x).localeCompare(name(y)));
+  const any = t.any.filter((id) => !groups.includes(id));
   let who: string;
-  if (positions.length && positions.every((p) => t.any.includes(p)) && t.any.length === positions.length) who = 'All pilots';
-  else if (!t.any.length) who = 'Anyone';
+  if (positions.length && positions.every((p) => any.includes(p)) && any.length === positions.length) who = 'All pilots';
+  else if (!any.length) who = '';
   else {
     // Whole aircraft first (every seat of BE20 = "BE20"), then single positions.
-    const left = new Set(t.any);
+    const left = new Set(any);
     const parts: string[] = [];
     for (const a of [...g.tags.values()].filter((x) => x.kind === 'independent' && x.category === 'Aircraft').sort((x, y) => x.name.localeCompare(y.name))) {
       const ps = positions.filter((p) => (g.comps.get(p) ?? []).includes(a.id));
@@ -76,6 +81,8 @@ export function whoNeeds(g: TagGraph, t: ItemTags): string {
     for (const id of [...left].sort((x, y) => name(x).localeCompare(name(y)))) parts.push(name(id));
     who = parts.join(', ');
   }
+  if (groups.length) who = who ? `${who}, and anyone with ${groups.map(name).join(' or ')}` : `Anyone with ${groups.map(name).join(' or ')}`;
+  else if (!who) who = 'Anyone';
   return t.all.length ? `${who} with ${t.all.map(name).join(' + ')}` : who;
 }
 
