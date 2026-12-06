@@ -347,7 +347,7 @@ await check('reminders: unread badge, open one, mark all read', async () => {
 
 await check('reminders reach a phone with notifications on (server push sweep)', async () => {
   // Real push services are not reachable from the test machine, so subscribe through the API as a phone would.
-  const r = await page.request.post('/api/my/push', { headers: { 'x-pb-request': '1', origin: base }, data: { endpoint: 'https://push.example.com/e2e', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } } });
+  const r = await page.request.post('/api/my/push', { headers: { 'x-pb-request': '1', origin: base }, data: { endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } } });
   assert.equal(r.status(), 200);
   db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, 'x', 'app', 'Passport expires in 90 days', 'Renew it soon.', ?, ?, 'delivered')").run(pilot.uid, `e2e-3-${Date.now()}`, nowIso());
   await app.push.sweep();

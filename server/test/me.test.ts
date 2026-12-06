@@ -18,7 +18,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await t.close(); });
 
-const SUB = (name: string) => ({ endpoint: `https://push.example.com/${name}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+const SUB = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
 const notify = (userId: number, subject: string, key = subject) =>
   t.db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, 'x', 'app', ?, 'Body text', ?, ?, 'delivered')").run(userId, subject, key, nowIso());
 
@@ -47,7 +47,7 @@ describe('phone notifications', () => {
     const r1 = await t.app.push.sweep();
     expect(r1).toEqual({ notifications: 1, phones: 1 });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ endpoint: 'https://push.example.com/phone1', payload: { title: 'Medical expires in 30 days', body: 'Body text', url: '/pilot/alerts' } });
+    expect(sent[0]).toMatchObject({ endpoint: 'https://fcm.googleapis.com/fcm/send/phone1', payload: { title: 'Medical expires in 30 days', body: 'Body text', url: '/pilot/alerts' } });
     expect(await t.app.push.sweep()).toEqual({ notifications: 0, phones: 0 }); // never twice
     expect(t.app.push.count(p.uid)).toBe(1); // the 410 phone was removed
     // Audit records counts only, never the text.
@@ -66,10 +66,21 @@ describe('phone notifications', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('accepts the push services of Chrome, Firefox, Safari and Edge', async () => {
+    const c = await t.login(t.addPilot('Bo Bee', ['BE20']).email);
+    for (const endpoint of ['https://fcm.googleapis.com/fcm/send/a', 'https://updates.push.services.mozilla.com/wpush/v2/b', 'https://web.push.apple.com/c',
+      'https://wns2-par02p.notify.windows.com/w/?token=d'])
+      expect((await c.post('/api/my/push', { ...SUB('x'), endpoint })).status, endpoint).toBe(200);
+  });
+
   it('unsubscribes, refuses non-https endpoints, needs sign-in and rate-limits test pushes', async () => {
     const p = t.addPilot('Ann Air', ['BE20']);
     const c = await t.login(p.email);
     expect((await c.post('/api/my/push', { ...SUB('x'), endpoint: 'http://evil.example/x' })).status).toBe(400);
+    // Only the browsers' own push services: never an address inside the network, or any other site.
+    for (const endpoint of ['https://127.0.0.1/x', 'https://10.0.0.5/x', 'https://intranet.local/x', 'https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x',
+      'https://fcm.googleapis.com:8443/x', 'https://user:pw@fcm.googleapis.com/x'])
+      expect((await c.post('/api/my/push', { ...SUB('x'), endpoint })).status, endpoint).toBe(400);
     await c.post('/api/my/push', SUB('phone1'));
     expect((await c.post('/api/my/push/test')).body).toEqual({ sent: 1 });
     for (let i = 0; i < 9; i++) expect((await c.post('/api/my/push/test')).status).toBe(200);
