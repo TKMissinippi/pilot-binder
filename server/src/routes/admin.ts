@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { guard, idParam, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
-import { verifyAuditChain } from '../security/audit.js';
+import { auditIntegrity } from '../lib/auditCheck.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
 import { syncAllPilots, previewSync } from '../lib/assignment.js';
@@ -716,7 +716,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const rows = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit) as AuditRow[];
     return rows.map((r) => ({ ...r, text: auditSentence(db, r) }));
   });
-  app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return verifyAuditChain(db); });
+  app.get('/audit/verify', async (req) => { g.allow(req, 'audit.view'); return auditIntegrity(db, { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key }); });
 
   // ---------- Storage health (SharePoint + server copy) ----------
   app.get('/storage', async (req) => {

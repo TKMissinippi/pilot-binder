@@ -6,13 +6,13 @@ import { loadConfig } from '../config.js';
 import { openDb } from '../db/db.js';
 import { seedDefaults } from '../bootstrap.js';
 import { parseWorkbook, previewImport, applyImport } from '../lib/importMaster.js';
-import { audit } from '../security/audit.js';
+import { audit, useAuditKey } from '../security/audit.js';
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const file = arg('file');
 if (!file) { console.error('Give --file <workbook.xlsx>'); process.exit(1); }
 const cfg = loadConfig();
-const db = openDb(cfg.dataDir);
+const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
 seedDefaults(db);
 const parsed = await parseWorkbook(fs.readFileSync(file));
 const p = previewImport(db, parsed);

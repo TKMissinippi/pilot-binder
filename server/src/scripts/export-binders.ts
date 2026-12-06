@@ -6,13 +6,13 @@ import { openDb } from '../db/db.js';
 import { makeStore } from '../storage/index.js';
 import { makeDocuments } from '../lib/documents.js';
 import { exportBinders } from '../lib/binderExport.js';
-import { audit } from '../security/audit.js';
+import { audit, useAuditKey } from '../security/audit.js';
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const cfg = loadConfig();
 const dir = arg('to') ? path.resolve(arg('to')!) : cfg.binderExportDir;
 if (!dir) { console.error('Set PB_BINDER_EXPORT_DIR, or give --to <folder>.'); process.exit(1); }
-const db = openDb(cfg.dataDir);
+const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
 const docs = makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store: makeStore(cfg) });
 const month = new Date().toISOString().slice(0, 7);
 const r = await exportBinders({ db, docs }, dir, month);

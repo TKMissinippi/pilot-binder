@@ -26,12 +26,12 @@ import Database from 'better-sqlite3';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
-import { verifyAuditChain } from '../security/audit.js';
+import { verifyAuditChain, auditHead, useAuditKey } from '../security/audit.js';
 
 export interface Manifest {
   format: 1; createdAt: string; stamp: string; dbFile: string; dbSha256: string; storage: string;
   docs: { id: number; file: string; sha256: string; origin: 'mirror' | 'files' | 'staging'; ref: string }[];
-  counts: Record<string, number>; auditHead: { id: number; hash: string } | null; hmac?: string;
+  counts: Record<string, number>; auditHead: { id: number; hash: string; mac?: string } | null; hmac?: string;
   settingsFile?: string; settingsSha256?: string;
   hourly?: boolean; // a between-nightlies database snapshot
 }
@@ -69,11 +69,11 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
     // the live database: people keep saving while the documents are copied, and a manifest that mixed the two
     // failed its own trial restore ("row counts"), found by the stress test.
     const snap = new Database(plainDb, { readonly: true });
-    let rows: any[]; let counts: Record<string, number>; let head: { id: number; hash: string } | undefined;
+    let rows: any[]; let counts: Record<string, number>; let head: { id: number; hash: string; mac?: string } | undefined;
     try {
       rows = snap.prepare('SELECT id, state, store, storage_ref, mirrored FROM documents ORDER BY id').all() as any[];
       counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (snap.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
-      head = snap.prepare('SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1').get() as { id: number; hash: string } | undefined;
+      head = auditHead(snap) ?? undefined;
     } finally { snap.close(); }
     const enc = encryptBuffer(o.key, fs.readFileSync(plainDb));
     const tmpSnap = path.join(snapsDir, `.tmp-${stamp}`);
@@ -223,12 +223,16 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
     }
     const dbPath = path.join(scratch, 'binder.db');
     fs.writeFileSync(dbPath, decryptBuffer(o.key, enc), { mode: 0o600 });
-    const rdb = new Database(dbPath, { readonly: true });
+    const rdb = useAuditKey(new Database(dbPath, { readonly: true }), o.key);
     try {
       const ic = (rdb.pragma('integrity_check') as { integrity_check: string }[])[0]?.integrity_check;
       add('database integrity', ic === 'ok', `SQLite integrity check: ${ic}`);
       const chain = verifyAuditChain(rdb);
       add('audit log', chain.ok, chain.ok ? `${chain.checked} entries, hash chain intact` : `Broken at entry ${chain.brokenAt}`);
+      if (m.auditHead) {
+        const h = auditHead(rdb);
+        add('audit log newest entry', !!h && h.id === m.auditHead.id && h.hash === m.auditHead.hash && (h.mac ?? null) === (m.auditHead.mac ?? null), `Entry ${m.auditHead.id}, as the manifest records it`);
+      }
       const counts = Object.fromEntries(Object.keys(m.counts).map((t) => [t, (rdb.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
       add('row counts', JSON.stringify(counts) === JSON.stringify(m.counts), Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', '));
       const expected = new Map((rdb.prepare('SELECT id, sha256 FROM documents').all() as { id: number; sha256: string }[]).map((d) => [d.id, d.sha256]));
@@ -286,5 +290,8 @@ export function restoreBackup(o: { backupDir: string; dataDir: string; key: Buff
     settingsFile = path.join(aside, 'server-settings-from-backup.json');
     fs.writeFileSync(settingsFile, decryptBuffer(o.key, fs.readFileSync(path.join(o.backupDir, 'snapshots', o.stamp, m.settingsFile))), { mode: 0o600 });
   }
+  // The audit log's tamper check compares the live log with the newest backup. Backups taken after this one, of the
+  // data just replaced, are left out of that comparison from now on (lib/auditCheck.ts).
+  fs.writeFileSync(path.join(o.dataDir, 'restored-from.json'), JSON.stringify({ stamp: o.stamp, at: nowIso() }));
   return { stamp: o.stamp, previousDataMovedTo: aside, documentsRestored: docs, storage: m.storage, settingsFile };
 }

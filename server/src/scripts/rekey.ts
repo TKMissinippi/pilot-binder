@@ -10,7 +10,7 @@ import { loadConfig } from '../config.js';
 import { openDb } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { reindexAll } from '../lib/doctext.js';
-import { audit } from '../security/audit.js';
+import { audit, useAuditKey } from '../security/audit.js';
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const newFile = arg('new-key-file');
@@ -39,7 +39,7 @@ function convert(blob: Buffer): Buffer | null {
   return encryptBuffer(newKey, decryptBuffer(oldKey, blob));
 }
 
-const db = openDb(cfg.dataDir);
+const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
 // A plain copy of the database first, so nothing is lost if the run is interrupted.
 const copy = path.join(cfg.dataDir, `before-rekey-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
 await db.backup(copy);
@@ -79,6 +79,7 @@ function walk(dir: string) {
 }
 for (const sub of ['staging', 'mirror', 'files', 'backscan']) walk(path.join(cfg.dataDir, sub));
 
+useAuditKey(db, newKey); // the audit key was re-encrypted with the rest
 audit(db, { actorLabel: 'system:rekey', action: 'security.master_key_changed', detail: { fields, files } });
 db.close();
 console.log(`Done: ${fields} database fields and ${files} files now use the new key.`);

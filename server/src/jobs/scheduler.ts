@@ -46,7 +46,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
       }
       if (Date.now() - lastSecurity > 15 * 60_000) {
         lastSecurity = Date.now();
-        const { alerts } = collectSecurityAlerts(db);
+        const { alerts } = collectSecurityAlerts(db, { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key });
         if (alerts.length) {
           log.info({ alerts: alerts.length }, 'security alerts');
           await alertAdmins(`Pilot Binder security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
