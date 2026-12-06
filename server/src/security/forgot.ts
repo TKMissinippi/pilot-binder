@@ -11,7 +11,7 @@
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import type { Config } from '../config.js';
-import type { Mailer } from '../lib/mailer.js';
+import { heldBack, type Mailer } from '../lib/mailer.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from './audit.js';
 import { issueLink } from './auth.js';
@@ -82,7 +82,7 @@ export function microsoftEmail(u: Target) {
 async function deliver(db: DB, mailer: Mailer, userId: number, to: string, subject: string, text: string): Promise<void> {
   await mailer.send(to, subject, `${text}\n\n— Pilot Binder`);
   // Real email is not copied into the log: it would keep a working link in the database, and failed log entries are retried.
-  if (mailer.demo) {
+  if (heldBack(mailer, to)) {
     db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, sent_at, status) VALUES (?,?,'email',?,?,?,?,?,'demo')")
       .run(userId, to, subject, text, `auth:${userId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, nowIso(), nowIso());
   }
@@ -110,7 +110,7 @@ export async function requestPasswordReset(
     const m = token ? resetEmail(cfg, u, token) : microsoftEmail(u);
     try {
       await deliver(db, mailer, u.id, u.email, m.subject, m.text); // always the stored address, never what was typed
-      audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.reset_sent', detail: { kind: p.kind, demo: !!mailer.demo } });
+      audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.reset_sent', detail: { kind: p.kind, demo: heldBack(mailer, u.email) } });
     } catch (e) {
       audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.reset_send_failed', detail: { error: String((e as Error).message).slice(0, 300) } });
     }

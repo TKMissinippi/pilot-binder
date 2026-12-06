@@ -6,6 +6,17 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ### Fixed (phone tab bar size, 6 December)
 - The phone app's bottom menu is sized like a phone's own tab bar: 49 points of buttons plus the space for the home bar, never more than 12% of the screen. On an iPhone home-screen app the page ended short of the bottom of the screen (iOS reports the screen as shorter by the status bar), which left an empty band under the menu and made it look twice as tall; the page is now pinned to the whole screen.
+### Fixed (back-scan review, 5 December)
+- **A weak guess is no longer picked as the training item.** A one-word item name matched any page with that word on it, and was picked for you: a check form with an "Examiner signature" line came up as the "Signature" item, ready to file. The item is now picked only when its name reads as the document's title (two or more words in a row, or a one-word name on one of the first lines of the page). A weaker guess shows as a hint and the box stays on "None".
+- **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.
+- docs/OPERATIONS.md said back-scanned records go straight into the binder; they wait in the approval queue.
+
+### Fixed (phone reminders, Taiyo, 6 December)
+- **Phone reminders stopped or arrived late while the switch said "On".** The phone kept its notification sign-up when the server forgot it ("Reset demo data" wiped the server's list of phones and its notification key), so reminders had nowhere to go until notifications were switched off and on. The pilot app now re-registers the phone each time it opens and before "Send a test", making a fresh sign-up if the server's key changed, and a demo reset keeps the key. Reminders are sent as urgent so Low Power Mode does not hold them back.
+- **"Rate limit exceeded, retry in 9 minutes"**: too many tries now reads "That was tried too many times in a row. Please wait 9 minutes and try again." everywhere, and "Send a test" allows 10 tests in 10 minutes instead of 3.
+
+### Added (real onboarding on the beta, 5 December)
+- **Real invite emails on the beta** (opt-in, `PB_BETA_ALLOW_EMAIL=true` with an SMTP or Microsoft Graph sending mailbox): onboarding a pilot or inviting staff with a real address sends the real "Your Pilot Binder account" email, so a new person sets their own password and signs in to the binder and the phone app, as on the real install. The demo accounts (`@demo.local`) still get no real email; their invites show the link on screen and their reminders stay in the Email log. The reset page warns that onboarded people are wiped too. See docs/BETA.md.
 
 ### Changed (Render beta decisions, 5 December)
 - **Restarts**: while the server restarts (each beta deploy, or a service restart) both apps try reads again on their own for about half a minute and say "The binder is restarting. Try again in a minute." instead of "Request failed (502)". Changes such as approvals and uploads are never repeated by themselves.

@@ -4,6 +4,7 @@ import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, typ
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
 import { navigate, usePath } from './router';
 import { Loading, errText } from './ui';
+import { syncPush } from './push';
 import { StatusScreen } from './screens/Status';
 import { ItemScreen } from './screens/Item';
 import { ScanScreen } from './screens/Scan';
@@ -33,6 +34,7 @@ function App() {
       api.get<Submission[]>('/my/submissions').then(setSubs, () => {});
       api.get<{ toSign: FormToSign[] }>('/forms/inbox').then((r) => setToSign(r.toSign), () => {});
       loadDraft(m.id).then((d) => setHasDraft(!!d));
+      void syncPush(); // keeps reminders reaching this phone (push.ts)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return;
       const cached = e instanceof ApiError && e.status === 0 ? loadBinder() : null;

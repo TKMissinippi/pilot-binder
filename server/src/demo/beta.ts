@@ -5,7 +5,8 @@
 //   - Demo data: seeded on first start (made-up pilots, sample scanned certificates marked SAMPLE, see sampleDocs.ts), and reset on
 //     demand by an admin at /beta/reset, which wipes everything and seeds it again.
 // config.ts refuses PB_BETA with production, SharePoint, Microsoft sign-in or real email, so a beta can never
-// reach real records or accounts.
+// reach real records or accounts. Opt-in exceptions: PB_BETA_ALLOW_M365 (a Microsoft 365 test setup) and
+// PB_BETA_ALLOW_EMAIL (real invite emails for people onboarded with a real address; demo addresses stay in the outbox).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,6 +57,9 @@ export async function resetBeta(ctx: AppContext, by: string) {
   const { db, cfg } = ctx;
   const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_log'").all() as { sql: string }[];
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_version', 'sections')").all() as { name: string }[]).map((t) => t.name);
+  // The phone notification key survives a reset: with a new key, every phone that had notifications on could not
+  // be reached again until someone switched them off and on (the app re-registers phones by itself on opening).
+  const vapid = db.prepare("SELECT value FROM settings WHERE key = 'push.vapid'").get() as { value: string } | undefined;
   db.pragma('foreign_keys = OFF');
   try {
     db.transaction(() => {
@@ -63,6 +67,7 @@ export async function resetBeta(ctx: AppContext, by: string) {
       for (const t of tables) db.exec(`DELETE FROM "${t}"`);
       if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get()) db.exec('DELETE FROM sqlite_sequence');
       for (const t of triggers) db.exec(t.sql);
+      if (vapid) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('push.vapid', ?)").run(vapid.value);
     })();
   } finally {
     db.pragma('foreign_keys = ON');
@@ -168,7 +173,8 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   app.get('/beta/reset', async (req, reply) => {
     const a = adminOf(req);
     if (!a) return page(reply, 'Reset the demo data', `<p>Only the demo admin can reset the beta. <a href="/">Sign in</a> as <b>admin@demo.local</b>, then come back to this page (or use the link in the banner).</p>`);
-    return page(reply, 'Reset the demo data', `<p>This puts the beta back to the original demo data: every change, upload and sign-in made since is wiped, and everyone is signed out. It takes a few seconds.</p>${ctx.cfg.beta!.m365 ? `
+    return page(reply, 'Reset the demo data', `<p>This puts the beta back to the original demo data: every change, upload and sign-in made since is wiped, and everyone is signed out. It takes a few seconds.</p>${ctx.cfg.beta!.email ? `
+      <p><b>Everyone you onboarded or invited here is removed too</b>, with their sign-ins and uploads. Onboard them again afterwards if you still need them.</p>` : ''}${ctx.cfg.beta!.m365 ? `
       <p>Microsoft 365 test settings: the Microsoft admin account (${ctx.cfg.beta!.m365.admin}) is kept. Files already in the SharePoint test folder are not deleted: empty that folder in SharePoint if you want it clean.</p>` : ''}
       <form method="post" action="/beta/reset"><input type="hidden" name="t" value="${resetToken(req)}"><button class="btn danger" type="submit">Reset the demo data</button> <a class="btn" href="/">Cancel</a></form>`);
   });

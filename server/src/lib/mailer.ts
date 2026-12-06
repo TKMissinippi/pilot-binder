@@ -8,8 +8,28 @@ import nodemailer from 'nodemailer';
 import type { Config, GraphCredentials } from '../config.js';
 import { appTokenSource } from '../security/oauth.js';
 
-/** demo: the hosted beta's outbox. Messages are kept and shown in the email log, never delivered. */
-export interface Mailer { enabled: boolean; demo?: boolean; send(to: string, subject: string, text: string): Promise<void> }
+/** demo: the hosted beta's outbox. Messages are kept and shown in the email log, never delivered.
+ *  held: the beta with real email (PB_BETA_ALLOW_EMAIL): true for an address that stays in the outbox (the made-up demo
+ *  accounts), false for a real person's address, which gets real email. */
+export interface Mailer { enabled: boolean; demo?: boolean; held?(to: string): boolean; send(to: string, subject: string, text: string): Promise<void> }
+
+/** True when an email to this address is kept in the beta's outbox and reaches nobody. */
+export const heldBack = (m: Mailer, to: string) => !!m.demo || !!m.held?.(to);
+/** Why an email was not delivered, when heldBack says so. */
+export const heldWhy = (m: Mailer) => (m.demo ? 'The beta sends no real email' : 'The beta sends no real email to demo addresses');
+
+/** Addresses that can never be a real inbox: the demo accounts (@demo.local) and other reserved names. */
+export const isDemoAddress = (to: string) => /@(?:[^@\s]+\.)?(?:local|test|example|invalid|localhost)$|@example\.(?:com|org|net)$/i.test(to.trim());
+
+/** The beta with real email switched on: real people's addresses get real email through `real`; the made-up demo
+ *  accounts' email stays in the outbox, as in a beta without email, so the demo never mails a made-up address. */
+export function betaMailer(real: Mailer): Mailer & { sent: { to: string; subject: string; text: string }[] } {
+  const box = memoryMailer();
+  return {
+    enabled: true, sent: box.sent, held: isDemoAddress,
+    async send(to, subject, text) { return isDemoAddress(to) ? box.send(to, subject, text) : real.send(to, subject, text); },
+  };
+}
 
 export function makeMailer(cfg: Config): Mailer {
   if (cfg.graphMail) return graphMailer(cfg.graphMail.from, cfg.graphMail.graph);

@@ -88,7 +88,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()');
   });
   // Counted per signed-in session, or per address before sign-in (security/limits.ts explains why).
-  await app.register(rateLimit, { global: true, max: door ? 120 : 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName) });
+  await app.register(rateLimit, { global: true, max: door ? 120 : 600, timeWindow: '1 minute', keyGenerator: personKey(ctx.db, cookieName), errorResponseBuilder: tooMany });
   // The hosted beta's access code (demo/beta.ts). Its gate hook still runs before every route, but its own routes
   // must be added after the rate-limit plugin: routes added before it never get its limits (10 wrong codes a minute).
   if (cfg.beta) registerBeta(app, ctx, { secureCookies, sessionCookie: cookieName });
@@ -222,4 +222,9 @@ export function httpsOptions(cfg: Pick<AppContext['cfg'], 'tlsCert' | 'tlsKey' |
 /** Hides sign-in codes, state and tokens in a logged URL. */
 export function redactUrl(url: string | undefined): string | undefined {
   return url?.replace(/([?&](?:code|state|session_state|id_token|token)=)[^&#]*/gi, '$1[redacted]');
+}
+
+/** Plain words for "too many requests" (the plugin's own text, "Rate limit exceeded, retry in 9 minutes", reached people). */
+export function tooMany(_req: unknown, c: { statusCode: number; after: string }) {
+  return Object.assign(new Error(`That was tried too many times in a row. Please wait ${c.after} and try again.`), { statusCode: c.statusCode });
 }
