@@ -36,7 +36,8 @@ const VERB: Record<string, string> = {
   'backscan.uploaded': 'uploaded a scanned paper binder', 'backscan.filed': 'filed a document from a scanned binder', 'backscan.discarded': 'discarded a scanned binder',
   'backscan.finished': 'finished filing a scanned binder', 'backscan.viewed': 'opened a scanned binder', 'backscan.split_changed': 'changed how a scanned binder is split',
   'backup.verified': 'checked a backup (it restored correctly)', 'backup.verify_failed': 'found a backup that did not restore', 'backup.failed': 'ran a backup that failed',
-  'backup.offsite_failed': 'could not copy the backup off the server', 'backup.binders_exported': 'made a readable copy of every binder', 'recover.compared': 'compared the current data with a backup',
+'system.restored': 'restored the whole system from the backup of', 'restore.report_done': 'marked done the list of what a restore undid, from the backup of',
+    'backup.offsite_failed': 'could not copy the backup off the server', 'backup.binders_exported': 'made a readable copy of every binder', 'recover.compared': 'compared the current data with a backup',
   'storage.reconcile_run': 'checked document storage', 'storage.issue_resolved': 'marked a storage issue resolved', 'health.checked': 'ran the server health check',
   'mail.test': 'sent a test email', 'push.subscribed': 'turned on phone notifications', 'push.unsubscribed': 'turned off phone notifications', 'push.test': 'sent a test notification', 'push.sent': 'sent a phone notification',
   'security.malware_blocked': 'tried to upload a file the virus scan blocked', 'security.scan_failed': 'uploaded a file the virus scan could not check',
@@ -61,6 +62,7 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
     case 'form_template': return nameOf(db, 'SELECT name n FROM form_templates WHERE id = ?', id) ?? d?.name ?? null;
     case 'record': return nameOf(db, "SELECT i.name || ' for ' || p.name n FROM records r JOIN training_items i ON i.id = r.item_id JOIN pilots p ON p.id = r.pilot_id WHERE r.id = ?", id);
     case 'document': { const p = nameOf(db, "SELECT p.name n FROM documents d JOIN pilots p ON p.id = d.pilot_id WHERE d.id = ?", id) ?? pilot(d?.pilotId); return p ? `of ${p}` : null; }
+    case 'backup': return id && /^\d{8}-\d{6}$/.test(id) ? `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)} ${id.slice(9, 11)}:${id.slice(11, 13)} UTC` : id;
     case 'form_submission': return nameOf(db, "SELECT t.name || ' for ' || p.name n FROM form_submissions s JOIN form_templates t ON t.id = s.template_id JOIN pilots p ON p.id = s.pilot_id WHERE s.id = ?", id);
     default: return d?.pilotId != null ? pilot(d.pilotId) : null;
   }
@@ -77,6 +79,7 @@ export function auditSentence(db: DB, r: AuditRow): string {
   const extra = r.action === 'record.approved' && d?.ownEntry ? ' (entered and approved by the same person)' : r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}`
     : r.action === 'tag.requirements_changed' && d?.reason ? `${String(d.reason).replace(/^Requirements changed/, '')}. ${d.autoSync === false ? 'Auto-sync is off: binders change on Sync training now' : `${d.pilotsChanged} ${d.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced`}, no records deleted`
     : r.action === 'validity_rule.updated' && d?.before ? ` (used by ${d.items} ${d.items === 1 ? 'item' : 'items'} and ${d.records} approved ${d.records === 1 ? 'record' : 'records'}; approved records keep their dates${d.queued ? `, ${d.queued} recalculated ${d.queued === 1 ? 'date' : 'dates'} queued for approval` : ''})`
+    : r.action === 'system.restored' && d ? ` (everyone signed out, ${d.linksCancelled} unused ${d.linksCancelled === 1 ? 'link' : 'links'} cancelled${d.afterBackup ? `, ${d.afterBackup.entries} later ${d.afterBackup.entries === 1 ? 'entry' : 'entries'} undone; the replaced data is kept on the server` : ''})`
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
   // Field-by-field edits (routes/util.ts changesBetween): the old value and the new.
   const fields = Array.isArray(d?.changes) && d.changes.length && d.changes.every((c: any) => typeof c?.field === 'string')

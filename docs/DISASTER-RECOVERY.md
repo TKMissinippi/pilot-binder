@@ -89,6 +89,15 @@ The nightly check puts it back from the server copy by itself and lists it in Ad
 2. `.\pb.ps1 restore --list`, choose the newest snapshot, `.\pb.ps1 restore --stamp <stamp> --yes`. The damaged data is moved aside, not deleted.
 3. Start the service. Work since that snapshot (at most an hour) has to be entered again: the audit log of the old database, if readable, shows what.
 
+### What a full restore does to everyone
+
+A full restore puts **every account** back to the moment of the backup, not just the part that went wrong. On the first start after it, the service:
+
+- signs everyone out (a session signed out after the backup, such as an offboarded pilot's phone, would otherwise work again);
+- cancels every unused password reset, invite and outside-signing link (a link already used after the backup would otherwise work a second time): send new ones where needed;
+- writes the restore in the audit log ("restored the whole system from the backup of ..."), so the gap in the log is explained to an auditor;
+- reads the replaced database and lists on the admin dashboard what was done after the backup, in three groups: access and sign-in (offboarding, access changes, password resets: redo these first), records and documents (ask pilots to send these again), and settings. **Done, hide this** clears it once everything is redone.
+
 ### The server is gone (hardware, fire, ransomware)
 
 1. Contain first if it was an attack: [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md). Rebuild on a clean machine; do not restore onto the attacked one.

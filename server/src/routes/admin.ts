@@ -26,6 +26,7 @@ import { accessOf, setAccess, fleetChoices, type Access } from '../security/acce
 import { makeActor, primaryRole, ROLE_RANK } from '../security/permissions.js';
 import { AREAS, LEVEL_ROLES, RULES, describeLevels, setLevels, levelReader, personLevels } from '../security/levels.js';
 import { snapshotList, openSnapshot, compareWithSnapshot, restoreDeletedTag } from '../lib/recover.js';
+import { dismissRestoreReport } from '../lib/afterRestore.js';
 import path from 'node:path';
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
@@ -662,6 +663,15 @@ export async function adminRoutes(app: FastifyInstance) {
     })();
     g.log(req, 'recover.tag_restored', 'tag', id, { backup: stamp, ...r, recalculatedMedicals: recalculated });
     return { ok: true, ...r, recalculated };
+  });
+
+  // After a full restore, the dashboard lists what was undone until an admin marks it done (lib/afterRestore.ts).
+  app.post('/restore-report/dismiss', async (req) => {
+    g.allow(req, 'settings.manage');
+    const r = dismissRestoreReport(db, req.actor!.name);
+    if (!r) throw new HttpError(404, 'There is nothing to mark done.');
+    g.log(req, 'restore.report_done', 'backup', r.stamp, { stamp: r.stamp });
+    return { ok: true };
   });
 
   // ---------- Master key copies (DISASTER-RECOVERY.md: two copies, two places, two people) ----------

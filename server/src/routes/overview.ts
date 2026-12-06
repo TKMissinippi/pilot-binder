@@ -9,6 +9,7 @@ import { buildAuditPack } from '../lib/auditpack.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { nowIso } from '../db/db.js';
 import { backupHealth, getJson } from '../lib/backupRun.js';
+import { openRestoreReport } from '../lib/afterRestore.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { adminToolStatus } from '../lib/toolStatus.js';
 import { goLiveItems, goLiveSummary } from '../lib/golive.js';
@@ -75,6 +76,8 @@ export async function overviewRoutes(app: FastifyInstance) {
       storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
       lastBackup: backup ? JSON.parse(backup.value) : undefined,
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
+      // After a full restore: what was undone, for the admins to redo, until one of them marks it done.
+      restore: admin ? openRestoreReport(db) : undefined,
       keyCopies: admin && !ctx.cfg.beta ? keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)) : undefined,
     };
   });
