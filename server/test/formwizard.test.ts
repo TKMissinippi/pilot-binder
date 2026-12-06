@@ -152,7 +152,10 @@ describe('form templates from PDFs: draft, publish, versions, filling', () => {
     expect(v2.fields.find((f: any) => f.key === 'aircraft')).toMatchObject({ label: 'Aircraft and registration', required: true });
     expect(v2.fields.find((f: any) => f.pdfName === 'route')).toMatchObject({ label: 'Route flown' });
     expect(v2).toMatchObject({ changed: true, version: 1, pdf: { filename: 'DEMO PPC form rev 2.pdf' } });
-    expect((await s.admin.post(`/api/forms/templates/${id}/publish`)).body).toEqual({ version: 2 });
+    // A new version of a form in use must say what changed.
+    expect((await s.admin.post(`/api/forms/templates/${id}/publish`)).body.error).toMatch(/Say what changed/);
+    expect((await s.admin.post(`/api/forms/templates/${id}/publish`, { note: 'New edition: route flown added' })).body).toEqual({ version: 2 });
+    expect(t.db.prepare('SELECT note FROM form_template_versions WHERE template_id = ? AND version = 2').get(id)).toEqual({ note: 'New edition: route flown added' });
     const v1 = t.db.prepare('SELECT fields FROM form_template_versions WHERE template_id = ? AND version = 1').get(id) as any;
     expect(JSON.parse(v1.fields).find((f: any) => f.key === 'aircraft').label).toBe('Aircraft type and registration');
     const old = await s.chief.post('/api/forms/submissions', { templateId: id, version: 1, pilotId: s.p.pid, completedOn: '2026-11-28', result: 'fail', data: { aircraft: 'BE20' }, examinerSignature: signature(), candidateSignature: signature() });

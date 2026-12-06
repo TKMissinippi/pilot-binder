@@ -49,3 +49,18 @@ describe('printing answers on an official form', () => {
     expect(hit.transform[4] + hit.width).toBeLessThanOrEqual(lic.place!.x + lic.place!.w + 0.5);
   });
 });
+
+describe('a fillable box moved in the app', () => {
+  it('prints the answer where the box is now, not where the PDF had it', async () => {
+    const blank = await officialPdf();
+    const { fields } = await readFormPdf(blank);
+    const reg = fields.find((f) => f.pdfName === 'registration')!;
+    const moved = fields.map((f) => (f === reg ? { ...f, place: { ...f.place!, x: f.place!.x + 40, y: f.place!.y - 20 } } : f));
+    const out = await fillFormPdf({ original: blank, template: 'DEMO', version: 2, pilot: 'Pat Example', completedOn: '2026-12-04', result: 'pass', fields: moved, data: { [reg.key]: 'C-GMSA' }, signers: [] });
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(out), verbosity: 0 } as any).promise;
+    const hit = (await (await doc.getPage(1)).getTextContent()).items.find((i: any) => i.str === 'C-GMSA') as any;
+    await doc.loadingTask.destroy();
+    expect(hit.transform[4]).toBeGreaterThanOrEqual(reg.place!.x + 40);
+    expect(hit.transform[5]).toBeLessThan(reg.place!.y);
+  });
+});

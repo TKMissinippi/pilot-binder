@@ -171,7 +171,7 @@ describe('sign-off steps', () => {
     t.db.prepare('UPDATE pilots SET user_id = ? WHERE id = ?').run(checker, linked.pid);
     await s.admin.put(`/api/forms/templates/${s.id}`, { name: s.tpl.name, itemId: s.ppc, fields: s.tpl.fields,
       workflow: { steps: [{ name: 'Examiner', who: who({ roles: ['training_captain'] }) }, { name: 'Check pilot', who: who({ tags: [be20], users: [s.tc2] }) }], view: who({ roles: ['admin'] }) } });
-    expect((await s.admin.post(`/api/forms/templates/${s.id}/publish`)).body).toEqual({ version: 2 });
+    expect((await s.admin.post(`/api/forms/templates/${s.id}/publish`, { note: 'Check pilot countersigns' })).body).toEqual({ version: 2 });
     const failData = { ...step1(s).data, overall_result: 'Fail' };
     const sid2 = (await s.tc.post('/api/forms/submissions', step1(s, { version: 2, data: failData }))).body.submissionId;
     expect((await s.chief.get('/api/forms/inbox')).body.toSign).toEqual([]);              // the chief holds no BE20 tag

@@ -7,13 +7,14 @@ import { navigate } from '../router';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
 import type { FormField, TagInfo, TrainingItem, Who, Workflow } from '../types';
-import { FORMATS, FORMAT_NAMES } from '../../../server/src/lib/formRules';
+import { FORMATS, FORMAT_NAMES, checkAnswers, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
+import { FormPage, type Who as Signer } from './FormPage';
 
-interface Version { version: number; published_at: string; published_by: string | null; used: number }
+interface Version { version: number; published_at: string; published_by: string | null; used: number; note: string | null }
 interface Tpl {
   id: number; name: string; itemId: number | null; fields: FormField[]; status: 'draft' | 'published' | 'retired'; version: number | null; changed: boolean;
   updatedAt: string | null; pdf: { filename: string; size: number; pages: { w: number; h: number }[] } | null; versions: Version[];
-  workflow: Workflow | null;
+  workflow: Workflow | null; published: FormField[] | null;
 }
 interface Person { id: number; name: string; role: string; status: string }
 const SIGN_ROLES: [string, string][] = [['admin', 'Admin'], ['chief_pilot', 'Chief Pilot'], ['training_captain', 'Training Captain']];
@@ -107,6 +108,8 @@ function Editor({ id }: { id: number }) {
   const [finding, setFinding] = useState(false);
   const autoFind = useRef(new URLSearchParams(location.search).get('new') === '0');
   const { busy, err, run } = useAction();
+  const [trying, setTrying] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const asDraft = (x: Tpl) => ({ name: x.name, itemId: x.itemId, fields: x.fields, ...(x.workflow ? { workflow: x.workflow } : {}) });
   useEffect(() => { if (t.data) setDraft(asDraft(t.data)); }, [t.data]);
   // On a tablet the form sits above the list of fields: drawing a box for a field brings the form into view.
@@ -162,9 +165,9 @@ function Editor({ id }: { id: number }) {
     const r = await run(() => api.put<Tpl>(`/forms/templates/${id}`, draft));
     if (r) { setFlash('Saved. Publish when it is ready for examiners.'); t.reload(); }
   }
-  async function publish() {
-    const r = await run(() => api.post<{ version: number }>(`/forms/templates/${id}/publish`));
-    if (r) { setFlash(`Published as version ${r.version}. Examiners now get this version; forms already filled keep the version they used.`); t.reload(); }
+  async function publish(note?: string) {
+    const r = await run(() => api.post<{ version: number }>(`/forms/templates/${id}/publish`, note ? { note } : {}));
+    if (r) { setPublishing(false); setFlash(`Published as version ${r.version}. Examiners now get this version; forms already filled keep the version they used.`); t.reload(); }
   }
   async function act(what: 'retire' | 'restore') {
     if (await run(() => api.post(`/forms/templates/${id}/${what}`))) { setFlash(what === 'retire' ? 'Retired. It is no longer offered; filled forms keep it.' : 'Back in use.'); t.reload(); }
@@ -191,7 +194,7 @@ function Editor({ id }: { id: number }) {
           </div>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn" disabled={busy || !dirty} onClick={save}>Save changes</button>
-            {tpl.status !== 'retired' && <button className="btn primary" disabled={busy || dirty || (!!tpl.version && !tpl.changed)} title={dirty ? 'Save first' : undefined} onClick={publish}>{tpl.version ? `Publish version ${tpl.version + 1}` : 'Publish'}</button>}
+            {tpl.status !== 'retired' && <button className="btn primary" disabled={busy || dirty || (!!tpl.version && !tpl.changed)} title={dirty ? 'Save first' : undefined} onClick={() => (tpl.version ? setPublishing(true) : void publish())}>{tpl.version ? `Publish version ${tpl.version + 1}` : 'Publish'}</button>}
             {tpl.status === 'retired' ? <button className="btn" disabled={busy} onClick={() => act('restore')}>Bring back</button>
               : tpl.version ? <button className="btn danger" disabled={busy} onClick={() => act('retire')}>Retire</button>
               : <button className="btn danger" disabled={busy} onClick={remove}>Delete draft</button>}
@@ -252,13 +255,14 @@ function Editor({ id }: { id: number }) {
           {draft.fields.map((f, i) => (
             <FieldRow key={f.key} f={f} all={draft.fields} i={i} last={i === draft.fields.length - 1} selected={sel === f.key} fromPdf={!!tpl.pdf} steps={draft.workflow?.steps.map((x) => x.name) ?? []}
               onSelect={() => setSel(f.key)} onChange={(p) => setField(f.key, p)} onMove={(d) => move(i, d)}
-              onPlace={tpl.pdf && !f.pdfName ? () => { setSel(f.key); setDrawFor(f.key); } : undefined} drawing={drawFor === f.key}
+              onPlace={tpl.pdf ? () => { setSel(f.key); setDrawFor(f.key); } : undefined} drawing={drawFor === f.key}
               onRemove={() => setDraft({ ...draft, fields: draft.fields.filter((x) => x.key !== f.key) })} />
           ))}
         </section>
         {tpl.pdf && (
           <section className="card col form-edit-pdf">
             <div className="row between"><h2>The form</h2>
+              <button className="btn small" disabled={!draft.fields.some((f) => f.place)} onClick={() => setTrying(true)}>Try it out</button>
               <label className="btn small" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>
             </div>
             <div className="row" style={{ gap: 8 }}>
@@ -274,18 +278,20 @@ function Editor({ id }: { id: number }) {
               found={found ? found.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, place: f.place, keep: found.keep.has(f.key) })) : []} onToggleFound={toggleFound}
               onPlace={(k, place) => setField(k, { place })}
               onSelect={(k, scroll = true) => { setSel(k); if (scroll) document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />
-            <div className="tiny muted">Boxes show where each answer is printed; click one to find its field. Boxes the app prints into (dashed) can be dragged, resized from their corner, or moved with the arrow keys (Shift: 10 points, Alt: resize). The PDF's own fillable fields stay where the PDF puts them.</div>
+            <div className="tiny muted">Boxes show where each answer is printed; click one to find its field. Every box can be dragged, resized from its corner, or moved with the arrow keys (Shift: 10 points, Alt: resize). Use “Try it out” to fill it in as an examiner would before you publish.</div>
           </section>
         )}
       </div>
 
+      {trying && tpl.pdf && <TryOut id={id} stamp={tpl.updatedAt ?? ''} fields={draft.fields} onClose={() => setTrying(false)} />}
+      {publishing && <PublishBox version={(tpl.version ?? 0) + 1} changes={changesOf(tpl.published ?? [], draft.fields)} busy={busy} err={err} onCancel={() => setPublishing(false)} onPublish={(n) => void publish(n)} />}
       {tpl.versions.length > 0 && (
         <section className="card">
           <h2>Published versions</h2>
-          <table className="list"><thead><tr><th>Version</th><th>Published</th><th>By</th><th>Filled</th><th /></tr></thead>
+          <table className="list"><thead><tr><th>Version</th><th>Published</th><th>By</th><th>Filled</th><th>What changed</th><th /></tr></thead>
             <tbody>{tpl.versions.map((v) => (
               <tr key={v.version}><td>v{v.version}{v.version === tpl.version && tpl.status !== 'retired' ? ' (in use)' : ''}</td><td className="small">{fmtTime(v.published_at)}</td><td className="small">{v.published_by ?? 'Set up with the app'}</td>
-                <td className="small">{v.used} time{v.used === 1 ? '' : 's'}</td>
+                <td className="small">{v.used} time{v.used === 1 ? '' : 's'}</td><td className="small">{v.note ?? ''}</td>
                 <td>{tpl.pdf && <a className="btn small" href={`/api/forms/templates/${id}/pdf?version=${v.version}`} target="_blank" rel="noopener">Blank form</a>}</td></tr>
             ))}</tbody>
           </table>
@@ -384,9 +390,9 @@ function FieldRules({ f, all, onChange }: { f: FormField; all: FormField[]; onCh
 type Place = NonNullable<FormField['place']>;
 /** A field suggested from the boxes found on the form, with why it was suggested. */
 type Found = FormField & { place: Place; why: string };
-/** A box can be moved and resized when the app draws the answer into it (a flat PDF, or a field added by hand);
- *  a fillable field's place comes from the PDF itself. */
-const movable = (f: FormField) => !f.pdfName;
+/** Every box can be moved and resized, the PDF's own fillable fields too: the answer is printed where the box is
+ *  now (formPdf.fillFormPdf moves the field), so staff can fix a form's layout without a new PDF. */
+const movable = (_f: FormField) => true;
 
 /** The blank form drawn with pdf.js, with a box over each field's place. Boxes the app prints into can be dragged,
  *  resized from their corner (or moved with the arrow keys; Shift for bigger steps, Alt to resize), and new ones drawn. */
@@ -587,6 +593,80 @@ function WhoPicker({ label, who, roles, tags, people, onChange }: { label: strin
           <select aria-label={`${label}: add a person`} value="" onChange={(e) => { const id = Number(e.target.value); if (id && !who.users.includes(id)) onChange({ ...who, users: [...who.users, id] }); }}>
             <option value="">Add a person…</option>{people.filter((x) => !who.users.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         <div className="chips">{who.users.map((id) => <button type="button" key={id} className="chip on" aria-label={`Remove ${personName(id)}`} onClick={() => onChange({ ...who, users: who.users.filter((x) => x !== id) })}>{personName(id)} ×</button>)}</div>
+      </div>
+    </div>
+  );
+}
+
+/** What publishing would change, against the version in use, in plain words. */
+export function changesOf(before: FormField[], after: FormField[]): string[] {
+  const out: string[] = [];
+  const old = new Map(before.map((f) => [f.key, f]));
+  const now = new Map(after.map((f) => [f.key, f]));
+  for (const f of after) if (!old.has(f.key)) out.push(`Added “${f.label}”`);
+  for (const f of before) if (!now.has(f.key)) out.push(`Removed “${f.label}”`);
+  const rules = (f: FormField) => JSON.stringify([f.type, !!f.required, f.format, f.pattern, f.patternHint, f.notFuture, f.after, f.requiredIf, f.group, f.dateStyle, f.bind, f.signer, f.step ?? 0, f.options]);
+  for (const f of after) {
+    const o = old.get(f.key); if (!o) continue;
+    if (o.label !== f.label) out.push(`Renamed “${o.label}” to “${f.label}”`);
+    const a = o.place, b = f.place;
+    if (!!a !== !!b || (a && b && (Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5 || a.page !== b.page)))
+      out.push(b ? `Moved or resized “${f.label}”` : `Took “${f.label}” off the page`);
+    if (rules(o) !== rules(f)) out.push(`Changed the kind or rules of “${f.label}”`);
+  }
+  if (before.map((f) => f.key).join() !== after.map((f) => f.key).join() && !out.some((x) => /^(Added|Removed)/.test(x))) out.push('Changed the order of the fields');
+  return out;
+}
+
+/** Publishing a new version of a form in use: what changed, and a note saying why, kept with the version. */
+function PublishBox({ version, changes, busy, err, onCancel, onPublish }: { version: number; changes: string[]; busy: boolean; err: string | null; onCancel: () => void; onPublish: (note: string) => void }) {
+  const [note, setNote] = useState('');
+  return (
+    <div className="modal-back" role="presentation">
+      <div className="modal" role="dialog" aria-label={`Publish version ${version}`}>
+        <h2>Publish version {version}</h2>
+        <div className="small">Examiners get the new version straight away. Forms already filled keep the version they used, and the old version stays readable.</div>
+        <div className="small"><b>What changes</b>{changes.length ? <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{changes.slice(0, 30).map((c, i) => <li key={i}>{c}</li>)}{changes.length > 30 && <li>and {changes.length - 30} more</li>}</ul> : <div className="muted">Only the name, binder item, steps or the PDF changed.</div>}</div>
+        <label className="field"><span>Why, in a sentence <span className="hint">kept with this version for audits</span></span>
+          <textarea value={note} maxLength={500} placeholder="e.g. Moved the registration box; Valid to must now be after the check date" onChange={(e) => setNote(e.target.value)} /></label>
+        {err && <div className="flash err">{err}</div>}
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={onCancel}>Cancel</button>
+          <button className="btn primary" disabled={busy || !note.trim()} onClick={() => onPublish(note.trim())}>Publish version {version}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The form as an examiner will see it, filled in on the page with Validate, using the changes not yet published.
+ *  Nothing is saved or sent. */
+function TryOut({ id, stamp, fields, onClose }: { id: number; stamp: string; fields: FormField[]; onClose: () => void }) {
+  const [data, setData] = useState<Record<string, unknown>>({});
+  const [sigs, setSigs] = useState<Partial<Record<Signer, string | null>>>({});
+  const [problems, setProblems] = useState<Problem[] | null>(null);
+  const [focus, setFocus] = useState<{ key: string; n: number } | null>(null);
+  const step0 = fields.filter((f) => (f.step ?? 0) === 0);
+  const find = (d: Record<string, unknown>, sg: typeof sigs) => {
+    const p = checkAnswers(withImplicitRules(step0), d);
+    for (const f of step0) if (f.type === 'signature' && f.required && f.place && !sg[f.signer === 'candidate' ? 'candidate' : 'examiner']) p.push({ key: f.key, message: `${f.label}: sign it` });
+    return p;
+  };
+  const validate = () => { const p = find(data, sigs); setProblems(p); const k = p.find((x) => x.key)?.key; if (k) setFocus({ key: k, n: Date.now() }); };
+  return (
+    <div className="modal-back" role="presentation">
+      <div className="modal wide" role="dialog" aria-label="Try out the form">
+        <div className="row between"><h2>Try it out</h2><button className="btn small" onClick={onClose}>Close</button></div>
+        <div className="small muted">Fill it in as an examiner would, then press Validate. Nothing is saved or sent. Fields that fill themselves in from the binder are left empty here.</div>
+        <FormPage url={`/api/forms/templates/${id}/pdf?at=${encodeURIComponent(stamp)}`} fields={fields} step={0} data={data}
+          onChange={(k, v) => { const d = { ...data, [k]: v }; setData(d); if (problems) setProblems(find(d, sigs)); }}
+          errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs}
+          onSigned={(w, png) => { const sg = { ...sigs, [w]: png }; setSigs(sg); if (problems) setProblems(find(data, sg)); }}
+          grades={['1 – Unsatisfactory', '2 – Below standard', '3 – Standard', '4 – Above standard']} focus={focus} names={{ examiner: 'The examiner', candidate: 'The pilot' }}
+          toolbar={<button type="button" className="btn primary" onClick={validate}>Validate</button>} />
+        {problems && (problems.length ? <div className="fp-problems" role="alert" aria-label="What to fix"><b style={{ color: 'var(--bad)' }}>{problems.length === 1 ? '1 thing' : `${problems.length} things`} an examiner would be asked to fix</b>
+          <ol>{problems.map((p, i) => <li key={i}><button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button></li>)}</ol></div>
+          : <div className="flash ok" role="status">Everything checks out. An examiner's form would be signed and sent for approval now.</div>)}
       </div>
     </div>
   );

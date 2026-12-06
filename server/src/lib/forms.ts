@@ -193,7 +193,7 @@ export function checkFields(fields: FieldDef[], pages: number | null): string[] 
 }
 
 /** Publishes the working copy as a new version. Earlier versions are never changed. */
-export function publishTemplate(db: DB, id: number, by: number): number {
+export function publishTemplate(db: DB, id: number, by: number, note: string | null = null): number {
   return db.transaction(() => {
     const t = db.prepare('SELECT * FROM form_templates WHERE id = ?').get(id) as TemplateRow | undefined;
     if (!t) throw Object.assign(new Error('No such form'), { statusCode: 404 });
@@ -202,8 +202,10 @@ export function publishTemplate(db: DB, id: number, by: number): number {
     const fields = JSON.parse(t.fields) as FieldDef[];
     if (!fields.length) throw Object.assign(new Error('Add at least one field first.'), { statusCode: 400 });
     const v = (t.current_version ?? 0) + 1;
-    db.prepare('INSERT INTO form_template_versions (template_id, version, name, item_id, fields, pdf_sha256, published_by, published_at, workflow) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(id, v, t.name, t.item_id, t.fields, t.pdf_sha256, by, new Date().toISOString(), t.workflow);
+    // A change to a form in use says what changed, for whoever reads the form's history (an auditor, the next admin).
+    if (t.current_version && !note?.trim()) throw Object.assign(new Error('Say what changed in this version.'), { statusCode: 400 });
+    db.prepare('INSERT INTO form_template_versions (template_id, version, name, item_id, fields, pdf_sha256, published_by, published_at, workflow, note) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(id, v, t.name, t.item_id, t.fields, t.pdf_sha256, by, new Date().toISOString(), t.workflow, note?.trim().slice(0, 500) || null);
     db.prepare("UPDATE form_templates SET status = 'published', current_version = ?, changed = 0 WHERE id = ?").run(v, id);
     return v;
   })();
