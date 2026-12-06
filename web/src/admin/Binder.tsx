@@ -105,7 +105,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
 }
 
 const WORST = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file', 'na'] as const;
-const NEEDS_ACTION = new Set(['expired', 'missing', 'due30']);
+const NEEDS_ACTION = new Set(['expired', 'missing', 'due30']); // a new item due soon ("New from") is due30 too
 const DOT: Record<string, string> = { expired: 'var(--bad)', missing: 'var(--bad)', due30: 'var(--warn)', pending: 'var(--info)', due60: '#93370D', due90: '#93370D' };
 
 function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEnter: boolean; onRecord: (i: BinderItem) => void; onHistory: (i: BinderItem) => void; onNa: (i: BinderItem) => void }) {
@@ -180,11 +180,11 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
               {i.assignment === 'archived' && <div className="small" style={{ marginTop: 4 }} data-testid="archived-since">No longer required{i.archivedAt ? ` since ${fmt(i.archivedAt.slice(0, 10))}` : ''}{i.archivedReason && /^Tags changed: /.test(i.archivedReason) ? ` (${i.archivedReason.replace(/^Tags changed: /, '')})` : ''}. Kept on file, nothing deleted.</div>}
               {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>
-                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : <span className="muted">No approved record</span>}
+                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : i.newDueBy ? <span data-testid="new-due">New, due by {fmt(i.newDueBy)}</span> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
             </div>
-            <StatusBadge s={i.status} />
+            <StatusBadge s={i.status} label={i.newDueBy ? 'New' : undefined} />
             <div className="row" style={{ gap: 6 }}>
               {b.canSeeDocuments && i.record?.documentId && <a className="btn small" href={`/api/documents/${i.record.documentId}`} target="_blank" rel="noopener">View</a>}
               <button className="btn small" onClick={() => onHistory(i)}>History</button>

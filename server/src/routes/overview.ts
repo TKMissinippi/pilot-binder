@@ -51,7 +51,8 @@ export async function overviewRoutes(app: FastifyInstance) {
         // pilotsFor() has already kept only the captain's fleet's pilots; this is the item half of record.view.
         if (captainSees && (i.personal || !captainSees(i.itemId))) continue;
         // Records waiting are counted once each: an item whose status is 'pending' is one of them, not one more.
-        if (i.status in counts && i.status !== 'pending') (counts as any)[i.status]++;
+        // A new item before its "New from" date is neither missing nor expiring: it is in the binders' progress only.
+        if (i.status in counts && i.status !== 'pending' && !i.newDueBy) (counts as any)[i.status]++;
         counts.pending += i.pending;
         if (i.status === 'missing') missing.push({ pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, essential: i.essential });
         const exp = i.record?.expiresOn;

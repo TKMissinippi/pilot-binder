@@ -400,6 +400,8 @@ export async function adminRoutes(app: FastifyInstance) {
     kindId: z.number().int().nullable().optional(), description: z.string().max(600).nullable().optional(),
     // How long it lasts (Validity rules). Without it, the rule matching rule, months and strict is used.
     validityRuleId: z.number().int().optional(),
+    // "New from": pilots who have not done it are not made Not ready by it before this date.
+    requiredFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     // Who files it: null works it out from the item (lib/binder.ts defaultSuppliedBy).
     suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
     anyTags: z.array(z.number().int()).default([]), allTags: z.array(z.number().int()).default([]), alternates: z.array(z.number().int()).default([]),
@@ -423,6 +425,7 @@ export async function adminRoutes(app: FastifyInstance) {
       if (b.description !== undefined) db.prepare('UPDATE training_items SET description = ? WHERE id = ?').run(b.description?.trim() || null, id);
       // The validity rule: the one chosen; else the item keeps its rule while rule, months and strict still say the
       // same (the essential-certificates picker and the recover screen send those); else the rule that matches them.
+      if (b.requiredFrom !== undefined) db.prepare('UPDATE training_items SET required_from = ? WHERE id = ?').run(b.requiredFrom, id);
       if (b.validityRuleId != null) setItemRule(db, id!, b.validityRuleId);
       else {
         const c = linked ? columnsFor({ fixed: linked.fixed, n: linked.n, unit: linked.unit, ends: linked.ends }) : null;

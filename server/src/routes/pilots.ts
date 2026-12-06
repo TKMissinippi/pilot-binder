@@ -562,7 +562,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: i.record?.documentId ?? null })),
       overall: overallStatus(items), progress: progressOf(items),
       items: items.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null,
-        by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null }))
+        by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
       canUpload: getSettings(db).pilotsCanUpload,
     };

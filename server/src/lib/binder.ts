@@ -15,6 +15,8 @@ export interface BinderItem {
   pending: number; status: Status; daysLeft: number | null;
   /** For an item no longer required: since when, and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
   archivedAt?: string | null; archivedReason?: string | null;
+  /** A new item not done yet, required from this date ("New from"): due by it, not missing until then. */
+  newDueBy?: string;
   /** What the item is and what to send, as the office wrote it (Licences, certificates and training). */
   description?: string;
 }
@@ -43,7 +45,8 @@ export function defaultSuppliedBy(i: { personal: boolean | number; rule: RuleKin
  *  items sent and waiting for approval, and the rest. Archived items do not count. */
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 const DONE: Status[] = ['current', 'due30', 'due60', 'due90', 'on_file', 'na'];
-export function isDone(i: Pick<BinderItem, 'status' | 'record'>) { return DONE.includes(i.status) || (i.status === 'confirm' && !!i.record); }
+// A due status with no record is a new item not yet done before its "New from" date: still to do.
+export function isDone(i: Pick<BinderItem, 'status' | 'record'>) { return (DONE.includes(i.status) && !(!i.record && i.status.startsWith('due'))) || (i.status === 'confirm' && !!i.record); }
 export function progressOf(items: BinderItem[]): Progress {
   const p: Progress = { total: 0, done: 0, waiting: 0, todo: 0, expired: 0, na: 0 };
   for (const i of items) {
@@ -105,7 +108,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
   const ids = JSON.stringify(pilotIds);
   const IN = 'IN (SELECT value FROM json_each(?))';
   const rows = groupBy(db.prepare(`
-    SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, i.supplied_by, i.description, s.num, s.name AS section_name,
+    SELECT a.pilot_id, a.item_id, a.status AS assignment, i.name, i.rule, i.months, i.strict, i.essential, i.personal, i.supplied_by, i.description, i.required_from, s.num, s.name AS section_name,
       a.na_reason, a.na_at, u.name AS na_by_name, a.archived_at, a.reason AS assignment_reason
     FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN sections s ON s.id = i.section_id LEFT JOIN users u ON u.id = a.na_by
     WHERE a.pilot_id ${IN} ORDER BY a.pilot_id, s.num, i.name`).all(ids) as any[], (r) => r.pilot_id);
@@ -132,9 +135,11 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
         if (ar && (!rec || (ar.expires_on ?? '9999') > (rec.expires_on ?? '9999'))) { rec = ar; viaAlternate = alt.name; }
       }
       const pend = pending.get(`${pilotId}:${r.item_id}`) ?? 0;
+      // "New from": not done yet, and not required until that date. Shown as due by it; never makes a pilot Not ready.
+      const newDue = r.assignment === 'active' && !r.na_reason && !!r.required_from && r.required_from > onDate;
       const status: Status = r.assignment === 'archived' ? 'on_file'
         : r.na_reason ? 'na'
-        : !rec ? (pend ? 'pending' : r.rule === 'confirm' ? 'confirm' : 'missing')
+        : !rec ? (pend ? 'pending' : r.rule === 'confirm' ? 'confirm' : newDue ? dueStatus(daysBetween(onDate, r.required_from)) : 'missing')
         : statusFor(rec.expires_on, onDate, r.rule);
       return {
         itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
@@ -143,6 +148,7 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
         na: r.na_reason ? { reason: r.na_reason, at: r.na_at, byName: r.na_by_name ?? null } : null,
         daysLeft: rec?.expires_on ? daysBetween(onDate, rec.expires_on) : null,
         ...(r.description ? { description: r.description as string } : {}),
+        ...(newDue && !rec && !pend && r.rule !== 'confirm' ? { newDueBy: r.required_from as string } : {}),
         ...(r.assignment === 'archived' ? { archivedAt: r.archived_at ?? null, archivedReason: r.assignment_reason ?? null } : {}),
         record: rec ? { id: rec.id, completedOn: rec.completed_on, expiresOn: rec.expires_on, version: rec.version, documentId: rec.document_id, explanation: rec.explanation, viaAlternate, ...(rec.source === 'paper' ? { paper: true } : {}), ...(rec.source === 'aerostudies' ? { lms: 'AeroStudies' } : {}) } : null,
       };
@@ -168,6 +174,8 @@ function whyFrom(cat: BinderCatalog, effective: Set<number>) {
     return parts.length ? `Required because of ${parts.join(' + ')}` : 'No longer required by this pilot’s tags';
   };
 }
+
+const dueStatus = (d: number): Status => (d <= 30 ? 'due30' : d <= 60 ? 'due60' : 'due90');
 
 export const WORST: Status[] = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file', 'na'];
 export function overallStatus(items: BinderItem[]): Status {
