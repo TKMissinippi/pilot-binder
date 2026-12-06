@@ -11,6 +11,12 @@ interface Dash {
   progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
   pendingProfile: number; pendingForYou: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
+  restore?: RestoreReport | null;
+}
+interface RedoItem { at: string; who: string; text: string }
+interface RestoreReport {
+  stamp: string; restoredAt: string; previousData: string | null; signedOut: number; linksCancelled: number; note?: string;
+  afterBackup: { entries: number; security: RedoItem[]; records: RedoItem[]; settings: RedoItem[] } | null;
 }
 const DAY_COLOUR: Record<string, string> = { expired: 'var(--bad)', due30: 'var(--warn)' };
 type Win = 'all' | 'expired' | 'missing' | 'due30' | 'due90';
@@ -45,6 +51,7 @@ export function Dashboard({ me }: { me: Me }) {
           <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
         </label>
       </div>
+      {me.role === 'admin' && data.restore && <RestoredNotice r={data.restore} />}
       {me.role === 'admin' && <AdminAlerts d={data} />}
       <div className="kpis">
         {kpis.map(([k, label, n, sub]) => (
@@ -94,6 +101,45 @@ export function Dashboard({ me }: { me: Me }) {
         )}
       </section>
     </>
+  );
+}
+
+const stampText = (s: string) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(9, 11)}:${s.slice(11, 13)} UTC`;
+
+/** After a full restore: everything done after the backup was undone, for every account. Lists it so it can be
+ *  redone, until an admin marks it done (server lib/afterRestore.ts). */
+function RestoredNotice({ r }: { r: RestoreReport }) {
+  const [gone, setGone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (gone) return null;
+  const a = r.afterBackup;
+  const group = (title: string, why: string, items: RedoItem[], testid: string) => items.length > 0 && (
+    <details data-testid={testid}>
+      <summary><b>{title}</b> ({items.length}) <span className="muted small">{why}</span></summary>
+      <ul className="small" style={{ margin: '6px 0 0 18px' }}>{items.map((i, k) => <li key={k}><span className="muted">{fmt(i.at.slice(0, 10))}</span> {i.text}</li>)}</ul>
+    </details>
+  );
+  return (
+    <section className="card" style={{ borderLeft: '4px solid var(--warn)' }} data-testid="restored-notice">
+      <h2 style={{ marginBottom: 4 }}>Restored from the backup of {stampText(r.stamp)}</h2>
+      <p className="small" style={{ margin: '0 0 8px' }}>
+        Everything done after that backup was undone, for every account. Everyone was signed out and {r.linksCancelled} unused reset, invite or signing {r.linksCancelled === 1 ? 'link was' : 'links were'} cancelled.
+        {a ? ` ${a.entries} audit ${a.entries === 1 ? 'entry was' : 'entries were'} made after the backup. Redo what still applies:` : ''}
+        {r.note ? ` ${r.note}` : ''}
+      </p>
+      {a && (
+        <div className="col" style={{ gap: 6 }}>
+          {group('Access and sign-in', 'offboarding, access changes, password resets: redo these first', a.security, 'restored-security')}
+          {group('Records and documents', 'ask pilots to send these again, or file them again', a.records, 'restored-records')}
+          {group('Settings', 'tags, training, validity rules, forms, reminders', a.settings, 'restored-settings')}
+          {!a.security.length && !a.records.length && !a.settings.length && <p className="muted small">Nothing that needs redoing.</p>}
+        </div>
+      )}
+      {r.previousData && <p className="tiny muted" style={{ margin: '8px 0 0' }}>The replaced data is kept on the server in {r.previousData}.</p>}
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn small" disabled={busy} onClick={async () => { setBusy(true); try { await api.post('/restore-report/dismiss'); setGone(true); } finally { setBusy(false); } }}>Done, hide this</button>
+      </div>
+    </section>
   );
 }
 

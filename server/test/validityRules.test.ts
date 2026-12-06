@@ -161,3 +161,50 @@ describe('company rules', () => {
     await t.close();
   });
 });
+
+describe('a record waiting for approval when the rules change', () => {
+  it('is approved with the date the rules give now, and the approver is shown the new date first', async () => {
+    const { pdfBytes } = await import('./helpers/app.js');
+    const t = await testApp();
+    t.addUser('admin@x.ca', 'admin');
+    const ppc = t.addItem('BE20 PPC', { any: ['BE20 Captain'], months: 12 });
+    const p = t.addPilot('Pat One', ['BE20 Captain']), q = t.addPilot('Quinn Two', ['BE20 Captain']), r = t.addPilot('Remy Three', ['BE20 Captain']);
+    t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) SELECT id, ?, 'active', 'x' FROM pilots").run(ppc);
+    const admin = await t.login('admin@x.ca');
+    const rule = (await admin.post('/api/validity-rules', { name: 'PPC cycle', n: 12, unit: 'months', ends: 'end_of_month' })).body.id;
+    const section = (t.db.prepare("SELECT id FROM sections WHERE num = '15'").get() as any).id;
+    expect((await admin.put(`/api/training/${ppc}`, { name: 'BE20 PPC', sectionId: section, rule: 'recurrent', months: 12, validityRuleId: rule, anyTags: [t.tagId('BE20 Captain')] })).status).toBe(200);
+    const send = async (who: typeof p) => (await (await t.login(who.email)).upload('/api/my/submit', pdfBytes(), 'ppc.pdf', { itemId: String(ppc), completedOn: '2026-11-10' })).body.recordId as number;
+    const pr = await send(p);
+    expect((await admin.post(`/api/records/${pr}/decide`, { approve: true })).body.expiresOn).toBe('2027-12-01');
+    const qr = await send(q), rr = await send(r); // waiting when the rule changes
+
+    expect((await admin.put(`/api/validity-rules/${rule}`, { name: 'PPC cycle', n: 6, unit: 'months', ends: 'end_of_month', recalc: true })).body.queued).toBe(1);
+
+    const queue = (await admin.get('/api/approvals')).body;
+    expect(queue.find((x: any) => x.id === qr)).toMatchObject({ expires_on: '2027-12-01', expires_now: '2027-06-01' });
+    const fix = queue.find((x: any) => x.pilot_id === p.pid); // Pat's queued correction already has the new date
+    expect(fix.expires_on).toBe('2027-06-01');
+    expect(fix.expires_now).toBeUndefined();
+
+    const d = await admin.post(`/api/records/${qr}/decide`, { approve: true });
+    expect(d.body).toMatchObject({ status: 'approved', expiresOn: '2027-06-01', expiryWorkedOutAgain: { from: '2027-12-01', to: '2027-06-01' } });
+    const rec = t.db.prepare('SELECT expires_on, explanation FROM records WHERE id = ?').get(qr) as any;
+    expect(rec.expires_on).toBe('2027-06-01');
+    expect(rec.explanation).toMatch(/Worked out again when approved: the rules changed after it was sent \(it showed 2027-12-01\)/);
+    const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'record.approved' AND entity_id = ?").get(String(qr)) as any;
+    expect(JSON.parse(log.detail)).toMatchObject({ expiresOn: '2027-06-01', expiryWorkedOutAgain: { from: '2027-12-01', to: '2027-06-01' } });
+
+    // Approving several at once does the same.
+    expect((await admin.post('/api/records/approve-batch', { ids: [rr] })).body.approved).toBe(1);
+    expect((t.db.prepare('SELECT expires_on FROM records WHERE id = ?').get(rr) as any).expires_on).toBe('2027-06-01');
+
+    // Sending back changes nothing.
+    const sr = await send(p);
+    await admin.put(`/api/validity-rules/${rule}`, { name: 'PPC cycle', n: 24, unit: 'months', ends: 'end_of_month' });
+    const before = (t.db.prepare('SELECT expires_on FROM records WHERE id = ?').get(sr) as any).expires_on;
+    await admin.post(`/api/records/${sr}/decide`, { approve: false, note: 'Wrong file' });
+    expect((t.db.prepare('SELECT expires_on, status FROM records WHERE id = ?').get(sr) as any)).toEqual({ expires_on: before, status: 'rejected' });
+    await t.close();
+  });
+});

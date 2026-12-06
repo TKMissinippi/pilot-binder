@@ -5,6 +5,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ## Unreleased
 
 ### Fixed (backups after a restore, 6 December)
+- **A full restore is safe for other accounts.** A restore puts every account back to the backup. On the first start after it, everyone is signed out and unused reset, invite and signing links are cancelled, so an offboarded pilot's old session or an already-used reset link no longer works again. The restore is written in the audit log, and the admin dashboard lists what was done after the backup (access changes, filings, settings) so it can be redone. Found by testing a full restore with other accounts still working.
+- **Records waiting for approval follow rule changes.** A record sent before a validity rule or an item's length changed was approved with the old date (a 12-month PPC approved after the rule became 6 months still showed 12). The approval queue now shows the date the rules give today, and approving files it with that date, saying so in the record's explanation and the audit log.
 - **Documents uploaded after a restore are backed up.** A restore brings the database back to an earlier point, so the next uploads are given the same document numbers as uploads that were in the replaced data. Their backup copies were still on disk under those numbers, so the nightly backup skipped the new documents and its trial restore failed ("content does not match the database"). A new document now gets a backup copy of its own when its number was used before, and the old copy is kept for the older snapshots. Found by testing a full restore with other accounts still working.
 
 ### Hardened foundations (Taiyo, 6 December)

@@ -317,6 +317,8 @@ export function restoreBackup(o: { backupDir: string; dataDir: string; key: Buff
   }
   // The audit log's tamper check compares the live log with the newest backup. Backups taken after this one, of the
   // data just replaced, are left out of that comparison from now on (lib/auditCheck.ts).
-  fs.writeFileSync(path.join(o.dataDir, 'restored-from.json'), JSON.stringify({ stamp: o.stamp, at: nowIso() }));
+  // On the next start the service signs everyone out, cancels unused links, logs the restore and lists what was
+  // undone for the admins (lib/afterRestore.ts).
+  fs.writeFileSync(path.join(o.dataDir, 'restored-from.json'), JSON.stringify({ stamp: o.stamp, at: nowIso(), previousData: aside, auditHeadId: m.auditHead?.id ?? null }));
   return { stamp: o.stamp, previousDataMovedTo: aside, documentsRestored: docs, storage: m.storage, settingsFile };
 }
