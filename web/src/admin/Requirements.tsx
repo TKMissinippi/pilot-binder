@@ -4,12 +4,12 @@ import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
 
-interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
+export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
 interface Item { id: number; name: string; sectionNum: string; sectionName: string; active: boolean; essential: boolean; lasts: string; pilots: number; any: number[]; all: number[]; who: string }
 interface View { scopes: Scope[]; items: Item[] }
 interface Change { itemId: number; any: number[]; all: number[] }
 type Outcome = 'not_done' | 'on_file' | 'on_file_expired' | 'pending' | 'archived_with_record' | 'removed_nothing_on_file' | 'archived_pending';
-interface Review {
+export interface Review {
   items: { itemId: number; name: string; essential: boolean; before: { who: string }; after: { who: string }; nobodyAfter: boolean; pilots: { pilotId: number; name: string; change: 'added' | 'removed'; outcome: Outcome }[] }[];
   pilotsAffected: number; autoSync: boolean; expect: string;
 }
@@ -159,19 +159,28 @@ export function Requirements() {
       {review && (
         <Modal title="Review before saving" onClose={() => setReview(null)} wide>
           {err && <div className="flash err">{err}</div>}
-          {review.r.items.length === 0 && <p className="small">Nothing would change.</p>}
-          {review.r.items.map((it) => (
-            <div key={it.itemId} className="card col" style={{ gap: 6 }} data-testid="review-item">
-              <div><b>{it.name}</b>: <span className="muted">{it.before.who}</span> → <b>{it.after.who}</b></div>
-              {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot holds these tags yet.</div>}
-              {it.essential && it.pilots.some((p) => p.outcome === 'not_done') && <div className="tiny" style={{ color: 'var(--bad)' }}>Essential: {it.pilots.filter((p) => p.outcome === 'not_done').length} {it.pilots.filter((p) => p.outcome === 'not_done').length === 1 ? 'pilot becomes' : 'pilots become'} Not ready as soon as this is saved.</div>}
-              {it.nobodyAfter && <div className="tiny" style={{ color: 'var(--warn)' }}>Nobody will need this item after this change.</div>}
-            </div>
-          ))}
-          <div className="flash">Nothing is deleted. Items no longer required move to each pilot's Archive with their records and documents. Items added show what is already on file. This is written to the audit log.{!review.r.autoSync && ' Auto-sync is off: binders change when you press Sync training now.'}</div>
+          <ReviewItems r={review.r} />
           <div className="row"><button className="btn primary" disabled={busy || !review.r.items.length} onClick={save}>{review.r.autoSync ? `Save and re-sync ${review.r.pilotsAffected} ${review.r.pilotsAffected === 1 ? 'pilot' : 'pilots'}` : 'Save'}</button><button className="btn" onClick={() => setReview(null)}>Back to editing</button></div>
         </Modal>
       )}
+    </>
+  );
+}
+
+/** What a requirement change does to each pilot: the review shown before saving here and in the item editor. */
+export function ReviewItems({ r }: { r: Review }) {
+  return (
+    <>
+      {r.items.length === 0 && <p className="small">Nothing would change.</p>}
+      {r.items.map((it) => (
+        <div key={it.itemId} className="card col" style={{ gap: 6 }} data-testid="review-item">
+          <div><b>{it.name}</b>: <span className="muted">{it.before.who}</span> → <b>{it.after.who}</b></div>
+          {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot holds these tags yet.</div>}
+          {it.essential && it.pilots.some((p) => p.outcome === 'not_done') && <div className="tiny" style={{ color: 'var(--bad)' }}>Essential: {it.pilots.filter((p) => p.outcome === 'not_done').length} {it.pilots.filter((p) => p.outcome === 'not_done').length === 1 ? 'pilot becomes' : 'pilots become'} Not ready as soon as this is saved.</div>}
+          {it.nobodyAfter && <div className="tiny" style={{ color: 'var(--warn)' }}>Nobody will need this item after this change.</div>}
+        </div>
+      ))}
+      <div className="flash">Nothing is deleted. Items no longer required move to each pilot's Archive with their records and documents. Items added show what is already on file. This is written to the audit log.{!r.autoSync && ' Auto-sync is off: binders change when you press Sync training now.'}</div>
     </>
   );
 }

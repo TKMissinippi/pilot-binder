@@ -21,6 +21,7 @@ const VERB: Record<string, string> = {
   'user.two_step_reset': 'reset two-step sign-in for', 'user.sessions_revoked': 'signed {s} out of every device', 'user.admin_created': 'created the admin account',
   'tag.created': 'created the tag', 'tag.updated': 'changed the tag', 'tag.deleted': 'deleted the tag', 'recover.tag_restored': 'brought back from a backup the tag',
   'training.created': 'created the training item', 'training.updated': 'changed the training item',
+  'item_kind.created': 'added the kind of item', 'item_kind.updated': 'changed the kind of item', 'item_kind.deleted': 'deleted the kind of item',
   'form.signed': 'signed a check form', 'form.step_signed': 'signed a step of a check form', 'form.failed': 'filed a failed check form', 'form.sent_back': 'sent back a check form',
   'form.viewed': 'opened a check form', 'form.outside_invited': 'invited an outside person to sign a check form', 'form.outside_code_sent': 'was emailed a signing code',
   'form.outside_code_wrong': 'entered a wrong signing code', 'form.outside_verified': 'confirmed their signing code',
@@ -53,6 +54,7 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
     case 'pilot': return pilot(id);
     case 'user': return nameOf(db, 'SELECT name n FROM users WHERE id = ?', id);
     case 'tag': return nameOf(db, 'SELECT name n FROM tags WHERE id = ?', id) ?? d?.name ?? null;
+    case 'item_kind': return `“${nameOf(db, 'SELECT name n FROM item_kinds WHERE id = ?', id) ?? d?.name ?? d?.after?.name ?? '?'}”`;
     case 'training_item': return nameOf(db, 'SELECT name n FROM training_items WHERE id = ?', id) ?? d?.name ?? null;
     case 'form_template': return nameOf(db, 'SELECT name n FROM form_templates WHERE id = ?', id) ?? d?.name ?? null;
     case 'record': return nameOf(db, "SELECT i.name || ' for ' || p.name n FROM records r JOIN training_items i ON i.id = r.item_id JOIN pilots p ON p.id = r.pilot_id WHERE r.id = ?", id);

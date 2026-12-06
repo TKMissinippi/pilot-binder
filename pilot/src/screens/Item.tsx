@@ -21,6 +21,7 @@ export function ItemScreen({ binder, itemId, embedded }: { binder: MyBinder; ite
         <div className="hero-title">{STATUS_LABEL[i.status]}</div>
         {i.expiresOn && <div className="hero-next">Expires <b>{fmt(i.expiresOn)}</b> · {daysText(i.daysLeft)}</div>}
       </section>
+      {i.description && <p className="item-description" data-testid="item-description">{i.description}</p>}
       <dl className="facts">
         <div><dt>Section</dt><dd>{i.section}</dd></div>
         <div><dt>Last completed</dt><dd>{fmt(i.completedOn)}</dd></div>

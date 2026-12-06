@@ -406,4 +406,24 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE records ADD COLUMN self_approved INTEGER NOT NULL DEFAULT 0;
   `,
+  // 18: licences, certificates and training (reviews/2026-12-05-tag-requirements-design.md, screen 2). Each item has a
+  // kind (licence or permit, medical, identity document...) that admins can add to, and a description the pilot and
+  // the approver see. The kinds an item gets first are guessed once from its rule, section and name (lib/itemKinds.ts).
+  `
+  CREATE TABLE item_kinds (
+    id INTEGER PRIMARY KEY, key TEXT UNIQUE, name TEXT NOT NULL UNIQUE, sort INTEGER NOT NULL DEFAULT 100,
+    personal INTEGER, supplied_by TEXT CHECK (supplied_by IN ('pilot','office')),
+    rule TEXT CHECK (rule IN ('recurrent','medical','document','initial','evidence','confirm')), months INTEGER
+  );
+  INSERT INTO item_kinds (key, name, sort, personal, supplied_by, rule, months) VALUES
+    ('licence', 'Licence or permit', 10, 0, 'pilot', 'document', NULL),
+    ('medical', 'Medical', 20, 1, 'pilot', 'medical', NULL),
+    ('identity', 'Identity or security document', 30, 1, 'pilot', 'document', NULL),
+    ('course', 'Outside course certificate', 40, 0, 'pilot', 'recurrent', 24),
+    ('company', 'Company training', 50, 0, 'office', 'recurrent', 12),
+    ('check', 'Check or flight training', 60, 0, 'office', 'recurrent', 12),
+    ('other', 'Other', 90, NULL, NULL, NULL, NULL);
+  ALTER TABLE training_items ADD COLUMN kind_id INTEGER REFERENCES item_kinds(id);
+  ALTER TABLE training_items ADD COLUMN description TEXT;
+  `,
 ];

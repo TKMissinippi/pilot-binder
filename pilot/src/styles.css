@@ -92,6 +92,7 @@ h2 { font-size: 16px; margin: 0; }
 .facts { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
 .facts > div { padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .facts > div + div { border-top: 1px solid var(--line); }
+.item-description { margin: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; font-size: 15px; line-height: 1.45; white-space: pre-line; }
 .facts dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .facts dd { margin: 0; font-size: 15px; }
 
