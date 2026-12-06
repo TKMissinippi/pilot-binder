@@ -20,3 +20,4 @@ const r = restoreBackup({ backupDir: cfg.backupDir, dataDir: cfg.dataDir, key: c
 console.log(`Restored ${r.stamp}. Previous data moved to ${r.previousDataMovedTo}. ${r.documentsRestored} document copies put back.`);
 if (r.settingsFile) console.log(`The server's settings at backup time are in ${r.settingsFile} (secrets: keep it safe, delete it when done).`);
 if (r.storage === 'sharepoint') console.log('Start the service, then run Admin settings > Storage > Check now: anything missing from SharePoint is re-uploaded from the server copy.');
+console.log('When the service starts it signs everyone out, cancels unused reset, invite and signing links, writes the restore in the audit log, and lists on the admin dashboard what was done after this backup, so it can be redone.');

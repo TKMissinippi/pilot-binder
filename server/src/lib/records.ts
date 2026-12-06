@@ -121,6 +121,31 @@ export function fixPendingDates(db: DB, key: Buffer, recordId: number, fix: { co
   return { changed, before: { completedOn: rec.completed_on, expiresOn: rec.expires_on }, expiresOn: calc.expiresOn };
 }
 
+/** The expiry a pending record would get now, by the rules as they are today (a validity rule, the item's length,
+ *  the pilot's tags or an earlier record may have changed since it was sent). null: set by hand, or it cannot be
+ *  worked out now (the stored date then stands). */
+export function expiryNow(db: DB, key: Buffer, rec: { pilot_id: number; item_id: number; completed_on: string | null; expires_on: string | null; replaces_id: number | null; override_reason: string | null; status: string }) {
+  if (rec.status !== 'pending' || rec.override_reason) return null;
+  const rule = (db.prepare('SELECT rule FROM training_items WHERE id = ?').get(rec.item_id) as { rule: RuleKind } | undefined)?.rule;
+  if (!rule) return null;
+  try {
+    return previewExpiry(db, key, { pilotId: rec.pilot_id, itemId: rec.item_id, completedOn: rec.completed_on, documentExpiry: rule === 'document' ? rec.expires_on : null, replacesId: rec.replaces_id });
+  } catch { return null; }
+}
+
+/** Before approving: a pending record whose expiry would now be different gets the date the rules give today, with
+ *  a line in its explanation. Without this, a record sent before a validity rule changed would be approved with the
+ *  old rule's date. Returns what changed, or null. */
+export function refreshPendingExpiry(db: DB, key: Buffer, recordId: number): { from: string | null; to: string | null } | null {
+  const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;
+  if (!rec) return null;
+  const now = expiryNow(db, key, rec);
+  if (!now || now.expiresOn === rec.expires_on) return null;
+  const steps = [...now.steps, `Worked out again when approved: the rules changed after it was sent (it showed ${rec.expires_on ?? 'no expiry'}).`];
+  db.prepare('UPDATE records SET expires_on = ?, explanation = ? WHERE id = ?').run(now.expiresOn, steps.join('\n'), recordId);
+  return { from: rec.expires_on, to: now.expiresOn };
+}
+
 /** An approved record is never edited. A correction is a new pending record that replaces it once approved. */
 export function correctRecord(db: DB, key: Buffer, recordId: number, patch: Partial<NewRecord>, enteredBy: number) {
   const rec = db.prepare('SELECT * FROM records WHERE id = ?').get(recordId) as any;

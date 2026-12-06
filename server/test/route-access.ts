@@ -102,6 +102,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'GET /api/recover',
     'GET /api/recover/:stamp',
     'POST /api/recover/:stamp/tags/:id',
+    'POST /api/restore-report/dismiss',
     'GET /api/key-copies',
     'POST /api/key-copies',
     'GET /api/reminders',

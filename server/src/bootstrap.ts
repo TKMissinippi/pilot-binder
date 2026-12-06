@@ -13,6 +13,7 @@ import { seedTags } from './lib/tags.js';
 import { applyCatalogUpdates } from './lib/catalogUpdates.js';
 import { fillKinds } from './lib/itemKinds.js';
 import { linkRules } from './lib/validityRules.js';
+import { afterRestore } from './lib/afterRestore.js';
 import type { AppContext } from './context.js';
 import { makeScanner } from './lib/scan.js';
 import { makeBatchFiles } from './lib/backscan.js';
@@ -34,6 +35,7 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
   setTimeZone(cfg.timezone);
   const db = useAuditKey(over.db ?? openDb(cfg.dataDir), cfg.masterKey);
   seedDefaults(db);
+  afterRestore(db, cfg.dataDir); // the first start after a full restore (does nothing otherwise)
   const store = over.store ?? makeStore(cfg);
   return {
     cfg, db, key: cfg.masterKey,

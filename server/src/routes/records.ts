@@ -6,7 +6,7 @@ import { loadText } from '../lib/doctext.js';
 import { suggest } from '../lib/suggest.js';
 import { today } from '../rules/dates.js';
 import { guard, idParam, HttpError } from './util.js';
-import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates } from '../lib/records.js';
+import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates, refreshPendingExpiry, expiryNow } from '../lib/records.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 import { suppliedByOf } from '../lib/binder.js';
@@ -69,11 +69,14 @@ export async function recordRoutes(app: FastifyInstance) {
     if (b.fix?.completedOn && b.fix.completedOn > today()) throw new HttpError(400, 'The completed date cannot be in the future.');
     const out = db.transaction(() => {
       const fixed = b.fix ? fixPendingDates(db, key, id, b.fix, a.name) : null;
-      return { ...decideRecord(db, id, a.id, b.approve, b.note, { ownEntry }), fixed };
+      // The rules may have changed since it was sent (a validity rule, the item's length): approve with today's date.
+      const refreshed = b.approve && !fixed?.changed.length ? refreshPendingExpiry(db, key, id) : null;
+      return { ...decideRecord(db, id, a.id, b.approve, b.note, { ownEntry }), fixed, refreshed };
     })();
     if (out.fixed?.changed.length) g.log(req, 'record.date_corrected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, changed: out.fixed.changed, before: out.fixed.before, expiresOn: out.fixed.expiresOn });
-    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn: out.fixed?.expiresOn ?? r.expires_on, note: b.note, ...(ownEntry ? { ownEntry: true } : {}) });
-    return { status: out.status, expiresOn: out.fixed?.expiresOn ?? r.expires_on };
+    const expiresOn = out.fixed?.changed.length ? out.fixed.expiresOn : out.refreshed ? out.refreshed.to : r.expires_on;
+    g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn, note: b.note, ...(out.refreshed ? { expiryWorkedOutAgain: out.refreshed } : {}), ...(ownEntry ? { ownEntry: true } : {}) });
+    return { status: out.status, expiresOn, ...(out.refreshed ? { expiryWorkedOutAgain: out.refreshed } : {}) };
   });
 
   app.post('/records/approve-batch', async (req) => {
@@ -84,8 +87,8 @@ export async function recordRoutes(app: FastifyInstance) {
         const { r, c } = recordCtx(id);
         if (!req.actor || !ctx.policy.can(req.actor, 'record.approve', c)) { skipped.push({ id, why: r.entered_by === req.actor?.id ? 'you entered it' : 'not allowed' }); continue; }
         const ownEntry = r.entered_by === req.actor.id; // allowed above only where their access is set to
-        db.transaction(() => decideRecord(db, id, req.actor!.id, true, undefined, { ownEntry }))();
-        g.log(req, 'record.approved', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, batch: true, ...(ownEntry ? { ownEntry: true } : {}) });
+        const refreshed = db.transaction(() => { const x = refreshPendingExpiry(db, key, id); decideRecord(db, id, req.actor!.id, true, undefined, { ownEntry }); return x; })();
+        g.log(req, 'record.approved', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, batch: true, ...(refreshed ? { expiryWorkedOutAgain: refreshed } : {}), ...(ownEntry ? { ownEntry: true } : {}) });
         done.push(id);
       } catch (e) { skipped.push({ id, why: (e as Error).message }); }
     }
@@ -140,7 +143,10 @@ export async function recordRoutes(app: FastifyInstance) {
       const seeDoc = ctx.policy.can(a, 'document.view', c) && mayOpenDocument(db, ctx.policy, a, r.document_id);
       // TPM 2.8.4: lapsed 24 months or more, so this has to be the initial course. Said in the steps; shown as a warning.
       const initialCourse = /TPM 2\.8\.4|requires the initial training course/.test(r.explanation ?? '');
-      return { ...r, initialCourse, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, document_mime: seeDoc ? r.document_mime : null, text_state: seeDoc ? r.text_state : null };
+      // A rule changed since it was sent: the date it will get when approved (refreshPendingExpiry).
+      const n = expiryNow(db, key, { ...r, status: 'pending' });
+      const expiresNow = n && n.expiresOn !== r.expires_on ? n.expiresOn : undefined;
+      return { ...r, ...(expiresNow !== undefined ? { expires_now: expiresNow } : {}), initialCourse, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, document_mime: seeDoc ? r.document_mime : null, text_state: seeDoc ? r.text_state : null };
     });
   });
 }
