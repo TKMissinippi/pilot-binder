@@ -541,8 +541,20 @@ await check('live camera: outlines the document it sees and takes the photo by i
     await signIn(p);
     await p.getByTestId('overall').waitFor();
     await p.goto('/pilot/scan');
+    // As on the hosted beta: its banner sits above the app.
+    await p.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<div role="note" style="background:#b42318;color:#fff;padding:6px 12px">BETA – demo data</div>'));
     await p.getByRole('button', { name: 'Open camera' }).click();
     await p.getByTestId('live-outline').waitFor({ timeout: 10_000 });
+    // The camera has the whole screen: no tab bar or banner over its controls (on an iPhone the tab bar covered the
+    // shutter, Cancel and Auto), and each control is the thing under a finger at its centre.
+    assert.equal(await p.locator('nav.tabs').isVisible(), false, 'tab bar hidden while the camera is open');
+    assert.equal(await p.getByText('BETA – demo data').isVisible(), false, 'beta banner hidden while the camera is open');
+    for (const name of ['Take photo', 'Cancel', 'Take the photo automatically']) {
+      const btn = p.getByRole('button', { name });
+      const bb = (await btn.boundingBox())!;
+      assert.ok(bb.y + bb.height <= p.viewportSize()!.height, `${name} fully on screen`);
+      assert.ok(await btn.evaluate((el, c) => el.contains(document.elementFromPoint(c.x, c.y)), { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 }), `${name} is not covered`);
+    }
     // The outline sits on the card's corners (screen = video scaled to cover the space, centred).
     const err = await p.evaluate((truth) => {
       const v = document.querySelector('.camera video') as HTMLVideoElement;
@@ -556,9 +568,12 @@ await check('live camera: outlines the document it sees and takes the photo by i
     // Auto is on: no button pressed, the crop screen opens with the edges already on the card.
     await p.getByText('Edges found.').waitFor({ timeout: 10_000 });
     await shot(p, '22-auto-captured');
+    assert.equal(await p.locator('nav.tabs').isVisible(), false, 'tab bar hidden on the crop screen');
     await p.getByRole('button', { name: 'Use page' }).click();
     await p.getByRole('button', { name: 'Done' }).click();
     await p.getByText('1 page', { exact: true }).waitFor();
+    assert.equal(await p.locator('nav.tabs').isVisible(), true, 'tab bar back after the camera closes');
+    assert.equal(await p.getByText('BETA – demo data').isVisible(), true, 'beta banner back after the camera closes');
     const look = await pageLook(p);
     assert.ok(look.w > look.h * 1.4 && look.white > 0.45, `straightened white card (${JSON.stringify(look)})`);
     await p.getByRole('button', { name: 'Remove page 1' }).click();
