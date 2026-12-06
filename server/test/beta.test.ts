@@ -144,6 +144,23 @@ describe('hosted beta', () => {
     expect(r.headers['x-pb-beta-gate']).toBe('1');
   });
 
+  it('offers "Reset demo data" in the banner to the admin only', async () => {
+    const { app, open, signIn } = await beta();
+    expect(banner(false)).toContain('/beta/reset');
+    expect(banner(false, false)).not.toContain('/beta/reset');
+    const gate = await open();
+    const home = async (cookie: string, url = '/') => app.inject({ method: 'GET', url, headers: { cookie } });
+    const first = await home(gate);
+    // The apps' pages are there only when they are built (as in CI and the beta image).
+    if (!String(first.headers['content-type'] ?? '').startsWith('text/html') || !first.body.includes('<body')) return;
+    expect(first.body).toContain('/beta/reset');
+    expect((await home(await signIn(gate, 'admin@demo.local'))).body).toContain('/beta/reset');
+    const pilot = await signIn(gate, 'pilot1@demo.local');
+    expect((await home(pilot)).body).not.toContain('/beta/reset');
+    const pilotApp = await home(gate, '/pilot/');
+    if (pilotApp.body.includes('<body')) expect(pilotApp.body).not.toContain('/beta/reset');
+  });
+
   it('server health: a small, mostly free disk is fine, and lines that cannot apply to the beta are not problems', async () => {
     expect(judgeDisk(0.9 * 1024 ** 3, 1024 ** 3, '/data').status).toBe('ok');           // the beta's 1 GB disk
     expect(judgeDisk(0.5 * 1024 ** 3, 500 * 1024 ** 3, 'D:\\PilotBinder').status).toBe('fail');

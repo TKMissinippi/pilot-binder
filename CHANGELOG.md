@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (Render beta decisions, 5 December)
+- **Restarts**: while the server restarts (each beta deploy, or a service restart) both apps try reads again on their own for about half a minute and say "The binder is restarting. Try again in a minute." instead of "Request failed (502)". Changes such as approvals and uploads are never repeated by themselves.
+- **Beta banner**: "Reset demo data" only for the admin, never in the pilot app; on phones the banner is one line.
+- **Render** deploys the beta only after all of main's checks pass (`autoDeployTrigger: checksPass`).
+
 ### Added (What each tag requires, set by an admin)
 - **Admin tools › What each tag requires**: pick All pilots, an aircraft, a seat, a position or an extra such as Medevac, and tick the items it requires. "Copy from" another tag. Before saving, a review lists every pilot affected and what happens to each item (will show Not done, already on file, record kept in Archive). Saving re-syncs pilots in one step; nothing a pilot holds is deleted. Each change is in the audit log in a plain sentence ("Requirements changed for BE20: − 1300 Differences, + TKS Training") with Undo, which goes through the same review.
 - **The Training Master import no longer overwrites who needs an item.** Re-importing adds new items as before, but an existing item's tags, rule and months change only when you tick "Use the spreadsheet's" on that row. The preview shows where the spreadsheet's "who needs it" differs from the app. The command-line import has `--update-existing` for the same.
