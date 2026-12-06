@@ -11,7 +11,7 @@ services:
     plan: 0.5c-512mb
     region: ohio
     healthCheckPath: /healthz
-    autoDeploy: true        # each change merged into main goes live by itself (merges need Taiyo's approval)
+    autoDeployTrigger: checksPass   # each change merged into main goes live once all of main's checks pass
     disk:
       name: binder-data
       mountPath: /data
