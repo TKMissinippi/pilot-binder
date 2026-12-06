@@ -83,6 +83,31 @@ describe('a pilot who is also a training captain', () => {
   });
 });
 
+describe('taking access away', () => {
+  // Reported on the beta: a pilot given Admin still had admin after Admin was taken off. Every chip, taken off a
+  // pilot who held it, is gone from their next sign-in, and their old sign-in is ended.
+  for (const [role, fleets, staffOnly] of [
+    ['admin', [], '/api/users'],
+    ['chief_pilot', [], `/api/pilots/P2/profile`],
+    ['training_captain', ['C550'], `/api/pilots/P2`],
+  ] as [string, string[], string][]) {
+    it(`${role}: gone at the next sign-in, and the old sign-in ends`, async () => {
+      const admin = await t.login('admin@x.ca');
+      const url = staffOnly.replace('P2', String(p2.pid));
+      expect((await admin.patch(`/api/users/${p1.uid}`, { roles: [role], fleets })).status).toBe(200);
+      const held = await t.login(p1.email);
+      expect((await held.get('/api/me')).body.roles).toContain(role);
+      expect((await held.get(url)).status).toBe(200);
+      expect((await admin.patch(`/api/users/${p1.uid}`, { roles: [] })).body).toMatchObject({ ok: true, signedOut: true });
+      expect((await held.get('/api/me')).status).toBe(401);
+      const again = await t.login(p1.email);
+      expect((await again.get('/api/me')).body.roles).toEqual(['pilot']);
+      expect((await again.get(url)).status).toBe(403);
+      expect(accessOf(t.db, p1.uid).roles).toEqual(['pilot']);
+    });
+  }
+});
+
 describe('what combining roles can and cannot do', () => {
   it('gives everything either role allows, and loosens neither role', () => {
     const policy = makePolicy(t.db);

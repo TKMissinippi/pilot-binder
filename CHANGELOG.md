@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (taking access away, 6 December)
+- **Users and access:** taking a chip off (Admin, Chief Pilot, Training Captain) only counts once it is saved. Before, closing the panel or pressing a sign-in button (Sign out everywhere, Reset password), which also closes it, dropped the change without a word, so Admin looked taken off but was still there. Now an unsaved change says "Not saved yet", the sign-in buttons wait until it is saved or cancelled, and closing asks "Keep editing" or "Close without saving". Found on the beta.
+- **Beta with Microsoft 365 testing:** the `PB_BETA_M365_ADMIN` account was made admin again on every restart, so taking admin away from it lasted only until the next deploy. It is now only added when missing (first start and after a reset) and otherwise keeps the access it was given.
+
 ### Added (staff edit forms in the app, Taiyo, 6 December)
 - **Move and resize any box on a form**, including the PDF's own fillable boxes. The answer is printed where the box is now, so a form's layout can be fixed without a new PDF or a developer. New boxes can be drawn and boxes removed, as before.
 - **Try it out**: fill the form in as an examiner would, with Validate, using the changes not yet published. Nothing is saved or sent.

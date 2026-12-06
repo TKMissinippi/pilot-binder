@@ -158,18 +158,31 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
   const key = (r: Role[], f: string[]) => `${[...r].sort().join()}|${r.includes('training_captain') ? [...f].sort().join() : ''}`;
   const changed = key(roles, picked) !== key(held, u.fleets);
   const valid = (roles.length > 0 || hasBinder) && (!tc || picked.length > 0);
+  // A chip change counts only once saved. Closing the panel, or using a sign-in button below (each closes it), with a
+  // change not yet saved used to drop the change without a word: Admin looked taken off but was still there.
+  const [leaving, setLeaving] = useState(false);
+  const close = () => (changed ? setLeaving(true) : onClose());
   // Every action closes the panel, so what happened (and a link to pass on, if it was not emailed) is in plain view.
   const act = async (label: string, f: () => Promise<LinkResult>) => {
     const r = await run(f);
     if (r) onDone(r.link ? `${label} ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}` : r.emailed ? `${label} Emailed to them.` : label);
   };
   return (
-    <Modal title={u.name} onClose={onClose}>
+    <Modal title={u.name} onClose={close}>
       <div className="muted small" style={{ marginTop: -8 }}>
         {u.email}
         {hasBinder && <> · {u.positions.length ? u.positions.join(', ') : 'has a binder'} · <button className="btn link" onClick={() => navigate(`/pilots/${u.pilot_id}`)}>Change position in their binder</button></>}
       </div>
       {err && <div className="flash err">{err}</div>}
+      {leaving && (
+        <div className="flash err" role="alert">
+          <span>{first}'s access change is not saved, so nothing has changed yet.</span>
+          <span className="row" style={{ gap: 6 }}>
+            <button className="btn small" onClick={() => setLeaving(false)}>Keep editing</button>
+            <button className="btn small" onClick={onClose}>Close without saving</button>
+          </span>
+        </div>
+      )}
       {auditor ? (
         <>
           <div className="access-tags"><span className="access-tag auditor">Auditor</span></div>
@@ -190,19 +203,21 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
               {self ? 'Save access' : `Save and sign ${first} out`}</button>
             <button className="btn" onClick={onClose}>Cancel</button>
           </div>
+          {changed && <div className="tiny warn-text" data-testid="access-unsaved">Not saved yet: {first} keeps their current access until you press {self ? 'Save access' : `Save and sign ${first} out`}.</div>}
         </>
       )}
       <div className="col" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
         <span className="tiny muted" style={{ fontWeight: 600 }}>Sign-in</span>
         <div className="small"><SignInState u={u} /></div>
         <div className="row" style={{ gap: 6 }}>
-          {u.status === 'locked' && <button className="btn small" disabled={busy} onClick={() => act(`${u.name} unlocked.`, () => api.post(`/users/${u.id}/unlock`))}>Unlock</button>}
-          <button className="btn small" disabled={busy} onClick={() => act(u.status === 'invited' ? `New invite link issued for ${u.name}.` : `Password reset link issued for ${u.name}.`, () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
-          {!!u.totp_enabled && <button className="btn small" disabled={busy} onClick={() => act(`Two-step reset for ${u.name}. They set it up again at next sign-in.`, () => api.post(`/users/${u.id}/reset-two-step`))}>Reset two-step</button>}
-          <button className="btn small" disabled={busy} onClick={() => act(`${u.name} signed out of every device.`, () => api.post(`/users/${u.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out everywhere</button>
-          {!self && u.status !== 'disabled' && !hasBinder && <button className="btn small danger" disabled={busy} onClick={() => act(`${u.name} turned off and signed out.`, () => api.patch(`/users/${u.id}`, { status: 'disabled' }))}>Turn off</button>}
-          {u.status === 'disabled' && !hasBinder && <button className="btn small" disabled={busy} onClick={() => act(`${u.name} turned back on.`, () => api.patch(`/users/${u.id}`, { status: 'active' }))}>Turn on</button>}
+          {u.status === 'locked' && <button className="btn small" disabled={busy || changed} onClick={() => act(`${u.name} unlocked.`, () => api.post(`/users/${u.id}/unlock`))}>Unlock</button>}
+          <button className="btn small" disabled={busy || changed} onClick={() => act(u.status === 'invited' ? `New invite link issued for ${u.name}.` : `Password reset link issued for ${u.name}.`, () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
+          {!!u.totp_enabled && <button className="btn small" disabled={busy || changed} onClick={() => act(`Two-step reset for ${u.name}. They set it up again at next sign-in.`, () => api.post(`/users/${u.id}/reset-two-step`))}>Reset two-step</button>}
+          <button className="btn small" disabled={busy || changed} onClick={() => act(`${u.name} signed out of every device.`, () => api.post(`/users/${u.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out everywhere</button>
+          {!self && u.status !== 'disabled' && !hasBinder && <button className="btn small danger" disabled={busy || changed} onClick={() => act(`${u.name} turned off and signed out.`, () => api.patch(`/users/${u.id}`, { status: 'disabled' }))}>Turn off</button>}
+          {u.status === 'disabled' && !hasBinder && <button className="btn small" disabled={busy || changed} onClick={() => act(`${u.name} turned back on.`, () => api.patch(`/users/${u.id}`, { status: 'active' }))}>Turn on</button>}
         </div>
+        {changed && <div className="tiny muted">Save or cancel the access change first.</div>}
         {hasBinder && <div className="tiny muted">A pilot's account is turned off by offboarding them from their binder, which keeps the binder for audits.</div>}
       </div>
     </Modal>
