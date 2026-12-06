@@ -5,7 +5,7 @@
 //                 check (Sundays: full trial restore of the off-site copy) -> alert admins if needed
 //   hourly        database snapshot between nightly backups (Admin settings), copied off-site too
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
-//   hourly        retry reminder emails that failed (up to 4 tries in all)
+//   hourly        retry reminder emails that failed (up to 4 tries in all); delete back-scans finished over 7 days ago
 //   daily         reminders at the configured hour; clean up expired sessions
 //   nightly also  tells admins about undelivered emails and approvals waiting more than 3 days
 import type { AppContext } from '../context.js';
@@ -16,6 +16,7 @@ import { runBackup, getJson } from '../lib/backupRun.js';
 import { exportBinders } from '../lib/binderExport.js';
 import { audit } from '../security/audit.js';
 import { collectSecurityAlerts } from '../lib/securityAlerts.js';
+import { purgeFinished } from '../lib/backscanFile.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -55,6 +56,9 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         lastRetry = Date.now();
         const r = await retryFailedEmails(db, ctx.mailer);
         if (r.retried) log.info(r, 'email retry');
+        // Finished back-scans are kept a week (a skip can be undone), then their files are deleted.
+        const purged = purgeFinished(db, ctx.batches);
+        if (purged) log.info({ purged }, 'finished back-scans deleted');
       }
       if (hour >= s.backupHour && last('nightly') !== date) {
         mark('nightly', date);

@@ -64,6 +64,15 @@ describe('dates on documents', () => {
     expect(bestItem(doc('MEDICAL CERTIFICATE', 'Licence number DEMO-1', 'for testing the pilot binder'), more)?.name).toBe('Medical certificate');
     expect(bestItem(doc('Pilot licence', 'Medical category 1', 'see certificate'), more)?.name).toBe('Pilot licence');
   });
+
+  it('is sure only when the name reads as the document\'s title, so a one-word name found anywhere is just a hint', () => {
+    const items = [{ id: 1, name: 'Medical certificate' }, { id: 2, name: 'Signature' }, { id: 3, name: 'Passport' }];
+    expect(bestItem(doc('MEDICAL CERTIFICATE', 'Category 1'), items)).toMatchObject({ name: 'Medical certificate', sure: true });
+    // A check form with a signature line at the bottom is not a "Signature" record.
+    const form = doc('PILOT PROFICIENCY CHECK', ...Array.from({ length: 12 }, (_, i) => `Exercise ${i + 1} steep turns stalls satisfactory`), 'Examiner signature');
+    expect(bestItem(form, items)).toMatchObject({ name: 'Signature', sure: false });
+    expect(bestItem(doc('CANADA PASSPORT', 'Surname EXAMPLE'), items)).toMatchObject({ name: 'Passport', sure: true });
+  });
 });
 
 describe('suggestions from a real scan', () => {

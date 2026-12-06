@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (back-scan review, 5 December)
+- **A weak guess is no longer picked as the training item.** A one-word item name matched any page with that word on it, and was picked for you: a check form with an "Examiner signature" line came up as the "Signature" item, ready to file. The item is now picked only when its name reads as the document's title (two or more words in a row, or a one-word name on one of the first lines of the page). A weaker guess shows as a hint and the box stays on "None".
+- **Skipping the last document no longer deletes the scan straight away.** It now asks first, and a finished scan's file is kept for 7 days so "Undo skip" still works (it opens the scan again). After that the file, page pictures and page text are deleted by the hourly job.
+- docs/OPERATIONS.md said back-scanned records go straight into the binder; they wait in the approval queue.
+
 ### Fixed (phone reminders, Taiyo, 6 December)
 - **Phone reminders stopped or arrived late while the switch said "On".** The phone kept its notification sign-up when the server forgot it ("Reset demo data" wiped the server's list of phones and its notification key), so reminders had nowhere to go until notifications were switched off and on. The pilot app now re-registers the phone each time it opens and before "Send a test", making a fresh sign-up if the server's key changed, and a demo reset keeps the key. Reminders are sent as urgent so Low Power Mode does not hold them back.
 - **"Rate limit exceeded, retry in 9 minutes"**: too many tries now reads "That was tried too many times in a row. Please wait 9 minutes and try again." everywhere, and "Send a test" allows 10 tests in 10 minutes instead of 3.
