@@ -10,7 +10,7 @@ import { auditSentence, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
 import { guard, idParam, HttpError, changesBetween } from './util.js';
 import { nowIso } from '../db/db.js';
-import { issueLink, revokeAllSessions } from '../security/auth.js';
+import { issueLink, revokeAllSessions, releaseExpiredLocks } from '../security/auth.js';
 import { auditIntegrity } from '../lib/auditCheck.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
@@ -48,6 +48,7 @@ export async function adminRoutes(app: FastifyInstance) {
   // ---------- Users and access ----------
   app.get('/users', async (req) => {
     g.allow(req, 'users.manage');
+    releaseExpiredLocks(db); // a lock lasts 15 minutes, so the list never shows one that has already run out
     const rows = db.prepare(`SELECT u.id, u.email, u.name, u.status, u.totp_enabled, u.access_expires_at, u.last_login_at, u.invite_expires_at, u.password_hash IS NOT NULL AS has_password, u.entra_oid IS NOT NULL AS microsoft, p.id AS pilot_id, p.status AS pilot_status
       FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.erased_at IS NULL ORDER BY u.name`).all() as any[];
     const graph = loadTagGraph(db);

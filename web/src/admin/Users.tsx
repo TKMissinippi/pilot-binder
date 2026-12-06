@@ -271,7 +271,7 @@ function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => 
 /** One plain line about signing in: last sign-in, or why they can't yet. A badge only when something is off. */
 function SignInState({ u }: { u: User }) {
   const two = u.totp_enabled ? <div className="tiny muted">Two-step on</div> : null;
-  if (u.status === 'locked') return <><span className="badge b-expired">Locked</span><div className="tiny muted">Too many wrong passwords</div></>;
+  if (u.status === 'locked') return <><span className="badge b-expired">Locked</span><div className="tiny muted">Too many wrong passwords; opens again by itself after 15 minutes</div></>;
   if (u.status === 'disabled') return <span className="badge b-on_file">Turned off</span>;
   if (u.status === 'invited') {
     const expired = !u.invite_expires_at || u.invite_expires_at < new Date().toISOString();

@@ -37,6 +37,25 @@ export const needsTwoStep = (db: DB, role: Role) => {
   return role === 'pilot' ? s.twoStepPilots : s.twoStepStaff;
 };
 
+/** How long an account stays locked after too many wrong passwords or codes. Then it opens again by itself, so
+ *  someone who only knows an email address cannot keep a person (an admin included) out until an admin unlocks
+ *  them. An admin can still unlock it at once, and every lock is still a security alert. */
+export const LOCK_MINUTES = 15;
+
+/** Opens accounts whose lock has run its time (counted from their last auth.locked entry in the audit log, which
+ *  is append-only). Returns how many were opened. */
+export function releaseExpiredLocks(db: DB, userId?: number): number {
+  const cutoff = new Date(Date.now() - LOCK_MINUTES * 60_000).toISOString();
+  const rows = db.prepare(`SELECT u.id, u.email FROM users u WHERE u.status = 'locked' ${userId != null ? 'AND u.id = ?' : ''}
+    AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'auth.locked' AND a.actor_id = u.id AND a.at > ?)`)
+    .all(...(userId != null ? [userId, cutoff] : [cutoff])) as { id: number; email: string }[];
+  for (const r of rows) db.transaction(() => { // the unlock and its audit entry are saved together
+    db.prepare("UPDATE users SET status = 'active', failed_attempts = 0 WHERE id = ? AND status = 'locked'").run(r.id);
+    audit(db, { actorId: r.id, actorLabel: r.email, action: 'auth.lock_expired', detail: { minutes: LOCK_MINUTES } });
+  })();
+  return rows.length;
+}
+
 /** Step 1: email + password. Returns a session at stage 'password' (two-step pending) or 'full'. */
 /** opts.breakGlass: Microsoft accounts only, and Microsoft is down (routes/auth.ts). Admins only, always with
  *  their authenticator code, and every use is an alert (lib/securityAlerts.ts). Anyone else gets the usual answer. */
@@ -49,6 +68,7 @@ export async function signInPassword(db: DB, key: Buffer, email: string, passwor
     audit(db, { actorId: u?.id ?? null, actorLabel: email, action: 'auth.signin_failed', detail: { why }, ip: meta.ip });
     return new AuthError('Email or password is not right.');
   };
+  if (u?.status === 'locked' && releaseExpiredLocks(db, u.id)) { u.status = 'active'; u.failed_attempts = 0; }
   if (!u || !u.password_hash) throw fail('unknown or no password');
   if (opts.breakGlass && u.role !== 'admin') throw fail('microsoft accounts only');
   if (u.status === 'locked') throw fail('locked');
@@ -89,7 +109,7 @@ export function signInCode(db: DB, key: Buffer, oldToken: string, code: string, 
     const lock = attempts >= getSettings(db).maxFailedAttempts;
     db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
     audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.code_failed', ip: meta.ip });
-    if (lock) { audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts, via: 'code' }, ip: meta.ip }); revokeAllSessions(db, u.id); throw new AuthError('Too many wrong codes. Your account is locked; ask an admin.'); }
+    if (lock) { audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts, via: 'code' }, ip: meta.ip }); revokeAllSessions(db, u.id); throw new AuthError(`Too many wrong codes. Your account is locked for ${LOCK_MINUTES} minutes; an admin can unlock it sooner.`); }
     throw new AuthError('That code is not right.');
   }
   revokeSession(db, oldToken);

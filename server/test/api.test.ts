@@ -44,6 +44,23 @@ describe('sign-in', () => {
     expect((t.db.prepare("SELECT status FROM users WHERE email = 'p@x.ca'").get() as any).status).toBe('locked');
   });
 
+  it('opens a locked account again by itself after 15 minutes, so a stranger cannot keep an admin out', async () => {
+    t.addUser('boss@x.ca', 'admin');
+    const tryPw = (password: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email: 'boss@x.ca', password } });
+    for (let i = 0; i < 5; i++) await tryPw('a stranger guessing');
+    expect((await tryPw(PW)).statusCode).toBe(401);
+    // 14 minutes later: still locked. 16 minutes later: open, and the right password works.
+    const ageLock = (min: number) => t.db.prepare("UPDATE audit_log SET at = ? WHERE action = 'auth.locked'").run(new Date(Date.now() - min * 60_000).toISOString());
+    t.db.exec('DROP TRIGGER IF EXISTS audit_no_update');
+    ageLock(14);
+    expect((await tryPw(PW)).statusCode).toBe(401);
+    ageLock(16);
+    expect((await tryPw(PW)).statusCode).toBe(200);
+    const u = t.db.prepare("SELECT status, failed_attempts FROM users WHERE email = 'boss@x.ca'").get() as any;
+    expect(u).toEqual({ status: 'active', failed_attempts: 0 });
+    expect(t.db.prepare("SELECT 1 FROM audit_log WHERE action = 'auth.lock_expired'").get()).toBeTruthy();
+  });
+
   it('ends a session after the idle timeout and on sign-out', async () => {
     t.addUser('a@x.ca', 'admin');
     const a = await t.login('a@x.ca');

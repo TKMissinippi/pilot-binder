@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (account lockout, Taiyo, 6 December)
+- **A lock lasts 15 minutes.** After 5 wrong passwords or codes an account is locked for 15 minutes and then opens again by itself (audit log: "was unlocked automatically after 15 minutes"). Before, it stayed locked until an admin unlocked it, so anyone who knew an admin's email could lock every admin out. An admin can still unlock it at once, a reset link still unlocks it, and every lock is still a security alert. Security test, finding 1.
+
 ### Added (combined tags beyond positions, 6 December)
 - **A combined tag such as Pilot + Ramp Attendant can carry its own requirements.** Only people who hold every part get its items: a ramp attendant who is also a pilot needs the licence and medical, a ramp attendant alone needs only the ramp items. Combined tags that aren't aircraft-and-seat positions now show under What each tag requires. A new combination made without an aircraft or seat is filed as a Department, not a position, unless you pick otherwise.
 - **Medevac items can be shared with another tag.** Items for every pilot with Medevac were greyed out under other tags ("Belongs to Medevac. Change it there."). Ticking one now makes it "Anyone with Medevac or Ramp Attendant", and nobody loses it. Only items for some positions with an extra tag (BE20 Captain with Right seat) stay greyed, and say who they are for.
