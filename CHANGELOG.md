@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (phone reminders, Taiyo, 6 December)
+- **Phone reminders stopped or arrived late while the switch said "On".** The phone kept its notification sign-up when the server forgot it ("Reset demo data" wiped the server's list of phones and its notification key), so reminders had nowhere to go until notifications were switched off and on. The pilot app now re-registers the phone each time it opens and before "Send a test", making a fresh sign-up if the server's key changed, and a demo reset keeps the key. Reminders are sent as urgent so Low Power Mode does not hold them back.
+- **"Rate limit exceeded, retry in 9 minutes"**: too many tries now reads "That was tried too many times in a row. Please wait 9 minutes and try again." everywhere, and "Send a test" allows 10 tests in 10 minutes instead of 3.
+
 ### Changed (Render beta decisions, 5 December)
 - **Restarts**: while the server restarts (each beta deploy, or a service restart) both apps try reads again on their own for about half a minute and say "The binder is restarting. Try again in a minute." instead of "Request failed (502)". Changes such as approvals and uploads are never repeated by themselves.
 - **Beta banner**: "Reset demo data" only for the admin, never in the pilot app; on phones the banner is one line.
