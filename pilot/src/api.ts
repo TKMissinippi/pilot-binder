@@ -10,6 +10,24 @@ export function goToSignIn() {
   location.assign(SIGNIN_URL);
 }
 
+// While the server restarts (each update of the hosted beta, or a Windows service restart) the proxy in front
+// answers 502/503/504. Reads are tried again on their own for about half a minute; changes are never repeated
+// automatically (they might have gone through), the person is told to try again. A failed connection (no signal)
+// is not retried: the pilot app shows its saved dates at once.
+export const RESTARTING = 'The binder is restarting. Try again in a minute.';
+const RETRY_DELAYS = [2_000, 4_000, 8_000, 16_000];
+export const isRestarting = (status: number) => status === 502 || status === 503 || status === 504;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** fetch, with GETs retried while the server is restarting. A failed connection throws at once. */
+export async function fetchRetrying(input: string, init: RequestInit, delays = RETRY_DELAYS): Promise<Response> {
+  const retry = (init.method ?? 'GET') === 'GET';
+  for (let i = 0; ; i++) {
+    const res = await fetch(input, init);
+    if (!retry || !isRestarting(res.status) || i >= delays.length) return res;
+    await wait(delays[i]);
+  }
+}
+
 async function call<T>(method: string, url: string, body?: unknown, opts: { noRedirect?: boolean } = {}): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} };
   if (method !== 'GET') (init.headers as Record<string, string>)['x-pb-request'] = '1';
@@ -17,14 +35,14 @@ async function call<T>(method: string, url: string, body?: unknown, opts: { noRe
   else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   let res: Response;
   try {
-    res = await fetch(`/api${url}`, init);
+    res = await fetchRetrying(`/api${url}`, init);
   } catch {
     throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach the server. Try again in a moment.');
   }
   if (res.status === 401 && !opts.noRedirect) { goToSignIn(); throw new ApiError(401, 'Please sign in again.'); }
   const type = res.headers.get('content-type') ?? '';
   const data = type.includes('json') ? await res.json().catch(() => null) : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.issues);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? (isRestarting(res.status) ? RESTARTING : `Request failed (${res.status})`), data?.issues);
   return data as T;
 }
 
