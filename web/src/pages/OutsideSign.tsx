@@ -3,6 +3,7 @@ import { api, ApiError } from '../api';
 import { fmtTime, Loading, useAction } from '../ui';
 import type { FormField } from '../types';
 import { FieldInput, SignaturePad, type SignatureHandle } from '../admin/CheckForm';
+import { answerPatch } from '../admin/FormPage';
 
 const BAD_LINK = 'This signing link does not work. It may have been cut short when it was copied. Open it again from your email, or ask the person who sent it for a new one.';
 
@@ -99,13 +100,13 @@ export function OutsideSign() {
     </ol>
     {f.fromPdf && <div className="small muted">Answers are printed onto the original form when the last step is signed.</div>}
     {f.steps.slice(0, f.step + 1).map((x, i) => {
-      const list = f.fields.filter((y) => (y.step ?? 0) === i);
+      const list = f.fields.filter((y) => !y.copyOf && (y.step ?? 0) === i);
       if (!list.length) return null;
       const mine = i === f.step;
       return (
         <fieldset key={i} className="col" style={{ gap: 8, border: 0, padding: 0, margin: 0 }} aria-label={`Step ${i + 1}: ${x.name}`}>
           <legend className="small"><b>Step {i + 1}: {x.name}</b> {!mine && <span className="muted">(signed, locked)</span>}</legend>
-          {list.map((y) => <FieldInput key={y.key} f={y} grades={f.grades} value={data[y.key]} readOnly={!mine} onChange={(v) => setData({ ...data, [y.key]: v })} />)}
+          {list.map((y) => <FieldInput key={y.key} f={y} grades={f.grades} value={data[y.key]} readOnly={!mine} onChange={(v) => setData({ ...data, ...answerPatch(f.fields, y.key, v) })} />)}
         </fieldset>
       );
     })}

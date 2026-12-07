@@ -46,6 +46,8 @@ const VERB: Record<string, string> = {
   'mail.test': 'sent a test email', 'push.subscribed': 'turned on phone notifications', 'push.unsubscribed': 'turned off phone notifications', 'push.test': 'sent a test notification', 'push.sent': 'sent a phone notification',
   'security.malware_blocked': 'tried to upload a file the virus scan blocked', 'security.scan_failed': 'uploaded a file the virus scan could not check',
   'security.master_key_changed': 'changed the master key', 'beta.reset': 'reset the beta demo data',
+  'audit.seals_lost': 'signed off that an audit key was lost (earlier entries\' seals can no longer be checked)', 'audit.seals_lost_not_confirmed': 'tried to sign off a lost audit key (password or code not right)',
+  'audit.key_restored': 'put the stored audit key back from the running server', 'audit.key_replaced': 'replaced a lost audit key with a new one',
   'aerostudies.connected': 'connected AeroStudies', 'aerostudies.disconnected': 'disconnected AeroStudies', 'aerostudies.sync': 'brought in courses from AeroStudies',
   'aerostudies.filed': 'filed a course from AeroStudies', 'aerostudies.needs_approval': 'put an AeroStudies course in the approval queue', 'aerostudies.settings': 'changed the AeroStudies settings',
 };

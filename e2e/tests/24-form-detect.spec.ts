@@ -80,6 +80,17 @@ test('a flat PDF form: the app finds its answer boxes, the admin keeps the right
   await expect(again.getByText('2 answer boxes found')).toBeVisible({ timeout: 30_000 });
   await again.getByRole('button', { name: 'Dismiss' }).click();
 
+  // Closing the list does not settle them: the page-by-page check still lists the two boxes, and the form cannot be
+  // published until the admin says what they are.
+  const check = admin.page.getByRole('region', { name: 'Page-by-page check' });
+  const page1 = check.getByRole('listitem', { name: 'Page 1' });
+  await expect(page1).toContainText('2 more boxes seen on the page are not set up');
+  await expect(admin.page.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  await page1.getByRole('button', { name: 'They are not answer boxes' }).click();
+  await expect(check.getByRole('status')).toHaveText('All 1 page ready');
+  await admin.page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
+
   await admin.page.getByRole('button', { name: 'Publish' }).click();
   await expect(admin.page.getByText(/Published as version 1/)).toBeVisible();
   expect(admin.errors).toEqual([]);

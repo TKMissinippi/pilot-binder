@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
-import { closeOcr, eachPdfPage } from '../src/lib/doctext.js';
+import { closeOcr, eachPdfPage, quarterTurn } from '../src/lib/doctext.js';
 import { parseSep, sepCode, separatorSheets, readPage, startBackscanWorker, proposeParts, looksBlank, qrIn, type ReadPage } from '../src/lib/backscan.js';
 import { grayPng } from '../src/lib/png.js';
 import { pdfActiveContent } from '../src/lib/scan.js';
@@ -125,6 +125,68 @@ describe('reading a scanned binder', () => {
     });
     expect(out[0].kind).toBe('content');
   }, 60_000);
+
+  it('reads a layered ("compact PDF") copier scan as the page it shows: preview, QR code and text', async () => {
+    // How office copiers save a "compact" or "high compression" PDF (mixed raster content): each page is a
+    // low-resolution background picture with the text taken out, and on top of it a sharp ink-colour layer whose mask
+    // is the shape of the text. The ink layer alone is a black rectangle: read on its own, the preview came out as
+    // black and grey streaks, OCR read noise and section sheets were missed.
+    const sheet = (() => { // the section sheet at 150 dpi, black on white
+      const W = 1275, H = 1650, g = Buffer.alloc(W * H, 255);
+      for (let y = 40; y < 180; y++) g.fill(0, y * W + 40, y * W + W - 40);
+      const qr = QRCode.create('PB-SEP:v1:P7:S3', { errorCorrectionLevel: 'M' });
+      const n = qr.modules.size, m = Math.floor(525 / n), x0 = Math.floor((W - n * m) / 2), y0 = 520;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules.get(r, c))
+        for (let y = 0; y < m; y++) g.fill(0, (y0 + r * m + y) * W + x0 + c * m, (y0 + r * m + y) * W + x0 + c * m + m);
+      return { g, W, H };
+    })();
+    const pdf = await PDFDocument.create();
+    const { context } = pdf;
+    // Background: a 75 dpi picture of the paper, slightly grey, with punched holes but no text.
+    const bw = 638, bh = 825, bg = Buffer.alloc(bw * bh, 236);
+    for (const cy of [120, 412, 705]) for (let y = cy - 9; y <= cy + 9; y++) bg.fill(30, y * bw + 20, y * bw + 38);
+    const back = context.register(context.flateStream(bg, { Type: 'XObject', Subtype: 'Image', Width: bw, Height: bh, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }));
+    // Text layer: the shape as a 1-bit stencil mask (1 = shows the ink) and a solid ink picture under it.
+    const rowBytes = Math.ceil(sheet.W / 8), bits = Buffer.alloc(rowBytes * sheet.H);
+    for (let y = 0; y < sheet.H; y++) for (let x = 0; x < sheet.W; x++) if (sheet.g[y * sheet.W + x] < 128) bits[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7);
+    const mask = context.register(context.flateStream(bits, { Type: 'XObject', Subtype: 'Image', Width: sheet.W, Height: sheet.H, ImageMask: true, BitsPerComponent: 1, Decode: [1, 0] }));
+    const ink = context.register(context.flateStream(Buffer.alloc(sheet.W * sheet.H, 12), { Type: 'XObject', Subtype: 'Image', Width: sheet.W, Height: sheet.H, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Mask: mask }));
+    const pg = pdf.addPage([612, 792]);
+    pg.node.setXObject(PDFName.of('Bg'), back);
+    pg.node.setXObject(PDFName.of('Fg'), ink);
+    pg.node.set(PDFName.of('Contents'), context.register(context.stream('q 612 0 0 792 0 0 cm /Bg Do Q q 612 0 0 792 0 0 cm /Fg Do Q')));
+    const read: ReadPage[] = [];
+    const layers: number[] = [];
+    await eachPdfPage(Buffer.from(await pdf.save()), async (p) => { layers.push((await p.images()).length); read.push(await readPage(p, { ocr: false })); });
+    expect(layers).toEqual([1]); // one picture of the page, not two layers
+    expect(read[0].kind).toBe('section');
+    expect(read[0].kind === 'section' && read[0].sep).toMatchObject({ pilotId: 7, sectionId: 3 });
+    // The preview is mostly paper (light), with the banner along the top: not a black rectangle.
+    const png = read[0].thumb!;
+    const px = zlib.inflateSync(png.subarray(png.indexOf('IDAT') + 4, png.indexOf('IEND') - 8));
+    const tw = png.readUInt32BE(16), th = png.readUInt32BE(20);
+    const at = (x: number, y: number) => px[y * (tw + 1) + 1 + x];
+    let sum = 0;
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) sum += at(x, y);
+    expect(sum / (tw * th)).toBeGreaterThan(170);
+    expect(at(Math.floor(tw / 2), Math.floor(th * 0.07))).toBeLessThan(60);  // banner
+    expect(at(Math.floor(tw / 2), Math.floor(th * 0.25))).toBeGreaterThan(200); // paper between banner and QR code
+  }, 60_000);
+
+  it('reads a page scanned sideways (a landscape certificate on a portrait page)', async () => {
+    let im: Awaited<ReturnType<typeof quarterTurn>> | null = null;
+    await eachPdfPage(SCAN, async (p) => { const [first] = await p.images(); im = quarterTurn(first, 1); });
+    const pdf = await PDFDocument.create();
+    const png = await pdf.embedPng(grayPng(im!.gray, im!.w, im!.h));
+    pdf.addPage([792, 612]).drawImage(png, { x: 0, y: 0, width: 792, height: 612 });
+    const read: ReadPage[] = [];
+    await eachPdfPage(Buffer.from(await pdf.save()), async (p) => { read.push(await readPage(p)); });
+    expect(read[0].kind).toBe('content');
+    const words = read[0].kind === 'content' ? read[0].text.words : [];
+    expect(words.map((w) => w.t.toLowerCase()).join(' ')).toMatch(/medical/);
+    // Words are placed on the page as it was scanned (sideways): inside the page.
+    for (const w of words) { expect(w.x).toBeGreaterThanOrEqual(-1); expect(w.x + w.w).toBeLessThanOrEqual(793); expect(w.y).toBeGreaterThanOrEqual(-1); expect(w.y + w.h).toBeLessThanOrEqual(613); }
+  }, 90_000);
 
   it('finds QR codes on scans (even upside down), leaves blank backs out and splits by pilot and section', async () => {
     const t = await testApp();

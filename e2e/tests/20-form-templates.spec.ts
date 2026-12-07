@@ -57,12 +57,13 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
   await page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');
   await page.getByLabel('Seat').selectOption('Left (PIC)');
   await page.getByLabel('Briefing complete').check();
-  await page.getByLabel('Overall result').selectOption('Pass');
+  // The Pass / Fail radio buttons of the PDF are a pair of tick boxes that clear each other.
+  await page.getByRole('checkbox', { name: 'Overall result: Pass' }).check();
   await page.getByLabel('Examiner comments').fill('Made-up check for the test.');
   const filed = page.getByRole('region', { name: 'What gets filed' });
   await expect(filed).toContainText('Pilot: Alex Gauthier');
   await expect(filed).toContainText(`Date of the check: ${fmt(today())} (from “Date of check”)`);
-  await expect(filed).toContainText('Result: Pass (from “Overall result”)');
+  await expect(filed).toContainText('Result: Pass (from the form\'s own boxes)');
   await expect(filed).toContainText(`Renews: ${item.name}`);
   await expect(filed).toContainText(`New expiry: ${fmt(expected)}`);
 

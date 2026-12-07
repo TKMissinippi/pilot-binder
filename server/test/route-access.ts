@@ -78,6 +78,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/users/:id/delete',
     'GET /api/pilots/:id/removal',
     'POST /api/pilots/:id/delete',
+    'POST /api/audit/seals-lost',
     'GET /api/sections',
     'GET /api/tags',
     'POST /api/tags',

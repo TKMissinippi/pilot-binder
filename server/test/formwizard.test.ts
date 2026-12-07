@@ -37,13 +37,17 @@ describe('reading a blank fillable PDF form', () => {
     expect(pdfActiveContent(clean.pdf)).toEqual([]);
     const r = await readFormPdf(clean.pdf);
     expect(r.pages).toEqual([{ w: 612, h: 792 }]);
-    const by = Object.fromEntries(r.fields.map((f) => [f.pdfName, f]));
-    expect(r.fields.map((f) => f.pdfName)).toEqual(['cand_name', 'licence_no', 'check_date', 'aircraft', 'seat', 'briefing_ok', 'overall_result', 'comments', 'sig_examiner', 'sig_candidate']);
+    const by = Object.fromEntries(r.fields.map((f) => [f.key, f]));
+    expect(r.problems).toEqual([]);
+    // A set of radio buttons comes out as one tick box per button, each on its own button.
+    expect(r.fields.map((f) => f.key)).toEqual(['cand_name', 'licence_no', 'check_date', 'aircraft', 'seat', 'briefing_ok', 'overall_result_pass', 'overall_result_fail', 'comments', 'sig_examiner', 'sig_candidate']);
     expect(by.cand_name).toMatchObject({ label: 'Candidate name', type: 'text', bind: 'pilot.name', place: { page: 0 } });
     expect(by.licence_no).toMatchObject({ type: 'text', bind: 'pilot.licenceNumber' });
     expect(by.check_date).toMatchObject({ type: 'date', bind: 'today' });
     expect(by.seat).toMatchObject({ type: 'select', options: ['Left (PIC)', 'Right (SIC)'] });
-    expect(by.overall_result).toMatchObject({ type: 'select', options: ['Pass', 'Fail'] });
+    expect(by.overall_result_pass).toMatchObject({ type: 'checkbox', pdfName: 'overall_result', pdfOption: 'Pass', label: 'Overall result: Pass', group: { pick: 'max1' } });
+    expect(by.overall_result_fail).toMatchObject({ type: 'checkbox', pdfName: 'overall_result', pdfOption: 'Fail', pdfWidget: 1, group: by.overall_result_pass.group });
+    expect(by.overall_result_fail.place!.x).toBeGreaterThan(by.overall_result_pass.place!.x);
     expect(by.briefing_ok.type).toBe('checkbox');
     expect(by.comments.type).toBe('textarea');
     expect(by.sig_examiner).toMatchObject({ type: 'signature', signer: 'examiner', required: true });
@@ -66,7 +70,7 @@ describe('form templates from PDFs: draft, publish, versions, filling', () => {
     const s = await setup();
     const up = await upload(s.admin, await fillablePdf(), 'DEMO PPC');
     expect(up.status).toBe(200);
-    expect(up.body).toMatchObject({ fields: 10, pages: 1, removed: ['JavaScript'] });
+    expect(up.body).toMatchObject({ fields: 11, pages: 1, removed: ['JavaScript'] });
     const id = up.body.id;
     // A draft is not offered for filling.
     expect((await s.chief.get('/api/forms/templates')).body.templates.map((x: any) => x.name)).not.toContain('DEMO PPC');
@@ -93,7 +97,7 @@ describe('form templates from PDFs: draft, publish, versions, filling', () => {
 
     const body = (extra: Record<string, unknown> = {}) => ({
       templateId: id, version: 1, pilotId: s.p.pid,
-      data: { cand_name: 'Pat Example', licence_no: 'DEMO-998877', check_date: '2026-11-28', aircraft: 'BE20 C-DEMO', seat: 'Left (PIC)', briefing_ok: true, overall_result: 'Pass', comments: 'Smooth single-engine approach.' },
+      data: { cand_name: 'Pat Example', licence_no: 'DEMO-998877', check_date: '2026-11-28', aircraft: 'BE20 C-DEMO', seat: 'Left (PIC)', briefing_ok: true, overall_result_pass: true, comments: 'Smooth single-engine approach.' },
       examinerSignature: signature(), candidateSignature: signature(), ...extra,
     });
     // Required: the aircraft, and the pilot's signature in the candidate box.
@@ -102,7 +106,7 @@ describe('form templates from PDFs: draft, publish, versions, filling', () => {
     // Auto-filing reads the date and the result from the form itself; nothing else to fill in.
     const noDate = body(); (noDate.data as any).check_date = '';
     expect((await s.chief.post('/api/forms/submissions', noDate)).body.error).toMatch(/Date of check is required/);
-    const odd = body(); (odd.data as any).overall_result = 'Maybe';
+    const odd = body(); (odd.data as any).overall_result_fail = true; // both ticked
     expect((await s.chief.post('/api/forms/submissions', odd)).status).toBe(400);
     const expected = (await s.chief.post('/api/records/preview', { pilotId: s.p.pid, itemId: s.ppc, completedOn: '2026-11-28' })).body.expiresOn;
     expect(expected).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -113,7 +117,7 @@ describe('form templates from PDFs: draft, publish, versions, filling', () => {
     const rec = t.db.prepare('SELECT status, document_id, note, item_id, completed_on, expires_on, pilot_id FROM records WHERE id = ?').get(r.body.recordId) as any;
     expect(rec).toMatchObject({ status: 'pending', note: 'DEMO PPC (version 1) signed by chief', item_id: s.ppc, pilot_id: s.p.pid, completed_on: '2026-11-28', expires_on: expected });
     // A fail on the form files the PDF but leaves the expiry alone.
-    const failed = body(); (failed.data as any).overall_result = 'Fail';
+    const failed = body(); (failed.data as any).overall_result_pass = false; (failed.data as any).overall_result_fail = true;
     const f = await s.chief.post('/api/forms/submissions', failed);
     expect(f.body).toMatchObject({ recordId: null, expiresOn: null });
     expect(t.db.prepare('SELECT status FROM form_submissions WHERE id = ?').get(f.body.submissionId)).toEqual({ status: 'rejected' });

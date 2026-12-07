@@ -4,12 +4,14 @@ import { parentPort } from 'node:worker_threads';
 import { readText, withTextLayer } from './doctext.js';
 import { fillFormPdf } from './formPdf.js';
 import { renderFormPdf } from './forms.js';
+import { detectPages } from './formDetect.js';
 import { revive } from './offthread.js';
 
 export const JOBS = {
   readText: (data: Buffer, mime: string) => readText(data, mime),
   withTextLayer: (pdf: Buffer, text: Parameters<typeof withTextLayer>[1]) => withTextLayer(pdf, text),
   fillFormPdf: (o: Parameters<typeof fillFormPdf>[0]) => fillFormPdf(o),
+  detectPages: (pdf: Buffer) => detectPages(pdf),
   renderFormPdf: async (o: Parameters<typeof renderFormPdf>[0]) => Buffer.from(await renderFormPdf(o)),
 };
 

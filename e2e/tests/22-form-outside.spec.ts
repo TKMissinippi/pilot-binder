@@ -60,7 +60,8 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await expect(tc.page.getByLabel('Sign-off steps')).toContainText('2. Pilot acknowledgement');
   await tc.page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');
   await tc.page.getByLabel('Seat').selectOption('Left (PIC)');
-  await tc.page.getByLabel('Overall result').selectOption('Pass');
+  // The Pass / Fail radio buttons of the PDF are a pair of tick boxes that clear each other.
+  await tc.page.getByRole('checkbox', { name: 'Overall result: Pass' }).check();
   await sign(tc.page, 'Examiner signature');
   await sign(tc.page, 'Candidate signature');
   await tc.page.getByRole('button', { name: 'Sign and send to Pilot acknowledgement' }).click();
