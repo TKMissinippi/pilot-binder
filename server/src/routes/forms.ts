@@ -516,7 +516,9 @@ export async function formRoutes(app: FastifyInstance) {
     const sigs = liveSignatures(db, id);
     const why = sub.step != null ? whyNotSign(db, ctx.policy, a, wf, sub, sub.step) : 'This form is complete.';
     const signedIt = sigs.some((x) => x.user_id === a.id || x.witness_id === a.id);
-    const ok = sub.step != null ? !why || signedIt || a.role === 'admin' : mayView(db, a, wf) && ctx.policy.can(a, 'record.view', { pilotId: sub.pilot_id });
+    // A pilot who sees only how current they are (Admin settings) opens their own form only while it waits for them.
+    const limited = ctx.policy.currencyOnly(a, sub.pilot_id);
+    const ok = sub.step != null ? !why || (signedIt && !limited) || a.role === 'admin' : mayView(db, a, wf) && ctx.policy.can(a, 'record.view', { pilotId: sub.pilot_id });
     if (!ok) throw new HttpError(403, 'Not allowed: this form is for the people on its sign-off steps.');
     const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string };
     g.log(req, 'form.viewed', 'form_submission', id, { pilotId: sub.pilot_id });

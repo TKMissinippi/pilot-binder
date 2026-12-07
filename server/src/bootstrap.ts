@@ -4,7 +4,6 @@ import { useAuditKey } from './security/audit.js';
 import { makeStore } from './storage/index.js';
 import { makeDocuments } from './lib/documents.js';
 import { makePolicy } from './security/permissions.js';
-import { getSettings } from './lib/settings.js';
 import { makeMailer, demoOutbox, betaMailer, type Mailer } from './lib/mailer.js';
 import { makeEntra } from './security/entra.js';
 import { seedDefaultReminders } from './lib/reminders.js';
@@ -41,7 +40,7 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
     cfg, db, key: cfg.masterKey,
     docs: makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store }),
     batches: makeBatchFiles(cfg.dataDir, cfg.masterKey),
-    policy: makePolicy(db, { pilotsCanSeeDocs: () => getSettings(db).pilotsCanSeeDocs }),
+    policy: makePolicy(db),
     // The beta sends no real email, unless PB_BETA_ALLOW_EMAIL is on: then real people's invites go out for real.
     mailer: over.mailer ?? (cfg.beta ? (cfg.beta.email ? betaMailer(makeMailer(cfg)) : demoOutbox()) : makeMailer(cfg)),
     scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),

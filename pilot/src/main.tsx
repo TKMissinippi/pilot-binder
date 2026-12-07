@@ -39,7 +39,7 @@ function App() {
       if (e instanceof ApiError && e.status === 401) return;
       const cached = e instanceof ApiError && e.status === 0 ? loadBinder() : null;
       if (cached) {
-        setMe((cur) => cur ?? ({ id: cached.userId, name: cached.name, email: '', role: 'pilot', pilotId: -1, unread: 0, settings: { idleMinutes: 0, pilotsCanSeeDocs: false, pilotsCanUpload: true, pilotsCanEditProfile: false } }));
+        setMe((cur) => cur ?? ({ id: cached.userId, name: cached.name, email: '', role: 'pilot', pilotId: -1, unread: 0, settings: { idleMinutes: 0, pilotsCanSeeDocs: false, pilotsCanUpload: true, pilotsCanEditProfile: false, currencyOnly: cached.b.currencyOnly ?? true } }));
         setBinder((cur) => cur ?? cached.b);
         setOfflineSince(cached.at);
       } else setError(errText(e));

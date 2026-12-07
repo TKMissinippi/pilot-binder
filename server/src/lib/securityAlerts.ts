@@ -19,7 +19,7 @@ export const THRESHOLDS = {
   auditPacksPerPerson: 5,  // audit packs exported by one person within one check
 };
 
-const SECURITY_SETTINGS = ['idleMinutes', 'absoluteHours', 'maxFailedAttempts', 'minPasswordLength', 'twoStepStaff', 'twoStepPilots', 'pilotsCanSeeDocs', 'selfServiceReset'];
+const SECURITY_SETTINGS = ['idleMinutes', 'absoluteHours', 'maxFailedAttempts', 'minPasswordLength', 'twoStepStaff', 'twoStepPilots', 'pilotsCanSeeDocs', 'pilotsCurrencyOnly', 'selfServiceReset'];
 
 interface Row { id: number; at: string; actor_label: string; action: string; entity: string | null; entity_id: string | null; detail: string | null; ip: string | null }
 
