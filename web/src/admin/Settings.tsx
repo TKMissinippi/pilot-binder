@@ -7,9 +7,9 @@ interface Storage { kind: string; check: { ok: boolean; detail?: string }; count
 
 const SWITCHES: [keyof S, string, string][] = [
   ['autoSync', 'Auto-sync training when tags change', 'On: assign and archive straight away. Off: preview first, then sync from the binder.'],
-  ['pilotsCurrencyOnly', 'Pilots see only how current they are', 'On: a pilot sees the status and dates of each item, and can still send documents for approval and sign forms they are asked to. They cannot open documents, their personal details or anything else in their binder. Off: they also open the documents they send and their own details.'],
+  ['pilotsCurrencyOnly', 'Pilots see only how current they are', 'On: a pilot sees the status and dates of each item and their own personal details, and can still send documents for approval and sign forms they are asked to. They cannot open documents, records or anything else filed in their binder. Off: they also open the documents they send.'],
   ['pilotsCanUpload', 'Pilots can send documents from their phone', 'Uploads go to the approval queue.'],
-  ['pilotsCanEditProfile', 'Pilots can edit their personal details', 'Date of birth, licence type and single-pilot flying still need approval. Only while "Pilots see only how current they are" is off.'],
+  ['pilotsCanEditProfile', 'Pilots can edit their personal details', 'Date of birth, licence type and single-pilot flying still need approval.'],
   ['twoStepStaff', 'Two-step sign-in for staff', 'Admins, chief pilots, training captains and auditors.'],
   ['twoStepPilots', 'Two-step sign-in for pilots', ''],
   ['selfServiceReset', 'Let people reset their own password by email', '"Forgot password?" on the sign-in page emails a link that works once, for 30 minutes. Needs email set up. Microsoft sign-ins reset with Microsoft.'],
