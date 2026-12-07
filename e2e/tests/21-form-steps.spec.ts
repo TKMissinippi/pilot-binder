@@ -50,7 +50,8 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   await expect(tc.page.getByLabel('Examiner comments')).toHaveCount(0);   // that is the Chief Pilot's
   await tc.page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');
   await tc.page.getByLabel('Seat').selectOption('Left (PIC)');
-  await tc.page.getByLabel('Overall result').selectOption('Pass');
+  // The Pass / Fail radio buttons of the PDF are a pair of tick boxes that clear each other.
+  await tc.page.getByRole('checkbox', { name: 'Overall result: Pass' }).check();
   await sign(tc.page, 'Examiner signature');
   await sign(tc.page, 'Candidate signature');
   await tc.page.getByRole('button', { name: 'Sign and send to Chief Pilot countersign' }).click();

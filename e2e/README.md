@@ -31,6 +31,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 11-import | Template, preview without changes, apply, positions, past records as history, problems reported |
 | 12-forms | Tablet check form with a drawn signature, signed PDF, approval by someone else, failed checks |
 | 27-form-on-page | An official form filled in on the page itself: fields read from the PDF (pilot's name and licence fill themselves in), rules set per box, Validate listing and outlining what is wrong and keeping up as boxes are fixed, signing in the form's own box, sent to the approval queue in one go; the server refusing the same mistakes; the typing panel on a phone |
+| 31-form-whole | A six-page form with 665 boxes read whole, the page-by-page check blocking publishing until pages 3 and 5 are settled, boxes staying on their place at every zoom, Repeat and copy and paste, and filling on the page down to page 6 with a signature signed once and placed in a second box with one tap |
 | 28-form-layout | Staff changing a form in use: moving one of the PDF's own boxes, trying the form out with Validate, publishing version 2 with the changes listed and a note that is kept with the version |
 | 13-dashboard | Tile numbers against every binder, filtering, look-ahead, backup notes, training captain view, crew currency |
 | 14-settings | Switches, limits, partial changes, storage check, audit entries, audit log screen, every screen for every role |
@@ -65,6 +66,19 @@ It passes when there are no server errors, nobody is turned away, 95% of screens
 server never stalls for more than 3 seconds, and every data check holds. The scheduled full run
 (`.github/workflows/scheduled.yml`, every 12 hours) runs it at the real size, at 3 times the size and from one
 shared network.
+
+## Reading scans on an installed server
+
+`ocr-offline.mjs` reads made-up scans with an installed copy of the program, using its own Node.js, OCR engine and
+language data, and pdf.js with its own `@napi-rs/canvas` to draw each scanned page. The Windows installer test runs
+it on a clean offline server with the medical certificate fixtures and several of the scanner and copier formats in
+`server/test/fixtures/scanners` (a copier's layered "compact" PDF, JBIG2, JPEG 2000, a page turned with /Rotate):
+
+```
+<install>\app\node\node.exe e2e\ocr-offline.mjs <install>\app <scan.pdf> [<scan.pdf> ...]
+```
+
+Every scan in `server/test/fixtures/scanners` is also read by `server/test/scanners.test.ts` on every change.
 
 ## The improvement loop
 

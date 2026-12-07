@@ -514,4 +514,11 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE sections ADD COLUMN sort INTEGER;
   ALTER TABLE training_items ADD COLUMN sort INTEGER;
   `,
+  // 25: the page-by-page check of forms made from a PDF (lib/formCoverage.ts). analysis: what the app saw on each
+  // page of the blank form (its answer boxes), read once per file. review: what an admin decided page by page
+  // (boxes that are not answer boxes, pages with nothing to fill in).
+  `
+  ALTER TABLE form_files ADD COLUMN analysis TEXT;
+  ALTER TABLE form_templates ADD COLUMN review TEXT;
+  `,
 ];

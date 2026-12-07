@@ -71,6 +71,8 @@ export interface ItemKind { id: number; key: string | null; name: string; sort: 
 export interface ExpiryCalc { expiresOn: string | null; steps: string[]; [k: string]: unknown }
 export interface FormField {
   key: string; label: string; type: 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature'; options?: string[]; required?: boolean;
+  // A radio button of the PDF (pdfOption), or a field the PDF shows in more than one place (copyOf: the box it repeats).
+  pdfOption?: string; pdfWidget?: number; copyOf?: string;
   pdfName?: string; place?: { page: number; x: number; y: number; w: number; h: number };
   bind?: 'pilot.name' | 'pilot.licenceType' | 'pilot.licenceNumber' | 'pilot.base' | 'examiner.name' | 'today'; signer?: 'examiner' | 'candidate';
   step?: number;

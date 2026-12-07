@@ -71,6 +71,11 @@ test('the form editor on an iPad puts the form first; on a laptop it sits beside
     expect(f.y, `form above the fields at ${size.width}px`).toBeLessThan(l.y);
     // The form takes the full width of the page, not a narrow column. The page is a canvas, 300px wide until the PDF
     // has been drawn into it (and drawn again after a resize), so wait for the drawing rather than measure at once.
+    // The editor opens on the whole page (on a landscape tablet that is narrower than the panel), so the panel is
+    // measured, and the page itself after "Fit width".
+    const frame = page.locator('.form-preview-scroll');
+    expect((await frame.boundingBox())!.width, `form panel width at ${size.width}px`).toBeGreaterThan(size.width * 0.6);
+    await page.getByRole('button', { name: 'Fit width' }).click();
     const img = page.getByRole('img', { name: 'Blank form, page 1' });
     await expect.poll(async () => (await img.boundingBox())?.width ?? 0, { message: `form width at ${size.width}px` }).toBeGreaterThan(size.width * 0.6);
   }

@@ -19,6 +19,11 @@ export const FieldDef = z.object({
   options: z.array(z.string().max(60)).max(20).optional(), required: z.boolean().default(false),
   // Forms made from a PDF: the field in the original PDF, and where it sits (PDF points, origin bottom-left).
   pdfName: z.string().max(200).optional(),
+  // A radio button: the choice of the PDF's radio group this tick box stands for. A field the PDF shows in more
+  // than one place: which of its places this box is (pdfWidget), and the box it repeats (copyOf).
+  pdfOption: z.string().max(60).optional(),
+  pdfWidget: z.number().int().min(0).max(999).optional(),
+  copyOf: z.string().max(40).optional(),
   place: z.object({ page: z.number().int().min(0).max(199), x: z.number(), y: z.number(), w: z.number().min(0), h: z.number().min(0) }).optional(),
   // Filled in when the form is started: the pilot's details, the examiner's name, today's date.
   bind: z.enum(BINDS).optional(),
@@ -89,8 +94,10 @@ export const gradeOptions = GRADES;
 export function validateFormData(fields: FieldDef[], data: Record<string, unknown>, o: { today?: string } = {}) {
   const out: Record<string, string | boolean> = {};
   for (const f of fields) {
-    if (f.type === 'signature') continue; // drawn on the signature pads, not typed
+    if (f.copyOf) continue; // shows another box's answer
+    // Drawn, not typed. A signature box on the page says whether it was signed (true) or left empty (false).
     const v = data[f.key];
+    if (f.type === 'signature') { if (typeof v === 'boolean') out[f.key] = v; continue; }
     if (f.type === 'checkbox') { out[f.key] = v === true; continue; }
     out[f.key] = v == null ? '' : String(v).slice(0, f.type === 'textarea' ? 4000 : 200);
   }
@@ -153,7 +160,7 @@ export async function renderFormPdf(o: {
 
 // ---------- Templates, versions and blank PDF forms ----------
 
-export interface TemplateRow { id: number; name: string; item_id: number | null; fields: string; status: 'draft' | 'published' | 'retired'; pdf_sha256: string | null; current_version: number | null; changed: number; updated_at: string | null; workflow: string | null }
+export interface TemplateRow { id: number; name: string; item_id: number | null; fields: string; status: 'draft' | 'published' | 'retired'; pdf_sha256: string | null; current_version: number | null; changed: number; updated_at: string | null; workflow: string | null; review: string | null }
 export interface VersionRow { id: number; template_id: number; version: number; name: string; item_id: number | null; fields: string; pdf_sha256: string | null; published_by: number | null; published_at: string; workflow: string | null }
 
 /** Keeps a blank form (once per distinct file) and returns its fingerprint. */

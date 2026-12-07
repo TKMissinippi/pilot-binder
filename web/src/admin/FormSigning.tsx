@@ -5,7 +5,9 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, FormField } from '../types';
-import { FieldInput, SignaturePad, dateField, resultField, resultOf, type SignatureHandle } from './CheckForm';
+import { FieldInput, SignaturePad, dateField, resultField, type SignatureHandle } from './CheckForm';
+import { formResult, hasOwnResult } from '../../../server/src/lib/formRules';
+import { answerPatch } from './FormPage';
 
 interface Row { id: number; template: string; version: number; pilot: string; pilotId: number; step: number; stepName: string; steps: number; sentBack: string | null; startedAt: string; outside?: boolean }
 interface Sub {
@@ -77,7 +79,10 @@ function SignStep({ me, id }: { me: Me; id: number }) {
   const all = { ...(sub?.data ?? {}), ...data };
   const df = dateField(fields), rf = resultField(fields);
   const date = df && /^\d{4}-\d{2}-\d{2}$/.test(String(all[df.key] ?? '')) ? String(all[df.key]) : (all.completedOn as string | undefined) ?? '';
-  const res = rf ? resultOf(all[rf.key]) : (all.result as 'pass' | 'fail' | undefined) ?? null;
+  // The form's own result: a pass or fail question, or a Passed and a Failed box (radio buttons of the PDF included),
+  // read the same way the server reads it when the last step is signed.
+  const own = hasOwnResult(fields);
+  const res = own ? formResult(fields, all) : (all.result as 'pass' | 'fail' | undefined) ?? null;
   const itemId = (all.itemId as number | null | undefined) ?? sub?.template.item_id ?? null;
   useEffect(() => {
     setCalc(null);
@@ -134,13 +139,13 @@ function SignStep({ me, id }: { me: Me; id: number }) {
         </ol>
         {sub.template.fromPdf && <div className="small muted">Answers are printed onto the original form (version {sub.template.version}) when the last step is signed.</div>}
         {sub.steps.map((x, i) => {
-          const list = fields.filter((f) => f.type !== 'signature' && (f.step ?? 0) === i);
+          const list = fields.filter((f) => f.type !== 'signature' && !f.copyOf && (f.step ?? 0) === i);
           if (!list.length) return null;
           const editable = i === step && (sub.canSign || outsideHere);
           return (
             <fieldset key={i} className="col" style={{ gap: 8, border: 0, padding: 0, margin: 0 }} aria-label={`Step ${i + 1}: ${x.name}`}>
               <legend className="small"><b>Step {i + 1}: {x.name}</b> {!editable && <span className="muted">{i < (step ?? sub.steps.length) ? '(signed, locked)' : '(to come)'}</span>}</legend>
-              {list.map((f) => <FieldInput key={f.key} f={f} grades={g.data!.grades} value={editable ? data[f.key] : all[f.key]} readOnly={!editable} onChange={(v) => setData({ ...data, [f.key]: v })} />)}
+              {list.map((f) => <FieldInput key={f.key} f={f} grades={g.data!.grades} value={editable ? data[f.key] : all[f.key]} readOnly={!editable} onChange={(v) => setData({ ...data, ...answerPatch(fields, f.key, v) })} />)}
             </fieldset>
           );
         })}
@@ -150,7 +155,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
             <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               <li>Pilot: {sub.pilot}</li>
               <li>Date of the check: {date ? fmt(date) : <i>not filled in yet</i>}{df && <> (from “{df.label}”)</>}</li>
-              <li>Result: {res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf && <> (from “{rf.label}”)</>}</li>
+              <li>Result: {res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf ? <> (from “{rf.label}”)</> : own && <> (from the form's own boxes)</>}</li>
               {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
               {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
               {res === 'pass' && sub.steps.length > 1 && (sub.outside
