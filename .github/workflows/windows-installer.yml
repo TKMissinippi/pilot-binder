@@ -270,7 +270,8 @@ jobs:
           $h = curl.exe -sk https://localhost:8443/healthz; "after install.cmd: $h"
           if ($h -notmatch '"ok":true') { throw 'The zip install did not start.' }
           cmd.exe /c "D:\PBZip\app\deploy\windows\uninstall.cmd -DeleteData"
-          "uninstall.cmd exit code $LASTEXITCODE"
+          $code = $LASTEXITCODE; "uninstall.cmd exit code $code"
+          if ($code) { throw "uninstall.cmd failed (exit code $code)." }
           $until = (Get-Date).AddSeconds(60); while ((Get-Service PilotBinder -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep 2 }
           if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { throw 'uninstall.cmd left the service.' }
           if (Test-Path D:\PBZip\app) { throw 'uninstall.cmd left the program.' }
