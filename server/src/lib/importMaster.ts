@@ -9,6 +9,7 @@ import JSZip from 'jszip';
 import crypto from 'node:crypto';
 import { fillKinds } from './itemKinds.js';
 import { linkRules } from './validityRules.js';
+import { carsEssential } from './cars.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { POSITION_TAGS } from './sections.js';
@@ -290,7 +291,7 @@ export function applyImport(db: DB, key: Buffer, p: Parsed, userId: number, opts
           db.prepare('DELETE FROM item_any_tags WHERE item_id = ?').run(id); db.prepare('DELETE FROM item_all_tags WHERE item_id = ?').run(id);
           result.itemsUpdated++;
         } else {
-          id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, personal, manual_ref, notes) VALUES (?,?,?,?,?,?,?,?)').run(it.name, sid, it.rule, it.months, +it.strict, +it.personal, it.manualRef ?? null, it.notes ?? null).lastInsertRowid);
+          id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes) VALUES (?,?,?,?,?,?,?,?,?)').run(it.name, sid, it.rule, it.months, +it.strict, +!!carsEssential(it.name), +it.personal, it.manualRef ?? null, it.notes ?? null).lastInsertRowid);
           result.itemsAdded++;
         }
         for (const t of it.any) db.prepare('INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) VALUES (?,?)').run(id, tagId(t));
