@@ -115,6 +115,8 @@ D:\PilotBinder\unins000.exe /VERYSILENT
 
 The release zip (`pilot-binder-<version>-win-x64.zip`) does the same from an unpacked folder: `.\deploy\windows\install.cmd -Root D:\PilotBinder`.
 
+An install made this way has no entry in Settings > Apps. To remove it, run `<install folder>\app\deploy\windows\uninstall.cmd` as administrator: it stops and removes the service, the program and the firewall rule, and keeps the settings, master key, data and backups (reinstalling in the same folder picks them up). Add `-DeleteData` to remove those too.
+
 Use the `.cmd` files (`install.cmd`, `pb.cmd`), not the `.ps1` files behind them: Windows 11 blocks `.ps1` scripts by default ("running scripts is disabled on this system"), and the `.cmd` files run them for that one command without changing the computer's setting. In PowerShell the same thing by hand is `powershell -ExecutionPolicy Bypass -File .\pb.ps1 backup`.
 
 ## Admin commands on the server
