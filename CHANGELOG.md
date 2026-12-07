@@ -7,6 +7,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Changed (essential certificates, 6 December)
 - **New setups start with only the CARs essential certificates.** Items from the demo seed, a beta reset and the training master import used to all start essential, so a new pilot showed every item (68 for a BE20 seat) as blocking. They now start with the list that **Tick what the CARs require** gives (41 of the 111 demo items, 23 of a BE20 seat's 68). Change it on Training > Choose essential certificates. Items already in the database and items added by hand are not changed. Asked for by Taiyo.
 
+### Changed (security test, last two findings, Taiyo, 7 December)
+- **Pilots send documents only from the phone app.** A pilot could also upload a file to their own binder through the office's upload route, where it skipped the approval queue and landed under Other documents. That is refused now; every pilot document goes through Send and the approval queue. Office uploads are unchanged. Security test, finding 4.
+- **Microsoft sign-in finds the account by the sign-in name.** The first Microsoft sign-in used the token's optional email, which Microsoft does not check for every kind of account. It now uses the sign-in name (preferred_username) only. Accounts already linked are unchanged. Security test, finding 5.
+
 ### Changed (account lockout, Taiyo, 6 December)
 - **A lock lasts 15 minutes.** After 5 wrong passwords or codes an account is locked for 15 minutes and then opens again by itself (audit log: "was unlocked automatically after 15 minutes"). Before, it stayed locked until an admin unlocked it, so anyone who knew an admin's email could lock every admin out. An admin can still unlock it at once, a reset link still unlocks it, and every lock is still a security alert. Security test, finding 1.
 
