@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (signing off a lost audit key, Taiyo, 7 December)
+- **An admin can sign off a lost audit key, on the Audit log page.** When every entry still matches its hash and only the oldest seals fail, with every newer entry sealed with the current key (what a lost key looks like, as on the beta after the reset), Check the chain offers it. The admin gives a reason and their password or code; the sign-off is added as a new sealed entry (`audit.seals_lost`), and nothing earlier is changed. The tamper check, the dashboard and every backup check then pass, still checking every hash and every newer seal, and report the older seals as lost, citing the sign-off. It is refused for a log that was edited or rebuilt (a hash that does not match, or bad seals running to the end), a sign-off sealed without the master key does not count, and it covers only the entries it names.
+
 ### Fixed (long check forms set up whole, Taiyo, 7 December)
 - **A long form is read whole.** The reader stopped at 200 fillable boxes without saying so, so a six-page, 778-box training form had only its first two pages set up. Every box on every page is read now; a form with more than 5000 is refused rather than set up in part.
 - **Page-by-page check before publishing.** Every page is also looked at on its own, and a page with boxes that are not set up, with no boxes at all, or that could not be read is listed on the form's page with what to do. The form cannot be published, by the screen or by the server, until every page is ready; the decisions are in the audit log.
