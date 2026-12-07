@@ -77,7 +77,7 @@ test('a line pilot is made a training captain from the screen, keeps their own b
   await expect(row).toContainText('Training Captain · BE20');
   await expect(row).toContainText('Training Captain · C208B');
 
-  // They now reach other BE20 pilots' training, never a medical, and their own binder in full as its pilot.
+  // They now reach other BE20 pilots' training, never a medical, and how current they are themselves as a pilot.
   const tc = await signIn(email, 'Pilot passphrase 2026!');
   const me = await tc.get('/me');
   expect(me).toMatchObject({ role: 'training_captain', roles: ['training_captain', 'pilot'], fleets: ['BE20', 'C208B'] });
@@ -86,9 +86,9 @@ test('a line pilot is made a training captain from the screen, keeps their own b
   const other = await tc.get(`/pilots/${others[0].id}`);
   expect(other.sections.flatMap((s: any) => s.items).some((i: any) => i.personal)).toBe(false);
   expect((await tc.call('GET', `/pilots/${others[0].id}/profile`)).status).toBe(403);
-  const mine = await tc.get(`/pilots/${me.pilotId}`);
-  expect(mine.sections.flatMap((s: any) => s.items).some((i: any) => i.personal)).toBe(true);
-  expect((await tc.call('GET', '/my/binder')).status).toBe(200);
+  // Their own binder as its pilot: only how current they are (the default), in My Binder, not the binder page.
+  expect((await tc.call('GET', `/pilots/${me.pilotId}`)).status).toBe(403);
+  expect((await tc.get('/my/binder')).items.some((i: any) => /medical/i.test(i.name))).toBe(true);
   expect((await tc.call('GET', '/users')).status).toBe(403);
 
   // Taken away again: back to a plain pilot, signed out by the change.

@@ -108,7 +108,9 @@ export async function authRoutes(app: FastifyInstance) {
       ...a, email: u.email, twoStep: !!u.totp_enabled, unread,
       // What the screens offer; every one is checked again on the server when used.
       can: { onboard: app.ctx.policy.can(a, 'pilots.onboard'), approveProfile: app.ctx.policy.can(a, 'pilot.approveProfile'), approveOwnEntries: app.ctx.policy.approvesOwnEntries(a) },
-      settings: { idleMinutes: s.idleMinutes, pilotsCanSeeDocs: s.pilotsCanSeeDocs, pilotsCanUpload: s.pilotsCanUpload, pilotsCanEditProfile: s.pilotsCanEditProfile },
+      settings: { idleMinutes: s.idleMinutes, pilotsCanSeeDocs: s.pilotsCanSeeDocs, pilotsCanUpload: s.pilotsCanUpload, pilotsCanEditProfile: s.pilotsCanEditProfile,
+        // This person's own binder shows them only how current they are (Admin settings), so the pilot app leaves out their details.
+        currencyOnly: app.ctx.policy.currencyOnly(a, a.pilotId) },
       storage: cfg.storage.kind,
     };
   });

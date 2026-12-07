@@ -73,10 +73,11 @@ export async function meRoutes(app: FastifyInstance) {
     return { ok: true, marked: n };
   });
 
-  // What the pilot has sent and what happened to it (approved, or rejected with the reason). No documents.
+  // What the pilot has sent and what happened to it (approved, or rejected with the reason). No documents. Part of
+  // how current they are, so it stays when pilots see only that (Admin settings).
   app.get('/my/submissions', async (req) => {
     const pilotId = req.actor?.pilotId ?? -1;
-    g.allow(req, 'record.view', { pilotId });
+    g.allow(req, 'pilot.view', { pilotId });
     return db.prepare(`SELECT r.id, r.item_id AS itemId, i.name AS item, r.status, r.completed_on AS completedOn, r.expires_on AS expiresOn,
         r.created_at AS sentAt, r.decided_at AS decidedAt, r.decision_note AS decisionNote
       FROM records r JOIN training_items i ON i.id = r.item_id
