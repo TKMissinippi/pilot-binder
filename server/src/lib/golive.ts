@@ -60,7 +60,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     why: 'If the server is lost (fire, theft, ransomware), the backups on it are lost with it.',
     status: !cfg.offsite.length ? 'todo' : offProblems.length ? 'due' : 'done',
     detail: !cfg.offsite.length ? 'Not set up: every backup stays on this server.' : offProblems.length ? offProblems.map((p) => p.message).join(' ') : 'Set up, and the last copy was checked.',
-    askIt: 'Please set up the off-site copy of the Pilot Binder backups: run the setup again on the server (Start menu, "Pilot Binder setup"), step "Backups", and add a network share (ideally append-only) or a SharePoint folder. Then run .\\pb.ps1 offsite --full and check it says GOOD. Details: docs\\DISASTER-RECOVERY.md, "Setting up the off-site copy".',
+    askIt: 'Please set up the off-site copy of the Pilot Binder backups: run the setup again on the server (Start menu, "Pilot Binder setup"), step "Backups", and add a network share (ideally append-only) or a SharePoint folder. Then run .\\pb.cmd offsite --full and check it says GOOD. Details: docs\\DISASTER-RECOVERY.md, "Setting up the off-site copy".',
   });
   add({
     id: 'virus-scan', group: GROUPS[0], kind: 'auto', who: 'it', label: 'Virus scan of uploaded documents',
@@ -75,7 +75,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     ...key,
     steps: [
       'IT copies the key file (config\\master.key) into the company password vault, in an entry two named people can open, and makes a second sealed copy (printed or USB) kept in the safe or another building.',
-      'One person checks a copy on the server with .\\pb.ps1 key-check --key-file <the copy>: it shows a short fingerprint, never the key. It must match the one shown here.',
+      'One person checks a copy on the server. Open PowerShell as administrator (right-click it, "Run as administrator"), go to the install\'s app\\deploy\\windows folder (usually cd C:\\PilotBinder\\app\\deploy\\windows, or D:\\PilotBinder\\... if it was installed on D:), and run .\\pb.cmd key-check --key-file <the copy>. The copy can be master.key or the file setup downloaded, as it is. It shows a short fingerprint, never the key, and it must match the one shown here.',
       'That person records where the copies are and who can open them (below).',
       'A second, different person (an admin or the chief pilot) looks at the copies too, and presses "I am the second person: I checked them".',
     ],
@@ -90,8 +90,8 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     steps: [
       'Take a spare PC or a test virtual machine that is not the binder server. Do not use the live server.',
       'Install Pilot Binder on it from the installer (docs\\INSTALL.md), and put the master key from the vault in its config folder as master.key. Using the vault copy proves the stored key works.',
-      'Pull the newest off-site backup: .\\pb.ps1 offsite --pull E:\\Restore (it checks the download with a trial restore).',
-      'Restore it: .\\pb.ps1 restore --from E:\\Restore --stamp <the stamp it printed> --yes, then start the service.',
+      'Pull the newest off-site backup: .\\pb.cmd offsite --pull E:\\Restore (it checks the download with a trial restore).',
+      'Restore it: .\\pb.cmd restore --from E:\\Restore --stamp <the stamp it printed> --yes, then start the service.',
       'Sign in on that PC, open two pilots\' binders and open one document. Write down how long it all took (the target is one working day).',
       'Switch the spare PC off and wipe it: it now holds real records. Then record the drill below.',
     ],

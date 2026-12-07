@@ -64,7 +64,7 @@ The app is version 0.x until go-live. The production install starts at **1.0.0**
 - [ ] The Go-live checklist in the app is all green.
 - [ ] `check-storage --write-test` passes, and an upload appears in SharePoint.
 - [ ] A backup and a trial restore have passed, and the master key is in the vault (two people can open it) and in a sealed offline copy, checked by two people in the app.
-- [ ] An off-site copy is set up (`PB_OFFSITE_DIR`, ideally append-only, and/or `PB_OFFSITE_SHAREPOINT_FOLDER`), `.\pb.ps1 offsite --full` says GOOD, and monitoring watches `/healthz/backup`.
+- [ ] An off-site copy is set up (`PB_OFFSITE_DIR`, ideally append-only, and/or `PB_OFFSITE_SHAREPOINT_FOLDER`), `.\pb.cmd offsite --full` says GOOD, and monitoring watches `/healthz/backup`.
 - [ ] A restore from the off-site copy onto a spare machine has been done once (DISASTER-RECOVERY.md, Drills).
 - [ ] Reminder emails arrive and look right.
 - [ ] Every pilot's binder has been checked against paper.

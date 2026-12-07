@@ -171,13 +171,29 @@ function loadAvScan(): Config['avScan'] {
   return { mode, command: env('PB_AV_COMMAND') };
 }
 
+/**
+ * The master key from a stored copy's text: the bare key (base64, as in master.key), or the file setup downloads,
+ * which has a few lines of explanation above the key. Returns null when no line holds a 32-byte key, or when
+ * different lines hold different keys.
+ */
+export function masterKeyFromText(text: string): Buffer | null {
+  const keys = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!/^[A-Za-z0-9+/]{42,44}={0,2}$/.test(t)) continue;
+    const k = Buffer.from(t, 'base64');
+    if (k.length === 32) keys.add(k.toString('base64'));
+  }
+  return keys.size === 1 ? Buffer.from([...keys][0], 'base64') : null;
+}
+
 export function readKey(): Buffer {
   const fromEnv = process.env.PB_MASTER_KEY;
   const file = process.env.PB_MASTER_KEY_FILE;
   const raw = fromEnv ?? (file ? fs.readFileSync(file, 'utf8').trim() : undefined);
   if (!raw) throw new Error('PB_MASTER_KEY or PB_MASTER_KEY_FILE must be set (32 random bytes, base64). Run `npm run setup` to create one.');
-  const key = Buffer.from(raw, 'base64');
-  if (key.length !== 32) throw new Error('The master key must be exactly 32 bytes (base64-encoded).');
+  const key = masterKeyFromText(raw);
+  if (!key) throw new Error('The master key must be exactly 32 bytes (base64-encoded).');
   return key;
 }
 
