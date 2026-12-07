@@ -80,18 +80,34 @@ export function partText(db: DB, key: Buffer, batchId: number, pages: number[]):
   return { pages: out, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
 }
 
-/** What a document looks like (among the pilot's own items, if the pilot is known) and the dates printed on it. */
-export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: number[], pilotId: number | null, today: string): Suggestions & { sectionId: number | null } {
+/** What a document looks like (among the pilot's own items, if the pilot is known) and the dates printed on it.
+ *  sectionId: the section its section sheet put it in. Items kept in that section are tried first; an item from
+ *  another section is only a hint (never picked for you), since picking it would file the paper outside the section
+ *  it was sorted into. */
+export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: number[], pilotId: number | null, today: string, sectionId: number | null = null): Suggestions & { sectionId: number | null; otherSection?: boolean } {
   type Row = { id: number; name: string; section_id: number };
   const own = (status: string) => db.prepare('SELECT i.id, i.name, i.section_id FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.pilot_id = ? AND a.status = ?').all(pilotId, status) as Row[];
-  const items = pilotId != null ? own('active') : db.prepare('SELECT id, name, section_id FROM training_items').all() as Row[];
   const text = partText(db, key, batchId, pages);
-  let s = suggest(text, items, today);
-  let pool = items;
+  const pools: { rows: Row[]; archived: boolean; other: boolean }[] = [];
+  const add = (rows: Row[], archived: boolean) => {
+    if (sectionId == null) { pools.push({ rows, archived, other: false }); return; }
+    pools.push({ rows: rows.filter((r) => r.section_id === sectionId), archived, other: false });
+    pools.push({ rows: rows.filter((r) => r.section_id !== sectionId), archived, other: true });
+  };
+  add(pilotId != null ? own('active') : db.prepare('SELECT id, name, section_id FROM training_items').all() as Row[], false);
   // Old paper from a position the pilot no longer holds (King Air papers after a move to the C550) still files, onto the
   // item kept on file. Their current items are tried first.
-  if (pilotId != null && !s.item) { const archived = own('archived'); const t = suggest(text, archived, today); if (t.item) { s = { ...t, item: { ...t.item, noLongerRequired: true } }; pool = archived; } }
-  return { ...s, sectionId: s.item ? pool.find((i) => i.id === s.item!.id)!.section_id : null };
+  if (pilotId != null) add(own('archived'), true);
+  pools.sort((a, b) => Number(a.other) - Number(b.other)); // the sheet's section first, current then kept on file
+  let first: Suggestions | null = null;
+  for (const pool of pools) {
+    const s = suggest(text, pool.rows, today);
+    first ??= s;
+    if (!s.item) continue;
+    const item = { ...s.item, ...(pool.archived ? { noLongerRequired: true } : {}), ...(pool.other ? { sure: false } : {}) };
+    return { ...s, item, sectionId: pool.rows.find((i) => i.id === s.item!.id)!.section_id, ...(pool.other ? { otherSection: true } : {}) };
+  }
+  return { ...(first ?? suggest(text, [], today)), item: null, sectionId: null };
 }
 
 // The scan is loaded once and kept for a little while, since documents are usually filed one after another.

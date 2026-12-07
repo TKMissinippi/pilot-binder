@@ -468,3 +468,5 @@ button.layout-name { cursor: pointer; }
 .page-checks li.todo { border-left: 4px solid var(--bad); background: var(--bad-bg); }
 .page-checks li.done { border-left: 4px solid var(--ok); }
 .page-checks .say { flex: 1 1 260px; }
+/* Back-scan: documents grouped under the section their section sheet put them in. */
+.section-group { margin: 12px 0 0; padding: 8px 12px; border-left: 6px solid var(--accent); background: var(--info-bg); border-radius: 4px; font-size: 1.1rem; }
