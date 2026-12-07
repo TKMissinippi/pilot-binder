@@ -431,6 +431,10 @@ function Email({ st, reload, next }: StepProps) {
     if (r) { await reload(); if (f.mode === 'graph') { const s = await run(() => api.get<{ script: string }>('/setup/mail/script')); if (s) setScript(s.script); } }
     return r;
   };
+  // Changes not saved yet: Continue saves them, and the test email waits for them.
+  const dirty = !a || a.mode !== f.mode || !!f.smtpPass
+    || (f.mode === 'graph' && (a.from ?? '') !== f.from)
+    || (f.mode === 'smtp' && ((a.smtpHost ?? '') !== f.smtpHost || (a.smtpPort ?? 587) !== f.smtpPort || !!a.smtpSecure !== f.smtpSecure || (a.smtpUser ?? '') !== f.smtpUser || (a.smtpFrom ?? '') !== f.smtpFrom));
   return (
     <section className="card col">
       <Head title="Email">Reminders, expiry warnings and invitations are sent from one mailbox.</Head>
@@ -449,19 +453,21 @@ function Email({ st, reload, next }: StepProps) {
         <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={f.smtpSecure} onChange={(e) => setF({ ...f, smtpSecure: e.target.checked })} />TLS from the start (port 465)</label>
       </div>}
       <Err err={err} />
-      <div className="row"><button className="btn" disabled={busy || (f.mode === 'graph' && !f.from)} onClick={() => void save()}>Save</button></div>
+      <div className="row"><button className="btn" disabled={busy || !dirty || (f.mode === 'graph' && !f.from)} onClick={() => void save()}>Save</button>
+        {dirty && a && <span className="small muted">Changes not saved yet. Continue saves them.</span>}</div>
       {script && <div className="setup-box col">
         <h3>For the Exchange administrator</h3>
         <p className="small" style={{ margin: 0 }}>Microsoft only allows "send as this one mailbox" from Exchange Online PowerShell, not from here. Run this once (it is filled in with your apps and mailbox), then send a test below. It can take up to 2 hours to apply; until then the test says 403.</p>
         <pre className="setup-pre">{script}</pre>
         <div><Copy text={script} label="Copy the commands" /></div>
       </div>}
-      {f.mode !== 'off' && a && <div className="row">
+      {f.mode !== 'off' && dirty && <div className="small muted">Save to send a test email.</div>}
+      {f.mode !== 'off' && a && !dirty && <div className="row">
         <input className="setup-input" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@company.ca" />
         <button className="btn" disabled={busy || !to} onClick={async () => { const r = await run(() => api.post<{ ok: boolean; detail: string }>('/setup/mail/test', { to })); if (r) setTest(r); }}>Send a test email</button>
       </div>}
       <Result r={test} />
-      <div><button className="btn primary" onClick={async () => { if (!a || a.mode !== f.mode) { if (!(await save())) return; } next(); }}>Continue</button></div>
+      <div><button className="btn primary" disabled={busy} onClick={async () => { if (dirty) { if (!(await save())) return; } next(); }}>Continue</button></div>
     </section>
   );
 }
