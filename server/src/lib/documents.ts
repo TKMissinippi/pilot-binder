@@ -29,6 +29,8 @@ export const MAX_BYTES = 25 * 1024 * 1024;
 export const STUCK_AFTER_ATTEMPTS = 5;
 
 export class UploadError extends Error { statusCode = 400; }
+/** Asked for a file removed by a permanent delete after the keeping period. */
+export class ErasedError extends Error { statusCode = 410; }
 
 /** Checks the file's first bytes, not just its name or the browser's claim. */
 export function sniffMime(buf: Buffer): string | null {
@@ -90,7 +92,7 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
 
   async function flush(id: number): Promise<boolean> {
     if (flushing.has(id)) return false;
-    const d = db.prepare("SELECT * FROM documents WHERE id = ? AND state = 'staged'").get(id) as DocRow | undefined;
+    const d = db.prepare("SELECT * FROM documents WHERE id = ? AND state = 'staged' AND id NOT IN (SELECT document_id FROM erased_documents)").get(id) as DocRow | undefined;
     if (!d) return true;
     flushing.add(id);
     try {
@@ -112,14 +114,14 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
   }
 
   async function flushPending(limit = 50) {
-    const ids = (db.prepare("SELECT id FROM documents WHERE state = 'staged' ORDER BY id LIMIT ?").all(limit) as { id: number }[]).map((r) => r.id);
+    const ids = (db.prepare("SELECT id FROM documents WHERE state = 'staged' AND id NOT IN (SELECT document_id FROM erased_documents) ORDER BY id LIMIT ?").all(limit) as { id: number }[]).map((r) => r.id);
     let ok = 0;
     for (const id of ids) if (await flush(id)) ok++;
     return { tried: ids.length, stored: ok, stuck: stuck() };
   }
 
   function stuck() {
-    return db.prepare("SELECT id, pilot_id, filename, attempts, last_error, created_at FROM documents WHERE state = 'staged' AND attempts >= ?").all(STUCK_AFTER_ATTEMPTS) as Pick<DocRow, 'id' | 'pilot_id' | 'filename' | 'attempts' | 'last_error' | 'created_at'>[];
+    return db.prepare("SELECT id, pilot_id, filename, attempts, last_error, created_at FROM documents WHERE state = 'staged' AND id NOT IN (SELECT document_id FROM erased_documents) AND attempts >= ?").all(STUCK_AFTER_ATTEMPTS) as Pick<DocRow, 'id' | 'pilot_id' | 'filename' | 'attempts' | 'last_error' | 'created_at'>[];
   }
 
   /** The primary store's copy, checked. Throws if it is missing or does not match. */
@@ -140,6 +142,8 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
   async function read(id: number) {
     const d = db.prepare('SELECT * FROM documents WHERE id = ?').get(id) as DocRow | undefined;
     if (!d) return null;
+    const erased = db.prepare('SELECT erased_at FROM erased_documents WHERE document_id = ?').get(id) as { erased_at: string } | undefined;
+    if (erased) throw new ErasedError(`This file was permanently deleted on ${erased.erased_at.slice(0, 10)}, after the records keeping period.`);
     let plain: Buffer;
     let source: 'staging' | 'primary' | 'mirror' = 'primary';
     if (d.state === 'staged') {
@@ -171,10 +175,18 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
     }
   }
   async function flushPendingFor(pilotId: number) {
-    const ids = (db.prepare("SELECT id FROM documents WHERE pilot_id = ? AND state = 'staged'").all(pilotId) as { id: number }[]).map((r) => r.id);
+    const ids = (db.prepare("SELECT id FROM documents WHERE pilot_id = ? AND state = 'staged' AND id NOT IN (SELECT document_id FROM erased_documents)").all(pilotId) as { id: number }[]).map((r) => r.id);
     for (const id of ids) await flush(id);
   }
 
-  return { screen, stage, flush, flushPending, stuck, read, readPrimary, readMirror, archivePilot, store, mirrorPath, keepMirror, folderFor };
+  /** Permanent delete after the keeping period (lib/removal.ts): every copy of one file, wherever it is held. The
+   *  document row stays (its checksum is part of the records' trail); erased_documents says the file is gone. */
+  async function removeFiles(d: Pick<DocRow, 'id' | 'state' | 'store' | 'storage_ref'>) {
+    fs.rmSync(stagedPath(d.id), { force: true });
+    fs.rmSync(mirrorPath(d.id), { force: true });
+    if (d.state === 'stored' && d.storage_ref && d.store === store.kind) await store.removeItem(d.storage_ref);
+  }
+
+  return { removeFiles, screen, stage, flush, flushPending, stuck, read, readPrimary, readMirror, archivePilot, store, mirrorPath, keepMirror, folderFor };
 }
 export type Documents = ReturnType<typeof makeDocuments>;

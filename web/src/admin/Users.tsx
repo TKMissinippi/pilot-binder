@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { api, type Me, type Role } from '../api';
 import { navigate } from '../router';
 import { fmt as fmtDate, fmtTime, Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
+import { RemoveModal } from './Remove';
 
 interface User {
   id: number; email: string; name: string; role: Role; roles: Role[]; fleets: string[]; positions: string[]; status: string; totp_enabled: number;
-  access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null;
+  access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null; pilot_offboarded?: number;
 }
 type LinkResult = { emailed?: boolean; link?: string; why?: string };
 /** Access that is given here, in the order it is offered. Pilot comes with a binder; auditors are invited. */
@@ -148,6 +149,8 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
   const hasBinder = u.pilot_id != null;
   const auditor = u.roles.includes('auditor');
   const self = u.id === me.id;
+  const [removing, setRemoving] = useState(false);
+  const archived = hasBinder ? !!u.pilot_offboarded : u.status === 'disabled';
   const held = u.roles.filter((r) => r !== 'pilot');
   const [roles, setRoles] = useState<Role[]>(held);
   const [picked, setPicked] = useState<string[]>(u.fleets);
@@ -214,12 +217,15 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
           <button className="btn small" disabled={busy || changed} onClick={() => act(u.status === 'invited' ? `New invite link issued for ${u.name}.` : `Password reset link issued for ${u.name}.`, () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
           {!!u.totp_enabled && <button className="btn small" disabled={busy || changed} onClick={() => act(`Two-step reset for ${u.name}. They set it up again at next sign-in.`, () => api.post(`/users/${u.id}/reset-two-step`))}>Reset two-step</button>}
           <button className="btn small" disabled={busy || changed} onClick={() => act(`${u.name} signed out of every device.`, () => api.post(`/users/${u.id}/sign-out-everywhere`))} title="Sign them out of every phone and computer">Sign out everywhere</button>
-          {!self && u.status !== 'disabled' && !hasBinder && <button className="btn small danger" disabled={busy || changed} onClick={() => act(`${u.name} turned off and signed out.`, () => api.patch(`/users/${u.id}`, { status: 'disabled' }))}>Turn off</button>}
           {u.status === 'disabled' && !hasBinder && <button className="btn small" disabled={busy || changed} onClick={() => act(`${u.name} turned back on.`, () => api.patch(`/users/${u.id}`, { status: 'active' }))}>Turn on</button>}
+          {!self && <button className="btn small danger" disabled={busy || changed} onClick={() => setRemoving(true)} data-testid="remove-person">{archived ? 'Permanently delete…' : 'Remove…'}</button>}
         </div>
         {changed && <div className="tiny muted">Save or cancel the access change first.</div>}
-        {hasBinder && <div className="tiny muted">A pilot's account is turned off by offboarding them from their binder, which keeps the binder for audits.</div>}
+        {hasBinder && <div className="tiny muted">Archiving a pilot offboards them: their binder is kept read-only for audits.</div>}
       </div>
+      {removing && <RemoveModal kind="user" id={u.id} name={u.name} isAdmin={me.roles.includes('admin')}
+        archive={archived ? null : hasBinder ? { pilotId: u.pilot_id! } : { userId: u.id }}
+        onClose={() => setRemoving(false)} onArchived={onDone} onDeleted={onDone} />}
     </Modal>
   );
 }
@@ -265,7 +271,7 @@ function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => 
 /** One plain line about signing in: last sign-in, or why they can't yet. A badge only when something is off. */
 function SignInState({ u }: { u: User }) {
   const two = u.totp_enabled ? <div className="tiny muted">Two-step on</div> : null;
-  if (u.status === 'locked') return <><span className="badge b-expired">Locked</span><div className="tiny muted">Too many wrong passwords</div></>;
+  if (u.status === 'locked') return <><span className="badge b-expired">Locked</span><div className="tiny muted">Too many wrong passwords; opens again by itself after 15 minutes</div></>;
   if (u.status === 'disabled') return <span className="badge b-on_file">Turned off</span>;
   if (u.status === 'invited') {
     const expired = !u.invite_expires_at || u.invite_expires_at < new Date().toISOString();

@@ -478,4 +478,40 @@ export const MIGRATIONS: string[] = [
     OR NEW.uploaded_by IS NOT OLD.uploaded_by OR NEW.created_at IS NOT OLD.created_at
   BEGIN SELECT RAISE(ABORT, 'a stored document is never changed'); END;
   `,
+  // 23: permanent delete (lib/removal.ts). When an account was turned off and a binder archived, as the database saw
+  // it happen (the offboarding date can be typed in, so it cannot start the keeping period). A person deleted after
+  // the keeping period keeps their records under a stand-in name: erased_at marks it, and erased_documents lists the
+  // stored files that were removed (the document rows stay, with their checksums, as the records' evidence trail).
+  `
+  ALTER TABLE users ADD COLUMN disabled_at TEXT;
+  ALTER TABLE users ADD COLUMN erased_at TEXT;
+  ALTER TABLE pilots ADD COLUMN archived_at TEXT;
+  ALTER TABLE pilots ADD COLUMN erased_at TEXT;
+  CREATE TABLE erased_documents (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id),
+    erased_at TEXT NOT NULL,
+    files_removed_at TEXT                 -- set once the store, the server copy and any staged copy are gone
+  );
+  UPDATE users SET disabled_at = COALESCE(
+    (SELECT MAX(at) FROM audit_log WHERE entity = 'user' AND entity_id = CAST(users.id AS TEXT) AND detail LIKE '%"status":"disabled"%'),
+    (SELECT MAX(at) FROM audit_log WHERE action = 'pilot.offboarded' AND entity = 'pilot' AND entity_id IN (SELECT CAST(id AS TEXT) FROM pilots WHERE user_id = users.id)),
+    strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE status = 'disabled';
+  UPDATE pilots SET archived_at = COALESCE(
+    (SELECT MAX(at) FROM audit_log WHERE action = 'pilot.offboarded' AND entity = 'pilot' AND entity_id = CAST(pilots.id AS TEXT)),
+    strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE status = 'offboarded';
+  CREATE TRIGGER users_disabled_at AFTER UPDATE OF status ON users WHEN NEW.status = 'disabled' AND OLD.status <> 'disabled'
+  BEGIN UPDATE users SET disabled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = NEW.id; END;
+  CREATE TRIGGER users_enabled_at AFTER UPDATE OF status ON users WHEN NEW.status <> 'disabled' AND OLD.status = 'disabled'
+  BEGIN UPDATE users SET disabled_at = NULL WHERE id = NEW.id; END;
+  CREATE TRIGGER pilots_archived_at AFTER UPDATE OF status ON pilots WHEN NEW.status = 'offboarded' AND OLD.status <> 'offboarded'
+  BEGIN UPDATE pilots SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = NEW.id; END;
+  CREATE TRIGGER pilots_reinstated_at AFTER UPDATE OF status ON pilots WHEN NEW.status <> 'offboarded' AND OLD.status = 'offboarded'
+  BEGIN UPDATE pilots SET archived_at = NULL WHERE id = NEW.id; END;
+  `,
+  // 24: the binder layout (lib/sections.ts SECTION_ORDER, Admin tools > Binder layout). One company-wide order of the
+  // sections and of the items within each, set by an admin. Empty means the Training Master order (PTR number, then name).
+  `
+  ALTER TABLE sections ADD COLUMN sort INTEGER;
+  ALTER TABLE training_items ADD COLUMN sort INTEGER;
+  `,
 ];

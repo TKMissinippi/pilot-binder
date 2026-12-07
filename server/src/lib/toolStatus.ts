@@ -6,6 +6,7 @@ import type { Config } from '../config.js';
 import { getSettings } from './settings.js';
 import { backupHealth } from './backupRun.js';
 import { openStorageIssues } from './reconcile.js';
+import { releaseExpiredLocks } from '../security/auth.js';
 
 export type Tone = 'ok' | 'warn' | 'bad' | null;
 export interface ToolStatus { text: string; tone: Tone; notes?: string[] }
@@ -20,11 +21,12 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   const settings = getSettings(db);
 
   // People and access
+  releaseExpiredLocks(db); // a lock lasts 15 minutes: count only the ones still running
   const people = n(db, "SELECT COUNT(*) n FROM users WHERE status IN ('active','invited','locked')");
   const invited = n(db, "SELECT COUNT(*) n FROM users WHERE status = 'invited'");
   const locked = n(db, "SELECT COUNT(*) n FROM users WHERE status = 'locked'");
   out['/users'] = locked
-    ? { text: `${plural(locked, 'person')} locked out`, tone: 'warn', notes: [`${plural(locked, 'person is', 'people are')} locked out after wrong passwords. Unlock them in Users and access.`] }
+    ? { text: `${plural(locked, 'person')} locked out`, tone: 'warn', notes: [`${plural(locked, 'person is', 'people are')} locked out after wrong passwords. Each opens again by itself after 15 minutes; unlock sooner in Users and access.`] }
     : { text: `${plural(people, 'person', 'people')}${invited ? ` · ${invited} invited` : ''}`, tone: null };
   const admins = n(db, "SELECT COUNT(*) n FROM users u WHERE u.status IN ('active','invited','locked') AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'admin'))");
   out['/who-can'] = { text: `${plural(admins, 'person', 'people')} with admin access`, tone: null };
@@ -34,6 +36,8 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   // Training
   out['/validity-rules'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM validity_rules WHERE fixed IS NULL'), 'company rule')} · 5 fixed`, tone: null };
   out['/requirements'] = { text: `${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined' AND category = 'Position'"), 'position')} · ${plural(n(db, "SELECT COUNT(*) n FROM audit_log WHERE action = 'tag.requirements_changed'"), 'change')} saved`, tone: null };
+  const lastLayout = db.prepare("SELECT at, action FROM audit_log WHERE action IN ('binder.layout_changed', 'binder.layout_reset') ORDER BY id DESC LIMIT 1").get() as { at: string; action: string } | undefined;
+  out['/binder-layout'] = { text: lastLayout?.action === 'binder.layout_changed' ? `Company order, changed ${day(lastLayout.at)}` : 'Training Master order', tone: null };
   out['/training'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM training_items WHERE active = 1'), 'item')} in use`, tone: null };
   out['/integrations'] = aerostudies(db);
   const published = n(db, "SELECT COUNT(*) n FROM form_templates WHERE status = 'published'");

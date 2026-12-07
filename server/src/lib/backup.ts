@@ -279,7 +279,10 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
         } catch (e) { bad.push(`${d.id}: ${(e as Error).message}`); }
       }
       add('documents', bad.length === 0, `${good} of ${m.docs.length} ${o.quick ? 'present (quick check)' : 'decrypted and matched'}${bad.length ? `; problems: ${bad.slice(0, 5).join('; ')}` : ''}`);
-      const notInBackup = [...expected.keys()].filter((id) => !m.docs.some((d) => d.id === id)).length;
+      // Files removed by a permanent delete after the keeping period are not expected (lib/removal.ts).
+      const erased = new Set(rdb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'erased_documents'").get()
+        ? (rdb.prepare('SELECT document_id FROM erased_documents').all() as { document_id: number }[]).map((r) => r.document_id) : []);
+      const notInBackup = [...expected.keys()].filter((id) => !erased.has(id) && !m.docs.some((d) => d.id === id)).length;
       if (notInBackup) add('documents without a server copy', m.storage === 'sharepoint', `${notInBackup} document(s) exist only in ${m.storage}; reconcile will flag them`);
     } finally { rdb.close(); }
   } catch (e) {

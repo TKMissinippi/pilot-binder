@@ -22,15 +22,27 @@ const OUTCOME: Record<Outcome, string> = {
 const GROUP: Record<Scope['kind'], string> = { all: 'Everyone', aircraft: 'Aircraft (every seat)', seat: 'Seat (every aircraft)', position: 'Positions', extra: 'Extras' };
 const same = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
-/** Is the item required by this scope? Positions: every position of the scope is in its "any" list and it needs no
- *  extra. Extras: the extra is in its "all" list. */
+/** Is the item required by this scope? Positions: every position of the scope is in its "any" list. Extras (Medevac,
+ *  Ramp Attendant): the tag is in its "any" list, or in its "all" list for an item set as "only pilots who also hold
+ *  it" in the item editor. */
 function ticked(s: Scope, i: { any: number[]; all: number[] }) {
-  return s.kind === 'extra' ? i.all.includes(s.tagId!) : !i.all.length && s.positions.length > 0 && s.positions.every((p) => i.any.includes(p));
+  if (s.kind === 'extra') return i.any.includes(s.tagId!) || i.all.includes(s.tagId!);
+  return !i.all.length && s.positions.length > 0 && s.positions.every((p) => i.any.includes(p));
 }
-function toggled(s: Scope, i: { any: number[]; all: number[] }, allPositions: number[]): { any: number[]; all: number[] } {
-  if (s.kind === 'extra') return i.all.includes(s.tagId!) ? { any: [], all: [] } : { any: i.any.length ? i.any : allPositions, all: [s.tagId!] };
-  return ticked(s, i) ? { any: i.any.filter((x) => !s.positions.includes(x)), all: i.all } : { any: [...new Set([...i.any, ...s.positions])], all: i.all };
+/** "Every position with Medevac" is the same people as "anyone with Medevac" (Medevac is given to pilots), so such an
+ *  item can be written the simple way and then shared with another tag: Medevac pilots + Ramp Attendants. */
+function simple(i: { any: number[]; all: number[] }, allPositions: number[]) {
+  return i.all.length === 1 && allPositions.length > 0 && allPositions.every((p) => i.any.includes(p));
 }
+/** A tick here only ever adds the scope's holders to who needs an item, and an untick takes only them away. */
+function toggled(s: Scope, i0: { any: number[]; all: number[] }, allPositions: number[]): { any: number[]; all: number[] } {
+  const i = simple(i0, allPositions) ? { any: [i0.all[0]], all: [] } : i0;
+  const ids = s.kind === 'extra' ? [s.tagId!] : s.positions;
+  return ticked(s, i) ? { any: i.any.filter((x) => !ids.includes(x)), all: i.all } : { any: [...new Set([...i.any, ...ids])], all: i.all };
+}
+/** Items for "only pilots in some positions who also hold …" (BE20 Captain with Right seat) are changed in the item's
+ *  own editor, not here. */
+const locked = (i: { any: number[]; all: number[] }, allPositions: number[]) => i.all.length > 0 && !simple(i, allPositions);
 
 export function Requirements() {
   const v = useLoad(() => api.get<View>('/tags/requirements'));
@@ -45,7 +57,8 @@ export function Requirements() {
   const { busy, err, run } = useAction();
   const data = v.data;
   const scope = data?.scopes.find((s) => s.key === scopeKey) ?? data?.scopes[0];
-  const allPositions = data?.scopes.find((s) => s.kind === 'all')?.positions ?? [];
+  // Every seat of every aircraft: an item with all of them plus one extra (Medevac) is "anyone with Medevac".
+  const allPositions = [...new Set((data?.scopes ?? []).filter((s) => s.kind === 'aircraft').flatMap((s) => s.positions))];
   const cur = (i: Item) => edits.get(i.id) ?? i;
   const changes: Change[] = useMemo(() => !data ? [] : [...edits].filter(([id, e]) => { const i = data.items.find((x) => x.id === id)!; return !same(i.any, e.any) || !same(i.all, e.all); }).map(([itemId, e]) => ({ itemId, ...e })), [edits, data]);
   if (!data || !scope) return <Loading error={v.error} />;
@@ -54,7 +67,7 @@ export function Requirements() {
   const shown = data.items.filter((i) => (show === 'all' || edits.has(i.id) || (show === 'required') === ticked(scope, cur(i))) && (!q || i.name.toLowerCase().includes(q.toLowerCase())));
   const sections = [...new Set(shown.map((i) => `${i.sectionNum}|${i.sectionName}`))];
   const added = changes.filter((c) => { const i = data.items.find((x) => x.id === c.itemId)!; return ticked(scope, c) && !ticked(scope, i); }).length;
-  const extraOf = (i: Item) => scope.kind !== 'extra' && cur(i).all.length ? data.scopes.filter((s) => s.kind === 'extra' && cur(i).all.includes(s.tagId!)).map((s) => s.label).join(' + ') : null;
+  const extraOf = (i: Item) => locked(cur(i), allPositions) ? data.scopes.filter((s) => s.kind === 'extra' && cur(i).all.includes(s.tagId!)).map((s) => s.label).join(' + ') : null;
   const partly = (i: Item) => scope.kind !== 'extra' && !ticked(scope, cur(i)) && !cur(i).all.length && scope.positions.some((p) => cur(i).any.includes(p));
 
   async function openReview(cs: Change[], scopeLabel: string | null, undoOf?: number) {
@@ -75,7 +88,7 @@ export function Requirements() {
   }
   function copyFrom(from: Scope) {
     const next = new Map(edits);
-    for (const i of data!.items) if (ticked(from, cur(i)) && !ticked(scope!, cur(i)) && !(scope!.kind !== 'extra' && cur(i).all.length)) next.set(i.id, toggled(scope!, cur(i), allPositions));
+    for (const i of data!.items) if (ticked(from, cur(i)) && !ticked(scope!, cur(i)) && !locked(cur(i), allPositions)) next.set(i.id, toggled(scope!, cur(i), allPositions));
     setEdits(next); setCopyOpen(false);
   }
 
@@ -107,7 +120,7 @@ export function Requirements() {
         <section className="card col" style={{ gap: 10 }}>
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div><h2 style={{ margin: 0 }} data-testid="scope-title">{scope.label} requires {req.length} items</h2>
-              <div className="small muted">{scope.kind === 'extra' ? `Ticked items are required for anyone with ${scope.label} (and a position).` : `Ticks here apply to ${scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}.`}</div></div>
+              <div className="small muted">{scope.kind === 'extra' ? `Ticking an item makes it required for anyone with ${scope.label} as well. Nobody who already needs it loses it.` : `Ticks here apply to ${scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}.`}</div></div>
             <div className="row" role="group" aria-label="Show">
               {(['required', 'not', 'all'] as const).map((k) => <button key={k} className={`btn small ${show === k ? 'primary' : ''}`} onClick={() => setShow(k)}>{k === 'required' ? `Required (${req.length})` : k === 'not' ? `Not required (${data.items.length - req.length})` : `All ${data.items.length}`}</button>)}
             </div>
@@ -126,7 +139,7 @@ export function Requirements() {
                     <tr key={i.id} style={{ background: changed ? '#FFF8E6' : undefined, opacity: ex ? 0.6 : 1 }}>
                       <td><input type="checkbox" aria-label={`${scope.label} requires ${i.name}`} checked={ticked(scope, c)} disabled={!!ex} onChange={() => setEdits(new Map(edits).set(i.id, toggled(scope, c, allPositions)))} /></td>
                       <td>{i.name}{!i.active && <span className="muted"> · turned off</span>}
-                        {ex && <div className="tiny muted">Belongs to {ex}. Change it there.</div>}
+                        {ex && <div className="tiny muted">Only for {i.who}. Change it in Licences, certificates and training.</div>}
                         {partly(i) && <div className="tiny muted">Some of these positions already need it. Ticking adds the rest.</div>}</td>
                       <td>{i.lasts}</td>
                       <td>{changed ? <i>changed, not saved</i> : i.who}</td>
@@ -172,10 +185,19 @@ export function ReviewItems({ r }: { r: Review }) {
   return (
     <>
       {r.items.length === 0 && <p className="small">Nothing would change.</p>}
+      {(() => {
+        const lose = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'removed'));
+        const gain = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'added'));
+        if (!r.items.length) return null;
+        const who = (n: number) => `${n} ${n === 1 ? 'pilot' : 'pilots'}`;
+        return lose.length
+          ? <div className="flash err" data-testid="review-removes">This takes items away: {who(new Set(lose.map((p) => p.pilotId)).size)} would no longer need {lose.length === 1 ? 'an item' : 'some items'} they need today. Check this is what you meant before saving.</div>
+          : <div className="small" data-testid="review-removes">Nobody loses an item.{gain.length ? ` ${who(new Set(gain.map((p) => p.pilotId)).size)} start needing something new.` : ''}</div>;
+      })()}
       {r.items.map((it) => (
         <div key={it.itemId} className="card col" style={{ gap: 6 }} data-testid="review-item">
           <div><b>{it.name}</b>: <span className="muted">{it.before.who}</span> → <b>{it.after.who}</b></div>
-          {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot holds these tags yet.</div>}
+          {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot gains or loses this item right now.</div>}
           {it.essential && it.pilots.some((p) => p.outcome === 'not_done') && <div className="tiny" style={{ color: 'var(--bad)' }}>Essential: {it.pilots.filter((p) => p.outcome === 'not_done').length} {it.pilots.filter((p) => p.outcome === 'not_done').length === 1 ? 'pilot becomes' : 'pilots become'} Not ready as soon as this is saved.</div>}
           {it.nobodyAfter && <div className="tiny" style={{ color: 'var(--warn)' }}>Nobody will need this item after this change.</div>}
         </div>

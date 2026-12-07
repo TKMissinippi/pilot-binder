@@ -1,6 +1,6 @@
 // Users and access: invite staff and auditors from the screen, give and take access as chips (signs the person out),
-// turn someone off, and the guards around the last admin.
-import { test, expect, ADMIN, anon, pageAs, signIn, tagId, today, uniq } from '../lib';
+// archive (turn off) or permanently delete someone, and the guards around the last admin.
+import { test, expect, ADMIN, PW, anon, pageAs, pilotId, signIn, tagId, today, uniq } from '../lib';
 
 async function makeUser(admin: any, role: string, extra: any = {}) {
   const name = uniq(`E2E ${role}`);
@@ -152,8 +152,11 @@ test('changing access or turning someone off signs them out everywhere', async (
   const s3 = await signIn(u.email, 'Staff passphrase 2026!');
   expect((await s3.get('/me')).role).toBe('training_captain');
   await row.getByRole('button', { name: `Change ${u.name}` }).click();
-  await dlg.getByRole('button', { name: 'Turn off' }).click();
-  await expect(page.getByText(`${u.name} turned off and signed out.`)).toBeVisible();
+  await dlg.getByRole('button', { name: 'Remove…' }).click();
+  const rm = page.getByRole('dialog', { name: `Remove ${u.name}` });
+  await rm.getByRole('radio', { name: /Archive \(recommended\)/ }).click();
+  await rm.getByRole('button', { name: `Archive ${u.name}` }).click();
+  await expect(page.getByText(`${u.name} archived: their account is turned off and they were signed out.`)).toBeVisible();
   expect((await s3.call('GET', '/me')).status).toBe(401);
   expect((await (await anon()).call('POST', '/auth/signin', { email: u.email, password: 'Staff passphrase 2026!' })).status).toBe(401);
   await expect(row).toContainText('Turned off');
@@ -183,4 +186,42 @@ test('an auditor whose access has ended cannot sign in', async () => {
   await admin.patch(`/users/${u.id}`, { accessExpiresAt: today(-1) });
   const r = await (await anon()).call('POST', '/auth/signin', { email: u.email, password: 'Staff passphrase 2026!' });
   expect(r.status).toBe(401);
+});
+
+test('permanently delete a mistaken invite, only with the admin password', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  const name = uniq('E2E Typo');
+  const r = await admin.post('/users', { email: `${name.replace(/\W+/g, '.').toLowerCase()}@demo.local`, name, roles: ['chief_pilot'] });
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/users');
+  await page.getByRole('searchbox').fill(name);
+  const row = page.locator('tr', { hasText: name });
+  await row.getByRole('button', { name: `Change ${name}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove…' }).click();
+  const rm = page.getByRole('dialog', { name: `Remove ${name}` });
+  await rm.getByRole('radio', { name: /Permanently delete/ }).click();
+  await expect(rm.getByTestId('delete-warning')).toContainText('This cannot be undone.');
+  await expect(rm.getByTestId('delete-warning')).toContainText('Nothing has been filed');
+  const go = rm.getByRole('button', { name: `Permanently delete ${name}` });
+  await expect(go).toBeDisabled();
+  await rm.getByLabel('Your admin password, to confirm').fill('not the password');
+  await go.click();
+  await expect(rm.getByText('That password is not right. Nothing was deleted.')).toBeVisible();
+  expect((await admin.get<any[]>('/users')).some((u) => u.id === r.id)).toBe(true);
+  await rm.getByLabel('Your admin password, to confirm').fill(PW);
+  await go.click();
+  await expect(page.getByRole('status')).toContainText(`${name} was permanently deleted.`);
+  expect((await admin.get<any[]>('/users')).some((u) => u.id === r.id)).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('someone with records on file can only be archived until the keeping period has passed', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  await page.goto(`/pilots/${await pilotId(api, 'Casey Nakamura')}`);
+  await page.getByRole('button', { name: 'Remove…' }).click();
+  const rm = page.getByRole('dialog', { name: 'Remove Casey Nakamura' });
+  await rm.getByRole('radio', { name: /Permanently delete/ }).click();
+  await expect(rm.getByTestId('delete-not-yet')).toContainText('Transport Canada audits need');
+  await expect(rm.getByRole('button', { name: /^Permanently delete / })).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

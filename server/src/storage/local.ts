@@ -57,6 +57,12 @@ export class LocalStore implements DocumentStore {
     walk(this.root);
     return out;
   }
+  async removeItem(ref: string) {
+    fs.rmSync(this.resolve(ref), { force: true });
+  }
+  async removePath(segments: string[]) {
+    fs.rmSync(this.resolve(path.join(...segments)), { recursive: true, force: true });
+  }
   async check() {
     const probe = path.join(this.root, '.write-test');
     fs.writeFileSync(probe, 'ok');

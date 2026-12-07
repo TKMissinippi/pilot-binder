@@ -7,7 +7,7 @@ export interface AuditRow { id: number; at: string; actor_label: string; action:
 
 const VERB: Record<string, string> = {
   'auth.signin': 'signed in', 'auth.signin_failed': 'failed to sign in (wrong password or unknown email)', 'auth.signout': 'signed out',
-  'auth.locked': 'was locked out after too many wrong passwords', 'auth.password_set': 'set a new password', 'auth.password_ok': 'confirmed their password',
+  'auth.locked': 'was locked out after too many wrong passwords', 'auth.lock_expired': 'was unlocked automatically after 15 minutes', 'auth.password_set': 'set a new password', 'auth.password_ok': 'confirmed their password',
   'auth.code_failed': 'entered a wrong two-step code', 'auth.entra_linked': 'linked their Microsoft account', 'auth.reset_requested': 'asked for a password reset link',
   'auth.reset_sent': 'was emailed a password reset link', 'auth.reset_send_failed': 'could not be emailed a password reset link', 'auth.reset_suppressed': 'asked for a reset link (not sent)',
   'record.created': 'added', 'record.submitted': 'sent {s} from the phone', 'record.approved': 'approved', 'record.rejected': 'sent back',
@@ -17,10 +17,13 @@ const VERB: Record<string, string> = {
   'profile.updated': 'changed the personal details of', 'profile.change_approved': 'approved a personal details change for', 'profile.change_declined': 'declined a personal details change for',
   'item.marked_not_applicable': 'marked an item not applicable for', 'item.not_applicable_removed': 'made an item required again for',
   'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'backscan.sheets_printed': 'printed separator sheets for',
+  'person.deleted': 'permanently deleted the account of', 'person.erased': 'permanently deleted the personal details and files of',
+  'person.delete_not_confirmed': 'tried to permanently delete, with the wrong password or code,',
   'user.invited': 'invited', 'user.updated': 'changed the account of', 'user.unlocked': 'unlocked', 'user.password_reset_issued': 'issued a password reset link for',
   'user.two_step_reset': 'reset two-step sign-in for', 'user.sessions_revoked': 'signed {s} out of every device', 'user.admin_created': 'created the admin account',
   'tag.created': 'created the tag', 'tag.updated': 'changed the tag', 'tag.deleted': 'deleted the tag', 'recover.tag_restored': 'brought back from a backup the tag',
   'training.created': 'created the training item', 'training.updated': 'changed the training item',
+  'binder.layout_changed': 'changed the binder layout for every pilot', 'binder.layout_reset': 'put the binder layout back to the Training Master order for every pilot',
   'item_kind.created': 'added the kind of item', 'item_kind.updated': 'changed the kind of item', 'item_kind.deleted': 'deleted the kind of item',
   'validity_rule.created': 'made the validity rule', 'validity_rule.updated': 'changed the validity rule', 'validity_rule.deleted': 'deleted the validity rule',
   'form.signed': 'signed a check form', 'form.step_signed': 'signed a step of a check form', 'form.failed': 'filed a failed check form', 'form.sent_back': 'sent back a check form',
@@ -53,8 +56,8 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
   const id = r.entity_id;
   const pilot = (pid: unknown) => (pid != null ? nameOf(db, 'SELECT name n FROM pilots WHERE id = ?', pid) : null);
   switch (r.entity) {
-    case 'pilot': return pilot(id);
-    case 'user': return nameOf(db, 'SELECT name n FROM users WHERE id = ?', id);
+    case 'pilot': return pilot(id) ?? d?.name ?? null;
+    case 'user': return nameOf(db, 'SELECT name n FROM users WHERE id = ?', id) ?? d?.name ?? null;
     case 'tag': return nameOf(db, 'SELECT name n FROM tags WHERE id = ?', id) ?? d?.name ?? null;
     case 'validity_rule': return `“${nameOf(db, 'SELECT name n FROM validity_rules WHERE id = ?', id) ?? d?.name ?? d?.after?.name ?? '?'}”`;
     case 'item_kind': return `“${nameOf(db, 'SELECT name n FROM item_kinds WHERE id = ?', id) ?? d?.name ?? d?.after?.name ?? '?'}”`;
@@ -78,6 +81,10 @@ export function auditSentence(db: DB, r: AuditRow): string {
     return `${who} changed what ${d.roleLabel ?? d.role} can do: ${d.changes.map((c: any) => `${c.label} from "${c.from}" to "${c.to}"`).join('; ')}.`;
   const extra = r.action === 'record.approved' && d?.ownEntry ? ' (entered and approved by the same person)' : r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}`
     : r.action === 'tag.requirements_changed' && d?.reason ? `${String(d.reason).replace(/^Requirements changed/, '')}. ${d.autoSync === false ? 'Auto-sync is off: binders change on Sync training now' : `${d.pilotsChanged} ${d.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced`}, no records deleted`
+    : r.action === 'binder.layout_changed' && d ? `: ${[
+        d.sectionOrder && `sections now ${moved(d.sectionOrder.before, d.sectionOrder.after).join(', ')}`,
+        ...(Array.isArray(d.itemOrder) ? d.itemOrder : []).map((x: any) => `in ${x.section}, ${moved(x.before, x.after).join(', ')}`),
+      ].filter(Boolean).join('; ')}`
     : r.action === 'validity_rule.updated' && d?.before ? ` (used by ${d.items} ${d.items === 1 ? 'item' : 'items'} and ${d.records} approved ${d.records === 1 ? 'record' : 'records'}; approved records keep their dates${d.queued ? `, ${d.queued} recalculated ${d.queued === 1 ? 'date' : 'dates'} queued for approval` : ''})`
     : r.action === 'system.restored' && d ? ` (everyone signed out, ${d.linksCancelled} unused ${d.linksCancelled === 1 ? 'link' : 'links'} cancelled${d.afterBackup ? `, ${d.afterBackup.entries} later ${d.afterBackup.entries === 1 ? 'entry' : 'entries'} undone; the replaced data is kept on the server` : ''})`
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
@@ -89,3 +96,22 @@ export function auditSentence(db: DB, r: AuditRow): string {
 }
 
 const shown = (v: unknown) => (v == null || v === '' ? 'blank' : typeof v === 'string' ? `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"` : Array.isArray(v) ? `[${v.join(', ')}]` : String(v));
+
+/** What a reorder moved, shortly: "03 Aeromedical moved from 3rd to 1st". Only the entries that a single drag would
+ *  have moved are named (the ones not in their old order relative to the others), at most six. */
+function moved(before: string[], after: string[]): string[] {
+  const keep = longestKept(before, after);
+  const out = after.filter((x) => !keep.has(x)).map((x) => `${x} moved from ${nth(before.indexOf(x) + 1)} to ${nth(after.indexOf(x) + 1)}`);
+  return out.length > 6 ? [...out.slice(0, 6), `${out.length - 6} more`] : out.length ? out : ['order changed'];
+}
+// The entries that kept their order: the longest run of `after` whose positions in `before` only go up.
+function longestKept(before: string[], after: string[]): Set<string> {
+  const pos = after.map((x) => before.indexOf(x));
+  const len = pos.map(() => 1), prev = pos.map(() => -1);
+  for (let i = 0; i < pos.length; i++) for (let j = 0; j < i; j++) if (pos[j] < pos[i] && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
+  let k = len.indexOf(Math.max(0, ...len));
+  const keep = new Set<string>();
+  while (k >= 0) { keep.add(after[k]); k = prev[k]; }
+  return keep;
+}
+const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;

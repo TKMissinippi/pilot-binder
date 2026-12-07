@@ -51,8 +51,8 @@ export function Tags() {
       {err && <div className="flash err">{err}</div>}
       <section className="card"><h2>Independent tags</h2><table className="list"><tbody>{indep.map((x) => <Row key={x.id} x={x} />)}</tbody></table></section>
       <section className="card">
-        <h2>Combined tags (positions)</h2>
-        <p className="small muted" style={{ marginTop: 4 }}>A pilot holding all the parts gets the combined tag. For pilots who fly different seats on different aircraft, set their positions directly on their binder instead, so they don't pick up a mix they don't fly.</p>
+        <h2>Combined tags</h2>
+        <p className="small muted" style={{ marginTop: 4 }}>A person holding all the parts gets the combined tag. A combination with an aircraft or seat is a position (BE20 Captain); any other, such as Pilot + Ramp Attendant, can be given its own requirements under What each tag requires. For pilots who fly different seats on different aircraft, set their positions directly on their binder instead, so they don't pick up a mix they don't fly.</p>
         <table className="list"><tbody>{combos.map((x) => <Row key={x.id} x={x} />)}</tbody></table>
       </section>
       {edit && <TagEditor tags={tags} tag={typeof edit === 'string' ? null : edit} combined={edit === 'new-combined' || (typeof edit !== 'string' && edit.kind === 'combined')}
@@ -78,10 +78,14 @@ function ImpactList({ impact }: { impact: Impact[] }) {
 
 function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; tag: TagInfo | null; combined: boolean; onClose: () => void; onDone: (m: string) => void }) {
   const [name, setName] = useState(tag?.name ?? '');
-  const [category, setCategory] = useState(tag?.category ?? (combined ? 'Position' : 'Aircraft'));
+  const [parts, setParts] = useState<number[]>(tag?.components ?? []);
+  const [picked, setCategory] = useState<string | null>(tag?.category ?? (combined ? null : 'Aircraft'));
+  // A new combination is a position (BE20 Captain) when it is made with an aircraft or seat; otherwise, such as
+  // Pilot + Ramp Attendant, it is a group whose items only people holding every part need. Until a category is picked.
+  const flying = parts.some((id) => ['Aircraft', 'Seat'].includes(tags.find((x) => x.id === id)?.category ?? ''));
+  const category = picked ?? (flying || !parts.length ? 'Position' : 'Department');
   const [color, setColor] = useState(tag?.color ?? '#98A2B3');
   const [fleet, setFleet] = useState(tag?.fleet ?? '');
-  const [parts, setParts] = useState<number[]>(tag?.components ?? []);
   const [spp, setSpp] = useState<boolean>(!!tag?.single_pilot_pax);
   const [impact, setImpact] = useState<Impact[] | null>(null);
   const { busy, err, run } = useAction();

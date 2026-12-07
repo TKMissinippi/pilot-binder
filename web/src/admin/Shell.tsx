@@ -12,6 +12,7 @@ import { Integrations } from './Integrations';
 import { Tags } from './Tags';
 import { Requirements } from './Requirements';
 import { ValidityRules } from './ValidityRules';
+import { BinderLayout } from './BinderLayout';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { AccessLevels } from './AccessLevels';
@@ -48,6 +49,7 @@ const ALL: Screen[] = [
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
   { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training', blurb: 'Tick what each aircraft, seat, position or extra such as Medevac requires. Review who is affected before saving.' },
   { path: '/training', label: 'Licences, certificates and training', roles: ADMIN, group: 'Training', blurb: 'Licence and certificate types, training items, how long each lasts and who needs it.' },
+  { path: '/binder-layout', label: 'Binder layout', roles: ADMIN, group: 'Training', blurb: 'Drag the sections, and the licences and documents in each, into the order every pilot\'s binder shows.' },
   { path: '/validity-rules', label: 'Validity rules', roles: ADMIN, group: 'Training', blurb: 'How long each item lasts: the fixed rules, and company rules you name, change and test on a date.' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
   { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
@@ -96,6 +98,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/integrations': page = <Integrations />; break;
     case '/tags': page = <Tags />; break;
     case '/requirements': page = <Requirements />; break;
+    case '/binder-layout': page = <BinderLayout />; break;
     case '/validity-rules': page = <ValidityRules />; break;
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;

@@ -8,6 +8,7 @@
 //   yes, matches    missing        server copy rebuilt from SharePoint, issue logged
 //   missing/changed missing        "lost": flagged on the dashboard for an administrator, nothing automatic
 //   file in SharePoint the database does not know -> flagged ("unknown_remote"), never deleted
+//   file of a person permanently deleted after the keeping period -> not checked; removal tried again if it failed
 //
 // Size is checked for every document every night; a rotating sample is also downloaded and its SHA-256
 // compared, so every document gets a full content check every few weeks.
@@ -19,6 +20,7 @@ import { encryptBuffer } from '../security/crypto.js';
 import { audit } from '../security/audit.js';
 import type { Documents, DocRow } from './documents.js';
 import { STUCK_AFTER_ATTEMPTS } from './documents.js';
+import { removeErasedFiles } from './removal.js';
 
 export interface ReconcileResult {
   checked: number; deepChecked: number; repaired: number; flagged: number; unknownRemote: number; listError?: string;
@@ -36,6 +38,9 @@ export async function reconcile(db: DB, docs: Documents, key: Buffer, opts: { de
     if (autoResolved) r.repaired++; else r.flagged++;
   };
 
+  // Files of people permanently deleted after the keeping period whose removal failed (lib/removal.ts).
+  try { await removeErasedFiles(db, docs); } catch { /* tried again next night */ }
+
   // Uploads that keep failing.
   for (const s of docs.stuck()) addIssue(s.id, 'stuck_upload', `Not yet in ${store.kind} after ${s.attempts} attempts: ${s.last_error ?? 'unknown error'}`, null);
 
@@ -48,7 +53,7 @@ export async function reconcile(db: DB, docs: Documents, key: Buffer, opts: { de
     return r;
   }
 
-  const rows = db.prepare("SELECT * FROM documents WHERE state = 'stored' AND store = ? ORDER BY verified_at IS NOT NULL, verified_at, id").all(store.kind) as DocRow[];
+  const rows = db.prepare("SELECT * FROM documents WHERE state = 'stored' AND store = ? AND id NOT IN (SELECT document_id FROM erased_documents) ORDER BY verified_at IS NOT NULL, verified_at, id").all(store.kind) as DocRow[];
   const deepBudget = opts.deepSample ?? Math.max(20, Math.ceil(rows.length / 28));
   const known = new Set<string>();
 

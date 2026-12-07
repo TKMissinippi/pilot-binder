@@ -53,7 +53,7 @@ export function collectSecurityAlerts(db: DB, places?: BackupPlaces): { alerts: 
 
   for (const r of rows) {
     const d = detail(r);
-    if (r.action === 'auth.locked') alerts.push(`Account locked after too many wrong passwords or codes: ${r.actor_label}${r.ip ? ` (last try from ${r.ip})` : ''}. If that person did not do it, someone may be guessing their password. Unlock it in Users once you have checked with them.`);
+    if (r.action === 'auth.locked') alerts.push(`Account locked after too many wrong passwords or codes: ${r.actor_label}${r.ip ? ` (last try from ${r.ip})` : ''}. If that person did not do it, someone may be guessing their password. It opens again by itself after 15 minutes; check with them, and unlock it sooner in Users if it was them.`);
     if (r.action === 'security.malware_blocked') alerts.push(`The virus scan blocked a file uploaded by ${r.actor_label} (${d.filename ?? 'file'}${d.threat ? `, ${d.threat}` : ''}). Check that person's phone or computer.`);
     if (r.action === 'security.scan_failed') alerts.push(`The virus scanner could not run, so an upload by ${r.actor_label} was refused: ${d.error ?? ''}. Ask IT to check Microsoft Defender on the server.`);
     if ((r.action === 'user.updated' && d.role === 'admin') || (r.action === 'user.invited' && d.role === 'admin')) alerts.push(`${r.actor_label} gave admin rights to user #${r.entity_id}. If you did not expect this, check Users now.`);
