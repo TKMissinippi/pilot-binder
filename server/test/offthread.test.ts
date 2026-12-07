@@ -5,7 +5,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { offthread, stopOffthread } from '../src/lib/offthread.js';
-import { readText, ocrStats, closeOcr, toPgm, MAX_OCR_PIXELS, plainText, wordsOf } from '../src/lib/doctext.js';
+import { readText, ocrStats, closeOcr, eachPdfPage, quarterTurn, MAX_OCR_PIXELS, plainText, wordsOf, type PageImage } from '../src/lib/doctext.js';
 import type { ScanPage } from '../src/lib/backscan.js';
 
 const fixture = (...p: string[]) => fs.readFileSync(path.join(import.meta.dirname, 'fixtures', ...p));
@@ -91,14 +91,16 @@ describe('memory', () => {
     expect(r.fields.length).toBeGreaterThan(3);
   }, 120_000);
 
-  it('scales a very large scan down before reading it, keeping its shape', () => {
-    const W = 5100, H = 6600; // a letter page at 600 dpi: 33.7 million pixels
-    const im = toPgm({ width: W, height: H, kind: 1, data: new Uint8Array(Math.ceil(W / 8) * H) });
-    expect(im.w * im.h).toBeLessThanOrEqual(MAX_OCR_PIXELS);
-    expect(im.w).toBe(2550); // read at 300 dpi
-    expect(im.h).toBe(3300);
-    // The pixels and the PNM share one buffer (no second copy of the page).
+  it('draws a 600 dpi scan within the OCR picture limit, with the picture and its PNM in one buffer', async () => {
+    const shots: PageImage[] = [];
+    await eachPdfPage(fixture('scanners', 'high-dpi-600-ccitt.pdf'), async (p) => { shots.push(...await p.images()); });
+    expect(shots.length).toBeGreaterThan(0);
+    for (const s of shots) expect(s.w * s.h).toBeLessThanOrEqual(MAX_OCR_PIXELS);
+    const im = shots[0];
     expect(im.gray.buffer).toBe(im.pgm.buffer);
     expect(im.pgm.length - im.gray.length).toBe(`P5\n${im.w} ${im.h}\n255\n`.length);
-  });
+    const turned = quarterTurn(im, 1);
+    expect([turned.w, turned.h]).toEqual([im.h, im.w]);
+    expect(turned.gray.buffer).toBe(turned.pgm.buffer);
+  }, 60_000);
 });

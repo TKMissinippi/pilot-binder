@@ -43,7 +43,7 @@ export const MAX_OCR_PIXELS = 10_000_000; // larger page images are scaled down 
 //   default 4.0.0 file also carries the old engine's data, which cost about 90 MB more to load and was never used.
 // - The engine is shut down after OCR_IDLE_MS without work. Its memory only grows while it runs (the WebAssembly heap
 //   never shrinks), and shutting it down gives it all back. Starting it again takes about a second.
-// - Pictures are scaled down to at most MAX_OCR_PIXELS before they are read (see toPgm).
+// - Pages are drawn for OCR at no more than MAX_OCR_PIXELS (see images() in eachPdfPage).
 const require = createRequire(import.meta.url);
 type TWorker = { recognize: (img: Buffer, o?: object, out?: object) => Promise<any>; terminate: () => Promise<unknown> };
 let workerP: Promise<TWorker> | null = null;
@@ -113,14 +113,19 @@ type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 // came out with no picture at all: no text, and a back-scan took them for blank backs.
 // pdf.js insists on a trailing forward slash, and reads the files with fs, which takes forward slashes on Windows
 // too. With path.sep (a backslash on Windows) every PDF failed to open on a Windows server.
-const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'wasm').replaceAll('\\', '/') + '/';
+const PDFJS_DIR = path.dirname(require.resolve('pdfjs-dist/package.json'));
+const pdfjsFolder = (name: string) => path.join(PDFJS_DIR, name).replaceAll('\\', '/') + '/';
+const PDFJS_WASM = pdfjsFolder('wasm');
+// Drawing a page also needs the standard fonts, character maps and colour profiles that come with pdf.js.
+const PDFJS_DATA = { standardFontDataUrl: pdfjsFolder('standard_fonts'), cMapUrl: pdfjsFolder('cmaps'), cMapPacked: true, iccUrl: pdfjsFolder('iccs') };
 let pdfjsP: Promise<Pdfjs> | null = null;
 const pdfjs = () => (pdfjsP ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
 export type M = [number, number, number, number, number, number];
 export const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 export const apply = (m: M, u: number, v: number) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
 
-/** An empty 8-bit greyscale PNM (P5) of w x h, which tesseract reads directly; gray is its pixels, in the same memory. */
+/** An empty 8-bit greyscale PNM (P5) of w x h, which tesseract reads directly; gray is its pixels, in the same memory
+ *  (no second copy of the page). */
 export function newPgm(w: number, h: number): { pgm: Buffer; gray: Buffer; w: number; h: number } {
   const head = Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1');
   const pgm = Buffer.alloc(head.length + w * h);
@@ -128,35 +133,10 @@ export function newPgm(w: number, h: number): { pgm: Buffer; gray: Buffer; w: nu
   return { pgm, gray: pgm.subarray(head.length), w, h };
 }
 
-/** A decoded pdf.js image as greyscale PNM, scaled down by a whole step until it has at most MAX_OCR_PIXELS
- *  (a 600 dpi scan is read at 300 dpi, which reads as well and takes a quarter of the memory). */
-export function toPgm(img: { width: number; height: number; kind: number; data: Uint8Array | Uint8ClampedArray }): { pgm: Buffer; gray: Buffer; w: number; h: number } {
-  const { width: W, height: H, kind, data } = img;
-  const step = Math.max(1, Math.ceil(Math.sqrt((W * H) / MAX_OCR_PIXELS)));
-  const w = Math.max(1, Math.floor(W / step)), h = Math.max(1, Math.floor(H / step));
-  const out = newPgm(w, h);
-  const g8 = out.gray;
-  const rowBytes = Math.ceil(W / 8);
-  const bpp = kind === 3 ? 4 : 3;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const sx = x * step, sy = y * step;
-      let g: number;
-      if (kind === 1) g = (data[sy * rowBytes + (sx >> 3)] >> (7 - (sx & 7))) & 1 ? 255 : 0; // pdf.js: 1 is white
-      else { const o = (sy * W + sx) * bpp; g = (data[o] * 299 + data[o + 1] * 587 + data[o + 2] * 114) / 1000; }
-      g8[y * w + x] = g;
-    }
-  }
-  return out;
-}
-
-function getObj(page: any, id: string): Promise<any> {
-  const store = id.startsWith('g_') ? page.commonObjs : page.objs;
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`image ${id} did not decode`)), 30_000);
-    store.get(id, (v: any) => { clearTimeout(t); resolve(v); });
-  });
-}
+// A scanned page is drawn at the resolution of its own scan (its sharpest image), within these limits.
+const MIN_RENDER_DPI = 150;
+const MAX_RENDER_DPI = 300;
+const DEFAULT_RENDER_DPI = 200;  // a page with no pictures (drawn shapes, outlined text)
 
 /** Words of OCR'd image pixels mapped onto the page through the image's transform. */
 function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
@@ -167,6 +147,15 @@ function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
   });
 }
 
+function getObj(page: any, id: string): Promise<any> {
+  const store = id.startsWith('g_') ? page.commonObjs : page.objs;
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`image ${id} did not decode`)), 30_000);
+    store.get(id, (v: any) => { clearTimeout(t); resolve(v); });
+  });
+}
+
+/** A picture of a scanned page in greyscale (also as PGM for OCR); ctm places its unit square on the page. */
 export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
 /** A page's decoded images, and how many large ones could not be decoded (a format pdf.js cannot read, or damage). */
 export type PageImages = PageImage[] & { undecoded: number };
@@ -181,14 +170,14 @@ export interface PdfPage {
   textWords: Word[];
   /** The page's straight lines and boxes drawn as vector graphics, in page points (form fields, lib/formDetect.ts). */
   shapes: () => Promise<Shapes>;
-  /** The page's large images (scans), decoded to greyscale. Logos and stamps are left out. */
+  /** The page drawn as one greyscale picture, as a viewer shows it (see images() in eachPdfPage). */
   images: () => Promise<PageImages>;
 }
 
 /** Calls fn for each page of a PDF in turn, from page `from`; fn returning false stops early. Returns the page count. */
 export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void | boolean>, o: { from?: number; maxPages?: number } = {}): Promise<number> {
   const lib = await pdfjs();
-  const task = lib.getDocument({ data: new Uint8Array(data), isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0, wasmUrl: PDFJS_WASM } as any);
+  const task = lib.getDocument({ data: new Uint8Array(data), isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0, wasmUrl: PDFJS_WASM, ...PDFJS_DATA } as any);
   const doc = await task.promise;
   try {
     const total = doc.numPages;
@@ -223,28 +212,68 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
         }
         return { lines };
       };
-      const images = async () => {
+      // A scanned page is read from one picture of the whole page, drawn by pdf.js (the PDF reader in Firefox) the
+      // way a viewer shows it: every image, mask, layer, colour space, rotation and drawn shape included. Reading
+      // images out of the file one by one broke on scans that store a page as layers (copiers' "compact" PDFs: a
+      // background picture plus a text layer masked by the text's shape), which came out as black streaks.
+      const images = async (): Promise<PageImages> => {
         const ops = await opList();
         const O = lib.OPS;
         let ctm: M = [1, 0, 0, 1, 0, 0];
         const stack: M[] = [];
-        const found: { id: string; ctm: M }[] = [];
+        const found: { id: string | null; ctm: M; w: number; h: number }[] = [];
         for (let i = 0; i < ops.fnArray.length; i++) {
           const fn = ops.fnArray[i], args = ops.argsArray[i];
           if (fn === O.save) stack.push(ctm);
           else if (fn === O.restore) ctm = stack.pop() ?? ctm;
           else if (fn === O.transform) ctm = mul(ctm, args as M);
-          else if (fn === O.paintImageXObject) found.push({ id: args[0], ctm });
+          else if (fn === O.paintImageXObject) found.push({ id: args[0], ctm, w: args[1], h: args[2] });
+          else if (fn === O.paintInlineImageXObject || fn === O.paintImageMaskXObject) found.push({ id: null, ctm, w: args[0]?.width ?? 0, h: args[0]?.height ?? 0 });
         }
-        const out = Object.assign([] as PageImage[], { undecoded: 0 });
-        for (const im of found) {
-          const area = Math.abs(im.ctm[0] * im.ctm[3] - im.ctm[1] * im.ctm[2]);
-          if (area < MIN_IMAGE_SHARE * pw * ph) continue;
+        // The page's scans: images covering a good share of it (logos and stamps are left out).
+        const scans = found.filter((im) => Math.abs(im.ctm[0] * im.ctm[3] - im.ctm[1] * im.ctm[2]) >= MIN_IMAGE_SHARE * pw * ph);
+        let dpi = 0;
+        for (const im of scans) {
+          const sw = Math.hypot(im.ctm[0], im.ctm[1]), sh = Math.hypot(im.ctm[2], im.ctm[3]);
+          if (sw > 0 && sh > 0) dpi = Math.max(dpi, (im.w / sw) * 72, (im.h / sh) * 72);
+        }
+        dpi = dpi ? Math.min(MAX_RENDER_DPI, Math.max(MIN_RENDER_DPI, dpi)) : DEFAULT_RENDER_DPI;
+        dpi = Math.min(dpi, 72 * Math.sqrt(MAX_OCR_PIXELS / Math.max(1, pw * ph)));
+        // A scan pdf.js could not decode (damage, or a format it lacks) is counted, so the page is never taken for a
+        // blank back. Checked before drawing: pdf.js may let go of the decoded images once the page is drawn.
+        let undecoded = 0;
+        for (const im of scans) {
+          if (!im.id) continue;
           const obj = await getObj(page, im.id).catch(() => null);
-          if (!obj?.data || ![1, 2, 3].includes(obj.kind)) { out.undecoded++; continue; }
-          out.push({ ...toPgm(obj), ctm: im.ctm });
+          if (!obj || (!obj.data && !obj.bitmap)) undecoded++;
         }
-        return out;
+        const viewport = page.getViewport({ scale: dpi / 72 });
+        const W = Math.max(1, Math.round(viewport.width)), H = Math.max(1, Math.round(viewport.height));
+        const canvases = (doc as any).canvasFactory as { create(w: number, h: number): { canvas: any; context: any }; destroy(c: { canvas: any; context: any }): void };
+        const { canvas, context } = canvases.create(W, H);
+        try {
+          context.fillStyle = '#ffffff';
+          context.fillRect(0, 0, W, H);
+          await page.render({ canvas, canvasContext: context, viewport, background: '#ffffff' }).promise;
+          // The greyscale goes straight into the PNM handed to OCR, read off the canvas a band of rows at a time: a
+          // full-page copy of the colour picture would be four times the size of the greyscale (34 MB at 300 dpi).
+          const out = newPgm(W, H);
+          const gray = out.gray;
+          const BAND = Math.max(1, Math.floor((1 << 20) / W)); // about 4 MB of colour at a time
+          for (let y0 = 0; y0 < H; y0 += BAND) {
+            const rows = Math.min(BAND, H - y0);
+            const rgba = context.getImageData(0, y0, W, rows).data as Uint8ClampedArray;
+            for (let i = 0, o = y0 * W, end = (y0 + rows) * W; o < end; i += 4, o++) gray[o] = (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) / 1000;
+          }
+          // Where the picture sits on the page: its unit square (origin bottom-left) to page points, through the
+          // viewport (which also turns a page saved with /Rotate upright, as a viewer shows it).
+          const pt = (x: number, y: number) => viewport.convertToPdfPoint(x, y) as [number, number];
+          const p00 = pt(0, H), p10 = pt(W, H), p01 = pt(0, 0);
+          const at: M = [p10[0] - p00[0], p10[1] - p00[1], p01[0] - p00[0], p01[1] - p00[1], p00[0], p00[1]];
+          return Object.assign([{ ...out, ctm: at }], { undecoded });
+        } finally {
+          canvases.destroy({ canvas, context });
+        }
       };
       const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, images });
       page.cleanup();
@@ -293,13 +322,42 @@ function pathLines(data: ArrayLike<number> | undefined, ctm: M, filled: boolean)
 }
 
 /** OCR of a page's images, with the words placed on the page. */
+const SIDEWAYS_BELOW = 60;  // OCR confidence under which a page is also read turned a quarter each way
+const SIDEWAYS_MARGIN = 10; // how much clearer a turned reading must be to be kept
+
+/** The image turned a quarter clockwise (1), a quarter anticlockwise (-1) or upside down (2), with a transform that
+ *  still places it on the page. */
+export function quarterTurn(im: PageImage, turn: 1 | -1 | 2): PageImage {
+  const { w, h, gray } = im;
+  if (turn === 2) { const t = newPgm(w, h); gray.copy(t.gray); t.gray.reverse(); return { ...t, ctm: mul(im.ctm, [-1, 0, 0, -1, 1, 1]) }; }
+  const t = newPgm(h, w);
+  const out = t.gray;
+  // New image: h wide, w tall.
+  for (let y = 0; y < w; y++) for (let x = 0; x < h; x++) {
+    out[y * h + x] = turn === 1 ? gray[(h - 1 - x) * w + y] : gray[x * w + (w - 1 - y)];
+  }
+  // Unit square of the turned image to the unit square of the original, then the original's transform.
+  const r: M = turn === 1 ? [0, 1, -1, 0, 1, 0] : [0, -1, 1, 0, 0, 1];
+  return { ...t, ctm: mul(im.ctm, r) };
+}
+
 export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; confidence: number | null }> {
   const words: Word[] = [];
   const conf: number[] = [];
   for (const im of images) {
-    const r = await ocr(im.pgm);
+    let r = await ocr(im.pgm), used = im;
+    // A landscape certificate scanned on a portrait page, or a page fed upside down, reads as noise. When a page reads
+    // poorly, it is also read turned a quarter each way and upside down, and the clearest reading is kept (words are
+    // still placed on the page as scanned).
+    if (r.confidence < SIDEWAYS_BELOW) {
+      for (const turn of [1, -1, 2] as const) {
+        const t = quarterTurn(im, turn);
+        const rt = await ocr(t.pgm);
+        if (rt.words.length && rt.confidence > r.confidence + SIDEWAYS_MARGIN) { r = rt; used = t; }
+      }
+    }
     if (r.words.length) conf.push(r.confidence);
-    words.push(...placeWords(r.words, im.ctm, im.w, im.h));
+    words.push(...placeWords(r.words, used.ctm, used.w, used.h));
   }
   return { words, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
 }
