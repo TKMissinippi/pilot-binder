@@ -19,8 +19,6 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface Found extends Box { kind: 'line' | 'box' | 'tick'; label?: string; why?: string; room?: number }   // room: free height above a line
 export interface Suggestion extends FieldDef { place: NonNullable<FieldDef['place']>; why: string }
 
-const MAX_PAGES = 30;
-const MAX_SUGGESTIONS = 200;
 
 // ---------- Lines from drawn vector graphics or from a scan ----------
 interface HL { y: number; x0: number; x1: number }   // horizontal line
@@ -327,33 +325,62 @@ export function toField(b: Found, label: string, used: Set<string>, page: number
 }
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Suggests the answer boxes of a blank form. Pages without their own text are read with OCR for the labels. */
-export async function detectFields(pdf: Buffer, o: { used?: Set<string>; skip?: Box[][]; ocr?: boolean } = {}): Promise<{ fields: Suggestion[]; pages: number; scanned: number }> {
+/** What was found on one page of a blank form. */
+export interface PageFound {
+  /** Every answer box the page's drawing or scan shows (none left out, none cut off). */
+  boxes: Suggestion[];
+  /** The page is a picture (a scan, or a form exported as an image), and how sharp: its dots per inch. */
+  scanned: boolean; dpi: number | null;
+  /** How much the page has on it: words, and straight lines drawn or seen. A page with neither is blank. */
+  words: number; lines: number;
+  /** Set when the page could not be read at all (damaged, or a picture format that cannot be decoded). */
+  error?: string;
+}
+
+/** Looks at every page of a blank form for its answer boxes. Every page is read, whether or not the PDF has
+ *  fillable fields: drawn lines and boxes always, and any large picture on the page (a scan) as well. A page that
+ *  fails is reported with its error, never skipped. Pages without their own text are read with OCR for the labels. */
+export async function detectPages(pdf: Buffer, o: { used?: Set<string>; ocr?: boolean } = {}): Promise<PageFound[]> {
   const used = new Set(o.used ?? []);
-  const fields: Suggestion[] = [];
-  let scanned = 0;
+  const out: PageFound[] = [];
   const total = await eachPdfPage(pdf, async (p) => {
-    const lines = (await p.shapes()).lines;
-    let words = p.textWords;
-    let tol = 1;
-    const images = p.pdfWords && lines.length ? [] : await p.images();
-    if (images.length) {
-      scanned++;
-      tol = 2.5;
-      const cleaned: PageImage[] = [];
-      for (const im of images) { const r = scanLines(im, p.w); lines.push(...r.lines); cleaned.push(r.clean); }
-      if (!p.pdfWords && o.ocr !== false) {
-        // Read with the lines taken out, then as scanned: a word only the second reading found is added, so a
-        // label next to a line is not lost when taking the line out changed how the page was read.
-        const a = (await ocrImages(cleaned)).words, b = (await ocrImages(images)).words;
-        words = [...words, ...a, ...b.filter((w) => /[a-z]{2}/i.test(w.t) && !a.some((x) => overlap(wordBox(x), wordBox(w)) > Math.min(area(wordBox(x)), area(wordBox(w))) * 0.3))];
+    try {
+      const lines = [...(await p.shapes()).lines];
+      let words = p.textWords;
+      let tol = 1;
+      let dpi: number | null = null;
+      const images = await p.images();
+      if (images.undecoded && !images.length && !lines.length) throw new Error('the picture on this page could not be decoded');
+      if (images.length) {
+        tol = 2.5;
+        const cleaned: PageImage[] = [];
+        for (const im of images) {
+          const r = scanLines(im, p.w); lines.push(...r.lines); cleaned.push(r.clean);
+          const d = (im.w / Math.max(1, Math.hypot(im.ctm[0], im.ctm[1]))) * 72;
+          dpi = dpi == null ? d : Math.min(dpi, d);
+        }
+        if (!p.pdfWords && o.ocr !== false) {
+          // Read with the lines taken out, then as scanned: a word only the second reading found is added, so a
+          // label next to a line is not lost when taking the line out changed how the page was read.
+          const a = (await ocrImages(cleaned)).words, b = (await ocrImages(images)).words;
+          words = [...words, ...a, ...b.filter((w) => /[a-z]{2}/i.test(w.t) && !a.some((x) => overlap(wordBox(x), wordBox(w)) > Math.min(area(wordBox(x)), area(wordBox(w))) * 0.3))];
+        }
       }
+      const boxes = findBoxes(lines, words, p, tol);
+      const order = boxes.map((b) => ({ b, label: labelFor(b, words, boxes) }))
+        .sort((a, c) => Math.round(c.b.y + c.b.h) - Math.round(a.b.y + a.b.h) || a.b.x - c.b.x);
+      out[p.n - 1] = { boxes: order.map(({ b, label }) => toField(b, label, used, p.n - 1)), scanned: images.length > 0, dpi: dpi == null ? null : Math.round(dpi), words: words.length, lines: lines.length };
+    } catch (e) {
+      out[p.n - 1] = { boxes: [], scanned: false, dpi: null, words: 0, lines: 0, error: String((e as Error).message ?? e).slice(0, 200) };
     }
-    const boxes = findBoxes(lines, words, p, tol)
-      .filter((b) => !(o.skip?.[p.n - 1] ?? []).some((s) => overlap(s, b) > area(b) * 0.3));
-    const order = boxes.map((b) => ({ b, label: labelFor(b, words, boxes) }))
-      .sort((a, c) => Math.round(c.b.y + c.b.h) - Math.round(a.b.y + a.b.h) || a.b.x - c.b.x);
-    for (const { b, label } of order) if (fields.length < MAX_SUGGESTIONS) fields.push(toField(b, label, used, p.n - 1));
-  }, { maxPages: MAX_PAGES });
-  return { fields, pages: total, scanned };
+  });
+  for (let i = 0; i < total; i++) out[i] ??= { boxes: [], scanned: false, dpi: null, words: 0, lines: 0, error: 'this page was not read' };
+  return out;
+}
+
+/** Suggests the answer boxes of a blank form that are not already fields (`skip`: the places taken, per page). */
+export async function detectFields(pdf: Buffer, o: { used?: Set<string>; skip?: Box[][]; ocr?: boolean } = {}): Promise<{ fields: Suggestion[]; pages: number; scanned: number }> {
+  const pages = await detectPages(pdf, o);
+  const fields = pages.flatMap((pg, i) => pg.boxes.filter((b) => !(o.skip?.[i] ?? []).some((s) => overlap(s, b.place) > area(b.place) * 0.3)));
+  return { fields, pages: pages.length, scanned: pages.filter((x) => x.scanned).length };
 }

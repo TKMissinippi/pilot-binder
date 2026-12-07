@@ -171,6 +171,10 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           if (fn === O.save) stack.push(ctm);
           else if (fn === O.restore) ctm = stack.pop() ?? ctm;
           else if (fn === O.transform) ctm = mul(ctm, args as M);
+          // A drawing kept as a reusable piece (a form XObject: how Word and many form tools write tables) has its own
+          // placement, which pdf.js keeps on the "begin" step. Without it those lines land in the wrong place.
+          else if (fn === O.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(args?.[0]) || ArrayBuffer.isView(args?.[0])) ctm = mul(ctm, Array.from(args[0] as ArrayLike<number>) as M); }
+          else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
           else if (fn === O.constructPath && args[0] !== O.endPath) lines.push(...pathLines(args[1]?.[0], ctm, FILLS.has(args[0])));
         }
         return { lines };
@@ -186,6 +190,8 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           if (fn === O.save) stack.push(ctm);
           else if (fn === O.restore) ctm = stack.pop() ?? ctm;
           else if (fn === O.transform) ctm = mul(ctm, args as M);
+          else if (fn === O.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(args?.[0]) || ArrayBuffer.isView(args?.[0])) ctm = mul(ctm, Array.from(args[0] as ArrayLike<number>) as M); }
+          else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
           else if (fn === O.paintImageXObject) found.push({ id: args[0], ctm });
         }
         const out = Object.assign([] as PageImage[], { undecoded: 0 });
