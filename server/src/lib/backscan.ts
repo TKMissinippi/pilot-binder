@@ -83,41 +83,123 @@ function drawQr(page: PDFPage, code: string, x: number, y: number, side: number)
   }
 }
 
-function sheet(doc: PDFDocument, f: { bold: PDFFont; reg: PDFFont; mono: PDFFont }, sep: Sep, title: string, sub: string, note: string[]) {
-  const page = doc.addPage([W, H]);
-  page.drawRectangle({ x: 0, y: H - 86, width: W, height: 86, color: rgb(0, 0, 0) });
-  centred(page, f.bold, 'BACK-SCAN SEPARATOR', H - 56, 30, rgb(1, 1, 1));
-  centred(page, f.bold, title, H - 150, 32);
-  centred(page, f.reg, sub, H - 190, 22);
-  const side = 252; // 3.5 inches: read easily even from a 150 dpi scan
-  drawQr(page, sepCode(sep), (W - side) / 2, 250, side);
-  centred(page, f.mono, sepCode(sep), 220, 16);
-  note.forEach((line, i) => centred(page, f.reg, line, 150 - i * 16, 11, rgb(0.25, 0.25, 0.25)));
-  centred(page, f.reg, 'This sheet is left out of the filed documents.', 150 - note.length * 16 - 8, 11, rgb(0.25, 0.25, 0.25));
+type Fonts = { bold: PDFFont; reg: PDFFont; mono: PDFFont };
+const BLACK = rgb(0, 0, 0), WHITE = rgb(1, 1, 1), GREY = rgb(0.25, 0.25, 0.25);
+const QR_SIDE = 252; // 3.5 inches: read easily even from a 150 dpi scan. The same size and code on every kind of sheet.
+
+/** The QR code, the code printed under it (read by OCR when the QR code is not) and the notes, at the foot of a sheet. */
+function foot(page: PDFPage, f: Fonts, sep: Sep, qrY: number, note: string[]) {
+  drawQr(page, sepCode(sep), (W - QR_SIDE) / 2, qrY, QR_SIDE);
+  centred(page, f.mono, sepCode(sep), qrY - 26, 16);
+  const lines = [...note, 'This sheet is left out of the filed documents.'];
+  lines.forEach((line, i) => centred(page, f.reg, line, qrY - 62 - i * 15, 11, GREY));
+}
+function spaced(page: PDFPage, font: PDFFont, s: string, cx: number, y: number, size: number, gap: number, color = BLACK) {
+  const w = [...s].reduce((a, c) => a + font.widthOfTextAtSize(c, size), 0) + gap * (s.length - 1);
+  let x = cx - w / 2;
+  for (const c of s) { page.drawText(c, { x, y, size, font, color }); x += font.widthOfTextAtSize(c, size) + gap; }
 }
 
-/** Sheets for one pilot (a pilot sheet and one per section) and/or plain break sheets, as one printable PDF. */
-export async function separatorSheets(db: DB, o: { pilotId?: number; sectionIds?: number[] | 'all'; breaks?: number }): Promise<Buffer> {
+// Three kinds of sheet that must never be mistaken for one another in a stack of paper, in black and white and after a
+// photocopy, while using little toner (no large black areas):
+//   pilot sheet:   a heavy double frame round the page, "START OF BINDER" and the pilot's name;
+//   section sheet: "SECTION" and the section number in very large figures, the section's name, and a black tab down the
+//                  right edge with the number in it (seen from the side of the stack, like a binder tab);
+//   break sheet:   a striped "caution tape" border all round, "DOCUMENT BREAK", and a dashed cut line with an arrow.
+function pilotSheet(doc: PDFDocument, f: Fonts, sep: Sep, name: string) {
+  const page = doc.addPage([W, H]);
+  page.drawRectangle({ x: 24, y: 24, width: W - 48, height: H - 48, borderColor: BLACK, borderWidth: 8 });
+  page.drawRectangle({ x: 40, y: 40, width: W - 80, height: H - 80, borderColor: BLACK, borderWidth: 2 });
+  spaced(page, f.bold, 'START OF BINDER', W / 2, H - 112, 34, 3);
+  page.drawLine({ start: { x: 120, y: H - 132 }, end: { x: W - 120, y: H - 132 }, thickness: 3, color: BLACK });
+  centred(page, f.reg, 'Pilot', H - 186, 18, GREY);
+  centred(page, f.bold, name, H - 232, 40);
+  foot(page, f, sep, 236, ['Put this sheet on top of the binder\'s pages and scan it with them.', 'Every page after it is filed for this pilot until the next pilot sheet.']);
+}
+function sectionSheet(doc: PDFDocument, f: Fonts, sep: Sep, pilot: string, num: string, name: string) {
+  const page = doc.addPage([W, H]);
+  // The tab: down the right edge, its number turned to read from the side.
+  const tabW = 46, tabX = W - 18 - tabW;
+  page.drawRectangle({ x: tabX, y: 36, width: tabW, height: H - 72, color: BLACK });
+  for (const y of [120, H / 2, H - 120]) {
+    const t = safe(f.bold, num), sz = 30;
+    page.drawText(t, { x: tabX + tabW / 2 + sz * 0.36, y: y - f.bold.widthOfTextAtSize(t, sz) / 2, size: sz, font: f.bold, color: WHITE, rotate: { type: 'degrees' as const, angle: 90 } as any });
+  }
+  const cx = (tabX - 12) / 2 + 6; // centred in the space left of the tab
+  const mid = (font: PDFFont, s: string, y: number, size: number, color = BLACK) => {
+    const t = safe(font, s); let sz = size;
+    while (sz > 10 && font.widthOfTextAtSize(t, sz) > tabX - 60) sz -= 1;
+    page.drawText(t, { x: cx - font.widthOfTextAtSize(t, sz) / 2, y, size: sz, font, color });
+  };
+  spaced(page, f.bold, 'SECTION', cx, H - 92, 40, 10);
+  mid(f.bold, num, H - 280, 170);
+  page.drawLine({ start: { x: 70, y: H - 310 }, end: { x: tabX - 40, y: H - 310 }, thickness: 3, color: BLACK });
+  mid(f.bold, name, H - 352, 34);
+  mid(f.reg, pilot, H - 382, 18, GREY);
+  drawQr(page, sepCode(sep), cx - QR_SIDE / 2, 128, QR_SIDE);
+  mid(f.mono, sepCode(sep), 104, 16);
+  ['Put this sheet in front of this section\'s pages.', 'Pages after it are filed in this section until the next separator.', 'This sheet is left out of the filed documents.']
+    .forEach((line, i) => mid(f.reg, line, 82 - i * 14, 11, GREY));
+}
+function breakSheet(doc: PDFDocument, f: Fonts, sep: Sep) {
+  const page = doc.addPage([W, H]);
+  // A border of diagonal stripes ("caution tape"): open, so it is light on toner, and unlike any other sheet.
+  const m = 22, b = 30, pitch = 22, thick = 6;
+  page.drawRectangle({ x: m, y: m, width: W - 2 * m, height: H - 2 * m, borderColor: BLACK, borderWidth: 1.5 });
+  page.drawRectangle({ x: m + b, y: m + b, width: W - 2 * (m + b), height: H - 2 * (m + b), borderColor: BLACK, borderWidth: 1.5 });
+  const inBand = (x: number, y: number) => x >= m && x <= W - m && y >= m && y <= H - m && !(x > m + b && x < W - m - b && y > m + b && y < H - m - b);
+  // Each stripe is drawn as short pieces that stay inside the band.
+  for (let k = -H; k < W + H; k += pitch) {
+    let run: { x: number; y: number } | null = null;
+    for (let t = 0; t <= H; t += 1) {
+      const x = k + t, y = t;
+      const ok = inBand(x, y);
+      if (ok && !run) run = { x, y };
+      if ((!ok || t === H) && run) {
+        const end = ok ? { x, y } : { x: x - 1, y: y - 1 };
+        if (end.y - run.y > 1) page.drawLine({ start: run, end, thickness: thick, color: BLACK });
+        run = null;
+      }
+    }
+  }
+  spaced(page, f.bold, 'DOCUMENT', W / 2, H - 140, 50, 6);
+  spaced(page, f.bold, 'BREAK', W / 2, H - 200, 50, 14);
+  // A dashed cut line across the page with an arrow down: a new document starts after this sheet.
+  page.drawLine({ start: { x: 80, y: H - 250 }, end: { x: W - 80, y: H - 250 }, thickness: 3, color: BLACK, dashArray: [14, 9] });
+  centred(page, f.reg, 'One document ends above this sheet. The next one starts below it.', H - 280, 14, GREY);
+  page.drawSvgPath('M 0 0 L 40 0 L 40 34 L 62 34 L 20 74 L -22 34 L 0 34 Z', { x: W / 2 - 20, y: H - 296, borderColor: BLACK, borderWidth: 3 });
+  foot(page, f, sep, 150, ['Put this sheet between two documents in the same section.']);
+}
+
+export type SheetSpec = { kind: 'pilot'; sep: Sep; pilot: string } | { kind: 'section'; sep: Sep; pilot: string; num: string; name: string } | { kind: 'break'; sep: Sep };
+/** Draws separator sheets from plain details (no database): used by separatorSheets and to make the test scans. */
+export async function drawSheets(specs: SheetSpec[]): Promise<Buffer> {
   const doc = await PDFDocument.create();
   doc.setTitle('Back-scan separator sheets');
   doc.setCreator('Pilot Binder');
   const f = { bold: await doc.embedFont(StandardFonts.HelveticaBold), reg: await doc.embedFont(StandardFonts.Helvetica), mono: await doc.embedFont(StandardFonts.CourierBold) };
-  if (o.pilotId != null) {
-    const p = db.prepare('SELECT id, name FROM pilots WHERE id = ?').get(o.pilotId) as { id: number; name: string } | undefined;
-    if (!p) throw new Error('No such pilot');
-    sheet(doc, f, { kind: 'pilot', pilotId: p.id }, p.name, 'Start of binder', ['Put this sheet on top of the binder\'s pages and scan it with them.', 'Every page after it is filed for this pilot until the next pilot sheet.']);
-    const all = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
-    const ids = o.sectionIds === 'all' ? null : new Set(o.sectionIds ?? []);
-    const want = ids ? all.filter((s) => ids.has(s.id)) : all;
-    for (const s of want) {
-      sheet(doc, f, { kind: 'section', pilotId: p.id, sectionId: s.id }, p.name, `Section ${s.num} ${s.name}`, ['Put this sheet in front of this section\'s pages.', 'Pages after it are filed in this section until the next separator.']);
-    }
-  }
-  for (let i = 0; i < (o.breaks ?? 0); i++) {
-    sheet(doc, f, { kind: 'break' }, 'Document break', 'Between two documents', ['Put this sheet between two documents in the same section.', 'The pages before it and after it become separate documents.']);
+  for (const s of specs) {
+    if (s.kind === 'pilot') pilotSheet(doc, f, s.sep, s.pilot);
+    else if (s.kind === 'section') sectionSheet(doc, f, s.sep, s.pilot, s.num, s.name);
+    else breakSheet(doc, f, s.sep);
   }
   if (doc.getPageCount() === 0) throw new Error('No sheets asked for');
   return Buffer.from(await doc.save());
+}
+
+/** Sheets for one pilot (a pilot sheet and one per section) and/or plain break sheets, as one printable PDF. */
+export async function separatorSheets(db: DB, o: { pilotId?: number; sectionIds?: number[] | 'all'; breaks?: number }): Promise<Buffer> {
+  const specs: SheetSpec[] = [];
+  if (o.pilotId != null) {
+    const p = db.prepare('SELECT id, name FROM pilots WHERE id = ?').get(o.pilotId) as { id: number; name: string } | undefined;
+    if (!p) throw new Error('No such pilot');
+    specs.push({ kind: 'pilot', sep: { kind: 'pilot', pilotId: p.id }, pilot: p.name });
+    const all = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
+    const ids = o.sectionIds === 'all' ? null : new Set(o.sectionIds ?? []);
+    for (const s of ids ? all.filter((x) => ids.has(x.id)) : all) specs.push({ kind: 'section', sep: { kind: 'section', pilotId: p.id, sectionId: s.id }, pilot: p.name, num: s.num, name: s.name });
+  }
+  for (let i = 0; i < (o.breaks ?? 0); i++) specs.push({ kind: 'break', sep: { kind: 'break' } });
+  return drawSheets(specs);
 }
 
 // ---------- Reading one page ----------
