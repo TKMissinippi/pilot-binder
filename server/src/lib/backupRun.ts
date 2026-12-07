@@ -100,6 +100,15 @@ export async function fullOffsiteRestoreTest(target: ReturnType<typeof makeTarge
   }
 }
 
+/** What went wrong with a backup run, in words: the error, or each failed check with its detail (not just its name:
+ *  "failed: audit log" alone sent people looking for the reason). Ends with a full stop. */
+function whyFailed(rec: { error?: string; checks?: Check[] }, fallback: string): string {
+  if (rec.error) return `${rec.error.replace(/\.$/, '')}.`;
+  const bad = (rec.checks ?? []).filter((c) => !c.ok);
+  if (!bad.length) return `${fallback}.`;
+  return bad.map((c) => `${c.name} (${c.detail.replace(/\.$/, '')})`).join('; ') + '.';
+}
+
 export interface BackupHealth {
   ok: boolean;
   problems: { code: string; message: string }[];
@@ -117,11 +126,11 @@ export function backupHealth(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, now 
   const ago = (h: number) => (h < 48 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} days`);
   if (!lastFull) problems.push({ code: 'no-backup', message: 'No nightly backup has run yet.' });
   else {
-    if (!lastFull.ok) problems.push({ code: 'nightly-failed', message: `The last nightly backup (${lastFull.at.slice(0, 16).replace('T', ' ')} UTC) failed: ${lastFull.error ?? lastFull.checks?.filter((c: Check) => !c.ok).map((c: Check) => c.name).join(', ') ?? 'see the server log'}.` });
+    if (!lastFull.ok) problems.push({ code: 'nightly-failed', message: `The last nightly backup (${lastFull.at.slice(0, 16).replace('T', ' ')} UTC) failed: ${whyFailed(lastFull, 'see the server log')}` });
     if (hours(lastFull.at) > 30) problems.push({ code: 'nightly-stale', message: `The last nightly backup was ${ago(hours(lastFull.at))} ago. Is the server or its scheduler stopped?` });
   }
   if (s.backupEveryHours > 0 && last) {
-    if (last !== lastFull && last.quick && !last.ok) problems.push({ code: 'hourly-failed', message: `The last hourly snapshot failed: ${last.error ?? 'see the audit log'}.` });
+    if (last !== lastFull && last.quick && !last.ok) problems.push({ code: 'hourly-failed', message: `The last hourly snapshot failed: ${whyFailed(last, 'see the audit log')}` });
     if (hours(last.at) > s.backupEveryHours * 2 + 1) problems.push({ code: 'hourly-stale', message: `The last snapshot was ${ago(hours(last.at))} ago; they should run every ${s.backupEveryHours} hour${s.backupEveryHours === 1 ? '' : 's'}.` });
   }
   let offsite: BackupHealth['offsite'] = 'off';
