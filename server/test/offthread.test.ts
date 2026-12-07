@@ -8,6 +8,7 @@ import { offthread, stopOffthread } from '../src/lib/offthread.js';
 import { readText, ocrStats, closeOcr, eachPdfPage, quarterTurn, MAX_OCR_PIXELS, plainText, wordsOf, type PageImage } from '../src/lib/doctext.js';
 import type { ScanPage } from '../src/lib/backscan.js';
 
+const has = (t: Awaited<ReturnType<typeof readText>>, ...w: string[]) => { const all = new Set(wordsOf(plainText(t))); return w.every((x) => all.has(x)); };
 const fixture = (...p: string[]) => fs.readFileSync(path.join(import.meta.dirname, 'fixtures', ...p));
 
 let before: string | undefined;
@@ -62,17 +63,26 @@ describe('PDF work off the main thread', () => {
 // had its own OCR engine and PDF reader. These check the pieces of the fix; deploy/beta/memory.mjs (CI, beta-image)
 // measures the whole server on 512 MB.
 describe('memory', () => {
-  it('reads pictures from the PDF worker on the main thread\'s one OCR engine', async () => {
+  it('reads pictures in the PDF worker, with no OCR engine on the server\'s own thread', async () => {
     await closeOcr();
     const starts = ocrStats.starts;
     const t = await offthread('readText', fixture('scan-medical.pdf'), 'application/pdf');
     expect(t.pages[0].source).toBe('ocr');
     expect(wordsOf(plainText(t))).toContain('medical');
-    // The engine that read it is this thread's: the worker started none of its own.
+    expect(ocrStats.starts).toBe(starts);
+    expect(ocrStats.running).toBe(false);
+  }, 120_000);
+
+  it('keeps one engine for picture after picture, and the same words as before', async () => {
+    await closeOcr();
+    const starts = ocrStats.starts;
+    const a = await readText(fixture('scan-medical.pdf'), 'application/pdf');
+    const b = await readText(fixture('scan-medical.pdf'), 'application/pdf');
     expect(ocrStats.starts).toBe(starts + 1);
-    expect(ocrStats.running).toBe(true);
-    await offthread('readText', fixture('scan-medical.pdf'), 'application/pdf');
-    expect(ocrStats.starts).toBe(starts + 1);
+    expect(b).toEqual(a);
+    expect(has(a, 'medical', 'certificate', 'category')).toBe(true);
+    await closeOcr();
+    expect(ocrStats.running).toBe(false);
   }, 120_000);
 
   it('reads a back-scan in the worker, handing each page back as it is read, a run of pages at a time', async () => {

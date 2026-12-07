@@ -3,11 +3,10 @@
 // made everyone else wait while it ran (the nightly stress test measures this). These jobs run in a worker thread
 // with its own event loop; the server only waits for the answer.
 //
-// Memory: every job that reads PDFs with pdf.js (document text, back-scans, finding a form's answer boxes) runs in
-// this one worker, so the server holds one copy of the PDF reader (about 100 MB once it has read a page), not one per
-// thread. OCR is the exception: the worker sends each picture back here, to the server's one OCR engine
-// (lib/doctext.ts). The worker is shut down after IDLE_MS with nothing to do, which gives all its memory back; the
-// next job starts a new one (in well under a second).
+// Memory: every job that reads PDFs or pictures (document text, back-scans, finding a form's answer boxes) runs in
+// this one worker, with the server's one PDF reader and one OCR engine (lib/doctext.ts), not one per thread. The
+// worker is shut down after IDLE_MS with nothing to do, which gives all its memory back; the next job starts a new
+// one (in well under a second).
 //
 // If the worker dies (a bad PDF that crashes the reader), the jobs it had are tried once more on a new worker, then
 // fail; the server itself carries on.
@@ -21,8 +20,7 @@ type Progress = (p: any) => void;
 type Pending = { id: number; job: keyof Jobs; args: unknown[]; resolve: (v: any) => void; reject: (e: unknown) => void; tries: number; progress?: Progress };
 type FromWorker =
   | { id: number; ok: boolean; result?: unknown; error?: { message: string; name?: string; statusCode?: number } }
-  | { id: number; progress: unknown }
-  | { ocr: number; img: Uint8Array };
+  | { id: number; progress: unknown };
 
 export const IDLE_MS = 60_000;
 let worker: Worker | null = null;
@@ -42,14 +40,6 @@ function start(): Worker {
   const w = new Worker(fileURLToPath(new URL(ts ? './offthreadWorker.ts' : './offthreadWorker.js', here)), ts ? { execArgv: ['--import', 'tsx'] } : {});
   w.unref();
   w.on('message', (m: FromWorker) => {
-    if ('ocr' in m) {
-      // A picture to read from a job in the worker: read on the server's one OCR engine (lib/doctext.ts).
-      const { ocr, img } = m;
-      import('./doctext.js').then((d) => d.ocrHere(Buffer.from(img.buffer, img.byteOffset, img.byteLength))).then(
-        (result) => { if (worker === w) w.postMessage({ ocrDone: ocr, ok: true, result }); },
-        (e) => { if (worker === w) w.postMessage({ ocrDone: ocr, ok: false, error: String((e as Error)?.message ?? e) }); });
-      return;
-    }
     const p = pending.get(m.id);
     if (!p) return;
     if ('progress' in m) { try { p.progress?.(revive(m.progress)); } catch { /* the caller's own problem: the job carries on */ } return; }

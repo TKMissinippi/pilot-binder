@@ -2,7 +2,7 @@
 // it is sent. Only the jobs listed here can be run, and each takes plain data and gives plain data back. A job may
 // take a function as its last argument for progress: here it posts each piece back to the main thread.
 import { parentPort } from 'node:worker_threads';
-import { readText, withTextLayer, useRemoteOcr, type OcrResult } from './doctext.js';
+import { readText, withTextLayer } from './doctext.js';
 import { fillFormPdf } from './formPdf.js';
 import { renderFormPdf } from './forms.js';
 import { detectFields } from './formDetect.js';
@@ -30,26 +30,8 @@ function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-// OCR is not done here: each picture goes to the main thread's engine, so the server only ever has one engine (and one
-// copy of its language model) in memory (lib/doctext.ts).
-const ocrWaiting = new Map<number, { resolve: (r: OcrResult) => void; reject: (e: unknown) => void }>();
-let ocrSeq = 0;
-if (parentPort) {
-  useRemoteOcr((img) => new Promise<OcrResult>((resolve, reject) => {
-    const ocr = ++ocrSeq;
-    ocrWaiting.set(ocr, { resolve, reject });
-    parentPort!.postMessage({ ocr, img });
-  }));
-}
-
-type Msg = { id: number; job: keyof typeof JOBS; args: unknown[]; progress?: boolean } | { ocrDone: number; ok: boolean; result?: OcrResult; error?: string };
+type Msg = { id: number; job: keyof typeof JOBS; args: unknown[]; progress?: boolean };
 parentPort?.on('message', async (m: Msg) => {
-  if ('ocrDone' in m) {
-    const w = ocrWaiting.get(m.ocrDone);
-    ocrWaiting.delete(m.ocrDone);
-    if (m.ok) w?.resolve(m.result!); else w?.reject(new Error(m.error));
-    return;
-  }
   try {
     const fn = JOBS[m.job] as (...a: unknown[]) => Promise<unknown>;
     if (!fn) throw new Error(`Unknown job ${String(m.job)}`);

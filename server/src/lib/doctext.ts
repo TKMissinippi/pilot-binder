@@ -35,26 +35,28 @@ export const MAX_PAGES = 400;
 export const MAX_ATTEMPTS = 3;
 const MIN_PDF_CHARS = 20;          // fewer than this on a page: treat it as a scan and read its images
 const MIN_IMAGE_SHARE = 0.15;      // images smaller than this share of the page (logos, stamps) are not read
-export const MAX_OCR_PIXELS = 10_000_000; // larger page images are scaled down first (a letter page at 300 dpi is 8.4 million)
+export const MAX_OCR_PIXELS = 5_000_000; // a page is drawn for OCR at no more than this (letter at 200 dpi is 3.7 million, legal 4.8)
 
-// ---------- OCR engine (one tesseract.js worker for the whole server, created on first use) ----------
+// ---------- OCR engine (Tesseract's WebAssembly build, run in this thread, created on first use) ----------
 // Memory: the hosted beta has 512 MB and a small office server may not have much more, so OCR is kept lean.
-// - One engine for the whole server. Reading a document's text runs in the PDF worker thread (lib/offthread.ts),
-//   back-scans and form detection on the main thread; both send their pictures to the same engine, one at a time
-//   (useRemoteOcr below). Two engines, each with its own language model and picture memory, ran the beta out of memory.
-// - The LSTM-only English model (4.0.0_best_int): the engine only ever reads with LSTM (OEM.LSTM_ONLY), and the
-//   default 4.0.0 file also carries the old engine's data, which cost about 90 MB more to load and was never used.
-// - The engine is shut down after OCR_IDLE_MS without work. Its memory only grows while it runs (the WebAssembly heap
-//   never shrinks), and shutting it down gives it all back. Starting it again takes about a second.
+// - The engine runs in the thread that reads the PDFs (the PDF worker, lib/offthread.ts), straight from
+//   tesseract.js-core: no thread of its own, and a page's picture is handed over without being copied between
+//   threads. Every job that reads pictures runs in that worker, so the server has one engine and one copy of the
+//   language model. (Each thread with its own engine and PDF reader ran the beta out of memory.)
+// - The LSTM-only English model (4.0.0_best_int): the engine only ever reads with LSTM, and the default 4.0.0 file
+//   also carries the old engine's data, which cost about 90 MB more to load and was never used.
+// - The engine is shut down after OCR_IDLE_MS without work, which gives back its WebAssembly memory (that memory only
+//   grows while it runs). Starting it again takes about a second.
 // - Pages are drawn for OCR at no more than MAX_OCR_PIXELS (see images() in eachPdfPage).
+// Reading a page blocks this thread for a second or two; in the PDF worker that is what it is for.
 const require = createRequire(import.meta.url);
-type TWorker = { recognize: (img: Buffer, o?: object, out?: object) => Promise<any>; terminate: () => Promise<unknown> };
-let workerP: Promise<TWorker> | null = null;
+type Tess = { mod: any; api: any };
+let engineP: Promise<Tess> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 let waiting = 0;
 let idleTimer: NodeJS.Timeout | null = null;
 export const OCR_IDLE_MS = 30_000;
-/** How many times an engine was started (tests check there is only ever one at a time). */
+/** How many times an engine was started, and whether one is running (tests). */
 export const ocrStats = { starts: 0, running: false };
 
 /** The folder of the English model: LSTM only, read from disk inside the app, never downloaded. */
@@ -64,50 +66,76 @@ export function ocrLangPath(): string {
   return fs.existsSync(path.join(lean, 'eng.traineddata.gz')) ? lean : eng.langPath;
 }
 
-async function engine(): Promise<TWorker> {
-  workerP ??= (async () => {
-    const { createWorker, OEM } = await import('tesseract.js');
+async function engine(): Promise<Tess> {
+  engineP ??= (async () => {
+    // The engine and its feature check come with tesseract.js (its own dependencies).
+    const tjs = createRequire(require.resolve('tesseract.js/package.json'));
+    const { simd, relaxedSimd } = tjs('wasm-feature-detect') as { simd: () => Promise<boolean>; relaxedSimd: () => Promise<boolean> };
+    const build = (await relaxedSimd()) ? 'tesseract-core-relaxedsimd-lstm' : (await simd()) ? 'tesseract-core-simd-lstm' : 'tesseract-core-lstm';
+    const mod = await tjs(`tesseract.js-core/${build}`)({ TesseractProgress() {} });
+    mod.FS.writeFile('/eng.traineddata', zlib.gunzipSync(fs.readFileSync(path.join(ocrLangPath(), 'eng.traineddata.gz'))));
+    const api = new mod.TessBaseAPI();
+    const status = api.Init('/', 'eng', 1); // 1: LSTM only
+    mod.FS.unlink('/eng.traineddata');      // loaded: the file's copy is not needed
+    if (status === -1) throw new Error('The OCR engine could not start.');
     ocrStats.starts++;
     ocrStats.running = true;
-    // errorHandler: a job the engine refuses (an image it cannot decode) still rejects that job's promise, and the
-    // error is not also thrown from the worker's message handler, where nothing can catch it and the server stops.
-    return createWorker('eng', OEM.LSTM_ONLY, { langPath: ocrLangPath(), gzip: true, cacheMethod: 'none', errorHandler: () => {} }) as Promise<TWorker>;
+    return { mod, api };
   })();
-  try { return await workerP; } catch (e) { workerP = null; ocrStats.running = false; throw e; }
+  try { return await engineP; } catch (e) { engineP = null; throw e; }
 }
 export async function closeOcr() {
   if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
-  const w = workerP; workerP = null;
+  const e = engineP; engineP = null;
   ocrStats.running = false;
-  if (w) await (await w).terminate().catch(() => {});
+  if (e) { try { const t = await e; t.api.End(); t.api.delete?.(); } catch { /* it failed to start or broke: nothing to stop */ } }
 }
 
 export interface OcrWord { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
 export interface OcrResult { words: OcrWord[]; confidence: number }
 
-/** Reads one image here, on this thread's engine (any format Leptonica reads: JPEG, PNG, PNM). One at a time. */
-export function ocrHere(img: Buffer): Promise<OcrResult> {
+/** The words of Tesseract's TSV answer (level 5 rows: left, top, width, height, confidence, text). */
+function tsvWords(tsv: string): OcrWord[] {
+  const out: OcrWord[] = [];
+  for (const line of tsv.split('\n')) {
+    const c = line.split('\t');
+    if (c[0] !== '5' || c.length < 12) continue;
+    const text = c.slice(11).join('\t'), conf = Number(c[10]);
+    if (!text.trim() || !(conf > 30)) continue;
+    const x0 = Number(c[6]), y0 = Number(c[7]);
+    out.push({ text, confidence: conf, bbox: { x0, y0, x1: x0 + Number(c[8]), y1: y0 + Number(c[9]) } });
+  }
+  return out;
+}
+
+/** Reads one image (any format Leptonica reads: JPEG, PNG, PNM). One at a time, in order. */
+function ocr(img: Buffer): Promise<OcrResult> {
   if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
   waiting++;
   const run = queue.then(async () => {
-    const w = await engine();
-    const r = await w.recognize(img, {}, { blocks: true, text: false });
-    const words: OcrWord[] = (r.data.blocks ?? []).flatMap((b: any) => b.paragraphs.flatMap((p: any) => p.lines.flatMap((l: any) => l.words)));
-    // Only what is needed is kept: the engine's full answer (symbols, choices, baselines) is many times larger.
-    return { words: words.filter((x) => x.text.trim() && x.confidence > 30).map((x) => ({ text: x.text, confidence: x.confidence, bbox: { x0: x.bbox.x0, y0: x.bbox.y0, x1: x.bbox.x1, y1: x.bbox.y1 } })), confidence: r.data.confidence as number };
+    const t = await engine();
+    try {
+      t.mod.FS.writeFile('/input', img);
+      if (t.api.SetImageFile(1, 0) === 1) throw Object.assign(new Error('The OCR engine could not read this picture.'), { statusCode: 422 });
+      t.api.Recognize(null);
+      const r = { words: tsvWords(t.api.GetTSVText(0)), confidence: t.api.MeanTextConf() as number };
+      t.api.Clear();
+      return r;
+    } catch (e) {
+      // A picture the engine choked on may have left it in a bad state: start a fresh one for the next picture.
+      if (!(e as any).statusCode) await closeOcr();
+      throw e;
+    } finally {
+      try { t.mod.FS.unlink('/input'); } catch { /* not written */ }
+    }
   });
   queue = run.catch(() => {}).finally(() => {
-    if (--waiting > 0 || !workerP) return;
-    idleTimer = setTimeout(() => { idleTimer = null; if (!waiting) void closeOcr(); }, OCR_IDLE_MS);
+    if (--waiting > 0 || !engineP) return;
+    idleTimer = setTimeout(() => { idleTimer = null; if (!waiting) void closeOcr().then(releaseDrawn); }, OCR_IDLE_MS);
     idleTimer.unref();
   });
   return run;
 }
-
-// In the PDF worker thread, OCR goes to the main thread's engine (set by lib/offthreadWorker.ts).
-let remoteOcr: ((img: Buffer) => Promise<OcrResult>) | null = null;
-export function useRemoteOcr(fn: ((img: Buffer) => Promise<OcrResult>) | null) { remoteOcr = fn; }
-const ocr = (img: Buffer): Promise<OcrResult> => (remoteOcr ? remoteOcr(img) : ocrHere(img));
 
 // ---------- Page images from a PDF (pdf.js, no canvas) ----------
 type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -138,7 +166,7 @@ export function newPgm(w: number, h: number): { pgm: Buffer; gray: Buffer; w: nu
 
 // A scanned page is drawn at the resolution of its own scan (its sharpest image), within these limits.
 const MIN_RENDER_DPI = 150;
-const MAX_RENDER_DPI = 300;
+const MAX_RENDER_DPI = 200;
 const DEFAULT_RENDER_DPI = 200;  // a page with no pictures (drawn shapes, outlined text)
 
 /** Words of OCR'd image pixels mapped onto the page through the image's transform. */

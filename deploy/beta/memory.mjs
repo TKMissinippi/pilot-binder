@@ -17,7 +17,7 @@ const opt = (name, dflt) => { const i = args.indexOf(`--${name}`); return i >= 0
 const here = new URL('.', import.meta.url).pathname;
 const scanPath = opt('scan', `${here}../../server/test/fixtures/memory/scanned-binder.pdf`);
 const formPath = opt('form', `${here}../../server/test/fixtures/memory/scanned-form.pdf`);
-const limit = Number(opt('limit', 460));
+const limit = Number(opt('limit', 430));
 const container = opt('container');
 const pid = opt('pid');
 
