@@ -1,4 +1,5 @@
 import { auditIntegrity, type BackupPlaces } from './auditCheck.js';
+import { lostSealRange } from '../security/audit.js';
 // One line of status for each screen on the Admin tools page, and what needs an admin's attention.
 // Keyed by the screen's path in the web app (web/src/admin/Shell.tsx). Admins only (the route checks).
 import type { DB } from '../db/db.js';
@@ -65,9 +66,11 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
     ? { text: issues ? plural(issues, 'storage issue') : keyCopies ? 'Master key copies to confirm' : !settings.twoStepStaff ? 'Two-step sign-in is off' : `${staged} waiting to copy`, tone: issues || keyCopies ? 'bad' : 'warn', notes }
     : { text: 'All set', tone: 'ok' };
   const chain = auditIntegrity(db, places);
+  const lost = chain.ok ? null : lostSealRange(db);
   out['/audit'] = chain.ok
-    ? { text: `Chain verified · ${plural(chain.checked, 'entry', 'entries')}`, tone: 'ok' }
-    : { text: `Chain broken at entry ${chain.brokenAt}`, tone: 'bad', notes: [`The audit log's tamper check fails at entry ${chain.brokenAt}: ${chain.reason ?? 'an entry was changed or removed outside the app.'}`] };
+    ? { text: `Chain verified · ${plural(chain.checked, 'entry', 'entries')}${chain.sealsLost ? ` · seals of entries up to ${chain.sealsLost.upTo} signed off as lost` : ''}`, tone: 'ok' }
+    : { text: `Chain broken at entry ${chain.brokenAt}`, tone: 'bad', notes: [`The audit log's tamper check fails at entry ${chain.brokenAt}: ${chain.reason ?? 'an entry was changed or removed outside the app.'}`,
+      ...(lost && !('why' in lost) ? [`Every entry still matches its hash: only the seals of entries up to ${lost.upTo} fail, as when the audit key that sealed them was lost. If that is what happened, an admin can sign it off on the Audit log page.`] : [])] };
   const backup = backupHealth(db, cfg);
   out['/recover'] = backup.ok
     ? { text: `Last backup ${day(backup.lastBackup!)}`, tone: 'ok' }
