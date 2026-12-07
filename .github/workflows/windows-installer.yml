@@ -188,6 +188,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: actions/download-artifact@v4
         with: { name: installer-test-kit, path: kit }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer, path: release }
       - uses: ./.github/actions/offline-install
       - name: Walk the setup wizard in a browser
         run: |
@@ -257,6 +259,24 @@ jobs:
           $until = (Get-Date).AddSeconds(30); while ((Test-Path "$env:ROOT\config") -and (Get-Date) -lt $until) { Start-Sleep 2 }
           if (Test-Path "$env:ROOT\config") { throw '/DELETEDATA left the settings behind.' }
           'Uninstalled completely.'
+      - name: Install from the release zip with install.cmd, then remove it with uninstall.cmd
+        run: |
+          $zip = Get-Item release\pilot-binder-*-win-x64.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName C:\pbzip
+          $dir = (Get-ChildItem C:\pbzip -Directory | Select-Object -First 1).FullName
+          if (-not (Test-Path "$dir\deploy\windows\install.cmd")) { $dir = 'C:\pbzip' }
+          cmd.exe /c "`"$dir\deploy\windows\install.cmd`" -Root D:\PBZip -Port 8443"
+          if ($LASTEXITCODE) { Get-Content D:\PBZip\install.log -Tail 30 -ErrorAction SilentlyContinue; throw "install.cmd exit code $LASTEXITCODE" }
+          $h = curl.exe -sk https://localhost:8443/healthz; "after install.cmd: $h"
+          if ($h -notmatch '"ok":true') { throw 'The zip install did not start.' }
+          cmd.exe /c "D:\PBZip\app\deploy\windows\uninstall.cmd -DeleteData"
+          $code = $LASTEXITCODE; "uninstall.cmd exit code $code"
+          if ($code) { throw "uninstall.cmd failed (exit code $code)." }
+          $until = (Get-Date).AddSeconds(60); while ((Get-Service PilotBinder -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep 2 }
+          if (Get-Service PilotBinder -ErrorAction SilentlyContinue) { throw 'uninstall.cmd left the service.' }
+          if (Test-Path D:\PBZip\app) { throw 'uninstall.cmd left the program.' }
+          if (Test-Path D:\PBZip\config) { throw 'uninstall.cmd -DeleteData left the settings.' }
+          'Zip install removed completely.'
       - if: always()
         name: Collect logs
         run: |
