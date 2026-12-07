@@ -14,7 +14,7 @@ interface DateHit { date: string; line: string }
 interface Part {
   id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
   document_id: number | null; preview: string;
-  suggest?: { item: { id: number; name: string; sure: boolean; noLongerRequired?: boolean } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
+  suggest?: { item: { id: number; name: string; sure: boolean; noLongerRequired?: boolean } | null; sectionId: number | null; pilot?: { id: number; name: string } | null; expiry: DateHit | null; issued: DateHit | null };
 }
 interface Detail { batch: Batch; pages: Page[]; parts: Part[] }
 interface PilotLite { id: number; name: string; status: string }
@@ -248,11 +248,21 @@ function PartCard(props: {
 }) {
   const { part: p, busy } = props;
   const s = p.suggest;
-  // Only a sure match is picked for you (the name printed as the document's title). A weaker one is a hint beside the
-  // box, so a check form that merely has the word "Signature" on it is never filed as "Signature" by a quick click.
-  const [itemId, setItemId] = useState<string>(s?.item?.sure ? String(s.item.id) : '');
+  // What was read from the document is filled in, marked "Suggested" until it is changed, and nothing is filed until
+  // File is pressed. A weak item guess (one word found anywhere on the page) is filled in too, but marked as a guess.
+  // A pilot or section from a separator sheet is certain and shows unmarked; one read from the page is a suggestion.
+  const [pilotSel, setPilotSel] = useState<string | null>(null);
+  const [sectionSel, setSectionSel] = useState<string | null>(null);
+  const [itemId, setItemId] = useState<string>(s?.item ? String(s.item.id) : '');
   const [completedOn, setCompletedOn] = useState(s?.issued?.date ?? '');
   const [expiresOn, setExpiresOn] = useState(s?.expiry?.date ?? '');
+  const pilotVal = pilotSel ?? String(p.pilot_id ?? s?.pilot?.id ?? '');
+  const sectionVal = sectionSel ?? String(p.section_id ?? s?.sectionId ?? '');
+  const pilotSuggested = pilotSel == null && p.pilot_id == null && !!s?.pilot;
+  const sectionSuggested = sectionSel == null && p.section_id == null && s?.sectionId != null;
+  const itemSuggested = !!s?.item && itemId === String(s.item.id);
+  const completedSuggested = !!completedOn && completedOn === s?.issued?.date;
+  const expiresSuggested = !!expiresOn && expiresOn === s?.expiry?.date;
   const item = props.items.find((x) => String(x.id) === itemId);
   const bySection = props.sections.map((sec) => ({ sec, items: props.items.filter((x) => x.section_id === sec.id) })).filter((g) => g.items.length);
   const title = item?.name ?? (s?.item?.sure ? s.item.name : null) ?? (p.preview ? p.preview.split(' ').slice(0, 8).join(' ') + '…' : `Pages ${p.pages.join(', ')}`);
@@ -272,46 +282,52 @@ function PartCard(props: {
           );
         })}
       </div>
-      {s && (s.item || s.expiry || s.issued) && (
+      {s && (s.item || s.expiry || s.issued || s.pilot) && (
         <div className="read-from small">
-          <div className="muted">Read from the document. Suggestions only: check them against the paper.</div>
-          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted"> (a guess from one word on the page, so not picked for you)</span>}{s.item.noLongerRequired && <span className="muted"> (no longer required for this pilot: files as history, kept on file)</span>}</div>}
+          <div className="muted">Read from the document and filled in below, marked Suggested. Check them against the paper and change anything that is wrong.</div>
+          {s.pilot && <div>Name on it: <b>{s.pilot.name}</b></div>}
+          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted"> (a guess from one word on the page: check it)</span>}{s.item.noLongerRequired && <span className="muted"> (no longer required for this pilot: files as history, kept on file)</span>}</div>}
           {s.expiry && <div>Expiry printed: <b>{fmt(s.expiry.date)}</b> <span className="muted">from “{s.expiry.line}”</span></div>}
           {s.issued && <div>Issued / completed: <b>{fmt(s.issued.date)}</b> <span className="muted">from “{s.issued.line}”</span></div>}
         </div>
       )}
       <div className="grid2">
-        <label className="field"><span>Pilot</span>
-          <select value={p.pilot_id ?? ''} disabled={busy} onChange={(e) => props.onWho({ pilotId: e.target.value ? Number(e.target.value) : null })} aria-label="Pilot">
+        <label className="field"><span>Pilot{pilotSuggested && <Suggested />}</span>
+          <select className={pilotSuggested ? 'suggested' : undefined} value={pilotVal} disabled={busy} onChange={(e) => { setPilotSel(e.target.value); props.onWho({ pilotId: e.target.value ? Number(e.target.value) : null }); }} aria-label="Pilot">
             <option value="">Choose…</option>
             {props.pilots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         </label>
-        <label className="field"><span>Training item</span>
-          <select value={itemId} disabled={busy} onChange={(e) => setItemId(e.target.value)} aria-label="Training item">
+        <label className="field"><span>Training item{itemSuggested && <Suggested guess={!s!.item!.sure} />}</span>
+          <select className={itemSuggested ? (s!.item!.sure ? 'suggested' : 'suggested guess') : undefined} value={itemId} disabled={busy} onChange={(e) => setItemId(e.target.value)} aria-label="Training item">
             <option value="">None: file the document only</option>
             {bySection.map((g) => <optgroup key={g.sec.id} label={`${g.sec.num} ${g.sec.name}`}>{g.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>)}
           </select>
         </label>
         {!item && (
-          <label className="field"><span>Section</span>
-            <select value={p.section_id ?? ''} disabled={busy} onChange={(e) => props.onWho({ sectionId: e.target.value ? Number(e.target.value) : null })} aria-label="Section">
+          <label className="field"><span>Section{sectionSuggested && <Suggested />}</span>
+            <select className={sectionSuggested ? 'suggested' : undefined} value={sectionVal} disabled={busy} onChange={(e) => { setSectionSel(e.target.value); props.onWho({ sectionId: e.target.value ? Number(e.target.value) : null }); }} aria-label="Section">
               <option value="">Unsorted</option>
               {props.sections.map((x) => <option key={x.id} value={x.id}>{x.num} {x.name}</option>)}
             </select>
           </label>
         )}
-        {item && <label className="field"><span>Completed / issued</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
+        {item && <label className="field"><span>Completed / issued{completedSuggested && <Suggested />}</span><input className={completedSuggested ? 'suggested' : undefined} type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
           {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
-        {item && item.rule === 'document' && <label className="field"><span>Expiry on the document</span><input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></label>}
+        {item && item.rule === 'document' && <label className="field"><span>Expiry on the document{expiresSuggested && <Suggested />}</span><input className={expiresSuggested ? 'suggested' : undefined} type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} /></label>}
       </div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn primary" disabled={busy || !p.pilot_id} onClick={() => props.onFile({ pilotId: p.pilot_id!, sectionId: item ? null : p.section_id, itemId: item ? item.id : null, completedOn: item ? completedOn || null : null, expiresOn: item && item.rule === 'document' ? expiresOn || null : null })}>File in the binder</button>
+        <button className="btn primary" disabled={busy || !pilotVal} onClick={() => props.onFile({ pilotId: Number(pilotVal), sectionId: item ? null : sectionVal ? Number(sectionVal) : null, itemId: item ? item.id : null, completedOn: item ? completedOn || null : null, expiresOn: item && item.rule === 'document' ? expiresOn || null : null })}>File in the binder</button>
         <a className="btn" href={`/api/backscan/parts/${p.id}/pdf`} target="_blank" rel="noreferrer">Open as PDF</a>
         {!props.last && <button className="btn" disabled={busy} onClick={props.onJoin}>Join with the next document</button>}
         <button className="btn" disabled={busy} onClick={props.onSkip}>Skip</button>
       </div>
-      {!p.pilot_id && <div className="small warn-text">Choose the pilot: no pilot sheet came before these pages.</div>}
+      {!pilotVal && <div className="small warn-text">Choose the pilot: no pilot sheet came before these pages, and no pilot's name was read on them.</div>}
     </article>
   );
+}
+
+/** Beside a box filled in from what was read on the page, until it is changed. */
+function Suggested({ guess }: { guess?: boolean }) {
+  return <span className={`suggested-tag${guess ? ' guess' : ''}`} title={guess ? 'A guess from one word on the page. Check it before filing.' : 'Read from the document. Check it against the paper.'}>{guess ? 'Guess: check it' : 'Suggested'}</span>;
 }

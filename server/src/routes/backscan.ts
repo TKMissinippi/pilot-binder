@@ -112,7 +112,7 @@ export async function backscanRoutes(app: FastifyInstance) {
       part.preview = first?.text_enc ? unpackText(key, first.text_enc).words.slice(0, 30).map((w) => w.t).join(' ') : '';
       if (part.state === 'proposed') {
         const s = suggestionsFor(db, key, id, part.pages, part.pilot_id, now);
-        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure } : null, sectionId: s.sectionId, expiry: s.expiry, issued: s.issued };
+        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure, noLongerRequired: s.item.noLongerRequired } : null, sectionId: s.sectionId, pilot: s.pilot, expiry: s.expiry, issued: s.issued };
       }
     }
     g.log(req, 'backscan.viewed', 'backscan', id);
