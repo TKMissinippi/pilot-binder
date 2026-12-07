@@ -4,7 +4,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { bigFormPdf, BIG } from './helpers/bigform.js';
 import { readFormPdf, fillFormPdf, signerOf } from '../src/lib/formPdf.js';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { detectPages } from '../src/lib/formDetect.js';
 import { checkPages, coverageProblems, softPages, dismissalOf, type PageSeen } from '../src/lib/formCoverage.js';
 import { checkAnswers } from '../src/lib/formRules.js';
@@ -48,6 +51,8 @@ describe('the page-by-page check', () => {
     const seen = await detectPages(big.pdf);
     expect(seen).toHaveLength(BIG.pages);
     expect(seen.map((p) => p.boxes.length)).toEqual([144, 140, 140, 140, 0, 103]);
+    // Drawn on a computer: read from its lines, not taken for a picture of the page.
+    expect(seen.every((p) => !p.scanned && p.dpi == null && !p.error)).toBe(true);
     const { fields } = await readFormPdf(big.pdf);
     const checks = checkPages(BIG.pages, seen, fields, null);
     expect(checks.map((c) => c.state)).toEqual(['ok', 'ok', 'open', 'ok', 'empty', 'ok']);
@@ -80,6 +85,23 @@ describe('the page-by-page check', () => {
     expect(softPages([page({ scanned: true, dpi: 150 }), page({ scanned: true, dpi: 300 }), page({ scanned: true, dpi: 172 })])).toEqual({ pages: [0, 2], dpi: 150 });
     expect(softPages([page()])).toBeNull();
   });
+
+  it('gives a scanned page the resolution its file holds, and reports a scan that cannot be decoded', async () => {
+    // A 100 dpi scan is drawn at 150 dpi to be read; the page's resolution is still the scan's own.
+    const low = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'scanners', 'low-dpi-100-jpeg.pdf'));
+    const seen = await detectPages(low, { ocr: false });
+    expect(seen[0]).toMatchObject({ scanned: true, dpi: 100 });
+    expect(seen[0].error).toBeUndefined();
+    // A scan the reader cannot decode leaves the page not read (checked by eye), never read as blank.
+    const pdf = await PDFDocument.create();
+    const bad = pdf.context.register(pdf.context.stream(Buffer.from('garbage-not-a-jbig2-stream'.repeat(50)), { Type: 'XObject', Subtype: 'Image', Width: 2480, Height: 3508, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'JBIG2Decode' }));
+    const pg = pdf.addPage([612, 792]);
+    pg.node.setXObject(PDFName.of('Im0'), bad);
+    pg.node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.stream('q 612 0 0 792 0 0 cm /Im0 Do Q')));
+    const [bp] = await detectPages(Buffer.from(await pdf.save()), { ocr: false });
+    expect(bp).toMatchObject({ scanned: true, error: 'a picture on this page could not be decoded' });
+    expect(checkPages(1, [bp], [], null)[0].state).toBe('unread');
+  }, 60_000);
 });
 
 describe('a long form in the app', () => {

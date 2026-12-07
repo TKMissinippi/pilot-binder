@@ -349,16 +349,17 @@ export async function detectPages(pdf: Buffer, o: { used?: Set<string>; ocr?: bo
       let words = p.textWords;
       let tol = 1;
       let dpi: number | null = null;
-      const images = await p.images();
-      if (images.undecoded && !images.length && !lines.length) throw new Error('the picture on this page could not be decoded');
+      // The page as drawn, only when it has a scan (a page drawn on a computer is read from its lines alone), and
+      // without its fillable fields: the boxes looked for are the form's own, not those already set up over them.
+      const images = await p.images({ scansOnly: true, annotations: false });
+      // A scan that could not be decoded leaves a gap in the picture: the page is reported as not read (to be checked
+      // by eye), never taken as read with nothing missing. What could be read of it is still suggested.
+      const undecoded = images.undecoded ? 'a picture on this page could not be decoded' : undefined;
       if (images.length) {
         tol = 2.5;
+        dpi = images.sourceDpi;
         const cleaned: PageImage[] = [];
-        for (const im of images) {
-          const r = scanLines(im, p.w); lines.push(...r.lines); cleaned.push(r.clean);
-          const d = (im.w / Math.max(1, Math.hypot(im.ctm[0], im.ctm[1]))) * 72;
-          dpi = dpi == null ? d : Math.min(dpi, d);
-        }
+        for (const im of images) { const r = scanLines(im, p.w); lines.push(...r.lines); cleaned.push(r.clean); }
         if (!p.pdfWords && o.ocr !== false) {
           // Read with the lines taken out, then as scanned: a word only the second reading found is added, so a
           // label next to a line is not lost when taking the line out changed how the page was read.
@@ -369,7 +370,7 @@ export async function detectPages(pdf: Buffer, o: { used?: Set<string>; ocr?: bo
       const boxes = findBoxes(lines, words, p, tol);
       const order = boxes.map((b) => ({ b, label: labelFor(b, words, boxes) }))
         .sort((a, c) => Math.round(c.b.y + c.b.h) - Math.round(a.b.y + a.b.h) || a.b.x - c.b.x);
-      out[p.n - 1] = { boxes: order.map(({ b, label }) => toField(b, label, used, p.n - 1)), scanned: images.length > 0, dpi: dpi == null ? null : Math.round(dpi), words: words.length, lines: lines.length };
+      out[p.n - 1] = { boxes: order.map(({ b, label }) => toField(b, label, used, p.n - 1)), scanned: images.scans > 0, dpi: dpi == null ? null : Math.round(dpi), words: words.length, lines: lines.length, ...(undecoded ? { error: undecoded } : {}) };
     } catch (e) {
       out[p.n - 1] = { boxes: [], scanned: false, dpi: null, words: 0, lines: 0, error: String((e as Error).message ?? e).slice(0, 200) };
     }

@@ -112,8 +112,13 @@ function getObj(page: any, id: string): Promise<any> {
 
 /** A picture of a scanned page in greyscale (also as PGM for OCR); ctm places its unit square on the page. */
 export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
-/** A page's decoded images, and how many large ones could not be decoded (a format pdf.js cannot read, or damage). */
-export type PageImages = PageImage[] & { undecoded: number };
+/** The picture of a page, and about the scans on it: how many (images covering a good share of the page), how many
+ *  of them could not be decoded (a format pdf.js cannot read, or damage), and the resolution the file really holds:
+ *  the largest scan's own pixels per inch on the page (null without a scan), not the resolution the page was drawn at. */
+export type PageImages = PageImage[] & { undecoded: number; scans: number; sourceDpi: number | null };
+/** scansOnly: a page with no scan is not drawn (an empty list). annotations false: the page's own drawing only,
+ *  without fillable fields and other annotations drawn over it (reading a blank form's boxes). */
+export interface ImagesOptions { scansOnly?: boolean; annotations?: boolean }
 /** A straight drawn line, from (x0, y0) to (x1, y1) in page points; boxes are four of them. */
 export interface Line { x0: number; y0: number; x1: number; y1: number }
 export interface Shapes { lines: Line[] }
@@ -126,7 +131,7 @@ export interface PdfPage {
   /** The page's straight lines and boxes drawn as vector graphics, in page points (form fields, lib/formDetect.ts). */
   shapes: () => Promise<Shapes>;
   /** The page drawn as one greyscale picture, as a viewer shows it (see images() in eachPdfPage). */
-  images: () => Promise<PageImages>;
+  images: (o?: ImagesOptions) => Promise<PageImages>;
 }
 
 /** Calls fn for each page of a PDF in turn, from page `from`; fn returning false stops early. Returns the page count. */
@@ -175,7 +180,7 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
       // way a viewer shows it: every image, mask, layer, colour space, rotation and drawn shape included. Reading
       // images out of the file one by one broke on scans that store a page as layers (copiers' "compact" PDFs: a
       // background picture plus a text layer masked by the text's shape), which came out as black streaks.
-      const images = async (): Promise<PageImages> => {
+      const images = async (io: ImagesOptions = {}): Promise<PageImages> => {
         const ops = await opList();
         const O = lib.OPS;
         let ctm: M = [1, 0, 0, 1, 0, 0];
@@ -195,9 +200,11 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
         // The page's scans: images covering a good share of it (logos and stamps are left out).
         const scans = found.filter((im) => Math.abs(im.ctm[0] * im.ctm[3] - im.ctm[1] * im.ctm[2]) >= MIN_IMAGE_SHARE * pw * ph);
         let dpi = 0;
+        let sourceDpi: number | null = null, largest = 0;
         for (const im of scans) {
           const sw = Math.hypot(im.ctm[0], im.ctm[1]), sh = Math.hypot(im.ctm[2], im.ctm[3]);
           if (sw > 0 && sh > 0) dpi = Math.max(dpi, (im.w / sw) * 72, (im.h / sh) * 72);
+          if (sw > 0 && im.w > 0 && sw * sh > largest) { largest = sw * sh; sourceDpi = (im.w / sw) * 72; }
         }
         dpi = dpi ? Math.min(MAX_RENDER_DPI, Math.max(MIN_RENDER_DPI, dpi)) : DEFAULT_RENDER_DPI;
         dpi = Math.min(dpi, 72 * Math.sqrt(MAX_OCR_PIXELS / Math.max(1, pw * ph)));
@@ -209,6 +216,8 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           const obj = await getObj(page, im.id).catch(() => null);
           if (!obj || (!obj.data && !obj.bitmap)) undecoded++;
         }
+        const about = { undecoded, scans: scans.length, sourceDpi };
+        if (io.scansOnly && !scans.length) return Object.assign([], about);
         const viewport = page.getViewport({ scale: dpi / 72 });
         const W = Math.max(1, Math.round(viewport.width)), H = Math.max(1, Math.round(viewport.height));
         const canvases = (doc as any).canvasFactory as { create(w: number, h: number): { canvas: any; context: any }; destroy(c: { canvas: any; context: any }): void };
@@ -216,7 +225,7 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
         try {
           context.fillStyle = '#ffffff';
           context.fillRect(0, 0, W, H);
-          await page.render({ canvas, canvasContext: context, viewport, background: '#ffffff' }).promise;
+          await page.render({ canvas, canvasContext: context, viewport, background: '#ffffff', ...(io.annotations === false ? { annotationMode: lib.AnnotationMode.DISABLE } : {}) }).promise;
           const rgba = context.getImageData(0, 0, W, H).data as Uint8ClampedArray;
           const gray = Buffer.alloc(W * H);
           for (let i = 0, o = 0; o < gray.length; i += 4, o++) gray[o] = (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) / 1000;
@@ -225,7 +234,7 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           const pt = (x: number, y: number) => viewport.convertToPdfPoint(x, y) as [number, number];
           const p00 = pt(0, H), p10 = pt(W, H), p01 = pt(0, 0);
           const at: M = [p10[0] - p00[0], p10[1] - p00[1], p01[0] - p00[0], p01[1] - p00[1], p00[0], p00[1]];
-          return Object.assign([{ ...pgmOf(gray, W, H), ctm: at }], { undecoded });
+          return Object.assign([{ ...pgmOf(gray, W, H), ctm: at }], about);
         } finally {
           canvases.destroy({ canvas, context });
         }
