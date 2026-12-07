@@ -9,6 +9,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **The pilot is read from the name printed on the document** when no pilot sheet came before it: an active pilot whose full name (first and last, in any order) is on the page, and only when exactly one pilot fits. Their own training items are then the ones matched.
 - The "no longer required for this pilot" note on an item kept on file showed in the screen's code but was never sent by the server; it is sent now.
 
+### Changed (essential certificates, 6 December)
+- **New setups start with only the CARs essential certificates.** Items from the demo seed, a beta reset and the training master import used to all start essential, so a new pilot showed every item (68 for a BE20 seat) as blocking. They now start with the list that **Tick what the CARs require** gives (41 of the 111 demo items, 23 of a BE20 seat's 68). Change it on Training > Choose essential certificates. Items already in the database and items added by hand are not changed. Asked for by Taiyo.
+
 ### Added (signing off a lost audit key, Taiyo, 7 December)
 - **An admin can sign off a lost audit key, on the Audit log page.** When every entry still matches its hash and only the oldest seals fail, with every newer entry sealed with the current key (what a lost key looks like, as on the beta after the reset), Check the chain offers it. The admin gives a reason and their password or code; the sign-off is added as a new sealed entry (`audit.seals_lost`), and nothing earlier is changed. The tamper check, the dashboard and every backup check then pass, still checking every hash and every newer seal, and report the older seals as lost, citing the sign-off. It is refused for a log that was edited or rebuilt (a hash that does not match, or bad seals running to the end), a sign-off sealed without the master key does not count, and it covers only the entries it names.
 
