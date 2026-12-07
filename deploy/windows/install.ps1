@@ -26,4 +26,5 @@ $r = @{}; Get-Content $result | ForEach-Object { $k, $v = $_ -split '=', 2; $r[$
 Remove-Item $result -ErrorAction SilentlyContinue
 Write-Host "`n$($r.MESSAGE)"
 if ($r.SETUP_CODE) { Write-Host "`nSetup code: $($r.SETUP_CODE)`nOpen https://<this server>:$($r.PORT)/setup (here: https://localhost:$($r.PORT)/setup#code=$($r.SETUP_CODE))" }
+if ($code -eq 0) { Write-Host "`nTo remove it later (as administrator): $Root\app\deploy\windows\uninstall.cmd   (add -DeleteData to remove the settings, data and backups too)" }
 exit $code
