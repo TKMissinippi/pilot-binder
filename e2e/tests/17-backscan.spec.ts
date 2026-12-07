@@ -43,6 +43,13 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
 
   const docs = page.getByRole('region', { name: 'Documents to file' }).getByRole('article');
   await expect(docs).toHaveCount(2);
+  // Grouped by the section sheets: the document after the section 01 sheet sits under that section's heading.
+  const groups = page.getByRole('region', { name: 'Documents to file' }).getByRole('heading', { name: /^Section group/ });
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toContainText('No section sheet');
+  await expect(groups.nth(1)).toContainText(`Section ${sections.find((s) => s.num === '01')!.num}`);
+  await expect(groups.nth(1)).toContainText('from the section sheet on page 3');
+  await expect(docs.nth(1)).toContainText(/Section\s*01 /);
   const first = docs.nth(0);
   await expect(first).toContainText('Looks like: Medical certificate');
   await expect(first.getByLabel('Pilot')).toHaveValue(String(id));
