@@ -45,7 +45,7 @@ function KeyCopies({ onSaved }: { onSaved: () => void }) {
     <section className="card col">
       <h2>Master key copies</h2>
       <div className="small">One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Once a year, ask IT to check both copies still match this key: <b>{k.data.fingerprint}</b>.</div>
-      <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">On the server, open PowerShell as administrator, go to the install's app\deploy\windows folder (usually <code>cd C:\PilotBinder\app\deploy\windows</code>), then run <code>.\pb.ps1 key-check --key-file &lt;copy&gt;</code> and compare the fingerprint. The copy can be master.key or the file setup downloaded, as it is.</div></details>
+      <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">On the server, open PowerShell as administrator, go to the install's app\deploy\windows folder (usually <code>cd C:\PilotBinder\app\deploy\windows</code>), then run <code>.\pb.cmd key-check --key-file &lt;copy&gt;</code> and compare the fingerprint. The copy can be master.key or the file setup downloaded, as it is.</div></details>
       {c ? <div className="small">{stale ? <span style={{ color: 'var(--bad)' }}>Confirmed for an older key. </span> : null}Last confirmed {fmtTime(c.at)} by {c.by}: {c.where} ({c.people}).</div>
         : <div className="small" style={{ color: 'var(--bad)' }}>Not confirmed yet.</div>}
       {err && <div className="flash err">{err}</div>}

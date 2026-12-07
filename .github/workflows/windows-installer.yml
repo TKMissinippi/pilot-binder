@@ -134,7 +134,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
       - name: A backup with the admin tool
         run: |
-          & "$env:ROOT\app\deploy\windows\pb.ps1" backup
+          # pb.cmd, as people run it: it starts pb.ps1 whatever the execution policy.
+          & "$env:ROOT\app\deploy\windows\pb.cmd" backup
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem D:\PBBackups\snapshots
       - name: Upgrade (a newer version over the running one)

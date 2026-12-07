@@ -82,7 +82,7 @@ Next for Flight Ops: **Import spreadsheet** (the Training Master), then **Users 
 | `config\setup.json` | Where the setup is up to. The setup code is kept only as a hash. |
 | `config\tls`, `config\entra`, `config\graph` | Certificates and their private keys. |
 
-To change settings later, run the setup again: Start menu > **Pilot Binder setup** (or `.\pb.ps1 reconfigure`). Current settings are filled in; secrets are kept unless re-entered. Until Finish is pressed again, people see the setup page instead of the binder, so do it out of hours. If the service cannot start with the settings from a Finish, the setup page opens again showing why, instead of the service failing in a loop.
+To change settings later, run the setup again: Start menu > **Pilot Binder setup** (or `.\pb.cmd reconfigure`). Current settings are filled in; secrets are kept unless re-entered. Until Finish is pressed again, people see the setup page instead of the binder, so do it out of hours. If the service cannot start with the settings from a Finish, the setup page opens again showing why, instead of the service failing in a loop.
 
 ## Upgrading
 
@@ -95,7 +95,7 @@ Run the newer `PilotBinder-Setup-<version>.exe` on the server (check its hash fi
 
 Settings, data and the service account are untouched. The installer log is `D:\PilotBinder\install.log`.
 
-**Rolling back by hand** (for a problem found later): run the previous version's installer, then restore the backup the upgrade took (`.\pb.ps1 restore --list`, then `.\pb.ps1 restore --stamp <stamp> --yes`, with the service stopped). Work done since that backup is lost, so prefer a fix.
+**Rolling back by hand** (for a problem found later): run the previous version's installer, then restore the backup the upgrade took (`.\pb.cmd restore --list`, then `.\pb.cmd restore --stamp <stamp> --yes`, with the service stopped). Work done since that backup is lost, so prefer a fix.
 
 New versions appear on the repository's **Releases** page, with what changed. Merging code does not make a release; a release is made when a version is tagged (`v1.4.0`), and its installer is published only after it has passed the full install, upgrade, rollback and uninstall test on a clean, offline Windows Server. Watch the repository's releases (GitHub: Watch > Custom > Releases) to be emailed when one is out.
 
@@ -113,11 +113,13 @@ Settings > Apps > **Pilot Binder** > Uninstall. It stops and removes the service
 D:\PilotBinder\unins000.exe /VERYSILENT
 ```
 
-The release zip (`pilot-binder-<version>-win-x64.zip`) does the same from an unpacked folder: `.\deploy\windows\install.ps1 -Root D:\PilotBinder`.
+The release zip (`pilot-binder-<version>-win-x64.zip`) does the same from an unpacked folder: `.\deploy\windows\install.cmd -Root D:\PilotBinder`.
+
+Use the `.cmd` files (`install.cmd`, `pb.cmd`), not the `.ps1` files behind them: Windows 11 blocks `.ps1` scripts by default ("running scripts is disabled on this system"), and the `.cmd` files run them for that one command without changing the computer's setting. In PowerShell the same thing by hand is `powershell -ExecutionPolicy Bypass -File .\pb.ps1 backup`.
 
 ## Admin commands on the server
 
-In PowerShell as administrator, in `D:\PilotBinder\app\deploy\windows`: `.\pb.ps1 backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
+In PowerShell or a Command Prompt opened as administrator, in `<install folder>\app\deploy\windows` (`C:\PilotBinder\…` or `D:\PilotBinder\…`): `.\pb.cmd backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
 
 ## Reference: doing the Microsoft 365 part by hand
 
@@ -244,8 +246,8 @@ Microsoft's guest accounts (Entra B2B) let someone use their own email to pass t
 | Upload reaches SharePoint | Add a record with a PDF on a test pilot; it shows in the site under `Pilot Binders\<Pilot>\<NN Section>` within 5 minutes. |
 | Pilots don't see documents | Sign in as a pilot on a phone: dates only. |
 | Audit chain | Admin settings, Audit log, "Check the chain" says all entries check out. |
-| Backup and restore test | `.\pb.ps1 backup` then `.\pb.ps1 verify-backup` both report OK. |
-| Off-site copy | `.\pb.ps1 offsite --full` reports GOOD; `/healthz/backup` answers 200. |
+| Backup and restore test | `.\pb.cmd backup` then `.\pb.cmd verify-backup` both report OK. |
+| Off-site copy | `.\pb.cmd offsite --full` reports GOOD; `/healthz/backup` answers 200. |
 | Email | Reminders, "Who hears what": then wait for the morning run, or invite a test user. |
 
 ## Linux

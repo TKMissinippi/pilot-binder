@@ -1,6 +1,6 @@
 # Scripted install or upgrade from an unpacked release zip, for IT who prefer it to the installer
 # (PilotBinder-Setup-<version>.exe does exactly the same). In an elevated PowerShell, from the unpacked folder:
-#   .\deploy\windows\install.ps1 -Root D:\PilotBinder [-Port 8443]
+#   .\deploy\windows\install.cmd -Root D:\PilotBinder [-Port 8443]
 # It prints the one-time setup code; then open https://<this server>:<port>/setup to finish in the browser.
 param([string]$Root = 'D:\PilotBinder', [int]$Port = 8443)
 $ErrorActionPreference = 'Stop'

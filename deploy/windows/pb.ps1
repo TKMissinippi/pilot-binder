@@ -1,11 +1,11 @@
 # Runs a Pilot Binder admin command with the service's configuration. Run in PowerShell as administrator.
-#   .\pb.ps1 backup | verify-backup [--all] | restore --list | restore --stamp <stamp> --yes | verify-audit
-#   .\pb.ps1 offsite [--list | --full | --pull <folder>]   (off-site backup copies, docs\DISASTER-RECOVERY.md)
-#   .\pb.ps1 export-binders [--to <folder>] | key-check --key-file <stored copy>
-#   .\pb.ps1 check-storage [--write-test] | find-sharepoint --site <url> | create-admin --email <e> --name <n>
-#   .\pb.ps1 import-master --file <xlsx> [--apply] | rekey --new-key-file <path>
-#   .\pb.ps1 setup-code      a new one-time code while the setup wizard is open
-#   .\pb.ps1 reconfigure     opens the setup wizard again to change settings (Start menu: Pilot Binder setup)
+#   .\pb.cmd backup | verify-backup [--all] | restore --list | restore --stamp <stamp> --yes | verify-audit
+#   .\pb.cmd offsite [--list | --full | --pull <folder>]   (off-site backup copies, docs\DISASTER-RECOVERY.md)
+#   .\pb.cmd export-binders [--to <folder>] | key-check --key-file <stored copy>
+#   .\pb.cmd check-storage [--write-test] | find-sharepoint --site <url> | create-admin --email <e> --name <n>
+#   .\pb.cmd import-master --file <xlsx> [--apply] | rekey --new-key-file <path>
+#   .\pb.cmd setup-code      a new one-time code while the setup wizard is open
+#   .\pb.cmd reconfigure     opens the setup wizard again to change settings (Start menu: Pilot Binder setup)
 param([Parameter(Mandatory = $true, Position = 0)][string]$Command, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 # The install root: PB_ROOT, or the folder this script sits in (<root>\app\deploy\windows), or the old default.
 $Root = if ($env:PB_ROOT) { $env:PB_ROOT } elseif (Test-Path "$PSScriptRoot\..\..\..\config") { (Resolve-Path "$PSScriptRoot\..\..\..").Path } else { 'D:\PilotBinder' }

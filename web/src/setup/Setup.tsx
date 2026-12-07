@@ -44,7 +44,7 @@ export function Setup() {
   }, []);
   if (finished) return <Frame><Starting {...finished} /></Frame>;
   if (status === null) return <Frame><Loading /></Frame>;
-  if (status === 'normal' || !status.pending) return <Frame><div className="card col"><h1>Pilot Binder is set up</h1><p>This server has finished its setup. To change settings, IT runs <code>.\pb.ps1 reconfigure</code> on the server (or "Pilot Binder setup" in the Start menu), which gives a new setup code.</p><a className="btn primary" href="/">Sign in</a></div></Frame>;
+  if (status === 'normal' || !status.pending) return <Frame><div className="card col"><h1>Pilot Binder is set up</h1><p>This server has finished its setup. To change settings, IT runs <code>.\pb.cmd reconfigure</code> on the server (or "Pilot Binder setup" in the Start menu), which gives a new setup code.</p><a className="btn primary" href="/">Sign in</a></div></Frame>;
   if (!status.unlocked) return <Frame><Unlock onDone={() => setStatus({ ...status, unlocked: true })} /></Frame>;
   return <Wizard lastStartError={status.lastStartError} onFinished={setFinished} />;
 }

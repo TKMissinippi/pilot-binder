@@ -21,7 +21,7 @@ export function initConfig(o: InitOptions): string | null {
 
   if (o.newCode || o.reopen) {
     const s = readSetupState(configDir);
-    if (o.newCode && !o.reopen && !s?.pending) throw new Error('Setup is not open. To change settings, run: .\\pb.ps1 reconfigure');
+    if (o.newCode && !o.reopen && !s?.pending) throw new Error('Setup is not open. To change settings, run: .\\pb.cmd reconfigure');
     const code = issueSetupCode(configDir, { reopen: o.reopen });
     if (o.reopen) { const st = readSetupState(configDir)!; st.lastStartError = undefined; writeSetupState(configDir, st); }
     return code;

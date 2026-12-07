@@ -105,7 +105,7 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
   app.post('/api/setup/unlock', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (req, reply) => {
     const { code } = z.object({ code: z.string().min(4).max(40) }).parse(req.body);
     const s = state();
-    if (!checkSetupCode(s, code)) { log('setup.unlock_failed', { ip: req.ip }); throw new SetupHttpError(403, 'That setup code is not right. Get a new one on the server with: .\\pb.ps1 setup-code'); }
+    if (!checkSetupCode(s, code)) { log('setup.unlock_failed', { ip: req.ip }); throw new SetupHttpError(403, 'That setup code is not right. Get a new one on the server with: .\\pb.cmd setup-code'); }
     const token = crypto.randomBytes(32).toString('base64url');
     sessions.set(token, { until: Date.now() + SESSION_HOURS * 3600_000 });
     reply.setCookie(COOKIE, token, { httpOnly: true, secure: true, sameSite: 'strict', path: '/api/setup' });
