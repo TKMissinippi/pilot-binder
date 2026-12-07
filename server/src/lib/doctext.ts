@@ -15,13 +15,17 @@
 //    server. A document that fails is retried a few times and then marked failed; uploads are never held up.
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import fs from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { PDFDocument, PDFName, PDFNumber, PDFOperator, StandardFonts, TextRenderingMode, beginText, endText, popGraphicsState, pushGraphicsState, setFontAndSize, setTextMatrix, setTextRenderingMode, showText } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { offthread } from './offthread.js';
+import { grayPng } from './png.js';
 
 export interface Word { t: string; x: number; y: number; w: number; h: number }   // page points, origin bottom-left
 export interface PageText { w: number; h: number; source: 'pdf' | 'ocr' | 'none'; words: Word[] }
@@ -31,40 +35,105 @@ export const MAX_PAGES = 400;
 export const MAX_ATTEMPTS = 3;
 const MIN_PDF_CHARS = 20;          // fewer than this on a page: treat it as a scan and read its images
 const MIN_IMAGE_SHARE = 0.15;      // images smaller than this share of the page (logos, stamps) are not read
-const MAX_OCR_PIXELS = 24_000_000; // larger page images are halved first (a 600 dpi page reads as well at 300)
+export const MAX_OCR_PIXELS = 5_000_000; // a page is drawn for OCR at no more than this (letter at 200 dpi is 3.7 million, legal 4.8)
 
-// ---------- OCR engine (one tesseract.js worker, created on first use) ----------
+// ---------- OCR engine (Tesseract's WebAssembly build, run in this thread, created on first use) ----------
+// Memory: the hosted beta has 512 MB and a small office server may not have much more, so OCR is kept lean.
+// - The engine runs in the thread that reads the PDFs (the PDF worker, lib/offthread.ts), straight from
+//   tesseract.js-core: no thread of its own, and a page's picture is handed over without being copied between
+//   threads. Every job that reads pictures runs in that worker, so the server has one engine and one copy of the
+//   language model. (Each thread with its own engine and PDF reader ran the beta out of memory.)
+// - The LSTM-only English model (4.0.0_best_int): the engine only ever reads with LSTM, and the default 4.0.0 file
+//   also carries the old engine's data, which cost about 90 MB more to load and was never used.
+// - The engine is shut down after OCR_IDLE_MS without work, which gives back its WebAssembly memory (that memory only
+//   grows while it runs). Starting it again takes about a second.
+// - Pages are drawn for OCR at no more than MAX_OCR_PIXELS (see images() in eachPdfPage).
+// Reading a page blocks this thread for a second or two; in the PDF worker that is what it is for.
 const require = createRequire(import.meta.url);
-type TWorker = { recognize: (img: Buffer, o?: object, out?: object) => Promise<any>; terminate: () => Promise<unknown> };
-let workerP: Promise<TWorker> | null = null;
+type Tess = { mod: any; api: any };
+let engineP: Promise<Tess> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+let idleTimer: NodeJS.Timeout | null = null;
+export const OCR_IDLE_MS = 30_000;
+/** How many times an engine was started, and whether one is running (tests). */
+export const ocrStats = { starts: 0, running: false };
 
-async function engine(): Promise<TWorker> {
-  workerP ??= (async () => {
-    const { createWorker, OEM } = await import('tesseract.js');
-    const eng = require('@tesseract.js-data/eng') as { langPath: string };
-    // langPath is a folder inside the app: the language data is read from disk, never downloaded.
-    // errorHandler: a job the engine refuses (an image it cannot decode) still rejects that job's promise, and the
-    // error is not also thrown from the worker's message handler, where nothing can catch it and the server stops.
-    return createWorker('eng', OEM.LSTM_ONLY, { langPath: eng.langPath, gzip: true, cacheMethod: 'none', errorHandler: () => {} }) as Promise<TWorker>;
+/** The folder of the English model: LSTM only, read from disk inside the app, never downloaded. */
+export function ocrLangPath(): string {
+  const eng = require('@tesseract.js-data/eng') as { langPath: string };
+  const lean = `${eng.langPath}_best_int`;
+  return fs.existsSync(path.join(lean, 'eng.traineddata.gz')) ? lean : eng.langPath;
+}
+
+async function engine(): Promise<Tess> {
+  engineP ??= (async () => {
+    // The engine and its feature check come with tesseract.js (its own dependencies).
+    const tjs = createRequire(require.resolve('tesseract.js/package.json'));
+    const { simd, relaxedSimd } = tjs('wasm-feature-detect') as { simd: () => Promise<boolean>; relaxedSimd: () => Promise<boolean> };
+    const build = (await relaxedSimd()) ? 'tesseract-core-relaxedsimd-lstm' : (await simd()) ? 'tesseract-core-simd-lstm' : 'tesseract-core-lstm';
+    const mod = await tjs(`tesseract.js-core/${build}`)({ TesseractProgress() {} });
+    mod.FS.writeFile('/eng.traineddata', zlib.gunzipSync(fs.readFileSync(path.join(ocrLangPath(), 'eng.traineddata.gz'))));
+    const api = new mod.TessBaseAPI();
+    const status = api.Init('/', 'eng', 1); // 1: LSTM only
+    mod.FS.unlink('/eng.traineddata');      // loaded: the file's copy is not needed
+    if (status === -1) throw new Error('The OCR engine could not start.');
+    ocrStats.starts++;
+    ocrStats.running = true;
+    return { mod, api };
   })();
-  try { return await workerP; } catch (e) { workerP = null; throw e; }
+  try { return await engineP; } catch (e) { engineP = null; throw e; }
 }
 export async function closeOcr() {
-  const w = workerP; workerP = null;
-  if (w) await (await w).terminate().catch(() => {});
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  const e = engineP; engineP = null;
+  ocrStats.running = false;
+  if (e) { try { const t = await e; t.api.End(); t.api.delete?.(); } catch { /* it failed to start or broke: nothing to stop */ } }
 }
 
-interface OcrWord { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
+export interface OcrWord { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }
+export interface OcrResult { words: OcrWord[]; confidence: number }
+
+/** The words of Tesseract's TSV answer (level 5 rows: left, top, width, height, confidence, text). */
+function tsvWords(tsv: string): OcrWord[] {
+  const out: OcrWord[] = [];
+  for (const line of tsv.split('\n')) {
+    const c = line.split('\t');
+    if (c[0] !== '5' || c.length < 12) continue;
+    const text = c.slice(11).join('\t'), conf = Number(c[10]);
+    if (!text.trim() || !(conf > 30)) continue;
+    const x0 = Number(c[6]), y0 = Number(c[7]);
+    out.push({ text, confidence: conf, bbox: { x0, y0, x1: x0 + Number(c[8]), y1: y0 + Number(c[9]) } });
+  }
+  return out;
+}
+
 /** Reads one image (any format Leptonica reads: JPEG, PNG, PNM). One at a time, in order. */
-function ocr(img: Buffer): Promise<{ words: OcrWord[]; confidence: number }> {
+function ocr(img: Buffer): Promise<OcrResult> {
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  waiting++;
   const run = queue.then(async () => {
-    const w = await engine();
-    const r = await w.recognize(img, {}, { blocks: true, text: false });
-    const words: OcrWord[] = (r.data.blocks ?? []).flatMap((b: any) => b.paragraphs.flatMap((p: any) => p.lines.flatMap((l: any) => l.words)));
-    return { words: words.filter((x) => x.text.trim() && x.confidence > 30), confidence: r.data.confidence as number };
+    const t = await engine();
+    try {
+      t.mod.FS.writeFile('/input', img);
+      if (t.api.SetImageFile(1, 0) === 1) throw Object.assign(new Error('The OCR engine could not read this picture.'), { statusCode: 422 });
+      t.api.Recognize(null);
+      const r = { words: tsvWords(t.api.GetTSVText(0)), confidence: t.api.MeanTextConf() as number };
+      t.api.Clear();
+      return r;
+    } catch (e) {
+      // A picture the engine choked on may have left it in a bad state: start a fresh one for the next picture.
+      if (!(e as any).statusCode) await closeOcr();
+      throw e;
+    } finally {
+      try { t.mod.FS.unlink('/input'); } catch { /* not written */ }
+    }
   });
-  queue = run.catch(() => {});
+  queue = run.catch(() => {}).finally(() => {
+    if (--waiting > 0 || !engineP) return;
+    idleTimer = setTimeout(() => { idleTimer = null; if (!waiting) void closeOcr().then(releaseDrawn); }, OCR_IDLE_MS);
+    idleTimer.unref();
+  });
   return run;
 }
 
@@ -86,11 +155,18 @@ export type M = [number, number, number, number, number, number];
 export const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 export const apply = (m: M, u: number, v: number) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
 
-const pgmOf = (gray: Buffer, w: number, h: number) => ({ pgm: Buffer.concat([Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1'), gray]), gray, w, h });
+/** An empty 8-bit greyscale PNM (P5) of w x h, which tesseract reads directly; gray is its pixels, in the same memory
+ *  (no second copy of the page). */
+export function newPgm(w: number, h: number): { pgm: Buffer; gray: Buffer; w: number; h: number } {
+  const head = Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1');
+  const pgm = Buffer.alloc(head.length + w * h);
+  head.copy(pgm);
+  return { pgm, gray: pgm.subarray(head.length), w, h };
+}
 
 // A scanned page is drawn at the resolution of its own scan (its sharpest image), within these limits.
 const MIN_RENDER_DPI = 150;
-const MAX_RENDER_DPI = 300;
+const MAX_RENDER_DPI = 200;
 const DEFAULT_RENDER_DPI = 200;  // a page with no pictures (drawn shapes, outlined text)
 
 /** Words of OCR'd image pixels mapped onto the page through the image's transform. */
@@ -110,7 +186,23 @@ function getObj(page: any, id: string): Promise<any> {
   });
 }
 
-/** A picture of a scanned page in greyscale (also as PGM for OCR); ctm places its unit square on the page. */
+// Memory: drawing a page leaves large blocks behind that are not JavaScript objects: the copy of the canvas's pixels
+// (34 MB for a letter page at 300 dpi) and the images pdf.js decoded. Node only gives such a block back when its
+// garbage collector next runs a full pass and the event loop has turned once, and with a JavaScript heap as small as
+// the PDF worker's (20 MB) a full pass is rare: 80 to 100 MB of pages already read sat in memory during a back-scan,
+// and a standalone read of a 24-page scan grew by 15 MB a page. So a full pass is run after each page is drawn: it
+// takes a few milliseconds on a heap this small, next to seconds of OCR.
+let collect: (() => void) | null | undefined;
+export async function releaseDrawn() {
+  if (collect === undefined) {
+    collect = (globalThis as any).gc ?? null;
+    if (!collect) try { v8.setFlagsFromString('--expose-gc'); collect = vm.runInNewContext('gc') as () => void; } catch { collect = null; }
+  }
+  collect?.();
+  await new Promise((r) => setImmediate(r)); // the blocks themselves are freed on the next turn of the event loop
+}
+
+/** A picture of a scanned page in greyscale (pgm: the same pixels with a PNM header); ctm places its unit square on the page. */
 export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
 /** The picture of a page, and about the scans on it: how many (images covering a good share of the page), how many
  *  of them could not be decoded (a format pdf.js cannot read, or damage), and the resolution the file really holds:
@@ -180,7 +272,17 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
       // way a viewer shows it: every image, mask, layer, colour space, rotation and drawn shape included. Reading
       // images out of the file one by one broke on scans that store a page as layers (copiers' "compact" PDFs: a
       // background picture plus a text layer masked by the text's shape), which came out as black streaks.
+      let drew = false;
+      // Lets go of what pdf.js holds for the page and for the document (fonts are kept), and of the memory itself.
+      // The page's drawing instructions point at images that are then gone: they are asked for again if needed.
+      const letGo = async () => {
+        opsP = null;
+        page.cleanup();
+        await doc.cleanup(true).catch(() => {});
+        await releaseDrawn();
+      };
       const images = async (io: ImagesOptions = {}): Promise<PageImages> => {
+        drew = true;
         const ops = await opList();
         const O = lib.OPS;
         let ctm: M = [1, 0, 0, 1, 0, 0];
@@ -226,21 +328,35 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           context.fillStyle = '#ffffff';
           context.fillRect(0, 0, W, H);
           await page.render({ canvas, canvasContext: context, viewport, background: '#ffffff', ...(io.annotations === false ? { annotationMode: lib.AnnotationMode.DISABLE } : {}) }).promise;
-          const rgba = context.getImageData(0, 0, W, H).data as Uint8ClampedArray;
-          const gray = Buffer.alloc(W * H);
-          for (let i = 0, o = 0; o < gray.length; i += 4, o++) gray[o] = (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) / 1000;
+          // The page is drawn: what pdf.js decoded to draw it (35 MB for a copier's layered page, and 16 MB more
+          // that it keeps for the whole document) is let go before the greyscale copy is made, not after.
+          await letGo();
+          // The greyscale goes straight into the PNM handed to OCR, read off the canvas a band of rows at a time: a
+          // full-page copy of the colour picture would be four times the size of the greyscale (34 MB at 300 dpi).
+          const out = newPgm(W, H);
+          const gray = out.gray;
+          const BAND = Math.max(1, Math.floor((1 << 20) / W)); // about 4 MB of colour at a time
+          for (let y0 = 0, read = 0; y0 < H; y0 += BAND) {
+            const rows = Math.min(BAND, H - y0);
+            const rgba = context.getImageData(0, y0, W, rows).data as Uint8ClampedArray;
+            for (let i = 0, o = y0 * W, end = (y0 + rows) * W; o < end; i += 4, o++) gray[o] = (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) / 1000;
+            // The bands already read are only given back by a full pass too (see releaseDrawn): one every 16 MB.
+            if ((read += rgba.length) >= 16 << 20 && y0 + BAND < H) { read = 0; await releaseDrawn(); }
+          }
           // Where the picture sits on the page: its unit square (origin bottom-left) to page points, through the
           // viewport (which also turns a page saved with /Rotate upright, as a viewer shows it).
           const pt = (x: number, y: number) => viewport.convertToPdfPoint(x, y) as [number, number];
           const p00 = pt(0, H), p10 = pt(W, H), p01 = pt(0, 0);
           const at: M = [p10[0] - p00[0], p10[1] - p00[1], p01[0] - p00[0], p01[1] - p00[1], p00[0], p00[1]];
-          return Object.assign([{ ...pgmOf(gray, W, H), ctm: at }], about);
+          return Object.assign([{ ...out, ctm: at }], about);
         } finally {
           canvases.destroy({ canvas, context });
+          await letGo();
         }
       };
       const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, images });
       page.cleanup();
+      if (drew) await letGo();
       if (go === false) break;
     }
     return total;
@@ -293,29 +409,36 @@ const SIDEWAYS_MARGIN = 10; // how much clearer a turned reading must be to be k
  *  still places it on the page. */
 export function quarterTurn(im: PageImage, turn: 1 | -1 | 2): PageImage {
   const { w, h, gray } = im;
-  if (turn === 2) return { ...pgmOf(Buffer.from(gray).reverse(), w, h), ctm: mul(im.ctm, [-1, 0, 0, -1, 1, 1]) };
-  const out = Buffer.alloc(w * h);
+  if (turn === 2) { const t = newPgm(w, h); gray.copy(t.gray); t.gray.reverse(); return { ...t, ctm: mul(im.ctm, [-1, 0, 0, -1, 1, 1]) }; }
+  const t = newPgm(h, w);
+  const out = t.gray;
   // New image: h wide, w tall.
   for (let y = 0; y < w; y++) for (let x = 0; x < h; x++) {
     out[y * h + x] = turn === 1 ? gray[(h - 1 - x) * w + y] : gray[x * w + (w - 1 - y)];
   }
   // Unit square of the turned image to the unit square of the original, then the original's transform.
   const r: M = turn === 1 ? [0, 1, -1, 0, 1, 0] : [0, -1, 1, 0, 0, 1];
-  return { ...pgmOf(out, h, w), ctm: mul(im.ctm, r) };
+  return { ...t, ctm: mul(im.ctm, r) };
 }
+
+// Memory: a page's picture goes to the OCR engine as a PNG, not as the PGM itself. On its way the picture is copied
+// four times (PDF worker to server, tesseract.js's own copy, server to the engine's thread, and into the engine's
+// file system), and those copies wait for each thread's garbage collector: 30 to 50 MB of them sat in memory during a
+// back-scan. A scanned page packs to a twentieth of its size in about 5 ms, and the engine reads the very same pixels.
+const forOcr = (im: PageImage) => grayPng(im.gray, im.w, im.h, 1);
 
 export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; confidence: number | null }> {
   const words: Word[] = [];
   const conf: number[] = [];
   for (const im of images) {
-    let r = await ocr(im.pgm), used = im;
+    let r = await ocr(forOcr(im)), used = im;
     // A landscape certificate scanned on a portrait page, or a page fed upside down, reads as noise. When a page reads
     // poorly, it is also read turned a quarter each way and upside down, and the clearest reading is kept (words are
     // still placed on the page as scanned).
     if (r.confidence < SIDEWAYS_BELOW) {
       for (const turn of [1, -1, 2] as const) {
         const t = quarterTurn(im, turn);
-        const rt = await ocr(t.pgm);
+        const rt = await ocr(forOcr(t));
         if (rt.words.length && rt.confidence > r.confidence + SIDEWAYS_MARGIN) { r = rt; used = t; }
       }
     }
