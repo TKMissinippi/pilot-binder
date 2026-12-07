@@ -24,6 +24,7 @@ import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
 import { eachPdfPage, ocrImages, closeOcr, type PdfPage, type PageImage, type PageText } from './doctext.js';
 import { shrink, inkShare, grayPng } from './png.js';
 import { breathe } from './pace.js';
+import { offthread } from './offthread.js';
 import { SECTION_ORDER } from './sections.js';
 
 // jsqr is a CommonJS bundle; under Node's ESM loader its default export is the function itself.
@@ -32,6 +33,8 @@ const jsQR = ((jsQRModule as any).default ?? jsQRModule) as (data: Uint8ClampedA
 export const BATCH_MAX_BYTES = 300 * 1024 * 1024;
 export const BATCH_MAX_PAGES = 1500;
 export const MAX_ATTEMPTS = 3;
+/** Pages read in one go in the PDF worker before other PDF jobs get a turn. */
+export const PAGES_AT_A_TIME = 10;
 const BLANK_INK = 0.0003;         // a page with no words and less than 0.03% dark pixels is a blank back (a lone signature is more)
 
 // ---------- Separator codes ----------
@@ -176,6 +179,28 @@ export async function readPage(p: PdfPage, o: { ocr?: boolean } = {}): Promise<R
   return { kind: 'content', text: { w: p.w, h: p.h, source: r.words.length ? 'ocr' : 'none', words: r.words }, confidence: r.confidence, thumb };
 }
 
+/** One page of a back-scan as read, or the reason it could not be read (it is then kept as a page to check by eye). */
+export interface ScanPage { n: number; total: number; page: ReadPage; error?: string }
+
+/** Reads a back-scan's pages from page `from`, one at a time, and hands each to onPage as soon as it is read (so it
+ *  is saved, and a restart carries on from there). Runs in the PDF worker (lib/offthread.ts). */
+export async function readScanPages(data: Buffer, o: { from: number; count?: number; ocr?: boolean }, onPage: (p: ScanPage) => void | boolean): Promise<{ total: number; tooMany: boolean; last: number }> {
+  let tooMany = false;
+  let last = o.from - 1;
+  const total = await eachPdfPage(data, async (p) => {
+    if (p.total > BATCH_MAX_PAGES) { tooMany = true; return false; }
+    last = p.n;
+    let pg: ScanPage;
+    try { pg = { n: p.n, total: p.total, page: await readPage(p, { ocr: o.ocr }) }; } catch (e) {
+      // One unreadable page does not hold up the binder: it is kept as a page with no text, to be checked by eye.
+      pg = { n: p.n, total: p.total, page: { kind: 'content', thumb: null }, error: String((e as Error).message ?? e).slice(0, 300) };
+    }
+    if (onPage(pg) === false) return false; // stopped (on the main thread, when the worker is turned off)
+    await breathe();
+  }, { from: o.from, maxPages: o.count ? Math.min(BATCH_MAX_PAGES, o.from + o.count - 1) : BATCH_MAX_PAGES });
+  return { total, tooMany, last };
+}
+
 // ---------- Stored batches ----------
 const packText = (key: Buffer, t: PageText) => encryptBuffer(key, zlib.gzipSync(JSON.stringify(t))).toString('base64');
 export const unpackText = (key: Buffer, enc: string): PageText => JSON.parse(zlib.gunzipSync(decryptBuffer(key, Buffer.from(enc, 'base64'))).toString('utf8'));
@@ -257,6 +282,8 @@ export interface BackscanWorker { kick(): void; runOnce(): Promise<boolean>; sto
 export function startBackscanWorker(deps: { db: DB; key: Buffer; files: BatchFiles; log?: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }; idleMs?: number; autostart?: boolean; closeOcrOnStop?: boolean; ocr?: boolean }): BackscanWorker {
   const { db, key, files } = deps;
   let stopped = false;
+  let stop!: () => void;
+  const stopping = new Promise<void>((r) => { stop = r; });
   let busy: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
   const savePage = db.prepare(`INSERT INTO backscan_pages (batch_id, n, kind, pilot_id, section_id, words, confidence, text_enc, thumb_enc) VALUES (?,?,?,?,?,?,?,?,?)
@@ -268,28 +295,35 @@ export function startBackscanWorker(deps: { db: DB; key: Buffer; files: BatchFil
     const b = db.prepare("SELECT id, sha256, read_pages FROM backscan_batches WHERE state = 'reading' ORDER BY id LIMIT 1").get() as { id: number; sha256: string; read_pages: number } | undefined;
     if (!b) return false;
     try {
+      // The pages are read in the PDF worker, off this thread and with the server's one PDF reader (lib/offthread.ts);
+      // each page is saved here as soon as it is read.
+      // Read in runs of PAGES_AT_A_TIME, so other PDF jobs get their turn in between (lib/offthreadWorker.ts).
       const data = files.read(b.id, b.sha256);
-      let tooMany = false;
-      const total = await eachPdfPage(data, async (p) => {
-        if (stopped) return false;
-        if (p.total > BATCH_MAX_PAGES) { tooMany = true; return false; }
-        let r: ReadPage;
-        try { r = await readPage(p, { ocr: deps.ocr }); } catch (e) {
-          // One unreadable page does not hold up the binder: it is kept as a page with no text, to be checked by eye.
-          deps.log?.error({ batchId: b.id, page: p.n, err: String((e as Error).message ?? e).slice(0, 300) }, 'back-scan page could not be read');
-          r = { kind: 'content', thumb: null };
-        }
-        const pilotId = r.sep && r.sep.kind !== 'break' ? r.sep.pilotId : null;
-        const sectionId = r.sep?.kind === 'section' ? r.sep.sectionId : null;
-        const words = r.text?.words.length ?? 0;
-        db.transaction(() => {
-          savePage.run(b.id, p.n, r.kind, pilotId, sectionId, words, r.confidence == null ? null : Math.round(r.confidence),
-            words ? packText(key, r.text!) : null, r.thumb ? encryptBuffer(key, r.thumb).toString('base64') : null);
-          db.prepare('UPDATE backscan_batches SET pages = ?, read_pages = ? WHERE id = ?').run(p.total, p.n, b.id);
-        })();
+      let from = b.read_pages + 1;
+      let done: { total: number; tooMany: boolean; last: number } | null = null;
+      for (;;) {
+        const job = offthread('readScanPages', data, { from, count: PAGES_AT_A_TIME, ocr: deps.ocr }, (pg: ScanPage) => {
+          if (stopped) return false;
+          const r = pg.page;
+          if (pg.error) deps.log?.error({ batchId: b.id, page: pg.n, err: pg.error }, 'back-scan page could not be read');
+          const pilotId = r.sep && r.sep.kind !== 'break' ? r.sep.pilotId : null;
+          const sectionId = r.sep?.kind === 'section' ? r.sep.sectionId : null;
+          const words = r.text?.words.length ?? 0;
+          db.transaction(() => {
+            savePage.run(b.id, pg.n, r.kind, pilotId, sectionId, words, r.confidence == null ? null : Math.round(r.confidence),
+              words ? packText(key, r.text!) : null, r.thumb ? encryptBuffer(key, r.thumb).toString('base64') : null);
+            db.prepare('UPDATE backscan_batches SET pages = ?, read_pages = ? WHERE id = ?').run(pg.total, pg.n, b.id);
+          })();
+        });
+        job.catch(() => {});
+        // Shutting down does not wait for the rest of the scan: what was read is saved, and a restart carries on.
+        done = await Promise.race([job, stopping.then(() => null)]);
+        if (stopped || !done) return false;
+        if (done.tooMany || done.last >= Math.min(done.total, BATCH_MAX_PAGES) || done.last < from) break;
+        from = done.last + 1;
         await breathe();
-      }, { from: b.read_pages + 1, maxPages: BATCH_MAX_PAGES });
-      if (stopped) return false;
+      }
+      const { total, tooMany } = done;
       if (tooMany) {
         db.prepare("UPDATE backscan_batches SET state = 'failed', pages = ?, last_error = ? WHERE id = ?").run(total, `It has ${total} pages; at most ${BATCH_MAX_PAGES} can be read at once. Scan it in smaller parts.`, b.id);
         return true;
@@ -320,6 +354,6 @@ export function startBackscanWorker(deps: { db: DB; key: Buffer; files: BatchFil
   }
   return {
     kick, runOnce,
-    async stop() { stopped = true; if (timer) clearInterval(timer); await busy; if (deps.closeOcrOnStop) await closeOcr(); },
+    async stop() { stopped = true; stop(); if (timer) clearInterval(timer); await busy; if (deps.closeOcrOnStop) await closeOcr(); },
   };
 }

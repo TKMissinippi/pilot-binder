@@ -13,6 +13,10 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production PB_DATA_DIR=/data PB_BACKUP_DIR=/backups PB_HOST=0.0.0.0 PB_PORT=8443
+# Memory (the beta has 512 MB): glibc's allocator otherwise keeps freed memory per thread and hands little of it back,
+# so a server whose PDF and OCR threads come and go only ever grew. Two arenas and a fixed mmap threshold let big
+# buffers (page pictures, decoded PDFs) go back to the system when they are freed.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 WORKDIR /app
 COPY --from=build /src/node_modules ./node_modules
 COPY --from=build /src/server/dist ./server/dist
