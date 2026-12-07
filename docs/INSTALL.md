@@ -70,7 +70,9 @@ Then sign in as the administrator and open **Server health** (bottom of the menu
 
 Then open **Admin tools, Go-live checklist**: what must be in place before real pilot records go in (two-step sign-in, the off-site copy, the virus scan, the master key copies checked by two people, a restore drill, the outside security test, and the tests on real phones). Items for IT have a ready-made message to copy.
 
-Next for Flight Ops: **Import spreadsheet** (the Training Master), then **Users and access**.
+**The training setup is already there.** On its first start a new install takes in `deploy\training-setup.json`, the training setup made on the beta: the licences, certificates and training with who needs each, the essential (CARs) list, validity rules, kinds, tags and positions, the binder layout, check forms with their PDFs, reminders and access levels. No pilots, staff accounts, records or documents come with it. It happens once; after that, your own changes stay. To carry later changes over from the beta, open **Admin tools, Training setup** on the beta, press **Export training setup**, then on this server choose the file under **Import**: it shows what will change before anything is saved, and importing the same file twice changes nothing.
+
+Next for Flight Ops: **Import spreadsheet** (pilots and their dates from the Training Master), then **Users and access**.
 
 ### Where the settings live
 

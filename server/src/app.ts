@@ -19,6 +19,7 @@ import { MAX_BYTES } from './lib/documents.js';
 import { authRoutes } from './routes/auth.js';
 import { adminRoutes } from './routes/admin.js';
 import { layoutRoutes } from './routes/layout.js';
+import { trainingSetupRoutes } from './routes/trainingSetup.js';
 import { pilotRoutes } from './routes/pilots.js';
 import { recordRoutes } from './routes/records.js';
 import { overviewRoutes } from './routes/overview.js';
@@ -166,6 +167,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(authRoutes, { prefix: '/api' });
   await app.register(adminRoutes, { prefix: '/api' });
   await app.register(layoutRoutes, { prefix: '/api' });
+  await app.register(trainingSetupRoutes, { prefix: '/api' });
   await app.register(pilotRoutes, { prefix: '/api' });
   await app.register(recordRoutes, { prefix: '/api' });
   await app.register(overviewRoutes, { prefix: '/api' });

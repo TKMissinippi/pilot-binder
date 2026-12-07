@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (training setup in a clean install, Taiyo, 7 December)
+- **A new install starts with the beta's training setup.** The licences, certificates and training (with their tags, kinds, validity rules, essential flags, descriptions and order), tags and positions, the binder layout, check forms with their PDFs, reminders, access levels and the training settings come with the release as `deploy/training-setup.json`, and are taken in once on the first start. No demo pilots, staff accounts, records, documents or submissions, and no sign-in or security settings.
+- **Admin tools, Training setup.** Export downloads the whole training setup as one file; Import shows what a file would add or change and saves only when asked. Matched by name, so importing the same file twice changes nothing, and nothing is ever deleted. Each export and import is in the audit log.
+
 ### Fixed (test install on a Windows PC, Taiyo, 7 December)
 - **Removing a zip install.** An install made with install.cmd from the release zip has no Installed apps entry. The new `app\deploy\windows\uninstall.cmd` removes it (keeping the data unless `-DeleteData`), install.cmd prints that command at the end, and INSTALL.md explains it.
 - **Choosing the temporary certificate again no longer makes a new one.** Setup kept making a fresh self-signed certificate, so a browser that had already accepted the old one could refuse the page with no way past. It now keeps the one on disk while it still covers the address and has 90 days or more left.
