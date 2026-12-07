@@ -21,6 +21,7 @@ import { buildApp } from '../../server/src/app.js';
 import { memoryMailer } from '../../server/src/lib/mailer.js';
 import { LocalStore } from '../../server/src/storage/local.js';
 import { seedDemo } from '../../server/src/lib/demo.js';
+import { updateSettings } from '../../server/src/lib/settings.js';
 import { writeY4m, scenePixels } from './fake-video';
 import { desks, card, type SceneOpts } from '../test/scenes';
 
@@ -316,7 +317,17 @@ await check('a document-type item asks for the printed expiry and refuses to sen
   await page.getByText('Enter the expiry date printed on the document.').waitFor();
 });
 
-await check('my information: a phone number saves at once; date of birth goes to approval', async () => {
+await check('my information: pilots see only how current they are, so no personal details and no editing', async () => {
+  await page.goto('/pilot/me');
+  await page.getByTestId('details-at-office').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Edit' }).count(), 0, 'no Edit button');
+  assert.equal(await page.getByText('Passport number').count(), 0, 'no personal details');
+  await shot(page, '10a-my-info-currency-only');
+  assert.equal((await page.request.get('/api/my/profile')).status(), 403);
+});
+
+await check('my information (currency only turned off): a phone number saves at once; date of birth goes to approval', async () => {
+  updateSettings(db, { pilotsCurrencyOnly: false });
   await page.goto('/pilot/me');
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Phone', { exact: true }).fill('306-555-0142');
@@ -328,6 +339,7 @@ await check('my information: a phone number saves at once; date of birth goes to
   await shot(page, '10-profile');
   const pend = db.prepare("SELECT field FROM profile_changes WHERE pilot_id = ? AND status = 'pending'").all(pilot.pid) as { field: string }[];
   assert.deepEqual(pend.map((p) => p.field), ['dob']);
+  updateSettings(db, { pilotsCurrencyOnly: true });
 });
 
 await check('reminders: unread badge, open one, mark all read', async () => {
