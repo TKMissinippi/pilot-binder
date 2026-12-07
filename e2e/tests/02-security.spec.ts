@@ -23,7 +23,8 @@ test.describe('requests', () => {
   test('pages carry strict security headers', async ({ request }) => {
     const r = await request.get(`${BASE}/`);
     const h = r.headers();
-    expect(h['strict-transport-security']).toMatch(/max-age=\d{7,}/);
+    // This test server uses a self-signed certificate: no HSTS until a real one is in (server/src/app.ts).
+    expect(h['strict-transport-security']).toBeUndefined();
     expect(h['content-security-policy']).toMatch(/default-src 'self'/);
     expect(h['content-security-policy']).toMatch(/frame-ancestors 'self'|frame-ancestors 'none'/);
     expect(h['x-content-type-options']).toBe('nosniff');

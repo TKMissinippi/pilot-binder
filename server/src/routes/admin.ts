@@ -742,7 +742,7 @@ export async function adminRoutes(app: FastifyInstance) {
   });
   app.post('/key-copies', async (req) => {
     g.allow(req, 'settings.manage');
-    const b = z.object({ where: z.string().min(3).max(500), people: z.string().min(3).max(200) }).strict().parse(req.body);
+    const b = z.object({ where: z.string().trim().min(3, 'Fill in where the two copies are kept.').max(500), people: z.string().trim().min(3, 'Fill in who can get to the copies.').max(200) }).strict().parse(req.body);
     const rec = { ...b, fingerprint: keyFingerprint(key), at: nowIso(), by: req.actor!.name, byId: req.actor!.id }; // a new confirmation needs a new second check (routes/golive.ts)
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('key.copies', ?)").run(JSON.stringify(rec));
     g.log(req, 'settings.key_copies_confirmed', 'settings', 'key.copies', rec);

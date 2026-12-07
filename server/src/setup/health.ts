@@ -56,7 +56,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
 
   await guard('admin', 'Administrator account', () => {
     const n = (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status IN ('active','invited')").get() as { n: number }).n;
-    return n > 0 ? { status: 'ok', detail: `${n} administrator account${n === 1 ? '' : 's'}.` } : { status: 'fail', detail: 'There is no administrator account.', fix: 'Run .\\pb.ps1 create-admin --email you@company.ca --name "Your Name".' };
+    return n > 0 ? { status: 'ok', detail: `${n} administrator account${n === 1 ? '' : 's'}.` } : { status: 'fail', detail: 'There is no administrator account.', fix: 'Run .\\pb.cmd create-admin --email you@company.ca --name "Your Name".' };
   });
 
   await guard('storage', 'Document storage', async () => {
@@ -101,7 +101,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     if (!cfg.beta && sameDisk(cfg.backupDir, cfg.dataDir)) { status = 'warn'; notes.push(`The backup folder ${cfg.backupDir} is on the same disk as the data.`); }
     const row = db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined;
     const last = row ? JSON.parse(row.value) as { at: string; ok: boolean; error?: string } : null;
-    if (!last) { if (status === 'ok') status = 'warn'; notes.push('No backup has run yet (the first runs tonight, or run .\\pb.ps1 backup now).'); }
+    if (!last) { if (status === 'ok') status = 'warn'; notes.push('No backup has run yet (the first runs tonight, or run .\\pb.cmd backup now).'); }
     else if (!last.ok) { status = 'fail'; notes.push(`The last backup on ${last.at.slice(0, 10)} failed${last.error ? `: ${last.error}` : ''}.`); }
     else if (Date.now() - Date.parse(last.at) > 36 * 3600_000) { status = 'fail'; notes.push(`The last good backup was on ${last.at.slice(0, 10)}.`); }
     else notes.push(`Last backup ${last.at.slice(0, 16).replace('T', ' ')} UTC, checked by a trial restore.`);

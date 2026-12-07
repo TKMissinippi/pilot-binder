@@ -134,7 +134,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
       - name: A backup with the admin tool
         run: |
-          & "$env:ROOT\app\deploy\windows\pb.ps1" backup
+          # pb.cmd, as people run it: it starts pb.ps1 whatever the execution policy.
+          & "$env:ROOT\app\deploy\windows\pb.cmd" backup
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem D:\PBBackups\snapshots
       - name: Upgrade (a newer version over the running one)
@@ -198,6 +199,32 @@ jobs:
         run: |
           $p = Start-Process "kit\PilotBinder-Setup-$env:VERSION-ci.2.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-2.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content "$env:ROOT\install.log" -Tail 25; throw "Upgrade exit code $($p.ExitCode)" }
+      - name: A person without admin rights can start the uninstaller (as Settings > Installed apps does)
+        run: |
+          # Settings starts unins000.exe without admin rights; it then asks for them itself. Before that it must be
+          # able to open its own files, or Windows says "cannot access the specified device, path, or file".
+          $pw = 'Pb-' + [guid]::NewGuid().ToString('N').Substring(0, 16) + '!a1'
+          $sec = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser -Name pbplain -Password $sec -AccountNeverExpires -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group Users -Member pbplain -ErrorAction SilentlyContinue
+          $cred = New-Object System.Management.Automation.PSCredential('pbplain', $sec)
+          $out = 'C:\Users\Public\pb-unelevated.txt'
+          $script = 'C:\Users\Public\pb-unelevated.ps1'
+          Set-Content $script -Value @'
+          param([string]$Root, [string]$Out)
+          $r = @()
+          foreach ($f in 'unins000.exe', 'unins000.dat') {
+            try { [IO.File]::OpenRead((Join-Path $Root $f)).Close(); $r += "$f readable" } catch { $r += "$f NOT readable: $($_.Exception.Message)" }
+          }
+          try { [IO.File]::OpenRead((Join-Path $Root 'install.log')).Close(); $r += 'install.log readable' } catch { $r += 'install.log private' }
+          $r | Set-Content $Out
+          '@
+          Start-Process powershell.exe -Credential $cred -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Root', $env:ROOT, '-Out', $out -WorkingDirectory 'C:\Users\Public' -Wait -LoadUserProfile
+          $res = Get-Content $out
+          $res
+          Remove-LocalUser pbplain
+          if ($res -match 'NOT readable') { throw 'A person without admin rights cannot open the uninstaller.' }
+          if ($res -notcontains 'install.log private') { throw 'install.log should stay readable to admins only.' }
       - name: Uninstall, keeping the data; reinstall picks it up; uninstall removing everything
         run: |
           $next = "$env:VERSION-ci.2"

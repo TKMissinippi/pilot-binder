@@ -80,14 +80,14 @@ async function main() {
 main().catch((e) => {
   console.error(`Pilot Binder failed to start: ${e.message}`);
   // Straight after the setup wizard's Finish, a setting that stops the app from starting reopens the wizard (locked:
-  // a new code is needed, .\pb.ps1 setup-code) showing the error, instead of the service failing in a loop.
+  // a new code is needed, .\pb.cmd setup-code) showing the error, instead of the service failing in a loop.
   try {
     const s = configDir ? readSetupState(configDir) : null;
     if (s && !s.pending && s.completedAt && Date.now() - Date.parse(s.completedAt) < 30 * 60_000) {
       s.pending = true;
       s.lastStartError = String(e.message ?? e).slice(0, 1000);
       writeSetupState(configDir!, s);
-      console.error('The setup wizard is open again to fix this. Get a setup code on the server with: .\\pb.ps1 setup-code');
+      console.error('The setup wizard is open again to fix this. Get a setup code on the server with: .\\pb.cmd setup-code');
     }
   } catch { /* keep the original error */ }
   process.exit(1);

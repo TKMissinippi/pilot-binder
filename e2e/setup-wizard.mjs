@@ -102,7 +102,7 @@ try {
   step('HTTPS certificate (temporary, made on the server)');
   await page.getByRole('heading', { name: 'HTTPS certificate', exact: true }).waitFor();
   await page.getByLabel(/temporary self-signed/).check();
-  await page.getByRole('button', { name: 'Make the temporary certificate' }).click();
+  await page.getByRole('button', { name: 'Use the temporary certificate' }).click();
   await page.getByRole('heading', { name: 'Microsoft 365', exact: true }).waitFor();
 
   step('Microsoft 365: shows the automatic option, then "Not now" (CI has no tenant)');
