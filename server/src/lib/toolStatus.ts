@@ -37,7 +37,10 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   out['/validity-rules'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM validity_rules WHERE fixed IS NULL'), 'company rule')} · 5 fixed`, tone: null };
   out['/requirements'] = { text: `${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined' AND category = 'Position'"), 'position')} · ${plural(n(db, "SELECT COUNT(*) n FROM audit_log WHERE action = 'tag.requirements_changed'"), 'change')} saved`, tone: null };
   const lastLayout = db.prepare("SELECT at, action FROM audit_log WHERE action IN ('binder.layout_changed', 'binder.layout_reset') ORDER BY id DESC LIMIT 1").get() as { at: string; action: string } | undefined;
-  out['/binder-layout'] = { text: lastLayout?.action === 'binder.layout_changed' ? `Company order, changed ${day(lastLayout.at)}` : 'Training Master order', tone: null };
+  const customLayout = !!db.prepare('SELECT 1 FROM sections WHERE sort IS NOT NULL UNION ALL SELECT 1 FROM training_items WHERE sort IS NOT NULL LIMIT 1').get();
+  out['/binder-layout'] = { text: lastLayout?.action === 'binder.layout_changed' ? `Company order, changed ${day(lastLayout.at)}` : customLayout && lastLayout?.action !== 'binder.layout_reset' ? 'Company order' : 'Training Master order', tone: null };
+  const lastSetup = db.prepare("SELECT at, action FROM audit_log WHERE action IN ('training_setup.imported', 'training_setup.exported') ORDER BY id DESC LIMIT 1").get() as { at: string; action: string } | undefined;
+  out['/training-setup'] = { text: lastSetup ? `${lastSetup.action === 'training_setup.imported' ? 'Imported' : 'Exported'} ${day(lastSetup.at)}` : 'Not imported or exported yet', tone: null };
   out['/training'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM training_items WHERE active = 1'), 'item')} in use`, tone: null };
   out['/integrations'] = aerostudies(db);
   const published = n(db, "SELECT COUNT(*) n FROM form_templates WHERE status = 'published'");

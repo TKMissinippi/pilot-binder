@@ -8,6 +8,7 @@ import { buildApp } from './app.js';
 import { startScheduler } from './jobs/scheduler.js';
 import { VERSION } from './version.js';
 import { prepareBeta } from './demo/beta.js';
+import { applyShippedBundle } from './lib/setupBundle.js';
 import { startTextWorker } from './lib/doctext.js';
 import { startBackscanWorker } from './lib/backscan.js';
 import { startAeroSync } from './integrations/aerostudies/sync.js';
@@ -36,6 +37,8 @@ async function main() {
     throw new Error('Refusing to listen on a network address without TLS. Set PB_TLS_CERT/PB_TLS_KEY, or put the reverse proxy in front (PB_TRUST_PROXY=true, PB_HOST=127.0.0.1).');
   const ctx = makeContext(cfg);
   if (cfg.beta && await prepareBeta(ctx)) console.log('Beta: demo data seeded on this fresh disk.');
+  // A new install starts with the training setup made on the beta (deploy/training-setup.json), once, before anyone signs in.
+  applyShippedBundle(ctx.db, ctx.key, { beta: !!cfg.beta, log: (m) => console.log(m) });
   const app = await buildApp(ctx);
   const check = await ctx.docs.store.check();
   app.log.info({ version: VERSION, storage: cfg.storage.kind, storeCheck: check, auth: cfg.authModes }, 'Pilot Binder starting');
