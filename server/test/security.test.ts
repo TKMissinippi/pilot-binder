@@ -9,8 +9,9 @@ import { testApp, pdfBytes, PW } from './helpers/app.js';
 import { totpAt } from '../src/security/totp.js';
 import { pdfActiveContent } from '../src/lib/scan.js';
 import { safeReturnTo } from '../src/security/entra.js';
-import { parseTrustProxy } from '../src/config.js';
-import { redactUrl } from '../src/app.js';
+import { parseTrustProxy, masterKeyFromText } from '../src/config.js';
+import { redactUrl, ownLoopbackOrigin, servesTemporaryCertificate } from '../src/app.js';
+import { selfSignedCertificate } from '../src/setup/x509.js';
 import { collectSecurityAlerts } from '../src/lib/securityAlerts.js';
 import { audit } from '../src/security/audit.js';
 import { updateSettings } from '../src/lib/settings.js';
@@ -162,6 +163,41 @@ describe('headers', () => {
     expect(r.headers['strict-transport-security']).toMatch(/max-age=31536000/);
     expect(r.headers['x-content-type-options']).toBe('nosniff');
     expect(r.headers['cache-control']).toBe('no-store');
+  });
+});
+
+describe('stored copies of the master key', () => {
+  it('reads the bare key and the file setup downloads, as they are', () => {
+    const key = Buffer.alloc(32, 7), b64 = key.toString('base64');
+    expect(masterKeyFromText(`${b64}\n`)?.equals(key)).toBe(true);
+    const downloaded = `Pilot Binder master key for breadloaf (2026-12-06)\r\nKeep this in the company password vault, and a sealed copy offline. Never email it.\r\nWithout it, the database, the server copy of documents and every backup are unreadable.\r\n\r\n${b64}\r\n`;
+    expect(masterKeyFromText(downloaded)?.equals(key)).toBe(true);
+    expect(masterKeyFromText('not a key')).toBeNull();
+    expect(masterKeyFromText(Buffer.alloc(16).toString('base64'))).toBeNull();
+    expect(masterKeyFromText(`${b64}\n${Buffer.alloc(32, 8).toString('base64')}`)).toBeNull(); // two different keys: which one?
+  });
+});
+
+describe('the server\'s own machine and temporary certificates', () => {
+  it('accepts its own loopback address only from the same machine and port', () => {
+    expect(ownLoopbackOrigin('https://localhost:8443', 8443, '127.0.0.1')).toBe(true);
+    expect(ownLoopbackOrigin('https://127.0.0.1:8443', 8443, '::1')).toBe(true);
+    expect(ownLoopbackOrigin('https://[::1]:8443', 8443, '::ffff:127.0.0.1')).toBe(true);
+    expect(ownLoopbackOrigin('https://localhost:8443', 8443, '10.0.0.5')).toBe(false); // another computer
+    expect(ownLoopbackOrigin('https://localhost:9000', 8443, '127.0.0.1')).toBe(false); // another program on the server
+    expect(ownLoopbackOrigin('http://localhost:8443', 8443, '127.0.0.1')).toBe(false);
+    expect(ownLoopbackOrigin('https://evil.example:8443', 8443, '127.0.0.1')).toBe(false);
+    expect(ownLoopbackOrigin('https://localhost.evil.example:8443', 8443, '127.0.0.1')).toBe(false);
+    expect(ownLoopbackOrigin('null', 8443, '127.0.0.1')).toBe(false);
+  });
+
+  it('knows a self-signed certificate from a real one', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-hsts-'));
+    const crt = path.join(dir, 'c.crt');
+    fs.writeFileSync(crt, selfSignedCertificate({ commonName: 'breadloaf', names: ['breadloaf'], days: 90 }).certPem);
+    expect(servesTemporaryCertificate({ tlsCert: crt })).toBe(true);
+    expect(servesTemporaryCertificate({ tlsPfx: 'company.pfx' })).toBe(false);
+    expect(servesTemporaryCertificate({})).toBe(false);
   });
 });
 

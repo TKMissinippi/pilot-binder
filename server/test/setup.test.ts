@@ -14,6 +14,7 @@ import { parseEnv, writeEnvFile, readEnvFile, readSecrets, writeSecrets, readSet
 import { buildEnv, neededSecrets } from '../src/setup/plan.js';
 import { initConfig } from '../src/setup/init.js';
 import { buildSetupApp } from '../src/setup/server.js';
+import { reusableSelfSigned } from '../src/setup/routes.js';
 import { loadConfig } from '../src/config.js';
 import { probeFolder, judgeCertificate } from '../src/setup/probes.js';
 import { exchangeScript } from '../src/setup/m365.js';
@@ -304,6 +305,24 @@ describe('the setup wizard, from the setup code to Finish', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.verdict.ok).toBe(true);
     expect((await call('POST', '/api/setup/tls/selfsigned')).body.info.names).toContain('binder.contoso.ca');
+    // Choosing the temporary certificate again keeps the one browsers already accepted, instead of making a new one.
+    const crt = path.join(configDir, 'tls', 'selfsigned.crt');
+    const before = fs.readFileSync(crt, 'utf8');
+    expect((await call('POST', '/api/setup/tls/selfsigned')).status).toBe(200);
+    expect(fs.readFileSync(crt, 'utf8')).toBe(before);
+  });
+
+  it('reuses a temporary certificate only when it still fits', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-reuse-'));
+    const crt = path.join(dir, 'c.crt'), keyFile = path.join(dir, 'c.key');
+    expect(reusableSelfSigned(crt, keyFile, ['localhost'])).toBe(false); // nothing there yet
+    const c = selfSignedCertificate({ commonName: 'breadloaf', names: ['breadloaf', 'localhost', '127.0.0.1'], days: 825 });
+    fs.writeFileSync(crt, c.certPem); fs.writeFileSync(keyFile, c.keyPem);
+    expect(reusableSelfSigned(crt, keyFile, ['breadloaf', 'localhost', '127.0.0.1'])).toBe(true);
+    expect(reusableSelfSigned(crt, keyFile, ['binder.contoso.ca', 'localhost'])).toBe(false); // the address changed
+    expect(reusableSelfSigned(crt, keyFile, ['breadloaf'], new Date(Date.now() + 800 * 86_400_000))).toBe(false); // nearly expired
+    fs.writeFileSync(keyFile, selfSignedCertificate({ commonName: 'x', days: 1 }).keyPem);
+    expect(reusableSelfSigned(crt, keyFile, ['breadloaf'])).toBe(false); // key does not match
   });
 
   it('connects Microsoft 365 for IT: sign-in, app registrations, consent, the site and a write test', async () => {

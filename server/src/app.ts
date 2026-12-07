@@ -33,6 +33,7 @@ import { backupHealth } from './lib/backupRun.js';
 import { registerBeta } from './demo/beta.js';
 import { healthRoutes, serveCustomLogo } from './setup/healthRoutes.js';
 import { goLiveRoutes } from './routes/golive.js';
+import { describeCertificate } from './setup/x509.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
 
@@ -63,6 +64,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   const secureCookies = !cfg.devInsecureCookies;
   const cookieName = SESSION_COOKIE(secureCookies);
   const publicOrigin = new URL(door ? cfg.signDoor!.url : cfg.publicUrl).origin;
+  const listenPort = door ? cfg.signDoor!.port : cfg.port;
 
   if (door) {
     app.addHook('onRequest', async (req, reply) => {
@@ -81,7 +83,9 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
         workerSrc: ["'self'"], manifestSrc: ["'self'"],
       },
     },
-    hsts: { maxAge: 31536000, includeSubDomains: true },
+    // Only once the server has a real certificate: a browser told to insist on HTTPS for a year will refuse the
+    // page outright (no "continue anyway") the day a temporary self-signed certificate is replaced by a new one.
+    hsts: servesTemporaryCertificate(cfg) ? false : { maxAge: 31536000, includeSubDomains: true },
     referrerPolicy: { policy: 'no-referrer' },
     crossOriginResourcePolicy: { policy: 'same-origin' },
   });
@@ -126,7 +130,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     reply.header('cache-control', 'no-store');
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
     const origin = req.headers.origin;
-    if (req.headers['x-pb-request'] !== '1' || (origin && origin !== publicOrigin && !cfg.devInsecureCookies)) {
+    if (req.headers['x-pb-request'] !== '1' || (origin && origin !== publicOrigin && !cfg.devInsecureCookies && !ownLoopbackOrigin(origin, listenPort, req.socket.remoteAddress))) {
       return reply.code(403).send({ error: 'Request blocked (cross-site check).' });
     }
   });
@@ -266,6 +270,26 @@ export function httpsOptions(cfg: Pick<AppContext['cfg'], 'tlsCert' | 'tlsKey' |
   if (cfg.tlsPfx) return { pfx: fs.readFileSync(cfg.tlsPfx), passphrase: cfg.tlsPfxPassphrase };
   if (cfg.tlsCert && cfg.tlsKey) return { cert: fs.readFileSync(cfg.tlsCert), key: fs.readFileSync(cfg.tlsKey) };
   return null;
+}
+
+/** Whether the server serves its own self-signed (temporary) certificate. A .pfx is the company's certificate. */
+export function servesTemporaryCertificate(cfg: Pick<AppContext['cfg'], 'tlsCert' | 'tlsPfx'>): boolean {
+  if (cfg.tlsPfx || !cfg.tlsCert) return false;
+  try { return describeCertificate(fs.readFileSync(cfg.tlsCert)).selfSigned; } catch { return false; }
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+/**
+ * The server's own machine, by its loopback name: a page from https://localhost:<our port> (or 127.0.0.1, [::1])
+ * opened on the server itself, as the installer and the setup wizard do. Only this server can be at that address on
+ * that port, and only a browser on the same machine reaches it, so it is our own page, not another site.
+ */
+export function ownLoopbackOrigin(origin: string, port: number, remoteAddress: string | undefined): boolean {
+  if (!remoteAddress || !LOOPBACK_ADDRESSES.has(remoteAddress)) return false;
+  let u: URL;
+  try { u = new URL(origin); } catch { return false; }
+  return u.protocol === 'https:' && LOOPBACK_HOSTS.has(u.hostname) && Number(u.port || 443) === port;
 }
 
 /** Hides sign-in codes, state and tokens in a logged URL. */

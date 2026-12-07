@@ -15,7 +15,9 @@ export const StatusBadge = ({ s, label }: { s: Status; label?: string }) => <spa
 export const Tag = ({ name, color }: { name: string; color?: string | null }) => <span className="tag"><i style={{ background: color ?? '#98A2B3' }} />{name}</span>;
 
 export function errText(e: unknown) {
-  if (e instanceof ApiError) return e.issues?.length ? `${e.message} ${e.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}` : e.message;
+  // A message the server wrote for people is a whole sentence: show it as it is. A bare check result ("Too small: ...")
+  // keeps the field's name in front so it can still be found.
+  if (e instanceof ApiError) return e.issues?.length ? `${e.message} ${e.issues.map((i) => /\.$/.test(i.message) ? i.message : `${i.path}: ${i.message}`).join(' ')}` : e.message;
   return (e as Error)?.message ?? String(e);
 }
 

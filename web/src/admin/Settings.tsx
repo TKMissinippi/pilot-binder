@@ -20,26 +20,45 @@ const NUMBERS: [keyof S, string, number, number][] = [
   ['backupEveryHours', 'Extra backup during the day, every (hours, 0 = none)', 0, 12], ['backupKeepMonths', 'Keep one backup a month for (months)', 0, 240],
 ];
 
+/** What is missing before the master key copies can be confirmed, in plain words, or null when both boxes are filled in. */
+export function keyCopiesGap(where: string, people: string): string | null {
+  const w = where.trim().length >= 3, p = people.trim().length >= 3;
+  if (!w && !p) return 'Fill in both boxes first: where the two copies are kept, and who can get to them. The grey text is only an example.';
+  if (!w) return 'Fill in where the two copies are kept first.';
+  if (!p) return 'Fill in who can get to the copies first, for example two job titles.';
+  return null;
+}
+
 /** Where the master key's copies are kept, and who can get to them (docs/DISASTER-RECOVERY.md). The key itself never shows here. */
 function KeyCopies({ onSaved }: { onSaved: () => void }) {
   const k = useLoad(() => api.get<{ fingerprint: string; confirmed: { where: string; people: string; at: string; by: string; fingerprint: string } | null }>('/key-copies'));
   const [where, setWhere] = useState<string | null>(null);
   const [people, setPeople] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   if (!k.data) return <section className="card"><Loading error={k.error} /></section>;
   const c = k.data.confirmed;
   const stale = c && c.fingerprint !== k.data.fingerprint;
+  const whereNow = where ?? c?.where ?? '';
+  const peopleNow = people ?? c?.people ?? '';
   return (
     <section className="card col">
       <h2>Master key copies</h2>
       <div className="small">One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Once a year, ask IT to check both copies still match this key: <b>{k.data.fingerprint}</b>.</div>
-      <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">Run <code>pb.ps1 key-check --key-file &lt;copy&gt;</code> on the server and compare the fingerprint.</div></details>
+      <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">On the server, open PowerShell as administrator, go to the install's app\deploy\windows folder (usually <code>cd C:\PilotBinder\app\deploy\windows</code>), then run <code>.\pb.ps1 key-check --key-file &lt;copy&gt;</code> and compare the fingerprint. The copy can be master.key or the file setup downloaded, as it is.</div></details>
       {c ? <div className="small">{stale ? <span style={{ color: 'var(--bad)' }}>Confirmed for an older key. </span> : null}Last confirmed {fmtTime(c.at)} by {c.by}: {c.where} ({c.people}).</div>
         : <div className="small" style={{ color: 'var(--bad)' }}>Not confirmed yet.</div>}
       {err && <div className="flash err">{err}</div>}
-      <label className="field"><span className="small">Where the copies are</span><input value={where ?? c?.where ?? ''} onChange={(e) => setWhere(e.target.value)} placeholder="Company vault entry 'Pilot Binder master key'; sealed envelope in the hangar office safe" /></label>
-      <label className="field"><span className="small">Who can get to them</span><input value={people ?? c?.people ?? ''} onChange={(e) => setPeople(e.target.value)} placeholder="Director of Flight Operations, IT manager" /></label>
-      <div><button className="btn primary" disabled={busy} onClick={async () => { const r = await run(() => api.post('/key-copies', { where: where ?? c?.where ?? '', people: people ?? c?.people ?? '' })); if (r) { k.reload(); onSaved(); } }}>I checked both copies</button></div>
+      {missing && <div className="flash err">{missing}</div>}
+      <label className="field"><span className="small">Where the copies are</span><input value={whereNow} onChange={(e) => { setWhere(e.target.value); setMissing(null); }} placeholder="Type where they are kept" />
+        <span className="hint">For example: the vault entry "Pilot Binder master key", and a sealed envelope in the office safe.</span></label>
+      <label className="field"><span className="small">Who can get to them</span><input value={peopleNow} onChange={(e) => { setPeople(e.target.value); setMissing(null); }} placeholder="Type who can open them" />
+        <span className="hint">For example: the Director of Flight Operations and the IT manager.</span></label>
+      <div><button className="btn primary" disabled={busy} onClick={async () => {
+        const gap = keyCopiesGap(whereNow, peopleNow);
+        if (gap) { setMissing(gap); return; }
+        const r = await run(() => api.post('/key-copies', { where: whereNow.trim(), people: peopleNow.trim() })); if (r) { k.reload(); onSaved(); }
+      }}>I checked both copies</button></div>
     </section>
   );
 }

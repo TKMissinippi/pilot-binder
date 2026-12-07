@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (test install on a Windows PC, Taiyo, 7 December)
+- **Choosing the temporary certificate again no longer makes a new one.** Setup kept making a fresh self-signed certificate, so a browser that had already accepted the old one could refuse the page with no way past. It now keeps the one on disk while it still covers the address and has 90 days or more left.
+- **No year-long HTTPS pin on a temporary certificate.** The server sends HSTS only once it has a real (not self-signed) certificate, so replacing the temporary one never locks a browser out.
+- **Signing in on the server itself works.** The installer and setup open https://localhost; sign-in there was refused as "Request blocked (cross-site check)" because only the public address was accepted. The server now also accepts its own localhost, 127.0.0.1 and [::1] address on its own port, from a browser on the same machine only.
+- **Master key copies form.** The example text no longer looks filled in (it sits under each box, marked "For example"), and empty boxes say what to fill in instead of "people: Too small".
+- **key-check reads the file setup downloads.** pb.ps1 key-check (and rekey, and the service) refused the downloaded key file because of the explanation lines above the key; they now find the key line in it. The help says to run it from an administrator PowerShell in the install's app\deploy\windows folder.
+
 ### Changed (security test, last two findings, Taiyo, 7 December)
 - **Pilots send documents only from the phone app.** A pilot could also upload a file to their own binder through the office's upload route, where it skipped the approval queue and landed under Other documents. That is refused now; every pilot document goes through Send and the approval queue. Office uploads are unchanged. Security test, finding 4.
 - **Microsoft sign-in finds the account by the sign-in name.** The first Microsoft sign-in used the token's optional email, which Microsoft does not check for every kind of account. It now uses the sign-in name (preferred_username) only. Accounts already linked are unchanged. Security test, finding 5.

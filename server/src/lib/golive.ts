@@ -75,7 +75,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     ...key,
     steps: [
       'IT copies the key file (config\\master.key) into the company password vault, in an entry two named people can open, and makes a second sealed copy (printed or USB) kept in the safe or another building.',
-      'One person checks a copy on the server with .\\pb.ps1 key-check --key-file <the copy>: it shows a short fingerprint, never the key. It must match the one shown here.',
+      'One person checks a copy on the server. Open PowerShell as administrator (right-click it, "Run as administrator"), go to the install\'s app\\deploy\\windows folder (usually cd C:\\PilotBinder\\app\\deploy\\windows, or D:\\PilotBinder\\... if it was installed on D:), and run .\\pb.ps1 key-check --key-file <the copy>. The copy can be master.key or the file setup downloaded, as it is. It shows a short fingerprint, never the key, and it must match the one shown here.',
       'That person records where the copies are and who can open them (below).',
       'A second, different person (an admin or the chief pilot) looks at the copies too, and presses "I am the second person: I checked them".',
     ],

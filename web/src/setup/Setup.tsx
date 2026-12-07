@@ -262,7 +262,7 @@ function Certificate({ next }: StepProps) {
         <label className="field"><span>Private key file</span><input type="file" accept=".key,.pem" onChange={async (e) => e.target.files?.[0] && setPem({ ...pem, key: await readText(e.target.files[0]) })} /></label>
       </div>}
       <Err err={err} />
-      <div className="row"><button className="btn primary" disabled={busy || (mode === 'pfx' && !pfx.file) || (mode === 'pem' && (!pem.cert || !pem.key))} onClick={apply}>{mode === 'keep' ? 'Make the temporary certificate' : 'Check and use this certificate'}</button>
+      <div className="row"><button className="btn primary" disabled={busy || (mode === 'pfx' && !pfx.file) || (mode === 'pem' && (!pem.cert || !pem.key))} onClick={apply}>{mode === 'keep' ? 'Use the temporary certificate' : 'Check and use this certificate'}</button>
         {c?.verdict.ok && <button className="btn" onClick={next}>Keep the current one</button>}</div>
       <div className="tiny muted">The new certificate is used from Finish. Until then this page keeps the installer's certificate.</div>
     </section>

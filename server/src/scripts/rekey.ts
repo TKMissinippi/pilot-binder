@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { loadConfig } from '../config.js';
+import { loadConfig, masterKeyFromText } from '../config.js';
 import { openDb } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { reindexAll } from '../lib/doctext.js';
@@ -29,7 +29,7 @@ if (!fs.existsSync(newFile)) {
   fs.writeFileSync(newFile, crypto.randomBytes(32).toString('base64') + '\n', { mode: 0o600, flag: 'wx' });
   console.log(`Created new key ${newFile}. Put a copy in the company password vault now.`);
 }
-const newKey = Buffer.from(fs.readFileSync(newFile, 'utf8').trim(), 'base64');
+const newKey = masterKeyFromText(fs.readFileSync(newFile, 'utf8')) ?? Buffer.alloc(0); // the bare key, or a downloaded copy
 if (newKey.length !== 32) { console.error('The new key must be 32 bytes, base64.'); process.exit(1); }
 if (newKey.equals(oldKey)) { console.error('The new key is the same as the current one.'); process.exit(1); }
 
