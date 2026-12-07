@@ -124,7 +124,8 @@ jobs:
           if ($net -ne 'blocked') { throw 'The installed program can reach the internet: the offline test is not offline.' }
       - name: Read scans offline with the installed program's own OCR (engine and English data from the install)
         run: |
-          & "$env:ROOT\app\node\node.exe" e2e\ocr-offline.mjs "$env:ROOT\app" server\test\fixtures\scan-medical.pdf server\test\fixtures\scan-medical-g4.pdf
+          & "$env:ROOT\app\node\node.exe" e2e\ocr-offline.mjs "$env:ROOT\app" server\test\fixtures\scan-medical.pdf server\test\fixtures\scan-medical-g4.pdf `
+            server\test\fixtures\scanners\mrc-jbig2-stencil-mask.pdf server\test\fixtures\scanners\jbig2.pdf server\test\fixtures\scanners\jpx-rgb.pdf server\test\fixtures\scanners\page-rotate.pdf
           if ($LASTEXITCODE) { exit 1 }
       - name: Walk the setup wizard in a browser, sign in, open Server health
         run: |

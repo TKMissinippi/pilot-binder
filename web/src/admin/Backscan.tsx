@@ -9,7 +9,7 @@ interface Batch {
   pilot_id: number | null; pilot: string | null; last_error: string | null; created_at: string; read_at: string | null;
   uploaded_by?: string; documents?: number; to_confirm?: number; kept_until?: string | null;
 }
-interface Page { n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; pilot_id: number | null; section_id: number | null; words: number; thumb: boolean }
+interface Page { n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; pilot_id: number | null; section_id: number | null; words: number; confidence?: number | null; thumb: boolean }
 interface DateHit { date: string; line: string }
 interface Part {
   id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
@@ -124,11 +124,16 @@ function BatchList() {
   );
 }
 
+/** A scanned page whose text was read poorly (or not at all): shown so it is checked by eye, not filed on a guess. */
+const HARD_TO_READ = 55;
+const hardToRead = (p: Page) => p.kind === 'content' && p.thumb && p.confidence != null && p.confidence < HARD_TO_READ;
+
 function Thumb({ batchId, page, children }: { batchId: number; page: Page; children?: React.ReactNode }) {
   return (
     <figure className={`thumb k-${page.kind}`}>
       {page.thumb ? <img src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt={`Page ${page.n}`} loading="lazy" /> : <div className="thumb-none">{page.words ? 'Text page' : 'No picture'}</div>}
       <figcaption>p. {page.n}{SEP_LABEL[page.kind] ? ` · ${SEP_LABEL[page.kind]}` : ''}</figcaption>
+      {hardToRead(page) && <span className="thumb-warn" title="The text on this page could not be read clearly. Check the picture, and open the PDF if it looks wrong.">Hard to read: check it</span>}
       {children}
     </figure>
   );
