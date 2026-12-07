@@ -14,7 +14,6 @@ import {
 } from '../lib/forms.js';
 import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
 import { brandFor } from '../lib/branding.js';
-import { detectFields } from '../lib/formDetect.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
 import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
@@ -228,7 +227,7 @@ export async function formRoutes(app: FastifyInstance) {
     const skip: { x: number; y: number; w: number; h: number }[][] = [];
     for (const f of have) if (f.place) (skip[f.place.page] ??= []).push(f.place);
     try {
-      const r = await detectFields(file.pdf, { used: new Set(have.map((f) => f.key)), skip });
+      const r = await offthread('detectFields', file.pdf, { used: new Set(have.map((f) => f.key)), skip });
       return { fields: r.fields, pages: r.pages, scanned: r.scanned };
     } catch (e) {
       req.log.warn({ err: String((e as Error).message ?? e), template: id }, 'finding answer boxes failed');

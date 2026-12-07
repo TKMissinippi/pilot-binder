@@ -2,12 +2,17 @@
 // thread keeps answering while it runs.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import fs from 'node:fs';
+import path from 'node:path';
 import { offthread, stopOffthread } from '../src/lib/offthread.js';
-import { readText } from '../src/lib/doctext.js';
+import { readText, ocrStats, closeOcr, toPgm, MAX_OCR_PIXELS, plainText, wordsOf } from '../src/lib/doctext.js';
+import type { ScanPage } from '../src/lib/backscan.js';
+
+const fixture = (...p: string[]) => fs.readFileSync(path.join(import.meta.dirname, 'fixtures', ...p));
 
 let before: string | undefined;
 beforeAll(() => { before = process.env.PB_OFFTHREAD; process.env.PB_OFFTHREAD = 'on'; });
-afterAll(async () => { await stopOffthread(); if (before === undefined) delete process.env.PB_OFFTHREAD; else process.env.PB_OFFTHREAD = before; });
+afterAll(async () => { await stopOffthread(); await closeOcr(); if (before === undefined) delete process.env.PB_OFFTHREAD; else process.env.PB_OFFTHREAD = before; });
 
 async function textPdf(pages: number) {
   const doc = await PDFDocument.create();
@@ -51,4 +56,49 @@ describe('PDF work off the main thread', () => {
     const again = await offthread('readText', await textPdf(1), 'application/pdf');
     expect(again.pages).toHaveLength(1);
   }, 60_000);
+});
+
+// The hosted beta ran out of its 512 MB when a back-scan, a scanned form and an upload were read at once: each thread
+// had its own OCR engine and PDF reader. These check the pieces of the fix; deploy/beta/memory.mjs (CI, beta-image)
+// measures the whole server on 512 MB.
+describe('memory', () => {
+  it('reads pictures from the PDF worker on the main thread\'s one OCR engine', async () => {
+    await closeOcr();
+    const starts = ocrStats.starts;
+    const t = await offthread('readText', fixture('scan-medical.pdf'), 'application/pdf');
+    expect(t.pages[0].source).toBe('ocr');
+    expect(wordsOf(plainText(t))).toContain('medical');
+    // The engine that read it is this thread's: the worker started none of its own.
+    expect(ocrStats.starts).toBe(starts + 1);
+    expect(ocrStats.running).toBe(true);
+    await offthread('readText', fixture('scan-medical.pdf'), 'application/pdf');
+    expect(ocrStats.starts).toBe(starts + 1);
+  }, 120_000);
+
+  it('reads a back-scan in the worker, handing each page back as it is read, a run of pages at a time', async () => {
+    const pages: ScanPage[] = [];
+    const r = await offthread('readScanPages', fixture('memory', 'scanned-binder.pdf'), { from: 3, count: 4 }, (p: ScanPage) => { pages.push(p); });
+    expect(r).toMatchObject({ total: 24, tooMany: false, last: 6 });
+    expect(pages.map((p) => p.n)).toEqual([3, 4, 5, 6]);
+    expect(Buffer.isBuffer(pages[0].page.thumb)).toBe(true);
+    const first = await offthread('readScanPages', fixture('memory', 'scanned-binder.pdf'), { from: 1, count: 1, ocr: false }, () => {});
+    expect(first.last).toBe(1);
+  }, 180_000);
+
+  it('finds a scanned form\'s answer boxes in the worker', async () => {
+    const r = await offthread('detectFields', fixture('scan-check-form.pdf'), { used: new Set(['x']) });
+    expect(r.scanned).toBe(1);
+    expect(r.fields.length).toBeGreaterThan(3);
+  }, 120_000);
+
+  it('scales a very large scan down before reading it, keeping its shape', () => {
+    const W = 5100, H = 6600; // a letter page at 600 dpi: 33.7 million pixels
+    const im = toPgm({ width: W, height: H, kind: 1, data: new Uint8Array(Math.ceil(W / 8) * H) });
+    expect(im.w * im.h).toBeLessThanOrEqual(MAX_OCR_PIXELS);
+    expect(im.w).toBe(2550); // read at 300 dpi
+    expect(im.h).toBe(3300);
+    // The pixels and the PNM share one buffer (no second copy of the page).
+    expect(im.gray.buffer).toBe(im.pgm.buffer);
+    expect(im.pgm.length - im.gray.length).toBe(`P5\n${im.w} ${im.h}\n255\n`.length);
+  });
 });

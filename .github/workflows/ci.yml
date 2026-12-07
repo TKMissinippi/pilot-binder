@@ -58,8 +58,9 @@ jobs:
             e2e/.state/report
             e2e/.state/setup-wizard
           retention-days: 14
-  # The hosted beta's image (deploy/beta): builds it, starts it on an empty root-owned disk as the hosting service
-  # does, and checks the access code, the banner, the demo data and that the app does not run as root.
+  # The hosted beta's image (deploy/beta): builds it, starts it on an empty root-owned disk with the hosting service's
+  # 512 MB of memory, and checks the access code, the banner, the demo data and that the app does not run as root.
+  # Then the memory test: a scanned binder, a scanned form and an upload at once must stay well within 512 MB.
   beta-image:
     runs-on: ubuntu-latest
     needs: test
@@ -69,12 +70,14 @@ jobs:
       - name: Start the beta on an empty disk
         run: |
           docker volume create beta-data
-          docker run -d --name beta -p 8443:8443 -v beta-data:/data \
+          docker run -d --name beta -p 8443:8443 -v beta-data:/data --memory=512m --memory-swap=512m \
             -e PB_BETA_ACCESS_CODE=ci-beta-code-1 -e PB_MASTER_KEY="$(openssl rand -base64 32)" \
             -e PB_PUBLIC_URL=https://beta.example.test pb-beta
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:8443/healthz && break; sleep 2; done
           docker logs beta
       - name: Check the beta
         run: node deploy/beta/smoke.mjs http://127.0.0.1:8443 ci-beta-code-1 beta
+      - name: Memory test (back-scan, form and upload at once, on 512 MB)
+        run: node deploy/beta/memory.mjs http://127.0.0.1:8443 ci-beta-code-1 --container beta
       - if: always()
         run: docker logs beta || true
