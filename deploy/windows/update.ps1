@@ -14,14 +14,14 @@
 # it is trusted beyond "this version, now or tonight": the version is looked up again at the source, must be a
 # published release newer than the one installed, and must match its published SHA-256.
 #
-# Release sources (<Root>\updater\settings.json, set with pb.ps1 update-source):
+# Release sources (<Root>\updater\settings.json, set with pb.cmd update-source):
 #   GitHub (default): the repository's Releases page. For a private repository, a read-only key (a GitHub
 #     fine-grained token with "Contents: read" on that one repository) is kept encrypted for this machine in
-#     <Root>\updater\key.bin (pb.ps1 update-key). Test versions (pre-releases) are never offered.
+#     <Root>\updater\key.bin (pb.cmd update-key). Test versions (pre-releases) are never offered.
 #   A folder: IT copies PilotBinder-Setup-<version>.exe and its .sha256 there (for a server with no internet).
 #
-# By hand (PowerShell as administrator):  .\pb.ps1 update            check and install the newest version now
-#                                         .\pb.ps1 update --check    only check, and say what is available
+# By hand (PowerShell as administrator):  .\pb.cmd update            check and install the newest version now
+#                                         .\pb.cmd update --check    only check, and say what is available
 param(
   [Parameter(Mandatory = $true)][string]$Root,
   [switch]$Scheduled,      # run by the scheduled task: act on the app's requests
@@ -86,8 +86,8 @@ function Curl([string]$url, [string]$outFile, [string]$accept) {
     $ErrorActionPreference = 'Continue'
     $err = & curl.exe @cargs $url 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) {
-      $why = if ($err -match '\b(401|403)\b') { 'GitHub refused the key (missing, expired or without read access): ask IT to run pb.ps1 update-key.' }
-        elseif ($err -match '\b404\b') { if ($k) { 'Not found on GitHub. Check the repository name (pb.ps1 update-source).' } else { 'Not found on GitHub. If the repository is private, IT adds a read-only key with pb.ps1 update-key.' } }
+      $why = if ($err -match '\b(401|403)\b') { 'GitHub refused the key (missing, expired or without read access): ask IT to run pb.cmd update-key.' }
+        elseif ($err -match '\b404\b') { if ($k) { 'Not found on GitHub. Check the repository name (pb.cmd update-source).' } else { 'Not found on GitHub. If the repository is private, IT adds a read-only key with pb.cmd update-key.' } }
         else { "Could not reach GitHub ($($err.Trim())). The server needs HTTPS to api.github.com and objects.githubusercontent.com." }
       throw $why
     }
@@ -202,7 +202,7 @@ try {
     if (-not (Is-Newer $a.latest.version $a.installed)) { Write-Host "Installed: $($a.installed). Up to date."; exit 0 }
     Write-Host "Installed: $($a.installed). Available: $($a.latest.version) (from $($a.source))."
     if ($a.latest.notes) { Write-Host "`nWhat changed:`n$($a.latest.notes)`n" }
-    if ($CheckOnly -or -not $Now) { Write-Host 'To install it now: .\pb.ps1 update --now'; exit 0 }
+    if ($CheckOnly -or -not $Now) { Write-Host 'To install it now: .\pb.cmd update --now'; exit 0 }
     exit (Install $a.latest.version "$env:USERDOMAIN\$env:USERNAME (on the server)")
   }
 

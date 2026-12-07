@@ -105,7 +105,7 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
   app.post('/api/setup/unlock', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (req, reply) => {
     const { code } = z.object({ code: z.string().min(4).max(40) }).parse(req.body);
     const s = state();
-    if (!checkSetupCode(s, code)) { log('setup.unlock_failed', { ip: req.ip }); throw new SetupHttpError(403, 'That setup code is not right. Get a new one on the server with: .\\pb.ps1 setup-code'); }
+    if (!checkSetupCode(s, code)) { log('setup.unlock_failed', { ip: req.ip }); throw new SetupHttpError(403, 'That setup code is not right. Get a new one on the server with: .\\pb.cmd setup-code'); }
     const token = crypto.randomBytes(32).toString('base64url');
     sessions.set(token, { until: Date.now() + SESSION_HOURS * 3600_000 });
     reply.setCookie(COOKIE, token, { httpOnly: true, secure: true, sameSite: 'strict', path: '/api/setup' });
@@ -242,14 +242,20 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     const a = answers();
     const s = state();
     const host = new URL(a.company?.publicUrl ?? `https://${s.fqdn ?? os.hostname()}`).hostname;
-    const names = [...new Set([host, s.fqdn, os.hostname(), 'localhost', '127.0.0.1'].filter((n): n is string => !!n))];
-    const c = selfSignedCertificate({ commonName: host, organisation: getCompany(db) ?? 'Pilot Binder', names, days: 825 });
+    const names = [...new Set([host, s.fqdn, os.hostname(), 'localhost', '127.0.0.1'].filter((n): n is string => !!n).map((n) => n.toLowerCase()))];
     const dir = path.join(configDir, 'tls');
-    writeFileAtomic(path.join(dir, 'selfsigned.crt'), c.certPem);
-    writeFileAtomic(path.join(dir, 'selfsigned.key'), c.keyPem);
-    save({ tls: { kind: 'selfsigned', cert: path.join(dir, 'selfsigned.crt'), key: path.join(dir, 'selfsigned.key'), summary: `Self-signed for ${names.join(', ')}` } });
+    const crt = path.join(dir, 'selfsigned.crt'), keyFile = path.join(dir, 'selfsigned.key');
+    // Keep the temporary certificate the browser already accepted when it still fits: a new one makes every browser
+    // that opened setup warn again (and one that remembered the old one may refuse the page outright).
+    const reused = reusableSelfSigned(crt, keyFile, names);
+    if (!reused) {
+      const c = selfSignedCertificate({ commonName: host, organisation: getCompany(db) ?? 'Pilot Binder', names, days: 825 });
+      writeFileAtomic(crt, c.certPem);
+      writeFileAtomic(keyFile, c.keyPem);
+    }
+    save({ tls: { kind: 'selfsigned', cert: crt, key: keyFile, summary: `Self-signed for ${names.join(', ')}` } });
     saveSecret('PB_TLS_PFX_PASSPHRASE', undefined);
-    log('setup.tls', { kind: 'selfsigned', names });
+    log('setup.tls', { kind: 'selfsigned', names, reused });
     return currentCert();
   });
 
@@ -714,3 +720,20 @@ async function storageWriteTest(store: SharePointStore, waitMs: number): Promise
 }
 
 export type { FastifyReply };
+
+/**
+ * Whether the temporary certificate already on disk can stay: self-signed, with its key, for every name needed, and
+ * good for at least 90 more days.
+ */
+export function reusableSelfSigned(crt: string, keyFile: string, names: string[], now = new Date()): boolean {
+  try {
+    if (!fs.existsSync(crt) || !fs.existsSync(keyFile)) return false;
+    const info = describeCertificate(fs.readFileSync(crt));
+    if (!info.selfSigned) return false;
+    if (!info.x509.checkPrivateKey(crypto.createPrivateKey(fs.readFileSync(keyFile)))) return false;
+    if (Date.parse(info.validTo) - now.getTime() < 90 * 86_400_000) return false;
+    return names.every((n) => certCoversHost(info.names, n));
+  } catch {
+    return false;
+  }
+}

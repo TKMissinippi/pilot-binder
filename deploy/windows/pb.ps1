@@ -1,15 +1,15 @@
 # Runs a Pilot Binder admin command with the service's configuration. Run in PowerShell as administrator.
-#   .\pb.ps1 backup | verify-backup [--all] | restore --list | restore --stamp <stamp> --yes | verify-audit
-#   .\pb.ps1 offsite [--list | --full | --pull <folder>]   (off-site backup copies, docs\DISASTER-RECOVERY.md)
-#   .\pb.ps1 export-binders [--to <folder>] | key-check --key-file <stored copy>
-#   .\pb.ps1 check-storage [--write-test] | find-sharepoint --site <url> | create-admin --email <e> --name <n>
-#   .\pb.ps1 import-master --file <xlsx> [--apply] | rekey --new-key-file <path>
-#   .\pb.ps1 setup-code      a new one-time code while the setup wizard is open
-#   .\pb.ps1 reconfigure     opens the setup wizard again to change settings (Start menu: Pilot Binder setup)
-#   .\pb.ps1 update [--now]  shows the newest published version and what changed; --now installs it (backup first,
+#   .\pb.cmd backup | verify-backup [--all] | restore --list | restore --stamp <stamp> --yes | verify-audit
+#   .\pb.cmd offsite [--list | --full | --pull <folder>]   (off-site backup copies, docs\DISASTER-RECOVERY.md)
+#   .\pb.cmd export-binders [--to <folder>] | key-check --key-file <stored copy>
+#   .\pb.cmd check-storage [--write-test] | find-sharepoint --site <url> | create-admin --email <e> --name <n>
+#   .\pb.cmd import-master --file <xlsx> [--apply] | rekey --new-key-file <path>
+#   .\pb.cmd setup-code      a new one-time code while the setup wizard is open
+#   .\pb.cmd reconfigure     opens the setup wizard again to change settings (Start menu: Pilot Binder setup)
+#   .\pb.cmd update [--now]  shows the newest published version and what changed; --now installs it (backup first,
 #                            previous version put back by itself if the new one does not start). docs\INSTALL.md, Updates
-#   .\pb.ps1 update-key      stores the read-only GitHub key the updater needs when the repository is private
-#   .\pb.ps1 update-source --github <owner/repo> | --folder <path> [--proxy <url>] [--require-signed]
+#   .\pb.cmd update-key      stores the read-only GitHub key the updater needs when the repository is private
+#   .\pb.cmd update-source --github <owner/repo> | --folder <path> [--proxy <url>] [--require-signed]
 param([Parameter(Mandatory = $true, Position = 0)][string]$Command, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 # The install root: PB_ROOT, or the folder this script sits in (<root>\app\deploy\windows), or the old default.
 $Root = if ($env:PB_ROOT) { $env:PB_ROOT } elseif (Test-Path "$PSScriptRoot\..\..\..\config") { (Resolve-Path "$PSScriptRoot\..\..\..").Path } else { 'D:\PilotBinder' }

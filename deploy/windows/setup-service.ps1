@@ -112,6 +112,12 @@ function Lock-Folders([string]$account) {
   & icacls $app /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' "${account}:(OI)(CI)RX" 'Users:(OI)(CI)RX' | Out-Null
   # The root itself: readable to find the folders, nothing more.
   & icacls $Root /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' "${account}:RX" 'Users:RX' | Out-Null
+  # The uninstaller, readable by everyone: Settings > Installed apps starts it without admin rights and it asks
+  # for them itself, so it must be able to open its own .exe and .dat first. install.log stays for admins only.
+  foreach ($f in Get-ChildItem -Path $Root -File -Filter 'unins*' -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.exe', '.dat', '.msg' }) {
+    & icacls $f.FullName /grant:r 'Users:RX' | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Could not set permissions on $($f.FullName)." }
+  }
 }
 
 function Install-Updater {

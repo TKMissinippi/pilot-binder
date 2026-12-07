@@ -1,6 +1,6 @@
 # Disaster recovery plan
 
-For IT and the Pilot Binder administrators. It says what is protected, where the copies are, how much could be lost, and the steps for each kind of bad day. Commands are run in `D:\PilotBinder` with `.\pb.ps1` (see [OPERATIONS.md](OPERATIONS.md)).
+For IT and the Pilot Binder administrators. It says what is protected, where the copies are, how much could be lost, and the steps for each kind of bad day. Commands are run in `D:\PilotBinder` with `.\pb.cmd` (see [OPERATIONS.md](OPERATIONS.md)).
 
 ## Targets
 
@@ -38,7 +38,7 @@ Without it, no backup can be read. With it, anyone holding a backup can read it.
 3. Never in the same place as the off-site backups.
 4. After changing the key (`rekey`), store the new one the same way, and keep the old one until the backups made with it have aged out.
 
-Check both copies once a year with `.\pb.ps1 key-check --key-file <the stored copy>`: it compares the copy with the server's key and prints only a short fingerprint (write it on the copy's label), never the key. Then record it in Admin settings, **Master key copies** (where the copies are and who can get to them), and have a **second, different person** (another admin or the chief pilot) check the copies and confirm it on the Go-live checklist, so no single person is the only one who knows where the key is. The dashboard reminds admins when nobody has confirmed, when the second check is missing, when the key has changed since, or after a year.
+Check both copies once a year with `.\pb.cmd key-check --key-file <the stored copy>`: it compares the copy with the server's key and prints only a short fingerprint (write it on the copy's label), never the key. Then record it in Admin settings, **Master key copies** (where the copies are and who can get to them), and have a **second, different person** (another admin or the chief pilot) check the copies and confirm it on the Go-live checklist, so no single person is the only one who knows where the key is. The dashboard reminds admins when nobody has confirmed, when the second check is missing, when the key has changed since, or after a year.
 
 ## Setting up the off-site copy
 
@@ -52,7 +52,7 @@ PB_OFFSITE_SHAREPOINT_FOLDER=Pilot Binder Backups
 PB_OFFSITE_SHAREPOINT_DRIVE_ID=<a separate library's drive id>   # optional; default is the binder library
 ```
 
-The SharePoint copy uses the storage app registration (Sites.Selected on the binder site), so a library on that site needs no new permission. Then run `.\pb.ps1 offsite`: it sends every snapshot not there yet and checks the newest one. The first run sends every document, so it takes longer.
+The SharePoint copy uses the storage app registration (Sites.Selected on the binder site), so a library on that site needs no new permission. Then run `.\pb.cmd offsite`: it sends every snapshot not there yet and checks the newest one. The first run sends every document, so it takes longer.
 
 ## What runs by itself
 
@@ -86,7 +86,7 @@ The nightly check puts it back from the server copy by itself and lists it in Ad
 ### The data disk failed or the database is damaged
 
 1. `Stop-Service PilotBinder`.
-2. `.\pb.ps1 restore --list`, choose the newest snapshot, `.\pb.ps1 restore --stamp <stamp> --yes`. The damaged data is moved aside, not deleted.
+2. `.\pb.cmd restore --list`, choose the newest snapshot, `.\pb.cmd restore --stamp <stamp> --yes`. The damaged data is moved aside, not deleted.
 3. Start the service. Work since that snapshot (at most an hour) has to be entered again: the audit log of the old database, if readable, shows what.
 
 ### What a full restore does to everyone
@@ -105,18 +105,18 @@ A full restore puts **every account** back to the moment of the backup, not just
 3. Put the master key from the vault in `config\master.key`.
 4. Pull and restore:
    ```
-   .\pb.ps1 offsite --pull E:\Restore              (newest; --stamp <stamp> for an older one, --list to see them)
-   .\pb.ps1 restore --from E:\Restore --stamp <stamp> --yes
+   .\pb.cmd offsite --pull E:\Restore              (newest; --stamp <stamp> for an older one, --list to see them)
+   .\pb.cmd restore --from E:\Restore --stamp <stamp> --yes
    ```
    The pull checks the download with a full trial restore before you restore it. The restore prints where it put `server-settings-from-backup.json`: compare it with the new `pilot-binder.env`, copy back what is missing, then delete that file (it holds secrets).
 5. Start the service. In Admin settings, Document storage, run **Check now**: anything SharePoint is missing is re-sent from the restored server copy.
-6. Run `.\pb.ps1 backup` and confirm `/healthz/backup` answers 200.
+6. Run `.\pb.cmd backup` and confirm `/healthz/backup` answers 200.
 
 If ransomware may have reached the off-site share too, use the newest snapshot that passes `verify-backup --from`, going back by date. With the append-only share, older copies cannot have been changed.
 
 ### Showing records while the app is down
 
-Open the newest month in `PB_BINDER_EXPORT_DIR`: one PDF per pilot with every record, its history and approvals, and the documents. Offboarded pilots are under `_Offboarded`. Run `.\pb.ps1 export-binders` to make a fresh set whenever the app is running.
+Open the newest month in `PB_BINDER_EXPORT_DIR`: one PDF per pilot with every record, its history and approvals, and the documents. Offboarded pilots are under `_Offboarded`. Run `.\pb.cmd export-binders` to make a fresh set whenever the app is running.
 
 ### The master key is lost
 

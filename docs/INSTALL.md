@@ -70,7 +70,9 @@ Then sign in as the administrator and open **Server health** (bottom of the menu
 
 Then open **Admin tools, Go-live checklist**: what must be in place before real pilot records go in (two-step sign-in, the off-site copy, the virus scan, the master key copies checked by two people, a restore drill, the outside security test, and the tests on real phones). Items for IT have a ready-made message to copy.
 
-Next for Flight Ops: **Import spreadsheet** (the Training Master), then **Users and access**.
+**The training setup is already there.** On its first start a new install takes in `deploy\training-setup.json`, the training setup made on the beta: the licences, certificates and training with who needs each, the essential (CARs) list, validity rules, kinds, tags and positions, the binder layout, check forms with their PDFs, reminders and access levels. No pilots, staff accounts, records or documents come with it. It happens once; after that, your own changes stay. To carry later changes over from the beta, open **Admin tools, Training setup** on the beta, press **Export training setup**, then on this server choose the file under **Import**: it shows what will change before anything is saved, and importing the same file twice changes nothing.
+
+Next for Flight Ops: **Import spreadsheet** (pilots and their dates from the Training Master), then **Users and access**.
 
 ### Where the settings live
 
@@ -82,7 +84,7 @@ Next for Flight Ops: **Import spreadsheet** (the Training Master), then **Users 
 | `config\setup.json` | Where the setup is up to. The setup code is kept only as a hash. |
 | `config\tls`, `config\entra`, `config\graph` | Certificates and their private keys. |
 
-To change settings later, run the setup again: Start menu > **Pilot Binder setup** (or `.\pb.ps1 reconfigure`). Current settings are filled in; secrets are kept unless re-entered. Until Finish is pressed again, people see the setup page instead of the binder, so do it out of hours. If the service cannot start with the settings from a Finish, the setup page opens again showing why, instead of the service failing in a loop.
+To change settings later, run the setup again: Start menu > **Pilot Binder setup** (or `.\pb.cmd reconfigure`). Current settings are filled in; secrets are kept unless re-entered. Until Finish is pressed again, people see the setup page instead of the binder, so do it out of hours. If the service cannot start with the settings from a Finish, the setup page opens again showing why, instead of the service failing in a loop.
 
 ## Upgrading
 
@@ -95,7 +97,7 @@ Run the newer `PilotBinder-Setup-<version>.exe` on the server (check its hash fi
 
 Settings, data and the service account are untouched. The installer log is `D:\PilotBinder\install.log`.
 
-**Rolling back by hand** (for a problem found later): run the previous version's installer, then restore the backup the upgrade took (`.\pb.ps1 restore --list`, then `.\pb.ps1 restore --stamp <stamp> --yes`, with the service stopped). Work done since that backup is lost, so prefer a fix.
+**Rolling back by hand** (for a problem found later): run the previous version's installer, then restore the backup the upgrade took (`.\pb.cmd restore --list`, then `.\pb.cmd restore --stamp <stamp> --yes`, with the service stopped). Work done since that backup is lost, so prefer a fix.
 
 New versions appear on the repository's **Releases** page, with what changed. Merging code does not make a release; a release is made when a version is tagged (`v1.4.0`), and its installer is published only after it has passed the full install, upgrade, rollback and uninstall test on a clean, offline Windows Server. Watch the repository's releases (GitHub: Watch > Custom > Releases) to be emailed when one is out.
 
@@ -107,13 +109,13 @@ The app cannot install anything itself: it runs as an account that may not chang
 
 **What IT does once** (PowerShell as administrator, in `D:\PilotBinder\app\deploy\windows`):
 
-- Allow the server outbound HTTPS to `api.github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`. Through a proxy: `.\pb.ps1 update-source --proxy http://proxy:8080`.
-- If the repository is **private**: create a GitHub fine-grained personal access token with access to that one repository and only **Contents: Read-only** (it can download releases and nothing else), then run `.\pb.ps1 update-key` and paste it. It is kept encrypted for this machine in `D:\PilotBinder\updater`, which only administrators and SYSTEM can open. Give it an expiry and put the renewal date in the IT calendar; when it expires, the Updates page says so.
-- Optional: `.\pb.ps1 update-source --require-signed` once releases are code-signed, so an unsigned installer is never run.
+- Allow the server outbound HTTPS to `api.github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`. Through a proxy: `.\pb.cmd update-source --proxy http://proxy:8080`.
+- If the repository is **private**: create a GitHub fine-grained personal access token with access to that one repository and only **Contents: Read-only** (it can download releases and nothing else), then run `.\pb.cmd update-key` and paste it. It is kept encrypted for this machine in `D:\PilotBinder\updater`, which only administrators and SYSTEM can open. Give it an expiry and put the renewal date in the IT calendar; when it expires, the Updates page says so.
+- Optional: `.\pb.cmd update-source --require-signed` once releases are code-signed, so an unsigned installer is never run.
 
-**No internet on the server?** Point the updater at a folder instead: `.\pb.ps1 update-source --folder D:\PilotBinderReleases`, and copy each new `PilotBinder-Setup-<version>.exe` and its `.sha256` there. Admins then install from the app as above.
+**No internet on the server?** Point the updater at a folder instead: `.\pb.cmd update-source --folder D:\PilotBinderReleases`, and copy each new `PilotBinder-Setup-<version>.exe` and its `.sha256` there. Admins then install from the app as above.
 
-**From PowerShell instead:** `.\pb.ps1 update` shows the newest version and what changed; `.\pb.ps1 update --now` installs it. The updater writes to `D:\PilotBinder\install.log` like the installer.
+**From PowerShell instead:** `.\pb.cmd update` shows the newest version and what changed; `.\pb.cmd update --now` installs it. The updater writes to `D:\PilotBinder\install.log` like the installer.
 
 To turn the updater off, disable the "Pilot Binder updater" task in Task Scheduler; updates are then installed by running the installer, as above.
 
@@ -131,11 +133,15 @@ Settings > Apps > **Pilot Binder** > Uninstall. It stops and removes the service
 D:\PilotBinder\unins000.exe /VERYSILENT
 ```
 
-The release zip (`pilot-binder-<version>-win-x64.zip`) does the same from an unpacked folder: `.\deploy\windows\install.ps1 -Root D:\PilotBinder`.
+The release zip (`pilot-binder-<version>-win-x64.zip`) does the same from an unpacked folder: `.\deploy\windows\install.cmd -Root D:\PilotBinder`.
+
+An install made this way has no entry in Settings > Apps. To remove it, run `<install folder>\app\deploy\windows\uninstall.cmd` as administrator: it stops and removes the service, the program and the firewall rule, and keeps the settings, master key, data and backups (reinstalling in the same folder picks them up). Add `-DeleteData` to remove those too.
+
+Use the `.cmd` files (`install.cmd`, `pb.cmd`), not the `.ps1` files behind them: Windows 11 blocks `.ps1` scripts by default ("running scripts is disabled on this system"), and the `.cmd` files run them for that one command without changing the computer's setting. In PowerShell the same thing by hand is `powershell -ExecutionPolicy Bypass -File .\pb.ps1 backup`.
 
 ## Admin commands on the server
 
-In PowerShell as administrator, in `D:\PilotBinder\app\deploy\windows`: `.\pb.ps1 update [--now]`, `update-key`, `update-source`, `backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
+In PowerShell or a Command Prompt opened as administrator, in `<install folder>\app\deploy\windows` (`C:\PilotBinder\…` or `D:\PilotBinder\…`): `.\pb.cmd update [--now]`, `update-key`, `update-source`, `backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
 
 ## Reference: doing the Microsoft 365 part by hand
 
@@ -262,8 +268,8 @@ Microsoft's guest accounts (Entra B2B) let someone use their own email to pass t
 | Upload reaches SharePoint | Add a record with a PDF on a test pilot; it shows in the site under `Pilot Binders\<Pilot>\<NN Section>` within 5 minutes. |
 | Pilots don't see documents | Sign in as a pilot on a phone: dates only. |
 | Audit chain | Admin settings, Audit log, "Check the chain" says all entries check out. |
-| Backup and restore test | `.\pb.ps1 backup` then `.\pb.ps1 verify-backup` both report OK. |
-| Off-site copy | `.\pb.ps1 offsite --full` reports GOOD; `/healthz/backup` answers 200. |
+| Backup and restore test | `.\pb.cmd backup` then `.\pb.cmd verify-backup` both report OK. |
+| Off-site copy | `.\pb.cmd offsite --full` reports GOOD; `/healthz/backup` answers 200. |
 | Email | Reminders, "Who hears what": then wait for the morning run, or invite a test user. |
 
 ## Linux

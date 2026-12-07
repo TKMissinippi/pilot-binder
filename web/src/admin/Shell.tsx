@@ -13,6 +13,7 @@ import { Tags } from './Tags';
 import { Requirements } from './Requirements';
 import { ValidityRules } from './ValidityRules';
 import { BinderLayout } from './BinderLayout';
+import { TrainingSetup } from './TrainingSetup';
 import { Reminders } from './Reminders';
 import { Users } from './Users';
 import { AccessLevels } from './AccessLevels';
@@ -52,6 +53,7 @@ const ALL: Screen[] = [
   { path: '/training', label: 'Licences, certificates and training', roles: ADMIN, group: 'Training', blurb: 'Licence and certificate types, training items, how long each lasts and who needs it.' },
   { path: '/binder-layout', label: 'Binder layout', roles: ADMIN, group: 'Training', blurb: 'Drag the sections, and the licences and documents in each, into the order every pilot\'s binder shows.' },
   { path: '/validity-rules', label: 'Validity rules', roles: ADMIN, group: 'Training', blurb: 'How long each item lasts: the fixed rules, and company rules you name, change and test on a date.' },
+  { path: '/training-setup', label: 'Training setup', roles: ADMIN, group: 'Training', blurb: 'Export the whole training setup to a file, or import one from another binder (for example the beta).' },
   { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
   { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
   { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
@@ -101,6 +103,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/tags': page = <Tags />; break;
     case '/requirements': page = <Requirements />; break;
     case '/binder-layout': page = <BinderLayout />; break;
+    case '/training-setup': page = <TrainingSetup />; break;
     case '/validity-rules': page = <ValidityRules />; break;
     case '/reminders': page = <Reminders />; break;
     case '/users': page = <Users me={me} />; break;

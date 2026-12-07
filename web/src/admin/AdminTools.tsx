@@ -14,6 +14,7 @@ const ICONS: Record<string, string> = {
   '/who-can': 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16',
   '/tags': 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01',
   '/binder-layout': 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z',
+  '/training-setup': 'M12 3v12M7 10l5 5 5-5M4 21h16',
   '/validity-rules': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
   '/requirements': 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
   '/training': 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',

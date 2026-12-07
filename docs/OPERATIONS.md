@@ -1,6 +1,6 @@
 # Running Pilot Binder
 
-For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` with `.\pb.ps1 <command>` (it uses the service's configuration). On Docker, use `docker exec <container> node dist/scripts/<command>.js`.
+For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` with `.\pb.cmd <command>` (it uses the service's configuration). On Docker, use `docker exec <container> node dist/scripts/<command>.js`.
 
 ## What runs by itself
 
@@ -22,8 +22,8 @@ Times follow `PB_TIMEZONE` and Admin settings.
 
 - `https://<server>:8443/healthz` returns `{"ok":true,"version":"…"}`. Point monitoring at it.
 - `https://<server>:8443/healthz/backup` answers 200 while backups are recent, checked and copied off-site, 503 otherwise. Point monitoring at it too: a stopped server can't send its own alerts.
-- `.\pb.ps1 check-storage` checks SharePoint (or local storage). Add `--write-test` to write and read back a small file in `_healthcheck`.
-- `.\pb.ps1 verify-audit` checks the audit log end to end: the hash chain, each entry's seal (made with a key that only opens with the master key), and that the newest entry recorded by the last backup is still there unchanged. The same check runs every 15 minutes and emails the admins if it fails.
+- `.\pb.cmd check-storage` checks SharePoint (or local storage). Add `--write-test` to write and read back a small file in `_healthcheck`.
+- `.\pb.cmd verify-audit` checks the audit log end to end: the hash chain, each entry's seal (made with a key that only opens with the master key), and that the newest entry recorded by the last backup is still there unchanged. The same check runs every 15 minutes and emails the admins if it fails.
 
 ## Backups
 
@@ -31,17 +31,17 @@ The full plan (targets, where every copy is, the master key, each kind of bad da
 
 Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encrypted database, the encrypted server settings and a signed manifest; documents are kept once each in `PB_BACKUP_DIR\docs`, encrypted. Kept: every snapshot for 48 hours, one a day for 35 days, one a month for 3 years (Admin settings); documents still referenced are kept.
 
-- Take one now: `.\pb.ps1 backup` (also runs the trial restore and the off-site copy).
-- Trial-restore the newest, or all: `.\pb.ps1 verify-backup` / `.\pb.ps1 verify-backup --all`. Nothing live is touched.
+- Take one now: `.\pb.cmd backup` (also runs the trial restore and the off-site copy).
+- Trial-restore the newest, or all: `.\pb.cmd verify-backup` / `.\pb.cmd verify-backup --all`. Nothing live is touched.
 - A mistake (a deleted tag, a changed training item or setting): Admin, **Bring back from a backup** puts back just that one thing.
-- Readable binders for when the app is down: `PB_BINDER_EXPORT_DIR` gets every binder as a PDF once a month; `.\pb.ps1 export-binders` makes one now.
-- Master key copies: `.\pb.ps1 key-check --key-file <copy>` says whether a stored copy matches, then confirm it in Admin settings.
-- Off-site copies (`PB_OFFSITE_DIR`, `PB_OFFSITE_SHAREPOINT_FOLDER`): `.\pb.ps1 offsite` sends and checks now, `--list` shows what is there, `--full` also trial-restores the off-site copy, `--pull <folder>` downloads one for a restore.
+- Readable binders for when the app is down: `PB_BINDER_EXPORT_DIR` gets every binder as a PDF once a month; `.\pb.cmd export-binders` makes one now.
+- Master key copies: `.\pb.cmd key-check --key-file <copy>` says whether a stored copy matches, then confirm it in Admin settings.
+- Off-site copies (`PB_OFFSITE_DIR`, `PB_OFFSITE_SHAREPOINT_FOLDER`): `.\pb.cmd offsite` sends and checks now, `--list` shows what is there, `--full` also trial-restores the off-site copy, `--pull <folder>` downloads one for a restore.
 
 ### Restoring
 
 1. Stop the service: `Stop-Service PilotBinder`.
-2. `.\pb.ps1 restore --list`, pick a stamp, then `.\pb.ps1 restore --stamp <stamp> --yes`. The current database is moved aside (`data\pre-restore-<time>`), not deleted. From an off-site copy: `.\pb.ps1 offsite --pull <folder>`, then `.\pb.ps1 restore --from <folder> --stamp <stamp> --yes`.
+2. `.\pb.cmd restore --list`, pick a stamp, then `.\pb.cmd restore --stamp <stamp> --yes`. The current database is moved aside (`data\pre-restore-<time>`), not deleted. From an off-site copy: `.\pb.cmd offsite --pull <folder>`, then `.\pb.cmd restore --from <folder> --stamp <stamp> --yes`.
 3. Start the service. The next nightly check re-copies any documents SharePoint is missing and flags anything it finds there that the restored database does not know about (it never deletes it).
 4. Test a restore at least every quarter on a spare machine, and a full rebuild once a year (DISASTER-RECOVERY.md, Drills). Write the result down.
 
@@ -57,9 +57,9 @@ One file (`config\master.key`) unlocks the database fields, the server copy of d
 
 Do this if the key may have been exposed, or on the company's rotation schedule.
 
-1. `.\pb.ps1 backup`, then `Stop-Service PilotBinder`.
-2. `.\pb.ps1 rekey --new-key-file D:\PilotBinder\config\master-<year>.key`. It creates the new key if the file doesn't exist, saves a copy of the database, re-encrypts every protected field and file, and records the change in the audit log. If interrupted, run it again: it continues where it stopped.
-3. Point `PB_MASTER_KEY_FILE` at the new file, start the service, run `.\pb.ps1 backup`.
+1. `.\pb.cmd backup`, then `Stop-Service PilotBinder`.
+2. `.\pb.cmd rekey --new-key-file D:\PilotBinder\config\master-<year>.key`. It creates the new key if the file doesn't exist, saves a copy of the database, re-encrypts every protected field and file, and records the change in the audit log. If interrupted, run it again: it continues where it stopped.
+3. Point `PB_MASTER_KEY_FILE` at the new file, start the service, run `.\pb.cmd backup`.
 4. Put the new key in the vault. **Keep the old key** next to the older backups: they stay encrypted with it until they are pruned.
 5. Delete the `before-rekey-*.db` copy in the data folder once all is well.
 
@@ -135,6 +135,6 @@ A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and sp
 ## Incidents
 
 1. Contain: turn off affected accounts (Users and access) or stop the service.
-2. Keep evidence: copy `data\logs` and run `.\pb.ps1 verify-audit` (save the output). Don't restore over the data until a copy is kept.
+2. Keep evidence: copy `data\logs` and run `.\pb.cmd verify-audit` (save the output). Don't restore over the data until a copy is kept.
 3. If the master key may be exposed, change it (above) after containment.
 4. Record what happened and what was done, and tell the Flight Ops manager.

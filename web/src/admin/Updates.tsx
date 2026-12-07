@@ -14,7 +14,7 @@ interface Data {
 }
 
 const ASK_IT = 'Please turn on the Pilot Binder updater on the server, so new versions can be installed from Admin tools > Updates. ' +
-  'In PowerShell as administrator, in D:\\PilotBinder\\app\\deploy\\windows, run: .\\pb.ps1 update-key  (paste the read-only GitHub key we were given). ' +
+  'As administrator, in the install folder (usually D:\\PilotBinder) under app\\deploy\\windows, run: .\\pb.cmd update-key  (paste the read-only GitHub key we were given). ' +
   'The server needs to reach api.github.com and objects.githubusercontent.com over HTTPS. Details: docs/INSTALL.md, Updates.';
 
 export function Updates() {
