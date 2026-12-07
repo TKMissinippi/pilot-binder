@@ -17,12 +17,15 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { PDFDocument, PDFName, PDFNumber, PDFOperator, StandardFonts, TextRenderingMode, beginText, endText, popGraphicsState, pushGraphicsState, setFontAndSize, setTextMatrix, setTextRenderingMode, showText } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { offthread } from './offthread.js';
+import { grayPng } from './png.js';
 
 export interface Word { t: string; x: number; y: number; w: number; h: number }   // page points, origin bottom-left
 export interface PageText { w: number; h: number; source: 'pdf' | 'ocr' | 'none'; words: Word[] }
@@ -155,7 +158,23 @@ function getObj(page: any, id: string): Promise<any> {
   });
 }
 
-/** A picture of a scanned page in greyscale (also as PGM for OCR); ctm places its unit square on the page. */
+// Memory: drawing a page leaves large blocks behind that are not JavaScript objects: the copy of the canvas's pixels
+// (34 MB for a letter page at 300 dpi) and the images pdf.js decoded. Node only gives such a block back when its
+// garbage collector next runs a full pass and the event loop has turned once, and with a JavaScript heap as small as
+// the PDF worker's (20 MB) a full pass is rare: 80 to 100 MB of pages already read sat in memory during a back-scan,
+// and a standalone read of a 24-page scan grew by 15 MB a page. So a full pass is run after each page is drawn: it
+// takes a few milliseconds on a heap this small, next to seconds of OCR.
+let collect: (() => void) | null | undefined;
+export async function releaseDrawn() {
+  if (collect === undefined) {
+    collect = (globalThis as any).gc ?? null;
+    if (!collect) try { v8.setFlagsFromString('--expose-gc'); collect = vm.runInNewContext('gc') as () => void; } catch { collect = null; }
+  }
+  collect?.();
+  await new Promise((r) => setImmediate(r)); // the blocks themselves are freed on the next turn of the event loop
+}
+
+/** A picture of a scanned page in greyscale (pgm: the same pixels with a PNM header); ctm places its unit square on the page. */
 export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
 /** A page's decoded images, and how many large ones could not be decoded (a format pdf.js cannot read, or damage). */
 export type PageImages = PageImage[] & { undecoded: number };
@@ -216,7 +235,17 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
       // way a viewer shows it: every image, mask, layer, colour space, rotation and drawn shape included. Reading
       // images out of the file one by one broke on scans that store a page as layers (copiers' "compact" PDFs: a
       // background picture plus a text layer masked by the text's shape), which came out as black streaks.
+      let drew = false;
+      // Lets go of what pdf.js holds for the page and for the document (fonts are kept), and of the memory itself.
+      // The page's drawing instructions point at images that are then gone: they are asked for again if needed.
+      const letGo = async () => {
+        opsP = null;
+        page.cleanup();
+        await doc.cleanup(true).catch(() => {});
+        await releaseDrawn();
+      };
       const images = async (): Promise<PageImages> => {
+        drew = true;
         const ops = await opList();
         const O = lib.OPS;
         let ctm: M = [1, 0, 0, 1, 0, 0];
@@ -255,15 +284,20 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           context.fillStyle = '#ffffff';
           context.fillRect(0, 0, W, H);
           await page.render({ canvas, canvasContext: context, viewport, background: '#ffffff' }).promise;
+          // The page is drawn: what pdf.js decoded to draw it (35 MB for a copier's layered page, and 16 MB more
+          // that it keeps for the whole document) is let go before the greyscale copy is made, not after.
+          await letGo();
           // The greyscale goes straight into the PNM handed to OCR, read off the canvas a band of rows at a time: a
           // full-page copy of the colour picture would be four times the size of the greyscale (34 MB at 300 dpi).
           const out = newPgm(W, H);
           const gray = out.gray;
           const BAND = Math.max(1, Math.floor((1 << 20) / W)); // about 4 MB of colour at a time
-          for (let y0 = 0; y0 < H; y0 += BAND) {
+          for (let y0 = 0, read = 0; y0 < H; y0 += BAND) {
             const rows = Math.min(BAND, H - y0);
             const rgba = context.getImageData(0, y0, W, rows).data as Uint8ClampedArray;
             for (let i = 0, o = y0 * W, end = (y0 + rows) * W; o < end; i += 4, o++) gray[o] = (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) / 1000;
+            // The bands already read are only given back by a full pass too (see releaseDrawn): one every 16 MB.
+            if ((read += rgba.length) >= 16 << 20 && y0 + BAND < H) { read = 0; await releaseDrawn(); }
           }
           // Where the picture sits on the page: its unit square (origin bottom-left) to page points, through the
           // viewport (which also turns a page saved with /Rotate upright, as a viewer shows it).
@@ -273,10 +307,12 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           return Object.assign([{ ...out, ctm: at }], { undecoded });
         } finally {
           canvases.destroy({ canvas, context });
+          await letGo();
         }
       };
       const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, images });
       page.cleanup();
+      if (drew) await letGo();
       if (go === false) break;
     }
     return total;
@@ -341,18 +377,24 @@ export function quarterTurn(im: PageImage, turn: 1 | -1 | 2): PageImage {
   return { ...t, ctm: mul(im.ctm, r) };
 }
 
+// Memory: a page's picture goes to the OCR engine as a PNG, not as the PGM itself. On its way the picture is copied
+// four times (PDF worker to server, tesseract.js's own copy, server to the engine's thread, and into the engine's
+// file system), and those copies wait for each thread's garbage collector: 30 to 50 MB of them sat in memory during a
+// back-scan. A scanned page packs to a twentieth of its size in about 5 ms, and the engine reads the very same pixels.
+const forOcr = (im: PageImage) => grayPng(im.gray, im.w, im.h, 1);
+
 export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; confidence: number | null }> {
   const words: Word[] = [];
   const conf: number[] = [];
   for (const im of images) {
-    let r = await ocr(im.pgm), used = im;
+    let r = await ocr(forOcr(im)), used = im;
     // A landscape certificate scanned on a portrait page, or a page fed upside down, reads as noise. When a page reads
     // poorly, it is also read turned a quarter each way and upside down, and the clearest reading is kept (words are
     // still placed on the page as scanned).
     if (r.confidence < SIDEWAYS_BELOW) {
       for (const turn of [1, -1, 2] as const) {
         const t = quarterTurn(im, turn);
-        const rt = await ocr(t.pgm);
+        const rt = await ocr(forOcr(t));
         if (rt.words.length && rt.confidence > r.confidence + SIDEWAYS_MARGIN) { r = rt; used = t; }
       }
     }
