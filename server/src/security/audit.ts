@@ -141,33 +141,93 @@ export interface ChainReport {
   sealsChecked: boolean;
   /** Entries from before seals existed (only ever at the start of the log). */
   unsealed: number;
+  /** Entries whose seals were made with an audit key that was lost, as an admin signed off in the log itself.
+   *  Their hashes are still checked; only their seals cannot be. */
+  sealsLost?: { upTo: number; count: number; signedOffAt: number };
   reason?: string;
 }
 
-/** Recomputes every hash and checks every seal. Any edited, inserted or removed row shows up as the first broken id. */
-export function verifyAuditChain(db: DB): ChainReport {
+/** The sign-off entry for a lost audit key (signOffLostSeals). */
+export const SEALS_LOST = 'audit.seals_lost';
+
+const entryOf = (r: any): AuditEntry => ({ actorId: r.actor_id, actorLabel: r.actor_label, action: r.action, entity: r.entity ?? undefined, entityId: r.entity_id ?? undefined, ip: r.ip ?? undefined });
+
+/** Recomputes every hash and checks every seal. Any edited, inserted or removed row shows up as the first broken id.
+ *
+ *  One exception, recorded in the log: an admin's sign-off (SEALS_LOST) that entries up to N were sealed with a key
+ *  that is lost. It counts only when the sign-off is itself sealed with the current key, which needs the master key,
+ *  and sits in an intact hash chain, so it cannot be added or moved by editing the database. Entries up to N are then
+ *  still checked against their hashes, and every later entry against its seal; only the old seals are skipped. */
+export function verifyAuditChain(db: DB, o: { ignoreSignOffs?: boolean } = {}): ChainReport {
   const rows = db.prepare('SELECT * FROM audit_log ORDER BY id').all() as any[];
   let k: Buffer | null = null;
   let sealsChecked = false;
   try { k = macKeyFor(db, false); sealsChecked = masterKeys.has(db); } catch {
     return { ok: false, checked: rows.length, brokenAt: rows[0]?.id, sealsChecked: false, unsealed: 0, reason: 'The audit key cannot be opened with this master key.' };
   }
+  let lost: { upTo: number; signedOffAt: number } | null = null;
+  if (sealsChecked && k && !o.ignoreSignOffs) {
+    for (const r of rows) {
+      if (r.action !== SEALS_LOST || !r.mac || r.mac !== seal(k, r.hash)) continue;
+      const upTo = Number(JSON.parse(r.detail ?? '{}').upTo);
+      if (Number.isInteger(upTo) && upTo < r.id && (!lost || upTo > lost.upTo)) lost = { upTo, signedOffAt: r.id };
+    }
+  }
   let prev = GENESIS;
   let sealedSeen = false;
   let unsealed = 0;
+  let lostCount = 0;
   const broken = (r: any, reason: string): ChainReport => ({ ok: false, checked: rows.length, brokenAt: r.id, sealsChecked, unsealed, reason });
   for (const r of rows) {
-    const e: AuditEntry = { actorId: r.actor_id, actorLabel: r.actor_label, action: r.action, entity: r.entity ?? undefined, entityId: r.entity_id ?? undefined, ip: r.ip ?? undefined };
-    const expected = rowHash(prev, r.at, e, r.detail);
+    const expected = rowHash(prev, r.at, entryOf(r), r.detail);
     if (r.prev_hash !== prev || r.hash !== expected) return broken(r, 'The entry does not match its hash.');
     if (r.mac) {
       sealedSeen = true;
-      if (sealsChecked && (!k || r.mac !== seal(k, r.hash))) return broken(r, sealReason(db, r.id, k));
+      if (sealsChecked && (!k || r.mac !== seal(k, r.hash))) {
+        if (lost && r.id <= lost.upTo) lostCount++;
+        else return broken(r, sealReason(db, r.id, k));
+      }
     } else if (sealedSeen) return broken(r, 'The entry has no seal, after sealed entries.');
     else unsealed++;
     prev = r.hash;
   }
-  return { ok: true, checked: rows.length, sealsChecked, unsealed };
+  return { ok: true, checked: rows.length, sealsChecked, unsealed, ...(lost && lostCount ? { sealsLost: { upTo: lost.upTo, count: lostCount, signedOffAt: lost.signedOffAt } } : {}) };
+}
+
+/** Whether the log's only problem is a lost audit key, and if so up to which entry. That is the case when every hash
+ *  checks, the entries whose seals fail come first (after any from before seals existed), and every entry after them
+ *  is sealed with the current key, with at least one such entry. Someone who edits the database without the master
+ *  key leaves the opposite: from the edited entry on, every hash is rebuilt and every later seal fails, to the end. */
+export function lostSealRange(db: DB): { upTo: number; count: number } | { why: string } {
+  const k = macKeyFor(db, false);
+  if (!masterKeys.has(db) || !k) return { why: 'The seals cannot be checked here: the audit key is missing.' };
+  const rows = db.prepare('SELECT * FROM audit_log ORDER BY id').all() as any[];
+  let prev = GENESIS;
+  let upTo = 0; let count = 0; let goodAfter = 0;
+  for (const r of rows) {
+    if (r.prev_hash !== prev || r.hash !== rowHash(prev, r.at, entryOf(r), r.detail)) return { why: `Entry ${r.id} does not match its hash: it was changed, so this is not a lost key.` };
+    prev = r.hash;
+    if (!r.mac) { if (count || goodAfter) return { why: `Entry ${r.id} has no seal, after sealed entries.` }; continue; }
+    if (r.mac === seal(k, r.hash)) { goodAfter++; continue; }
+    if (goodAfter) return { why: `Entry ${r.id} has a seal that is not valid, after entries sealed with the current key: this is not a lost key.` };
+    upTo = r.id; count++;
+  }
+  if (!count) return { why: 'Every seal checks out: there is nothing to sign off.' };
+  if (!goodAfter) return { why: 'No entry is sealed with the current key yet, so a lost key cannot be told apart from a rebuilt log.' };
+  return { upTo, count };
+}
+
+/** Records, as its own sealed entry, that entries up to N were sealed with an audit key that is lost. Nothing earlier
+ *  is changed. Refused unless the log's only problem is exactly that (lostSealRange). */
+export function signOffLostSeals(db: DB, by: { actorId: number; actorLabel: string; ip?: string }, why: string) {
+  return db.transaction(() => {
+    const r = lostSealRange(db);
+    if ('why' in r) return r;
+    const signed = verifyAuditChain(db).sealsLost;
+    if (signed && signed.upTo >= r.upTo) return { why: `Entries up to ${signed.upTo} were already signed off at entry ${signed.signedOffAt}.` };
+    audit(db, { ...by, action: SEALS_LOST, entity: 'audit_log', detail: { upTo: r.upTo, entries: r.count, why } });
+    return r;
+  }).immediate();
 }
 
 /** Why a seal does not match: a plain tampered entry, or a key that is missing or was replaced after the entry. */

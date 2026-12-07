@@ -1,6 +1,8 @@
 // The company's own form shown as the real page (pdf.js), with each answer box sitting where the PDF has it and
 // filled in right there: text, dates as the form prints them (dd/mm/yy), tick boxes, choices and the signature
-// boxes, which open a pad for a finger or an Apple Pencil. Boxes that fill themselves in from the binder are tinted
+// boxes. Tapping a signature box opens a signing window of its own (a large pad for a finger or an Apple Pencil);
+// the signature is trimmed to its ink and scaled to fit the box. A signer's other boxes then take the same signature
+// with one tap each, and only the boxes they tap are signed. Radio buttons are tick boxes that clear each other. Boxes that fill themselves in from the binder are tinted
 // green; boxes for a later sign-off step are greyed out. Validate (in the form around this) outlines every box that
 // is wrong, with the reason on the box.
 //
@@ -27,9 +29,24 @@ function useNarrow() {
   return n;
 }
 
-export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSigned, grades, focus, locked, toolbar, names }: {
-  url: string; fields: FormField[]; step: number; data: Record<string, unknown>; onChange: (key: string, v: unknown) => void;
-  errors: Map<string, string>; sigs: Partial<Record<Who, string | null>>; onSigned: (who: Who, png: string | null) => void;
+/** What changes when one box is answered: a radio button of the PDF, ticked, clears the other buttons of its set
+ *  (on the page and in the list alike). */
+export function answerPatch(fields: FormField[], key: string, v: unknown): Record<string, unknown> {
+  const f = fields.find((x) => x.key === key);
+  if (f?.pdfOption == null || !f.pdfName || v !== true) return { [key]: v };
+  return { ...Object.fromEntries(fields.filter((x) => x.pdfName === f.pdfName && x.pdfOption != null).map((x) => [x.key, false])), [key]: true };
+}
+
+/** The signature boxes of a step that sit on the page, each as signed (true) or not: what is sent with the answers. */
+export function signedBoxes(fields: FormField[], step: number, data: Record<string, unknown>, sigs: Partial<Record<Who, string | null>>): Record<string, boolean> {
+  return Object.fromEntries(fields.filter((f) => f.type === 'signature' && f.place && (f.step ?? 0) === step).map((f) => [f.key, data[f.key] === true && !!sigs[whoOf(f)]]));
+}
+
+export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSigned, grades, focus, locked, toolbar, names }: {
+  /** onPatch: one or more answers changed together (a radio button clears the others of its set). */
+  url: string; fields: FormField[]; step: number; data: Record<string, unknown>; onPatch: (patch: Record<string, unknown>) => void;
+  /** onSigned: a signer's signature (null: taken away), and which signature boxes it was put in or taken out of. */
+  errors: Map<string, string>; sigs: Partial<Record<Who, string | null>>; onSigned: (who: Who, png: string | null, boxes: Record<string, boolean>) => void;
   grades: string[]; focus: { key: string; n: number } | null; locked?: boolean; toolbar?: ReactNode; names: Record<Who, string>;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -37,7 +54,15 @@ export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSi
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [signing, setSigning] = useState<{ who: Who; label: string } | null>(null);
+  const [signing, setSigning] = useState<{ key: string; who: Who; label: string; placed: boolean; w: number; h: number } | null>(null);
+  const onChange = (key: string, v: unknown) => onPatch(answerPatch(fields, key, v));
+  /** A tap on a signature box: sign in the signing window; a signer who has signed puts the same signature in
+   *  their next box with one tap; a tap on a signed box offers to sign again or take it out of that box. */
+  const tapSig = (f: FormField) => {
+    const who = whoOf(f), png = sigs[who];
+    if (png && data[f.key] !== true) { onSigned(who, png, { [f.key]: true }); return; }
+    setSigning({ key: f.key, who, label: f.label, placed: !!png, w: f.place?.w ?? 200, h: f.place?.h ?? 50 });
+  };
   const box = useRef<HTMLDivElement>(null);
   const narrow = useNarrow();
   useEffect(() => {
@@ -51,7 +76,7 @@ export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSi
     return () => ro.disconnect();
   }, []);
   // Boxes typed in, in the order the form lists them: what Next walks through on a phone.
-  const order = useMemo(() => fields.filter((f) => f.place && typed(f) && (f.step ?? 0) === step).map((f) => f.key), [fields, step]);
+  const order = useMemo(() => fields.filter((f) => f.place && typed(f) && !f.copyOf && (f.step ?? 0) === step).map((f) => f.key), [fields, step]);
   // Validate asked to show a box: scroll to it, and focus it (on a phone, open it in the typing panel).
   useEffect(() => {
     if (!focus) return;
@@ -76,7 +101,7 @@ export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSi
         {!doc && !error && <div className="muted small" style={{ padding: 20 }}>Opening the form…</div>}
         {doc && width > 0 && Array.from({ length: pages }, (_, i) => (
           <PageView key={i} doc={doc} index={i} width={(width - 24) * zoom} fields={fields.filter((f) => f.place?.page === i)} step={step} data={data} onChange={onChange}
-            all={fields} errors={errors} sigs={sigs} grades={grades} narrow={narrow} locked={!!locked} onOpen={setSheet} onSign={(f) => setSigning({ who: whoOf(f), label: f.label })} />
+            all={fields} errors={errors} sigs={sigs} grades={grades} narrow={narrow} locked={!!locked} onOpen={setSheet} onSign={tapSig} />
         ))}
       </div>
       {sheet && (() => {
@@ -101,7 +126,9 @@ export function FormPage({ url, fields, step, data, onChange, errors, sigs, onSi
           </div>
         );
       })()}
-      {signing && <SignBox title={signing.label} who={names[signing.who]} onCancel={() => setSigning(null)} onUse={(png) => { onSigned(signing.who, png); setSigning(null); }} />}
+      {signing && <SignBox title={signing.label} who={names[signing.who]} current={signing.placed ? sigs[signing.who] ?? null : null} box={signing} onCancel={() => setSigning(null)}
+        onRemove={() => { onSigned(signing.who, sigs[signing.who] ?? null, { [signing.key]: false }); setSigning(null); }}
+        onUse={(png) => { onSigned(signing.who, png, { [signing.key]: true }); setSigning(null); }} />}
     </div>
   );
 }
@@ -153,10 +180,13 @@ function PageView({ doc, index, width, fields, all, step, data, onChange, errors
         const cls = `fp-box${err ? ' err' : ''}${f.bind && !later ? ' bound' : ''}${later ? ' later' : ''}`;
         const common = { 'data-key': f.key, 'aria-label': f.label, 'aria-invalid': err ? true : undefined, title: err ?? (later ? `${f.label}: filled in at a later step` : f.label + (hintOf(f) ? ` (${hintOf(f).replace(/^Format: /, '')})` : '')) } as const;
         if (f.type === 'signature') {
-          const png = later ? null : sigs[whoOf(f)];
-          return <button key={f.key} type="button" {...common} className={`${cls} fp-sig`} style={style} disabled={later || locked} onClick={() => onSign(f)}>
-            {png ? <img src={png} alt={`${f.label}, signed`} /> : later ? '' : 'Tap to sign'}</button>;
+          const mine = later ? null : sigs[whoOf(f)];
+          const png = mine && data[f.key] === true ? mine : null;
+          return <button key={f.key} type="button" {...common} className={`${cls} fp-sig${png ? ' signed' : ''}`} style={style} disabled={later || locked} onClick={() => onSign(f)}>
+            {png ? <img src={png} alt={`${f.label}, signed`} /> : later ? '' : mine ? 'Tap to put your signature here' : 'Tap to sign'}</button>;
         }
+        // The same field shown again elsewhere on the form: it shows what was typed in the first.
+        if (f.copyOf) return <input key={f.key} {...common} className={`${cls} later`} style={style} disabled readOnly value={(() => { const o = all.find((x) => x.key === f.copyOf); const v = data[f.copyOf!]; return o?.type === 'date' ? dateText(o, v) : typeof v === 'boolean' ? (v ? 'X' : '') : String(v ?? ''); })()} />;
         if (f.type === 'checkbox') return <input key={f.key} type="checkbox" {...common} className={`${cls} fp-check`} style={style} disabled={later || locked} checked={data[f.key] === true} onChange={(e) => onChange(f.key, e.target.checked)} />;
         if (f.type === 'select' || f.type === 'grade') return <select key={f.key} {...common} className={cls} style={style} disabled={later || locked} value={String(data[f.key] ?? '')} onChange={(e) => onChange(f.key, e.target.value)}>
           <option value="" />{(f.type === 'grade' ? grades : f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>;
@@ -173,22 +203,35 @@ function PageView({ doc, index, width, fields, all, step, data, onChange, errors
   );
 }
 
-/** The signature pad, opened from a signature box on the page. */
-function SignBox({ title, who, onCancel, onUse }: { title: string; who: string; onCancel: () => void; onUse: (png: string | null) => void }) {
+/** The signing window, opened from a signature box on the page: a large pad, apart from the form, so there is room
+ *  to sign properly. "Use this signature" trims it to its ink and fits it into the box. A box that is already
+ *  signed shows the signature as it sits in the box, with the choice to sign again or take it out of this box. */
+function SignBox({ title, who, current, box, onCancel, onUse, onRemove }: { title: string; who: string; current: string | null; box: { w: number; h: number }; onCancel: () => void; onUse: (png: string) => void; onRemove: () => void }) {
   const pad = useRef<SignatureHandle>(null);
   const [empty, setEmpty] = useState(false);
+  const [again, setAgain] = useState(!current);
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="modal-back" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="modal" role="dialog" aria-label={title}>
+    <div className="modal-back sign-back" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="modal sign-window" role="dialog" aria-modal="true" aria-label={`Sign: ${title}`}>
         <h2>{title}</h2>
-        <div className="small muted">{who} signs here, with a finger or a stylus.</div>
-        <SignaturePad ref={pad} label="Sign here" />
-        {empty && <div className="small" style={{ color: 'var(--bad)' }} role="alert">Sign in the box first.</div>}
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn" onClick={() => onUse(null)}>Remove signature</button>
-          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn primary" onClick={async () => { const d = pad.current?.data(); if (!d) { setEmpty(true); return; } onUse(await cropInk(d)); }}>Use this signature</button>
-        </div>
+        {again ? <>
+          <div className="small muted">{who} signs here, with a finger, a stylus or the mouse. The signature is fitted into the box on the form for you.</div>
+          <SignaturePad ref={pad} label="Sign here" />
+          {empty && <div className="small" style={{ color: 'var(--bad)' }} role="alert">Sign in the box first.</div>}
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+            <button type="button" className="btn primary" onClick={async () => { const d = pad.current?.data(); if (!d) { setEmpty(true); return; } onUse(await cropInk(d)); }}>Use this signature</button>
+          </div>
+        </> : <>
+          <div className="small muted">{who}'s signature, as it sits in this box on the form.</div>
+          <div className="sign-preview" style={{ aspectRatio: `${Math.max(1, box.w)} / ${Math.max(1, box.h)}` }}><img src={current!} alt="The signature in this box" /></div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn danger" onClick={onRemove}>Take it out of this box</button>
+            <button type="button" className="btn" onClick={() => setAgain(true)}>Sign again</button>
+            <button type="button" className="btn primary" onClick={onCancel}>Keep it</button>
+          </div>
+        </>}
       </div>
     </div>
   );

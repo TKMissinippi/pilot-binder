@@ -49,7 +49,7 @@ async function invited() {
   expect((await admin.post(`/api/forms/templates/${id}/publish`)).status).toBe(200);
   const tc = await t.login('tc@x.ca');
   const sid = (await tc.post('/api/forms/submissions', { templateId: id, version: 1, pilotId: p.pid,
-    data: { cand_name: 'Pat Example', check_date: '2026-11-28', aircraft: 'BE20 C-DEMO', seat: 'Left (PIC)', briefing_ok: true, overall_result: 'Pass' },
+    data: { cand_name: 'Pat Example', check_date: '2026-11-28', aircraft: 'BE20 C-DEMO', seat: 'Left (PIC)', briefing_ok: true, overall_result_pass: true },
     examinerSignature: signature(), candidateSignature: signature() })).body.submissionId;
   expect((await tc.post(`/api/forms/submissions/${sid}/invite`, { name: 'Ina Spector', email: 'ina@examiner.example' })).body).toMatchObject({ emailed: true });
   const mail = t.mailer.sent.find((m) => m.to === 'ina@examiner.example')!;

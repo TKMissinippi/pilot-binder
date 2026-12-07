@@ -3,7 +3,7 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt } from '../ui';
-import { FormPage, type Who } from './FormPage';
+import { FormPage, answerPatch, signedBoxes, type Who } from './FormPage';
 import { checkAnswers, formResult, hasOwnResult, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 
 // The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question
@@ -99,10 +99,13 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   /** Every rule on the form, the signatures, and what filing needs: what Validate lists. */
   function findProblems(d: Record<string, unknown>, sg: Partial<Record<Who, string | null>>): Problem[] {
     const step0 = tpl!.fields.filter((f) => (f.step ?? 0) === 0).map((f) => (f === rf || f === df ? { ...f, required: true } : f));
-    const found = checkAnswers(withImplicitRules(step0), d, { today: todayIso() });
+    // Signature boxes on the page are signed one by one: each required one is checked with the other rules.
+    const boxes = onPage ? signedBoxes(tpl!.fields, 0, d, sg) : {};
+    const found = checkAnswers(withImplicitRules(step0), { ...d, ...boxes }, { today: todayIso() });
     const exBox = sigBox('examiner'), caBox = sigBox('candidate');
-    if (!(exBox ? sg.examiner : examiner.current?.data())) found.push({ key: exBox?.key ?? '', message: `${exBox?.label ?? 'Examiner signature'}: sign it` });
-    if (candidateRequired && !(caBox ? sg.candidate : candidate.current?.data())) found.push({ key: caBox?.key ?? '', message: `${caBox?.label ?? 'Pilot signature'}: ${b.data!.name} must sign` });
+    const signedBy = (who: Who) => tpl!.fields.some((f) => f.type === 'signature' && (f.signer === 'candidate') === (who === 'candidate') && boxes[f.key]);
+    if (!(exBox ? signedBy('examiner') : examiner.current?.data()) && !found.some((p) => p.key === exBox?.key)) found.push({ key: exBox?.key ?? '', message: exBox ? 'Sign the form: tap a signature box' : 'Examiner signature: sign it' });
+    if (candidateRequired && !(caBox ? signedBy('candidate') : candidate.current?.data()) && !found.some((p) => p.key === caBox?.key)) found.push({ key: caBox?.key ?? '', message: `${caBox?.label ?? 'Pilot signature'}: ${b.data!.name} must sign` });
     if (!df && !completedOn) found.push({ key: '', message: 'Fill in the date of the check' });
     if (!multi && (own ? formResult(tpl!.fields, d) : result) === 'pass' && !fileTo) found.push({ key: '', message: 'Pick the binder item this check renews' });
     return found;
@@ -115,18 +118,21 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
     await submit();
   }
   // After a first Validate, the list keeps itself up to date as boxes are fixed.
-  const change = (k: string, v: unknown) => { const d = { ...data, [k]: v }; setData(d); if (problems) setProblems(findProblems(d, sigs)); };
-  const signed = (w: Who, png: string | null) => { const sg = { ...sigs, [w]: png }; setSigs(sg); if (problems) setProblems(findProblems(data, sg)); };
+  const patch = (p: Record<string, unknown>) => { const d = { ...data, ...p }; setData(d); if (problems) setProblems(findProblems(d, sigs)); };
+  const change = (k: string, v: unknown) => patch(answerPatch(tpl!.fields, k, v));
+  const signed = (w: Who, png: string | null, boxes: Record<string, boolean>) => { const sg = { ...sigs, [w]: png }; const d = { ...data, ...boxes }; setSigs(sg); setData(d); if (problems) setProblems(findProblems(d, sg)); };
 
   async function submit() {
     const exBox = onPage ? sigBox('examiner') : undefined, caBox = onPage ? sigBox('candidate') : undefined;
-    const sig = exBox ? sigs.examiner ?? null : examiner.current?.data();
-    const cand = (caBox ? sigs.candidate : candidate.current?.data()) ?? null;
+    const boxes = onPage ? signedBoxes(tpl!.fields, 0, data, sigs) : {};
+    const inBox = (who: Who) => tpl!.fields.some((f) => f.type === 'signature' && (f.signer === 'candidate') === (who === 'candidate') && boxes[f.key]);
+    const sig = exBox ? (inBox('examiner') ? sigs.examiner ?? null : null) : examiner.current?.data();
+    const cand = (caBox ? (inBox('candidate') ? sigs.candidate : null) : candidate.current?.data()) ?? null;
     if (!sig) { setSigErr('Sign in the examiner box first.'); return; }
     if (candidateRequired && !cand) { setSigErr(`This form needs ${b.data!.name}'s signature too.`); return; }
     setSigErr(null);
     const r = await run(() => api.post<{ recordId: number | null; expiresOn?: string | null; final: boolean; waitingFor: string | null; approved?: boolean }>('/forms/submissions', { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo,
-      ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data, examinerSignature: sig, candidateSignature: showCandidate ? cand : null }));
+      ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null }));
     if (r && !r.final) { setDone(`Step 1 signed and locked. The form now waits for ${r.waitingFor}, who will find it under Forms to sign. It is filed in the binder when the last step is signed.`); return; }
     if (r) setDone(r.recordId
       ? `Signed and locked. The PDF is filed in the binder${itemName ? ` under ${itemName}` : ''}${r.expiresOn ? `, with a new expiry of ${fmt(r.expiresOn)}` : ''}. The record is waiting for a second person to approve it${onPage ? ', in the approval queue' : ''}.`
@@ -158,7 +164,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
           {tpl.fromPdf && <div className="small muted">Your answers are printed onto the original form ({tpl.name}, version {tpl.version}), which is then locked and filed in the binder.</div>}
           {multi && <div className="small" aria-label="Sign-off steps">This form is signed in {steps.length} steps: {steps.map((n, i) => <span key={i}>{i > 0 && ' → '}<b>{i + 1}. {n}</b>{i === 0 && ' (you, now)'}</span>)}.</div>}
           {onPage ? <>
-            <FormPage url={`/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onChange={change}
+            <FormPage url={`/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onPatch={patch}
               errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs} onSigned={signed} grades={t.data.grades} focus={focus}
               locked={busy} names={{ examiner: me.name, candidate: b.data.name }}
               toolbar={<><button type="button" className="btn link small" onClick={() => setAsList(true)}>Fill in as a list</button>
@@ -169,8 +175,9 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
             ))}
           </> : <>
             {tpl.fromPdf && asList && <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setAsList(false)}>Fill in on the form instead</button>}
-            {tpl.fields.filter((f) => f.type !== 'signature' && (f.step ?? 0) === 0).map((f) => (
-              <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => setData({ ...data, [f.key]: v })} />
+            {/* A box the PDF repeats elsewhere (copyOf) is filled in once, in its first place. */}
+            {tpl.fields.filter((f) => f.type !== 'signature' && !f.copyOf && (f.step ?? 0) === 0).map((f) => (
+              <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
             ))}
           </>}
           {!own && <div className="chips" role="radiogroup" aria-label="Result">

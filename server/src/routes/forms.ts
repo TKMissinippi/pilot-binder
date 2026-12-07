@@ -12,7 +12,8 @@ import {
   FieldDef, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
   type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
-import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, FormPdfError } from '../lib/formPdf.js';
+import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, MAX_FORM_FIELDS, FormPdfError } from '../lib/formPdf.js';
+import { checkPages, coverageProblems, softPages, sameBox, type PageSeen, type Review as PageReviews } from '../lib/formCoverage.js';
 import { brandFor } from '../lib/branding.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
 import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
@@ -25,7 +26,11 @@ import { safeName } from '../storage/types.js';
 import { getProfile, MASKED_FIELDS } from '../lib/pilots.js';
 import { today } from '../rules/dates.js';
 
-const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(200), workflow: Workflow.optional() });
+// What an admin decided in the page-by-page check: boxes that are not answer boxes, pages complete as they are.
+const Review = z.object({ pages: z.record(z.string().regex(/^\d{1,3}$/), z.object({ ok: z.boolean().optional(), dismissed: z.array(z.array(z.number()).length(4)).max(5000).optional() })).optional() });
+const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(MAX_FORM_FIELDS), workflow: Workflow.optional(), review: Review.optional() });
+/** Raised whenever the way pages are read changes, so stored readings are made again. */
+const ANALYSIS_VERSION = 1;
 
 export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -38,6 +43,27 @@ export async function formRoutes(app: FastifyInstance) {
     return t;
   };
   const pagesOf = (sha: string | null) => (sha ? JSON.parse((db.prepare('SELECT pages FROM form_files WHERE sha256 = ?').get(sha) as { pages: string }).pages) as { w: number; h: number }[] : null);
+  /** What the app saw on each page of a blank form (lib/formDetect.ts): read once per file, off the main thread, and
+   *  kept. Every page has an entry; a page that failed says so. */
+  async function seenOn(sha: string, again = false): Promise<PageSeen[]> {
+    const row = db.prepare('SELECT analysis FROM form_files WHERE sha256 = ?').get(sha) as { analysis: string | null };
+    if (row.analysis && !again) { const a = JSON.parse(row.analysis) as { v: number; pages: PageSeen[] }; if (a.v === ANALYSIS_VERSION) return a.pages; }
+    const file = getFormFile(db, key, sha)!;
+    let pages: PageSeen[];
+    try { pages = await offthread('detectPages', file.pdf); }
+    catch (e) { pages = file.pages.map(() => ({ boxes: [], scanned: false, dpi: null, words: 0, lines: 0, error: String((e as Error).message ?? e).slice(0, 200) })); }
+    // Exactly one entry per page of the file, whatever the reader returned.
+    pages = file.pages.map((_, i) => pages[i] ?? { boxes: [], scanned: false, dpi: null, words: 0, lines: 0, error: 'this page was not read' });
+    db.prepare('UPDATE form_files SET analysis = ? WHERE sha256 = ?').run(JSON.stringify({ v: ANALYSIS_VERSION, pages }), sha);
+    return pages;
+  }
+  const reviewOf = (t: TemplateRow): PageReviews => (t.review ? JSON.parse(t.review) : {});
+  /** The page-by-page check of a form made from a PDF, as it stands now. */
+  async function pageChecks(t: TemplateRow) {
+    if (!t.pdf_sha256) return null;
+    const seen = await seenOn(t.pdf_sha256);
+    return { seen, checks: checkPages(pagesOf(t.pdf_sha256)!.length, seen, JSON.parse(t.fields) as FieldDef[], reviewOf(t)) };
+  }
   const nameTaken = (e: unknown) => /UNIQUE constraint failed: form_templates.name/.test(String((e as Error).message));
 
   // ---------- For filling: the current version of each published form ----------
@@ -59,7 +85,7 @@ export async function formRoutes(app: FastifyInstance) {
       FROM form_template_versions v LEFT JOIN users u ON u.id = v.published_by WHERE v.template_id = ? ORDER BY v.version DESC`).all(t.id);
     const file = t.pdf_sha256 ? db.prepare('SELECT filename, size, pages FROM form_files WHERE sha256 = ?').get(t.pdf_sha256) as any : null;
     return {
-      id: t.id, name: t.name, itemId: t.item_id, fields: JSON.parse(t.fields), status: t.status, version: t.current_version, changed: !!t.changed, updatedAt: t.updated_at,
+      id: t.id, name: t.name, itemId: t.item_id, fields: JSON.parse(t.fields), review: reviewOf(t), status: t.status, version: t.current_version, changed: !!t.changed, updatedAt: t.updated_at,
       workflow: t.workflow ? workflowOf(t.workflow) : null,
       pdf: file ? { filename: file.filename, size: file.size, pages: JSON.parse(file.pages) } : null, versions,
       // The version in use, to show what publishing would change.
@@ -70,9 +96,14 @@ export async function formRoutes(app: FastifyInstance) {
     g.allow(req, 'training.manage');
     return (db.prepare('SELECT * FROM form_templates ORDER BY name').all() as TemplateRow[]).map(manageView);
   });
+  /** One form for the editor, with what the app saw on each page (the editor runs the page-by-page check live). */
+  async function editView(t: TemplateRow) {
+    const seen = t.pdf_sha256 ? await seenOn(t.pdf_sha256) : null;
+    return { ...manageView(t), seen, soft: softPages(seen) };
+  }
   app.get('/forms/templates/:id', async (req) => {
     g.allow(req, 'training.manage');
-    return manageView(templateOr404(idParam(req)));
+    return editView(templateOr404(idParam(req)));
   });
 
   function checkItem(itemId: number | null | undefined) {
@@ -104,12 +135,15 @@ export async function formRoutes(app: FastifyInstance) {
     const problems = [...checkFields(b.fields, pages?.length ?? null), ...(wf ? checkWorkflow(db, wf, b.fields) : [])];
     if (problems.length) throw new HttpError(400, problems.join(' '));
     try {
-      db.prepare('UPDATE form_templates SET name = ?, item_id = ?, fields = ?, workflow = ?, changed = 1, updated_at = ? WHERE id = ?').run(b.name, b.itemId ?? null, JSON.stringify(b.fields), wf ? JSON.stringify(wf) : null, nowIso(), id);
+      db.prepare('UPDATE form_templates SET name = ?, item_id = ?, fields = ?, workflow = ?, review = ?, changed = 1, updated_at = ? WHERE id = ?').run(b.name, b.itemId ?? null, JSON.stringify(b.fields), wf ? JSON.stringify(wf) : null, b.review ? JSON.stringify(b.review) : t.review, nowIso(), id);
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, 'A form with that name already exists.'); throw e; }
     // Who may sign and see a form is a permission: each change is in the audit log with the new lists.
     if (b.workflow && JSON.stringify(b.workflow) !== JSON.stringify(t.workflow ? workflowOf(t.workflow) : null)) g.log(req, 'form_template.permissions_changed', 'form_template', id, { name: b.name, workflow: b.workflow, before: t.workflow ? workflowOf(t.workflow) : null });
+    // A page passed as "nothing to fill in" or boxes set aside as "not answer boxes" is a decision about the form's
+    // completeness: it is in the audit log.
+    if (b.review && JSON.stringify(b.review) !== (t.review ?? '{}')) g.log(req, 'form_template.pages_reviewed', 'form_template', id, { name: b.name, pages: Object.fromEntries(Object.entries(b.review.pages ?? {}).map(([k, v]) => [Number(k) + 1, { complete: !!v.ok, notAnswerBoxes: v.dismissed?.length ?? 0 }])) });
     g.log(req, 'form_template.updated', 'form_template', id, { name: b.name, fields: b.fields.length });
-    return manageView(templateOr404(id));
+    return editView(templateOr404(id));
   });
 
   /** A blank PDF form from an upload: checked for viruses, scripts taken out, its fillable fields read. */
@@ -144,13 +178,17 @@ export async function formRoutes(app: FastifyInstance) {
     const f = await blankForm(req);
     const name = f.name || f.title || f.filename.replace(/\.pdf$/i, '');
     try {
-      return db.transaction(() => { // saved with its audit entry
+      const { id, sha } = db.transaction(() => { // saved with its audit entry
         const sha = putFormFile(db, key, { pdf: f.pdf, pages: f.pages, filename: f.filename, by: a.id });
         const id = Number(db.prepare("INSERT INTO form_templates (name, item_id, fields, status, pdf_sha256, changed, updated_at, workflow) VALUES (?, NULL, ?, 'draft', ?, 1, ?, ?)")
           .run(name.slice(0, 120), JSON.stringify(f.fields), sha, nowIso(), JSON.stringify(defaultWorkflow())).lastInsertRowid);
-        g.log(req, 'form_template.uploaded', 'form_template', id, { name, filename: f.filename, pages: f.pages.length, fields: f.fields.length, scriptsRemoved: f.removed });
-        return { id, fields: f.fields.length, pages: f.pages.length, removed: f.removed };
+        g.log(req, 'form_template.uploaded', 'form_template', id, { name, filename: f.filename, pages: f.pages.length, fields: f.fields.length, perPage: f.pages.map((_, i) => f.fields.filter((x) => x.place?.page === i).length), problems: f.problems.length ? f.problems : undefined, scriptsRemoved: f.removed });
+        return { id, sha };
       })();
+      // Every page is looked at now, so the editor opens on the page-by-page check.
+      const seen = await seenOn(sha);
+      const checks = checkPages(f.pages.length, seen, f.fields, null);
+      return { id, fields: f.fields.length, pages: f.pages.length, removed: f.removed, problems: f.problems, toCheck: checks.filter((c) => c.state !== 'ok').length };
     } catch (e) { if (nameTaken(e)) throw new HttpError(409, `A form called "${name}" already exists. Rename that one, or upload this as a new version of it.`); throw e; }
   });
 
@@ -161,10 +199,12 @@ export async function formRoutes(app: FastifyInstance) {
     const t = templateOr404(id);
     const f = await blankForm(req);
     const old = JSON.parse(t.fields) as FieldDef[];
-    const byPdf = new Map(old.filter((x) => x.pdfName).map((x) => [x.pdfName!, x]));
+    // A field of the PDF is told apart by its name, and for a radio button or a repeat, by which one it is.
+    const pdfId = (x: FieldDef) => `${x.pdfName}\u0000${x.pdfOption ?? ''}\u0000${x.pdfWidget ?? 0}`;
+    const byPdf = new Map(old.filter((x) => x.pdfName).map((x) => [pdfId(x), x]));
     const used = new Set<string>();
     const merged: FieldDef[] = f.fields.map((n) => {
-      const o = byPdf.get(n.pdfName!);
+      const o = byPdf.get(pdfId(n));
       const keep = o ? { ...n, key: o.key, label: o.label, required: o.required, bind: o.bind, signer: o.signer ?? n.signer, ...(o.type === n.type || (n.type === 'text' && ['date', 'textarea'].includes(o.type)) ? { type: o.type } : {}) } : n;
       if (used.has(keep.key)) keep.key = `${keep.key.slice(0, 34)}_${used.size}`;
       used.add(keep.key);
@@ -174,10 +214,11 @@ export async function formRoutes(app: FastifyInstance) {
     for (const x of old) if (!x.pdfName && !used.has(x.key) && (!x.place || x.place.page < f.pages.length)) { merged.push(x); used.add(x.key); }
     db.transaction(() => { // saved with its audit entry
     const sha = putFormFile(db, key, { pdf: f.pdf, pages: f.pages, filename: f.filename, by: a.id });
-    db.prepare('UPDATE form_templates SET fields = ?, pdf_sha256 = ?, changed = 1, updated_at = ? WHERE id = ?').run(JSON.stringify(merged), sha, nowIso(), id);
-    g.log(req, 'form_template.pdf_replaced', 'form_template', id, { filename: f.filename, pages: f.pages.length, fields: merged.length, kept: f.fields.filter((n) => byPdf.has(n.pdfName!)).length, scriptsRemoved: f.removed });
+    // A different file is checked page by page afresh: what was decided about the old pages does not carry over.
+    db.prepare('UPDATE form_templates SET fields = ?, pdf_sha256 = ?, review = CASE WHEN pdf_sha256 IS ? THEN review ELSE NULL END, changed = 1, updated_at = ? WHERE id = ?').run(JSON.stringify(merged), sha, sha, nowIso(), id);
+    g.log(req, 'form_template.pdf_replaced', 'form_template', id, { filename: f.filename, pages: f.pages.length, fields: merged.length, kept: f.fields.filter((n) => byPdf.has(pdfId(n))).length, problems: f.problems.length ? f.problems : undefined, scriptsRemoved: f.removed });
     })();
-    return manageView(templateOr404(id));
+    return editView(templateOr404(id));
   });
 
   // The blank form, for the editor's preview: the working copy, or a published version.
@@ -222,17 +263,18 @@ export async function formRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const t = templateOr404(id);
     if (!t.pdf_sha256) throw new HttpError(400, 'This form has no PDF to look at.');
-    const file = getFormFile(db, key, t.pdf_sha256)!;
+    const q = z.object({ again: z.coerce.boolean().optional() }).parse(req.query);
     const have = JSON.parse(t.fields) as FieldDef[];
-    const skip: { x: number; y: number; w: number; h: number }[][] = [];
-    for (const f of have) if (f.place) (skip[f.place.page] ??= []).push(f.place);
-    try {
-      const r = await offthread('detectFields', file.pdf, { used: new Set(have.map((f) => f.key)), skip });
-      return { fields: r.fields, pages: r.pages, scanned: r.scanned };
-    } catch (e) {
-      req.log.warn({ err: String((e as Error).message ?? e), template: id }, 'finding answer boxes failed');
+    const seen = await seenOn(t.pdf_sha256, !!q.again);
+    if (seen.every((pg) => pg.error)) {
+      req.log.warn({ err: seen[0]?.error, template: id }, 'finding answer boxes failed');
       throw new HttpError(422, 'The boxes on this form could not be read. Draw them on the form instead.');
     }
+    // Every box seen that is not a field yet, on every page; none left out.
+    const used = new Set(have.map((f) => f.key));
+    const fields = seen.flatMap((pg, i) => pg.boxes.filter((bx) => !have.some((f) => f.place?.page === i && sameBox(f.place, bx.place))))
+      .map((bx) => { let k = bx.key, n = 2; while (used.has(k)) k = `${bx.key.slice(0, 34)}_${n++}`; used.add(k); return { ...bx, key: k }; });
+    return { fields, pages: seen.length, scanned: seen.filter((pg) => pg.scanned).length, unread: seen.flatMap((pg, i) => (pg.error ? [i] : [])) };
   });
 
   app.post('/forms/templates/:id/publish', async (req) => {
@@ -241,6 +283,13 @@ export async function formRoutes(app: FastifyInstance) {
     const t = templateOr404(id);
     const problems = [...checkFields(JSON.parse(t.fields), pagesOf(t.pdf_sha256)?.length ?? null), ...(t.workflow ? checkWorkflow(db, workflowOf(t.workflow), JSON.parse(t.fields)) : [])];
     if (problems.length) throw new HttpError(400, problems.join(' '));
+    // The page-by-page check has the final say: a form with a page that is not fully set up is not put into use.
+    const pc = await pageChecks(t);
+    const gaps = pc ? coverageProblems(pc.checks) : [];
+    if (gaps.length) {
+      g.log(req, 'form_template.publish_refused', 'form_template', id, { name: t.name, gaps });
+      throw new HttpError(400, `This form is not ready to publish. ${gaps.join(' ')} Open "Page-by-page check" on the form and settle each page.`);
+    }
     const { note } = z.object({ note: z.string().max(500).optional() }).parse(req.body ?? {});
     let version: number;
     try { version = publishTemplate(db, id, a.id, note ?? null); } catch (e: any) { throw new HttpError(e.statusCode ?? 500, e.message); }
@@ -354,7 +403,7 @@ export async function formRoutes(app: FastifyInstance) {
         ? `outside signer, ${x.email}, by emailed link and code`
         : `outside signer${x.email ? `, ${x.email}` : ''}, in person, witnessed by ${(db.prepare('SELECT name FROM users WHERE id = ?').get(x.witness_id) as { name: string } | undefined)?.name ?? 'staff'}`,
     }));
-    const answers = Object.fromEntries(fields.filter((f) => f.type !== 'signature').map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
+    const answers = Object.fromEntries(fields.map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
     const pdf = t.pdf_sha256
       ? await offthread('fillFormPdf', { original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) })
       : await offthread('renderFormPdf', { template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) });

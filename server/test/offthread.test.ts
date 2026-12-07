@@ -96,9 +96,10 @@ describe('memory', () => {
   }, 180_000);
 
   it('finds a scanned form\'s answer boxes in the worker', async () => {
-    const r = await offthread('detectFields', fixture('scan-check-form.pdf'), { used: new Set(['x']) });
-    expect(r.scanned).toBe(1);
-    expect(r.fields.length).toBeGreaterThan(3);
+    const r = await offthread('detectPages', fixture('scan-check-form.pdf'));
+    expect(r).toHaveLength(1);
+    expect(r[0].scanned).toBe(true);
+    expect(r[0].boxes.length).toBeGreaterThan(3);
   }, 120_000);
 
   it('draws a 600 dpi scan within the OCR picture limit, with the picture and its PNM in one buffer', async () => {
