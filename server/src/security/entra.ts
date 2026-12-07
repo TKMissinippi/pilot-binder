@@ -74,7 +74,9 @@ export function makeEntra(cfg: EntraConfig, key: Buffer, opts: { selectAccount?:
     if (typeof c.nbf === 'number' && c.nbf - SKEW_S > now) throw new AuthError('Sign-in token is not valid yet.');
     if (c.nonce !== nonce) throw new AuthError('Sign-in reply did not match this request.');
     if (!c.oid) throw new AuthError('Sign-in token has no user id.');
-    return { oid: c.oid, tid: c.tid, email: String(c.email ?? c.preferred_username ?? '').toLowerCase(), name: c.name ?? '' };
+    // The account is found by the sign-in name (preferred_username), never the optional "email" claim, which
+    // Microsoft does not check for every kind of account and which can be set to someone else's address.
+    return { oid: c.oid, tid: c.tid, email: String(c.preferred_username ?? '').toLowerCase(), name: c.name ?? '' };
   }
 
   /** Step 2: Microsoft sent the browser back. Exchange the code, check the token, find the binder user. */

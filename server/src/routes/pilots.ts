@@ -417,8 +417,9 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.post('/pilots/:id/documents', uploadLimit, async (req, reply) => {
     const id = idParam(req);
     const who = g.allow(req, 'document.upload', { pilotId: id });
-    // A pilot sending to their own binder follows the same switch as the phone app's Send (POST /my/submit).
-    if (hatFor(who, id) === 'pilot' && !getSettings(db).pilotsCanUpload) throw new HttpError(403, 'Uploads from pilots are turned off. Ask an admin.');
+    // A pilot sends documents only with the phone app's Send (POST /my/submit), so each one goes to the approval
+    // queue with its dates. This office route would file it straight into their binder without anyone checking it.
+    if (hatFor(who, id) === 'pilot') throw new HttpError(403, 'Send documents from My Binder in the phone app, so they go to the approval queue.');
     pilotOr404(id);
     assertActivePilot(db, id);
     return handleUpload(req, reply, async (up) => {

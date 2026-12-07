@@ -65,18 +65,20 @@ describe('uploads', () => {
     expect(r.statusCode).toBe(401);
   });
 
-  it('keeps a pilot out when uploads from pilots are turned off, whichever address they send to', async () => {
+  it('a pilot sends documents only through the phone app, so each goes to the approval queue', async () => {
     t = await testApp();
     const { pid, email } = t.addPilot('Jordan Smith', ['BE20 Captain']);
     t.addUser('chief@x.ca', 'chief_pilot');
-    updateSettings(t.db, { pilotsCanUpload: false });
     const pilot = await t.login(email);
-    expect((await pilot.upload(`/api/pilots/${pid}/documents`, pdfBytes(), 'a.pdf')).status).toBe(403);
+    for (const on of [false, true]) {
+      updateSettings(t.db, { pilotsCanUpload: on });
+      const r = await pilot.upload(`/api/pilots/${pid}/documents`, pdfBytes(), 'a.pdf');
+      expect(r.status).toBe(403);
+      expect(r.body.error).toMatch(/phone app/);
+    }
     expect((t.db.prepare('SELECT COUNT(*) n FROM documents WHERE pilot_id = ?').get(pid) as any).n).toBe(0);
     // The office still files documents in that binder.
     expect((await (await t.login('chief@x.ca')).upload(`/api/pilots/${pid}/documents`, pdfBytes(), 'b.pdf')).status).toBe(200);
-    updateSettings(t.db, { pilotsCanUpload: true });
-    expect((await pilot.upload(`/api/pilots/${pid}/documents`, pdfBytes(), 'c.pdf')).status).toBe(200);
   });
 
   it('runs the virus scanner and blocks, accepts or fails closed on its answer', async () => {

@@ -255,6 +255,9 @@ describe('Microsoft sign-in', () => {
     };
     const good = { iss: `${base}/tid1/v2.0`, tid: 'tid1', aud: 'app1', exp: now + 600, nbf: now - 10, nonce: 'n1', oid: 'oid-1', preferred_username: 'Pilot@X.ca', name: 'Pilot' };
     expect(await e.verifyIdToken(sign(good), 'n1')).toMatchObject({ oid: 'oid-1', email: 'pilot@x.ca' });
+    // The optional email claim is never used to find the account: it can be set to someone else's address.
+    expect(await e.verifyIdToken(sign({ ...good, email: 'chief@x.ca' }), 'n1')).toMatchObject({ email: 'pilot@x.ca' });
+    expect(await e.verifyIdToken(sign({ ...good, preferred_username: undefined, email: 'chief@x.ca' }), 'n1')).toMatchObject({ email: '' });
     await expect(e.verifyIdToken(sign({ ...good, tid: 'other' }), 'n1')).rejects.toThrow(/another organisation/);
     await expect(e.verifyIdToken(sign({ ...good, aud: 'other-app' }), 'n1')).rejects.toThrow(/not meant for this app/);
     await expect(e.verifyIdToken(sign({ ...good, exp: now - 3600 }), 'n1')).rejects.toThrow(/expired/);
