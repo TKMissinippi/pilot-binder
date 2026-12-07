@@ -152,7 +152,7 @@ jobs:
           $t = Get-ScheduledTask -TaskName 'Pilot Binder updater'
           "$($t.State) as $($t.Principal.UserId): $($t.Actions[0].Arguments)"
           if ($t.Principal.UserId -ne 'SYSTEM') { throw 'The updater should run as SYSTEM.' }
-          if ((icacls "$env:ROOT\updater") -match 'PilotBinder|BUILTIN\\Users|Everyone') { throw 'The updater folder is open to the service or to users.' }
+          if ((icacls "$env:ROOT\updater") -match 'NT SERVICE\\PilotBinder|BUILTIN\\Users|Everyone') { throw 'The updater folder is open to the service or to users.' }
           if (-not (Test-Path "$env:ROOT\updater\update.ps1")) { throw 'update.ps1 was not copied to the updater folder.' }
       - name: "Updater: a release folder, a tampered installer is refused, a broken version is rolled back, a good one goes in"
         run: |
