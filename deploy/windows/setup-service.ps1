@@ -114,6 +114,31 @@ function Lock-Folders([string]$account) {
   & icacls $Root /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' "${account}:RX" 'Users:RX' | Out-Null
 }
 
+function Install-Updater {
+  # The updater (update.ps1): a scheduled task running as SYSTEM every 5 minutes, which installs a new version when
+  # an admin asks for it in the app (Admin tools > Updates). It runs a copy kept in <Root>\updater, a folder only
+  # administrators and SYSTEM can open (it also holds the read-only GitHub key, if any). A problem here never fails
+  # the install: updates can always be installed by running the installer.
+  try {
+    $u = Join-Path $Root 'updater'
+    New-Item -ItemType Directory -Force -Path $u, (Join-Path $data 'update') | Out-Null
+    & icacls $u /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' | Out-Null
+    Copy-Item -Force "$app\deploy\windows\update.ps1" (Join-Path $u 'update.ps1')
+    $task = 'Pilot Binder updater'
+    $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$u\update.ps1`" -Root `"$Root`" -Scheduled"
+    $have = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+    # Left as it is when it already exists: this may be running inside it (an update asked for in the app).
+    if ($have -and $have.Actions[0].Arguments -eq $arg) { Log 'Updater task in place.'; return }
+    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arg
+    $every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    $boot = New-ScheduledTaskTrigger -AtStartup
+    $set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $who = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName $task -Action $action -Trigger $every, $boot -Settings $set -Principal $who -Description 'Installs new versions of Pilot Binder when an admin asks for it in the app (Admin tools > Updates). A backup is taken first.' -Force | Out-Null
+    Log "Updater task registered ($task, every 5 minutes, as SYSTEM)."
+  } catch { Log "WARNING: the updater could not be set up ($($_.Exception.Message)). New versions can still be installed by running the installer." }
+}
+
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 Log "---- Pilot Binder setup-service.ps1, root $Root, port $Port"
 try {
@@ -229,6 +254,7 @@ try {
     Fail "The service did not answer on https://localhost:$Port within 2 minutes. Look at the newest log in $logDir."
   }
   Log "Running: $h"
+  Install-Updater
   $result.STATUS = $(if ($upgrade) { 'upgraded' } else { 'installed' })
   $result.MESSAGE = $(if ($upgrade) { "Upgraded to $newVersion. The previous version is kept in $previous$(if ($stamp) { " and backup $stamp was taken first" })." } else { "Pilot Binder $newVersion is installed and waiting to be set up." })
   if ($CodeFile -and $result.SETUP_CODE) {

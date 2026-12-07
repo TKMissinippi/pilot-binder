@@ -11,7 +11,7 @@ runs:
       run: |
         Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
         $progs = @("$env:ROOT\app\node\node.exe", "$env:ROOT\app.incoming\node\node.exe", "$env:ROOT\app.previous\node\node.exe",
-                   "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe") + (Get-ChildItem kit\*.exe | ForEach-Object FullName)
+                   "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", "$env:SystemRoot\System32\curl.exe") + (Get-ChildItem kit\*.exe | ForEach-Object FullName)
         # Every address except this machine itself (127.x and ::1), so the browser test can still reach the service.
         $notLocal = '0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
         $i = 0; foreach ($p in $progs) { $i++; New-NetFirewallRule -Name "pb-offline-$i" -DisplayName "PB offline test $i" -Direction Outbound -Program $p -RemoteAddress $notLocal -Action Block | Out-Null }

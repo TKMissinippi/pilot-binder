@@ -26,6 +26,7 @@ import { Recover } from './Recover';
 import { CheckForm } from './CheckForm';
 import { Health } from './Health';
 import { GoLive } from './GoLive';
+import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 
@@ -61,6 +62,7 @@ const ALL: Screen[] = [
   { path: '/go-live', label: 'Go-live checklist', roles: ADMIN, group: 'System', blurb: 'What must be in place before real pilot records go in: backups, key copies, the outside security test, tests on real phones.' },
   // The chief pilot sees it too (in the menu, having no Admin tools), to be the second person who checks the master key copies.
   { path: '/go-live', label: 'Go-live checklist', roles: ['chief_pilot'] },
+  { path: '/updates', label: 'Updates', roles: ADMIN, group: 'System', blurb: 'New versions: see what changed and install them now or tonight. A backup is taken first.' },
   { path: '/health', label: 'Server health', roles: ADMIN, group: 'System', blurb: 'Every part of the install tested, with what to do when something is not green.' },
 ];
 const TOOLS_PATH = '/admin-tools';
@@ -114,6 +116,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
     case '/health': page = <Health />; break;
     case '/go-live': page = <GoLive />; break;
+    case '/updates': page = <Updates />; break;
     default: page = <Dashboard me={me} />;
   }
   const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;

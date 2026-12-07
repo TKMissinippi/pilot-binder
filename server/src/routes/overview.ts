@@ -11,7 +11,9 @@ import { nowIso } from '../db/db.js';
 import { backupHealth, getJson } from '../lib/backupRun.js';
 import { openRestoreReport } from '../lib/afterRestore.js';
 import { keyFingerprint } from '../security/crypto.js';
+import { VERSION } from '../version.js';
 import { adminToolStatus } from '../lib/toolStatus.js';
+import { isNewer, readUpdates } from '../lib/updates.js';
 import { goLiveItems, goLiveSummary } from '../lib/golive.js';
 
 /** The master key's stored copies: never confirmed, confirmed for an older key, or not checked for over a year. */
@@ -87,6 +89,14 @@ export async function overviewRoutes(app: FastifyInstance) {
     g.allow(req, 'settings.manage');
     const out = adminToolStatus(db, ctx.cfg, ctx.cfg.beta ? null : keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)), { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key });
     const golive = goLiveSummary(goLiveItems(db, ctx.cfg, { scanOn: ctx.scanner.mode !== 'off', mailOn: ctx.mailer.enabled, fingerprint: keyFingerprint(ctx.key) }));
+    const u = readUpdates(ctx.cfg.dataDir);
+    const latest = u.available?.latest;
+    out['/updates'] = !u.present ? { text: ctx.cfg.beta ? 'Updates itself' : `Version ${VERSION}`, tone: null }
+      : u.status && ['downloading', 'installing'].includes(u.status.state) ? { text: `Installing ${u.status.version}`, tone: 'warn' }
+      : u.request ? { text: `${u.request.version} ${u.request.when === 'tonight' ? 'tonight' : 'starting'}`, tone: 'warn' }
+      : (u.status?.state === 'rolledback' || u.status?.state === 'failed') && u.status.version === latest?.version ? { text: 'Last update did not go in', tone: 'bad' }
+      : latest && isNewer(latest.version, VERSION) ? { text: `${latest.version} is ready to install`, tone: 'warn' }
+      : { text: `Up to date (${VERSION})`, tone: 'ok' };
     out['/go-live'] = golive.readyForRealRecords ? { text: 'All done', tone: 'ok' } : { text: `${golive.done} of ${golive.total} done`, tone: ctx.cfg.beta ? null : 'warn' };
     return out;
   });

@@ -34,6 +34,8 @@ if ($s) {
   Start-Sleep 2
 }
 Remove-NetFirewallRule -Name 'PilotBinder-HTTPS' -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'Pilot Binder updater' -Confirm:$false -ErrorAction SilentlyContinue
+Remove-Item -Force (Join-Path $Root 'updater\update.ps1') -ErrorAction SilentlyContinue
 foreach ($d in 'app', 'app.previous', 'app.failed', 'app.incoming') {
   $p = Join-Path $Root $d
   # node.exe may hold files for a few seconds after the service stops: try again for up to a minute.
@@ -41,7 +43,7 @@ foreach ($d in 'app', 'app.previous', 'app.failed', 'app.incoming') {
   while ((Test-Path $p) -and (Get-Date) -lt $until) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue; if (Test-Path $p) { Start-Sleep 2 } }
 }
 if ($DeleteData) {
-  foreach ($d in 'config', 'data', 'backups') { $p = Join-Path $Root $d; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
+  foreach ($d in 'config', 'data', 'backups', 'updater') { $p = Join-Path $Root $d; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
   Remove-Item -Force (Join-Path $Root 'install.log') -ErrorAction SilentlyContinue
   if (-not (Get-ChildItem $Root -Force -ErrorAction SilentlyContinue)) { Remove-Item -Force $Root -ErrorAction SilentlyContinue }
   Write-Host 'Pilot Binder, its settings, data and local backups were removed.'

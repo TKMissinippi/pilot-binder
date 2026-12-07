@@ -76,11 +76,11 @@ jobs:
             release/pilot-binder-*-win-x64.zip
             release/pilot-binder-*-win-x64.zip.sha256
           retention-days: 14
-      - name: Test installers (the same program as a newer version, and a deliberately broken newer version)
+      - name: Test installers (the same program as newer versions, and a deliberately broken newer version)
         run: |
           New-Item -ItemType Directory -Force kit | Out-Null
           Copy-Item "release\PilotBinder-Setup-$env:VERSION.exe" kit
-          foreach ($t in @(@{ v = "$env:VERSION-ci.2"; dir = 'next'; broken = $false }, @{ v = "$env:VERSION-ci.3"; dir = 'bad'; broken = $true })) {
+          foreach ($t in @(@{ v = "$env:VERSION-ci.2"; dir = 'next'; broken = $false }, @{ v = "$env:VERSION-ci.3"; dir = 'bad'; broken = $true }, @{ v = "$env:VERSION-ci.4"; dir = 'later'; broken = $false })) {
             Copy-Item -Recurse "release\pilot-binder-$env:VERSION-win-x64" "release\$($t.dir)"
             $pkg = Get-Content "release\$($t.dir)\package.json" -Raw | ConvertFrom-Json; $pkg.version = $t.v
             $pkg | ConvertTo-Json -Depth 10 | Set-Content "release\$($t.dir)\package.json"
@@ -147,15 +147,67 @@ jobs:
           if ($h -notmatch [regex]::Escape("`"version`":`"$next`"") -or $h -match '"setup":true') { throw 'Not running the new version (or back in setup).' }
           if (-not (Test-Path "$env:ROOT\app.previous\server\dist\index.js")) { throw 'The previous version was not kept.' }
           if (-not (Select-String "$env:ROOT\install.log" -Pattern 'taken and checked' -Quiet)) { throw 'No backup before the upgrade.' }
-      - name: A broken upgrade is rolled back
+      - name: The updater is in place (scheduled task as SYSTEM, its folder closed to the service and to users)
         run: |
-          $next = "$env:VERSION-ci.2"; $bad = "$env:VERSION-ci.3"
-          $p = Start-Process "kit\PilotBinder-Setup-$bad.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/LOG=D:\install-3.log' -Wait -PassThru
-          Get-Content "$env:ROOT\install.log" -Tail 20
-          "Exit code $($p.ExitCode) (2 = rolled back)"
-          if ($p.ExitCode -ne 2) { throw 'Expected the broken upgrade to be rolled back (exit code 2).' }
-          $h = curl.exe -sk https://localhost:8443/healthz; "healthz: $h"
+          $t = Get-ScheduledTask -TaskName 'Pilot Binder updater'
+          "$($t.State) as $($t.Principal.UserId): $($t.Actions[0].Arguments)"
+          if ($t.Principal.UserId -ne 'SYSTEM') { throw 'The updater should run as SYSTEM.' }
+          if ((icacls "$env:ROOT\updater") -match 'PilotBinder|BUILTIN\\Users|Everyone') { throw 'The updater folder is open to the service or to users.' }
+          if (-not (Test-Path "$env:ROOT\updater\update.ps1")) { throw 'update.ps1 was not copied to the updater folder.' }
+      - name: "Updater: a release folder, a tampered installer is refused, a broken version is rolled back, a good one goes in"
+        run: |
+          $next = "$env:VERSION-ci.2"; $bad = "$env:VERSION-ci.3"; $later = "$env:VERSION-ci.4"
+          $shared = "$env:ROOT\data\update"
+          New-Item -ItemType Directory -Force D:\feed | Out-Null
+          function Publish([string]$v, [string]$hash) {
+            Copy-Item "kit\PilotBinder-Setup-$v.exe" D:\feed
+            if (-not $hash) { $hash = (Get-FileHash "D:\feed\PilotBinder-Setup-$v.exe" -Algorithm SHA256).Hash.ToLower() }
+            Set-Content "D:\feed\PilotBinder-Setup-$v.exe.sha256" "$hash  PilotBinder-Setup-$v.exe"
+            Set-Content "D:\feed\PilotBinder-$v-notes.md" "- Test version $v"
+          }
+          # What the app does when an admin presses Install now (it runs as the service, which may write here).
+          function Ask([string]$v) {
+            @{ version = $v; when = 'now'; requestedBy = 'CI admin'; requestedAt = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content "$shared\request.json"
+            Start-ScheduledTask -TaskName 'Pilot Binder updater'
+            $until = (Get-Date).AddMinutes(12)
+            while ((Get-Date) -lt $until) {
+              Start-Sleep 5
+              $s = Get-Content "$shared\status.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+              if ($s -and $s.version -eq $v -and $s.finishedAt) { "status: $($s.state): $($s.message)"; return $s }
+              # The task may have been mid-run when asked: start it again once it is free.
+              if ((Get-ScheduledTask -TaskName 'Pilot Binder updater').State -eq 'Ready' -and (Test-Path "$shared\request.json")) { Start-ScheduledTask -TaskName 'Pilot Binder updater' }
+            }
+            Get-Content "$env:ROOT\install.log" -Tail 30
+            throw "The updater did not finish $v within 12 minutes."
+          }
+          $health = { curl.exe -sk https://localhost:8443/healthz }
+
+          Publish $bad ('0' * 64)
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --folder D:\feed
+          $a = Get-Content "$shared\available.json" -Raw | ConvertFrom-Json
+          "available: $($a.latest.version) from $($a.source), installed $($a.installed)"
+          if ($a.latest.version -ne $bad -or $a.installed -ne $next -or $a.latest.notes -notmatch 'Test version') { throw 'The updater did not find the newest version in the release folder.' }
+
+          $s = Ask $bad
+          if ($s.state -ne 'failed' -or $s.message -notmatch 'SHA-256') { throw 'A tampered installer was not refused.' }
+          if ((& $health) -notmatch [regex]::Escape("`"version`":`"$next`"")) { throw 'The tampered installer changed something.' }
+
+          Remove-Item D:\feed\* ; Publish $bad
+          $s = Ask $bad
+          if ($s.state -ne 'rolledback') { throw "Expected the broken version to be rolled back, got $($s.state)." }
+          $h = & $health; "healthz: $h"
           if ($h -notmatch [regex]::Escape("`"version`":`"$next`"")) { throw 'The previous version is not running again.' }
+
+          Publish $later
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update
+          $s = Ask $later
+          if ($s.state -ne 'done') { throw "Expected the update to $later to go in, got $($s.state)." }
+          $h = & $health; "healthz: $h"
+          if ($h -notmatch [regex]::Escape("`"version`":`"$later`"") -or $h -match '"setup":true') { throw 'Not running the new version (or back in setup).' }
+          $backups = (Select-String "$env:ROOT\install.log" -Pattern 'taken and checked').Count
+          if ($backups -lt 3) { throw "Expected a backup before each upgrade, found $backups." }
+          if ((Get-ScheduledTask -TaskName 'Pilot Binder updater').Actions.Count -ne 1) { throw 'The updater task was changed by the update it ran.' }
+          Get-Content "$env:ROOT\install.log" | Select-String 'updater:'
       - if: always()
         name: Collect logs
         run: |
