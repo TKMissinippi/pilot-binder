@@ -2,6 +2,7 @@
 // Never run against production (the script refuses when PB_ENV=production).
 import { fillKinds } from './itemKinds.js';
 import { linkRules } from './validityRules.js';
+import { carsEssential } from './cars.js';
 import catalog from '../demo/catalog.json' with { type: 'json' };
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -44,7 +45,7 @@ export async function seedDemo(db: DB, key: Buffer, o: { today?: string } = {}) 
   return db.transaction(() => {
     for (const it of catalog as { name: string; section: string; rule: RuleKind; months: number | null; strict: boolean; any: string[]; all: string[]; personal: boolean }[]) {
       if (db.prepare('SELECT 1 FROM training_items WHERE name = ?').get(it.name)) continue;
-      const id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, personal) VALUES (?,?,?,?,?,?)').run(it.name, section(it.section), it.rule, it.months, +it.strict, +it.personal).lastInsertRowid);
+      const id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal) VALUES (?,?,?,?,?,?,?)').run(it.name, section(it.section), it.rule, it.months, +it.strict, +!!carsEssential(it.name), +it.personal).lastInsertRowid);
       for (const t of it.any) db.prepare('INSERT OR IGNORE INTO item_any_tags VALUES (?,?)').run(id, tag(t));
       for (const t of it.all) db.prepare('INSERT OR IGNORE INTO item_all_tags VALUES (?,?)').run(id, tag(t));
     }
