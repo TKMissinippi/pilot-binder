@@ -47,7 +47,9 @@ export function guessBind(label: string): FieldDef['bind'] {
   if (/(examiner|instructor|check pilot|inspector).*name|name of (examiner|instructor)/.test(l)) return 'examiner.name';
   return undefined;
 }
-export const signerOf = (label: string): 'examiner' | 'candidate' => (/candidate|pilot|trainee|applicant|crew ?member/i.test(label) && !/check pilot|examiner|instructor/i.test(label) ? 'candidate' : 'examiner');
+// The one giving the training or the check signs as the examiner: a "training pilot" or "training captain" is the
+// trainer (as on company training records), not the pilot being trained.
+export const signerOf = (label: string): 'examiner' | 'candidate' => (/candidate|pilot|trainee|applicant|crew ?member/i.test(label) && !/check pilot|training (pilot|captain)|trainer\b|examiner|instructor/i.test(label) ? 'candidate' : 'examiner');
 
 /** Blank forms from authorities and training providers often carry scripts (date formatting, "print" and "submit"
  *  buttons) and an XFA copy of the form. None of that is needed here, so it is taken out before the form is kept:
@@ -98,14 +100,29 @@ async function sanitize(data: Buffer): Promise<{ pdf: Buffer; removed: string[] 
   return { pdf, removed: before };
 }
 
-/** Reads a blank form. Fields come back in reading order (page, then top to bottom, then left to right). */
-export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fields: FieldDef[]; title: string | null }> {
+/** The most fields one form may have. Far above any real form (a six-page training form has about 800); a PDF
+ *  with more is refused outright, never cut short: a form that is only partly set up is worse than none. */
+export const MAX_FORM_FIELDS = 5000;
+export const MAX_FORM_PAGES = 200;
+const SIGN_WORDS = /\bsignature\b|\bsign here\b|\bsigned by\b/i;
+
+/** Reads a blank form: every fillable field on every page, and every place each field appears. Fields come back in
+ *  reading order (page, then top to bottom, then left to right).
+ *
+ *  - A set of radio buttons becomes one tick box per button, grouped so that at most one is ticked; each sits on its
+ *    own button on the page.
+ *  - A field shown in more than one place (the pilot's name repeated on a later page) gets a box in each place: the
+ *    first is typed in, the others show the same answer.
+ *  - Nothing is left out quietly. A form with more fields than MAX_FORM_FIELDS, or a field whose page cannot be
+ *    found, is refused or reported in `problems`. */
+export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fields: FieldDef[]; title: string | null; problems: string[] }> {
   if (data.length > MAX_FORM_PDF) throw new FormPdfError('The form is larger than 15 MB.');
   let doc: PDFDocument;
   try { doc = await PDFDocument.load(data, { updateMetadata: false }); }
   catch (e) { throw new FormPdfError(/encrypt/i.test(String((e as Error).message)) ? 'This PDF is password-protected. Save an unprotected copy and upload that.' : 'This file could not be read as a PDF.'); }
   // An XFA form (Adobe LiveCycle) usually still carries AcroForm fields, which is what is read here.
   const pages = doc.getPages();
+  if (pages.length > MAX_FORM_PAGES) throw new FormPdfError(`This PDF has ${pages.length} pages. A form can have up to ${MAX_FORM_PAGES}; upload only the form itself.`);
   const sizes = pages.map((p) => { const { width, height } = p.getSize(); return { w: width, h: height }; });
   const pageOf = new Map<string, number>();
   pages.forEach((p, i) => {
@@ -113,6 +130,7 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
     if (annots) for (let j = 0; j < annots.size(); j++) { const r = annots.get(j); if (r instanceof PDFRef) pageOf.set(r.toString(), i); }
   });
   const used = new Set<string>();
+  const problems: string[] = [];
   const found: (FieldDef & { _order: number[] })[] = [];
   for (const f of doc.getForm().getFields()) {
     const name = f.getName();
@@ -120,36 +138,60 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
     const tooltip = tu && 'decodeText' in (tu as any) ? String((tu as any).decodeText()).trim() : '';
     const label = (tooltip || humanize(name)).slice(0, 120);
     const widgets = f.acroField.getWidgets();
-    const w = widgets[0];
-    if (!w) continue;
-    const ref = doc.context.getObjectRef(w.dict);
-    let page = ref ? pageOf.get(ref.toString()) : undefined;
-    if (page === undefined) { const pr = w.P(); page = pr ? pages.findIndex((p) => p.ref === pr) : -1; }
-    if (page === undefined || page < 0) page = 0;
-    const r = w.getRectangle();
-    const place = { page, x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) };
-    let def: FieldDef | null = null;
-    if (f instanceof PDFTextField) def = { key: '', label, type: f.isMultiline() ? 'textarea' : /\bdated?\b|\bd\.?o\.?b\b|\bvalid (to|until)\b|\bexpir/i.test(label) ? 'date' : 'text', required: false };
-    else if (f instanceof PDFCheckBox) def = { key: '', label, type: 'checkbox', required: false };
-    else if (f instanceof PDFRadioGroup) def = { key: '', label, type: 'select', options: f.getOptions().slice(0, 20).map((o) => o.slice(0, 60)), required: false };
-    else if (f instanceof PDFDropdown || f instanceof PDFOptionList) def = { key: '', label, type: 'select', options: f.getOptions().slice(0, 20).map((o) => o.slice(0, 60)), required: false };
-    else if (f instanceof PDFSignature) def = { key: '', label, type: 'signature', signer: signerOf(label), required: true };
-    if (!def) continue; // push buttons and anything else that holds no answer
-    if (def.type === 'select' && !def.options?.length) def.type = 'text';
-    def.key = keyOf(name, used);
-    def.pdfName = name.slice(0, 200);
-    def.place = place;
-    const bind = def.type === 'text' ? guessBind(label) : undefined;
-    if (bind) def.bind = bind;
-    if (def.type === 'date' && /\bdate\b/i.test(label) && !/birth|expir|issue/i.test(label)) def.bind = 'today';
-    found.push({ ...def, _order: [page, -Math.round(r.y + r.height), Math.round(r.x)] });
+    const radio = f instanceof PDFRadioGroup ? f.getOptions() : null;
+    let first: string | null = null;
+    for (let wi = 0; wi < widgets.length; wi++) {
+      const w = widgets[wi];
+      const ref = doc.context.getObjectRef(w.dict);
+      let page = ref ? pageOf.get(ref.toString()) : undefined;
+      if (page === undefined) { const pr = w.P(); page = pr ? pages.findIndex((p) => p.ref === pr) : -1; }
+      if (page === undefined || page < 0) { problems.push(`"${label}" is a fillable field that is not on any page of the PDF, so it has no box.`); continue; }
+      const r = w.getRectangle();
+      if (!(r.width > 0.5 && r.height > 0.5)) continue; // a hidden field (no size): nothing to fill in
+      const place = { page, x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) };
+      let def: FieldDef | null = null;
+      if (radio) {
+        const option = (radio[wi] ?? `Choice ${wi + 1}`).slice(0, 60);
+        def = { key: '', label: `${label}: ${option}`.slice(0, 120), type: 'checkbox', required: false, pdfOption: option, group: { name: keyOf(name, new Set()).slice(0, 40), pick: 'max1' } };
+      }
+      else if (f instanceof PDFSignature || (f instanceof PDFTextField && SIGN_WORDS.test(label) && !/\bprint|\bname\b|\bdate\b/i.test(label))) def = { key: '', label, type: 'signature', signer: signerOf(label), required: f instanceof PDFSignature };
+      else if (f instanceof PDFTextField) def = { key: '', label, type: f.isMultiline() ? 'textarea' : /\bdated?\b|\bd\.?o\.?b\b|\bvalid (to|until)\b|\bexpir/i.test(label) ? 'date' : 'text', required: false };
+      else if (f instanceof PDFCheckBox) def = { key: '', label, type: 'checkbox', required: false };
+      else if (f instanceof PDFDropdown || f instanceof PDFOptionList) {
+        // The blank first choice many forms have ("nothing picked") is the box left empty, not a choice.
+        const options = [...new Set(f.getOptions().map((o) => o.trim().slice(0, 60)).filter(Boolean))];
+        if (options.length > 20) problems.push(`"${label}" offers ${options.length} choices; it was set up as a box to type in instead of a list.`);
+        def = options.length && options.length <= 20 ? { key: '', label, type: 'select', options, required: false } : { key: '', label, type: 'text', required: false };
+      }
+      if (!def) break; // push buttons and anything else that holds no answer
+      def.key = keyOf(radio ? `${name} ${def.pdfOption}` : wi ? `${name} ${wi + 1}` : name, used);
+      def.pdfName = name.slice(0, 200);
+      def.place = place;
+      if (wi) def.pdfWidget = wi;
+      if (!radio && wi && first) { def.copyOf = first; def.required = false; }
+      if (!radio && !wi) first = def.key;
+      // The form says how it wants its dates ("dd/mm/yyyy" in the box's own hint).
+      if (def.type === 'date') { const m = /dd\s*\/\s*mm\s*\/\s*(yyyy|yy|yr)\b/i.exec(label); if (m) def.dateStyle = m[1].toLowerCase() === 'yyyy' ? 'dd/mm/yyyy' : 'dd/mm/yy'; }
+      if (!def.copyOf) {
+        const bind = def.type === 'text' ? guessBind(label) : undefined;
+        if (bind) def.bind = bind;
+        if (def.type === 'date' && /\bdate\b/i.test(label) && !/birth|expir|issue|valid|previous|prev\b|last/i.test(label)) def.bind = 'today';
+      }
+      found.push({ ...def, _order: [page, -Math.round(r.y + r.height), Math.round(r.x)] });
+    }
   }
+  if (found.length > MAX_FORM_FIELDS) throw new FormPdfError(`This PDF has ${found.length} fillable boxes. A form can have up to ${MAX_FORM_FIELDS}; nothing was set up, so that no part of it is left out.`);
   found.sort((a, b) => a._order[0] - b._order[0] || a._order[1] - b._order[1] || a._order[2] - b._order[2]);
-  // A second "licence number" further down is usually the examiner's own, not the pilot's.
-  let licence = false;
-  for (const f of found) if (f.bind === 'pilot.licenceNumber') { if (licence) delete f.bind; licence = true; }
+  // A second "licence number" further down is usually the examiner's own, not the pilot's; only the first date that
+  // fills itself in is the date of the check.
+  let licence = false, name = false, date = false;
+  for (const f of found) {
+    if (f.bind === 'pilot.licenceNumber') { if (licence) delete f.bind; licence = true; }
+    if (f.bind === 'pilot.name') { if (name) delete f.bind; name = true; }
+    if (f.bind === 'today') { if (date) delete f.bind; date = true; }
+  }
   const title = doc.getTitle()?.trim() || null;
-  return { pages: sizes, fields: found.slice(0, 200).map(({ _order, ...f }) => f), title };
+  return { pages: sizes, fields: found.map(({ _order, ...f }) => f), title, problems };
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 
@@ -176,14 +218,17 @@ export async function fillFormPdf(o: {
   const sigOf = (f: FieldDef) => o.signers.find((s) => s.step === (f.step ?? 0) && !!s.candidate === (f.signer === 'candidate'));
   for (const f of o.fields) {
     if (f.type === 'signature') {
-      const s = sigOf(f);
+      // Signed box by box: a box the signer left unsigned stays empty. (A form signed before boxes were signed one
+      // by one says nothing about its boxes, and has the signature in each.)
+      const s = o.data[f.key] === false ? undefined : sigOf(f);
       if (s && f.place && pages[f.place.page]) await drawSignature(doc, pages[f.place.page], s.png, f.place);
       continue;
     }
+    if (f.copyOf) continue; // the same field shown again elsewhere: the PDF fills every place it appears
     const field = f.pdfName ? byName.get(f.pdfName) : undefined;
     const v = o.data[f.key];
     // A fillable field an admin moved or resized in the app: its box goes where they put it (same page only).
-    const w0 = field?.acroField.getWidgets()[0];
+    const w0 = field?.acroField.getWidgets()[f.pdfWidget ?? 0];
     if (w0 && f.place) {
       const r = w0.getRectangle();
       if (Math.abs(r.x - f.place.x) > 0.5 || Math.abs(r.y - f.place.y) > 0.5 || Math.abs(r.width - f.place.w) > 0.5 || Math.abs(r.height - f.place.h) > 0.5)
@@ -195,6 +240,11 @@ export async function fillFormPdf(o: {
         const bt = boxText(o.fields, f);
         // One size for the form; a long answer in a narrow box shrinks just enough to stay inside it.
         const text = clean(printable(f));
+        // A length limit the form's author set (10 characters for a date, say) is lifted for a longer answer, so the
+        // answer is printed in its own box, smaller if need be, instead of being moved to the signing record page.
+        // A comb field (one character per square) keeps its limit: its squares are drawn for that many characters.
+        const max = field.getMaxLength();
+        if (max != null && text.length > max && !field.isCombed()) field.setMaxLength(undefined);
         const fit = f.place && text ? (f.place.w - 4) / Math.max(1, font.widthOfTextAtSize(text, 1)) : bt.size;
         field.setFontSize(field.isMultiline() ? Math.min(9, bt.size) : Math.max(4, Math.min(bt.size, fit)));
         // A tall one-line box: printed on its top line by hand (a fillable field always centres it on the rule).
@@ -204,11 +254,11 @@ export async function fillFormPdf(o: {
           continue;
         }
         if (bt.center) field.setAlignment(TextAlignment.Center);
-        field.setText(clean(printable(f)) || undefined);
+        field.setText(text || undefined);
         continue;
       }
       if (field instanceof PDFCheckBox) { if (v === true) field.check(); else field.uncheck(); continue; }
-      if (field instanceof PDFRadioGroup) { if (v) field.select(String(v)); continue; }
+      if (field instanceof PDFRadioGroup) { if (f.pdfOption != null) { if (v === true) field.select(f.pdfOption); } else if (v) field.select(String(v)); continue; }
       if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
         field.setFontSize(Math.max(6, Math.min(11, (f.place?.h ?? 20) - 6)));
         if (v) field.select(String(v));

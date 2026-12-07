@@ -50,7 +50,7 @@ async function twoSteps(s: S, wf: any = {}) {
 }
 const step1 = (s: S, extra: Record<string, unknown> = {}) => ({
   templateId: s.id, version: 1, pilotId: s.p.pid,
-  data: { cand_name: 'Pat Example', check_date: '2026-11-28', aircraft: 'BE20 C-DEMO', seat: 'Left (PIC)', briefing_ok: true, overall_result: 'Pass' },
+  data: { cand_name: 'Pat Example', check_date: '2026-11-28', aircraft: 'BE20 C-DEMO', seat: 'Left (PIC)', briefing_ok: true, overall_result_pass: true },
   examinerSignature: signature(), candidateSignature: signature(), ...extra,
 });
 
@@ -172,7 +172,7 @@ describe('sign-off steps', () => {
     await s.admin.put(`/api/forms/templates/${s.id}`, { name: s.tpl.name, itemId: s.ppc, fields: s.tpl.fields,
       workflow: { steps: [{ name: 'Examiner', who: who({ roles: ['training_captain'] }) }, { name: 'Check pilot', who: who({ tags: [be20], users: [s.tc2] }) }], view: who({ roles: ['admin'] }) } });
     expect((await s.admin.post(`/api/forms/templates/${s.id}/publish`, { note: 'Check pilot countersigns' })).body).toEqual({ version: 2 });
-    const failData = { ...step1(s).data, overall_result: 'Fail' };
+    const failData = { ...step1(s).data, overall_result_pass: false, overall_result_fail: true };
     const sid2 = (await s.tc.post('/api/forms/submissions', step1(s, { version: 2, data: failData }))).body.submissionId;
     expect((await s.chief.get('/api/forms/inbox')).body.toSign).toEqual([]);              // the chief holds no BE20 tag
     const casey = await t.login('checker@x.ca');

@@ -23,6 +23,8 @@ export interface RuleField {
   format?: FormatName; pattern?: string; patternHint?: string; notFuture?: boolean; after?: string;
   requiredIf?: { key: string; is?: string }; group?: { name: string; pick: GroupPick; when?: string };
   dateStyle?: DateStyle;
+  /** A radio button of the PDF: the choice it stands for ("Pass" of a Pass / Fail pair). */
+  pdfOption?: string;
 }
 export interface Problem { key: string; message: string }
 
@@ -84,11 +86,17 @@ export function checkAnswers(fields: RuleField[], data: Record<string, unknown>,
   const push = (key: string, message: string) => out.push({ key, message });
   const seenGroups = new Set<string>();
   for (const f of fields) {
-    if (f.type === 'signature') continue;
     const v = data[f.key];
     const has = filled(v);
     const needed = f.required || (!!f.requiredIf && byKey.has(f.requiredIf.key) &&
       (f.requiredIf.is == null ? filled(data[f.requiredIf.key]) : same(data[f.requiredIf.key], f.requiredIf.is)));
+    // A signature box on the page is signed (true) or left empty (false). One that says neither is a signature
+    // taken on a pad beside the form, which the caller checks. With requiredIf it must be signed only then
+    // ("sign the right-seat certification when Applicable is ticked").
+    if (f.type === 'signature') {
+      if (typeof v === 'boolean' && needed && !v) push(f.key, f.requiredIf && !f.required ? `${f.label}: sign it (needed when ${byKey.get(f.requiredIf.key)?.label ?? 'another box'} is ${f.requiredIf.is ?? 'filled in'})` : `${f.label}: sign it`);
+      continue;
+    }
     if (f.group) {
       if (seenGroups.has(f.group.name)) continue;
       seenGroups.add(f.group.name);
@@ -137,11 +145,11 @@ export const FAIL = /^(fail|failed|not passed|unsatisfactory|unsat|not yet compe
 /** The form's own result question: a choice with a pass and a fail option. */
 export const resultField = <F extends RuleField>(fields: F[]) => fields.find((f) => f.type === 'select' && f.options?.some((o) => PASS.test(o)) && f.options.some((o) => FAIL.test(o)));
 export const resultOf = (v: unknown): 'pass' | 'fail' | null => (typeof v !== 'string' || !v ? null : PASS.test(v) ? 'pass' : FAIL.test(v) ? 'fail' : null);
-/** Or two tick boxes, "Passed" and "Failed", as on most official check forms. */
+/** Or two tick boxes, "Passed" and "Failed", as on most official check forms (or a Pass / Fail pair of radio buttons). */
 export function resultBoxes<F extends RuleField>(fields: F[]): { pass: F; fail: F } | null {
   const boxes = fields.filter((f) => f.type === 'checkbox');
-  const pass = boxes.find((f) => /^\s*(pass|passed|competent|satisfactory)\s*$/i.test(f.label));
-  const fail = boxes.find((f) => /^\s*(fail|failed|not passed|not competent|unsatisfactory|not yet competent)\s*$/i.test(f.label));
+  const pass = boxes.find((f) => /^\s*(pass|passed|competent|satisfactory)\s*$/i.test(f.pdfOption ?? f.label));
+  const fail = boxes.find((f) => /^\s*(fail|failed|not passed|not competent|unsatisfactory|not yet competent)\s*$/i.test(f.pdfOption ?? f.label));
   return pass && fail ? { pass, fail } : null;
 }
 /** Whether the form asks pass or fail itself (so nobody is asked a second time). */
@@ -159,7 +167,9 @@ export function formResult(fields: RuleField[], data: Record<string, unknown>): 
 /** The rules a form has without anyone setting them: its own Passed and Failed boxes take exactly one tick. */
 export function withImplicitRules<F extends RuleField>(fields: F[]): F[] {
   const b = resultBoxes(fields);
-  if (!b || b.pass.group || b.fail.group) return fields;
+  // (Radio buttons come grouped as "at most one"; a result needs exactly one.)
+  const loose = (f: RuleField) => !f.group || (f.pdfOption != null && f.group.pick === 'max1');
+  if (!b || !loose(b.pass) || !loose(b.fail)) return fields;
   return fields.map((f) => (f === b.pass || f === b.fail ? { ...f, group: { name: 'result', pick: 'one' as const } } : f));
 }
 
