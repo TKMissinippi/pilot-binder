@@ -83,11 +83,16 @@ export const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + 
 export const apply = (m: M, u: number, v: number) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
 
 /** A decoded pdf.js image as an 8-bit greyscale PNM (P5), which tesseract reads directly. Halved if very large. */
-export function toPgm(img: { width: number; height: number; kind: number; data: Uint8Array | Uint8ClampedArray }): { pgm: Buffer; gray: Buffer; w: number; h: number } {
+/** For an image with transparency (RGBA, as pdf.js gives an image with a /Mask or /SMask) also its alpha, 0 to 255. */
+export function toPgm(img: { width: number; height: number; kind: number; data: Uint8Array | Uint8ClampedArray }): { pgm: Buffer; gray: Buffer; w: number; h: number; alpha?: Buffer } {
   const { width: W, height: H, kind, data } = img;
   const step = W * H > MAX_OCR_PIXELS ? 2 : 1;
   const w = Math.floor(W / step), h = Math.floor(H / step);
   const out = Buffer.alloc(w * h);
+  let alpha: Buffer | undefined;
+  if (kind === 3) {
+    for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) { alpha = Buffer.alloc(w * h); break; }
+  }
   const rowBytes = Math.ceil(W / 8);
   const bpp = kind === 3 ? 4 : 3;
   for (let y = 0; y < h; y++) {
@@ -95,11 +100,67 @@ export function toPgm(img: { width: number; height: number; kind: number; data: 
       const sx = x * step, sy = y * step;
       let g: number;
       if (kind === 1) g = (data[sy * rowBytes + (sx >> 3)] >> (7 - (sx & 7))) & 1 ? 255 : 0; // pdf.js: 1 is white
-      else { const o = (sy * W + sx) * bpp; g = (data[o] * 299 + data[o + 1] * 587 + data[o + 2] * 114) / 1000; }
+      else { const o = (sy * W + sx) * bpp; g = (data[o] * 299 + data[o + 1] * 587 + data[o + 2] * 114) / 1000; if (alpha) alpha[y * w + x] = data[o + 3]; }
       out[y * w + x] = g;
     }
   }
-  return { pgm: Buffer.concat([Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1'), out]), gray: out, w, h };
+  return { ...pgmOf(out, w, h), ...(alpha ? { alpha } : {}) };
+}
+
+const pgmOf = (gray: Buffer, w: number, h: number) => ({ pgm: Buffer.concat([Buffer.from(`P5\n${w} ${h}\n255\n`, 'latin1'), gray]), gray, w, h });
+
+const MAX_PAGE_PX_PER_PT = 300 / 72; // a page put together from layers is drawn at most at 300 dpi
+
+/**
+ * One greyscale picture of the page, painted from its images in order, the way a PDF viewer shows it.
+ * Copiers that save "compact" or "high compression" PDFs (mixed raster content) split each scanned page into layers:
+ * a low-resolution background picture, and a sharp black-and-white layer of the text, stored as an ink-colour image
+ * with the text shape as its mask. Each layer alone is not the page: the ink layer without its mask is a black
+ * rectangle, and the background has had the text taken out. Thumbnails, OCR, QR codes and blank-page checks read the
+ * page as one picture instead.
+ */
+export function compositePage(images: PageImage[]): PageImage {
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity, ppt = 0;
+  for (const im of images) {
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const [x, y] = apply(im.ctm, u, v);
+      bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x); by1 = Math.max(by1, y);
+    }
+    const sw = Math.hypot(im.ctm[0], im.ctm[1]), sh = Math.hypot(im.ctm[2], im.ctm[3]);
+    if (sw > 0 && sh > 0) ppt = Math.max(ppt, im.w / sw, im.h / sh);
+  }
+  const bw = bx1 - bx0, bh = by1 - by0;
+  ppt = Math.min(ppt || 1, MAX_PAGE_PX_PER_PT, Math.sqrt(MAX_OCR_PIXELS / Math.max(1, bw * bh)));
+  const W = Math.max(1, Math.round(bw * ppt)), H = Math.max(1, Math.round(bh * ppt));
+  const out = Buffer.alloc(W * H, 255);
+  for (const im of images) {
+    const [a, b, c, d, e, f] = im.ctm;
+    const det = a * d - b * c;
+    if (!det) continue;
+    // Page point (x, y) to image unit square (u, v): the inverse of the image's transform.
+    const ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+    let ix0 = Infinity, iy0 = Infinity, ix1 = -Infinity, iy1 = -Infinity;
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const [x, y] = apply(im.ctm, u, v);
+      const px = (x - bx0) * ppt, py = (by1 - y) * ppt;
+      ix0 = Math.min(ix0, px); iy0 = Math.min(iy0, py); ix1 = Math.max(ix1, px); iy1 = Math.max(iy1, py);
+    }
+    const X0 = Math.max(0, Math.floor(ix0)), X1 = Math.min(W, Math.ceil(ix1));
+    const Y0 = Math.max(0, Math.floor(iy0)), Y1 = Math.min(H, Math.ceil(iy1));
+    for (let py = Y0; py < Y1; py++) {
+      const y = by1 - (py + 0.5) / ppt - f;
+      for (let px = X0; px < X1; px++) {
+        const x = bx0 + (px + 0.5) / ppt - e;
+        const u = ia * x + ic * y, v = ib * x + id * y;
+        if (u < 0 || u >= 1 || v <= 0 || v > 1) continue;
+        const sx = Math.min(im.w - 1, Math.floor(u * im.w)), sy = Math.min(im.h - 1, Math.floor((1 - v) * im.h));
+        const s = sy * im.w + sx, o = py * W + px;
+        if (!im.alpha) out[o] = im.gray[s];
+        else { const al = im.alpha[s]; if (al) out[o] = (im.gray[s] * al + out[o] * (255 - al) + 127) / 255; }
+      }
+    }
+  }
+  return { ...pgmOf(out, W, H), ctm: [bw, 0, 0, bh, bx0, by0] };
 }
 
 function getObj(page: any, id: string): Promise<any> {
@@ -119,7 +180,7 @@ function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
   });
 }
 
-export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M }
+export interface PageImage { pgm: Buffer; gray: Buffer; w: number; h: number; ctm: M; alpha?: Buffer }
 /** A page's decoded images, and how many large ones could not be decoded (a format pdf.js cannot read, or damage). */
 export type PageImages = PageImage[] & { undecoded: number };
 /** A straight drawn line, from (x0, y0) to (x1, y1) in page points; boxes are four of them. */
@@ -196,6 +257,8 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           if (!obj?.data || ![1, 2, 3].includes(obj.kind)) { out.undecoded++; continue; }
           out.push({ ...toPgm(obj), ctm: im.ctm });
         }
+        // Layered scans (and any see-through image) are read as the page they make together.
+        if (out.length > 1 || out.some((i) => i.alpha)) return Object.assign([compositePage(out)], { undecoded: out.undecoded });
         return out;
       };
       const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, images });
@@ -245,13 +308,38 @@ function pathLines(data: ArrayLike<number> | undefined, ctm: M, filled: boolean)
 }
 
 /** OCR of a page's images, with the words placed on the page. */
+const SIDEWAYS_BELOW = 60;  // OCR confidence under which a page is also read turned a quarter each way
+const SIDEWAYS_MARGIN = 10; // how much clearer a turned reading must be to be kept
+
+/** The image turned a quarter clockwise (1) or anticlockwise (-1), with a transform that still places it on the page. */
+export function quarterTurn(im: PageImage, turn: 1 | -1): PageImage {
+  const { w, h, gray } = im;
+  const out = Buffer.alloc(w * h);
+  // New image: h wide, w tall.
+  for (let y = 0; y < w; y++) for (let x = 0; x < h; x++) {
+    out[y * h + x] = turn === 1 ? gray[(h - 1 - x) * w + y] : gray[x * w + (w - 1 - y)];
+  }
+  // Unit square of the turned image to the unit square of the original, then the original's transform.
+  const r: M = turn === 1 ? [0, 1, -1, 0, 1, 0] : [0, -1, 1, 0, 0, 1];
+  return { ...pgmOf(out, h, w), ctm: mul(im.ctm, r) };
+}
+
 export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; confidence: number | null }> {
   const words: Word[] = [];
   const conf: number[] = [];
   for (const im of images) {
-    const r = await ocr(im.pgm);
+    let r = await ocr(im.pgm), used = im;
+    // A landscape certificate scanned on a portrait page reads as noise. When a page reads poorly, it is also read
+    // turned a quarter each way, and the clearest reading is kept (words are still placed on the page as scanned).
+    if (r.confidence < SIDEWAYS_BELOW) {
+      for (const turn of [1, -1] as const) {
+        const t = quarterTurn(im, turn);
+        const rt = await ocr(t.pgm);
+        if (rt.words.length && rt.confidence > r.confidence + SIDEWAYS_MARGIN) { r = rt; used = t; }
+      }
+    }
     if (r.words.length) conf.push(r.confidence);
-    words.push(...placeWords(r.words, im.ctm, im.w, im.h));
+    words.push(...placeWords(r.words, used.ctm, used.w, used.h));
   }
   return { words, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
 }

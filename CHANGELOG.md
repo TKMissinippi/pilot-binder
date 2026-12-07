@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (back-scan of a copier's compact PDF, Taiyo, 7 December)
+- **Back-scan reads layered copier scans.** Office copiers saving a "compact" or "high compression" PDF store each page as a low-resolution background picture plus a sharp text layer: an ink-colour image masked by the shape of the text. The back-scan read only the largest image, the ink layer without its mask, which is a black rectangle. Previews came out as black and grey streaks, OCR read noise ("Medi- CT a wm) M DICAL…") and section separator sheets were missed, so pages went to the wrong section or none. Each page is now put together from its layers the way a PDF viewer shows it, for previews, QR codes, blank-page checks, OCR and form reading. On the 26-page scan that showed it, both section sheets are now found and every page reads.
+- **Pages scanned sideways are read.** A landscape certificate on a portrait page read as noise; a page that reads poorly is now also read turned a quarter each way, and the clearest reading is kept.
+- **Hard-to-read pages are marked.** A scanned page whose text was read with low confidence shows "Hard to read: check it" under its preview, so it is checked by eye instead of filed on a guess.
+
 ### Added (training setup in a clean install, Taiyo, 7 December)
 - **A new install starts with the beta's training setup.** The licences, certificates and training (with their tags, kinds, validity rules, essential flags, descriptions and order), tags and positions, the binder layout, check forms with their PDFs, reminders, access levels and the training settings come with the release as `deploy/training-setup.json`, and are taken in once on the first start. No demo pilots, staff accounts, records, documents or submissions, and no sign-in or security settings.
 - **Admin tools, Training setup.** Export downloads the whole training setup as one file; Import shows what a file would add or change and saves only when asked. Matched by name, so importing the same file twice changes nothing, and nothing is ever deleted. Each export and import is in the audit log.
