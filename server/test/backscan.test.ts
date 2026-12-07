@@ -278,6 +278,37 @@ describe('active content check on large scans', () => {
 });
 
 describe('confirming and filing a back-scan', () => {
+  it('keeps the section a section sheet sorted a document into: items of that section first, others only a hint', async () => {
+    const t = await testApp();
+    try {
+      const p = t.addPilot('Morgan Testpilot', ['BE20 Captain']);
+      const sec = (num: string) => (t.db.prepare('SELECT id FROM sections WHERE num = ?').get(num) as { id: number }).id;
+      const med = sec('03'), dg = sec('07');
+      const item = t.addItem('Medical certificate', { section: '03', rule: 'document' });
+      t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(p.pid, item);
+      t.addUser('admin@x.ca', 'admin');
+      const admin = await t.login('admin@x.ca');
+      const pdf = await binder(p.pid, med, await separatorSheets(t.db, { pilotId: p.pid, sectionIds: [med] }));
+      const id = ((await admin.upload('/api/backscan', pdf, 'binder.pdf')).body as any).id;
+      const w = startBackscanWorker({ db: t.db, key: t.ctx.key, files: t.ctx.batches, autostart: false });
+      await w.runOnce();
+      let b = (await admin.get(`/api/backscan/${id}`)).body as any;
+      // Every document after the section sheet is in its section, until the next sheet.
+      expect(b.parts.map((x: any) => [x.pages, x.section_id, x.section])).toEqual([[[2], null, null], [[5], med, '03 Aeromedical'], [[7], med, '03 Aeromedical']]);
+      // Behind the 03 Aeromedical sheet, the medical certificate (kept in 03) is picked.
+      expect(b.parts[1].suggest).toMatchObject({ item: { id: item, sure: true }, sectionId: med, otherSection: false });
+      // Sorted into 07 by hand (or by a 07 sheet): the same paper is only a hint, never picked, so it is not filed
+      // outside the section it was sorted into by a quick click.
+      const parts = b.parts.map((x: any) => ({ pages: x.pages, pilotId: x.pilot_id, sectionId: x.pages[0] === 5 ? dg : x.section_id }));
+      expect((await admin.put(`/api/backscan/${id}/parts`, { parts })).status).toBe(200);
+      b = (await admin.get(`/api/backscan/${id}`)).body as any;
+      const moved = b.parts.find((x: any) => x.pages[0] === 5 && x.state === 'proposed');
+      expect(moved.section_id).toBe(dg);
+      expect(moved.suggest).toMatchObject({ item: { id: item, sure: false }, otherSection: true, expiry: { date: '2027-03-31' } });
+      await w.stop();
+    } finally { await t.close(); }
+  }, 120_000);
+
   it('suggests, lets the split be corrected, files records from the paper binder (older ones as history) and finishes', async () => {
     const t = await testApp();
     t.twoPeopleForAdmins();

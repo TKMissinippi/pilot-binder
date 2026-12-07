@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, Loading, useAction, useLoad, todayIso } from '../ui';
@@ -14,7 +14,7 @@ interface DateHit { date: string; line: string }
 interface Part {
   id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
   document_id: number | null; preview: string;
-  suggest?: { item: { id: number; name: string; sure: boolean; noLongerRequired?: boolean } | null; sectionId: number | null; expiry: DateHit | null; issued: DateHit | null };
+  suggest?: { item: { id: number; name: string; sure: boolean; noLongerRequired?: boolean } | null; sectionId: number | null; otherSection?: boolean; expiry: DateHit | null; issued: DateHit | null };
 }
 interface Detail { batch: Batch; pages: Page[]; parts: Part[] }
 interface PilotLite { id: number; name: string; status: string }
@@ -154,6 +154,11 @@ function BatchPage({ id }: { id: number }) {
   const leftOut = pages.filter((p) => (p.kind === 'blank' || p.kind === 'content') && !inPart.has(p.n));
   const separators = pages.filter((p) => p.kind === 'pilot' || p.kind === 'section' || p.kind === 'break');
   const canEdit = batch.state === 'ready';
+  /** The section sheet this document's section came from: the last separator before its first page, if a section sheet. */
+  const sheetFor = (p: Part) => {
+    const before = separators.filter((x) => x.n < Math.min(...p.pages)).pop();
+    return before && before.kind === 'section' && before.section_id === p.section_id ? before : null;
+  };
 
   type Draft = { pages: number[]; pilotId: number | null; sectionId: number | null };
   const draft = (): Draft[] => proposed.map((p) => ({ pages: [...p.pages], pilotId: p.pilot_id, sectionId: p.section_id }));
@@ -198,9 +203,20 @@ function BatchPage({ id }: { id: number }) {
       {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue with the dates filled in, and count once approved (by someone else, unless Access levels let you approve your own entries). They are marked as from the paper binder.</p>}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
-          // Keyed by its pages, not its id: saving a split or a pilot gives every document a new id, and the item and
-          // dates chosen on one document must stay with its pages, never move to the document next to it.
-          <PartCard key={p.pages.join(',')} batchId={id} part={p} index={i} last={i === proposed.length - 1} byN={byN} busy={busy || !canEdit}
+          // Keyed by its pages (see below).
+          <Fragment key={p.pages.join(',')}>
+          {(i === 0 || proposed[i - 1].section_id !== p.section_id || proposed[i - 1].pilot_id !== p.pilot_id) && (
+            /* The section sheets sort the scan: every document after one is in that section until the next sheet. */
+            <h2 className="section-group" aria-label={`Section group: ${p.section ?? 'No section sheet'}`}>
+              {p.section ? <>Section {p.section}</> : 'No section sheet'}
+              <span className="small muted" style={{ fontWeight: 400 }}>
+                {' '}· {p.pilot ?? 'pilot not known'} · {sheetFor(p) ? `from the section sheet on page ${sheetFor(p)!.n}` : p.section ? 'section chosen by hand' : 'choose a section for each document, or rescan with a section sheet in front'}
+              </span>
+            </h2>
+          )}
+          {/* Keyed by its pages, not its id: saving a split or a pilot gives every document a new id, and the item and
+              dates chosen on one document must stay with its pages, never move to the document next to it. */}
+          <PartCard batchId={id} part={p} index={i} last={i === proposed.length - 1} byN={byN} busy={busy || !canEdit}
             pilots={pilots.data!.filter((x) => x.status === 'active' || x.id === p.pilot_id)} sections={sections.data!} items={items.data!.filter((x) => x.active)}
             onSplit={(at) => splitAt(i, at)} onJoin={() => joinNext(i)} onLeave={(n) => leave(i, n)} onWho={(patch) => setWho(i, patch)}
             onSkip={() => skip(p, true)}
@@ -208,6 +224,7 @@ function BatchPage({ id }: { id: number }) {
               const r = await run(() => api.post<{ status: string | null; batchDone: boolean }>(`/backscan/parts/${p.id}/file`, f));
               if (r) { setFlash(`Filed${r.status === 'pending' ? '. It waits in the approval queue' : ''}.${r.batchDone ? ' Everything in this scan is done.' : ''}`); d.reload(); }
             }} />
+          </Fragment>
         ))}
       </section>
       {leftOut.length > 0 && (
@@ -254,7 +271,10 @@ function PartCard(props: {
   const [completedOn, setCompletedOn] = useState(s?.issued?.date ?? '');
   const [expiresOn, setExpiresOn] = useState(s?.expiry?.date ?? '');
   const item = props.items.find((x) => String(x.id) === itemId);
-  const bySection = props.sections.map((sec) => ({ sec, items: props.items.filter((x) => x.section_id === sec.id) })).filter((g) => g.items.length);
+  // The items kept in this document's section (from its section sheet) come first in the list.
+  const bySection = props.sections.map((sec) => ({ sec, items: props.items.filter((x) => x.section_id === sec.id) })).filter((g) => g.items.length)
+    .sort((a, b) => Number(b.sec.id === p.section_id) - Number(a.sec.id === p.section_id));
+  const itemSection = item ? props.sections.find((x) => x.id === item.section_id) : null;
   const title = item?.name ?? (s?.item?.sure ? s.item.name : null) ?? (p.preview ? p.preview.split(' ').slice(0, 8).join(' ') + '…' : `Pages ${p.pages.join(', ')}`);
   return (
     <article className="card col doc-part" aria-label={`Document ${props.index + 1}`}>
@@ -275,7 +295,7 @@ function PartCard(props: {
       {s && (s.item || s.expiry || s.issued) && (
         <div className="read-from small">
           <div className="muted">Read from the document. Suggestions only: check them against the paper.</div>
-          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted"> (a guess from one word on the page, so not picked for you)</span>}{s.item.noLongerRequired && <span className="muted"> (no longer required for this pilot: files as history, kept on file)</span>}</div>}
+          {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted">{s.otherSection ? ` (kept in another section than the section sheet's, so not picked for you)` : ' (a guess from one word on the page, so not picked for you)'}</span>}{s.item.noLongerRequired && <span className="muted"> (no longer required for this pilot: files as history, kept on file)</span>}</div>}
           {s.expiry && <div>Expiry printed: <b>{fmt(s.expiry.date)}</b> <span className="muted">from “{s.expiry.line}”</span></div>}
           {s.issued && <div>Issued / completed: <b>{fmt(s.issued.date)}</b> <span className="muted">from “{s.issued.line}”</span></div>}
         </div>
@@ -293,7 +313,12 @@ function PartCard(props: {
             {bySection.map((g) => <optgroup key={g.sec.id} label={`${g.sec.num} ${g.sec.name}`}>{g.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>)}
           </select>
         </label>
-        {!item && (
+        {item ? (
+          <div className="field"><span>Section</span>
+            <div style={{ padding: '6px 0' }}>{itemSection ? `${itemSection.num} ${itemSection.name}` : '—'} <span className="small muted">(where {item.name} is kept)</span></div>
+            {p.section_id != null && item.section_id !== p.section_id && <span className="small warn-text" role="alert">The section sheet put this in {p.section}, but {item.name} is kept in {itemSection ? `${itemSection.num} ${itemSection.name}` : 'another section'}, so it files there. Choose “None” to file it in {p.section}.</span>}
+          </div>
+        ) : (
           <label className="field"><span>Section</span>
             <select value={p.section_id ?? ''} disabled={busy} onChange={(e) => props.onWho({ sectionId: e.target.value ? Number(e.target.value) : null })} aria-label="Section">
               <option value="">Unsorted</option>
