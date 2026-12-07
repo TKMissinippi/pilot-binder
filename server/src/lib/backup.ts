@@ -253,7 +253,7 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
       const ic = (rdb.pragma('integrity_check') as { integrity_check: string }[])[0]?.integrity_check;
       add('database integrity', ic === 'ok', `SQLite integrity check: ${ic}`);
       const chain = verifyAuditChain(rdb);
-      add('audit log', chain.ok, chain.ok ? `${chain.checked} entries, hash chain intact` : `Broken at entry ${chain.brokenAt}`);
+      add('audit log', chain.ok, chain.ok ? `${chain.checked} entries, hash chain intact` : `Broken at entry ${chain.brokenAt}${chain.reason ? `: ${chain.reason}` : ''}`);
       if (m.auditHead) {
         const h = auditHead(rdb);
         add('audit log newest entry', !!h && h.id === m.auditHead.id && h.hash === m.auditHead.hash && (h.mac ?? null) === (m.auditHead.mac ?? null), `Entry ${m.auditHead.id}, as the manifest records it`);
