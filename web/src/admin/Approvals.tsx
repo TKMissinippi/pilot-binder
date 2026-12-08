@@ -121,7 +121,8 @@ export function Approvals({ me }: { me: Me }) {
               <h2>{sel.item}</h2>
               {sel.item_description && <div className="small muted" data-testid="item-description" style={{ whiteSpace: 'pre-line' }}>{sel.item_description}</div>}
               <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
-              {sel.canApprove && sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this record. Approving it yourself skips the second check, and the audit pack will say it was entered and approved by the same person.</div>}
+              {sel.canApprove && sel.pilot_id === me.pilotId ? <div className="flash warn" data-testid="about-self">This record is about you{sel.entered_by_id === me.id ? ' and you sent it in' : ''}. Approving it yourself skips the second check, and the audit log and audit pack will say it was approved by the pilot it is about.</div>
+                : sel.canApprove && sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this record. Approving it yourself skips the second check, and the audit pack will say it was entered and approved by the same person.</div>}
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
               {sel.document_id ? (sel.document_mime?.startsWith('image/')
                 // A photo in an iframe shows at full size (only its corner fits): fit it to the box as PDFs are.

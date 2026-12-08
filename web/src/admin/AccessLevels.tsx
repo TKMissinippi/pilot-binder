@@ -89,6 +89,7 @@ export function AccessLevels() {
             <tr key={c.key}><td><b>{c.label}</b><div className="tiny muted">{c.options.find((o) => o.value === draft[c.key])?.says}</div></td><td className="small" style={{ whiteSpace: 'nowrap' }}>{labelOf(c, c.byRole[role].value)} → <b>{labelOf(c, draft[c.key])}</b></td></tr>
           ))}</tbody></table>
           {changed.some((c) => c.key === 'approveOwn' && draft[c.key] === 'yes') && <div className="flash warn">Approving their own entries removes the second check for {ROLE_LABEL[role]}. A date typed wrong would go straight onto the binder. The audit pack marks each such record.</div>}
+          {changed.some((c) => c.key === 'approveSelf' && draft[c.key] === 'yes') && <div className="flash warn">{ROLE_LABEL[role]} will be able to approve records about themselves, such as their own medical. The audit log and audit pack mark each such record.</div>}
           <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Yes, save</button><button className="btn" onClick={() => setConfirm(false)}>Cancel</button></div>
         </Modal>
       )}

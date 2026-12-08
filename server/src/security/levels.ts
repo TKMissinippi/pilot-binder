@@ -30,8 +30,10 @@ export const RULES: Rule[] = [
       { value: 'yes', label: 'Can approve', says: 'Can approve a record they entered. The audit pack marks it "entered and approved by the same person".' }],
     roles: { admin: { def: 'yes', choices: ['no', 'yes'] }, chief_pilot: { def: 'no', choices: ['no', 'yes'] }, training_captain: fixed('no', "Fixed. A training captain's entries always need a second person."), pilot: fixed('no', "Fixed. A pilot's entries always need a second person."), auditor: fixed('no', 'Fixed. An auditor only reads.') } },
   { key: 'approveSelf', area: 'Approving', label: 'Records about themselves',
-    options: [{ value: 'never', label: 'Never', says: 'Their own medical or check ride always needs someone else.' }],
-    roles: { admin: fixed('never', 'Fixed. Their own medical or check ride always needs someone else.'), chief_pilot: fixed('never', 'Fixed. Their own medical or check ride always needs someone else.'), training_captain: fixed('never', 'Fixed. Their own medical or check ride always needs someone else.'), pilot: fixed('never', 'Fixed. Their own records always need someone else.'), auditor: fixed('never', 'Fixed. An auditor only reads.') } },
+    options: [
+      { value: 'never', label: 'Needs someone else', says: 'Their own medical, check ride or other record always needs someone else.' },
+      { value: 'yes', label: 'Can approve', says: 'Can approve a record about themselves, such as a document they sent in from their own binder. The audit log and audit pack mark it "approved by the pilot it is about".' }],
+    roles: { admin: { def: 'yes', choices: ['never', 'yes'] }, chief_pilot: fixed('never', 'Fixed. Their own medical or check ride always needs someone else.'), training_captain: fixed('never', 'Fixed. Their own medical or check ride always needs someone else.'), pilot: fixed('never', 'Fixed. Their own records always need someone else.'), auditor: fixed('never', 'Fixed. An auditor only reads.') } },
   { key: 'checkForms', area: 'Approving', label: 'Check forms',
     options: [
       { value: 'no', label: 'No', says: 'Cannot fill or sign check forms.' },

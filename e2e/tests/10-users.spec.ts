@@ -25,6 +25,12 @@ test('invite a training captain on two aircraft and an auditor from the screen',
   await dlg.getByRole('button', { name: 'C208B', exact: true }).click();
   await expect(dlg.getByTestId('access-can')).toContainText('pilots flying the C550 or C208B');
   await expect(dlg.getByTestId('access-cannot')).toContainText("Open anyone else's medical, passport");
+  await expect(dlg.getByTestId('access-cannot')).toContainText('Approve their own records, or anything they entered themselves.');
+  // Admin access approves what they sent in themselves (Access levels, on by default): nothing left under Cannot.
+  await dlg.getByRole('button', { name: 'Admin', exact: true }).click();
+  await expect(dlg.getByTestId('access-can')).toContainText('Approve what they entered or sent in themselves');
+  await expect(dlg.getByTestId('access-cannot')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Admin', exact: true }).click();
   await dlg.getByRole('button', { name: 'Send invite' }).click();
   await expect(page.getByRole('status')).toContainText('/welcome#');
   const u = (await api.get<any[]>('/users')).find((x) => x.name === tcName)!;
