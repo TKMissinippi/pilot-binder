@@ -23,9 +23,9 @@ export interface BinderItem {
   /** Check forms signed as not passed for this item, newest first: filed, but never a record (the expiry does not change). */
   failedChecks?: FailedCheck[];
 }
-export interface FailedCheck { submissionId: number; template: string; itemId: number | null; completedOn: string | null; documentId: number | null; signedBy: string | null; signedAt: string | null }
+export interface FailedCheck { submissionId: number; template: string; itemId: number | null; completedOn: string | null; documentId: number | null; signedBy: string | null; signedAt: string | null; voided?: null | { at: string; by: string | null; reason: string } }
 /** A document filed without a record (letters, older paperwork, a failed check not tied to an item). */
-export interface OtherDocument { id: number; filename: string; filedAt: string; section: string | null; check: null | { template: string; completedOn: string | null; signedBy: string | null } }
+export interface OtherDocument { id: number; filename: string; filedAt: string; section: string | null; check: null | { template: string; completedOn: string | null; signedBy: string | null; voided?: boolean } }
 /** How far a binder is from complete (server lib/binder.ts progressOf). */
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 export interface Binder {

@@ -96,7 +96,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           done(`${item.name} is required again for ${p.name}.`);
         }} />}
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
-      {tab === 'forms' && <Forms pilotId={pilotId} />}
+      {tab === 'forms' && <Forms pilotId={pilotId} isAdmin={isAdmin} active={p.status === 'active'} />}
 
       {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} canOverride={p.can.override} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} canCorrect={canEnter && p.status === 'active'} onCorrect={(r) => setModal({ kind: 'record', item: modal.item, replaces: r })} onClose={() => setModal(null)} />}
@@ -338,7 +338,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
           <table className="list" data-testid="history-failed-checks">
             <thead><tr><th>Date of check</th><th>Form</th><th>Signed by</th><th /></tr></thead>
             <tbody>{item.failedChecks.map((c) => (
-              <tr key={c.submissionId}><td>{fmt(c.completedOn)}</td><td>{c.template}<div className="tiny muted">Not passed</div></td><td className="small">{c.signedBy ?? '—'}{c.signedAt && <div className="tiny muted">{fmtTime(c.signedAt)}</div>}</td>
+              <tr key={c.submissionId}><td>{fmt(c.completedOn)}</td><td>{c.template}<div className="tiny muted">{c.voided ? <>Voided by {c.voided.by ?? 'an admin'} {fmt(c.voided.at.slice(0, 10))}: {c.voided.reason}</> : 'Not passed'}</div></td><td className="small">{c.signedBy ?? '—'}{c.signedAt && <div className="tiny muted">{fmtTime(c.signedAt)}</div>}</td>
                 <td>{c.documentId && <a className="btn small" href={`/api/documents/${c.documentId}`} target="_blank" rel="noopener">View form</a>}</td></tr>
             ))}</tbody>
           </table>
@@ -350,7 +350,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
 
 /** The latest check signed as not passed, on the item's row, when it came after the record in use (or there is none). */
 function FailedCheckLine({ item, canSeeDocuments }: { item: BinderItem; canSeeDocuments: boolean }) {
-  const c = item.failedChecks?.[0];
+  const c = item.failedChecks?.find((x) => !x.voided);
   if (!c) return null;
   if (item.record?.completedOn && c.completedOn && c.completedOn < item.record.completedOn) return null;
   return (
@@ -370,7 +370,7 @@ function OtherDocuments({ docs }: { docs: OtherDocument[] }) {
         <thead><tr><th>Document</th><th>Section</th><th>Filed</th><th /></tr></thead>
         <tbody>{docs.map((d) => (
           <tr key={d.id}>
-            <td>{d.check ? <>{d.check.template}<div className="tiny"><span className="badge b-expired">Not passed</span> check of {fmt(d.check.completedOn)}{d.check.signedBy ? `, signed by ${d.check.signedBy}` : ''}</div></> : d.filename}</td>
+            <td>{d.check ? <>{d.check.template}<div className="tiny"><span className="badge b-expired">{d.check.voided ? 'Voided' : 'Not passed'}</span> check of {fmt(d.check.completedOn)}{d.check.signedBy ? `, signed by ${d.check.signedBy}` : ''}</div></> : d.filename}</td>
             <td className="small">{d.section ?? <span className="muted">No section</span>}</td><td className="small">{fmt(d.filedAt.slice(0, 10))}</td>
             <td><a className="btn small" href={`/api/documents/${d.id}`} target="_blank" rel="noopener">View</a></td>
           </tr>
@@ -520,23 +520,56 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
   );
 }
 
-function Forms({ pilotId }: { pilotId: number }) {
-  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string | null; completedOn: string | null; record_id: number | null; document_id: number | null; item: string | null; section: string | null; waitingFor: string | null }[]>(`/pilots/${pilotId}/forms`));
+interface SignedForm { id: number; template_id: number; template: string; status: string; signed_at: string; signature_name: string; result: string | null; completedOn: string | null; record_id: number | null; record_status: string | null; document_id: number | null; item: string | null; section: string | null; waitingFor: string | null; voided_at: string | null; voided_by: string | null; void_reason: string | null }
+function Forms({ pilotId, isAdmin, active }: { pilotId: number; isAdmin: boolean; active: boolean }) {
+  const f = useLoad(() => api.get<SignedForm[]>(`/pilots/${pilotId}/forms`));
+  const [voiding, setVoiding] = useState<SignedForm | null>(null);
   if (!f.data) return <Loading error={f.error} />;
+  // Void is offered on a finished form whose record (if any) is not approved yet; an approved one is corrected from History.
+  const canVoid = (s: SignedForm) => isAdmin && active && !s.waitingFor && !s.voided_at && s.record_status !== 'approved' && s.record_status !== 'superseded';
   return (
     <section className="card">
       {f.data.length === 0 ? <p className="muted">No check forms signed in the app yet.</p> : (
         <table className="list"><thead><tr><th>Form</th><th>Filed under</th><th>Date</th><th>Result</th><th>Signed by</th><th /></tr></thead>
           <tbody>{f.data.map((s) => {
             const where = <td className="small">{s.item ? <>{s.item}<div className="tiny muted">{s.section}</div></> : <span className="muted">Other documents</span>}</td>;
-            return s.waitingFor
-              ? <tr key={s.id}><td>{s.template}</td>{where}<td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td><td /></tr>
-              : <tr key={s.id}><td>{s.template}</td>{where}<td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : <>Not passed<div className="tiny muted">Filed; expiry unchanged</div></>}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td>
-                <td>{s.document_id && <a className="btn small" href={`/api/documents/${s.document_id}`} target="_blank" rel="noopener">View</a>}</td></tr>;
+            if (s.waitingFor) return <tr key={s.id}><td>{s.template}</td>{where}<td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td><td /></tr>;
+            return (
+              <tr key={s.id} style={s.voided_at ? { opacity: 0.75 } : undefined}>
+                <td>{s.template}{s.voided_at && <div className="tiny" data-testid="voided"><span className="badge b-expired">Voided</span> by {s.voided_by ?? 'an admin'} {fmt(s.voided_at.slice(0, 10))}: {s.void_reason}</div>}</td>{where}<td>{fmt(s.completedOn)}</td>
+                <td>{s.result === 'pass' ? 'Pass' : <>Not passed<div className="tiny muted">Filed; expiry unchanged</div></>}</td>
+                <td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td>
+                <td className="row" style={{ gap: 6 }}>{s.document_id && <a className="btn small" href={`/api/documents/${s.document_id}`} target="_blank" rel="noopener">View</a>}
+                  {canVoid(s) && <button className="btn small" onClick={() => setVoiding(s)}>Void and re-sign…</button>}</td>
+              </tr>
+            );
           })}</tbody>
         </table>
       )}
+      {voiding && <VoidModal pilotId={pilotId} form={voiding} onClose={() => setVoiding(null)} />}
     </section>
+  );
+}
+
+/** Voids a form that was filed wrong, then opens a fresh copy of the same form with the old answers filled in. */
+function VoidModal({ pilotId, form, onClose }: { pilotId: number; form: SignedForm; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const { busy, err, run } = useAction();
+  return (
+    <Modal title={`Void and re-sign: ${form.template}`} onClose={onClose}>
+      {err && <div className="flash err">{err}</div>}
+      <p className="small">The form signed on {fmt(form.completedOn)} stays on file marked <b>Voided</b>, with your name, the date and your reason in the audit trail. It stops counting for anything{form.record_status === 'pending' ? ', and the record it made, still waiting for approval, is sent back' : ''}.</p>
+      <p className="small">Then a fresh copy of the form opens with the old answers filled in. Fix what was wrong and sign it again.</p>
+      <label className="field"><span>Why it is being voided</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Passed was ticked but it was filed as not passed" autoFocus /></label>
+      <div className="row">
+        <button className="btn primary" disabled={busy || reason.trim().length < 5} onClick={() => run(async () => {
+          const r = await api.post<{ templateId: number; sameVersion: boolean; answers: Record<string, unknown>; itemId: number | null; completedOn: string | null; result: 'pass' | 'fail' | null }>(`/forms/submissions/${form.id}/void`, { reason: reason.trim() });
+          sessionStorage.setItem(`pb.resign.${pilotId}`, JSON.stringify({ templateId: r.templateId, answers: r.answers, itemId: r.itemId, completedOn: r.completedOn, result: r.result, from: form.template, on: form.completedOn, newer: !r.sameVersion }));
+          navigate(`/pilots/${pilotId}/check`);
+        })}>Void and open a fresh copy</button>
+        <button className="btn" onClick={onClose}>Cancel</button>
+      </div>
+    </Modal>
   );
 }
 
