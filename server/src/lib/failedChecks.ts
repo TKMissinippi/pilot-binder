@@ -12,8 +12,9 @@ export function failedChecksFor(db: DB, pilotId: number): FailedCheck[] {
   const rows = db.prepare(`SELECT s.id, s.data, s.document_id, s.signature_name, s.signed_at, v.name AS template, s.template_version AS version, d.section_id
     FROM form_submissions s JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version
     LEFT JOIN documents d ON d.id = s.document_id
-    WHERE s.pilot_id = ? AND s.status = 'rejected' AND s.step IS NULL ORDER BY s.id DESC`).all(pilotId) as any[];
-  return rows.map((r) => {
+    WHERE s.pilot_id = ? AND s.step IS NULL AND s.record_id IS NULL AND s.document_id IS NOT NULL ORDER BY s.id DESC`).all(pilotId) as any[];
+  // By the form's own result, not its status: a passed check whose record was sent back is "rejected" too.
+  return rows.filter((r) => { try { return JSON.parse(r.data).result === 'fail'; } catch { return false; } }).map((r) => {
     let data: Record<string, any> = {};
     try { data = JSON.parse(r.data); } catch { /* keep the row: it is still a signed form */ }
     const itemId = typeof data.itemId === 'number' ? data.itemId : null;

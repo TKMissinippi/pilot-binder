@@ -92,6 +92,17 @@ describe('a check that was not passed', () => {
     expect(item.failedChecks.map((c: any) => c.completedOn)).toEqual(['2026-11-20']);
   });
 
+  it('a passed check whose record is sent back is not shown as a failed check', async () => {
+    const s = await setup();
+    const id = await s.publish('DEMO PPC', s.ppc);
+    const r = await s.sign(id, 'pass', '2026-11-28');
+    expect((await s.admin.post(`/api/records/${r.body.recordId}/decide`, { approve: false, note: 'Wrong aircraft' })).status).toBe(200);
+    expect(t.db.prepare('SELECT status FROM form_submissions WHERE id = ?').get(r.body.submissionId)).toEqual({ status: 'rejected' });
+    const b = (await s.admin.get(`/api/pilots/${s.p.pid}`)).body;
+    const item = b.sections.flatMap((x: any) => x.items).find((i: any) => i.itemId === s.ppc);
+    expect(item.failedChecks).toEqual([]);
+  });
+
   it('a failed check tied to no item is under Other documents, in the binder and the audit pack', async () => {
     const s = await setup();
     const id = await s.publish('DEMO Line check', null);
