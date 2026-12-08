@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (audit log page, Taiyo, 8 December)
+- **The audit log checks itself as it opens.** A problem shows at the top straight away, and when the only problem is a lost audit key, the sign-off is right there, saying that backups fail with it until it is signed off.
+- **Details in plain words.** Each entry's Details list its fields as words ("Backup: 2026-12-08 01:57 UTC", "Failed checks: audit log failed (Broken at entry 1: …)") instead of raw JSON. The entry as stored is still there, under "As stored".
+
 ### Changed (Admin settings laid out by subject, Taiyo, 7 December)
 - **Admin settings is five sections instead of one long page:** Pilots, Signing in, Training and reminders, Backups and master key, Storage and records. On a computer the sections are listed on the left; on an iPad held upright they sit across the top; on a phone the page opens on the list and each section opens on its own, with a way back. A section that needs a look says why on its own line (two-step sign-in off for staff, master key copies to confirm, document storage).
 - **One setting per line, its control on the right.** Switches look like switches. Numbers show their unit beside them (minutes, days, characters); a number out of range now says what is allowed instead of quietly going back. Times of day are picked as a time (7:00 a.m.) instead of typed as an hour number.

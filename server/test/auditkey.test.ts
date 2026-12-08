@@ -176,3 +176,18 @@ describe('signing off a lost audit key', () => {
     expect((await admin.post('/api/audit/seals-lost', { why: 'A reset deleted the stored audit key.', password: PW })).status).toBe(409);
   });
 });
+
+describe('audit entry details in plain words', () => {
+  it('shows a failed backup check as words, not JSON', async () => {
+    const { detailLines } = await import('../src/lib/auditText.js');
+    expect(detailLines(JSON.stringify({ stamp: '20261208-015730', docs: 140, quick: true, checks: [{ name: 'audit log', ok: false, detail: "Broken at entry 1: The entry's seal is not valid." }] }))).toEqual([
+      'Backup: 2026-12-08 01:57 UTC', 'Documents: 140', 'Quick check: yes', "Failed checks: audit log failed (Broken at entry 1: The entry's seal is not valid.)",
+    ]);
+    expect(detailLines(JSON.stringify({ upTo: 3, firstNewEntry: 4, pilotId: 7, after: { name: 'BE20', months: 12 } }))).toEqual([
+      'Up to entry: 3', 'First entry with the new key: 4', 'Pilot id: 7', 'After: name BE20, months 12',
+    ]);
+    expect(detailLines(null)).toEqual([]);
+    expect(detailLines('not json')).toEqual(['not json']);
+    expect(detailLines('{}')).toEqual([]);
+  });
+});
