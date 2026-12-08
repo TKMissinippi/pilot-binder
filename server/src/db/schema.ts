@@ -539,4 +539,12 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE notifications ADD COLUMN link TEXT;
   INSERT OR IGNORE INTO settings (key, value) SELECT 'notices.queue', json_object('record', (SELECT COALESCE(MAX(id), 0) FROM records), 'profile', (SELECT COALESCE(MAX(id), 0) FROM profile_changes));
   `,
+  // 29: check forms filled in with no signal (web/src/offline, routes/forms.ts). client_id: the form's own id, made on
+  // the iPad when it was signed, so a form sent twice (signal lost before the answer came back) is filed once.
+  // filled_offline_at: when it was signed on the iPad (created_at is when it reached the server).
+  `
+  ALTER TABLE form_submissions ADD COLUMN client_id TEXT;
+  ALTER TABLE form_submissions ADD COLUMN filled_offline_at TEXT;
+  CREATE UNIQUE INDEX form_submissions_client_id ON form_submissions(client_id) WHERE client_id IS NOT NULL;
+  `,
 ];

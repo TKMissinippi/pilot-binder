@@ -5,6 +5,11 @@ import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt } from '../ui';
 import { FormPage, answerPatch, signedBoxes, type Who } from './FormPage';
 import { checkAnswers, formResult, hasOwnResult, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
+import { addToOutbox, type Kit } from '../offline/vault';
+
+/** Filling in with no signal (web/src/offline): the forms, the pilot and the blank PDFs come from the iPad's saved
+ *  kit, and Validate puts the signed form in the outbox instead of sending it. */
+export interface OfflineSource { kit: Kit; pdfs: Record<string, ArrayBuffer> }
 
 // The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question
 // (a choice, or Passed and Failed tick boxes). One copy of the code: server/src/lib/formRules.ts.
@@ -28,9 +33,15 @@ export function suggestItems<T extends { name: string; status: string }>(formNam
 }
 
 /** PPC, line check and ground sign-off forms, filled and signed on a tablet. Pass creates a record for approval. */
-export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
-  const t = useLoad(() => api.get<{ grades: string[]; templates: FormTemplate[] }>('/forms/templates'));
-  const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`));
+export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; offline?: OfflineSource }) {
+  const kit = offline?.kit;
+  const t = useLoad(() => (kit ? Promise.resolve({ grades: kit.grades, templates: kit.templates }) : api.get<{ grades: string[]; templates: FormTemplate[] }>('/forms/templates')));
+  const b = useLoad(() => {
+    const kp = kit?.pilots.find((p) => p.id === pilotId);
+    if (kit) return kp ? Promise.resolve(kp.binder) : Promise.reject(new Error('This pilot is not in the forms saved on this iPad.'));
+    return api.get<Binder>(`/pilots/${pilotId}`);
+  });
+  const back = kit ? '/offline' : `/pilots/${pilotId}`;
   const [tid, setTid] = useState<number | null>(null);
   const [data, setData] = useState<Record<string, unknown>>({});
   const [itemId, setItemId] = useState<number | null>(null);
@@ -64,7 +75,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
   const fileTo = itemId ?? tpl?.item_id ?? null;
   useEffect(() => {
     setCalc(null);
-    if (!fileTo || !date || res !== 'pass') return;
+    if (!fileTo || !date || res !== 'pass' || kit) return;
     const h = setTimeout(() => { api.post<ExpiryCalc>('/records/preview', { pilotId, itemId: fileTo, completedOn: date }).then(setCalc, () => setCalc(null)); }, 250);
     return () => clearTimeout(h);
   }, [pilotId, fileTo, date, res]);
@@ -110,6 +121,14 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
     // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
+    if (kit) {
+      // Saved when the kit was downloaded; "today" is the day it is filled in, not that day.
+      const fields = kit.templates.find((x) => x.id === id)?.fields ?? [];
+      const v = { ...(kit.prefill[pilotId]?.[id] ?? {}) };
+      for (const f of fields) if (f.bind === 'today' && v[f.key]) v[f.key] = todayIso();
+      setData((d) => ({ ...v, ...d }));
+      return;
+    }
     const r = await api.get<{ values: Record<string, string> }>(`/forms/templates/${id}/prefill?pilotId=${pilotId}`).catch(() => null);
     if (r) setData((d) => ({ ...r.values, ...d }));
   }
@@ -149,6 +168,13 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
     if (!sig) { setSigErr('Sign in the examiner box first.'); return; }
     if (candidateRequired && !cand) { setSigErr(`This form needs ${b.data!.name}'s signature too.`); return; }
     setSigErr(null);
+    if (kit) {
+      const body = { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo, ...(df ? {} : { completedOn }), ...(own ? {} : { result }),
+        data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null, clientId: crypto.randomUUID(), filledAt: new Date().toISOString() };
+      const ok = await run(() => addToOutbox({ body, form: tpl!.name, pilot: b.data!.name, steps }).then(() => true));
+      if (ok) setDone(`Signed and saved on this iPad, locked with your PIN. It is not filed yet: it sends itself to the office as soon as there is signal and you are signed in${multi ? `, and then waits for ${steps[1]}` : ', and then waits in the approval queue'}. Keep the iPad until it has gone (Offline forms shows what is still waiting).`);
+      return;
+    }
     const r = await run(() => api.post<{ recordId: number | null; expiresOn?: string | null; final: boolean; waitingFor: string | null; approved?: boolean }>('/forms/submissions', { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo,
       ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null }));
     if (r && !r.final) { setDone(`Step 1 signed and locked. The form now waits for ${r.waitingFor}, who will find it under Forms to sign. It is filed in the binder when the last step is signed.`); return; }
@@ -157,10 +183,10 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
       : 'Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
 
-  if (done) return <section className="card col"><div className="flash ok">{done}</div><div className="row"><button className="btn primary" onClick={() => navigate(`/pilots/${pilotId}`)}>Back to binder</button></div></section>;
+  if (done) return <section className="card col"><div className="flash ok" data-testid="check-done">{done}</div><div className="row"><button className="btn primary" onClick={() => navigate(back)}>{kit ? 'Back to offline forms' : 'Back to binder'}</button></div></section>;
   return (
     <>
-      <button className="btn link" onClick={() => navigate(`/pilots/${pilotId}`)}>‹ Back to {b.data.name}</button>
+      <button className="btn link" onClick={() => navigate(back)}>‹ Back to {kit ? 'offline forms' : b.data.name}</button>
       <h1>Check form: {b.data.name}</h1>
       {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
       {resigning && <div className="flash ok" data-testid="resigning">{resigning}</div>}
@@ -183,7 +209,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
           {tpl.fromPdf && <div className="small muted">Your answers are printed onto the original form ({tpl.name}, version {tpl.version}), which is then locked and filed in the binder.</div>}
           {multi && <div className="small" aria-label="Sign-off steps">This form is signed in {steps.length} steps: {steps.map((n, i) => <span key={i}>{i > 0 && ' → '}<b>{i + 1}. {n}</b>{i === 0 && ' (you, now)'}</span>)}.</div>}
           {onPage ? <>
-            <FormPage url={`/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onPatch={patch}
+            <FormPage url={offline ? offline.pdfs[`${tpl.id}@${tpl.version}`] ?? new ArrayBuffer(0) : `/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onPatch={patch}
               errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs} onSigned={signed} grades={t.data.grades} focus={focus}
               locked={busy} names={{ examiner: me.name, candidate: b.data.name }}
               toolbar={<><button type="button" className="btn link small" onClick={() => setAsList(true)}>Fill in as a list</button>
@@ -211,6 +237,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
               <li>Result: {later(rf) ? <i>filled in at step {(rf!.step ?? 0) + 1} ({steps[rf!.step ?? 0]})</i> : res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf ? <> (from “{rf.label}”)</> : own && <> (from the form's own boxes)</>}</li>
               <li>Renews: {itemName ?? <i>pick a binder item</i>}</li>
               {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
+              {res === 'pass' && kit && <li>New expiry: worked out by the office when the form is sent</li>}
               {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
               {multi && <li>The last signature ({steps[steps.length - 1]}) also approves the record.</li>}
             </ul>
@@ -226,9 +253,9 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
               <ol>{problems.map((p, i) => <li key={i}>{p.key ? <button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button> : <span className="small">{p.message}</span>}</li>)}</ol>
             </div>}
             {problems && problems.length === 0 && busy && <div className="flash ok" role="status">Everything checks out. Signing and sending…</div>}
-            <div className="row"><button className="btn primary" disabled={busy} onClick={validate}>{busy ? 'Sending…' : multi ? `Validate and send to ${steps[1]}` : 'Validate and send for approval'}</button>
-              <span className="small muted">Checks every box on the form. If nothing is wrong, it is signed, locked and {multi ? `sent to ${steps[1]}` : 'sent to the approval queue'} at once.</span></div>
-          </> : <div className="row"><button className="btn primary" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : multi ? `Sign and send to ${steps[1]}` : 'Sign and file'}</button>
+            <div className="row"><button className="btn primary" disabled={busy} onClick={validate}>{busy ? (kit ? 'Saving…' : 'Sending…') : kit ? 'Validate and save to send later' : multi ? `Validate and send to ${steps[1]}` : 'Validate and send for approval'}</button>
+              <span className="small muted">Checks every box on the form. If nothing is wrong, it is signed and locked, and {kit ? 'saved on this iPad until there is signal' : multi ? `sent to ${steps[1]} at once` : 'sent to the approval queue at once'}.</span></div>
+          </> : <div className="row"><button className="btn primary" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : kit ? 'Sign and save to send later' : multi ? `Sign and send to ${steps[1]}` : 'Sign and file'}</button>
             {!busy && todo.length > 0 && <span className="small muted" data-testid="sign-hint">{!multi && res === 'pass' && !fileTo ? 'Sign and file turns on once you ' : 'Still to do: '}{todo.join(', ')}.</span>}
           </div>}
         </>}
