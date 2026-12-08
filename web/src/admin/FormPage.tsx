@@ -44,7 +44,7 @@ export function signedBoxes(fields: FormField[], step: number, data: Record<stri
 
 export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSigned, grades, focus, locked, toolbar, names }: {
   /** onPatch: one or more answers changed together (a radio button clears the others of its set). */
-  url: string; fields: FormField[]; step: number; data: Record<string, unknown>; onPatch: (patch: Record<string, unknown>) => void;
+  url: string | ArrayBuffer; fields: FormField[]; step: number; data: Record<string, unknown>; onPatch: (patch: Record<string, unknown>) => void;
   /** onSigned: a signer's signature (null: taken away), and which signature boxes it was put in or taken out of. */
   errors: Map<string, string>; sigs: Partial<Record<Who, string | null>>; onSigned: (who: Who, png: string | null, boxes: Record<string, boolean>) => void;
   grades: string[]; focus: { key: string; n: number } | null; locked?: boolean; toolbar?: ReactNode; names: Record<Who, string>;

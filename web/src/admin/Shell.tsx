@@ -32,6 +32,7 @@ import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 import { Notices } from './Notices';
 import { Sent, needsYou, type SentEntry } from './Sent';
+import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
 // Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
@@ -46,6 +47,7 @@ const ALL: Screen[] = [
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'] },
+  { path: '/offline', label: 'Offline forms', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/notices', label: 'Notifications', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
@@ -131,6 +133,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;
     case '/signing': page = <FormSigning me={me} path={path} />; break;
+    case '/offline': page = <OfflineForms me={me} />; break;
     case '/sent': page = <Sent me={me} path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
     case '/settings': page = <Settings me={me} path={path} />; break;
     case '/audit': page = <AuditLog />; break;
@@ -169,6 +172,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
       </nav>
       <main className="main">
+        <OutboxBanner me={me} />
         {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
         {allowed ? page : <div className="flash err">This page is for admins only.</div>}
       </main>

@@ -68,6 +68,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
   // Office only: a pilot is refused (403).
   staff: [
     'POST /api/forms/submissions/:id/void',
+    'POST /api/forms/offline-kit',
     'GET /api/users',
     'GET /api/users/access-options',
     'GET /api/access-levels',
