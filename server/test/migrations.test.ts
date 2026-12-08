@@ -119,7 +119,8 @@ describe('database upgrades', () => {
     const again = openDb(dir);
     expect((again.prepare('SELECT v FROM schema_version').get() as { v: number }).v).toBe(MIGRATIONS.length);
     again.close();
-  });
+    // Usually 2-5 s, but a busy Windows runner once took 23 s and tripped the 20 s default.
+  }, 120_000);
 
   it('a migration that fails leaves the database as it was, at the version before', () => {
     const { dir, snapshot } = firstVersionBinder();
