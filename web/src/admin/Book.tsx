@@ -9,7 +9,7 @@ import { fmt, daysText, Loading, StatusBadge, STATUS_LABEL } from '../ui';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 
-interface BookDoc { id: number; filename: string; mime: string; pages: number | null; version?: number; completedOn?: string | null; expiresOn?: string | null; current?: boolean; paper?: boolean; uploadedAt?: string; section?: string | null }
+interface BookDoc { id: number; filename: string; mime: string; pages: number | null; version?: number; completedOn?: string | null; expiresOn?: string | null; current?: boolean; paper?: boolean; uploadedAt?: string; section?: string | null; failed?: boolean; template?: string }
 interface BookItem { itemId: number; name: string; why: string; essential: boolean; status: Status; daysLeft: number | null; pending: number; completedOn: string | null; expiresOn: string | null; version: number | null; documents: BookDoc[] }
 interface BookSection { key: string; num: string; name: string; items: BookItem[] }
 export interface Book {
@@ -196,7 +196,7 @@ function Leaf({ s, book, load, onItem }: { s: Sheet; book: Book; load: (id: numb
           <b>{s.item ? s.item.name : s.doc.filename}</b>
           <div className="tiny muted">{caption(s)}</div>
         </div>
-        {s.item && (s.doc.current ? <StatusBadge s={s.item.status} /> : <span className="badge b-on_file">Older version</span>)}
+        {s.item && (s.doc.failed ? <span className="badge b-expired">Check not passed</span> : s.doc.current ? <StatusBadge s={s.item.status} /> : <span className="badge b-on_file">Older version</span>)}
       </header>
       <div className="leaf-paper">
         {isPdf(s.doc) ? <PdfPage load={load} doc={s.doc} n={s.n} />
@@ -211,6 +211,7 @@ function Leaf({ s, book, load, onItem }: { s: Sheet; book: Book; load: (id: numb
 function caption(s: Extract<Sheet, { kind: 'page' }>) {
   const d = s.doc;
   if (!s.item) return [d.section ?? 'No section', d.uploadedAt ? `filed ${fmt(d.uploadedAt.slice(0, 10))}` : '', d.filename].filter(Boolean).join(' · ');
+  if (d.failed) return [d.template, d.completedOn ? `check of ${fmt(d.completedOn)}` : '', 'not passed: filed, the expiry did not change'].filter(Boolean).join(' · ');
   return [
     d.version ? `v${d.version}${d.current ? ', current' : ', replaced'}` : '',
     d.completedOn ? `done ${fmt(d.completedOn)}` : '',

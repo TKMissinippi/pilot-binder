@@ -26,6 +26,7 @@ import { mayOpenDocument } from './formFlow.js';
 import { brandFor, drawBrand, embedLogo, localStamp } from './branding.js';
 import { auditSentence } from './auditText.js';
 import { SECTION_ORDER } from './sections.js';
+import { failedChecksFor, type FailedCheck } from './failedChecks.js';
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 42;
@@ -171,11 +172,16 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     return out;
   };
 
+  // Checks signed as not passed: filed under their item (never a record, so the expiry did not change).
+  const failedOf = new Map<number, FailedCheck[]>();
+  for (const c of failedChecksFor(db, pilotId)) if (c.itemId != null && items.some((i) => i.itemId === c.itemId && (i.assignment === 'active' || i.record || i.pending || recsOf.has(i.itemId)))) failedOf.set(c.itemId, [...(failedOf.get(c.itemId) ?? []), c]);
+  const underItem = new Set([...failedOf.values()].flat().map((c) => c.documentId).filter((x): x is number => x != null));
+
   // The binder's sections, in the company's order; the Archive after them, as in the binder.
   const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
   const loose = o.withDocuments ? (db.prepare(`SELECT d.id, d.filename, d.created_at, d.section_id FROM documents d WHERE d.pilot_id = ?
     AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.created_at DESC, d.id DESC`).all(pilotId) as { id: number; filename: string; created_at: string; section_id: number | null }[])
-    .filter((x) => mayOpenDocument(db, ctx.policy, o.actor, x.id)) : [];
+    .filter((x) => !underItem.has(x.id) && mayOpenDocument(db, ctx.policy, o.actor, x.id)) : [];
   const groups: Group[] = sections.map((s) => ({
     key: s.num, num: s.num, title: `${s.num}  ${s.name}`,
     items: items.filter((i) => i.sectionNum === s.num && i.assignment === 'active'),
@@ -319,13 +325,27 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
             };
           }), { size: 7 });
       }
+      const fails = failedOf.get(i.itemId) ?? [];
+      if (fails.length) {
+        w.text(`Checks not passed (${fails.length}): filed for the record. They did not renew this item or change its expiry date.`, { size: 8, color: GREY, gap: 2 });
+        w.table([{ h: 'Date of check', w: 0.9 }, { h: 'Form', w: 3.4 }, { h: 'Result', w: 0.8 }, { h: 'Signed', w: 2 }, { h: 'Doc. page', w: 0.6 }],
+          fails.map((c): Row => [d(c.completedOn), `${c.template} (version ${c.version})`, 'Not passed', `${c.signedBy ?? '—'} ${d(c.signedAt?.slice(0, 10) ?? null)}`,
+            canOpen(c.documentId) ? { ref: `fail:${s.key}:${i.itemId}:${c.documentId}` } : c.documentId ? 'not in this copy' : '—']), { size: 7 });
+      }
+      const failDocs = fails.filter((c) => canOpen(c.documentId));
       const kids: { title: string; ref: string }[] = [];
-      if (docs.length) {
-        w.text(`${docs.length === 1 ? 'Its document follows' : `Its ${docs.length} documents follow`}: ${docs.map((x) => versionLabel(x.rec, i.record && !i.record.viaAlternate ? i.record.id : null, archivedItem).toLowerCase()).join(', ')}.`, { size: 8, color: GREY, gap: 6 });
+      if (docs.length || failDocs.length) {
+        if (docs.length) w.text(`${docs.length === 1 ? 'Its document follows' : `Its ${docs.length} documents follow`}: ${docs.map((x) => versionLabel(x.rec, i.record && !i.record.viaAlternate ? i.record.id : null, archivedItem).toLowerCase()).join(', ')}.`, { size: 8, color: GREY, gap: 6 });
         for (const x of docs) {
           const label = versionText(x.rec, versionLabel(x.rec, i.record && !i.record.viaAlternate ? i.record.id : null, archivedItem));
           const ref = `doc:${s.key}:${i.itemId}:${x.id}`;
           await appendDocument(x.id, ref, `${p.name} · ${s.archive ? 'Archive › ' : ''}${i.sectionNum} ${i.sectionName} › ${i.name} · ${label}`);
+          kids.push({ title: label, ref });
+        }
+        for (const c of failDocs) {
+          const ref = `fail:${s.key}:${i.itemId}:${c.documentId}`;
+          const label = `Check not passed, ${d(c.completedOn)}`;
+          await appendDocument(c.documentId!, ref, `${p.name} · ${s.archive ? 'Archive › ' : ''}${i.sectionNum} ${i.sectionName} › ${i.name} · ${label} (${c.template})`);
           kids.push({ title: label, ref });
         }
         afterDocs = true;
