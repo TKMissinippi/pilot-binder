@@ -59,11 +59,13 @@ export async function testApp(over: Partial<Config> = {}, opts: { mailer?: Maile
       cookie: h.cookie,
       get: (u: string) => call('GET', u), post: (u: string, b?: unknown) => call('POST', u, b ?? {}), put: (u: string, b: unknown) => call('PUT', u, b),
       patch: (u: string, b: unknown) => call('PATCH', u, b), del: (u: string) => call('DELETE', u),
-      upload: (u: string, file: Buffer, filename: string, fields: Record<string, string> = {}, method = 'POST') => {
+      upload: (u: string, file: Buffer, filename: string, fields: Record<string, string> = {}, method = 'POST', more: { field: string; filename: string; data: Buffer }[] = []) => {
         const boundary = `----pb${crypto.randomBytes(8).toString('hex')}`;
         const parts: Buffer[] = [];
         for (const [k, v] of Object.entries(fields)) parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
-        parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`), file, Buffer.from(`\r\n--${boundary}--\r\n`));
+        parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`), file);
+        for (const x of more) parts.push(Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="${x.field}"; filename="${x.filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`), x.data);
+        parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
         return call(method, u, Buffer.concat(parts), { 'content-type': `multipart/form-data; boundary=${boundary}` });
       },
     };

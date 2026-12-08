@@ -6,7 +6,7 @@ import { readText, withTextLayer } from './doctext.js';
 import { fillFormPdf } from './formPdf.js';
 import { renderFormPdf } from './forms.js';
 import { detectPages } from './formDetect.js';
-import { readScanPages } from './backscan.js';
+import { readScanPages, joinScans } from './backscan.js';
 import { revive } from './offthread.js';
 
 export const JOBS = {
@@ -15,6 +15,7 @@ export const JOBS = {
   fillFormPdf: (o: Parameters<typeof fillFormPdf>[0]) => fillFormPdf(o),
   detectPages: (pdf: Buffer) => detectPages(pdf),
   renderFormPdf: async (o: Parameters<typeof renderFormPdf>[0]) => Buffer.from(await renderFormPdf(o)),
+  joinScans: (fronts: Buffer, backs: Buffer) => joinScans(fronts, backs),
   readScanPages: (data: Buffer, o: Parameters<typeof readScanPages>[1], onPage: Parameters<typeof readScanPages>[2]) => readScanPages(data, o, onPage),
 };
 

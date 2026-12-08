@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (double-sided paper in back-scan, Taiyo, 8 December)
+- **Scan both sides in two passes.** Scan the stack's fronts, turn the whole stack over and scan the backs, then upload the two PDFs (or one PDF with all the fronts then all the backs). The app reverses the backs and puts each behind its front, so the documents come out in the order of the paper.
+- **Check the pairs before anything is split.** Every sheet is shown with its front and back. Choose whether the backs were scanned last sheet first (turned over) or in the same order; the separator sheets' blank backs pick the likely one, and a separator whose back has something on it is flagged. Two passes with different page counts are warned about. Blank backs and the backs of separator sheets are left out but listed to put back. Section, pilot and break sheets work as before.
+- A copier that scans both sides in one pass still needs none of this: that scan is already in order.
+
 ### Fixed (finding the boxes on a form, Taiyo, 8 December)
 - **Tables are read cell by cell.** On a scanned or photographed form the boxes of a table were found from whole closed rectangles, so a faint or broken line lost a whole column: on a licence booklet page only the first column of four was found. Lines are now followed where they fade, a crooked page is straightened first, and every cell of every row and column is offered.
 - **Artwork behind the form is left alone.** A watermark, a security pattern or a logo no longer becomes thin stray boxes or cuts cells in two; pale lines are not taken for the sides of a cell.
