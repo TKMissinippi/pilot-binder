@@ -20,12 +20,19 @@ export interface BinderItem {
   archivedAt?: string | null; archivedReason?: string | null;
   /** A new item not done yet, required from this date. */
   newDueBy?: string;
+  /** Check forms signed as not passed for this item, newest first: filed, but never a record (the expiry does not change). */
+  failedChecks?: FailedCheck[];
 }
+export interface FailedCheck { submissionId: number; template: string; itemId: number | null; completedOn: string | null; documentId: number | null; signedBy: string | null; signedAt: string | null }
+/** A document filed without a record (letters, older paperwork, a failed check not tied to an item). */
+export interface OtherDocument { id: number; filename: string; filedAt: string; section: string | null; check: null | { template: string; completedOn: string | null; signedBy: string | null } }
 /** How far a binder is from complete (server lib/binder.ts progressOf). */
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 export interface Binder {
   id: number; name: string; status: 'active' | 'offboarded'; licenceType: string; singlePilotPax: boolean; onboardedAt: string | null; offboardedAt: string | null;
   tags: HeldTag[]; overall: Status; progress: Progress; sections: { id: number; num: string; name: string; items: BinderItem[]; progress: Progress }[]; canSeeDocuments: boolean;
+  /** Documents filed without a record; empty for people who cannot open documents. */
+  other?: OtherDocument[];
   canMarkNa: boolean;
   /** What this person may do in this binder (set on Access levels); the server checks each again. */
   can: { enter: boolean; sign: boolean; override: boolean; offboard: boolean; profile: boolean; auditPack: boolean };
