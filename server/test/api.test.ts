@@ -183,7 +183,8 @@ describe('permissions on the server', () => {
     expect((await aud.get(`/api/pilots/${p1.pid}`)).status).toBe(401);
   });
 
-  it('pilot edits to date of birth wait for approval; other fields save straight away', async () => {
+  it('pilot edits to date of birth wait for approval; other fields save straight away (with currency only off)', async () => {
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
     const pilot = await t.login(p1.email);
     const r = await pilot.patch('/api/my/profile', { phone: '204-555-0100', dob: '1970-05-05' });
     expect(r.body).toEqual({ saved: ['phone'], waitingForApproval: ['dob'], recalculated: 0 });

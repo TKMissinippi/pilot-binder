@@ -64,7 +64,11 @@ describe('the binder as a book (flip-through view)', () => {
     expect((await (await t.login('tc550@x.ca')).get(`/api/pilots/${s.p.pid}/book`)).status).toBe(403);
     expect((await (await t.login('aud@x.ca')).get(`/api/pilots/${s.p.pid}/book`)).status).toBe(200);
     const pilot = await t.login(s.p.email);
-    // A pilot leafs through their own binder, with only their own personal documents in it.
+    // Pilots see only how current they are (the default): no book, no documents.
+    expect((await pilot.get(`/api/pilots/${s.p.pid}/book`)).status).toBe(403);
+    expect((await pilot.get(`/api/documents/${s.medDoc}`)).status).toBe(403);
+    // With that off, a pilot leafs through their own binder, with only their own personal documents in it.
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
     const own = await pilot.get(`/api/pilots/${s.p.pid}/book`);
     expect(own.status).toBe(200);
     const ownDocs = own.body.sections.flatMap((x: any) => x.items.map((i: any) => [i.name, i.documents.length]));

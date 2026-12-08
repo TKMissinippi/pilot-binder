@@ -41,8 +41,10 @@ export async function pilotRoutes(app: FastifyInstance) {
     if (a.role === 'training_captain') {
       const graph = loadTagGraph(db);
       // Their fleets' pilots, and their own binder if they have one.
+      // (Not their own when pilots see only how current they are: they follow theirs in My Binder like any pilot.)
+      const ownToo = a.pilotId != null && !ctx.policy.currencyOnly(a, a.pilotId);
       return new Set((db.prepare('SELECT id FROM pilots').all() as { id: number }[])
-        .filter((p) => p.id === a.pilotId || [...fleetsOf(graph, pilotEffectiveTags(db, p.id, graph))].some((f) => a.fleets.includes(f))).map((p) => p.id));
+        .filter((p) => (p.id === a.pilotId ? ownToo : [...fleetsOf(graph, pilotEffectiveTags(db, p.id, graph))].some((f) => a.fleets.includes(f)))).map((p) => p.id));
     }
     return new Set(a.pilotId ? [a.pilotId] : []);
   }
@@ -167,6 +169,8 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.get('/pilots/:id', async (req) => {
     const id = idParam(req);
     const a = g.allow(req, 'pilot.view', { pilotId: id });
+    // The binder itself is for staff. A pilot sees only how current they are, in My Binder (GET /my/binder).
+    if (ctx.policy.currencyOnly(a, id)) throw new HttpError(403, 'Your binder is kept by the office. My Binder shows how current you are.');
     const p = pilotOr404(id);
     const items = binderView(a, id);
     // Every tag the pilot holds and how: given directly, combined from given tags, or implied by a position.
@@ -564,17 +568,20 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.get('/my/binder', async (req) => {
     const a = g.allow(req, 'pilot.view', { pilotId: req.actor?.pilotId ?? -1 });
     const all = binderView(a, a.pilotId!);
+    // Currency only (Admin settings): each item's status and dates, never a way to its document.
+    const limited = ctx.policy.currencyOnly(a, a.pilotId);
+    const docOf = (i: BinderItem) => (limited ? null : i.record?.documentId ?? null);
     const items = all.filter((i) => i.assignment === 'active');
     // Records for a position the pilot no longer holds (King Air papers after a move to the C550): read-only, kept.
     const kept = all.filter((i) => i.assignment === 'archived' && (i.record || i.pending));
     return {
-      kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: i.record?.documentId ?? null })),
+      kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: docOf(i) })),
       overall: overallStatus(items), progress: progressOf(items),
       // pos: the item's place in the company's binder layout (the list below is sorted by date instead).
-      items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: i.record?.documentId ?? null,
+      items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: docOf(i),
         by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
-      canUpload: getSettings(db).pilotsCanUpload,
+      canUpload: getSettings(db).pilotsCanUpload, currencyOnly: limited,
     };
   });
   app.post('/my/submit', uploadLimit, async (req, reply) => {

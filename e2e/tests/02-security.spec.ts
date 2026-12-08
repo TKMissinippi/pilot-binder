@@ -50,7 +50,7 @@ test.describe('roles', () => {
     expect(mine.items.length).toBeGreaterThan(5);
   });
 
-  test('a pilot sees expiry dates of office-filed records but not the documents, and always opens their own personal documents', async () => {
+  test('a pilot sees expiry dates of office-filed records but not the documents, and their own personal documents only with currency only off', async () => {
     const admin = await signIn(ADMIN);
     const pilot = await signIn(pilotEmail(2));
     const me = await pilot.get('/me');
@@ -78,14 +78,22 @@ test.describe('roles', () => {
     } finally {
       await admin.patch('/settings', { pilotsCanSeeDocs: false });
     }
-    // Their own personal documents (here a medical the office filed for them) always open.
+    // Their own personal documents (here a medical the office filed for them): closed while pilots see only how
+    // current they are (the default), open with that turned off.
     const med = binder.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'medical' && i.assignment === 'active');
     if (med) {
       const mup = await admin.upload(`/pilots/${me.pilotId}/documents`, { itemId: String(med.itemId) }, { name: 'medical.pdf', mimeType: 'application/pdf', buffer: tinyPdf('Medical') });
       const mrec = await admin.post('/records', { pilotId: me.pilotId, itemId: med.itemId, completedOn: today(-3), documentId: mup.body.id });
       await chief.post(`/records/${mrec.id}/decide`, { approve: true });
-      expect((await pilot.call('GET', `/documents/${mup.body.id}`)).status).toBe(200);
-      expect((await pilot.get('/my/binder')).items.find((i: any) => i.itemId === med.itemId).documentId).toBe(mup.body.id);
+      expect((await pilot.call('GET', `/documents/${mup.body.id}`)).status).toBe(403);
+      expect((await pilot.get('/my/binder')).items.find((i: any) => i.itemId === med.itemId).documentId).toBeNull();
+      await admin.patch('/settings', { pilotsCurrencyOnly: false });
+      try {
+        expect((await pilot.call('GET', `/documents/${mup.body.id}`)).status).toBe(200);
+        expect((await pilot.get('/my/binder')).items.find((i: any) => i.itemId === med.itemId).documentId).toBe(mup.body.id);
+      } finally {
+        await admin.patch('/settings', { pilotsCurrencyOnly: true });
+      }
     }
   });
 
