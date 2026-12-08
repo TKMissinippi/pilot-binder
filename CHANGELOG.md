@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (enrol pilots in AeroStudies courses, like Cirro, Taiyo, 8 December)
+- **Start the course from the binder.** For any AeroStudies course matched to a training item, the item in the pilot's phone app shows **Start the course**. It assigns the course in AeroStudies (the documented Express API, the way Cirro's "Enroll in courses" works) and opens it. Coming back to it reopens the same course; it is never assigned twice, since each assignment uses an AeroStudies token.
+- **The certificate files itself.** Each sync, and as soon as the pilot comes back to the app, the binder checks how far each enrolment has got. When the course is finished, the certificate and the exam report go into the approval queue as one PDF, in the pilot's name, the same as any AeroStudies record.
+- **Admins can enrol and withdraw** pilots under **Enrolments** on the Integrations page, and see each enrolment's progress and what happened to it.
+- **The sync carries on** checking enrolments when AeroStudies has no list of finished courses, and says which call was missing.
+
 ### Changed (admins approve what they sent in themselves, Taiyo, 8 December)
 - **An admin can approve a record about themselves.** An admin who also has a binder (their own medical, licence or training sent in from the pilot app or entered in the office) can now approve it, as they already could for records they entered for other pilots. It is a new choice on Access levels, "Records about themselves", on for admins by default; chief pilots, training captains and pilots still always need someone else.
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.

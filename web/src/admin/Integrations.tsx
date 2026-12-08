@@ -8,7 +8,12 @@ interface Connection { id: number; status: 'registered' | 'connected' | 'needs_r
 interface Course { module_id: string; name: string; status: string | null; number: string | null; active: number; item_id: number | null; item: string | null; filed: number; waiting: number }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
-interface Data { setup: Setup; connection: Connection | null; courses: Course[]; people: Person[]; completions: Completion[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
+interface Enrolment { id: number; pilot_id: number; pilot: string; item_id: number; item: string; module_id: string; course: string | null; state: 'enrolled' | 'filed' | 'withdrawn' | 'failed'; percent: number; completed_at: string | null; note: string | null; record_id: number | null; created_at: string; checked_at: string | null }
+interface Data { setup: Setup; connection: Connection | null; courses: Course[]; people: Person[]; completions: Completion[]; enrolments?: Enrolment[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
+
+const ENROLLED: Record<Enrolment['state'], [string, string]> = {
+  enrolled: ['Taking it', 'b-on_file'], filed: ['In the binder', 'b-current'], withdrawn: ['Withdrawn', 'b-on_file'], failed: ['Could not file', 'b-expired'],
+};
 
 const STATE: Record<string, [string, string]> = {
   in_progress: ['In progress', 'b-on_file'], waiting_course: ['Needs a training item', 'b-due30'], waiting_person: ['Needs a pilot', 'b-due30'],
@@ -21,6 +26,8 @@ export function Integrations() {
   const [flash, setFlash] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [enrolPilot, setEnrolPilot] = useState('');
+  const [enrolCourse, setEnrolCourse] = useState('');
   const { busy, err, run } = useAction();
 
   // Coming back from AeroStudies after the approval.
@@ -34,7 +41,8 @@ export function Integrations() {
   }, []);
 
   if (!d.data) return <Loading error={d.error} />;
-  const { setup, connection: c, courses, people, completions, items, pilots } = d.data;
+  const { setup, connection: c, courses, people, completions, items, pilots, enrolments = [] } = d.data;
+  const enrollable = courses.filter((k) => k.active && k.item_id != null);
   const act = async (f: () => Promise<unknown>, msg?: string) => { const r = await run(f); if (r !== undefined) { if (msg) setFlash(msg); d.reload(); } return r; };
   const sync = async () => {
     const r = await run(() => api.post<{ ok: boolean; courses: number; seen: number; filed: number; waiting: number; error?: string; skipped?: string }>('/integrations/aerostudies/sync'));
@@ -149,6 +157,43 @@ export function Integrations() {
               </tr>
             ))}</tbody>
           </table>
+        </section>
+      )}
+
+      {c?.status === 'connected' && (
+        <section className="card col">
+          <h2>Enrolments</h2>
+          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate and exam report come into the approval queue by themselves. Each enrolment uses one AeroStudies token; a course a pilot has already started is reused, never assigned twice.</div>
+          {enrollable.length === 0 ? <div className="small muted">Match a course to a training item above first.</div> : (
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <select aria-label="Pilot to enrol" value={enrolPilot} onChange={(e) => setEnrolPilot(e.target.value)} style={{ minHeight: 38 }}>
+                <option value="">Choose a pilot</option>
+                {pilots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+              <select aria-label="Course to enrol in" value={enrolCourse} onChange={(e) => setEnrolCourse(e.target.value)} style={{ minHeight: 38, maxWidth: 360 }}>
+                <option value="">Choose a course</option>
+                {enrollable.map((k) => <option key={k.module_id} value={k.module_id}>{k.name} ({k.item})</option>)}
+              </select>
+              <button className="btn primary" disabled={busy || !enrolPilot || !enrolCourse} onClick={async () => {
+                const r = await run(() => api.post<{ reused: boolean }>('/integrations/aerostudies/enrolments', { pilotId: Number(enrolPilot), moduleId: enrolCourse }));
+                if (r) { d.reload(); setFlash(r.reused ? 'That pilot already has this course open. Nothing new was assigned.' : 'Enrolled. The pilot can start it from the item in their phone app.'); setEnrolPilot(''); setEnrolCourse(''); }
+              }}>Enrol</button>
+            </div>
+          )}
+          {enrolments.length > 0 && (
+            <table className="list">
+              <thead><tr><th>Pilot</th><th>Course</th><th>Progress</th><th>What happened</th><th /></tr></thead>
+              <tbody>{enrolments.map((x) => (
+                <tr key={x.id}>
+                  <td className="small"><button className="btn link small" onClick={() => navigate(`/pilots/${x.pilot_id}`)}>{x.pilot}</button></td>
+                  <td className="small">{x.course ?? x.module_id}<div className="tiny muted">{x.item}</div></td>
+                  <td className="small">{x.completed_at ? `Finished ${fmt(x.completed_at.slice(0, 10))}` : `${x.percent}%`}{x.checked_at && <div className="tiny muted">checked {fmtTime(x.checked_at)}</div>}</td>
+                  <td className="small"><span className={`badge ${ENROLLED[x.state][1]}`}>{ENROLLED[x.state][0]}</span>{x.note && <div className="tiny muted">{x.note}</div>}</td>
+                  <td>{x.state === 'enrolled' && <button className="btn small" disabled={busy} onClick={() => act(() => api.del(`/integrations/aerostudies/enrolments/${x.id}`), 'Withdrawn.')}>Withdraw</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
         </section>
       )}
 

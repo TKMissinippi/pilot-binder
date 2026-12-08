@@ -45,7 +45,22 @@ export interface AeroAdapter {
   listCompletions(t: AeroTokens, o: { since?: string | null }): Promise<AeroCompletion[]>;
   /** The completion certificate as a PDF, or null if AeroStudies has none. */
   certificate(t: AeroTokens, c: AeroCompletion): Promise<Buffer | null>;
+  // Express (documented): how Cirro enrols people. Each assignment uses one AeroStudies token.
+  /** Assigns a course to a person. Returns the assignment's token and the link the person takes it at. */
+  expressAssign(t: AeroTokens, o: { firstName: string; lastName: string; email: string; moduleId: string; returnUrl?: string }): Promise<{ token: string; link: string | null }>;
+  /** How far the person has got. */
+  expressProgress(t: AeroTokens, token: string): Promise<ExpressProgress>;
+  /** The certificate PDF of a finished assignment (null if AeroStudies has none). */
+  expressCertificate(t: AeroTokens, token: string): Promise<Buffer | null>;
+  /** The exam report PDF (null if the course has no exam). */
+  expressExamPdf(t: AeroTokens, token: string): Promise<Buffer | null>;
+  /** A fresh link to the course, for a person who comes back to it. */
+  expressLink(t: AeroTokens, token: string): Promise<string | null>;
+  /** Takes the assignment away (before it is started). */
+  expressWithdraw(t: AeroTokens, token: string): Promise<void>;
 }
+
+export interface ExpressProgress { complete: boolean; percent: number; completedAt: string | null }
 
 export class AeroError extends Error {
   constructor(message: string, public status?: number, public expired = false) { super(message); }
@@ -61,9 +76,19 @@ export interface AeroConfig {
   syncMinutes: number;         // PB_AEROSTUDIES_SYNC_MINUTES, default 2 (1 at the least)
 }
 
-export interface Paths { listModules: string[]; listTraining: string[]; certificate: string[] }
+export interface Paths {
+  listModules: string[]; listTraining: string[]; certificate: string[];
+  expressAssign: string[]; expressProgress: string[]; expressCertificate: string[]; expressExam: string[]; expressLink: string[]; expressWithdraw: string[];
+}
 export const DEFAULT_PATHS: Paths = {
   listModules: ['/modules/listModules'],
+  // Documented (Express): {apiUrl}/express/<call>, access_token in the body.
+  expressAssign: ['/express/assignTraining'],
+  expressProgress: ['/express/progress'],
+  expressCertificate: ['/express/generateCertificate'],
+  expressExam: ['/express/generateExamPDF'],
+  expressLink: ['/express/trainingLink'],
+  expressWithdraw: ['/express/withdraw'],
   listTraining: ['/training/listTraining', '/training/list', '/training/getTrainingProgress', '/training/progress'],
   certificate: ['/training/generateModuleCertificate', '/training/generateCertificate', '/training/moduleCertificate'],
 };
@@ -278,7 +303,52 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       if (!link) return null;
       return fetchPdf(String(link), fetchFn);
     },
+    async expressAssign(t, o) {
+      const params: Record<string, string> = {
+        'Student[firstName]': o.firstName, 'Student[lastName]': o.lastName, 'Student[email]': o.email,
+        'Module[id]': o.moduleId, 'Module[sendCertificate]': 'true',
+      };
+      if (o.returnUrl) params['Module[onCompleteRedirectUri]'] = o.returnUrl;
+      const d = unwrap(await api('expressAssign', params, t));
+      const token = pick(d, 'token', 'Token');
+      if (!token) throw new AeroError(`AeroStudies did not send a token for the assignment (it sent: ${describeShape(d)}).`);
+      const link = pick(d, 'trainingLink', 'link', 'url');
+      return { token: String(token), link: link ? String(link) : null };
+    },
+    async expressProgress(t, token) {
+      return readExpressProgress(unwrap(await api('expressProgress', { token }, t)));
+    },
+    async expressCertificate(t, token) {
+      const d = unwrap(await api('expressCertificate', { token }, t));
+      const link = typeof d === 'string' ? d : pick(d, 'certificatePdfLink', 'pdfLink', 'link', 'url');
+      return link ? fetchPdf(String(link), fetchFn) : null;
+    },
+    async expressExamPdf(t, token) {
+      const d = unwrap(await api('expressExam', { token }, t));
+      const link = typeof d === 'string' ? d : pick(d, 'examPdfLink', 'pdfLink', 'link', 'url');
+      return link ? fetchPdf(String(link), fetchFn) : null;
+    },
+    async expressLink(t, token) {
+      const d = unwrap(await api('expressLink', { token }, t));
+      const link = typeof d === 'string' ? d : pick(d, 'trainingLink', 'link', 'url');
+      return link ? String(link) : null;
+    },
+    async expressWithdraw(t, token) {
+      await api('expressWithdraw', { token }, t);
+    },
   };
+}
+
+/** Express "Get Progress": data.Progress { isComplete, percentComplete, dateCompleted } ("0000-00-00 00:00:00" when not done). */
+export function readExpressProgress(d: any): ExpressProgress {
+  const p = d?.Progress ?? d?.progress ?? d;
+  const done = pick(p, 'isComplete', 'completed', 'is_complete');
+  const complete = done === true || done === 1 || done === '1' || done === 'true';
+  let percent = Number(pick(p, 'percentComplete', 'percent', 'progress') ?? (complete ? 100 : 0));
+  if (!Number.isFinite(percent)) percent = 0;
+  const raw = pick(p, 'dateCompleted', 'date_completed', 'completedAt');
+  const completedAt = raw && !String(raw).startsWith('0000') ? toIso(String(raw)) : null;
+  return { complete: complete || (percent >= 100 && !!completedAt), percent: Math.max(0, Math.min(100, Math.round(complete ? 100 : percent))), completedAt };
 }
 
 /** The first words of a page AeroStudies sent instead of JSON (an error page): its text, without the markup. */
