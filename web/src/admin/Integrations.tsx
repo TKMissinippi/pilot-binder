@@ -124,12 +124,12 @@ export function Integrations() {
       {c && courses.length > 0 && (
         <section className="card col">
           <h2>Courses</h2>
-          <div className="small muted">Choose which binder training item each AeroStudies course counts for. The expiry comes from that item's rule (for example recurrent, 12 months), not from AeroStudies. Courses left on "Not used" are ignored.</div>
+          <div className="small muted">Choose which binder training item each AeroStudies course counts for. The expiry comes from that item's rule (for example recurrent, 12 months), not from AeroStudies. Only courses published in AeroStudies are listed (drafts and archived ones are left out). Courses left on "Not used" are ignored.</div>
           <table className="list">
             <thead><tr><th>AeroStudies course</th><th>Counts for</th><th>Filed</th></tr></thead>
             <tbody>{courses.map((k) => (
               <tr key={k.module_id}>
-                <td>{k.name}<div className="tiny muted">{[k.number, k.status, !k.active && 'no longer listed in AeroStudies'].filter(Boolean).join(' · ')}</div>{k.waiting > 0 && <div className="tiny warn-text">{k.waiting} finished, waiting for this choice</div>}</td>
+                <td>{k.name}<div className="tiny muted">{[k.number, k.status, !k.active && 'not published in AeroStudies any more'].filter(Boolean).join(' · ')}</div>{k.waiting > 0 && <div className="tiny warn-text">{k.waiting} finished, waiting for this choice</div>}</td>
                 <td><select aria-label={`Training item for ${k.name}`} value={k.item_id ?? ''} disabled={busy} onChange={(e) => act(() => api.put(`/integrations/aerostudies/courses/${encodeURIComponent(k.module_id)}`, { itemId: e.target.value ? Number(e.target.value) : null }), 'Saved. Sync now to file anything that was waiting.')} style={{ minHeight: 38, maxWidth: 360 }}>
                   <option value="">Not used</option>
                   {items.map((i) => <option key={i.id} value={i.id}>{i.section} · {i.name}</option>)}

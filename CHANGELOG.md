@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (only published AeroStudies courses, Taiyo, 8 December)
+- **The Courses list shows only courses published in AeroStudies.** Drafts and archived modules (status other than 1, the "active" status in AeroStudies' API) are left out. A course already matched to a training item stays listed, marked "not published in AeroStudies any more", so its match is not lost.
+
 ### Changed (AeroStudies on its v4 API, Taiyo, 8 December)
 - **Approval works.** AeroStudies' approval page on ascent.aerostudies.com answers "502 Bad Gateway"; the binder now starts it on api.aerostudies.com, where it shows "PTR by Missinippi Airways would like... Allow?". Register and token go there too, as JSON, and every other call goes to api.aerostudies.com/api with the token as a Bearer header, as AeroStudies' v4 documentation says.
 - **Training calls instead of Express.** AeroStudies (Justin) advised the Training calls for a company's own courses. Start the course now finds the pilot in AeroStudies by e-mail and assigns the course to them (it never creates people in AeroStudies), checks it with Get Training Progress, and files the certificate and exam report from Generate Certificate and Generate Exam Detail PDF.
