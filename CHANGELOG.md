@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (audit pack laid out like the binder, Taiyo, 8 December)
+- **The audit pack follows the binder.** Sections come in the company's binder order (Admin tools, Binder layout), each opening with a divider page that lists its items with their status and page. Under each item: its record and full history, then its documents, the current one first, then any waiting for approval, then older versions from newest to oldest (by the date they were done, not the order they were entered). The documents used to be appended at the end, item by item in alphabetical order, each behind its own half-page title.
+- **Easy to find your way in.** A contents page lists every section and item with its status, expiry, number of documents and page number, and each line is a link. Every page is numbered ("page 27 of 77"), every document page is labelled at its foot with the pilot, section, item and version, and the PDF opens with bookmarks for every section, item and document.
+- **Nothing is left out.** Items no longer required stay in an Archive section after the others; documents filed to a section without a record (letters, older paperwork) come after that section's items and are now in the pack, with the same rule as opening them; records waiting for approval and sent back are in each item's history. The separate "Record history" table is replaced by each item's own history; the audit trail stays at the end.
+
 ### Changed (Admin settings laid out by subject, Taiyo, 7 December)
 - **Admin settings is five sections instead of one long page:** Pilots, Signing in, Training and reminders, Backups and master key, Storage and records. On a computer the sections are listed on the left; on an iPad held upright they sit across the top; on a phone the page opens on the list and each section opens on its own, with a way back. A section that needs a look says why on its own line (two-step sign-in off for staff, master key copies to confirm, document storage).
 - **One setting per line, its control on the right.** Switches look like switches. Numbers show their unit beside them (minutes, days, characters); a number out of range now says what is allowed instead of quietly going back. Times of day are picked as a time (7:00 a.m.) instead of typed as an hour number.
