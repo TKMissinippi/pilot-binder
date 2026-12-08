@@ -85,6 +85,26 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    AeroStudies record.
 4. An admin can withdraw an open enrolment (`/training/withdraw`).
 
+## Initial and recurrent courses
+
+One licence or qualification stays one training item. Each course linked to it has **Used for**: *Initial and
+recurrent* (the same course is reused to renew), *Initial only* or *Recurrent only*. A new link is pre-set from the
+course's name (the word "Initial", or "Recurrent"/"Refresher"); an admin can change it. It is set per item, so a
+course that counts for several items can differ between them.
+
+- **Start the course** gives the pilot what they need. Initial: no approved record for the item, or its validity
+  ended the rule's lapse (24 months, TPM 2.8.4; the item's validity rule) or more ago. Recurrent: current, due, or
+  expired inside the lapse. Of the courses used for that need (or for both), the newest is given.
+- Someone renewing, where only an initial course is linked, gets the initial. Someone who needs the initial is never
+  given a recurrent-only course: the app says to ask the office, and the Courses table marks the item "no initial
+  course linked".
+- Either course is filed against the same item with the item's own expiry rule; the record's note says which it was.
+  A recurrent-only course finished by a pilot who needed the initial always waits in the approval queue with a
+  "CHECK" note, even when finished courses are filed as approved.
+- **Check an item** (under the Courses table) lists which course each pilot would get today, and why.
+
+Code: `links.ts` (`needFor`, `pickCourse`, `guessCountsAs`), column `lms_course_items.counts_as`.
+
 Code: `server/src/integrations/aerostudies/` (`adapter.ts` the calls to AeroStudies, `sync.ts` the sync and filing,
 `enrolments.ts` the enrolments, `routes.ts` the API, `schema.ts` its own tables), `web/src/admin/Integrations.tsx`
 and the pilot app's `pilot/src/screens/Item.tsx`. Tests: `server/test/aerostudies.test.ts`.

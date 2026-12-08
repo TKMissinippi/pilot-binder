@@ -3,9 +3,15 @@ import { api } from '../api';
 
 export interface Course {
   module_id: string; name: string; status: string | null; number: string | null; created_on: string | null; active: number;
-  item_ids: number[]; given_for: number[]; older_for: number[]; filed: number; waiting: number;
+  item_ids: number[]; links: Link[]; filed: number; waiting: number;
 }
-export interface Suggestion { moduleId: string; course: string; itemId: number; item: string; why: 'master' | 'version'; from: string }
+type CountsAs = 'both' | 'initial' | 'recurrent';
+/** One item a course counts for. gives: which pilots are given this course for it (several: the item has more than
+ *  one course). noInitial: nothing is linked for a pilot who needs the initial. */
+interface Link { itemId: number; countsAs: CountsAs; gives: ('initial' | 'recurrent')[]; several: boolean; noInitial: boolean }
+const USED_FOR: Record<CountsAs, string> = { both: 'Initial and recurrent', initial: 'Initial only', recurrent: 'Recurrent only' };
+interface Check { pilots: { id: number; name: string; need: 'initial' | 'recurrent'; why: string; course: string | null }[] }
+export interface Suggestion { moduleId: string; course: string; itemId: number; item: string; why: 'master' | 'version'; from: string; countsAs?: CountsAs }
 interface Item { id: number; name: string; section: string }
 interface MasterResult { suggestions: Suggestion[]; itemsNotFound: string[]; modulesNotFound: string[]; alreadyLinked: number; rows: number; warnings: string[] }
 
@@ -42,6 +48,17 @@ export function AeroCourses({ courses, suggestions, items, busy, run, done }: {
     const r = await run(() => api.put(`/integrations/aerostudies/courses/${encodeURIComponent(k.module_id)}`, { itemIds }));
     if (r !== undefined) done(k.waiting ? 'Saved. Sync now to file what was waiting.' : 'Saved.');
   };
+  const setUsedFor = async (k: Course, itemId: number, countsAs: CountsAs) => {
+    const r = await run(() => api.put(`/integrations/aerostudies/courses/${encodeURIComponent(k.module_id)}/items/${itemId}`, { countsAs }));
+    if (r !== undefined) { setCheck(null); done('Saved.'); }
+  };
+  const [check, setCheck] = useState<{ itemId: number; pilots: Check['pilots'] } | null>(null);
+  const runCheck = async (itemId: number) => {
+    if (!itemId) { setCheck(null); return; }
+    const r = await run(() => api.get<Check>(`/integrations/aerostudies/items/${itemId}/check`));
+    if (r) setCheck({ itemId, pilots: r.pilots });
+  };
+  const linkedItems = items.filter((i) => courses.some((k) => k.active && k.item_ids.includes(i.id)));
   const readMaster = async (f: File) => {
     const form = new FormData();
     form.append('file', f);
@@ -62,7 +79,7 @@ export function AeroCourses({ courses, suggestions, items, busy, run, done }: {
           <input type="file" accept=".xlsx" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void readMaster(f); e.target.value = ''; }} />
         </label>
       </div>
-      <div className="small muted">Choose which binder training items each AeroStudies course counts for. A course can count for several (for example one MEL course for each aircraft): it is filed against the ones the pilot holds. The expiry comes from the item's own rule, not from AeroStudies. Only courses published in AeroStudies are listed. When an item has more than one course, a pilot who starts it gets the newest.</div>
+      <div className="small muted">Choose which binder training items each AeroStudies course counts for. A course can count for several (for example one MEL course for each aircraft): it is filed against the ones the pilot holds. The expiry comes from the item's own rule, not from AeroStudies. Only courses published in AeroStudies are listed. When an item has more than one course, a pilot who starts it gets the newest. If an item has one course for the first time and another to renew, link both and set what each is used for: a pilot who has never held the item, or whose item lapsed past its validity rule, gets the initial; everyone else gets the recurrent.</div>
 
       {(all.length > 0 || master) && (
         <div className="col" style={{ gap: 8, border: '1px solid var(--soft)', borderRadius: 10, padding: 12 }}>
@@ -85,7 +102,7 @@ export function AeroCourses({ courses, suggestions, items, busy, run, done }: {
                 <label key={key(s)} className="check small" style={{ alignItems: 'flex-start' }}>
                   <input type="checkbox" checked={!off.has(key(s))} onChange={(e) => { const n = new Set(off); if (e.target.checked) n.delete(key(s)); else n.add(key(s)); setOff(n); }} />
                   <span><b style={{ fontWeight: 500 }}>{s.course}</b> counts for <b style={{ fontWeight: 500 }}>{itemName.get(s.itemId) ?? s.item}</b>
-                    <span className="tiny muted" style={{ display: 'block' }}>{s.why === 'version' ? `New version of "${s.from}"` : s.from === s.course ? 'Training Master' : `Training Master names "${s.from}"`}</span></span>
+                    <span className="tiny muted" style={{ display: 'block' }}>{s.countsAs && s.countsAs !== 'both' ? `${USED_FOR[s.countsAs]} · ` : ''}{s.why === 'version' ? `New version of "${s.from}"` : s.from === s.course ? 'Training Master' : `Training Master names "${s.from}"`}</span></span>
                 </label>
               ))}
             </div>
@@ -109,14 +126,24 @@ export function AeroCourses({ courses, suggestions, items, busy, run, done }: {
                 <div className="tiny muted">{[k.created_on && `made ${k.created_on}`, !k.active && 'not published in AeroStudies any more'].filter(Boolean).join(' · ')}</div>
                 {k.waiting > 0 && <div className="tiny warn-text">{k.waiting} finished, waiting for this choice</div>}</td>
               <td>
-                <div className="chips" style={{ marginBottom: k.item_ids.length ? 6 : 0 }}>{k.item_ids.map((i) => (
-                  <span key={i} className="chip" style={{ cursor: 'default' }} title={k.given_for.includes(i) ? 'Pilots who start this item get this course (the newest)' : k.older_for.includes(i) ? 'A newer course counts for this item too: pilots get that one' : undefined}>
-                    {itemName.get(i) ?? `Item ${i}`}
-                    {k.given_for.includes(i) && <span className="tiny ok-text">pilots get this one</span>}
-                    {k.older_for.includes(i) && <span className="tiny muted">older version</span>}
-                    <button className="btn link x" aria-label={`Remove ${itemName.get(i) ?? i}`} disabled={busy} onClick={() => setItems(k, k.item_ids.filter((x) => x !== i))}>×</button>
-                  </span>
-                ))}</div>
+                <div className="col" style={{ gap: 6, marginBottom: k.links.length ? 6 : 0 }}>{k.links.map((l) => {
+                  const name = itemName.get(l.itemId) ?? `Item ${l.itemId}`;
+                  const gives = l.gives.length === 2 ? 'pilots get this one' : l.gives[0] === 'initial' ? 'first time or lapsed' : l.gives[0] === 'recurrent' ? 'renewing' : null;
+                  return (
+                    <div key={l.itemId} className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <span className="chip" style={{ cursor: 'default' }}>
+                        {name}
+                        <button className="btn link x" aria-label={`Remove ${name}`} disabled={busy} onClick={() => setItems(k, k.item_ids.filter((x) => x !== l.itemId))}>×</button>
+                      </span>
+                      <select aria-label={`What ${k.name} is used for, for ${name}`} value={l.countsAs} disabled={busy} onChange={(e) => setUsedFor(k, l.itemId, e.target.value as CountsAs)} style={{ minHeight: 32 }}>
+                        {(Object.keys(USED_FOR) as CountsAs[]).map((c) => <option key={c} value={c}>{USED_FOR[c]}</option>)}
+                      </select>
+                      {(l.several || l.countsAs !== 'both') && gives && <span className="tiny ok-text">{gives}</span>}
+                      {!!k.active && l.several && !gives && <span className="tiny muted" title="A newer course is given for this item instead">not given out, a newer course is</span>}
+                      {l.noInitial && <span className="tiny warn-text" title="A pilot who has never held this item, or let it lapse, cannot start a course for it from the binder">no initial course linked</span>}
+                    </div>
+                  );
+                })}</div>
                 <select aria-label={`Add a training item for ${k.name}`} value="" disabled={busy} onChange={(e) => e.target.value && setItems(k, [...k.item_ids, Number(e.target.value)])} style={{ minHeight: 36, maxWidth: 360 }}>
                   <option value="">{k.item_ids.length ? 'Also counts for…' : 'Choose a training item…'}</option>
                   {items.filter((i) => !k.item_ids.includes(i.id)).map((i) => <option key={i.id} value={i.id}>{i.section} · {i.name}</option>)}
@@ -126,6 +153,26 @@ export function AeroCourses({ courses, suggestions, items, busy, run, done }: {
             </tr>
           ))}</tbody>
         </table>
+      )}
+      {linkedItems.length > 0 && (
+        <div className="col" style={{ gap: 8, borderTop: '1px solid var(--soft)', paddingTop: 12 }}>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <b style={{ fontWeight: 600 }}>Check an item</b>
+            <select aria-label="Check which course each pilot gets" value={check?.itemId ?? ''} disabled={busy} onChange={(e) => void runCheck(Number(e.target.value))} style={{ minHeight: 36, maxWidth: 360 }}>
+              <option value="">Which course does each pilot get for…</option>
+              {linkedItems.map((i) => <option key={i.id} value={i.id}>{i.section} · {i.name}</option>)}
+            </select>
+          </div>
+          {check && (check.pilots.length === 0 ? <div className="small muted">No active pilot has this item on their requirements.</div> : (
+            <table className="list" data-testid="course-check">
+              <thead><tr><th>Pilot</th><th>On file</th><th>Start the course gives</th></tr></thead>
+              <tbody>{check.pilots.map((p) => (
+                <tr key={p.id}><td>{p.name}</td><td className="small">{p.why}</td>
+                  <td className="small">{p.course ? <>{p.course} <span className="tiny muted">({p.need})</span></> : <span className="warn-text">Nothing: they need the initial, and none is linked</span>}</td></tr>
+              ))}</tbody>
+            </table>
+          ))}
+        </div>
       )}
     </section>
   );

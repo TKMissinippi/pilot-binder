@@ -82,6 +82,7 @@ function CourseButton({ item }: { item: BinderItem }) {
       setErr((e as Error).message);
     } finally { setBusy(false); }
   }
+  if (c.blocked) return <section className="card" data-testid="course"><p className="muted small">{c.blocked}</p></section>;
   return (
     <section className="card" data-testid="course">
       <p><b>{c.name}</b> (AeroStudies)</p>
