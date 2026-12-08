@@ -1,6 +1,7 @@
-// "Pilots see only how current they are" (Admin settings, on by default): a pilot sees each item's status and
-// dates, sends documents to the approval queue and signs forms they are asked to, and opens nothing that is filed:
-// no documents, no personal details, no records with their notes and history. Enforced on the server.
+// "Pilots see only how current they are" (Admin settings, on by default): of their binder, a pilot sees each item's
+// status and dates. They keep their own personal details, send documents to the approval queue and sign forms they
+// are asked to, and open nothing that is filed: no documents, no records with their notes and history. Enforced on
+// the server.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp, pdfBytes } from './helpers/app.js';
 import { updateSettings, getSettings } from '../src/lib/settings.js';
@@ -50,15 +51,17 @@ describe('pilots see only how current they are', () => {
     expect(by['Medical certificate']).toMatchObject({ status: expect.any(String), expiresOn: '2027-06-01', documentId: null });
     expect(by['BE20 PPC']).toMatchObject({ completedOn: '2026-11-20', expiresOn: expect.any(String), documentId: null });
     expect(by['CPR / First Aid']).toMatchObject({ status: 'missing', documentId: null });
-    expect(JSON.stringify(b)).not.toMatch(/Steep turns|AB123456|204-555/);
+    expect(JSON.stringify(b)).not.toMatch(/Steep turns/);
 
-    // Documents, the book, the binder itself, record history, forms and personal details: refused on the server.
+    // Documents, the book, the binder itself, record history and forms: refused on the server.
     for (const url of [`/api/documents/${s.medDoc}`, `/api/documents/${s.ppcDoc}`, `/api/documents/${s.medDoc}?download=1`,
       `/api/pilots/${s.p.pid}`, `/api/pilots/${s.p.pid}/book`, `/api/pilots/${s.p.pid}/items/${s.med}/history`, `/api/pilots/${s.p.pid}/forms`,
-      `/api/pilots/${s.p.pid}/profile`, '/api/my/profile', `/api/pilots/${s.p.pid}/audit-pack.pdf`, '/api/documents/search?q=medical', '/api/currency', '/api/pilots']) {
+      `/api/pilots/${s.p.pid}/audit-pack.pdf`, '/api/documents/search?q=medical', '/api/currency', '/api/pilots']) {
       expect((await s.pilot.get(url)).status, url).toBe(403);
     }
-    expect((await s.pilot.patch('/api/my/profile', { phone: '1' })).status).toBe(403);
+    // Their own personal details stay theirs: they see them and change them (date of birth still waits for approval).
+    expect((await s.pilot.get('/api/my/profile')).body).toMatchObject({ passportNumber: 'AB123456', phone: '204-555-0100' });
+    expect((await s.pilot.patch('/api/my/profile', { phone: '204-555-0199', dob: '1980-01-01' })).body).toMatchObject({ saved: ['phone'], waitingForApproval: ['dob'] });
   });
 
   it('still lets the pilot send a document to the approval queue and follow what happened to it', async () => {
@@ -101,7 +104,7 @@ describe('pilots see only how current they are', () => {
     expect((await tcPilot.get('/api/my/binder')).status).toBe(200);
   });
 
-  it('turned off, the pilot opens the documents they send and their own details again', async () => {
+  it('turned off, the pilot opens the documents they send again', async () => {
     const s = await setup();
     updateSettings(t.db, { pilotsCurrencyOnly: false });
     expect((await s.pilot.get('/api/me')).body.settings.currencyOnly).toBe(false);

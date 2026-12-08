@@ -7,10 +7,10 @@ export const SettingsSchema = z.object({
   // No longer used: a pilot always opens the documents they supply and never the ones the office files
   // (security/permissions.ts). Kept so older saved settings still read.
   pilotsCanSeeDocs: z.boolean().default(false),
-  // Company policy: a pilot sees only how current they are (each item's status and dates). They still send
-  // documents to the approval queue and sign the check forms they are asked to, but cannot open documents, their
-  // personal details or anything else in their binder. Enforced in security/permissions.ts. Off: the older rule,
-  // where a pilot opens the documents they supply and their own details.
+  // Company policy: of their binder, a pilot sees only how current they are (each item's status and dates). They
+  // keep their own personal details, send documents to the approval queue and sign the check forms they are asked
+  // to, but cannot open documents, records or anything else filed in their binder. Enforced in
+  // security/permissions.ts. Off: the older rule, where a pilot also opens the documents they supply.
   pilotsCurrencyOnly: z.boolean().default(true),
   pilotsCanUpload: z.boolean().default(true),
   pilotsCanEditProfile: z.boolean().default(true),

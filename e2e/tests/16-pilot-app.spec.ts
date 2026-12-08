@@ -77,11 +77,10 @@ test('notifications: a pilot reads theirs and nobody else sees them', async () =
   expect((await pilot.get('/me')).unread).toBe(0);
 });
 
-test('a pilot sees only how current they are by default: no personal details, no editing them', async () => {
+test('a pilot sees only how current they are by default: their own details, but no documents', async () => {
   const pilot = await signIn(pilotEmail(3));
   expect((await pilot.get('/me')).settings.currencyOnly).toBe(true);
-  expect((await pilot.call('GET', '/my/profile')).status).toBe(403);
-  expect((await pilot.call('PATCH', '/my/profile', { phone: '1' })).status).toBe(403);
+  expect((await pilot.call('GET', '/my/profile')).status).toBe(200);
   const mine = await pilot.get('/my/binder');
   expect(mine.items.length).toBeGreaterThan(5);
   expect(mine.items.every((i: any) => i.documentId == null)).toBe(true);

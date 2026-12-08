@@ -58,7 +58,7 @@ export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_f
 
 export interface Me {
   id: number; name: string; email: string; role: string; pilotId: number | null; unread: number;
-  /** currencyOnly: this person sees only how current they are (Admin settings): no documents, no personal details. */
+  /** currencyOnly: of their binder, this person sees only how current they are (Admin settings): no documents. */
   settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; currencyOnly?: boolean };
 }
 export interface BinderItem {
