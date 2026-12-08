@@ -4,8 +4,11 @@
 //   3. asks for courses started or finished since the last one it saw,
 //   4. matches each person to a pilot by e-mail (or the match an admin made by hand), and
 //   5. files each finished course in that pilot's binder: the certificate PDF in the item's section and a record whose
-//      expiry the binder works out from the item's own rule. Filed straight away as approved (the certificate is the
-//      evidence, as with Cirro's LMS certificates), or left for approval if the admin turned that off.
+//      expiry the binder works out from the item's own rule. By default it waits in the approval queue, entered in
+//      the pilot's name like an upload of their own; an admin can switch to filing them straight away as approved
+//      (the certificate is the evidence, as with Cirro's LMS certificates).
+// When AeroStudies calls back (System Callbacks: a course was finished), the sync runs at once (syncSoon), so the
+// certificate is in the queue within seconds rather than at the next check.
 // Anything that cannot be filed yet waits, with the reason, and is tried again on the next sync once the course is
 // matched to a training item or the person to a pilot.
 import type { DB } from '../../db/db.js';
@@ -17,7 +20,7 @@ import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
-import { AeroError, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroTokens } from './adapter.js';
+import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
 
@@ -25,6 +28,7 @@ export interface ConnectionRow {
   id: number; status: 'registered' | 'connected' | 'needs_reauth' | 'disconnected'; client_enc: string | null; tokens_enc: string | null;
   state_hash: string | null; state_user: number | null; state_expires_at: string | null; auto_approve: number; created_by: number;
   created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; cursor: string | null;
+  last_event_at: string | null; last_event_shape: string | null; events_count: number;
 }
 
 export class AeroSetupError extends Error { statusCode = 400; }
@@ -32,7 +36,9 @@ export class AeroSetupError extends Error { statusCode = 400; }
 const SYSTEM = 'system:aerostudies';
 const MAX_CERT_TRIES = 5;
 
-export const redirectUriFor = (publicUrl: string) => `${publicUrl.replace(/\/$/, '')}/api/integrations/aerostudies/callback`;
+/** Where AeroStudies sends the Registrar back after the approval (GET), and where its System Callbacks call (POST). */
+export const CALLBACK_PATH = '/api/integrations/aerostudies/callback';
+export const redirectUriFor = (publicUrl: string) => `${publicUrl.replace(/\/$/, '')}${CALLBACK_PATH}`;
 
 /** The one live connection (there is at most one AeroStudies account per binder). */
 export function currentConnection(db: DB): ConnectionRow | undefined {
@@ -51,7 +57,8 @@ export async function registerConnection(d: AeroDeps, actor: { id: number }, com
     db.prepare('UPDATE lms_connections SET client_enc = ? WHERE id = ?').run(encryptJson(key, client), existing.id);
     return existing.id;
   }
-  return Number(db.prepare("INSERT INTO lms_connections (status, client_enc, created_by, created_at) VALUES ('registered', ?, ?, ?)")
+  // auto_approve 0: finished courses wait in the approval queue unless an admin switches that on.
+  return Number(db.prepare("INSERT INTO lms_connections (status, client_enc, auto_approve, created_by, created_at) VALUES ('registered', ?, 0, ?, ?)")
     .run(encryptJson(key, client), actor.id, nowIso()).lastInsertRowid);
 }
 
@@ -133,11 +140,30 @@ async function accessFor(d: AeroDeps, c: ConnectionRow, force = false): Promise<
 }
 
 let running: Promise<SyncResult> | null = null;
+let again = false;
 
 /** Runs one sync; a second call while one is running waits for that one. */
 export function syncNow(d: AeroDeps): Promise<SyncResult> {
   running ??= runSync(d).finally(() => { running = null; });
   return running;
+}
+
+/** A sync as soon as possible: if one is running, one more right after it, so a course finished during a sync that
+ *  had already read the list is not left for the next check. Several calls at once still make one extra sync. */
+export function syncSoon(d: AeroDeps, log?: { error: (o: any, m?: string) => void }) {
+  if (running) { again = true; return; }
+  void syncNow(d).then(() => { if (again) { again = false; return syncNow(d); } }).catch((e) => log?.error(e, 'AeroStudies sync failed'));
+}
+
+/** AeroStudies called back. Notes the call: when, how many, and the field names it sent (never the values), so what
+ *  AeroStudies sends can be seen on the page. Nothing in the call is trusted or used: it only starts a sync. */
+export function noteEvent(db: DB, body: unknown): ConnectionRow | null {
+  const c = currentConnection(db);
+  if (!c) return null;
+  let shape = typeof body;
+  try { shape = describeShape(body).slice(0, 800) as any; } catch { /* keep the type */ }
+  db.prepare('UPDATE lms_connections SET last_event_at = ?, last_event_shape = ?, events_count = events_count + 1 WHERE id = ?').run(nowIso(), shape, c.id);
+  return c;
 }
 
 async function runSync(d: AeroDeps): Promise<SyncResult> {
@@ -270,12 +296,20 @@ function fileOne(d: AeroDeps, c: ConnectionRow, r: WaitingRow, pdf: Buffer | nul
   const item = db.prepare('SELECT name, section_id FROM training_items WHERE id = ?').get(r.item_id) as { name: string; section_id: number };
   const completedOn = today(new Date(r.completed_at));
   const when = `${completedOn} ${r.completed_at.slice(11, 16)} UTC`;
+  // Waiting for approval, it is entered in the pilot's name, like an upload of their own, so any approver (the admin
+  // who connected AeroStudies included) can approve it. Filed as approved, or for a pilot with no sign-in: in the name
+  // of the admin who connected it, as before.
+  const own = db.prepare("SELECT u.id FROM pilots p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND u.status = 'active'").get(r.pilot_id) as { id: number } | undefined;
+  const enteredBy = !c.auto_approve && own ? own.id : c.created_by;
   return db.transaction(() => {
-    const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: c.created_by }) : null;
-    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${certNote}` }, c.created_by);
+    // Already in the binder or the queue for that day (entered by hand, or sent twice by AeroStudies): not again.
+    const same = db.prepare("SELECT id, status FROM records WHERE pilot_id = ? AND item_id = ? AND completed_on = ? AND source = 'aerostudies' AND status IN ('pending','approved','superseded') ORDER BY id DESC LIMIT 1").get(r.pilot_id, r.item_id, completedOn) as { id: number; status: string } | undefined;
+    if (same) return { recordId: same.id, documentId: null, status: same.status, completedOn, note: 'Already in the binder from AeroStudies for that day.' };
+    const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: enteredBy }) : null;
+    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${certNote}` }, enteredBy);
     db.prepare("UPDATE records SET source = 'aerostudies' WHERE id = ?").run(rec.id);
     let status = 'pending';
-    if (c.auto_approve) status = decideRecord(db, rec.id, c.created_by, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
+    if (c.auto_approve) status = decideRecord(db, rec.id, enteredBy, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
     const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${certNote}`;
     return { recordId: rec.id, documentId: doc?.id ?? null, status, completedOn, note };
   })();

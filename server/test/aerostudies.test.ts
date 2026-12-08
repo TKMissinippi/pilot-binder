@@ -23,14 +23,16 @@ async function setup() {
   return { t, aero, pilot, other, item, admin };
 }
 
-/** Registers, approves (following the redirect back like a browser) and returns the page data. */
-async function connect(admin: Awaited<ReturnType<T['login']>>) {
+/** Registers and approves (following the redirect back like a browser). The older tests below were written for
+ *  filing straight in as approved, so that switch is turned on unless `queue` is asked for (the default since then). */
+async function connect(admin: Awaited<ReturnType<T['login']>>, o: { queue?: boolean } = {}) {
   expect((await admin.post('/api/integrations/aerostudies/register')).status).toBe(200);
   const { url } = (await admin.post('/api/integrations/aerostudies/approve')).body as { url: string };
   const state = new URL(url).searchParams.get('state')!;
   const back = await admin.get(`/api/integrations/aerostudies/callback?code=good-code&state=${state}`);
   expect(back.status).toBe(302);
   expect(back.raw.headers.location).toBe('/integrations?aerostudies=connected');
+  if (!o.queue) expect((await admin.patch('/api/integrations/aerostudies/settings', { autoApprove: true })).status).toBe(200);
 }
 
 const done = (aero: FakeAero, o: { user: string; email: string | null; module: string; at: string; percent?: number }) =>
@@ -135,6 +137,55 @@ describe('AeroStudies connection', () => {
     expect(t.db.prepare('SELECT state, percent FROM lms_completions').all()).toEqual([{ state: 'filed', percent: 100 }]);
   });
 
+  it('puts a finished course in the approval queue by default, in the pilot\'s name, so the admin who connected can approve it', async () => {
+    const { t, aero, pilot, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: '2026-11-27T21:00:00.000Z' });
+    await connect(admin, { queue: true });
+    expect((await admin.get('/api/integrations/aerostudies')).body.connection.autoApprove).toBe(false);
+    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    const rec = t.db.prepare('SELECT id, status, source, entered_by, document_id FROM records WHERE pilot_id = ?').get(pilot.pid) as any;
+    expect(rec).toMatchObject({ status: 'pending', source: 'aerostudies', entered_by: pilot.uid });
+    expect(rec.document_id).toBeTruthy();
+    const queue = (await admin.get('/api/approvals')).body as any[];
+    const q = queue.find((x) => x.id === rec.id);
+    expect(q).toMatchObject({ source: 'aerostudies', canApprove: true });
+    expect((await admin.post(`/api/records/${rec.id}/decide`, { approve: true })).status).toBe(200);
+    // Sent again by AeroStudies (a new id for the same day): not filed twice.
+    aero.completions.push({ ...aero.completions[0], key: 't:again' });
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ?').get(pilot.pid)).toEqual({ n: 1 });
+  });
+
+  it('syncs at once when AeroStudies calls back, with no sign-in, using nothing from the call', async () => {
+    const { t, aero, pilot, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    const path = '/api/integrations/aerostudies/callback';
+    const send = (payload: unknown, type = 'application/json') => t.app.inject({ method: 'POST', url: path, headers: { 'content-type': type }, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) });
+    expect((await send({})).statusCode).toBe(404); // not set up yet
+    await connect(admin, { queue: true });
+    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: '2026-11-27T21:00:00.000Z' });
+    // A call that claims something else entirely: still only a sync, which files what AeroStudies itself lists.
+    const r = await send({ event: 'training.completed', data: { userID: 99, moduleID: 999, email: 'bob@x.ca' } });
+    expect(r.statusCode).toBe(200);
+    for (let i = 0; i < 100 && !(t.db.prepare('SELECT COUNT(*) n FROM records').get() as any).n; i++) await new Promise((res) => setTimeout(res, 20));
+    expect(t.db.prepare('SELECT pilot_id, status FROM records').all()).toEqual([{ pilot_id: pilot.pid, status: 'pending' }]);
+    const c = t.db.prepare('SELECT events_count, last_event_shape FROM lms_connections').get() as any;
+    expect(c.events_count).toBe(1);
+    expect(c.last_event_shape).toContain('event');
+    expect(c.last_event_shape).not.toContain('training.completed');
+    expect(c.last_event_shape).not.toContain('bob@x.ca');
+    expect((await admin.get('/api/integrations/aerostudies')).body.connection).toMatchObject({ events_count: 1 });
+    // A form post is read too. The approval return (GET) still needs the admin's sign-in.
+    expect((await send('event=x&id=1', 'application/x-www-form-urlencoded')).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: `${path}?code=x&state=y` })).statusCode).toBe(401);
+    // Disconnected: not accepted.
+    await admin.del('/api/integrations/aerostudies');
+    expect((await send({})).statusCode).toBe(404);
+  });
+
   it('leaves records for approval when auto-filing is off', async () => {
     const { t, aero, pilot, item, admin } = await setup();
     aero.courses = [{ id: '501', name: 'DG' }];
@@ -221,8 +272,8 @@ describe('AeroStudies over HTTPS', () => {
       if (String(url).endsWith('/oauth/register')) return json({ client_id: 'c', client_secret: 's' });
       return json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 });
     }) as any);
-    expect(await a.register({ companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's' });
-    expect(Object.fromEntries(seen[0].body)).toEqual({ apiId: 'api-id', companyName: 'Co', applicationName: 'Pilot Binder', redirect_uri: 'https://b/cb', callbackEnabled: 'false' });
+    expect(await a.register({ companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
+    expect(Object.fromEntries(seen[0].body)).toEqual({ apiId: 'api-id', companyName: 'Co', applicationName: 'Pilot Binder', redirect_uri: 'https://b/cb', callbackEnabled: 'true' });
     const url = new URL(a.authorizeUrl({ clientId: 'c', clientSecret: 's' }, 'https://b/cb', 'st'));
     expect(`${url.origin}${url.pathname}`).toBe('https://ascent.example.test/oauth/authorize');
     expect(url.searchParams.get('client_id')).toBe('c');
@@ -243,10 +294,29 @@ describe('AeroStudies over HTTPS', () => {
       return json({ client_id: 'c', client_secret: 's' });
     }) as any);
     const o = { companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' };
-    expect(await a.register(o)).toEqual({ clientId: 'c', clientSecret: 's' });
+    expect(await a.register(o)).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
     expect(seen).toEqual(['urlencoded', 'multipart']);
     fail = 'both';
     await expect(a.register(o)).rejects.toThrow('AeroStudies answered 502 at https://ascent.example.test/oauth/register: 502 502 Bad Gateway nginx (sent both as a form and as form-data)');
+  });
+
+  it('asks for System Callbacks when registering, and registers without them if AeroStudies refuses', async () => {
+    const seen: (URLSearchParams | FormData)[] = [];
+    let refuse = false;
+    const a = httpAdapter(cfg, (async (_url: any, init: any) => {
+      const b = init.body instanceof FormData ? init.body : new URLSearchParams(init.body);
+      seen.push(b);
+      if (refuse && b.get('callbackEnabled') === 'true') return json({ error: 'callbacks are not available' }, 400);
+      return json({ client_id: 'c', client_secret: 's' });
+    }) as any);
+    const o = { companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' };
+    expect(await a.register(o)).toMatchObject({ clientId: 'c', callbacks: true });
+    expect(seen[0].get('callbackEnabled')).toBe('true');
+    expect(seen[0].get('redirect_uri')).toBe('https://b/cb');
+    refuse = true;
+    expect(await a.register(o)).toMatchObject({ clientId: 'c', callbacks: false });
+    // true as a form, true as form-data, then false.
+    expect(seen.slice(1).map((b) => b.get('callbackEnabled'))).toEqual(['true', 'true', 'false']);
   });
 
   it('tries the likely addresses for the undocumented calls and remembers the one that answers', async () => {
