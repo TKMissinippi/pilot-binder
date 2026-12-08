@@ -1,4 +1,9 @@
-// Audit pack PDF for one pilot, laid out like the binder so an inspector can find their way in it:
+// Audit pack PDF for one pilot, laid out like the binder so an inspector can find their way in it.
+//
+// Two kinds. The standard pack (the default) holds only what is current: each item's current record and its document.
+// The history pack (history: true) adds everything an inspector might ask for afterwards: every earlier version and
+// its document, records waiting for approval or sent back, checks not passed, the Archive and the full audit trail.
+// The history pack is laid out as follows:
 //
 //   Cover        the pilot, the audit-log check, and how the pack is arranged
 //   Contents     every section and item in the company's binder order, with its status and page number (clickable)
@@ -135,15 +140,16 @@ function versionLabel(r: RecRow, currentId: number | null, archived: boolean) {
   return 'Older version';
 }
 
-export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { withDocuments: boolean; generatedBy: string; actor: Actor }) {
+export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { withDocuments: boolean; generatedBy: string; actor: Actor; history?: boolean }) {
+  const history = !!o.history;
   const { db } = ctx;
   const p = db.prepare('SELECT * FROM pilots WHERE id = ?').get(pilotId) as any;
   const doc = await PDFDocument.create();
-  doc.setTitle(`Training record – ${p.name}`); doc.setProducer('PTR'); doc.setCreationDate(new Date());
+  doc.setTitle(`${history ? 'Training record with history' : 'Training record'} – ${p.name}`); doc.setProducer('PTR'); doc.setCreationDate(new Date());
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const brand = brandFor(db, ctx.cfg?.dataDir);
-  const w = new Writer(doc, font, bold, `${brand.name} · Pilot training record · ${p.name} · generated ${fmt(today())} by ${o.generatedBy}`);
+  const w = new Writer(doc, font, bold, `${brand.name} · Pilot training record${history ? ' with history' : ''} · ${p.name} · generated ${fmt(today())} by ${o.generatedBy}`);
   const targets = new Map<string, number>();
   const mark = (ref: string) => { if (!targets.has(ref)) targets.set(ref, w.index); };
   drawBrand(w.page, await embedLogo(doc, brand), brand.name, bold);
@@ -170,6 +176,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   const ordered = (i: BinderItem) => {
     const list = recsOf.get(i.itemId) ?? [];
     const cur = i.record && !i.record.viaAlternate ? i.record.id : null;
+    if (!history) return list.filter((r) => r.id === cur);
     return [...list.filter((r) => r.id === cur), ...list.filter((r) => r.id !== cur && r.status === 'pending'), ...list.filter((r) => r.id !== cur && r.status !== 'pending')];
   };
   /** The documents that follow an item, in that order, each once. Sent-back records' documents are left out. */
@@ -181,7 +188,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
 
   // Checks signed as not passed: filed under their item (never a record, so the expiry did not change).
   const failedOf = new Map<number, FailedCheck[]>();
-  for (const c of failedChecksFor(db, pilotId)) if (c.itemId != null && items.some((i) => i.itemId === c.itemId && (i.assignment === 'active' || i.record || i.pending || recsOf.has(i.itemId)))) failedOf.set(c.itemId, [...(failedOf.get(c.itemId) ?? []), c]);
+  if (history) for (const c of failedChecksFor(db, pilotId)) if (c.itemId != null && items.some((i) => i.itemId === c.itemId && (i.assignment === 'active' || i.record || i.pending || recsOf.has(i.itemId)))) failedOf.set(c.itemId, [...(failedOf.get(c.itemId) ?? []), c]);
   const underItem = new Set([...failedOf.values()].flat().map((c) => c.documentId).filter((x): x is number => x != null));
 
   // The binder's sections, in the company's order; the Archive after them, as in the binder.
@@ -195,12 +202,12 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     loose: loose.filter((x) => x.section_id === s.id),
   })).filter((s) => s.items.length || s.loose.length);
   const archived = items.filter((i) => i.assignment === 'archived' && (i.record || i.pending || recsOf.has(i.itemId)));
-  if (archived.length) groups.push({ key: 'archive', num: '', title: 'Archive (no longer required)', archive: true, items: archived, loose: [] });
+  if (history && archived.length) groups.push({ key: 'archive', num: '', title: 'Archive (no longer required)', archive: true, items: archived, loose: [] });
   // Records of an item that is not in this binder at all, and documents filed to no section: nothing is left out.
   const shown = new Set(items.map((i) => i.itemId));
   const strays = [...recsOf.keys()].filter((id) => !shown.has(id));
   const unfiled = loose.filter((x) => x.section_id == null || !sections.some((s) => s.id === x.section_id));
-  if (strays.length || unfiled.length) {
+  if (history && (strays.length || unfiled.length)) {
     const asItem = (id: number): BinderItem => {
       const r = recsOf.get(id)![0];
       const row = db.prepare('SELECT s.num, s.name FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.id = ?').get(id) as { num: string; name: string };
@@ -211,7 +218,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   const itemRef = (gk: string, i: BinderItem) => `item:${gk}:${i.itemId}`;
 
   // ---------- Cover ----------
-  w.text('Pilot training record', { size: 18, bold: true, gap: 6 });
+  w.text(history ? 'Pilot training record with history' : 'Pilot training record', { size: 18, bold: true, gap: 6 });
   w.text(p.name, { size: 13, bold: true, gap: 8 });
   w.table([{ h: 'Field', w: 1 }, { h: 'Value', w: 3 }], [
     ['Status', p.status === 'active' ? 'Active' : `Offboarded ${d(p.offboarded_at)}`],
@@ -226,11 +233,17 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     ['Audit log check', chain.ok ? `Intact: ${chain.checked} entries verified. Last entry #${lastHash.id}, hash ${String(lastHash.hash).slice(0, 16)}…` : `BROKEN at entry ${chain.brokenAt}. Report this to the administrator.`],
   ]);
   w.text('How this pack is arranged', { size: 11, bold: true, gap: 3 });
-  for (const t of [
+  for (const t of history ? [
     'It follows the pilot’s binder: each section in the company’s binder order, starting with a divider page that lists the section’s items.',
     'Under each item: its record and full history (every version, who entered it and who approved it, and how its expiry date was set), then its documents. The current document comes first, then any waiting for approval, then older versions from newest to oldest.',
     'Each document page is labelled at its foot with the section, the item and which version it is. Every page is numbered, the contents page links to each item, and the PDF has bookmarks for every section, item and document.',
     `Items no longer required (from an earlier position) are kept in the Archive near the end, followed by the audit trail for this pilot.${o.withDocuments ? '' : ' This copy was made without the documents themselves.'}`,
+    'Expiry dates are calculated by the binder’s rules engine and checked by a second person before they count.',
+  ] : [
+    'It follows the pilot’s binder: each section in the company’s binder order, starting with a divider page that lists the section’s items.',
+    `It shows what is current: under each item, its current record (who entered it, who approved it and how its expiry date was set)${o.withDocuments ? ', then its document' : ''}.${o.withDocuments ? ' Documents filed to a section without a training record follow its items.' : ''}`,
+    'Each document page is labelled at its foot with the section and the item. Every page is numbered, the contents page links to each item, and the PDF has bookmarks for every section, item and document.',
+    `Earlier versions, items no longer required and the audit trail are kept in the binder and are available on request as a history pack.${o.withDocuments ? '' : ' This copy was made without the documents themselves.'}`,
     'Expiry dates are calculated by the binder’s rules engine and checked by a second person before they count.',
   ]) w.text(`•  ${t}`, { size: 8.5, color: GREY, gap: 3, indent: 4 });
 
@@ -244,7 +257,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
       ...s.items.map((i): Row => [`      ${i.name}`, s.archive ? 'No longer required' : STATUS[i.status] ?? i.status, d(i.record?.expiresOn), String(docCount(i) || '—'), { ref: itemRef(s.key, i) }]),
       ...(s.loose.length ? [[`      Other documents filed to this section`, '', '', String(s.loose.length), { ref: `loose:${s.key}` }] as Row] : []),
     ]),
-    { cells: ['Audit trail', '', '', '', { ref: 'trail' }], bold: true, shade: true },
+    ...(history ? [{ cells: ['Audit trail', '', '', '', { ref: 'trail' }], bold: true, shade: true } as Row] : []),
   ]);
 
   // ---------- Documents ----------
@@ -316,7 +329,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
       if (i.na) w.text(`Not applicable: ${i.na.reason} (${i.na.byName ?? 'an admin'}, ${d(i.na.at)})`, { size: 8.5, gap: 2 });
       if (i.record?.viaAlternate) w.text(`Met by ${i.record.viaAlternate}, completed ${d(i.record.completedOn)}, expires ${d(i.record.expiresOn)}. Its documents are under that item.`, { size: 8.5, gap: 2 });
       if (i.newDueBy) w.text(`New requirement: due by ${d(i.newDueBy)}.`, { size: 8.5, gap: 2 });
-      if (!vers.length) w.text(i.na ? 'No record needed.' : 'No record on file.', { size: 8.5, color: GREY, gap: 6 });
+      if (!vers.length) w.text(i.na ? 'No record needed.' : !history && recsOf.has(i.itemId) ? `No current record.${i.pending ? ' One is waiting for approval.' : ''}` : 'No record on file.', { size: 8.5, color: GREY, gap: 6 });
       else {
         const docRef = new Map(docs.map((x) => [x.rec.id, `doc:${s.key}:${i.itemId}:${x.id}`]));
         w.table([{ h: 'Version', w: 1.25 }, { h: 'Ver.', w: 0.35 }, { h: 'Completed', w: 0.9 }, { h: 'Expires', w: 0.9 }, { h: 'Entered', w: 1.3 }, { h: 'Decided', w: 1.5 }, { h: 'How the date was set', w: 2.9 }, { h: 'Doc. page', w: 0.6 }],
@@ -374,7 +387,8 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     }
   }
 
-  // ---------- Audit trail ----------
+  // ---------- Audit trail (history pack only) ----------
+  if (history) {
   const trail = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail FROM audit_log WHERE (entity = 'pilot' AND entity_id = ?)
     OR (entity IN ('record','document') AND json_valid(detail) AND json_extract(detail, '$.pilotId') = ?) ORDER BY id`).all(String(pilotId), pilotId) as any[];
   w.newPage(); mark('trail');
@@ -382,6 +396,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   w.text('Everything logged about this pilot’s binder, oldest first.', { size: 8, color: GREY, gap: 6 });
   w.table([{ h: '#', w: 0.5 }, { h: 'When (local time)', w: 1.5 }, { h: 'What happened', w: 4 }], trail.map((t) => [String(t.id), localStamp(t.at), auditSentence(db, t)]), { size: 7 });
   bookmarks.push({ title: 'Audit trail', ref: 'trail' });
+  }
 
   // ---------- Page numbers, document labels, links, bookmarks ----------
   const pages = doc.getPages();

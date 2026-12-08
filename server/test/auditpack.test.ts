@@ -63,7 +63,7 @@ describe('audit pack follows the binder', () => {
   afterAll(async () => { await t.close(); });
 
   it('puts sections in the binder order, each item with its current document first and older ones newest first', async () => {
-    const { marks } = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor }));
+    const { marks } = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor, history: true }));
     expect(marks.map((m) => m.title)).toEqual(['Cover and pilot summary', 'Contents', '15 BE20 Flight Training', '02 AOSH', 'Archive (no longer required)', 'Audit trail']);
     const ppc = marks[2].kids.find((k) => k.title === 'PPC')!;
     expect(ppc.kids.map((k) => k.title.replace(/, expires.*/, ''))).toEqual([
@@ -80,9 +80,20 @@ describe('audit pack follows the binder', () => {
     expect(marks[4].kids[0].kids[0].title).toMatch(/^Last on file, completed Jan 10, 2024/);
   });
 
+  it('by default shows only what is current: no earlier versions, no Archive, no audit trail', async () => {
+    const { marks } = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor }));
+    expect(marks.map((m) => m.title)).toEqual(['Cover and pilot summary', 'Contents', '15 BE20 Flight Training', '02 AOSH']);
+    const ppc = marks[2].kids.find((k) => k.title === 'PPC')!;
+    expect(ppc.kids.map((k) => k.title.replace(/, expires.*/, ''))).toEqual(['Current, completed Mar 1, 2024']);
+    expect(marks[3].kids.map((k) => k.title)).toEqual(['CASAP', 'Other documents']);
+    const full = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor, history: true }));
+    const current = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor }));
+    expect(current.pageCount).toBeLessThan(full.pageCount);
+  });
+
   it('without the documents keeps the same order and leaves the documents out', async () => {
-    const withDocs = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor }));
-    const none = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: false, generatedBy: 'admin', actor }));
+    const withDocs = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor, history: true }));
+    const none = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: false, generatedBy: 'admin', actor, history: true }));
     expect(none.marks.map((m) => m.title)).toEqual(['Cover and pilot summary', 'Contents', '15 BE20 Flight Training', '02 AOSH', 'Archive (no longer required)', 'Audit trail']);
     expect(none.marks.flatMap((m) => m.kids.flatMap((k) => k.kids))).toEqual([]);
     expect(none.pageCount).toBeLessThan(withDocs.pageCount - 6);

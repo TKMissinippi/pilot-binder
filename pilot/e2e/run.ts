@@ -501,6 +501,30 @@ await check('the tab bar stays pinned to the bottom while scrolling, when the sc
   assert.equal(await page.locator('main').evaluate((m) => m.scrollTop), 0, 'new screen starts at the top');
 });
 
+/** Every tab's icon and label sit fully inside the bar, and the bar fully inside the part of the screen that is drawn. */
+async function tabsFit(p: Page, where: string) {
+  type Box = { top: number; bottom: number; h: number };
+  // A string, not a function: tsx would add helpers to a function that the page does not have.
+  const r = await p.evaluate(`(() => {
+    const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height }; };
+    const nav = document.querySelector('nav.tabs');
+    return {
+      vh: window.innerHeight, nav: box(nav),
+      tabs: [...nav.querySelectorAll('a')].map((a) => ({ label: a.textContent.trim(), icon: box(a.querySelector('.tab-icon')), text: box(a.querySelector('span:last-child')), svg: !!a.querySelector('.tab-icon svg') })),
+    };
+  })()`) as { vh: number; nav: Box; tabs: { label: string; icon: Box; text: Box; svg: boolean }[] };
+  assert.ok(r.nav.bottom <= r.vh + 0.5, `${where}: bar ends inside the drawn screen (${r.nav.bottom} > ${r.vh})`);
+  assert.equal(r.tabs.length, 4, `${where}: four tabs`);
+  for (const t of r.tabs) {
+    assert.ok(t.svg, `${where}: ${t.label} icon is drawn, not a text symbol that iOS turns into an emoji`);
+    for (const [what, b] of [['icon', t.icon], ['label', t.text]] as const) {
+      assert.ok(b.h >= 10, `${where}: ${t.label} ${what} has height (${b.h})`);
+      assert.ok(b.top >= r.nav.top && b.bottom <= r.nav.bottom + 0.5 && b.bottom <= r.vh + 0.5, `${where}: ${t.label} ${what} inside the bar and on screen (${JSON.stringify(b)}, bar ${JSON.stringify(r.nav)}, screen ${r.vh})`);
+    }
+  }
+  return r;
+}
+
 await check('the tab bar is sized like a phone\'s own: about 49pt, never more than 12% of the screen, on small and large phones', async () => {
   for (const [name, dev] of [['small-phone', devices['iPhone SE']], ['large-phone', devices['iPhone 15 Pro Max']]] as const) {
     const c = await browser.newContext({ ...dev, userAgent: devices['Pixel 7'].userAgent, baseURL: base });
@@ -513,22 +537,42 @@ await check('the tab bar is sized like a phone\'s own: about 49pt, never more th
     assert.ok(Math.abs(nav.y + nav.height - vh) < 2, `${name}: bar at the bottom`);
     assert.ok(nav.height <= 51 && nav.height <= vh * 0.12, `${name}: bar ${nav.height}px tall on a ${vh}px screen`);
     // As on an iPhone with a home bar (Chromium has no safe area): 49pt of buttons plus 34pt for the home bar.
+    await tabsFit(p, name);
     await p.addStyleTag({ content: ':root { --safe-b: 34px; }' });
     await shot(p, `19-tabs-${name}-home-bar`);
+    await tabsFit(p, `${name} with home bar`);
     const withBar = (await p.locator('nav.tabs').boundingBox())!;
     assert.ok(withBar.height <= 84 && withBar.height <= vh * 0.12, `${name}: bar with home bar ${withBar.height}px tall on a ${vh}px screen`);
     await c.close();
   }
-  // iPhone home-screen app whose viewport comes up short of the screen (a band of empty page under the bar): the
-  // page is sized to the whole screen.
-  const c = await browser.newContext({ viewport: { width: 430, height: 870 }, screen: { width: 430, height: 932 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base });
-  await c.addInitScript({ content: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
-  const p = await c.newPage();
-  await signIn(p);
-  await p.getByTestId('overall').waitFor();
-  const fit = await p.evaluate(() => ({ short: document.documentElement.classList.contains('pb-short'), h: document.body.getBoundingClientRect().height }));
-  assert.deepEqual(fit, { short: true, h: 932 }, 'home-screen app filled to the full screen height');
-  await c.close();
+});
+
+
+await check('tab bar icons and labels are never cut off, on an iPhone home-screen app whose viewport stops short of the screen', async () => {
+  // The case from an iPhone 16 Pro Max (440 x 956): iOS gave the home-screen app a 894px viewport, 62px (the status bar)
+  // short, and drew nothing below it. The page used to be stretched to 956px, which put the labels and the bottom half
+  // of the icons in that blank strip, with an empty band where the rest of the bar should be.
+  let session: Awaited<ReturnType<BrowserContext['storageState']>> | undefined; // one sign-in: they are limited per minute
+  for (const [name, vw, vh, sh] of [['16-pro-max', 440, 894, 956], ['15', 393, 793, 852], ['se', 375, 647, 667]] as const) {
+    const c = await browser.newContext({ viewport: { width: vw, height: vh }, screen: { width: vw, height: sh }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base, storageState: session });
+    await c.addInitScript({ content: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+    const p = await c.newPage();
+    if (session) await p.goto('/pilot/'); else { await signIn(p); }
+    await p.getByTestId('overall').waitFor();
+    session ??= await c.storageState();
+    // Chromium has no safe area: give the bar the iPhone's 34pt home bar, as iOS's env() would.
+    await p.addStyleTag({ content: ':root { --home-bar: 34px; }' });
+    await p.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<div role="note" style="background:#b42318;color:#fff;padding:6px 12px">BETA – demo data</div>'));
+    const body = await p.evaluate(() => document.body.getBoundingClientRect().bottom);
+    assert.ok(body <= vh + 0.5, `${name}: page not stretched past the viewport (${body} > ${vh})`);
+    const r = await tabsFit(p, name);
+    assert.ok(Math.abs(r.nav.bottom - vh) < 2, `${name}: bar along the bottom of the viewport`);
+    if (name === '16-pro-max') {
+      assert.ok(r.nav.h <= 51, `${name}: the blank strip already covers the home bar, so no second band (${r.nav.h}px)`);
+      await shot(p, '19-tabs-home-screen-app-short-viewport');
+    }
+    await c.close();
+  }
 });
 
 // A business card lying on a white desk, shot with the phone upright (the case that came out uncropped and grey).
