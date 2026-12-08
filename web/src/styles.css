@@ -132,6 +132,18 @@ a.btn.disabled { opacity: .5; pointer-events: none; }
 .section-pick { border: 1px solid #EAECF0; border-radius: 8px; padding: 8px 12px; }
 .section-pick summary { cursor: pointer; }
 .section-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; max-height: 280px; overflow-y: auto; }
+/* Back-scan: double-sided paper scanned in two passes */
+fieldset.sides { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+fieldset.sides legend { margin-bottom: 4px; }
+.two-pass-how { background: #F2F4F7; border-radius: 8px; padding: 10px 12px; }
+.two-pass-how ol { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+.pair { display: grid; grid-template-columns: 52px 132px 132px; gap: 8px; align-items: start; padding: 8px; border: 1px solid #EAECF0; border-radius: 8px; }
+.pair.bad { border-color: #F79009; background: #FFFAEB; }
+.pair-n { font-weight: 600; font-size: 13px; padding-top: 4px; }
+.pair-missing { width: 132px; height: 170px; display: flex; align-items: center; justify-content: center; text-align: center; border: 1px dashed #D0D5DD; border-radius: 6px; padding: 6px; }
+.pair .faded { opacity: .45; }
+@media (max-width: 420px) { .pair { grid-template-columns: 1fr 1fr; } .pair-n { grid-column: 1 / -1; } .pair .thumb, .pair .thumb img, .pair .thumb .thumb-none, .pair-missing { width: 100%; } }
 
 /* ---------- Flip-through view (admin/Book.tsx) ---------- */
 .seg { display: inline-flex; border: 1px solid #C9CFD8; border-radius: 8px; overflow: hidden; }
