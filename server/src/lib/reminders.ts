@@ -225,7 +225,7 @@ export async function runReminders(db: DB, mailer: Mailer, onDate = today(), bas
 }
 
 /** One email attempt for a stored notice; records the outcome and counts the attempt. */
-async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: string, body: string) {
+export async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: string, body: string) {
   try {
     if (!mailer.enabled) throw new Error('Email not configured');
     await mailer.send(to, subject, `${body}\n\n— Pilot Binder`);
@@ -252,10 +252,10 @@ export async function retryFailedEmails(db: DB, mailer: Mailer) {
   return { retried: rows.length, sent };
 }
 
-/** The latest emails (reminders and their outcome), newest first, for the Reminders page's email log. */
+/** The latest emails (reminders and approval notices) once tried, and their outcome, newest first, for the Reminders page's email log. */
 export function emailLog(db: DB, limit = 200) {
   return db.prepare(`SELECT n.id, n.recipient, n.subject, n.body, n.created_at, n.sent_at, n.status, n.error, n.attempts, r.name AS rule
-    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id WHERE n.channel = 'email' ORDER BY n.id DESC LIMIT ?`).all(limit) as
+    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id WHERE n.channel = 'email' AND n.status NOT IN ('queued', 'not_needed') ORDER BY n.id DESC LIMIT ?`).all(limit) as
     { id: number; recipient: string; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null }[];
 }
 

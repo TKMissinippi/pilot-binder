@@ -27,6 +27,9 @@ export const SettingsSchema = z.object({
   backupEveryHours: z.number().int().min(0).max(12).default(1),   // database snapshots between nightly backups; 0 = nightly only
   backupKeepMonths: z.number().int().min(0).max(240).default(36), // one snapshot per month kept this long (TC records: 3 years)
   retentionNote: z.string().default(''),
+  // Notices about the approval queue (lib/approvalNotices.ts) always show in the app; these add an email.
+  emailApproversQueue: z.boolean().default(true),   // approvers: something new is waiting for them
+  emailSendersResults: z.boolean().default(true),   // the sender and the pilot: approved, or sent back with the reason
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 

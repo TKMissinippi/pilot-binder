@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, type Notice } from '../api';
 import { disablePush, enablePush, pushState, syncPush, PUSH_TEXT, type PushState } from '../push';
 import { Header, Loading, errText, fmtWhen, useLoad } from '../ui';
+import { navigate } from '../router';
 
 export function AlertsScreen({ onRead }: { onRead: () => void }) {
   const list = useLoad(() => api.get<Notice[]>('/my/notifications'));
@@ -29,10 +30,14 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
     list.reload(); onRead();
   }
   async function open(n: Notice) {
-    if (n.read_at) return;
-    await api.post(`/notifications/${n.id}/read`).catch(() => {});
-    list.setData((l) => l?.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)) ?? null);
-    onRead();
+    if (!n.read_at) {
+      await api.post(`/notifications/${n.id}/read`).catch(() => {});
+      list.setData((l) => l?.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)) ?? null);
+      onRead();
+    }
+    // An approval result opens what was sent in, in this app; a staff page (the approval queue) opens the office site.
+    if (n.link?.startsWith('/sent')) navigate(n.link);
+    else if (n.link) location.assign(n.link);
   }
 
   const unread = list.data?.filter((n) => !n.read_at).length ?? 0;
@@ -55,7 +60,7 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
         {unread > 0 && <button className="btn link" onClick={readAll}>Mark all read</button>}
       </div>
       {!list.data ? <Loading error={list.error} onRetry={list.reload} /> : !list.data.length ? (
-        <p className="muted center">No reminders yet. You will get one here before anything expires.</p>
+        <p className="muted center">No messages yet. You will get one here before anything expires, and when something you sent is approved or sent back.</p>
       ) : (
         <ul className="list notices">
           {list.data.map((n) => (
@@ -63,7 +68,7 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
               <button className="notice" onClick={() => open(n)}>
                 <span className="row-title">{!n.read_at && <i className="dot" aria-label="Unread" />}{n.subject}</span>
                 <span className="notice-body">{n.body}</span>
-                <span className="row-sub">{fmtWhen(n.created_at)}</span>
+                <span className="row-sub">{fmtWhen(n.created_at)}{n.link ? ' · Open ›' : ''}</span>
               </button>
             </li>
           ))}
