@@ -108,7 +108,7 @@ function KeyCheck({ k, canRecord, onSaved }: { k: KeyInfo; canRecord: boolean; o
     <div className="col" style={{ gap: 6 }}>
       <div className="small">This server's key fingerprint: <b>{k.fingerprint}</b>. A stored copy must show the same.</div>
       {c && <div className="small">Copies: {c.where} ({c.people}). Confirmed by {c.by}, {fmtTime(c.at)}{c.second ? `; checked by ${c.second.by}, ${fmtTime(c.second.at)}` : ''}.</div>}
-      {!c && canRecord && <div><a className="btn small primary" href="/settings">Confirm the copies in Admin settings</a></div>}
+      {!c && canRecord && <div><a className="btn small primary" href="/settings/backups">Confirm the copies in Admin settings</a></div>}
       {k.canBeSecond && <div><button className="btn small primary" disabled={busy} onClick={async () => { if (await run(() => api.post('/key-copies/second'))) onSaved('Thank you. The master key copies are now checked by two people.'); }}>I am the second person: I checked them</button></div>}
       {err && <div className="flash err">{err}</div>}
     </div>

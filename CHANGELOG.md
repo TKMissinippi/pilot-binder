@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (Admin settings laid out by subject, Taiyo, 7 December)
+- **Admin settings is five sections instead of one long page:** Pilots, Signing in, Training and reminders, Backups and master key, Storage and records. On a computer the sections are listed on the left; on an iPad held upright they sit across the top; on a phone the page opens on the list and each section opens on its own, with a way back. A section that needs a look says why on its own line (two-step sign-in off for staff, master key copies to confirm, document storage).
+- **One setting per line, its control on the right.** Switches look like switches. Numbers show their unit beside them (minutes, days, characters); a number out of range now says what is allowed instead of quietly going back. Times of day are picked as a time (7:00 a.m.) instead of typed as an hour number.
+- The long explanations are shortened. No setting was added, removed or changed in what it does; each section has its own address (for example /settings/backups).
+
 ### Changed (back scan fills in what it reads, Taiyo, 7 December)
 - **Check and file: what is read from a document is filled into the boxes.** The pilot, training item, section and dates read from the page are now selected for you, each marked **Suggested** until it is changed, instead of only being listed above empty boxes. A weak item guess (one word found anywhere on the page) is filled in too, marked **Guess: check it** in amber. An item kept in another section than the section sheet's is still only a hint, never filled in. Pilot and section from a separator sheet are certain and stay unmarked. Nothing is filed until File in the binder is pressed, and records still wait in the approval queue for a second person.
 - **The pilot is read from the name printed on the document** when no pilot sheet came before it: an active pilot whose full name (first and last, in any order) is on the page, and only when exactly one pilot fits. Their own training items are then the ones matched.

@@ -27,7 +27,7 @@ test('master key copies: checked by fingerprint, confirmed on the settings page,
 
   const { page, api, errors } = await pageAs(browser, ADMIN);
   expect((await api.get('/dashboard')).keyCopies).toMatch(/Nobody has confirmed/);
-  await page.goto('/settings');
+  await page.goto('/settings/backups');
   await expect(page.getByText(fp)).toBeVisible();
   await page.getByLabel('Where the copies are').fill('Vault entry "Pilot Binder master key"; sealed envelope in the safe');
   await page.getByLabel('Who can get to them').fill('Director of Flight Operations, IT manager');
