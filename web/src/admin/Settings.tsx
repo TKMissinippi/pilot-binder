@@ -1,25 +1,67 @@
 import { useState } from 'react';
+import type React from 'react';
+import { navigate } from '../router';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
 interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
-const SWITCHES: [keyof S, string, string][] = [
-  ['autoSync', 'Auto-sync training when tags change', 'On: assign and archive straight away. Off: preview first, then sync from the binder.'],
-  ['pilotsCurrencyOnly', 'Pilots see only how current they are', 'On: a pilot sees the status and dates of each item, and can still send documents for approval and sign forms they are asked to. They cannot open documents, their personal details or anything else in their binder. Off: they also open the documents they send and their own details.'],
-  ['pilotsCanUpload', 'Pilots can send documents from their phone', 'Uploads go to the approval queue.'],
-  ['pilotsCanEditProfile', 'Pilots can edit their personal details', 'Date of birth, licence type and single-pilot flying still need approval. Only while "Pilots see only how current they are" is off.'],
-  ['twoStepStaff', 'Two-step sign-in for staff', 'Admins, chief pilots, training captains and auditors.'],
-  ['twoStepPilots', 'Two-step sign-in for pilots', ''],
-  ['selfServiceReset', 'Let people reset their own password by email', '"Forgot password?" on the sign-in page emails a link that works once, for 30 minutes. Needs email set up. Microsoft sign-ins reset with Microsoft.'],
-];
-const NUMBERS: [keyof S, string, number, number][] = [
-  ['idleMinutes', 'Sign out after idle (minutes)', 5, 240], ['absoluteHours', 'Longest session (hours)', 1, 72], ['maxFailedAttempts', 'Lock after failed sign-ins', 3, 20],
-  ['minPasswordLength', 'Shortest password', 10, 128], ['renewalWindowDays', 'Renew early without losing time (days)', 0, 365], ['reminderHour', 'Send reminders at (hour)', 0, 23],
-  ['backupHour', 'Nightly backup at (hour)', 0, 23], ['backupKeepDays', 'Keep daily backups (days)', 7, 3650],
-  ['backupEveryHours', 'Extra backup during the day, every (hours, 0 = none)', 0, 12], ['backupKeepMonths', 'Keep one backup a month for (months)', 0, 240],
-];
+type Tone = 'warn' | 'bad' | null;
+type K = keyof S;
+/** One setting: a switch, a number with its unit, an hour of the day, or a short list to pick from. */
+type Row =
+  | { kind: 'switch'; k: K; label: string; help?: string }
+  | { kind: 'number'; k: K; label: string; help?: string; min: number; max: number; unit: string }
+  | { kind: 'hour'; k: K; label: string; help?: string }
+  | { kind: 'pick'; k: K; label: string; help?: string; options: [number, string][] };
+interface Block { title?: string; rows: Row[] }
+
+// The page is cut by subject, one section on screen at a time (/settings/<id>). To add a setting, add a row to its section.
+const SECTIONS = [
+  { id: 'pilots', label: 'Pilots', about: 'What pilots see and do in their app' },
+  { id: 'signing-in', label: 'Signing in', about: 'Two-step sign-in, passwords and sessions' },
+  { id: 'training', label: 'Training and reminders', about: 'Syncing, early renewal and when reminders go out' },
+  { id: 'backups', label: 'Backups and master key', about: 'When backups run, how long they are kept, the key copies' },
+  { id: 'storage', label: 'Storage and records', about: 'Where documents are stored, and the retention note' },
+] as const;
+type SectionId = (typeof SECTIONS)[number]['id'];
+
+const BLOCKS: Partial<Record<SectionId, Block[]>> = {
+  pilots: [{ rows: [
+    { kind: 'switch', k: 'pilotsCurrencyOnly', label: 'Pilots see only how current they are', help: 'They see each item\'s status and dates, and can still send documents and sign forms. They cannot open documents or their personal details.' },
+    { kind: 'switch', k: 'pilotsCanUpload', label: 'Pilots can send documents from their phone', help: 'Uploads go to the approval queue.' },
+    { kind: 'switch', k: 'pilotsCanEditProfile', label: 'Pilots can edit their personal details', help: 'Date of birth, licence type and single-pilot flying still need approval.' },
+  ] }],
+  'signing-in': [
+    { title: 'Two-step sign-in', rows: [
+      { kind: 'switch', k: 'twoStepStaff', label: 'Two-step sign-in for staff', help: 'Admins, chief pilots, training captains and auditors.' },
+      { kind: 'switch', k: 'twoStepPilots', label: 'Two-step sign-in for pilots' },
+    ] },
+    { title: 'Passwords', rows: [
+      { kind: 'switch', k: 'selfServiceReset', label: 'Let people reset their own password by email', help: 'The link works once, for 30 minutes. Needs email set up. Microsoft sign-ins reset with Microsoft.' },
+      { kind: 'number', k: 'minPasswordLength', label: 'Shortest password', min: 10, max: 128, unit: 'characters' },
+      { kind: 'number', k: 'maxFailedAttempts', label: 'Lock after failed sign-ins', min: 3, max: 20, unit: 'tries' },
+    ] },
+    { title: 'Sessions', rows: [
+      { kind: 'number', k: 'idleMinutes', label: 'Sign out after idle', min: 5, max: 240, unit: 'minutes' },
+      { kind: 'number', k: 'absoluteHours', label: 'Longest session', min: 1, max: 72, unit: 'hours' },
+    ] },
+  ],
+  training: [{ rows: [
+    { kind: 'switch', k: 'autoSync', label: 'Auto-sync training when tags change', help: 'On: assign and archive straight away. Off: preview first, then sync from the binder.' },
+    { kind: 'number', k: 'renewalWindowDays', label: 'Renew early without losing time', help: 'Training renewed this close to its due date keeps its anniversary.', min: 0, max: 365, unit: 'days' },
+    { kind: 'hour', k: 'reminderHour', label: 'Send reminders at' },
+  ] }],
+  backups: [{ title: 'Schedule', rows: [
+    { kind: 'hour', k: 'backupHour', label: 'Nightly backup at' },
+    { kind: 'pick', k: 'backupEveryHours', label: 'Extra backup during the day', options: [[0, 'None'], ...[1, 2, 3, 4, 6, 8, 12].map((h): [number, string] => [h, h === 1 ? 'Every hour' : `Every ${h} hours`])] },
+    { kind: 'number', k: 'backupKeepDays', label: 'Keep daily backups', min: 7, max: 3650, unit: 'days' },
+    { kind: 'number', k: 'backupKeepMonths', label: 'Keep one backup a month for', min: 0, max: 240, unit: 'months' },
+  ] }],
+};
+const hourLabel = (h: number) => (h === 0 ? 'Midnight' : h === 12 ? 'Noon' : `${h % 12}:00 ${h < 12 ? 'a.m.' : 'p.m.'}`);
+interface KeyCopiesData { fingerprint: string; confirmed: { where: string; people: string; at: string; by: string; fingerprint: string } | null }
 
 /** What is missing before the master key copies can be confirmed, in plain words, or null when both boxes are filled in. */
 export function keyCopiesGap(where: string, people: string): string | null {
@@ -31,8 +73,7 @@ export function keyCopiesGap(where: string, people: string): string | null {
 }
 
 /** Where the master key's copies are kept, and who can get to them (docs/DISASTER-RECOVERY.md). The key itself never shows here. */
-function KeyCopies({ onSaved }: { onSaved: () => void }) {
-  const k = useLoad(() => api.get<{ fingerprint: string; confirmed: { where: string; people: string; at: string; by: string; fingerprint: string } | null }>('/key-copies'));
+function KeyCopies({ k, onSaved }: { k: { data: KeyCopiesData | null; error: string | null; reload: () => void }; onSaved: () => void }) {
   const [where, setWhere] = useState<string | null>(null);
   const [people, setPeople] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
@@ -64,65 +105,104 @@ function KeyCopies({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-export function Settings({ me }: { me: Me }) {
+export function Settings({ path }: { me: Me; path: string }) {
   const s = useLoad(() => api.get<S>('/settings'));
   const st = useLoad(() => api.get<Storage>('/storage'));
+  const k = useLoad(() => api.get<KeyCopiesData>('/key-copies'));
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   if (!s.data) return <Loading error={s.error} />;
+  const d = s.data;
   const save = async (patch: Partial<S>) => { const r = await run(() => api.patch<S>('/settings', patch)); if (r) { s.setData(r); setFlash('Saved.'); } };
+  // /settings shows the first section (on a phone: the list of sections); /settings/<id> shows that one.
+  const picked = SECTIONS.find((x) => x.id === path.split('/')[2]);
+  const section = picked ?? SECTIONS[0];
+  // What needs a look, said on the section's own line in the list.
+  const storageBad = st.data ? !st.data.check.ok || st.data.stuck.length > 0 || st.data.issues.length > 0 : false;
+  const notes: Partial<Record<SectionId, { text: string; tone: Tone }>> = {
+    ...(d.twoStepStaff ? {} : { 'signing-in': { text: 'Two-step sign-in is off for staff', tone: 'warn' as Tone } }),
+    ...(k.data && (!k.data.confirmed || k.data.confirmed.fingerprint !== k.data.fingerprint) ? { backups: { text: 'Master key copies to confirm', tone: 'bad' as Tone } } : {}),
+    ...(storageBad ? { storage: { text: 'Document storage needs a look', tone: 'bad' as Tone } } : {}),
+  };
+  const row = (r: Row) => {
+    // Editing personal details is switched off for pilots while they see only how current they are.
+    const idle = r.k === 'pilotsCanEditProfile' && d.pilotsCurrencyOnly;
+    const text = <span className="set-text"><b>{r.label}</b>{r.help && <span className="small muted">{r.help}</span>}{idle && <span className="small set-idle">Not in effect while pilots see only how current they are.</span>}</span>;
+    if (r.kind === 'switch') return <label key={r.k} className={`set-row${idle ? ' idle' : ''}`}>{text}<input type="checkbox" role="switch" className="switch" checked={!!d[r.k]} disabled={busy} onChange={(e) => save({ [r.k]: e.target.checked } as Partial<S>)} /></label>;
+    if (r.kind === 'number') return <NumberField key={r.k} text={text} label={r.label} unit={r.unit} min={r.min} max={r.max} value={d[r.k] as number} onSave={(v) => save({ [r.k]: v } as Partial<S>)} />;
+    const options: [number, string][] = r.kind === 'hour' ? Array.from({ length: 24 }, (_, h): [number, string] => [h, hourLabel(h)]) : r.options.some(([v]) => v === d[r.k]) ? r.options : [...r.options, [d[r.k] as number, `Every ${d[r.k]} hours`]];
+    return <label key={r.k} className="set-row">{text}<select className="set-input" value={d[r.k] as number} disabled={busy} onChange={(e) => save({ [r.k]: Number(e.target.value) } as Partial<S>)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
+  };
   return (
-    <>
-      <div><h1>Admin settings</h1><div className="muted small">Every change is recorded in the audit log.</div></div>
+    <div className={`settings${picked ? ' in-section' : ''}`}>
+      <div className="set-head"><h1>Admin settings</h1><div className="muted small">Every change is recorded in the audit log.</div></div>
+      <button className="btn link set-back" onClick={() => navigate('/settings')}>‹ All settings</button>
+      <h1 className="set-title">{section.label}</h1>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
-        <section className="card col" style={{ flex: '1 1 380px' }}>
-          <h2>What people can do</h2>
-          {SWITCHES.map(([k, label, note]) => (
-            <label key={k} className="check" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
-              <span><b style={{ fontWeight: 500 }}>{label}</b>{note && <span className="tiny muted" style={{ display: 'block' }}>{note}</span>}</span>
-              <input type="checkbox" role="switch" checked={!!s.data![k]} disabled={busy} onChange={(e) => save({ [k]: e.target.checked } as Partial<S>)} />
-            </label>
+      <div className="set-layout">
+        <nav className="card set-nav" aria-label="Settings sections">
+          {SECTIONS.map((x) => {
+            const n = notes[x.id];
+            return (
+              <button key={x.id} className={x.id === section.id ? 'on' : ''} aria-current={x.id === section.id ? 'page' : undefined} onClick={() => navigate(`/settings/${x.id}`)}>
+                <span className="set-text"><b>{x.label}</b><span className={`small ${n ? `set-note ${n.tone}` : 'muted'}`}>{n ? n.text : x.about}</span></span>
+                {n && <span className={`dot ${n.tone}`} aria-hidden="true" />}
+                <span className="chev" aria-hidden="true">›</span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="set-panel col" style={{ gap: 20 }}>
+          {(BLOCKS[section.id] ?? []).map((b, i) => (
+            <section key={b.title ?? i} className="card set-card" aria-label={b.title ?? section.label}>
+              <h2>{b.title ?? section.label}</h2>
+              {b.rows.map(row)}
+            </section>
           ))}
-        </section>
-        <section className="card col" style={{ flex: '1 1 380px' }}>
-          <h2>Security and schedule</h2>
-          <div className="split">{NUMBERS.map(([k, label, min, max]) => <NumberField key={k} label={label} min={min} max={max} value={s.data![k] as number} onSave={(v) => save({ [k]: v } as Partial<S>)} />)}</div>
-        </section>
+          {section.id === 'backups' && <>
+            <KeyCopies k={k} onSaved={() => setFlash('Saved. The dashboard will remind you to check the copies again in a year.')} />
+            <div className="tiny muted">Backups and restores are run by IT on the server.</div>
+          </>}
+          {section.id === 'storage' && <>
+            <section className="card col">
+              <div className="row between"><h2>Document storage</h2>
+                <button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.post('/storage/reconcile')); if (r) { setFlash('Check finished.'); st.reload(); } }}>Check now</button></div>
+              {!st.data ? <Loading error={st.error} /> : <>
+                <div className="small">Stored in <b>{st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'}</b>. Connection: {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}.</div>
+                <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
+                <div className="small">{textLine(st.data.text)}
+                  {st.data.text.failed.length > 0 && <> <button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</div>
+                {st.data.stuck.length > 0 && <div className="flash err">{st.data.stuck.length} documents keep failing to copy: {st.data.stuck.map((x) => `${x.filename} (${x.last_error})`).join('; ')}</div>}
+                {st.data.issues.length > 0 && (
+                  <table className="list"><thead><tr><th>Issue</th><th>Document</th><th>Found</th><th /></tr></thead>
+                    <tbody>{st.data.issues.map((i) => <tr key={i.id}><td className="small">{i.kind.replace(/_/g, ' ')}<div className="tiny muted">{i.detail}</div></td><td className="small">{i.filename ?? '—'}{i.pilot_name && <div className="tiny muted">{i.pilot_name}</div>}</td><td className="small">{fmtTime(i.created_at)}</td>
+                      <td><button className="btn small" onClick={async () => { const note = window.prompt('What did you do about it?'); if (note && await run(() => api.post(`/storage/issues/${i.id}/resolve`, { note }))) st.reload(); }}>Mark resolved</button></td></tr>)}</tbody>
+                  </table>
+                )}
+              </>}
+            </section>
+            <section className="card col">
+              <h2>Records retention note</h2>
+              <RetentionNote value={d.retentionNote} onSave={(v) => save({ retentionNote: v })} />
+            </section>
+          </>}
+        </div>
       </div>
-      <section className="card col">
-        <div className="row between"><h2>Document storage</h2>
-          <button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.post('/storage/reconcile')); if (r) { setFlash('Check finished.'); st.reload(); } }}>Check now</button></div>
-        {!st.data ? <Loading error={st.error} /> : <>
-          <div className="small">Stored in <b>{st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'}</b>. Connection: {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}.</div>
-          <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
-          <div className="small">{textLine(st.data.text)}
-            {st.data.text.failed.length > 0 && <> <button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</div>
-          {st.data.stuck.length > 0 && <div className="flash err">{st.data.stuck.length} documents keep failing to copy: {st.data.stuck.map((x) => `${x.filename} (${x.last_error})`).join('; ')}</div>}
-          {st.data.issues.length > 0 && (
-            <table className="list"><thead><tr><th>Issue</th><th>Document</th><th>Found</th><th /></tr></thead>
-              <tbody>{st.data.issues.map((i) => <tr key={i.id}><td className="small">{i.kind.replace(/_/g, ' ')}<div className="tiny muted">{i.detail}</div></td><td className="small">{i.filename ?? '—'}{i.pilot_name && <div className="tiny muted">{i.pilot_name}</div>}</td><td className="small">{fmtTime(i.created_at)}</td>
-                <td><button className="btn small" onClick={async () => { const note = window.prompt('What did you do about it?'); if (note && await run(() => api.post(`/storage/issues/${i.id}/resolve`, { note }))) st.reload(); }}>Mark resolved</button></td></tr>)}</tbody>
-            </table>
-          )}
-        </>}
-      </section>
-      <KeyCopies onSaved={() => setFlash('Saved. The dashboard will remind you to check the copies again in a year.')} />
-      <section className="card col">
-        <h2>Records retention note</h2>
-        <RetentionNote value={s.data.retentionNote} onSave={(v) => save({ retentionNote: v })} />
-        <div className="tiny muted">Signed in as {me.name}. Backups and restores are run by IT on the server.</div>
-      </section>
-    </>
+    </div>
   );
 }
 
-function NumberField({ label, value, min, max, onSave }: { label: string; value: number; min: number; max: number; onSave: (v: number) => void }) {
+function NumberField({ text, label, unit, value, min, max, onSave }: { text: React.ReactNode; label: string; unit: string; value: number; min: number; max: number; onSave: (v: number) => void }) {
   const [v, setV] = useState(String(value));
+  const [bad, setBad] = useState(false);
   return (
-    <label className="field"><span className="small">{label}</span>
-      <input type="number" min={min} max={max} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { const n = Number(v); if (n !== value && n >= min && n <= max) onSave(n); else setV(String(value)); }} />
+    <label className="set-row">{text}
+      <span className="set-num"><input className="set-input" type="number" aria-label={`${label} (${unit})`} aria-invalid={bad} min={min} max={max} value={v} onChange={(e) => { setV(e.target.value); setBad(false); }}
+        onBlur={() => { const n = Number(v); if (n === value) return; if (v !== '' && Number.isInteger(n) && n >= min && n <= max) onSave(n); else setBad(true); }} />
+        <span className="small muted">{unit}</span>
+        {bad && <span className="tiny set-range">From {min} to {max}. <button type="button" className="btn link tiny" onClick={() => { setV(String(value)); setBad(false); }}>Put back {value}</button></span>}
+      </span>
     </label>
   );
 }
