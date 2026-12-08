@@ -31,7 +31,7 @@ import { today } from '../rules/dates.js';
 const Review = z.object({ pages: z.record(z.string().regex(/^\d{1,3}$/), z.object({ ok: z.boolean().optional(), dismissed: z.array(z.array(z.number()).length(4)).max(5000).optional() })).optional() });
 const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(MAX_FORM_FIELDS), workflow: Workflow.optional(), review: Review.optional() });
 /** Raised whenever the way pages are read changes, so stored readings are made again. */
-const ANALYSIS_VERSION = 1;
+const ANALYSIS_VERSION = 2;
 
 export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
