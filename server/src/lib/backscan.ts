@@ -22,7 +22,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
 import { eachPdfPage, ocrImages, closeOcr, type PdfPage, type PageImage, type PageText } from './doctext.js';
-import { shrink, inkShare, grayPng } from './png.js';
+import { shrink, grayPng } from './png.js';
 import { breathe } from './pace.js';
 import { offthread } from './offthread.js';
 import { SECTION_ORDER } from './sections.js';
@@ -224,14 +224,65 @@ export function qrIn(im: Pick<PageImage, 'gray' | 'w' | 'h'>): string | null {
   return null;
 }
 
-/** Next to no ink, ignoring the edges: 8% at the sides (punched holes, scanner edges) and 5% at the top and bottom. */
+// Where marks on a blank back come from, on paper out of a binder: staples (and the holes and dents a removed staple
+// leaves) near a corner, punched holes down a side or along the top, the shadow of the page edge in the scanner, and
+// dust. These zones are fractions of the page, the same on any scan; a back shows the staple at the other top corner,
+// and a page fed upside down at a bottom corner, so all four corners count.
+const CORNER_W = 0.2, CORNER_H = 0.15;   // a staple, or what is left of one
+const SIDE_W = 0.12, END_H = 0.08;       // punched holes: down the sides, or along the top or bottom
+const MARK_W = 0.12, MARK_H = 0.1;       // a mark in those zones is ignored only while it is small: a stamp or a note is kept
+const DUST = 3;                          // pixels (at 600 x 900): specks of dust and scanner noise
+
+/** True when (x, y), as fractions of the page from a corner, is in the corners or edges where binder marks sit. */
+export function inMarkZone(fx: number, fy: number): boolean {
+  const ex = Math.min(fx, 1 - fx), ey = Math.min(fy, 1 - fy);
+  return (ex < CORNER_W && ey < CORNER_H) || ex < SIDE_W || ey < END_H;
+}
+
+/** Next to no ink once the marks paper picks up in a binder are set aside: staples and staple holes near the corners,
+ *  punched holes along the edges, the page edge's shadow, and dust. Each dark patch on the page is looked at on its
+ *  own: one that touches the edge of the scan, or a small one wholly inside a corner or edge zone, or a speck, is
+ *  ignored. What is left must be under BLANK_INK of the page (a lone signature or a short note is more). */
 export function looksBlank(im: Pick<PageImage, 'gray' | 'w' | 'h'>): boolean {
   const s = shrink(im.gray, im.w, im.h, 600, 900);
-  const mx = Math.floor(s.w * 0.08), my = Math.floor(s.h * 0.05);
-  const inner = Buffer.alloc((s.w - 2 * mx) * (s.h - 2 * my));
-  let k = 0;
-  for (let y = my; y < s.h - my; y++) for (let x = mx; x < s.w - mx; x++) inner[k++] = s.gray[y * s.w + x] < 160 ? 0 : 255;
-  return inkShare(inner) < BLANK_INK;
+  const W = s.w, H = s.h, n = W * H;
+  const dark = new Uint8Array(n);
+  for (let i = 0; i < n; i++) dark[i] = s.gray[i] < 160 ? 1 : 0;
+  const seen = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  let ink = 0;
+  for (let i = 0; i < n; i++) {
+    if (!dark[i] || seen[i]) continue;
+    // One dark patch (8-connected): its size and the box round it.
+    let top = 0, area = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
+    stack[top++] = i; seen[i] = 1;
+    while (top) {
+      const j = stack[--top];
+      const x = j % W, y = (j - x) / W;
+      area++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const k = yy * W + xx;
+        if (dark[k] && !seen[k]) { seen[k] = 1; stack[top++] = k; }
+      }
+    }
+    if (area <= DUST) continue;
+    if (x0 === 0 || y0 === 0 || x1 === W - 1 || y1 === H - 1) continue;              // the page edge, or its shadow
+    const small = (x1 - x0 + 1) <= W * MARK_W && (y1 - y0 + 1) <= H * MARK_H;
+    const zoned = inMarkZone(x0 / W, y0 / H) && inMarkZone(x1 / W, y1 / H) && inMarkZone(x0 / W, y1 / H) && inMarkZone(x1 / W, y0 / H)
+      && inMarkZone((x0 + x1) / 2 / W, (y0 + y1) / 2 / H);
+    if (small && zoned) continue;                                                     // a staple, or a punched hole
+    ink += area;
+  }
+  return ink / n < BLANK_INK;
+}
+
+/** Words that say a page has something written on it: three letters or digits together, outside the corners and
+ *  edges. OCR reads a staple or a punched hole as stray marks ("|", "'", "ii"), which say nothing. */
+export function realWords(t: Pick<PageText, 'w' | 'h' | 'words'>): number {
+  return t.words.filter((w) => /[\p{L}\p{N}]{3}/u.test(w.t) && !inMarkZone((w.x + w.w / 2) / t.w, (w.y + w.h / 2) / t.h)).length;
 }
 
 export async function readPage(p: PdfPage, o: { ocr?: boolean } = {}): Promise<ReadPage> {
@@ -257,7 +308,8 @@ export async function readPage(p: PdfPage, o: { ocr?: boolean } = {}): Promise<R
   if (sep) return { kind: sep.kind, sep, thumb };                   // the printed code, when the QR code was unreadable
   // A page is blank only when its picture was seen and is empty. A scan that could not be decoded is kept as a page
   // to check, so nothing on paper is ever dropped as a blank back.
-  if (!r.words.length && !imgs.undecoded && (!big || looksBlank(big))) return { kind: 'blank', thumb };
+  // Stray marks OCR read off a staple or a punched hole don't count as writing (realWords).
+  if (!realWords({ w: p.w, h: p.h, words: r.words }) && !imgs.undecoded && (!big || looksBlank(big))) return { kind: 'blank', thumb };
   return { kind: 'content', text: { w: p.w, h: p.h, source: r.words.length ? 'ocr' : 'none', words: r.words }, confidence: r.confidence, thumb };
 }
 
@@ -306,10 +358,10 @@ export function makeBatchFiles(dataDir: string, key: Buffer) {
 }
 export type BatchFiles = ReturnType<typeof makeBatchFiles>;
 
-export function createBatch(db: DB, files: BatchFiles, o: { filename: string; data: Buffer; pilotId: number | null; uploadedBy: number }) {
+export function createBatch(db: DB, files: BatchFiles, o: { filename: string; data: Buffer; pilotId: number | null; uploadedBy: number; duplex?: Duplex | null }) {
   return db.transaction(() => {
-    const id = Number(db.prepare(`INSERT INTO backscan_batches (filename, size, sha256, state, pilot_id, uploaded_by, created_at) VALUES (?,?,?,'reading',?,?,?)`)
-      .run(o.filename, o.data.length, sha256(o.data), o.pilotId, o.uploadedBy, nowIso()).lastInsertRowid);
+    const id = Number(db.prepare(`INSERT INTO backscan_batches (filename, size, sha256, state, pilot_id, uploaded_by, created_at, duplex) VALUES (?,?,?,'reading',?,?,?,?)`)
+      .run(o.filename, o.data.length, sha256(o.data), o.pilotId, o.uploadedBy, nowIso(), o.duplex ? JSON.stringify(o.duplex) : null).lastInsertRowid);
     files.put(id, o.data);
     return id;
   })();
@@ -324,11 +376,127 @@ export function removeBatch(db: DB, files: BatchFiles, id: number) {
   files.remove(id);
 }
 
+// ---------- Double-sided paper scanned in two passes ----------
+// A feeder that scans one side at a time: the stack is scanned face up (the fronts), turned over as a whole and
+// scanned again (the backs). The backs come out last sheet first. The scan is kept as uploaded, fronts first then
+// backs (two files are joined into one, fronts first); the order of reading is worked out here, never written into
+// the file, so the pairing can be changed after the pages are read without scanning again.
+//   reversed:  F1 B(n) F2 B(n-1) ...  (the stack turned over: the usual way)
+//   in_order:  F1 B1 F2 B2 ...         (the backs rescanned in the same order, e.g. after re-sorting them by hand)
+// Nothing is split into documents until an administrator has looked at the pairs and confirmed them.
+export type BacksOrder = 'reversed' | 'in_order';
+export interface Duplex {
+  fronts: number | null;   // how many of the scan's pages are fronts (pages 1..fronts); null until read, for one file
+  backs: BacksOrder;
+  confirmed: boolean;      // the pairing was checked: the scan is split into documents
+  combined: boolean;       // uploaded as one file (fronts then backs), so where the backs start can be changed
+  suggested?: BacksOrder;  // the order the separator sheets' blank backs line up with, when they say
+}
+export interface Sheet { sheet: number; front: number | null; back: number | null }
+
+export function parseDuplex(s: string | null | undefined): Duplex | null {
+  if (!s) return null;
+  try { const d = JSON.parse(s); return d && typeof d === 'object' ? d as Duplex : null; } catch { return null; }
+}
+
+/** The physical sheets of a two-pass scan of `total` pages, in the order of the paper. Backs left over when the two
+ *  passes have different page counts come last, as sheets with no front (and fronts with no back have back null). */
+export function duplexSheets(total: number, d: { fronts: number | null; backs: BacksOrder }): Sheet[] {
+  const F = Math.max(0, Math.min(total, d.fronts ?? Math.ceil(total / 2)));
+  const B = total - F;
+  const out: Sheet[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < F; i++) {
+    const j = d.backs === 'reversed' ? B - 1 - i : i;
+    const back = j >= 0 && j < B ? F + 1 + j : null;
+    if (back) used.add(j);
+    out.push({ sheet: i + 1, front: i + 1, back });
+  }
+  const left = [...Array(B).keys()].filter((j) => !used.has(j));
+  if (d.backs === 'reversed') left.reverse();
+  for (const j of left) out.push({ sheet: out.length + 1, front: null, back: F + 1 + j });
+  return out;
+}
+
+/** The scan's page numbers in the order of the paper: front, back, front, back... for a two-pass scan. */
+export function pageOrder(total: number, d: Duplex | null): number[] {
+  if (!d) return Array.from({ length: total }, (_, i) => i + 1);
+  return duplexSheets(total, d).flatMap((s) => [s.front, s.back].filter((n): n is number => n != null));
+}
+
+type PageKind = { n: number; kind: ReadPage['kind']; words: number };
+const isSep = (k: string | undefined) => k === 'pilot' || k === 'section' || k === 'break';
+
+/** The backs of separator sheets in this pairing: left out of the documents (they are printed one-sided, so a back
+ *  is blank, or shows the sheet through the paper). Still listed with the pages left out, to put back if needed. */
+export function separatorBacks(sheets: Sheet[], kinds: Map<number, PageKind>): Set<number> {
+  const out = new Set<number>();
+  for (const s of sheets) if (s.front != null && s.back != null && isSep(kinds.get(s.front)?.kind) && !isSep(kinds.get(s.back)?.kind)) out.add(s.back);
+  return out;
+}
+
+/** Which way round the backs are, judged by the separator sheets: their backs are blank, and a separator's back is
+ *  never another separator. Null when the sheets don't tell (no separators, or both ways fit as well). */
+export function suggestBacks(total: number, fronts: number | null, kinds: Map<number, PageKind>): BacksOrder | null {
+  const score = (backs: BacksOrder) => {
+    let s = 0;
+    for (const sh of duplexSheets(total, { fronts, backs })) {
+      if (sh.front == null || sh.back == null || !isSep(kinds.get(sh.front)?.kind)) continue;
+      const b = kinds.get(sh.back);
+      if (!b) continue;
+      if (isSep(b.kind)) s -= 2;
+      else if (b.kind === 'blank' || b.words === 0) s += 1;
+      else s -= 1;
+    }
+    return s;
+  };
+  const r = score('reversed'), o = score('in_order');
+  if (r === o) return null;
+  return r > o ? 'reversed' : 'in_order';
+}
+
+/** After the pages of a two-pass scan are read: where the backs start (for one file), and the way round the
+ *  separator sheets say. The administrator still checks the pairs before anything is split. */
+export function settleDuplex(db: DB, batchId: number, total: number) {
+  const row = db.prepare('SELECT duplex FROM backscan_batches WHERE id = ?').get(batchId) as { duplex: string | null };
+  const d = parseDuplex(row.duplex);
+  if (!d || d.confirmed) return;
+  if (d.fronts == null || d.fronts > total) d.fronts = Math.ceil(total / 2);
+  const kinds = new Map((db.prepare('SELECT n, kind, words FROM backscan_pages WHERE batch_id = ?').all(batchId) as PageKind[]).map((p) => [p.n, p]));
+  const s = suggestBacks(total, d.fronts, kinds);
+  if (s) { d.suggested = s; d.backs = s; } else delete d.suggested;
+  db.prepare('UPDATE backscan_batches SET duplex = ? WHERE id = ?').run(JSON.stringify(d), batchId);
+}
+
+/** Two scans of the same stack (fronts, then the backs) as one PDF, fronts first. The pages are copied unchanged. */
+export async function joinScans(fronts: Buffer, backs: Buffer): Promise<{ pdf: Buffer; fronts: number; backs: number }> {
+  const out = await PDFDocument.create();
+  out.setCreator('Pilot Binder (two-pass double-sided scan: fronts, then backs)');
+  const counts: number[] = [];
+  for (const data of [fronts, backs]) {
+    const src = await PDFDocument.load(data, { updateMetadata: false });
+    const pages = await out.copyPages(src, src.getPageIndices());
+    for (const p of pages) out.addPage(p);
+    counts.push(pages.length);
+  }
+  return { pdf: Buffer.from(await out.save()), fronts: counts[0], backs: counts[1] };
+}
+
 // ---------- Splitting into documents ----------
-/** Replaces the batch's proposed documents with a fresh proposal from its pages. Filed ones are kept. */
+/** Replaces the batch's proposed documents with a fresh proposal from its pages. Filed ones are kept. A two-pass
+ *  double-sided scan is split only once its pairing is confirmed, and in the order of the paper. */
 export function proposeParts(db: DB, batchId: number): number {
-  const batch = db.prepare('SELECT pilot_id FROM backscan_batches WHERE id = ?').get(batchId) as { pilot_id: number | null };
-  const pages = db.prepare('SELECT n, kind, pilot_id, section_id FROM backscan_pages WHERE batch_id = ? ORDER BY n').all(batchId) as { n: number; kind: ReadPage['kind']; pilot_id: number | null; section_id: number | null }[];
+  const batch = db.prepare('SELECT pilot_id, pages AS total, duplex FROM backscan_batches WHERE id = ?').get(batchId) as { pilot_id: number | null; total: number | null; duplex: string | null };
+  const duplex = parseDuplex(batch.duplex);
+  if (duplex && !duplex.confirmed) {
+    db.prepare("DELETE FROM backscan_parts WHERE batch_id = ? AND state = 'proposed'").run(batchId);
+    return 0;
+  }
+  const rows = db.prepare('SELECT n, kind, pilot_id, section_id, words FROM backscan_pages WHERE batch_id = ? ORDER BY n').all(batchId) as { n: number; kind: ReadPage['kind']; pilot_id: number | null; section_id: number | null; words: number }[];
+  const byN = new Map(rows.map((r) => [r.n, r]));
+  const total = Math.max(batch.total ?? 0, rows.length ? rows[rows.length - 1].n : 0);
+  const pages = pageOrder(total, duplex).map((n) => byN.get(n)).filter((r): r is (typeof rows)[number] => !!r);
+  const sepBacks = duplex ? separatorBacks(duplexSheets(total, duplex), byN) : new Set<number>();
   const filed = new Set((db.prepare("SELECT pages FROM backscan_parts WHERE batch_id = ? AND state <> 'proposed'").all(batchId) as { pages: string }[]).flatMap((r) => JSON.parse(r.pages) as number[]));
   const pilotOk = db.prepare('SELECT 1 FROM pilots WHERE id = ?');
   const sectionOk = db.prepare('SELECT 1 FROM sections WHERE id = ?');
@@ -345,7 +513,7 @@ export function proposeParts(db: DB, batchId: number): number {
       if (pg.kind === 'section') { pilot = pilotOf(pg.pilot_id); section = pg.section_id != null && sectionOk.get(pg.section_id) ? pg.section_id : null; }
       continue;
     }
-    if (pg.kind === 'blank' || filed.has(pg.n)) continue;
+    if (pg.kind === 'blank' || sepBacks.has(pg.n) || filed.has(pg.n)) continue;
     if (!cur) { cur = { pilot, section, pages: [] }; parts.push(cur); }
     cur.pages.push(pg.n);
   }
@@ -410,6 +578,8 @@ export function startBackscanWorker(deps: { db: DB; key: Buffer; files: BatchFil
         db.prepare("UPDATE backscan_batches SET state = 'failed', pages = ?, last_error = ? WHERE id = ?").run(total, `It has ${total} pages; at most ${BATCH_MAX_PAGES} can be read at once. Scan it in smaller parts.`, b.id);
         return true;
       }
+      db.prepare('UPDATE backscan_batches SET pages = ? WHERE id = ?').run(total, b.id);
+      settleDuplex(db, b.id, total);
       const parts = proposeParts(db, b.id);
       db.prepare("UPDATE backscan_batches SET state = 'ready', pages = ?, read_at = ?, last_error = NULL WHERE id = ?").run(total, nowIso(), b.id);
       deps.log?.info({ batchId: b.id, pages: total, documents: parts }, 'back-scan read');

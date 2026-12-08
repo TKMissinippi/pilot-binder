@@ -7,16 +7,23 @@ import type { Section, TrainingItem } from '../types';
 interface Batch {
   id: number; filename: string; size: number; pages: number | null; read_pages: number; state: 'reading' | 'ready' | 'failed' | 'done';
   pilot_id: number | null; pilot: string | null; last_error: string | null; created_at: string; read_at: string | null;
-  uploaded_by?: string; documents?: number; to_confirm?: number; kept_until?: string | null;
+  uploaded_by?: string; documents?: number; to_confirm?: number; kept_until?: string | null; duplex?: Duplex | null;
 }
-interface Page { n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; pilot_id: number | null; section_id: number | null; words: number; confidence?: number | null; thumb: boolean }
+/** Paper scanned double-sided in two passes: the fronts, then the stack turned over and the backs. */
+interface Duplex { fronts: number | null; backs: 'reversed' | 'in_order'; confirmed: boolean; combined: boolean; suggested?: 'reversed' | 'in_order' }
+interface Sheet { sheet: number; front: number | null; back: number | null }
+interface Page {
+  n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; pilot_id: number | null; section_id: number | null; words: number; confidence?: number | null; thumb: boolean;
+  pos: number;                                   // place in the order of the paper (the scan's page order, unless two-pass double-sided)
+  sheet?: number; side?: 'front' | 'back'; separator_back?: boolean;
+}
 interface DateHit { date: string; line: string }
 interface Part {
   id: number; seq: number; pages: number[]; state: 'proposed' | 'filed' | 'skipped'; pilot_id: number | null; pilot: string | null; section_id: number | null; section: string | null;
   document_id: number | null; preview: string;
   suggest?: { item: { id: number; name: string; sure: boolean; noLongerRequired?: boolean } | null; sectionId: number | null; otherSection?: boolean; pilot?: { id: number; name: string } | null; expiry: DateHit | null; issued: DateHit | null };
 }
-interface Detail { batch: Batch; pages: Page[]; parts: Part[] }
+interface Detail { batch: Batch; pages: Page[]; parts: Part[]; sheets?: Sheet[] }
 interface PilotLite { id: number; name: string; status: string }
 
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0)} MB`;
@@ -29,6 +36,7 @@ export function Backscan({ path }: { path: string }) {
 }
 
 function stateText(b: Batch) {
+  if (b.state === 'ready' && b.duplex && !b.duplex.confirmed) return 'Check the fronts and backs are paired right';
   if (b.state === 'reading') return b.pages ? `Reading page ${b.read_pages} of ${b.pages}` : 'Waiting to be read';
   if (b.state === 'failed') return `Could not be read: ${b.last_error ?? 'unknown error'}`;
   if (b.state === 'done') return `Finished: everything filed or skipped${b.kept_until ? `. The upload is kept until ${fmt(b.kept_until.slice(0, 10))}, so a skip can still be undone` : ''}`;
@@ -88,7 +96,7 @@ function BatchList() {
         </section>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
           <h2>2. Upload the scan</h2>
-          <p className="small muted" style={{ margin: 0 }}>One PDF, up to 300 MB. 200 to 300 dpi, greyscale or black and white; double-sided is fine, blank backs are left out.</p>
+          <p className="small muted" style={{ margin: 0 }}>One PDF, up to 300 MB. 200 to 300 dpi, greyscale or black and white. Double-sided pages: scan both sides in one pass (the copier's 2-sided setting), with one-sided pages mixed in. Blank backs are left out, staple marks and punched holes and all; turn off the copier's own blank-page skipping.</p>
           <label className="field"><span>Pilot, if the scan has no pilot sheet</span>
             <select value={uploadPilot} onChange={(e) => setUploadPilot(e.target.value)} aria-label="Pilot for the scan">
               <option value="">From the pilot sheet in the scan</option>
@@ -132,7 +140,8 @@ function Thumb({ batchId, page, children }: { batchId: number; page: Page; child
   return (
     <figure className={`thumb k-${page.kind}`}>
       {page.thumb ? <img src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt={`Page ${page.n}`} loading="lazy" /> : <div className="thumb-none">{page.words ? 'Text page' : 'No picture'}</div>}
-      <figcaption>p. {page.n}{SEP_LABEL[page.kind] ? ` · ${SEP_LABEL[page.kind]}` : ''}</figcaption>
+      <figcaption>{page.sheet ? `Sheet ${page.sheet} ${page.side}` : `p. ${page.n}`}{page.separator_back && page.kind !== 'blank' ? ' · Back of a separator sheet' : SEP_LABEL[page.kind] ? ` · ${SEP_LABEL[page.kind]}` : ''}</figcaption>
+      {page.separator_back && page.kind !== 'blank' && page.words > 0 && <span className="thumb-warn" title="The back of a separator sheet is left out, but text was read on this one. Check it.">Has text: check it</span>}
       {hardToRead(page) && <span className="thumb-warn" title="The text on this page could not be read clearly. Check the picture, and open the PDF if it looks wrong.">Hard to read: check it</span>}
       {children}
     </figure>
@@ -148,7 +157,11 @@ function BatchPage({ id }: { id: number }) {
   const { busy, err, run } = useAction();
   if (!d.data || !pilots.data || !sections.data || !items.data) return <Loading error={d.error ?? pilots.error ?? sections.error ?? items.error} />;
   const { batch, pages, parts } = d.data;
+  if (batch.duplex && !batch.duplex.confirmed && batch.state === 'ready') return <Pairing detail={d.data} onChanged={d.reload} flash={flash} setFlash={setFlash} />;
   const byN = new Map(pages.map((p) => [p.n, p]));
+  // Pages are compared by their place in the paper, not their number in the scan (they differ for a two-pass scan).
+  const posOf = (n: number) => byN.get(n)?.pos ?? n;
+  const firstPos = (p: { pages: number[] }) => Math.min(...p.pages.map(posOf));
   const proposed = parts.filter((p) => p.state === 'proposed');
   const inPart = new Set(parts.flatMap((p) => p.pages));
   const leftOut = pages.filter((p) => (p.kind === 'blank' || p.kind === 'content') && !inPart.has(p.n));
@@ -156,7 +169,7 @@ function BatchPage({ id }: { id: number }) {
   const canEdit = batch.state === 'ready';
   /** The section sheet this document's section came from: the last separator before its first page, if a section sheet. */
   const sheetFor = (p: Part) => {
-    const before = separators.filter((x) => x.n < Math.min(...p.pages)).pop();
+    const before = separators.filter((x) => x.pos < firstPos(p)).pop();
     return before && before.kind === 'section' && before.section_id === p.section_id ? before : null;
   };
 
@@ -173,8 +186,9 @@ function BatchPage({ id }: { id: number }) {
     const x = draft();
     // Into the document just before it in the scan, or a new one if there is none.
     let best = -1;
-    x.forEach((p, i) => { if (Math.min(...p.pages) < n && (best < 0 || Math.min(...p.pages) > Math.min(...x[best].pages))) best = i; });
-    if (best >= 0) x[best].pages = [...x[best].pages, n].sort((a, b) => a - b);
+    const at = posOf(n);
+    x.forEach((p, i) => { if (firstPos(p) < at && (best < 0 || firstPos(p) > firstPos(x[best]))) best = i; });
+    if (best >= 0) x[best].pages = [...x[best].pages, n].sort((a, b) => posOf(a) - posOf(b));
     else x.unshift({ pages: [n], pilotId: batch.pilot_id, sectionId: null });
     void save(x, `Page ${n} put back.`);
   };
@@ -200,6 +214,11 @@ function BatchPage({ id }: { id: number }) {
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
+      {batch.duplex && (
+        <p className="small muted">Double-sided, scanned in two passes: paired with the backs {batch.duplex.backs === 'reversed' ? 'reversed (the stack turned over)' : 'in the same order as the fronts'}.
+          {canEdit && !parts.some((p) => p.state !== 'proposed') && <> <button className="btn small" disabled={busy} onClick={async () => { const ok = await run(() => api.put(`/backscan/${id}/pairing`, { confirmed: false })); if (ok) d.reload(); }}>Check the pairs again</button></>}
+        </p>
+      )}
       {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue with the dates filled in, and count once approved (by someone else, unless Access levels let you approve your own entries). They are marked as from the paper binder.</p>}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
@@ -230,7 +249,7 @@ function BatchPage({ id }: { id: number }) {
       {leftOut.length > 0 && (
         <section className="card">
           <h2>Left out</h2>
-          <p className="small muted" style={{ marginTop: 4 }}>Pages taken for blank backs, or left out by hand. Put one back if it belongs to a document.</p>
+          <p className="small muted" style={{ marginTop: 4 }}>Pages taken for blank backs{batch.duplex ? ', the backs of separator sheets,' : ''} or left out by hand. Put one back if it belongs to a document.</p>
           <div className="thumbs">{leftOut.map((pg) => (
             <Thumb key={pg.n} batchId={id} page={pg}>{canEdit && <button className="btn small" disabled={busy} onClick={() => putBack(pg.n)}>Put back</button>}</Thumb>
           ))}</div>
@@ -357,4 +376,89 @@ function PartCard(props: {
 /** Beside a box filled in from what was read on the page, until it is changed. */
 function Suggested({ guess }: { guess?: boolean }) {
   return <span className={`suggested-tag${guess ? ' guess' : ''}`} title={guess ? 'A guess from one word on the page. Check it before filing.' : 'Read from the document. Check it against the paper.'}>{guess ? 'Guess: check it' : 'Suggested'}</span>;
+}
+
+/** A two-pass double-sided scan, before it is split: each sheet of paper with its front and back, to check the
+ *  pairing (and which way round the backs are) against the paper. Nothing is split until it is confirmed. */
+function Pairing({ detail, onChanged, flash, setFlash }: { detail: Detail; onChanged: () => void; flash: string | null; setFlash: (m: string | null) => void }) {
+  const { batch, pages } = detail;
+  const d = batch.duplex!;
+  const sheets = detail.sheets ?? [];
+  const byN = new Map(pages.map((p) => [p.n, p]));
+  const total = batch.pages ?? pages.length;
+  const F = d.fronts ?? Math.ceil(total / 2);
+  const B = total - F;
+  const [frontsInput, setFrontsInput] = useState(String(F));
+  const { busy, err, run } = useAction();
+  const save = async (body: object, msg?: string) => { const ok = await run(() => api.put(`/backscan/${batch.id}/pairing`, body)); if (ok) { if (msg) setFlash(msg); onChanged(); } return ok; };
+  const isSep = (p?: Page) => !!p && (p.kind === 'pilot' || p.kind === 'section' || p.kind === 'break');
+  // Signs that a pair is wrong: a separator sheet's back with something on it, or a back that is itself a separator.
+  const trouble = sheets.filter((s) => {
+    const f = s.front != null ? byN.get(s.front) : undefined, b = s.back != null ? byN.get(s.back) : undefined;
+    return isSep(b) || (isSep(f) && b && b.kind !== 'blank');
+  }).map((s) => s.sheet);
+  const dropped = pages.filter((p) => p.side === 'back' && (p.kind === 'blank' || p.separator_back)).length;
+  async function discard() {
+    if (!confirm(`Throw away ${batch.filename}? Nothing from it has been filed.`)) return;
+    const ok = await run(() => api.del(`/backscan/${batch.id}`));
+    if (ok) navigate('/backscan');
+  }
+  return (
+    <>
+      <a className="small" href="/backscan" onClick={(e) => { e.preventDefault(); navigate('/backscan'); }}>‹ All scans</a>
+      <div className="row between">
+        <div><h1>{batch.filename}</h1><div className="muted small">{total} pages · double-sided, scanned in two passes{batch.pilot ? ` · uploaded for ${batch.pilot}` : ''}</div></div>
+        <button className="btn danger" disabled={busy} onClick={discard}>Throw away this scan</button>
+      </div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      <section className="card col" aria-label="Pairing">
+        <h2 style={{ margin: 0 }}>Check the fronts and backs</h2>
+        <p className="small muted" style={{ margin: 0 }}>Each row is one sheet of paper: its front, then its back. Nothing is split into documents until you say the pairs are right. Blank backs and the backs of separator sheets are left out (shown faded), and can be put back later.</p>
+        <div className="small"><b>{F}</b> front{F === 1 ? '' : 's'} and <b>{B}</b> back{B === 1 ? '' : 's'} · {dropped} back{dropped === 1 ? '' : 's'} left out as blank</div>
+        {F !== B && (
+          <div className="flash warn" role="alert">
+            <span><b>The two passes don’t match: {F} fronts but {B} backs.</b> A sheet was probably missed, or two went through together, in one of the passes, so some pairs below are wrong. The safest fix is to scan both passes again. If every pair below matches the paper, you can carry on.</span>
+          </div>
+        )}
+        {trouble.length > 0 && F === B && (
+          <div className="flash warn" role="alert">Sheet{trouble.length === 1 ? '' : 's'} {trouble.slice(0, 8).join(', ')}{trouble.length > 8 ? '…' : ''} look{trouble.length === 1 ? 's' : ''} wrongly paired: a separator sheet’s back should be blank. Look at {trouble.length === 1 ? 'it' : 'them'} below, and try the other order.</div>
+        )}
+        <fieldset className="sides" aria-label="Order of the backs">
+          <legend className="small"><b>The backs were scanned…</b></legend>
+          <label className="check small"><input type="radio" name="backs" checked={d.backs === 'reversed'} disabled={busy} onChange={() => void save({ backs: 'reversed' })} />
+            <span>After turning the whole stack over: last sheet first <span className="muted">(the usual way)</span></span></label>
+          <label className="check small"><input type="radio" name="backs" checked={d.backs === 'in_order'} disabled={busy} onChange={() => void save({ backs: 'in_order' })} />
+            <span>In the same order as the fronts: first sheet first</span></label>
+          {d.suggested && <div className="tiny muted">{d.suggested === 'reversed' ? 'Last sheet first' : 'Same order as the fronts'} fits the separator sheets’ blank backs, so it was picked for you.</div>}
+        </fieldset>
+        {d.combined && (
+          <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label className="field" style={{ margin: 0 }}><span>How many pages are fronts (the first pass)</span>
+              <input type="number" min={1} max={total - 1} value={frontsInput} onChange={(e) => setFrontsInput(e.target.value)} style={{ width: 120 }} /></label>
+            <button className="btn" disabled={busy || Number(frontsInput) === F || !(Number(frontsInput) >= 1 && Number(frontsInput) < total)} onClick={() => void save({ fronts: Number(frontsInput) }, 'Saved where the backs start.')}>Save</button>
+            <span className="tiny muted">The backs start at page {F + 1} of the file.</span>
+          </div>
+        )}
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn primary" disabled={busy} onClick={() => void save({ confirmed: true }, 'Paired. Now check and file each document.')}>The pairs are right: split into documents</button>
+        </div>
+      </section>
+      <section className="card" aria-label="Sheets">
+        <div className="pairs">
+          {sheets.map((s) => {
+            const f = s.front != null ? byN.get(s.front) : undefined, b = s.back != null ? byN.get(s.back) : undefined;
+            const bad = trouble.includes(s.sheet);
+            return (
+              <div key={s.sheet} className={`pair${bad ? ' bad' : ''}`} aria-label={`Sheet ${s.sheet}`}>
+                <div className="pair-n">Sheet {s.sheet}{bad && <div className="tiny warn-text">Check</div>}</div>
+                {f ? <Thumb batchId={batch.id} page={f} /> : <div className="pair-missing small muted">No front</div>}
+                {b ? <div className={b.kind === 'blank' || b.separator_back ? 'faded' : undefined}><Thumb batchId={batch.id} page={b} /></div> : <div className="pair-missing small muted">No back: {F > B ? 'more fronts than backs' : 'missing'}</div>}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </>
+  );
 }

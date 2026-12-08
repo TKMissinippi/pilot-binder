@@ -177,6 +177,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'GET /api/backscan/:id/pages/:n/thumb',
     'DELETE /api/backscan/:id',
     'PUT /api/backscan/:id/parts',
+    'PUT /api/backscan/:id/pairing',
     'GET /api/backscan/parts/:id/pdf',
     'POST /api/backscan/parts/:id/file',
     'POST /api/backscan/parts/:id/skip',
