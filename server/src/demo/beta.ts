@@ -126,7 +126,8 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
 
   app.addHook('onRequest', async (req, reply) => {
     const p = req.url.split('?')[0];
-    if (OPEN.includes(p) || hasPass(req)) return;
+    // AeroStudies' System Callbacks can't type the access code. All they can do is start a sync (aerostudies/routes.ts).
+    if (OPEN.includes(p) || (req.method === 'POST' && p === '/api/integrations/aerostudies/callback') || hasPass(req)) return;
     if (req.method === 'GET' && !p.startsWith('/api/')) return reply.redirect(`/beta/access?next=${encodeURIComponent(req.url)}`);
     // The header tells the apps to reload, which takes them to the access page (the cookie lapsed or the code changed).
     return reply.code(401).header('x-pb-beta-gate', '1').send({ error: 'This beta needs its access code. Open the beta link in your browser first.' });

@@ -35,7 +35,8 @@ export interface AeroCompletion {
 export interface AeroAdapter {
   /** What the server has been given (never the values themselves). */
   setup(): { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; found: Record<string, string>; shapes: Record<string, string> };
-  register(o: { companyName: string; applicationName: string; redirectUri: string }): Promise<AeroClient>;
+  /** Asks for AeroStudies' System Callbacks too (sent to redirectUri); callbacks says whether AeroStudies took that. */
+  register(o: { companyName: string; applicationName: string; redirectUri: string }): Promise<AeroClient & { callbacks?: boolean }>;
   authorizeUrl(client: AeroClient, redirectUri: string, state: string): string;
   exchangeCode(client: AeroClient, code: string, redirectUri: string): Promise<AeroTokens>;
   refresh(client: AeroClient, refreshToken: string): Promise<AeroTokens>;
@@ -57,7 +58,7 @@ export interface AeroConfig {
   baseUrl: string;             // PB_AEROSTUDIES_URL, default https://ascent.aerostudies.com
   apiUrls: string[];           // PB_AEROSTUDIES_API_URL, or tried in turn: {url}/api, {url}
   paths: Paths;
-  syncMinutes: number;         // PB_AEROSTUDIES_SYNC_MINUTES, default 10
+  syncMinutes: number;         // PB_AEROSTUDIES_SYNC_MINUTES, default 2 (1 at the least)
 }
 
 export interface Paths { listModules: string[]; listTraining: string[]; certificate: string[] }
@@ -80,7 +81,7 @@ export function loadAeroConfig(): AeroConfig {
   }
   // https only (plain http is accepted for this computer itself, for trying it against a local stand-in).
   for (const u of [baseUrl, env('PB_AEROSTUDIES_API_URL')]) if (u && !/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(u)) throw new Error('AeroStudies addresses must start with https://');
-  const minutes = Number(env('PB_AEROSTUDIES_SYNC_MINUTES') ?? 10);
+  const minutes = Number(env('PB_AEROSTUDIES_SYNC_MINUTES') ?? 2);
   const apiUrl = env('PB_AEROSTUDIES_API_URL')?.replace(/\/+$/, '');
   return {
     apiId: env('PB_AEROSTUDIES_API_ID'),
@@ -89,7 +90,7 @@ export function loadAeroConfig(): AeroConfig {
     baseUrl,
     apiUrls: apiUrl ? [apiUrl] : [`${baseUrl}/api`, baseUrl],
     paths,
-    syncMinutes: Number.isFinite(minutes) && minutes >= 5 ? Math.min(minutes, 24 * 60) : 10,
+    syncMinutes: Number.isFinite(minutes) && minutes >= 1 ? Math.min(Math.round(minutes), 24 * 60) : 2,
   };
 }
 
@@ -218,21 +219,32 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     async register(o) {
       if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
       if (!cfg.apiId) throw new AeroError('The AeroStudies API Access ID has not been added to the server settings yet.');
-      const params = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri, callbackEnabled: 'false' };
+      // callbackEnabled=true: AeroStudies' System Callbacks then call the redirect_uri ("URI for receiving OAuth and
+      // other API calls") when something happens, such as a course finished, and the binder syncs at once. If
+      // AeroStudies refuses callbacks, it is registered without them and the binder still checks every 2 minutes.
+      const params = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri };
       // AeroStudies documents this call's body as "formdata". A urlencoded form is tried first (like every other call);
       // if their server fails on it (5xx) or refuses its type, it is sent again as multipart/form-data.
-      let b: any;
-      try { b = unwrap(await call(`${cfg.baseUrl}/oauth/register`, params)); } catch (e) {
-        if (!(e instanceof AeroError) || e.expired || !((e.status ?? 0) >= 500 || e.status === 415 || e.status === 400)) throw e;
-        try { b = unwrap(await call(`${cfg.baseUrl}/oauth/register`, params, undefined, { multipart: true })); } catch (e2) {
-          if (e2 instanceof AeroError && !e2.expired) throw new AeroError(`${e2.message} (sent both as a form and as form-data)`, e2.status);
-          throw e2;
+      const send = async (p: Record<string, string>) => {
+        try { return unwrap(await call(`${cfg.baseUrl}/oauth/register`, p)); } catch (e) {
+          if (!(e instanceof AeroError) || e.expired || !((e.status ?? 0) >= 500 || e.status === 415 || e.status === 400)) throw e;
+          try { return unwrap(await call(`${cfg.baseUrl}/oauth/register`, p, undefined, { multipart: true })); } catch (e2) {
+            if (e2 instanceof AeroError && !e2.expired) throw new AeroError(`${e2.message} (sent both as a form and as form-data)`, e2.status);
+            throw e2;
+          }
         }
+      };
+      let callbacks = true;
+      let b: any;
+      try { b = await send({ ...params, callbackEnabled: 'true' }); } catch (e) {
+        if (!(e instanceof AeroError) || e.expired || ![400, 422].includes(e.status ?? 0)) throw e;
+        callbacks = false;
+        b = await send({ ...params, callbackEnabled: 'false' });
       }
       const clientId = pick(b, 'client_id', 'clientId', 'clientID');
       const clientSecret = pick(b, 'client_secret', 'clientSecret');
       if (!clientId || !clientSecret) throw new AeroError(`AeroStudies accepted the request but sent no client id and secret (it sent: ${describeShape(b)}). Ask AeroStudies how the binder should get them (docs/AEROSTUDIES.md).`);
-      return { clientId: String(clientId), clientSecret: String(clientSecret) };
+      return { clientId: String(clientId), clientSecret: String(clientSecret), callbacks };
     },
     authorizeUrl(client, redirectUri, state) {
       const u = new URL(`${cfg.baseUrl}/oauth/authorize`);

@@ -7,7 +7,7 @@ import { guard, HttpError } from '../../routes/util.js';
 import { nowIso } from '../../db/db.js';
 import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
-import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
+import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
@@ -36,6 +36,28 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
   const deps = () => aeroDeps(ctx);
   const base = '/integrations/aerostudies';
 
+  // AeroStudies' System Callbacks: AeroStudies calls the redirect address when something happens (a course finished).
+  // No session and no cross-site header (app.ts and the beta gate let this one POST through): AeroStudies has none
+  // of ours and documents no signature. So nothing in the call is used: it only makes the binder sync now, reading
+  // from AeroStudies over its own approved connection, and a forged call can't put anything in a binder. Answered at
+  // once (the sync runs after), limited to 60 a minute, and the syncs it starts are merged into one at a time.
+  await app.register(async (inbound) => {
+    inbound.removeAllContentTypeParsers();
+    inbound.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 256 * 1024 }, (req, body, done) => {
+      const text = String(body ?? '');
+      const type = String(req.headers['content-type'] ?? '');
+      try {
+        done(null, /json/i.test(type) || /^\s*[{[]/.test(text) ? JSON.parse(text) : /urlencoded/i.test(type) ? Object.fromEntries(new URLSearchParams(text)) : text);
+      } catch { done(null, text); }
+    });
+    inbound.post(`${base}/callback`, { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+      const c = noteEvent(db, req.body);
+      if (!c || c.status === 'disconnected') return reply.code(404).send({ error: 'Not set up.' });
+      if (c.status === 'connected') syncSoon(deps(), req.log);
+      return { ok: true };
+    });
+  });
+
   app.get(base, async (req) => {
     g.allow(req, 'settings.manage');
     const d = deps();
@@ -57,7 +79,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
       LEFT JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id LEFT JOIN pilots p ON p.id = pp.pilot_id
       WHERE x.connection_id = ? ORDER BY x.updated_at DESC, x.id DESC LIMIT 300`).all(c.id);
     const { client_enc: _c, tokens_enc: _t, state_hash: _s, state_user: _u, cursor: _k, ...connection } = c;
-    return { setup, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, people, completions, items, pilots };
+    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, people, completions, items, pilots };
   });
 
   // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.

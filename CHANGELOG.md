@@ -9,6 +9,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
 - **The Can/Cannot text follows the setting.** Invite and Change access no longer say admins "cannot approve their own records" while that is allowed.
 
+### Changed (AeroStudies certificates into the approval queue, Taiyo, 8 December)
+- **A finished AeroStudies course now waits in the approval queue** by default, with its certificate attached and marked "from AeroStudies", sent in the pilot's name so any approver can approve it (the admin who connected AeroStudies included). The switch "File finished courses as approved" still files them straight in when turned on. An AeroStudies course already in the binder for the same day is not filed twice.
+- **Faster:** the binder checks AeroStudies every 2 minutes instead of 10, and asks AeroStudies for its System Callbacks when it registers (AeroStudies calls the binder's return address). When AeroStudies calls, the binder syncs at once, so the certificate is in the queue within seconds. The page shows whether AeroStudies has called yet. A connection made before this keeps its own setting for the switch.
+
 ### Fixed (AeroStudies Register on the beta, Taiyo, 8 December)
 - **Register failed with "AeroStudies answered 502".** AeroStudies documents this call's body as form-data; when their server fails on the usual form, the binder now sends it again as form-data. When AeroStudies still refuses, the message says which address answered and what its error page said, instead of the number alone.
 
