@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { datesIn, linesOf, suggest, bestItem } from '../src/lib/suggest.js';
+import { datesIn, linesOf, suggest, bestItem, bestPilot } from '../src/lib/suggest.js';
 import { readText, startTextWorker, closeOcr, type DocText } from '../src/lib/doctext.js';
 import { testApp } from './helpers/app.js';
 
@@ -72,6 +72,19 @@ describe('dates on documents', () => {
     const form = doc('PILOT PROFICIENCY CHECK', ...Array.from({ length: 12 }, (_, i) => `Exercise ${i + 1} steep turns stalls satisfactory`), 'Examiner signature');
     expect(bestItem(form, items)).toMatchObject({ name: 'Signature', sure: false });
     expect(bestItem(doc('CANADA PASSPORT', 'Surname EXAMPLE'), items)).toMatchObject({ name: 'Passport', sure: true });
+  });
+});
+
+describe('the pilot named on a document', () => {
+  const pilots = [{ id: 1, name: 'Casey Nakamura' }, { id: 2, name: 'Jordan Nakamura' }, { id: 3, name: 'Casey Bell' }, { id: 4, name: 'Ana María López' }];
+  it('finds the one pilot whose full name is printed, in any order and case', () => {
+    expect(bestPilot(doc('AVIATION DOCUMENT', 'Name / Nom: NAKAMURA, Casey'), pilots)).toEqual({ id: 1, name: 'Casey Nakamura' });
+    expect(bestPilot(doc('Surname LOPEZ', 'Given names ANA MARIA'), pilots)).toEqual({ id: 4, name: 'Ana María López' });
+  });
+  it('does not guess from a first or last name alone, or when two pilots fit', () => {
+    expect(bestPilot(doc('Examiner: Casey'), pilots)).toBeNull();
+    expect(bestPilot(doc('NAKAMURA'), pilots)).toBeNull();
+    expect(bestPilot(doc('Casey Nakamura and Jordan Nakamura'), pilots)).toBeNull();
   });
 });
 
