@@ -1,27 +1,32 @@
 # Makes the scanner and copier test scans in this folder (server/test/scanners.test.ts). Made-up content only.
-# Each file is two pages: a section separator sheet (pilot 7, section 3), then a made-up medical certificate.
-#   python3 make.py   (Pillow with JPEG 2000 support; the QR code pattern is in qr.txt)
-import io, os, struct, zlib, math, sys
+# Each file is three pages: a section separator sheet (pilot 7, section 3), a made-up medical certificate, then a
+# document break sheet. The sheets are the real printed ones (sheets.pdf, from make-sheets.ts), turned into pictures
+# the way each scanner or copier would store them. old-design-*.pdf use the sheets as printed before December 2026
+# (sheets-old.pdf), so sheets already printed on paper stay tested.
+#   python3 make.py   (Pillow with JPEG 2000 support, and pdftoppm)
+import io, os, struct, zlib, math, sys, subprocess, tempfile
 from PIL import Image, ImageDraw, ImageFont, ImageOps, TiffImagePlugin
 TiffImagePlugin.STRIP_SIZE = 1 << 30
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE
-QR = [l.strip() for l in open(os.path.join(HERE, 'qr.txt')) if l.strip()]
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
 FONTB = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 def F(px, b=False): return ImageFont.truetype(FONTB if b else FONT, px)
 
-def sep_sheet(W, H):  # portrait letter-ish, black on white, L mode
-    im = Image.new('L', (W, H), 255); d = ImageDraw.Draw(im); s = W / 8.5  # px per inch
-    d.rectangle((0.4*s, 0.4*s, W-0.4*s, 1.2*s), fill=0)
-    d.text((0.8*s, 0.55*s), 'BACK-SCAN SEPARATOR', fill=255, font=F(int(0.4*s), True))
-    d.text((2.3*s, 1.7*s), 'Morgan Testpilot', fill=0, font=F(int(0.35*s), True))
-    d.text((2.8*s, 2.3*s), 'Section 03 Medical', fill=0, font=F(int(0.25*s)))
-    n = len(QR); m = int(3.5*s/n); x0 = int((W - n*m)/2); y0 = int(3.2*s)
-    for r, row in enumerate(QR):
-        for c, v in enumerate(row):
-            if v == '1': d.rectangle((x0+c*m, y0+r*m, x0+c*m+m-1, y0+r*m+m-1), fill=0)
-    d.text((3.0*s, y0+n*m+0.2*s), 'PB-SEP:v1:P7:S3', fill=0, font=F(int(0.2*s)))
-    return im
+_cache = {}
+def printed(pdf, page, W, H):  # page 2 (section) or 3 (break) of a sheets PDF as a WxH greyscale scan
+    key = (pdf, page, W, H)
+    if key not in _cache:
+        dpi = W / 8.5
+        with tempfile.TemporaryDirectory() as t:
+            subprocess.run(['pdftoppm', '-gray', '-png', '-r', '%.3f' % dpi, '-f', str(page), '-l', str(page), os.path.join(HERE, pdf), t + '/p'], check=True)
+            im = Image.open(t + '/' + os.listdir(t)[0]).convert('L')
+        page_im = Image.new('L', (W, H), 255)
+        page_im.paste(im.resize((W, int(W * 11 / 8.5))), (0, 0))  # on A4 the letter sheet sits at the top
+        _cache[key] = page_im
+    return _cache[key].copy()
+SHEETS = 'sheets.pdf'
+def sep_sheet(W, H): return printed(SHEETS, 2, W, H)
+def break_sheet(W, H): return printed(SHEETS, 3, W, H)
 def doc_page(W, H, landscape=False):
     if landscape: W, H = H, W
     im = Image.new('L', (W, H), 255); d = ImageDraw.Draw(im); s = W / (11 if landscape else 8.5)
@@ -113,7 +118,7 @@ def full(pdf, page_img, kind, size=LETTER, extra=b''):
 
 def simple(name, kind, dpi=200):
     pdf = Pdf(); W, H = int(8.5*dpi), int(11*dpi)
-    full(pdf, sep_sheet(W, H), kind); full(pdf, doc_page(W, H), kind); pdf.save(f'{OUT}/{name}.pdf')
+    full(pdf, sep_sheet(W, H), kind); full(pdf, doc_page(W, H), kind); full(pdf, break_sheet(W, H), kind); pdf.save(f'{OUT}/{name}.pdf')
 
 for k in ['jpeg-gray', 'jpeg-rgb', 'jpeg-cmyk', 'jpeg-icc-gray', 'jpeg-decode-inv', 'jpx-gray', 'jpx-rgb', 'flate-gray8', 'flate-gray4', 'gray16', 'indexed', 'flate-1bit', 'ccitt', 'jbig2']:
     simple(k, k, 300 if k in ('ccitt', 'jbig2', 'flate-1bit') else 150)
@@ -126,7 +131,7 @@ def soften(im):  # a scanned background: light grey paper
 # Layered (MRC) pages, three ways copiers write them.
 def mrc(name, style):
     pdf = Pdf()
-    for make in (sep_sheet, doc_page):
+    for make in (sep_sheet, doc_page, break_sheet):
         hi = make(1700, 2200); lo = Image.new('L', (850, 1100), 232)  # background: paper, text taken out
         ld = ImageDraw.Draw(lo); [ld.ellipse((20, cy-15, 50, cy+15), fill=40) for cy in (150, 550, 950)]  # punched holes
         bg = pdf.stream(b'/Type /XObject /Subtype /Image /Width 850 /Height 1100 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode', jpeg(lo, 40))
@@ -151,7 +156,7 @@ mrc('mrc-imagemask-fill', 'imagemask')
 
 # A page stored as horizontal strips (some scanner drivers do this).
 pdf = Pdf()
-for make in (sep_sheet, doc_page):
+for make in (sep_sheet, doc_page, break_sheet):
     im = make(1275, 1650); xs = {}; c = ''
     for i in range(8):
         strip = im.crop((0, i*im.height//8, im.width, (i+1)*im.height//8)); xs[f'S{i}'] = img_xobj(pdf, strip, 'jpeg-gray')
@@ -161,30 +166,31 @@ pdf.save(OUT + '/strips-8.pdf')
 
 # /Rotate 90: the scan is stored landscape and the page says to turn it.
 pdf = Pdf()
-for make in (sep_sheet, doc_page):
+for make in (sep_sheet, doc_page, break_sheet):
     im = make(1275, 1650).rotate(90, expand=True)  # stored sideways
     x = img_xobj(pdf, im, 'jpeg-gray'); pdf.page(792, 612, {'Im0': x}, 'q 792 0 0 612 0 0 cm /Im0 Do Q', b'/Rotate 90')
 pdf.save(OUT + '/page-rotate.pdf')
 
 # Fed upside down.
 pdf = Pdf()
-for make in (sep_sheet, doc_page): full(pdf, make(1275, 1650).rotate(180), 'jpeg-gray')
+for make in (sep_sheet, doc_page, break_sheet): full(pdf, make(1275, 1650).rotate(180), 'jpeg-gray')
 pdf.save(OUT + '/upside-down.pdf')
 
 # A landscape certificate scanned on a portrait page (no /Rotate): read sideways.
 pdf = Pdf()
 full(pdf, sep_sheet(1275, 1650), 'jpeg-gray')
 full(pdf, doc_page(1275, 1650, landscape=True).rotate(90, expand=True), 'jpeg-gray')
+full(pdf, break_sheet(1275, 1650), 'jpeg-gray')
 pdf.save(OUT + '/sideways-certificate.pdf')
 
 # Skewed 3 degrees (fed crooked).
 pdf = Pdf()
-for make in (sep_sheet, doc_page): full(pdf, make(1275, 1650).rotate(3, fillcolor=255), 'jpeg-gray')
+for make in (sep_sheet, doc_page, break_sheet): full(pdf, make(1275, 1650).rotate(3, fillcolor=255), 'jpeg-gray')
 pdf.save(OUT + '/skewed-3deg.pdf')
 
 # Mixed sizes: A4 separator, legal document.
 pdf = Pdf()
-full(pdf, sep_sheet(1240, 1754), 'jpeg-gray', (595, 842)); full(pdf, doc_page(1275, 2100), 'jpeg-gray', (612, 1008))
+full(pdf, sep_sheet(1240, 1754), 'jpeg-gray', (595, 842)); full(pdf, doc_page(1275, 2100), 'jpeg-gray', (612, 1008)); full(pdf, break_sheet(1240, 1754), 'jpeg-gray', (595, 842))
 pdf.save(OUT + '/mixed-a4-legal.pdf')
 
 # Phone scanner app: colour photo, warm off-white paper, shading, slight perspective, ~130 dpi.
@@ -195,6 +201,14 @@ def phone(im):
     rgb = Image.composite(rgb, Image.new('RGB', (W, H), (0, 0, 0)), shade)
     return rgb.transform((W, H), Image.PERSPECTIVE, (1.02, 0.015, -20, 0.01, 1.02, -15, 0.00001, 0.00001), fillcolor=(60, 60, 60))
 pdf = Pdf()
-for make in (sep_sheet, doc_page): full(pdf, phone(make(1105, 1430)), 'jpeg-rgb')
+for make in (sep_sheet, doc_page, break_sheet): full(pdf, phone(make(1105, 1430)), 'jpeg-rgb')
 pdf.save(OUT + '/phone-scanner-app.pdf')
+
+# The sheets as printed before December 2026, through the hardest of the above.
+SHEETS = 'sheets-old.pdf'
+simple('old-design-jpeg-gray', 'jpeg-gray'); simple('old-design-low-dpi-100-jpeg', 'jpeg-gray', 100); simple('old-design-ccitt', 'ccitt', 300)
+mrc('old-design-mrc-jbig2-stencil-mask', 'stencil-mask')
+pdf = Pdf()
+for make in (sep_sheet, doc_page, break_sheet): full(pdf, phone(make(1105, 1430)), 'jpeg-rgb')
+pdf.save(OUT + '/old-design-phone-scanner-app.pdf')
 print('ok')
