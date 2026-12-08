@@ -40,7 +40,8 @@ const VERB: Record<string, string> = {
   'backscan.finished': 'finished filing a scanned binder', 'backscan.viewed': 'opened a scanned binder', 'backscan.split_changed': 'changed how a scanned binder is split',
   'backscan.paired': 'confirmed the fronts and backs of a double-sided scan', 'backscan.unpaired': 'reopened the pairing of a double-sided scan', 'backscan.pairing_changed': 'changed the pairing of a double-sided scan',
   'backup.verified': 'checked a backup (it restored correctly)', 'backup.verify_failed': 'found a backup that did not restore', 'backup.failed': 'ran a backup that failed',
-'system.restored': 'restored the whole system from the backup of', 'restore.report_done': 'marked done the list of what a restore undid, from the backup of',
+'system.restored': 'restored the whole system from the backup of',
+  'update.requested': 'asked for the update to {s}', 'update.cancelled': 'cancelled the update to {s}', 'update.installed': 'installed the update to {s}', 'update.rolledback': 'tried the update to {s}; it did not start, so the previous version was put back', 'update.failed': 'could not install the update to {s}', 'restore.report_done': 'marked done the list of what a restore undid, from the backup of',
     'backup.offsite_failed': 'could not copy the backup off the server', 'backup.binders_exported': 'made a readable copy of every binder', 'recover.compared': 'compared the current data with a backup',
   'storage.reconcile_run': 'checked document storage', 'storage.issue_resolved': 'marked a storage issue resolved', 'health.checked': 'ran the server health check',
   'mail.test': 'sent a test email', 'push.subscribed': 'turned on phone notifications', 'push.unsubscribed': 'turned off phone notifications', 'push.test': 'sent a test notification', 'push.sent': 'sent a phone notification',
@@ -68,6 +69,7 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
     case 'form_template': return nameOf(db, 'SELECT name n FROM form_templates WHERE id = ?', id) ?? d?.name ?? null;
     case 'record': return nameOf(db, "SELECT i.name || ' for ' || p.name n FROM records r JOIN training_items i ON i.id = r.item_id JOIN pilots p ON p.id = r.pilot_id WHERE r.id = ?", id);
     case 'document': { const p = nameOf(db, "SELECT p.name n FROM documents d JOIN pilots p ON p.id = d.pilot_id WHERE d.id = ?", id) ?? pilot(d?.pilotId); return p ? `of ${p}` : null; }
+    case 'version': return id ? `version ${id}` : null;
     case 'backup': return id && /^\d{8}-\d{6}$/.test(id) ? `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)} ${id.slice(9, 11)}:${id.slice(11, 13)} UTC` : id;
     case 'form_submission': return nameOf(db, "SELECT t.name || ' for ' || p.name n FROM form_submissions s JOIN form_templates t ON t.id = s.template_id JOIN pilots p ON p.id = s.pilot_id WHERE s.id = ?", id);
     default: return d?.pilotId != null ? pilot(d.pilotId) : null;

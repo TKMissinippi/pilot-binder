@@ -109,7 +109,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Licences, certificates and training'], ['Training', 'Binder layout'],
-    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Server health']];
+    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Updates'], ['System', 'Server health']];
   for (const [group, name] of tools) {
     await page.getByRole('region', { name: group }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -123,9 +123,9 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
 
 test('only admins can reach anything behind Admin tools, at the server as well as in the menu', async ({ browser }) => {
   const reads = ['/users', '/settings', '/storage', '/reminders', '/reminders/emails', '/reminders/preview?date=2026-01-01', '/audit', '/audit/verify',
-    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies', '/admin-tools/status', '/admin/health', '/go-live/pentest-scope'];
+    '/backscan', '/backscan/sheets', '/import/template.xlsx', '/integrations/aerostudies', '/admin-tools/status', '/admin/health', '/go-live/pentest-scope', '/updates'];
   const writes: [string, string, unknown][] = [['POST', '/users', { email: 'x@demo.local', name: 'X', role: 'admin' }], ['PATCH', '/settings', { pilotsCanUpload: false }],
-    ['POST', '/tags', { name: 'Nope' }], ['POST', '/training', { name: 'Nope' }], ['POST', '/reminders/run', {}], ['POST', '/import/preview', {}], ['POST', '/integrations/aerostudies/sync', {}], ['POST', '/admin/health/mail-test', {}], ['POST', '/go-live/drill', {}], ['DELETE', '/go-live/drill', undefined]];
+    ['POST', '/tags', { name: 'Nope' }], ['POST', '/training', { name: 'Nope' }], ['POST', '/reminders/run', {}], ['POST', '/import/preview', {}], ['POST', '/integrations/aerostudies/sync', {}], ['POST', '/admin/health/mail-test', {}], ['POST', '/go-live/drill', {}], ['DELETE', '/go-live/drill', undefined], ['POST', '/updates/install', { version: '9.9.9', when: 'now' }], ['POST', '/updates/check', {}], ['DELETE', '/updates/request', undefined]];
   for (const email of [CHIEF, TC, AUDITOR]) {
     const api = await signIn(email);
     for (const u of reads) expect((await api.call('GET', u)).status, `${email} GET ${u}`).toBe(403);
