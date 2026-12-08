@@ -527,6 +527,5 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_submissions ADD COLUMN voided_at TEXT;
   ALTER TABLE form_submissions ADD COLUMN voided_by INTEGER REFERENCES users(id);
   ALTER TABLE form_submissions ADD COLUMN void_reason TEXT;
-  ALTER TABLE form_submissions ADD COLUMN replaced_by INTEGER REFERENCES form_submissions(id);
   `,
 ];
