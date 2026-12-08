@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { guard, HttpError } from './util.js';
 import { nowIso } from '../db/db.js';
 import type { Push } from '../lib/push.js';
+import { needsSender, sentBy } from '../lib/sent.js';
 
 // The push services browsers use (Chrome, Edge, Firefox, Safari and iOS). Anything else is refused, so a
 // signed-in person cannot make the server send requests to an address of their choosing, such as one inside
@@ -82,6 +83,15 @@ export async function meRoutes(app: FastifyInstance) {
         r.created_at AS sentAt, r.decided_at AS decidedAt, r.decision_note AS decisionNote
       FROM records r JOIN training_items i ON i.id = r.item_id
       WHERE r.pilot_id = ? AND r.entered_by = ? ORDER BY r.id DESC LIMIT 30`).all(pilotId, req.actor!.id);
+  });
+
+  // Sent for approval (lib/sent.ts): everything this person sent for someone else to check, on any binder, and
+  // what came of it. The pilot app asks for its own binder only (?own=1); the office app lists the lot.
+  app.get('/my/sent', async (req) => {
+    const a = me(req);
+    const q = z.object({ own: z.string().optional() }).parse(req.query);
+    const entries = sentBy(db, a.id, a.pilotId ?? null, { ownOnly: q.own === '1' });
+    return { entries, needsYou: needsSender(entries), waiting: entries.filter((e) => e.result === 'waiting').length };
   });
 }
 

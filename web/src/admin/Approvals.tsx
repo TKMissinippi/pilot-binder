@@ -17,11 +17,14 @@ export function Approvals({ me }: { me: Me }) {
   const [selId, setSelId] = useState<number | null>(null);
   // What is typed belongs to the record it was typed for: it never carries over to another record, whether
   // another row is picked or the queue changes underneath (someone else decided the record shown).
-  const [typed, setTyped] = useState<{ id: number | null; note: string; fixDate: string }>({ id: null, note: '', fixDate: '' });
+  const [typed, setTyped] = useState<{ id: number | null; note: string; fixDate: string; back?: boolean; backErr?: boolean }>({ id: null, note: '', fixDate: '' });
+  // Declining a personal-details change: which one, and the reason being typed for it.
+  const [decline, setDecline] = useState<{ id: number; note: string; err?: boolean } | null>(null);
   const [checked, setChecked] = useState<number[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   const detail = useRef<HTMLElement>(null);
+  const backBox = useRef<HTMLDivElement>(null);
   if (!q.data) return <Loading error={q.error} />;
   const mine = q.data.filter((r) => r.canApprove);
   // Ticked rows that have since been approved or sent back no longer count.
@@ -31,8 +34,12 @@ export function Approvals({ me }: { me: Me }) {
   const mineNow = typed.id != null && typed.id === sel?.id;
   const note = mineNow ? typed.note : '';
   const fixDate = mineNow ? typed.fixDate : '';
-  const setNote = (v: string) => setTyped({ id: sel?.id ?? null, note: v, fixDate });
-  const setFixDate = (v: string) => setTyped({ id: sel?.id ?? null, note, fixDate: v });
+  // Sending back: the reason is asked for in a box that opens where the button is.
+  const back = mineNow && !!typed.back;
+  const backErr = mineNow && !!typed.backErr;
+  const setNote = (v: string) => setTyped({ id: sel?.id ?? null, note: v, fixDate, back, backErr: backErr && !v.trim() });
+  const setFixDate = (v: string) => setTyped({ id: sel?.id ?? null, note, fixDate: v, back });
+  const openBack = (text?: string) => setTyped({ id: sel?.id ?? null, note: text ?? note, fixDate, back: true });
 
   function pick(id: number) {
     setSelId(id);
@@ -43,10 +50,16 @@ export function Approvals({ me }: { me: Me }) {
     });
   }
   async function decide(r: Pending, approve: boolean, fix?: { completedOn?: string; documentExpiry?: string }) {
-    if (!approve && !note.trim()) return setFlash('Add a note so the pilot knows what to fix.');
+    if (!approve && !note.trim()) {
+      // Shown at the box itself: a message at the top of the page is off the screen on a phone.
+      setTyped({ id: r.id, note, fixDate, back: true, backErr: true });
+      requestAnimationFrame(() => backBox.current?.querySelector('textarea')?.focus());
+      return;
+    }
+    const sender = r.entered_by === r.pilot ? r.pilot : r.entered_by;
     const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}) }));
     if (ok) {
-      setFlash(!approve ? `${r.item} sent back to ${r.pilot} with your note.`
+      setFlash(!approve ? `${r.item} sent back to ${sender} with your reason. They see it under Sent for approval.`
         : fix ? `${r.item} approved with the date corrected. New expiry ${fmt(ok.expiresOn)}. Filed in ${r.pilot}'s binder.`
         : `${r.item} approved and filed in ${r.pilot}'s binder.`);
       setTyped({ id: null, note: '', fixDate: '' }); setSelId(null); q.reload();
@@ -57,8 +70,10 @@ export function Approvals({ me }: { me: Me }) {
     if (r) { setFlash(`${r.approved} approved.${r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s) => s.why).join(', ')}).` : ''}`); setChecked([]); q.reload(); }
   }
   async function decideProfile(c: ProfileChange, approve: boolean) {
-    const r = await run(() => api.post<{ recalculated: number }>(`/profile-changes/${c.id}/decide`, { approve }));
-    if (r) { setFlash(approve ? `${label(c.field)} change approved for ${c.pilot}.${r.recalculated ? ` ${r.recalculated} medical date recalculated and waiting for approval.` : ''}` : 'Change declined.'); pc.reload(); q.reload(); }
+    const why = decline?.id === c.id ? decline.note.trim() : '';
+    if (!approve && !why) return setDecline({ id: c.id, note: '', err: decline?.id === c.id });
+    const r = await run(() => api.post<{ recalculated: number }>(`/profile-changes/${c.id}/decide`, { approve, ...(approve ? {} : { note: why }) }));
+    if (r) { setDecline(null); setFlash(approve ? `${label(c.field)} change approved for ${c.pilot}.${r.recalculated ? ` ${r.recalculated} medical date recalculated and waiting for approval.` : ''}` : `${label(c.field)} change declined. ${c.requested_by} sees your reason under Sent for approval.`); pc.reload(); q.reload(); }
   }
 
   return (
@@ -73,7 +88,15 @@ export function Approvals({ me }: { me: Me }) {
           <table className="list"><thead><tr><th>Pilot</th><th>Field</th><th>From</th><th>To</th><th /></tr></thead>
             <tbody>{pc.data!.map((c) => (
               <tr key={c.id}><td>{c.pilot}</td><td>{label(c.field)}</td><td>{show(c.from)}</td><td><b>{show(c.to)}</b></td>
-                <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve</button><button className="btn small" disabled={busy} onClick={() => decideProfile(c, false)}>Decline</button></td></tr>
+                <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve</button>{decline?.id !== c.id && <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>}
+                  {decline?.id === c.id && (
+                    <div className="back-box" data-testid="decline-box" style={{ flex: '1 1 260px' }}>
+                      <label className="field"><span>Why is it declined? <span className="hint">{c.requested_by} reads this under Sent for approval</span></span>
+                        <textarea autoFocus className={decline.err ? 'bad' : ''} value={decline.note} maxLength={1000} onChange={(e) => setDecline({ id: c.id, note: e.target.value })} /></label>
+                      {decline.err && !decline.note.trim() && <div className="field-err" role="alert">Write the reason first. A change is never declined without one.</div>}
+                      <div className="row" style={{ gap: 8 }}><button className="btn small danger" disabled={busy} onClick={() => decideProfile(c, false)}>Decline with this reason</button><button className="btn link small" onClick={() => setDecline(null)}>Cancel</button></div>
+                    </div>
+                  )}</td></tr>
             ))}</tbody>
           </table>
         </section>
@@ -121,10 +144,10 @@ export function Approvals({ me }: { me: Me }) {
                     : <div className="small warn-text">Looks like {sel.read.item.name}, not {sel.item}.</div>)}
                   {sel.read.expiry && <DateLine label="Expiry printed" hit={sel.read.expiry} entered={sel.expires_on} busy={busy || !!sel.override_reason}
                     onAccept={() => decide(sel, true, { documentExpiry: sel.read!.expiry!.date })}
-                    onUse={() => setNote(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
+                    onUse={() => openBack(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
                   {sel.read.issued && <DateLine label="Issued / completed" hit={sel.read.issued} entered={sel.completed_on} busy={busy || !!sel.override_reason}
                     onAccept={sel.rule === 'document' ? undefined : () => decide(sel, true, { completedOn: sel.read!.issued!.date })}
-                    onUse={() => setNote(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
+                    onUse={() => openBack(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
                 </div>
               )}
               {sel.initialCourse && <div className="small warn-text" role="alert" data-testid="initial-course">The last one ran out 24 months or more before this. The manual (TPM 2.8.4) calls for the initial course, not the recurrent one: check this record is for the initial training before approving.</div>}
@@ -142,8 +165,22 @@ export function Approvals({ me }: { me: Me }) {
                   <div className="tiny muted" style={{ marginTop: 4 }}>The expiry is worked out again from this date. The change and your name are kept with the record and in the audit log.</div>
                 </details>
               )}
-              <label className="field"><span>Note to the pilot <span className="hint">needed when sending back; the pilot sees it in the phone app</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
-              <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>Approve and file</button><button className="btn danger" disabled={busy} onClick={() => decide(sel, false)}>Send back</button></div>
+              {!back ? (
+                <>
+                  <label className="field"><span>Note with the approval <span className="hint">optional; {senderOf(sel)} sees it with the result</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+                  <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>Approve and file</button><button className="btn danger" disabled={busy} onClick={() => openBack('')}>Send back…</button></div>
+                </>
+              ) : (
+                <div className="back-box" ref={backBox} data-testid="back-box">
+                  <label className="field"><span>Why is it being sent back? <span className="hint">needed; {senderOf(sel)} reads this under Sent for approval</span></span>
+                    <textarea autoFocus className={backErr ? 'bad' : ''} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-invalid={backErr} /></label>
+                  <div className="chips" aria-label="Common reasons">
+                    {QUICK.map(([short, text]) => <button key={short} type="button" className="chip" onClick={() => setNote(text)}>{short}</button>)}
+                  </div>
+                  {backErr && <div className="field-err" role="alert">Write the reason first. Nothing is sent back without one.</div>}
+                  <div className="row"><button className="btn danger" disabled={busy} onClick={() => decide(sel, false)}>Send back with this reason</button><button className="btn link" onClick={() => setTyped({ id: sel.id, note: '', fixDate })}>Cancel</button></div>
+                </div>
+              )}
             </section>
           )}
         </div>
@@ -158,6 +195,15 @@ export function Approvals({ me }: { me: Me }) {
     </>
   );
 }
+/** Who reads the result: the pilot who sent it from their phone, or the person who entered it. */
+const senderOf = (r: Pending) => (r.entered_by === r.pilot ? 'the pilot' : r.entered_by);
+// Common reasons, one tap each: they fill the box and can be changed before sending.
+const QUICK: [string, string][] = [
+  ['Blurry or cut off', 'The scan is blurry or part of the page is cut off. Scan the whole page again and send it.'],
+  ['Wrong document', 'This is not the right document for this item. Send the one this item asks for.'],
+  ['Date does not match', 'The date entered does not match the date on the document. Check the date and send it again.'],
+  ['Page or signature missing', 'A page or a signature is missing. Send the complete, signed document.'],
+];
 function DateLine({ label, hit, entered, onUse, onAccept, busy }: { label: string; hit: { date: string; line: string; differs: boolean }; entered: string | null; onUse: () => void; onAccept?: () => void; busy?: boolean }) {
   return (
     <div className="small">

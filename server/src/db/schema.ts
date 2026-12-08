@@ -528,4 +528,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_submissions ADD COLUMN voided_by INTEGER REFERENCES users(id);
   ALTER TABLE form_submissions ADD COLUMN void_reason TEXT;
   `,
+  // 27: Sent for approval (lib/sent.ts). Declining a change to a personal detail needs a reason, kept with the request
+  // so the person who asked can read it (a sent-back record already keeps its reason in records.decision_note).
+  `
+  ALTER TABLE profile_changes ADD COLUMN decision_note TEXT;
+  `,
 ];

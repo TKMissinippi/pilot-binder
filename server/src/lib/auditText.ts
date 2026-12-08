@@ -83,7 +83,7 @@ export function auditSentence(db: DB, r: AuditRow): string {
   const what = subject(db, r, d);
   if (r.action === 'access.levels_changed' && Array.isArray(d?.changes))
     return `${who} changed what ${d.roleLabel ?? d.role} can do: ${d.changes.map((c: any) => `${c.label} from "${c.from}" to "${c.to}"`).join('; ')}.`;
-  const extra = r.action === 'record.approved' && d?.ownEntry ? ' (entered and approved by the same person)' : r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : r.action === 'record.rejected' && d?.note ? `: ${String(d.note).slice(0, 120)}`
+  const extra = r.action === 'record.approved' && d?.ownEntry ? ' (entered and approved by the same person)' : r.action === 'document.searched' && d?.q ? ` for “${String(d.q).slice(0, 60)}”` : (r.action === 'record.rejected' || r.action === 'profile.change_declined') && d?.note ? `: ${String(d.note).slice(0, 120)}`
     : r.action === 'tag.requirements_changed' && d?.reason ? `${String(d.reason).replace(/^Requirements changed/, '')}. ${d.autoSync === false ? 'Auto-sync is off: binders change on Sync training now' : `${d.pilotsChanged} ${d.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced`}, no records deleted`
     : r.action === 'binder.layout_changed' && d ? `: ${[
         d.sectionOrder && `sections now ${moved(d.sectionOrder.before, d.sectionOrder.after).join(', ')}`,
