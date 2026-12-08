@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import type { BinderItem, FormToSign, MyBinder, Status, Submission } from '../api';
+import type { BinderItem, FormToSign, MyBinder, Sent, Status } from '../api';
 import { isIos, isStandalone } from '../push';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
+import { SentRow, doneKeys, needsYou } from './Sent';
 import { Badge, Progress, STATUS_LABEL, daysText, fmt, fmtWhen, tone } from '../ui';
 
 // What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
@@ -24,13 +25,14 @@ const HEADLINE: Partial<Record<Status, string>> = {
   pending: 'Waiting for approval', due60: 'All current, renewals coming up', due90: 'All current', current: 'All current', on_file: 'All current', confirm: 'All current',
 };
 
-const SUB_TEXT: Record<Submission['status'], string> = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not accepted', superseded: 'Replaced' };
-
-export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; subs: Submission[]; toSign?: FormToSign[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
-  // Recent: anything not accepted in the last 60 days stays visible until it is re-sent and approved.
-  const recent = subs.filter((x) => Date.now() - Date.parse(x.sentAt) < 60 * 86_400_000 && x.status !== 'superseded').slice(0, 5);
+  // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
+  // approvals from the last two weeks. The whole list is one tap away.
+  const done = doneKeys();
+  const back = sent.filter((e) => needsYou(e, done));
+  const recent = [...back, ...sent.filter((e) => e.result === 'waiting'), ...sent.filter((e) => e.result === 'approved' && Date.now() - Date.parse(e.decidedAt ?? e.sentAt) < 14 * 86_400_000)].slice(0, Math.max(3, back.length));
   const items = binder.items;
   const next = items.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((a, b) => a.daysLeft! - b.daysLeft!)[0];
   const n = (f: (i: BinderItem) => boolean) => items.filter(f).length;
@@ -54,32 +56,29 @@ export function StatusScreen({ binder, name, subs, toSign = [], hasDraft, offlin
           <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
         </div>
       </section>
+      {back.length > 0 && (
+        <button className="flash err as-button" data-testid="sent-back-alert" onClick={() => navigate(back.length === 1 ? `/sent/${back[0].key}` : '/sent')}>
+          <span>{back.length === 1 ? <><b>{back[0].item}</b> was sent back.</> : <><b>{back.length} documents</b> were sent back.</>} <b>See why ›</b></span>
+        </button>
+      )}
       {!offlineSince && <FormsToSign list={toSign} />}
       {binder.canUpload && !offlineSince && (
         <button className="btn primary block big" onClick={() => navigate('/scan')}>Scan and send a document</button>
+      )}
+      {sent.length > 0 && (
+        <section className="group" data-testid="sent-summary">
+          <h2>Sent for approval</h2>
+          <ul className="list">
+            {recent.map((e) => <li key={e.key}><SentRow e={e} /></li>)}
+            <li><button className="list-row more" onClick={() => navigate('/sent')}><span className="grow">See everything you sent <span className="muted">({sent.length})</span></span><span className="chev" aria-hidden="true">›</span></button></li>
+          </ul>
+        </section>
       )}
       {showInstall && (
         <section className="card tip">
           <h2>Add My Binder to your Home Screen</h2>
           <p className="small">Tap the Share button <span aria-hidden="true">⎋</span> in Safari, then <b>Add to Home Screen</b>. Open it from there to get reminders on your phone.</p>
           <button className="btn small" onClick={() => { localStorage.setItem('pb.pilot.installTip', 'hidden'); setInstallHidden(true); }}>Got it</button>
-        </section>
-      )}
-      {recent.length > 0 && (
-        <section className="group">
-          <h2>Recently sent</h2>
-          <ul className="list">
-            {recent.map((x) => (
-              <li key={x.id} className="sent-row">
-                <span className="grow">
-                  <span className="row-title">{x.item}</span>
-                  <span className="row-sub">Sent {fmtWhen(x.sentAt)} · <span className={`sent-${x.status}`}>{SUB_TEXT[x.status]}</span></span>
-                  {x.status === 'rejected' && x.decisionNote && <span className="reason">Reason: {x.decisionNote}</span>}
-                </span>
-                {x.status === 'rejected' && binder.canUpload && !items.some((i) => i.itemId === x.itemId && office(i)) && <button className="btn small" onClick={() => navigate(`/scan?item=${x.itemId}`)}>Send again</button>}
-              </li>
-            ))}
-          </ul>
         </section>
       )}
       {GROUPS.map((g) => {
