@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (finding the boxes on a form, Taiyo, 8 December)
+- **Tables are read cell by cell.** On a scanned or photographed form the boxes of a table were found from whole closed rectangles, so a faint or broken line lost a whole column: on a licence booklet page only the first column of four was found. Lines are now followed where they fade, a crooked page is straightened first, and every cell of every row and column is offered.
+- **Artwork behind the form is left alone.** A watermark, a security pattern or a logo no longer becomes thin stray boxes or cuts cells in two; pale lines are not taken for the sides of a cell.
+- **Headings are not boxes.** The heading cells of a table ("Type", "Reg.", "Depart"), a heading band across a table, and a row's own label are no longer offered as boxes to fill in.
+- **A PDF's own fillable boxes and the boxes seen on the page now agree.** On a form that already has fillable boxes, the page-by-page check offered extra boxes on label cells with a short word in them ("GPS", "Day", "EFB") and missed small tick boxes that sit close under a row line or on a grey band. Short printed words are kept as labels, and those tick boxes are found.
+- **More kinds of blank are found:** date boxes under a label strip that runs over all of them, a row of letter spaces as one answer, the room under a caption in a box ("Employer's mailing address"), a line with two captions under it ("City", "Country") as two answers, and "Other: ......" in a table row.
+- Forms looked at before this are looked at again the first time they are opened.
 ### Added (approval notices, Taiyo, 8 December)
 - **Approvers hear what lands in the queue.** Uploads from pilots, records entered by the office, signed check forms, back-scanned pages and personal-detail changes: once a minute, each person who can approve them gets one notice listing what is new ("2 new items waiting for your approval"), in the app and by email. Nobody is told about their own entry.
 - **The sender hears the result.** When something is approved or sent back, the person who sent it in and the pilot whose binder it is are told: approved and valid until when, or sent back with the reason. A pilot's notice names the item and the result only, never what the document says. The countersignature that approves a check form, and a personal-detail change approved or not, are told the same way.

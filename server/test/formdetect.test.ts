@@ -66,7 +66,9 @@ describe('finding the answer boxes', () => {
     r.fields.forEach((f, i) => {
       const g = flat.fields[i];
       expect(f.type).toBe(g.type);
-      expect(near(f.place.x, g.place.x, 3) && near(f.place.y, g.place.y, 3) && near(f.place.w, g.place.w, 6)).toBe(true);
+      // (Within 4 points across: where a row of typed underscores starts on the flat form is itself worked out
+      // from the width of its letters, and the scanned line is found to the pixel.)
+      expect(near(f.place.x, g.place.x, 4) && near(f.place.y, g.place.y, 3) && near(f.place.w, g.place.w, 6)).toBe(true);
     });
     expect(r.fields.find((f) => f.type === 'signature' && f.signer === 'candidate')).toBeTruthy();
   }, 60_000);

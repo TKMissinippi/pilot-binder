@@ -27,7 +27,7 @@ import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { offthread } from './offthread.js';
 import { grayPng } from './png.js';
 
-export interface Word { t: string; x: number; y: number; w: number; h: number }   // page points, origin bottom-left
+export interface Word { t: string; x: number; y: number; w: number; h: number; /** How sure OCR was of the word, 0 to 100 (only when asked for: ocrImages). */ sure?: number }   // page points, origin bottom-left
 export interface PageText { w: number; h: number; source: 'pdf' | 'ocr' | 'none'; words: Word[] }
 export interface DocText { pages: PageText[]; confidence: number | null }
 
@@ -170,11 +170,11 @@ const MAX_RENDER_DPI = 200;
 const DEFAULT_RENDER_DPI = 200;  // a page with no pictures (drawn shapes, outlined text)
 
 /** Words of OCR'd image pixels mapped onto the page through the image's transform. */
-function placeWords(words: OcrWord[], ctm: M, w: number, h: number): Word[] {
+function placeWords(words: OcrWord[], ctm: M, w: number, h: number, sure = false): Word[] {
   return words.map((o) => {
     const [ax, ay] = apply(ctm, o.bbox.x0 / w, 1 - o.bbox.y1 / h);
     const [bx, by] = apply(ctm, o.bbox.x1 / w, 1 - o.bbox.y0 / h);
-    return { t: o.text.trim(), x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
+    return { t: o.text.trim(), x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay), ...(sure ? { sure: o.confidence } : {}) };
   });
 }
 
@@ -427,7 +427,8 @@ export function quarterTurn(im: PageImage, turn: 1 | -1 | 2): PageImage {
 // back-scan. A scanned page packs to a twentieth of its size in about 5 ms, and the engine reads the very same pixels.
 const forOcr = (im: PageImage) => grayPng(im.gray, im.w, im.h, 1);
 
-export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; confidence: number | null }> {
+/** sure: each word also says how sure the reading of it was (lib/formDetect.ts weighs doubtful scraps). */
+export async function ocrImages(images: PageImage[], o: { sure?: boolean } = {}): Promise<{ words: Word[]; confidence: number | null }> {
   const words: Word[] = [];
   const conf: number[] = [];
   for (const im of images) {
@@ -443,7 +444,7 @@ export async function ocrImages(images: PageImage[]): Promise<{ words: Word[]; c
       }
     }
     if (r.words.length) conf.push(r.confidence);
-    words.push(...placeWords(r.words, used.ctm, used.w, used.h));
+    words.push(...placeWords(r.words, used.ctm, used.w, used.h, o.sure));
   }
   return { words, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
 }
