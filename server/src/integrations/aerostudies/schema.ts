@@ -100,6 +100,20 @@ export const LMS_MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS lms_enrolments_open ON lms_enrolments(state, pilot_id);
   `,
+  `
+  -- A course can count for more than one training item ("MEL 2026" is the BE20, C550 and C208B MEL course), so the
+  -- links move to their own table. lms_courses.item_id is no longer used. created_on is the day AeroStudies made the
+  -- course: when several courses count for one item, a pilot who starts it is given the newest.
+  CREATE TABLE IF NOT EXISTS lms_course_items (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    module_id TEXT NOT NULL,
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    PRIMARY KEY (connection_id, module_id, item_id)
+  );
+  CREATE INDEX IF NOT EXISTS lms_course_items_item ON lms_course_items(item_id);
+  INSERT OR IGNORE INTO lms_course_items (connection_id, module_id, item_id) SELECT connection_id, module_id, item_id FROM lms_courses WHERE item_id IS NOT NULL;
+  ALTER TABLE lms_courses ADD COLUMN created_on TEXT;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {
@@ -107,8 +121,17 @@ export function ensureLmsSchema(db: DB) {
   let v = row ? Number(row.value) : 0;
   for (; v < LMS_MIGRATIONS.length; v++) {
     db.transaction(() => {
-      db.exec(LMS_MIGRATIONS[v]);
+      runMigration(db, LMS_MIGRATIONS[v]);
       db.prepare("INSERT INTO settings (key, value) VALUES ('aerostudies.schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(v + 1));
     })();
+  }
+}
+
+/** The beta reset empties settings but keeps the tables, so a migration can run again on tables it already changed.
+ *  A column that is already there is then skipped instead of stopping the server. */
+function runMigration(db: DB, sql: string) {
+  try { db.exec(sql); return; } catch (e) { if (!/duplicate column name/i.test((e as Error).message)) throw e; }
+  for (const part of sql.split(/;\s*\n/)) {
+    try { db.exec(part); } catch (e) { if (!/duplicate column name/i.test((e as Error).message)) throw e; }
   }
 }

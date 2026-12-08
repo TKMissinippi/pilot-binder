@@ -38,8 +38,16 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 - **People:** the binder lists everyone in the AeroStudies account (`/users/listAll`) and matches them to pilots by
   e-mail (their sign-in, or the e-mail in their profile). Two pilots on one address match neither. An admin can
   choose the pilot for anyone the e-mail didn't match. Training is read only for people matched to a pilot.
-- **Courses** (`/modules/listModules`) are matched by an admin to a binder training item. Courses left on "Not used"
-  are ignored.
+- **Courses** (`/modules/listModules`, published ones only: status 1) are linked by an admin to one or more binder
+  training items (`lms_course_items`). Courses with no item are ignored. A course linked to several items ("MEL 2026"
+  for each aircraft's MEL) is filed against the ones on the pilot's requirements; if the pilot holds none of them it
+  waits, and says so. When several courses count for one item, Start the course gives the newest (AeroStudies'
+  `date_created`, then the higher course number).
+- **Suggested links:** uploading the Training Master on the AeroStudies page reads its "Online vs off-line" sheet
+  (Required item, and the AeroStudies module columns) and suggests each course-to-item link it names; a module name
+  matches the published course of the same name, or if there is none, its other versions (year, length and
+  "(Eff. ...)" ignored). Newly published versions of linked courses are suggested for the same items. Nothing is
+  linked until an admin accepts, and the workbook isn't stored.
 - **Finished training:** every 2 minutes (`PB_AEROSTUDIES_SYNC_MINUTES`), on **Sync now**, and at once when
   AeroStudies calls back, the server reads the matched people's training assigned in the last year
   (`/training/progress/users`, 50 people and 100 rows at a time). A finished row carries its certificate link;

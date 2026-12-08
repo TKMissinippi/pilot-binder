@@ -31,7 +31,7 @@ export function suppliedByOf(db: DB, itemId: number): SuppliedBy | null {
   if (!i) return null;
   if (i.supplied_by) return i.supplied_by;
   if (db.prepare("SELECT 1 FROM form_templates WHERE item_id = ? AND status != 'retired'").get(itemId)) return 'office';
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_courses'").get() && db.prepare('SELECT 1 FROM lms_courses WHERE item_id = ?').get(itemId)) return 'office';
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_course_items'").get() && db.prepare('SELECT 1 FROM lms_course_items WHERE item_id = ?').get(itemId)) return 'office';
   return defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.num });
 }
 
@@ -95,8 +95,8 @@ export function loadCatalog(db: DB): BinderCatalog {
   const allTagNames = new Map([...groupBy(all, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.name)]));
   const office = new Set((db.prepare("SELECT item_id FROM form_templates WHERE item_id IS NOT NULL AND status != 'retired'").all() as { item_id: number }[]).map((r) => r.item_id));
   // The AeroStudies tables exist only once the integration's own migrations have run.
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_courses'").get())
-    for (const r of db.prepare('SELECT item_id FROM lms_courses WHERE item_id IS NOT NULL').all() as { item_id: number }[]) office.add(r.item_id);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_course_items'").get())
+    for (const r of db.prepare('SELECT DISTINCT item_id FROM lms_course_items').all() as { item_id: number }[]) office.add(r.item_id);
   return { graph: loadTagGraph(db), alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames, office };
 }
 

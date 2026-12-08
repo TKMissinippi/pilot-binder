@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (AeroStudies course links from the Training Master, Taiyo, 8 December)
+- **Suggest links from the Training Master.** On the AeroStudies page, upload the Training Master workbook and every link its "Online vs off-line" sheet names is suggested at once (course counts for item). Tick the ones you want and press Accept. Nothing changes until then, and the workbook isn't kept.
+- **New versions are suggested by themselves.** A newly published course named like one that's already linked ("MEL 2027" next to "MEL 2026") is suggested for the same items.
+- **A course can count for several items.** "MEL 2026" can be the BE20, C550 and C208B MEL course at once. A finished course is filed against the items the pilot actually holds.
+- **Pilots get the newest course.** When more than one course counts for an item, Start the course opens the newest one (the latest AeroStudies made). The Courses list marks it "pilots get this one" and the others "older version".
+- **A simpler Courses list**: split into Linked and Not used, with a search box.
+
 ### Changed (only published AeroStudies courses, Taiyo, 8 December)
 - **The Courses list shows only courses published in AeroStudies.** Drafts and archived modules (status other than 1, the "active" status in AeroStudies' API) are left out. A course already matched to a training item stays listed, marked "not published in AeroStudies any more", so its match is not lost.
 

@@ -10,6 +10,7 @@ import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adap
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw } from './enrolments.js';
+import { NEWEST, versionSuggestions, masterSuggestions, readMasterLinks, setCourseItems } from './links.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
 /** Tests swap in a stand-in here; the app always uses the real AeroStudies. */
@@ -66,11 +67,22 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const setup = { ...d.adapter.setup(), redirectUri: redirectUriFor(ctx.cfg.publicUrl) };
     const items = db.prepare(`SELECT i.id, i.name, s.num AS section, i.rule, i.months FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.active = 1 ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all();
     const pilots = db.prepare(`SELECT p.id, p.name FROM pilots p WHERE p.status = 'active' ORDER BY p.name`).all();
-    if (!c) return { setup, connection: null, courses: [], people: [], completions: [], enrolments: [], items, pilots };
-    const courses = db.prepare(`SELECT k.module_id, k.name, k.status, k.number, k.active, k.item_id, i.name AS item,
+    if (!c) return { setup, connection: null, courses: [], suggestions: [], people: [], completions: [], enrolments: [], items, pilots };
+    // Published courses, and archived ones only while something still counts on them. Each with the items it counts
+    // for, and for which of those it is the one a pilot is given (the newest), when an item has more than one course.
+    const links = db.prepare(`SELECT l.module_id, l.item_id, k.active FROM lms_course_items l JOIN lms_courses k ON k.connection_id = l.connection_id AND k.module_id = l.module_id
+      WHERE l.connection_id = ? ORDER BY ${NEWEST}`).all(c.id) as { module_id: string; item_id: number; active: number }[];
+    const given = new Map<number, string>();
+    const perItem = new Map<number, number>();
+    for (const l of links) { if (!l.active) continue; perItem.set(l.item_id, (perItem.get(l.item_id) ?? 0) + 1); if (!given.has(l.item_id)) given.set(l.item_id, l.module_id); }
+    const courses = (db.prepare(`SELECT k.module_id, k.name, k.status, k.number, k.created_on, k.active,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'filed') AS filed,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'waiting_course') AS waiting
-      FROM lms_courses k LEFT JOIN training_items i ON i.id = k.item_id WHERE k.connection_id = ? AND (k.active = 1 OR k.item_id IS NOT NULL) ORDER BY k.active DESC, k.name`).all(c.id);
+      FROM lms_courses k WHERE k.connection_id = ? AND (k.active = 1 OR EXISTS (SELECT 1 FROM lms_course_items l WHERE l.connection_id = k.connection_id AND l.module_id = k.module_id))
+      ORDER BY k.active DESC, k.name`).all(c.id) as { module_id: string; active: number }[]).map((k) => {
+      const itemIds = links.filter((l) => l.module_id === k.module_id).map((l) => l.item_id);
+      return { ...k, item_ids: itemIds, given_for: k.active ? itemIds.filter((i) => (perItem.get(i) ?? 0) > 1 && given.get(i) === k.module_id) : [], older_for: k.active ? itemIds.filter((i) => (perItem.get(i) ?? 0) > 1 && given.get(i) !== k.module_id) : [] };
+    });
     const people = db.prepare(`SELECT pp.lms_user_id, pp.email, pp.name, pp.pilot_id, p.name AS pilot, pp.matched_by,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = pp.connection_id AND x.lms_user_id = pp.lms_user_id AND x.state = 'waiting_person') AS waiting
       FROM lms_people pp LEFT JOIN pilots p ON p.id = pp.pilot_id WHERE pp.connection_id = ? ORDER BY pp.pilot_id IS NOT NULL, pp.name`).all(c.id);
@@ -86,7 +98,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
       LEFT JOIN lms_courses k ON k.connection_id = e.connection_id AND k.module_id = e.module_id
       WHERE e.connection_id = ? ORDER BY e.state = 'enrolled' DESC, e.updated_at DESC, e.id DESC LIMIT 300`).all(c.id);
     const { client_enc: _c, tokens_enc: _t, state_hash: _s, state_user: _u, cursor: _k, ...connection } = c;
-    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, people, completions, enrolments, items, pilots };
+    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
   });
 
   // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.
@@ -143,18 +155,55 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Which binder training item a course counts for. Its finished courses waiting for this are filed on the next sync.
+  // Which binder training items a course counts for (none: not used). Its finished courses waiting for this are
+  // filed on the next sync. { itemId } (one item) is still taken, as the page sent before.
   app.put(`${base}/courses/:moduleId`, async (req) => {
     g.allow(req, 'settings.manage');
     const moduleId = z.string().min(1).max(100).parse((req.params as any).moduleId);
-    const b = z.object({ itemId: z.number().int().positive().nullable() }).parse(req.body);
+    const b = z.union([z.object({ itemIds: z.array(z.number().int().positive()).max(50) }), z.object({ itemId: z.number().int().positive().nullable() })]).parse(req.body);
+    const itemIds = [...new Set('itemIds' in b ? b.itemIds : b.itemId == null ? [] : [b.itemId])];
     const c = currentConnection(db);
     if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
-    if (b.itemId != null && !db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(b.itemId)) throw new HttpError(404, 'No such training item');
-    const r = db.prepare('UPDATE lms_courses SET item_id = ? WHERE connection_id = ? AND module_id = ?').run(b.itemId, c.id, moduleId);
-    if (!r.changes) throw new HttpError(404, 'No such course');
-    g.log(req, 'aerostudies.course_matched', 'integration', c.id, { moduleId, itemId: b.itemId });
+    for (const i of itemIds) if (!db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(i)) throw new HttpError(404, 'No such training item');
+    if (!db.prepare('SELECT 1 FROM lms_courses WHERE connection_id = ? AND module_id = ?').get(c.id, moduleId)) throw new HttpError(404, 'No such course');
+    setCourseItems(db, c.id, moduleId, itemIds);
+    g.log(req, 'aerostudies.course_matched', 'integration', c.id, { moduleId, itemIds });
     return { ok: true };
+  });
+
+  // Suggested links from the Training Master ("Online vs off-line" sheet). Nothing is changed until they are accepted.
+  app.post(`${base}/courses/suggest`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No file was sent.');
+    const buf = await file.toBuffer();
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the Training Master as an .xlsx workbook.');
+    let read;
+    try { read = await readMasterLinks(buf); } catch { throw new HttpError(400, 'The workbook could not be read.'); }
+    const out = masterSuggestions(db, c.id, read.rows);
+    g.log(req, 'aerostudies.links_suggested', 'integration', c.id, { file: file.filename, rows: read.rows.length, suggestions: out.suggestions.length });
+    return { ...out, rows: read.rows.length, warnings: read.warnings };
+  });
+
+  // Adds the links an admin ticked (from the Training Master or new course versions). Existing links are kept.
+  app.post(`${base}/courses/links`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const b = z.object({ add: z.array(z.object({ moduleId: z.string().min(1).max(100), itemId: z.number().int().positive() })).min(1).max(2000) }).parse(req.body);
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    const course = db.prepare('SELECT 1 FROM lms_courses WHERE connection_id = ? AND module_id = ?');
+    const item = db.prepare('SELECT 1 FROM training_items WHERE id = ?');
+    const add = db.prepare('INSERT OR IGNORE INTO lms_course_items (connection_id, module_id, item_id) VALUES (?,?,?)');
+    let added = 0;
+    for (const l of b.add) {
+      if (!course.get(c.id, l.moduleId)) throw new HttpError(404, 'No such course');
+      if (!item.get(l.itemId)) throw new HttpError(404, 'No such training item');
+      added += add.run(c.id, l.moduleId, l.itemId).changes;
+    }
+    g.log(req, 'aerostudies.links_added', 'integration', c.id, { added });
+    return { ok: true, added };
   });
 
   // Which pilot a person in AeroStudies is (when their e-mail did not match). null puts them back to e-mail matching.
