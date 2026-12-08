@@ -24,6 +24,13 @@ import { loadTagGraph, directTagIds, pilotEffectiveTags, positionsOf } from './t
 import { getSettings } from './settings.js';
 import { mayOpenDocument } from './formFlow.js';
 import { brandFor, drawBrand, embedLogo, localStamp } from './branding.js';
+import { SELF_ENTERED, SELF_ABOUT } from './records.js';
+
+/** How a record was approved without a second person (records.self_approved), in the words of the audit pack. */
+const selfNote = (flags: number | null) => {
+  const says = [flags && flags & SELF_ENTERED ? 'entered and approved by the same person' : '', flags && flags & SELF_ABOUT ? 'approved by the pilot it is about' : ''].filter(Boolean);
+  return says.length ? ` (${says.join('; ')})` : '';
+};
 import { auditSentence } from './auditText.js';
 import { SECTION_ORDER } from './sections.js';
 import { failedChecksFor, type FailedCheck } from './failedChecks.js';
@@ -318,7 +325,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
             const label = versionLabel(r, i.record && !i.record.viaAlternate ? i.record.id : null, archivedItem);
             return {
               cells: [label, String(r.version), d(r.completed_on), d(r.expires_on), `${r.entered} ${d(r.created_at)}`,
-                r.decided ? `${r.status === 'rejected' ? 'Sent back by ' : ''}${r.decided} ${d(r.decided_at)}${r.self_approved ? ' (entered and approved by the same person)' : ''}${r.decision_note ? `: ${r.decision_note}` : ''}` : r.status === 'pending' ? 'Not yet' : '—',
+                r.decided ? `${r.status === 'rejected' ? 'Sent back by ' : ''}${r.decided} ${d(r.decided_at)}${selfNote(r.self_approved)}${r.decision_note ? `: ${r.decision_note}` : ''}` : r.status === 'pending' ? 'Not yet' : '—',
                 [r.explanation, r.override_reason ? `Override: ${r.override_reason}` : '', r.note ? `Note: ${r.note}` : ''].filter(Boolean).join(' '),
                 ref ? { ref } : r.document_id && r.status !== 'rejected' ? 'not in this copy' : '—'],
               bold: label === 'Current' || label === 'Last on file',

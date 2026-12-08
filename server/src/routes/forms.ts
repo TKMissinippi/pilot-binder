@@ -433,7 +433,7 @@ export async function formRoutes(app: FastifyInstance) {
       }
       // The audit entries are saved with the change, in the same transaction.
       audit(db, { actorId: signer.id, actorLabel: signer.actor ? signer.name : `outside signer: ${signer.name}`, action: result === 'pass' ? 'form.signed' : 'form.failed', entity: 'form_submission', entityId: sub.id, ip: req.ip, detail: { pilotId: sub.pilot_id, itemId, template: t.name, version: t.version, recordId, final: true } });
-      if (approved) g.log(req, 'record.approved', 'record', recordId!, { pilotId: sub.pilot_id, itemId, expiresOn, via: 'form countersignature', submissionId: sub.id });
+      if (approved) g.log(req, 'record.approved', 'record', recordId!, { pilotId: sub.pilot_id, itemId, expiresOn, via: 'form countersignature', submissionId: sub.id, ...(a?.pilotId != null && a.pilotId === sub.pilot_id ? { aboutSelf: true } : {}) });
       return { submissionId: sub.id, documentId: doc.id, recordId, expiresOn, approved };
     })();
     await ctx.docs.flush(out.documentId);

@@ -83,8 +83,8 @@ export function makePolicy(db: DB) {
     pilotId != null && own(a, pilotId) && hatFor(a, pilotId) === 'pilot' && pilotsCurrencyOnly();
 
   /** Everything any one of their roles allows. Each role's own limits hold inside it, so holding more roles never
-   *  loosens one: no role lets anyone approve their own record, only a role set to allow it on the Access levels
-   *  page approves what its holder entered (never a training captain or a pilot), and the training captain role
+   *  loosens one: only a role set to allow it on the Access levels page approves what its holder entered (never a
+   *  training captain or a pilot) or a record about its holder (admin access only), and the training captain role
    *  never opens a personal document, whoever holds it. */
   function can(a: Actor, action: Action, ctx: Ctx = {}): boolean {
     return a.roles.some((role) => canAs(role, a, action, ctx));
@@ -92,12 +92,12 @@ export function makePolicy(db: DB) {
 
   function canAs(role: Role, a: Actor, action: Action, ctx: Ctx): boolean {
     const approving = action === 'record.approve' || action === 'form.approve';
-    // A record about themselves always needs someone else, whatever they hold. One they entered needs someone
-    // else unless their access is set to approve its own entries.
+    // A record about themselves, or one they entered, needs someone else unless their access is set to approve
+    // it (Access levels). Only admin access can be set to approve records about themselves.
     const aboutSelf = !!ctx.record && a.pilotId != null && ctx.record.pilot_id === a.pilotId;
     const ownEntry = !!ctx.record && ctx.record.entered_by === a.id;
     if (role === 'admin') {
-      if (approving && ctx.record) return !aboutSelf && (!ownEntry || level('admin', 'approveOwn') === 'yes');
+      if (approving && ctx.record) return (!aboutSelf || level('admin', 'approveSelf') === 'yes') && (!ownEntry || level('admin', 'approveOwn') === 'yes');
       return true;
     }
     if (role === 'chief_pilot') {

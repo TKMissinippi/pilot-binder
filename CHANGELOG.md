@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (admins approve what they sent in themselves, Taiyo, 8 December)
+- **An admin can approve a record about themselves.** An admin who also has a binder (their own medical, licence or training sent in from the pilot app or entered in the office) can now approve it, as they already could for records they entered for other pilots. It is a new choice on Access levels, "Records about themselves", on for admins by default; chief pilots, training captains and pilots still always need someone else.
+- **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
+- **The Can/Cannot text follows the setting.** Invite and Change access no longer say admins "cannot approve their own records" while that is allowed.
+
 ### Fixed (AeroStudies Register on the beta, Taiyo, 8 December)
 - **Register failed with "AeroStudies answered 502".** AeroStudies documents this call's body as form-data; when their server fails on the usual form, the binder now sends it again as form-data. When AeroStudies still refuses, the message says which address answered and what its error page said, instead of the number alone.
 

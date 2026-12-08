@@ -14,13 +14,20 @@ const STAFF: Role[] = ['training_captain', 'chief_pilot', 'admin'];
 const FILTERS: Role[] = ['admin', 'chief_pilot', 'training_captain', 'auditor', 'pilot'];
 const list = (x: string[]) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} or ${x[x.length - 1]}`);
 
+/** The level a role has for an Access levels rule (security/levels.ts), as the Access levels page shows it. */
+export type LevelOf = (role: Role, key: string) => string | undefined;
+
 /** What someone holding this access can and cannot do, in plain words: the same rules the server enforces
- *  (server/src/security/permissions.ts), shown before the change is saved. */
-export function accessSummary(roles: Role[], fleets: string[]): { can: string[]; cannot: string[] } {
+ *  (server/src/security/permissions.ts and the Access levels page), shown before the change is saved. Until the
+ *  Access levels have loaded, the defaults are assumed. */
+export function accessSummary(roles: Role[], fleets: string[], levelOf: LevelOf = () => undefined): { can: string[]; cannot: string[] } {
   const has = (r: Role) => roles.includes(r);
   const can: string[] = []; const cannot: string[] = [];
-  const noSelfApproval = 'Approve their own records, or anything they entered themselves.';
   if (has('auditor')) return { can: ['Read every binder and its documents and export audit packs, until the end date.'], cannot: ['Change anything.', "See pilots' personal profile details."] };
+  // Approving without a second person: admin access approves its own entries and records about the admin unless
+  // the Access levels say otherwise; a chief pilot may be set to approve their own entries; nobody else may.
+  const ownEntries = (has('admin') && (levelOf('admin', 'approveOwn') ?? 'yes') === 'yes') || (has('chief_pilot') && (levelOf('chief_pilot', 'approveOwn') ?? 'no') === 'yes');
+  const aboutSelf = has('admin') && (levelOf('admin', 'approveSelf') ?? 'yes') === 'yes';
   if (has('admin')) can.push('Everything: every binder and document, users, settings, tags, training and reminders.');
   else if (has('chief_pilot')) {
     can.push("See every pilot's binder, medicals and passports included.", "Enter records and approve other people's.");
@@ -41,7 +48,11 @@ export function accessSummary(roles: Role[], fleets: string[]): { can: string[];
       cannot.push('Open the documents the office files about them (checks and flight training): they see the status and dates.');
     }
   }
-  cannot.push(noSelfApproval);
+  if (ownEntries && aboutSelf) can.push('Approve what they entered or sent in themselves, their own records included. The audit log and audit pack mark each one.');
+  else if (ownEntries) can.push('Approve records they entered themselves. The audit log and audit pack mark each one.');
+  if (!ownEntries && !aboutSelf) cannot.push('Approve their own records, or anything they entered themselves.');
+  else if (!ownEntries) cannot.push('Approve anything they entered themselves.');
+  else if (!aboutSelf) cannot.push('Approve their own records (their medical, check rides and other documents in their binder).');
   return { can, cannot };
 }
 
@@ -111,7 +122,10 @@ function AccessPicker({ roles, fleets, allFleets, hasBinder, lockAdmin, name, on
   const toggle = (r: Role) => onChange(roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r], fleets);
   const toggleFleet = (f: string) => onChange(roles, fleets.includes(f) ? fleets.filter((x) => x !== f) : [...fleets, f]);
   const tc = roles.includes('training_captain');
-  const sum = accessSummary(hasBinder ? [...roles, 'pilot'] : roles, tc ? fleets : []);
+  // The Access levels decide whether this access approves its own entries and records about itself.
+  const lv = useLoad(() => api.get<{ rules: { key: string; byRole: Record<Role, { value: string }> }[] }>('/access-levels'));
+  const levelOf: LevelOf = (role, key) => lv.data?.rules.find((r) => r.key === key)?.byRole[role]?.value;
+  const sum = accessSummary(hasBinder ? [...roles, 'pilot'] : roles, tc ? fleets : [], levelOf);
   const first = name.trim().split(/\s+/)[0] || 'this person';
   return (
     <div className="col" style={{ gap: 10 }}>
@@ -137,7 +151,7 @@ function AccessPicker({ roles, fleets, allFleets, hasBinder, lockAdmin, name, on
       {roles.length === 0 && !hasBinder ? <div className="tiny warn-text">Choose at least one kind of access.</div> : (
         <>
           <div className="access-box can" data-testid="access-can"><b>Can</b>{sum.can.map((s) => <div key={s}>{s}</div>)}</div>
-          <div className="access-box cannot" data-testid="access-cannot"><b>Cannot</b>{sum.cannot.map((s) => <div key={s}>{s}</div>)}</div>
+          {sum.cannot.length > 0 && <div className="access-box cannot" data-testid="access-cannot"><b>Cannot</b>{sum.cannot.map((s) => <div key={s}>{s}</div>)}</div>}
         </>
       )}
     </div>
