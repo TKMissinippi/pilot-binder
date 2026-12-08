@@ -488,7 +488,6 @@ button.layout-name { cursor: pointer; }
 .set-card { padding: 8px 0; } .set-card h2 { padding: 12px 20px 10px; }
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; min-height: 64px; padding: 12px 20px; border-top: 1px solid var(--soft); cursor: pointer; }
 .set-row .set-text b { font-weight: 500; }
-.set-row.idle .set-text b, .set-row.idle .switch { opacity: .5; } .set-idle { color: var(--warn); }
 .set-input { min-height: 44px; padding: 8px 12px; border: 1px solid #C9CFD8; border-radius: 8px; background: #fff; color: var(--ink); font-size: 16px; }
 .set-num { display: grid; grid-template-columns: 88px 74px; gap: 8px; align-items: center; } .set-num input { width: 88px; text-align: right; }
 .set-num input[aria-invalid=true] { border-color: var(--bad); } .set-range { grid-column: 1 / -1; color: var(--bad); }

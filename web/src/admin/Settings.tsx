@@ -29,7 +29,7 @@ type SectionId = (typeof SECTIONS)[number]['id'];
 
 const BLOCKS: Partial<Record<SectionId, Block[]>> = {
   pilots: [{ rows: [
-    { kind: 'switch', k: 'pilotsCurrencyOnly', label: 'Pilots see only how current they are', help: 'They see each item\'s status and dates, and can still send documents and sign forms. They cannot open documents or their personal details.' },
+    { kind: 'switch', k: 'pilotsCurrencyOnly', label: 'Pilots see only how current they are', help: 'They see each item\'s status and dates and their own personal details, and can still send documents and sign forms. They cannot open the documents and records filed in their binder.' },
     { kind: 'switch', k: 'pilotsCanUpload', label: 'Pilots can send documents from their phone', help: 'Uploads go to the approval queue.' },
     { kind: 'switch', k: 'pilotsCanEditProfile', label: 'Pilots can edit their personal details', help: 'Date of birth, licence type and single-pilot flying still need approval.' },
   ] }],
@@ -125,10 +125,8 @@ export function Settings({ path }: { me: Me; path: string }) {
     ...(storageBad ? { storage: { text: 'Document storage needs a look', tone: 'bad' as Tone } } : {}),
   };
   const row = (r: Row) => {
-    // Editing personal details is switched off for pilots while they see only how current they are.
-    const idle = r.k === 'pilotsCanEditProfile' && d.pilotsCurrencyOnly;
-    const text = <span className="set-text"><b>{r.label}</b>{r.help && <span className="small muted">{r.help}</span>}{idle && <span className="small set-idle">Not in effect while pilots see only how current they are.</span>}</span>;
-    if (r.kind === 'switch') return <label key={r.k} className={`set-row${idle ? ' idle' : ''}`}>{text}<input type="checkbox" role="switch" className="switch" checked={!!d[r.k]} disabled={busy} onChange={(e) => save({ [r.k]: e.target.checked } as Partial<S>)} /></label>;
+    const text = <span className="set-text"><b>{r.label}</b>{r.help && <span className="small muted">{r.help}</span>}</span>;
+    if (r.kind === 'switch') return <label key={r.k} className="set-row">{text}<input type="checkbox" role="switch" className="switch" checked={!!d[r.k]} disabled={busy} onChange={(e) => save({ [r.k]: e.target.checked } as Partial<S>)} /></label>;
     if (r.kind === 'number') return <NumberField key={r.k} text={text} label={r.label} unit={r.unit} min={r.min} max={r.max} value={d[r.k] as number} onSave={(v) => save({ [r.k]: v } as Partial<S>)} />;
     const options: [number, string][] = r.kind === 'hour' ? Array.from({ length: 24 }, (_, h): [number, string] => [h, hourLabel(h)]) : r.options.some(([v]) => v === d[r.k]) ? r.options : [...r.options, [d[r.k] as number, `Every ${d[r.k]} hours`]];
     return <label key={r.k} className="set-row">{text}<select className="set-input" value={d[r.k] as number} disabled={busy} onChange={(e) => save({ [r.k]: Number(e.target.value) } as Partial<S>)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
