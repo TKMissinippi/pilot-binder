@@ -539,4 +539,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE notifications ADD COLUMN link TEXT;
   INSERT OR IGNORE INTO settings (key, value) SELECT 'notices.queue', json_object('record', (SELECT COALESCE(MAX(id), 0) FROM records), 'profile', (SELECT COALESCE(MAX(id), 0) FROM profile_changes));
   `,
+  // 29: double-sided paper scanned in two passes (lib/backscan.ts duplexSheets): the fronts, then the stack turned over
+  // and the backs. JSON: how many pages are fronts, which way round the backs are, and whether the pairing was checked.
+  `
+  ALTER TABLE backscan_batches ADD COLUMN duplex TEXT;
+  `,
 ];

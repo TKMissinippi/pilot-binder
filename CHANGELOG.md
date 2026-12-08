@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (double-sided paper in back-scan, Taiyo, 8 December)
+- **Scan both sides in two passes.** Scan the stack's fronts, turn the whole stack over and scan the backs, then upload the two PDFs (or one PDF with all the fronts then all the backs). The app reverses the backs and puts each behind its front, so the documents come out in the order of the paper.
+- **Check the pairs before anything is split.** Every sheet is shown with its front and back. Choose whether the backs were scanned last sheet first (turned over) or in the same order; the separator sheets' blank backs pick the likely one, and a separator whose back has something on it is flagged. Two passes with different page counts are warned about. Blank backs and the backs of separator sheets are left out but listed to put back. Section, pilot and break sheets work as before.
+- A copier that scans both sides in one pass still needs none of this: that scan is already in order.
+
 ### Added (approval notices, Taiyo, 8 December)
 - **Approvers hear what lands in the queue.** Uploads from pilots, records entered by the office, signed check forms, back-scanned pages and personal-detail changes: once a minute, each person who can approve them gets one notice listing what is new ("2 new items waiting for your approval"), in the app and by email. Nobody is told about their own entry.
 - **The sender hears the result.** When something is approved or sent back, the person who sent it in and the pilot whose binder it is are told: approved and valid until when, or sent back with the reason. A pilot's notice names the item and the result only, never what the document says. The countersignature that approves a check form, and a personal-detail change approved or not, are told the same way.

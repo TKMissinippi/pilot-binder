@@ -38,6 +38,7 @@ const VERB: Record<string, string> = {
   'import.previewed': 'previewed a spreadsheet import', 'import.applied': 'imported a spreadsheet',
   'backscan.uploaded': 'uploaded a scanned paper binder', 'backscan.filed': 'filed a document from a scanned binder', 'backscan.discarded': 'discarded a scanned binder',
   'backscan.finished': 'finished filing a scanned binder', 'backscan.viewed': 'opened a scanned binder', 'backscan.split_changed': 'changed how a scanned binder is split',
+  'backscan.paired': 'confirmed the fronts and backs of a double-sided scan', 'backscan.unpaired': 'reopened the pairing of a double-sided scan', 'backscan.pairing_changed': 'changed the pairing of a double-sided scan',
   'backup.verified': 'checked a backup (it restored correctly)', 'backup.verify_failed': 'found a backup that did not restore', 'backup.failed': 'ran a backup that failed',
 'system.restored': 'restored the whole system from the backup of', 'restore.report_done': 'marked done the list of what a restore undid, from the backup of',
     'backup.offsite_failed': 'could not copy the backup off the server', 'backup.binders_exported': 'made a readable copy of every binder', 'recover.compared': 'compared the current data with a backup',
