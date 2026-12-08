@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Submission } from './api';
+import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Sent } from './api';
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
 import { navigate, usePath } from './router';
 import { Loading, errText } from './ui';
@@ -11,6 +11,7 @@ import { ScanScreen } from './screens/Scan';
 import { AlertsScreen } from './screens/Alerts';
 import { ProfileScreen } from './screens/Profile';
 import { SignScreen } from './screens/Sign';
+import { SentDetail, SentScreen } from './screens/Sent';
 import './styles.css';
 
 function App() {
@@ -18,7 +19,9 @@ function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [binder, setBinder] = useState<MyBinder | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [subs, setSubs] = useState<Submission[]>([]);
+  // What the pilot sent for approval and its results (null until loaded, or with no signal).
+  const [sent, setSent] = useState<Sent[] | null>(null);
+  const [, setSentSeen] = useState(0); // re-draws the list after "Nothing more to send"
   const [toSign, setToSign] = useState<FormToSign[]>([]);
   const [hasDraft, setHasDraft] = useState(false);
   // When there is no signal: the last dates this phone saw, and when.
@@ -31,7 +34,7 @@ function App() {
       const b = await api.get<MyBinder>('/my/binder');
       setMe(m); setBinder(b); setError(null); setOfflineSince(null);
       saveBinder(m.id, m.name, b);
-      api.get<Submission[]>('/my/submissions').then(setSubs, () => {});
+      api.get<{ entries: Sent[] }>('/my/sent?own=1').then((r) => setSent(r.entries), () => {});
       api.get<{ toSign: FormToSign[] }>('/forms/inbox').then((r) => setToSign(r.toSign), () => {});
       loadDraft(m.id).then((d) => setHasDraft(!!d));
       void syncPush(); // keeps reminders reaching this phone (push.ts)
@@ -75,20 +78,31 @@ function App() {
   const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/me') ? 'me' : 'status';
   const itemMatch = path.match(/^\/item\/(\d+)/);
   const signMatch = path.match(/^\/sign\/(\d+)/);
+  const sentMatch = path.match(/^\/sent(?:\/([rc]\d+))?\/?$/);
   const scanItem = new URLSearchParams(location.search).get('item');
-  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} subs={subs} toSign={toSign} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
+  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
   let screen;
   if (signMatch) screen = <SignScreen id={Number(signMatch[1])} onDone={() => void load()} />;
+  else if (sentMatch && split) {
+    // Wide screens: everything sent on the left, the chosen one's result on the right.
+    const id = sentMatch[1] ?? null;
+    screen = (
+      <div className="split">
+        <div className="split-list"><SentScreen sent={sent} selected={id ?? undefined} /></div>
+        <div className="split-detail">{id ? <SentDetail sent={sent} binder={binder} id={id} embedded onChange={() => setSentSeen((n) => n + 1)} /> : <div className="split-empty">Choose one to see its result.</div>}</div>
+      </div>
+    );
+  } else if (sentMatch) screen = sentMatch[1] ? <SentDetail sent={sent} binder={binder} id={sentMatch[1]} /> : <SentScreen sent={sent} />;
   else if (split && (tab === 'status' || itemMatch)) {
     // Tablet landscape: the list stays on the left, the chosen item opens on the right.
     const id = itemMatch ? Number(itemMatch[1]) : null;
     screen = (
       <div className="split">
         <div className="split-list">{statusScreen(id ?? undefined)}</div>
-        <div className="split-detail">{id ? <ItemScreen binder={binder} itemId={id} embedded /> : <div className="split-empty">Choose an item to see its dates and details.</div>}</div>
+        <div className="split-detail">{id ? <ItemScreen binder={binder} itemId={id} sent={sent ?? []} embedded /> : <div className="split-empty">Choose an item to see its dates and details.</div>}</div>
       </div>
     );
-  } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} />;
+  } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} sent={sent ?? []} />;
   else if (tab === 'scan') screen = <ScanScreen binder={binder} userId={me.id} itemId={scanItem ? Number(scanItem) : null} onSent={() => void load()} />;
   else if (tab === 'alerts') screen = <AlertsScreen onRead={() => void load()} />;
   else if (tab === 'me') screen = <ProfileScreen me={me} onSignOut={signOut} />;

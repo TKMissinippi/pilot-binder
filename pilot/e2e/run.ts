@@ -259,8 +259,20 @@ await check('a rejected document shows the reason and a way to send it again', a
   const admin = db.prepare("SELECT id FROM users WHERE email = 'admin@demo.local'").get() as { id: number };
   db.prepare("UPDATE records SET status = 'rejected', decided_by = ?, decided_at = ?, decision_note = 'Page 2 is blurry, please rescan' WHERE id = ?").run(admin.id, nowIso(), rec.id);
   await page.goto('/pilot/');
-  await page.getByText('Reason: Page 2 is blurry, please rescan').waitFor();
-  await page.getByRole('button', { name: 'Send again' }).first().click();
+  // Said at the top of the status screen; one tap opens the result with the reviewer's reason and what to do.
+  await page.getByTestId('sent-back-alert').click();
+  await page.waitForURL(new RegExp(`/pilot/sent/r${rec.id}$`));
+  await page.getByTestId('sent-result').getByText('Sent back').waitFor();
+  await page.getByTestId('sent-reason').getByText('Page 2 is blurry, please rescan').waitFor();
+  await page.getByTestId('sent-reason').getByText('Demo Admin').waitFor();
+  await noSidewaysScroll(page, 'sent back');
+  await shot(page, '11b-sent-back');
+  await page.goto('/pilot/sent');
+  await page.getByTestId('sent-needs').getByText('Page 2 is blurry').waitFor();
+  await noSidewaysScroll(page, 'sent list');
+  await shot(page, '11c-sent-list');
+  await page.getByTestId('sent-needs').locator('.list-row').first().click();
+  await page.getByRole('button', { name: 'Scan and send it again' }).click();
   await page.waitForURL(/\/pilot\/scan\?item=\d+/);
 });
 
@@ -401,7 +413,7 @@ await check('iPad mini portrait: side navigation, wide readable screens, nothing
   assert.ok(main.width > 560, `content uses the width (${main.width}px)`);
   await noSidewaysScroll(t, 'status');
   await shot(t, 'ipad-01-status-portrait');
-  await t.locator('.list-row').first().click();
+  await t.locator('.list-row:not([data-result]):not(.more)').first().click();
   await t.getByText('How the date is set').waitFor();
   await noSidewaysScroll(t, 'item');
   await shot(t, 'ipad-02-item-portrait');
@@ -420,7 +432,7 @@ await check('iPad mini landscape: the list and the chosen item side by side, and
   await t.goto('/pilot/');
   await t.getByTestId('overall').waitFor();
   await t.getByText('Choose an item to see its dates and details.').waitFor();
-  const first = t.locator('.list-row').first();
+  const first = t.locator('.list-row:not([data-result]):not(.more)').first();
   const name = (await first.locator('.row-title').textContent())!;
   await first.click();
   await t.waitForURL(/\/pilot\/item\/\d+/);
