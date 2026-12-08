@@ -181,7 +181,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const openable = (docId: number | null) => (seeDocs && docId != null && mayOpenDocument(db, ctx.policy, a, docId) ? docId : null);
     // Checks signed as not passed: filed, never a record, so the expiry does not change. Shown under their item.
     const failed = failedChecksFor(db, id).filter((c) => c.itemId == null || ctx.policy.can(a, 'record.view', { pilotId: id, itemId: c.itemId }))
-      .map((c) => ({ submissionId: c.submissionId, template: c.template, itemId: c.itemId, completedOn: c.completedOn, documentId: openable(c.documentId), signedBy: c.signedBy, signedAt: c.signedAt }));
+      .map((c) => ({ submissionId: c.submissionId, template: c.template, itemId: c.itemId, completedOn: c.completedOn, documentId: openable(c.documentId), signedBy: c.signedBy, signedAt: c.signedAt, voided: c.voided }));
     const onItem = new Set(failed.filter((c) => c.itemId != null && items.some((i) => i.itemId === c.itemId)).map((c) => c.documentId));
     const failedByDoc = new Map(failed.map((c) => [c.documentId, c]));
     // Documents filed without a record (letters, older paperwork, a failed check not tied to an item): listed under
@@ -189,7 +189,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const other = seeDocs ? (db.prepare(`SELECT d.id, d.filename, d.created_at, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
       WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.created_at DESC, d.id DESC`).all(id) as { id: number; filename: string; created_at: string; section: string | null }[])
       .filter((d) => !onItem.has(d.id) && mayOpenDocument(db, ctx.policy, a, d.id))
-      .map((d) => { const c = failedByDoc.get(d.id); return { id: d.id, filename: d.filename, filedAt: d.created_at, section: d.section, check: c ? { template: c.template, completedOn: c.completedOn, signedBy: c.signedBy } : null }; }) : [];
+      .map((d) => { const c = failedByDoc.get(d.id); return { id: d.id, filename: d.filename, filedAt: d.created_at, section: d.section, check: c ? { template: c.template, completedOn: c.completedOn, signedBy: c.signedBy, voided: !!c.voided } : null }; }) : [];
     const itemsOut = items.map((i) => ({ ...i, failedChecks: failed.filter((c) => c.itemId === i.itemId) }));
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
@@ -551,7 +551,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       const d = db.prepare('SELECT d.id, d.filename, d.mime, t.pages FROM documents d LEFT JOIN document_text t ON t.document_id = d.id WHERE d.id = ?').get(c.documentId) as any;
       if (!d) continue;
       failedIds.add(d.id);
-      failedDocs.set(c.itemId, [...(failedDocs.get(c.itemId) ?? []), { id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, completedOn: c.completedOn, current: false, failed: true, template: c.template }]);
+      failedDocs.set(c.itemId, [...(failedDocs.get(c.itemId) ?? []), { id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, completedOn: c.completedOn, current: false, failed: true, voided: !!c.voided, template: c.template }]);
     }
     // pages: known once the text reader has been through the document (null until then; the view counts them itself).
     const asDoc = (r: any, current: boolean) => ({ id: r.id, filename: r.filename, mime: r.mime, pages: r.pages ?? null, version: r.version, completedOn: r.completed_on, expiresOn: r.expires_on, current, paper: r.source === 'paper' });

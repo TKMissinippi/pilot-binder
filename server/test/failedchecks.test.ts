@@ -109,10 +109,56 @@ describe('a check that was not passed', () => {
     const f = await s.sign(id, 'fail', '2026-11-28');
     expect(f.status).toBe(200);
     const b = (await s.admin.get(`/api/pilots/${s.p.pid}`)).body;
-    expect(b.other).toEqual([expect.objectContaining({ id: f.body.documentId, check: { template: 'DEMO Line check', completedOn: '2026-11-28', signedBy: 'chief' } })]);
+    expect(b.other).toEqual([expect.objectContaining({ id: f.body.documentId, check: { template: 'DEMO Line check', completedOn: '2026-11-28', signedBy: 'chief', voided: false } })]);
     const forms = (await s.admin.get(`/api/pilots/${s.p.pid}/forms`)).body;
     expect(forms[0]).toMatchObject({ item: null, document_id: f.body.documentId });
     const text = await textOf((await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf`)).body as Buffer);
     expect(text).toContain('DEMO Line check');
   });
 });
+
+describe('void and re-sign', () => {
+  it('an admin voids a form filed wrong: kept on file and audited, no longer counted, answers handed back', async () => {
+    const s = await setup();
+    const id = await s.publish('DEMO PPC', s.ppc);
+    const f = await s.sign(id, 'fail', '2026-11-28');
+    // Not the chief pilot, and not without a reason.
+    expect((await s.chief.post(`/api/forms/submissions/${f.body.submissionId}/void`, { reason: 'Passed was ticked' })).status).toBe(403);
+    expect((await s.admin.post(`/api/forms/submissions/${f.body.submissionId}/void`, { reason: 'x' })).status).toBe(400);
+    const v = await s.admin.post(`/api/forms/submissions/${f.body.submissionId}/void`, { reason: 'Passed was ticked' });
+    expect(v.status).toBe(200);
+    expect(v.body).toMatchObject({ templateId: id, sameVersion: true, itemId: s.ppc, completedOn: '2026-11-28', result: 'fail' });
+    expect(v.body.answers).toMatchObject({ aircraft: 'BE20', overall_result_fail: true });
+    expect(Object.keys(v.body.answers)).not.toContain('sig_examiner');
+    expect((await s.admin.post(`/api/forms/submissions/${f.body.submissionId}/void`, { reason: 'Passed was ticked' })).status).toBe(409);
+    expect(t.db.prepare("SELECT detail FROM audit_log WHERE action = 'form.voided'").get()).toMatchObject({ detail: expect.stringContaining('Passed was ticked') });
+
+    // Still on file, marked voided; the item row no longer shows it as the latest check.
+    const forms = (await s.admin.get(`/api/pilots/${s.p.pid}`)).body;
+    const item = forms.sections.flatMap((x: any) => x.items).find((i: any) => i.itemId === s.ppc);
+    expect(item.failedChecks[0].voided).toMatchObject({ by: 'admin', reason: 'Passed was ticked' });
+    const tab = (await s.admin.get(`/api/pilots/${s.p.pid}/forms`)).body;
+    expect(tab[0]).toMatchObject({ voided_by: 'admin', void_reason: 'Passed was ticked' });
+    const pack = await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf`);
+    expect(await textOf(pack.body as Buffer)).toContain('VOIDED by admin');
+
+    // Re-signed as a pass: a record waiting for approval, as any pass.
+    const again = await s.sign(id, 'pass', '2026-11-28');
+    expect(again.status).toBe(200);
+    expect(again.body.recordId).toBeTruthy();
+  });
+
+  it('a pass waiting for approval is sent back by the void; an approved one must be corrected instead', async () => {
+    const s = await setup();
+    const id = await s.publish('DEMO PPC', s.ppc);
+    const a = await s.sign(id, 'pass', '2026-11-20');
+    expect((await s.admin.post(`/api/forms/submissions/${a.body.submissionId}/void`, { reason: 'Wrong date on the form' })).status).toBe(200);
+    expect(t.db.prepare('SELECT status, decision_note FROM records WHERE id = ?').get(a.body.recordId)).toEqual({ status: 'rejected', decision_note: 'Form voided: Wrong date on the form' });
+    const b = await s.sign(id, 'pass', '2026-11-28');
+    expect((await s.admin.post(`/api/records/${b.body.recordId}/decide`, { approve: true })).status).toBe(200);
+    const r = await s.admin.post(`/api/forms/submissions/${b.body.submissionId}/void`, { reason: 'Wrong date on the form' });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/Correct it from the item's History/);
+  });
+});
+
