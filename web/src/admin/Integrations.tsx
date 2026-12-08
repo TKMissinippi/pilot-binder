@@ -91,7 +91,7 @@ export function Integrations() {
               <div><button className="btn primary" disabled={busy || !c} onClick={approve}>Approve in AeroStudies</button></div>
             </div>
           </div>
-          <div className="tiny muted">The binder only reads from AeroStudies. It never creates students, assigns courses or requests tokens, so it never uses your student tokens.</div>
+          <div className="tiny muted">The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or an admin enrols them (each assignment uses one AeroStudies token, and a course already started is reused).</div>
         </section>
       )}
 
