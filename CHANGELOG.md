@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (choose which separator sheets to print, Taiyo, 8 December)
+- **Back scan, Print separator sheets: pick the sections.** With a pilot chosen, a "Section sheets" menu lists every section with a checkbox, plus Select all and None, so only the sheets you need are printed. Every section is picked to start with, as before. It replaces the "A sheet for every section" checkbox.
+
 ### Changed (one upload for double-sided paper, Taiyo, 8 December)
 - **The two-pass choice is gone from the upload.** The office copiers scan both sides in one pass, so a binder is uploaded as one PDF again, double-sided and one-sided pages mixed. The upload says to use the copier's 2-sided setting and to leave its blank-page skipping off.
 
