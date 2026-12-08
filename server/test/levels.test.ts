@@ -68,17 +68,40 @@ describe('approving a record they entered themselves', () => {
     expect((await admin.get('/api/me')).body.can.approveOwnEntries).toBe(false);
   });
 
-  it('never covers a record about themselves, whatever is set', async () => {
-    // The admin is also a pilot with a binder of their own.
+  it('covers a record about themselves for admins: approved, marked, and can be switched off', async () => {
+    // The admin is also a pilot with a binder of their own, and sends in their own medical.
     const pid = Number(t.db.prepare("INSERT INTO pilots (user_id, name, folder) VALUES (?, 'Admin Flyer', 'Admin_Flyer')").run(adminId).lastInsertRowid);
     t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(pid, med);
     const admin = await t.login('admin@x.ca');
     const own = await admin.post('/api/records', { pilotId: pid, itemId: med, documentExpiry: '2027-06-01' });
     expect(own.status).toBe(200);
-    expect((await admin.post(`/api/records/${own.body.id}/decide`, { approve: true })).status).toBe(403);
+    const queue = (await admin.get('/api/approvals')).body as any[];
+    expect(queue.find((r) => r.id === own.body.id)).toMatchObject({ canApprove: true });
+    expect((await admin.post(`/api/records/${own.body.id}/decide`, { approve: true })).status).toBe(200);
+    expect(t.db.prepare('SELECT self_approved FROM records WHERE id = ?').get(own.body.id)).toEqual({ self_approved: 3 });
+    const row = t.db.prepare("SELECT * FROM audit_log WHERE action = 'record.approved' AND entity_id = ? ORDER BY id DESC").get(String(own.body.id)) as any;
+    expect(JSON.parse(row.detail)).toMatchObject({ ownEntry: true, aboutSelf: true });
+    expect(auditSentence(t.db, row)).toMatch(/entered and approved by the same person; approved by the pilot it is about/);
+    // Entered by the chief pilot, approved by the admin it is about: marked as about themselves only.
     const byChief = await (await t.login('chief@x.ca')).post('/api/records', { pilotId: pid, itemId: med, documentExpiry: '2027-07-01' });
-    expect((await admin.post(`/api/records/${byChief.body.id}/decide`, { approve: true })).status).toBe(403);
-    expect((await (await t.login('admin2@x.ca')).post(`/api/records/${byChief.body.id}/decide`, { approve: true })).status).toBe(200);
+    expect((await admin.post(`/api/records/${byChief.body.id}/decide`, { approve: true })).status).toBe(200);
+    expect(t.db.prepare('SELECT self_approved FROM records WHERE id = ?').get(byChief.body.id)).toEqual({ self_approved: 2 });
+    // Switched off on the Access levels page: someone else must approve it again.
+    await admin.put('/api/access-levels/admin', { values: { approveSelf: 'never' } });
+    const again = await admin.post('/api/records', { pilotId: pid, itemId: med, documentExpiry: '2027-08-01' });
+    expect((await admin.post(`/api/records/${again.body.id}/decide`, { approve: true })).status).toBe(403);
+    expect((await admin.post('/api/records/approve-batch', { ids: [again.body.id] })).body).toMatchObject({ approved: 0, skipped: [{ why: 'it is about you' }] });
+    expect((await (await t.login('admin2@x.ca')).post(`/api/records/${again.body.id}/decide`, { approve: true })).status).toBe(200);
+  });
+
+  it('never covers a record about themselves for a chief pilot, whatever is set', async () => {
+    const pid = Number(t.db.prepare("INSERT INTO pilots (user_id, name, folder) VALUES (?, 'Chief Flyer', 'Chief_Flyer')").run(chiefId).lastInsertRowid);
+    t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(pid, med);
+    await (await t.login('admin@x.ca')).put('/api/access-levels/chief_pilot', { values: { approveOwn: 'yes' } });
+    const chief = await t.login('chief@x.ca');
+    const own = await chief.post('/api/records', { pilotId: pid, itemId: med, documentExpiry: '2027-06-01' });
+    expect((await chief.post(`/api/records/${own.body.id}/decide`, { approve: true })).status).toBe(403);
+    expect(() => setLevels(t.db, 'chief_pilot', { approveSelf: 'yes' })).toThrow(/cannot be changed/);
   });
 });
 
@@ -130,16 +153,16 @@ describe('the other choices', () => {
     expect(policy.can(tc, 'users.manage')).toBe(false);
     expect(policy.can(makeActor({ id: chiefId, name: 'c', roles: ['chief_pilot'] }), 'users.manage')).toBe(false);
     expect(policy.can(makeActor({ id: chiefId, name: 'c', roles: ['chief_pilot'] }), 'tags.manage')).toBe(false);
-    // Every rule is fixed for pilots and auditors, and "about themselves" is fixed for everyone.
+    // Every rule is fixed for pilots and auditors, and "about themselves" is fixed for everyone but admins.
     for (const r of RULES) { expect(r.roles.pilot.choices, r.key).toBeUndefined(); expect(r.roles.auditor.choices, r.key).toBeUndefined(); }
-    expect(() => setLevels(t.db, 'admin', { approveSelf: 'yes' })).toThrow(/cannot be changed/);
+    expect(() => setLevels(t.db, 'training_captain', { approveSelf: 'yes' })).toThrow(/cannot be changed/);
     expect(() => setLevels(t.db, 'admin', { users: 'no' })).toThrow(/cannot be changed/);
   });
 
   it('the page lists every rule with its choices, and a change is in the audit log in words', async () => {
     const admin = await t.login('admin@x.ca');
     const page = (await admin.get('/api/access-levels')).body;
-    expect(page.roles.map((r: any) => [r.role, r.people, r.choices])).toEqual([['admin', 2, 1], ['pilot', 1, 0], ['auditor', 0, 0], ['chief_pilot', 1, 9], ['training_captain', 1, 3]]);
+    expect(page.roles.map((r: any) => [r.role, r.people, r.choices])).toEqual([['admin', 2, 2], ['pilot', 1, 0], ['auditor', 0, 0], ['chief_pilot', 1, 9], ['training_captain', 1, 3]]);
     const own = page.rules.find((r: any) => r.key === 'approveOwn');
     expect(own.byRole.admin).toEqual({ value: 'yes', def: 'yes', choices: ['no', 'yes'], why: null });
     expect(own.byRole.training_captain).toMatchObject({ value: 'no', choices: [], why: "Fixed. A training captain's entries always need a second person." });

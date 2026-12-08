@@ -9,6 +9,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Drawn icons.** The tab icons were text symbols, which iPhones show as mismatched colour emoji (My info came out as a face). They are now drawn icons in the tab's colour.
 - **Check:** the phone end-to-end test opens the app at the iPhone 16 Pro Max, iPhone 15 and SE sizes with the short screen, and on ordinary phones with and without the home bar, and fails if any icon or label is outside the bar or off the screen.
 
+### Changed (admins approve what they sent in themselves, Taiyo, 8 December)
+- **An admin can approve a record about themselves.** An admin who also has a binder (their own medical, licence or training sent in from the pilot app or entered in the office) can now approve it, as they already could for records they entered for other pilots. It is a new choice on Access levels, "Records about themselves", on for admins by default; chief pilots, training captains and pilots still always need someone else.
+- **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
+- **The Can/Cannot text follows the setting.** Invite and Change access no longer say admins "cannot approve their own records" while that is allowed.
+
+
 ### Added (check forms with no signal, Taiyo, 8 December)
 - **Fill in and sign check forms with no signal.** Before going to a hangar or an outstation, an examiner opens **Offline forms** (menu) and saves the forms and pilots they'll need on their iPad, locked with a PIN of 6 digits or more. With no connection to the office, the binder opens on those forms only: unlock with the PIN, pick the pilot, fill in the real page and sign with a finger or Pencil, as usual. Validate saves the signed form on the iPad instead of sending it.
 - **It sends itself when the signal is back.** Once the iPad reaches the office and the examiner is signed in, each waiting form is sent and filed, then goes to the approval queue (or to the next sign-off step) as usual. Every form carries its own id, so a form sent twice (the signal dropped before the answer came back) is filed once.
