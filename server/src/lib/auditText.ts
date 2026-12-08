@@ -92,6 +92,7 @@ export function auditSentence(db: DB, r: AuditRow): string {
       ].filter(Boolean).join('; ')}`
     : r.action === 'validity_rule.updated' && d?.before ? ` (used by ${d.items} ${d.items === 1 ? 'item' : 'items'} and ${d.records} approved ${d.records === 1 ? 'record' : 'records'}; approved records keep their dates${d.queued ? `, ${d.queued} recalculated ${d.queued === 1 ? 'date' : 'dates'} queued for approval` : ''})`
     : r.action === 'system.restored' && d ? ` (everyone signed out, ${d.linksCancelled} unused ${d.linksCancelled === 1 ? 'link' : 'links'} cancelled${d.afterBackup ? `, ${d.afterBackup.entries} later ${d.afterBackup.entries === 1 ? 'entry' : 'entries'} undone; the replaced data is kept on the server` : ''})`
+    : r.action === 'auditpack.exported' && d?.history ? ' (with history)'
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
   // Field-by-field edits (routes/util.ts changesBetween): the old value and the new.
   const fields = Array.isArray(d?.changes) && d.changes.length && d.changes.every((c: any) => typeof c?.field === 'string')

@@ -74,12 +74,15 @@ describe('a check that was not passed', () => {
     expect(book.other).toEqual([]);
 
     // The audit pack: listed under the item, the form itself appended there.
-    const pack = await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf`);
+    const pack = await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf?history=1`);
     expect(pack.status).toBe(200);
     const text = await textOf(pack.body as Buffer);
     expect(text).toContain('Checks not passed (1)');
     expect(text).toMatch(/BE20 PPC · Check not passed/);
     expect(text).not.toContain('Other documents filed to this section');
+    // The standard pack shows only what is current: the check not passed is in the history pack only.
+    const current = await textOf((await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf`)).body as Buffer);
+    expect(current).not.toContain('Checks not passed');
   });
 
   it('a later pass hides the line on the item row but keeps the failed check in its history', async () => {
@@ -112,7 +115,7 @@ describe('a check that was not passed', () => {
     expect(b.other).toEqual([expect.objectContaining({ id: f.body.documentId, check: { template: 'DEMO Line check', completedOn: '2026-11-28', signedBy: 'chief', voided: false } })]);
     const forms = (await s.admin.get(`/api/pilots/${s.p.pid}/forms`)).body;
     expect(forms[0]).toMatchObject({ item: null, document_id: f.body.documentId });
-    const text = await textOf((await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf`)).body as Buffer);
+    const text = await textOf((await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf?history=1`)).body as Buffer);
     expect(text).toContain('DEMO Line check');
   });
 });
@@ -139,7 +142,7 @@ describe('void and re-sign', () => {
     expect(item.failedChecks[0].voided).toMatchObject({ by: 'admin', reason: 'Passed was ticked' });
     const tab = (await s.admin.get(`/api/pilots/${s.p.pid}/forms`)).body;
     expect(tab[0]).toMatchObject({ voided_by: 'admin', void_reason: 'Passed was ticked' });
-    const pack = await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf`);
+    const pack = await s.admin.get(`/api/pilots/${s.p.pid}/audit-pack.pdf?history=1`);
     expect(await textOf(pack.body as Buffer)).toContain('VOIDED by admin');
 
     // Re-signed as a pass: a record waiting for approval, as any pass.

@@ -118,19 +118,21 @@ export async function overviewRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Audit pack: one PDF per pilot for a Transport Canada inspection (summary, every record and its history,
-  // approvals, and optionally the documents themselves appended).
+  // Audit pack: one PDF per pilot for a Transport Canada inspection: what is current, with approvals and optionally
+  // the documents themselves appended. ?history=1 makes the history pack: every earlier version, the Archive and the
+  // audit trail as well.
   app.get('/pilots/:id/audit-pack.pdf', async (req, reply) => {
     const id = idParam(req);
     const a = g.allow(req, 'auditpack.export', { pilotId: id });
     g.allow(req, 'pilot.view', { pilotId: id });
-    const q = z.object({ documents: z.enum(['0', '1']).default('1') }).parse(req.query);
+    const q = z.object({ documents: z.enum(['0', '1']).default('1'), history: z.enum(['0', '1']).default('0') }).parse(req.query);
+    const history = q.history === '1';
     const withDocs = q.documents === '1' && ctx.policy.can(a, 'document.view', { pilotId: id });
-    const pdf = await buildAuditPack(ctx, id, { withDocuments: withDocs, generatedBy: a.name, actor: a });
-    g.log(req, 'auditpack.exported', 'pilot', id, { withDocuments: withDocs, bytes: pdf.length });
+    const pdf = await buildAuditPack(ctx, id, { withDocuments: withDocs, generatedBy: a.name, actor: a, history });
+    g.log(req, 'auditpack.exported', 'pilot', id, { withDocuments: withDocs, history, bytes: pdf.length });
     const name = (db.prepare('SELECT folder FROM pilots WHERE id = ?').get(id) as { folder: string }).folder;
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', contentDisposition('attachment', `Audit pack ${name} ${today()}.pdf`));
+    reply.header('content-disposition', contentDisposition('attachment', `${history ? 'Audit pack with history' : 'Audit pack'} ${name} ${today()}.pdf`));
     return reply.send(Buffer.from(pdf));
   });
 }
