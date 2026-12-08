@@ -73,12 +73,12 @@ export function makeApprovalNotices(db: DB, policy: Policy, publicUrl?: string) 
 
   /** The person who asked for a profile change told the decision. Names only the field, never the value. */
   function profileDecided(changeId: number) {
-    const c = db.prepare(`SELECT c.id, c.field, c.status, c.requested_by, c.decided_by, u.name AS decider FROM profile_changes c LEFT JOIN users u ON u.id = c.decided_by WHERE c.id = ?`).get(changeId) as any;
+    const c = db.prepare(`SELECT c.id, c.field, c.status, c.requested_by, c.decided_by, c.decision_note, u.name AS decider FROM profile_changes c LEFT JOIN users u ON u.id = c.decided_by WHERE c.id = ?`).get(changeId) as any;
     if (!c || c.status === 'pending' || c.requested_by === c.decided_by) return;
     const label = fieldLabel(c.field);
     const ok = c.status === 'approved';
     tell(userOf(c.requested_by), `profile:${c.id}:${c.status}`, `${ok ? 'Approved' : 'Not approved'}: change to ${label}`,
-      ok ? `Your change to ${label} was approved by ${c.decider ?? 'the office'}.` : `Your change to ${label} was not approved by ${c.decider ?? 'the office'}. Ask the office if you are not sure why.`,
+      ok ? `Your change to ${label} was approved by ${c.decider ?? 'the office'}.` : `Your change to ${label} was not approved by ${c.decider ?? 'the office'}.${c.decision_note ? `\nReason: ${c.decision_note}` : ' Ask the office if you are not sure why.'}`,
       getSettings(db).emailSendersResults, `/sent/c${c.id}`);
   }
 

@@ -30,6 +30,7 @@ import { GoLive } from './GoLive';
 import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 import { Notices } from './Notices';
+import { Sent, needsYou, type SentEntry } from './Sent';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
 // Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
@@ -43,6 +44,7 @@ const ALL: Screen[] = [
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
+  { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/notices', label: 'Notifications', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
@@ -86,6 +88,9 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     const t = setInterval(() => { if (document.visibilityState === 'visible') void countUnread(); }, 60_000);
     return () => clearInterval(t);
   }, [path]);
+  // What this person sent that was sent back and still needs them (Sent for approval).
+  const [sentBack, setSentBack] = useState(0);
+  const [sentTick, setSentTick] = useState(0);
   // On a phone the menu folds into one "Menu" button, so a page starts at the top of the screen.
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { setMenuOpen(false); }, [path]);
@@ -93,7 +98,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     if (me.role === 'auditor') return;
     api.get<{ canApprove: boolean }[]>('/approvals').then((r) => setWaiting(r.filter((x) => x.canApprove).length), () => {});
     api.get<{ toSign: unknown[] }>('/forms/inbox').then((r) => setToSign(r.toSign.length), () => {});
-  }, [path, me.role]);
+    api.get<{ entries: SentEntry[] }>('/my/sent').then((r) => setSentBack(r.entries.filter((e) => needsYou(e)).length), () => {});
+  }, [path, me.role, sentTick]);
 
   const section = path === '/' ? '/' : '/' + path.split('/')[1];
   const active = section === '/pilots' ? '/library' : section;
@@ -123,6 +129,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;
     case '/signing': page = <FormSigning me={me} path={path} />; break;
+    case '/sent': page = <Sent me={me} path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
     case '/settings': page = <Settings me={me} path={path} />; break;
     case '/audit': page = <AuditLog />; break;
     case '/recover': page = <Recover />; break;
@@ -140,13 +147,13 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         <div className="brand">
           <div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b>
           <button className="menu-btn" aria-expanded={menuOpen} aria-controls="main-menu" onClick={() => setMenuOpen((o) => !o)} data-testid="menu-btn">
-            <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign + unread > 0 && <span className="count">{waiting + toSign + unread}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
+            <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign + sentBack + unread > 0 && <span className="count">{waiting + toSign + sentBack + unread}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
           </button>
         </div>
         <div className="nav-items" id="main-menu">
           {nav.map((n) => (
             <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
+              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
             </button>
           ))}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>

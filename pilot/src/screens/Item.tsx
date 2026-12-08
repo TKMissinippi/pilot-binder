@@ -1,4 +1,5 @@
-import type { MyBinder } from '../api';
+import type { MyBinder, Sent } from '../api';
+import { ResultChip, sentLine } from './Sent';
 import { navigate } from '../router';
 import { Header, STATUS_LABEL, daysText, fmt, tone } from '../ui';
 
@@ -11,8 +12,10 @@ const RULE_TEXT: Record<string, string> = {
   confirm: 'The office is still confirming the renewal cycle for this item.',
 };
 
-export function ItemScreen({ binder, itemId, embedded }: { binder: MyBinder; itemId: number; embedded?: boolean }) {
+export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: MyBinder; itemId: number; embedded?: boolean; sent?: Sent[] }) {
   const i = binder.items.find((x) => x.itemId === itemId);
+  // The last thing the pilot sent for this item, and what came of it.
+  const last = sent.find((e) => e.itemId === itemId);
   if (!i) return <div className="screen"><Header title="Not found" back={() => navigate('/')} /><p>This item is not in your binder.</p></div>;
   return (
     <div className="screen">
@@ -31,6 +34,17 @@ export function ItemScreen({ binder, itemId, embedded }: { binder: MyBinder; ite
         {i.why && <div><dt>Why you have this</dt><dd>{Array.isArray(i.why) ? i.why.join(', ') : i.why}</dd></div>}
         {i.pending > 0 && <div><dt>Sent</dt><dd>{i.pending} document{i.pending === 1 ? '' : 's'} waiting for approval. The date above changes once it is approved.</dd></div>}
       </dl>
+      {last && (
+        <section className="group" data-testid="item-last-sent">
+          <h2>What you last sent</h2>
+          <ul className="list"><li>
+            <button className="list-row" onClick={() => navigate(`/sent/${last.key}`)}>
+              <span className="grow"><span className="row-sub">{sentLine(last)}</span>{last.result === 'sent_back' && last.reason && !last.sentAgain && <span className="reason clamp">{last.reason}</span>}</span>
+              <ResultChip r={last.result} /><span className="chev" aria-hidden="true">›</span>
+            </button>
+          </li></ul>
+        </section>
+      )}
       {i.documentId && <a className="btn block" href={`/api/documents/${i.documentId}`} target="_blank" rel="noopener" data-testid="view-doc">View your document</a>}
       {i.by === 'office'
         ? <p className="muted small" data-testid="office-files">{i.completedOn

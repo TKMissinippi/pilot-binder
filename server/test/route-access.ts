@@ -60,6 +60,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/my/push/test',
     'POST /api/my/notifications/read-all',
     'GET /api/my/submissions',
+    'GET /api/my/sent',
   ],
   // Office only: a pilot is refused (403).
   staff: [

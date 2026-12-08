@@ -100,9 +100,10 @@ describe('approval notices', () => {
     expect(appNotices(chief)[0].subject).toBe('Waiting for your approval: Pat One: change to date of birth');
     const id = (t.db.prepare("SELECT id FROM profile_changes WHERE status = 'pending'").get() as { id: number }).id;
     const ad = await t.login('admin@x.ca');
-    expect((await ad.post(`/api/profile-changes/${id}/decide`, { approve: false })).status).toBe(200);
+    expect((await ad.post(`/api/profile-changes/${id}/decide`, { approve: false, note: 'Your licence shows a different date' })).status).toBe(200);
     const mine = appNotices(p1.uid);
     expect(mine).toMatchObject([{ subject: 'Not approved: change to date of birth', link: `/sent/c${id}` }]);
+    expect(mine[0].body).toContain('Reason: Your licence shows a different date');
     expect(JSON.stringify(mine)).not.toContain('1990');
   });
 

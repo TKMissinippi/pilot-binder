@@ -366,14 +366,16 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.post('/profile-changes/:id/decide', async (req) => {
     const a = g.allow(req, 'pilot.approveProfile');
     const id = idParam(req);
-    const b = z.object({ approve: z.boolean() }).parse(req.body);
+    const b = z.object({ approve: z.boolean(), note: z.string().trim().max(1000).optional() }).parse(req.body);
+    // Declining needs a reason: the person who asked for the change reads it under Sent for approval.
+    if (!b.approve && !b.note) throw new HttpError(400, 'Say why the change is declined.');
     const c = db.prepare("SELECT * FROM profile_changes WHERE id = ? AND status = 'pending'").get(id) as any;
     if (!c) throw new HttpError(404, 'Nothing pending with that id.');
     if (c.requested_by === a.id) throw new HttpError(403, 'You cannot approve your own change.');
     const value = JSON.parse(decryptText(key, c.new_value_enc));
     let recalculated = 0;
     db.transaction(() => {
-      db.prepare('UPDATE profile_changes SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?').run(b.approve ? 'approved' : 'declined', a.id, nowIso(), id);
+      db.prepare('UPDATE profile_changes SET status = ?, decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?').run(b.approve ? 'approved' : 'declined', a.id, nowIso(), b.note || null, id);
       if (!b.approve) return;
       if (c.field === 'licenceType') db.prepare('UPDATE pilots SET licence_type = ? WHERE id = ?').run(value, c.pilot_id);
       else if (c.field === 'singlePilotPax') db.prepare('UPDATE pilots SET single_pilot_pax = ? WHERE id = ?').run(value ? 1 : 0, c.pilot_id);
@@ -381,7 +383,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       recalculated = recalcMedicals(db, key, c.pilot_id, c.field, c.requested_by);
     })();
     notices.profileDecided(id);
-    g.log(req, b.approve ? 'profile.change_approved' : 'profile.change_declined', 'pilot', c.pilot_id, { field: c.field, recalculatedMedicals: recalculated });
+    g.log(req, b.approve ? 'profile.change_approved' : 'profile.change_declined', 'pilot', c.pilot_id, { field: c.field, recalculatedMedicals: recalculated, ...(b.note ? { note: b.note } : {}) });
     return { ok: true, recalculated };
   });
 

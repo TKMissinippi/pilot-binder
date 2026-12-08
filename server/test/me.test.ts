@@ -135,4 +135,73 @@ describe('reminders list and my submissions', () => {
     expect((await (await t.login(b.email)).get('/api/my/submissions')).body).toEqual([]);
     expect((await admin.get('/api/my/submissions')).body).toEqual([]); // staff have no binder of their own
   });
+
+  it('lists everything I sent for approval with its result, who decided and why, on any binder', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const tc = t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const a = t.addPilot('Ann Air', ['BE20 Captain']);
+    const b = t.addPilot('Bob Base', ['BE20 Captain']);
+    const ppc = t.addItem('PPC test', { any: ['BE20'] });
+    const dg = t.addItem('DG test', { any: ['BE20'] });
+    for (const p of [a, b]) for (const i of [ppc, dg]) t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(p.pid, i);
+    const admin = await t.login('admin@x.ca');
+    const pilot = await t.login(a.email);
+    const staff = await t.login('tc@x.ca');
+    // The pilot sends one from the phone; a training captain enters one for Ann and one for Bob.
+    const up = await pilot.upload('/api/my/submit', pdfBytes(), 'ppc.pdf', { itemId: String(ppc), completedOn: '2026-11-20' });
+    const forAnn = await staff.post('/api/records', { pilotId: a.pid, itemId: dg, completedOn: '2026-11-01' });
+    const forBob = await staff.post('/api/records', { pilotId: b.pid, itemId: dg, completedOn: '2026-11-02' });
+    expect([up.status, forAnn.status, forBob.status]).toEqual([200, 200, 200]);
+    expect((await pilot.get('/api/my/sent')).body).toMatchObject({ needsYou: 0, waiting: 1, entries: [{ key: `r${up.body.recordId}`, result: 'waiting', how: 'upload', own: true, item: 'PPC test', decidedBy: null }] });
+
+    await admin.post(`/api/records/${up.body.recordId}/decide`, { approve: false, note: 'Page 2 is missing' });
+    await admin.post(`/api/records/${forAnn.body.id}/decide`, { approve: true });
+    await admin.post(`/api/records/${forBob.body.id}/decide`, { approve: false, note: 'Wrong year' });
+
+    const mine = (await pilot.get('/api/my/sent')).body;
+    expect(mine.needsYou).toBe(1);
+    expect(mine.entries).toHaveLength(1); // not what the training captain entered on her binder
+    expect(mine.entries[0]).toMatchObject({ result: 'sent_back', reason: 'Page 2 is missing', decidedBy: 'admin', sentAgain: false });
+    expect(JSON.stringify(mine)).not.toMatch(/document/i);
+
+    const theirs = (await staff.get('/api/my/sent')).body;
+    expect(theirs.entries.map((e: any) => [e.pilot, e.result, e.how, e.reason])).toEqual(expect.arrayContaining([
+      ['Ann Air', 'approved', 'entry', null], ['Bob Base', 'sent_back', 'entry', 'Wrong year']]));
+    expect(theirs.entries).toHaveLength(2);
+    expect(theirs.needsYou).toBe(1);
+    // The approver sent nothing, and an auditor or another pilot sees none of it.
+    expect((await admin.get('/api/my/sent')).body.entries).toEqual([]);
+    expect((await (await t.login(b.email)).get('/api/my/sent')).body.entries).toEqual([]);
+
+    // Sending it again settles the one that was sent back; approving shows who approved and the new expiry.
+    const again = await pilot.upload('/api/my/submit', pdfBytes(), 'ppc-2.pdf', { itemId: String(ppc), completedOn: '2026-11-20' });
+    let now = (await pilot.get('/api/my/sent')).body;
+    expect(now.needsYou).toBe(0);
+    expect(now.entries.find((e: any) => e.result === 'sent_back')).toMatchObject({ sentAgain: true });
+    await admin.post(`/api/records/${again.body.recordId}/decide`, { approve: true });
+    now = (await pilot.get('/api/my/sent')).body;
+    expect(now.entries.find((e: any) => e.key === `r${again.body.recordId}`)).toMatchObject({ result: 'approved', decidedBy: 'admin', replaced: false });
+    expect(now.entries.find((e: any) => e.key === `r${again.body.recordId}`).expiresOn).toBeTruthy();
+    // In the pilot app a staff member with a binder sees only their own binder's.
+    expect((await staff.get('/api/my/sent?own=1')).body.entries).toEqual([]);
+  });
+
+  it('a declined change to a personal detail needs a reason, and the pilot can read it (never the value)', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const a = t.addPilot('Ann Air', ['BE20 Captain']);
+    t.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('pilotsCanEditProfile', 'true')").run();
+    const pilot = await t.login(a.email);
+    const admin = await t.login('admin@x.ca');
+    const ch = await pilot.patch('/api/my/profile', { dob: '1980-02-03' });
+    expect(ch.body.waitingForApproval).toEqual(['dob']);
+    const id = (await admin.get('/api/profile-changes')).body[0].id;
+    expect((await pilot.get('/api/my/sent')).body.entries[0]).toMatchObject({ key: `c${id}`, kind: 'detail', item: 'Date of birth', result: 'waiting' });
+    const bare = await admin.post(`/api/profile-changes/${id}/decide`, { approve: false });
+    expect(bare.status).toBe(400);
+    expect(bare.body.error).toMatch(/why/i);
+    expect((await admin.post(`/api/profile-changes/${id}/decide`, { approve: false, note: 'Does not match your licence' })).status).toBe(200);
+    const mine = (await pilot.get('/api/my/sent')).body;
+    expect(mine.entries[0]).toMatchObject({ result: 'sent_back', reason: 'Does not match your licence', decidedBy: 'admin' });
+    expect(JSON.stringify(mine)).not.toContain('1980');
+  });
 });

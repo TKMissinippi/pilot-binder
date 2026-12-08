@@ -87,6 +87,13 @@ export interface Submission {
   id: number; itemId: number; item: string; status: 'pending' | 'approved' | 'rejected' | 'superseded';
   completedOn: string | null; expiresOn: string | null; sentAt: string; decidedAt: string | null; decisionNote: string | null;
 }
+/** Something the pilot sent for approval and what came of it (server/src/lib/sent.ts). Never the document. */
+export interface Sent {
+  key: string; kind: 'record' | 'detail'; how: 'upload' | 'form' | 'paper' | 'entry' | 'detail';
+  item: string; itemId: number | null; result: 'waiting' | 'approved' | 'sent_back';
+  sentAt: string; decidedAt: string | null; decidedBy: string | null; reason: string | null; note: string | null;
+  completedOn: string | null; expiresOn: string | null; replaced: boolean; sentAgain: boolean;
+}
 
 /** A check form waiting at the pilot's own sign-off step. */
 export interface FormToSign { id: number; template: string; version: number; step: number; stepName: string; steps: number; sentBack: string | null; startedAt: string }
