@@ -17,6 +17,7 @@ import { exportBinders } from '../lib/binderExport.js';
 import { audit } from '../security/audit.js';
 import { collectSecurityAlerts } from '../lib/securityAlerts.js';
 import { purgeFinished } from '../lib/backscanFile.js';
+import { makeApprovalNotices } from '../lib/approvalNotices.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -32,6 +33,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
   let lastSecurity = 0;
   let lastRetry = Date.now();
   let lastHourlyFailed = false;
+  const notices = makeApprovalNotices(db, ctx.policy, ctx.cfg.publicUrl);
 
   async function tick() {
     if (running) return;
@@ -39,6 +41,11 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
     try {
       const s = getSettings(db);
       const { date, hour } = localNow(ctx.cfg.timezone);
+      // Each minute: tell approvers what is new in the queue, and email the approval notices waiting to go.
+      try {
+        const n = await notices.sweep(ctx.mailer);
+        if (n.announced || n.emails) log.info(n, 'approval notices');
+      } catch (e) { log.error(e, 'approval notices failed'); }
       if (Date.now() - lastFlush > 5 * 60_000) {
         lastFlush = Date.now();
         const r = await ctx.docs.flushPending();

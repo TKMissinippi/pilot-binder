@@ -22,6 +22,7 @@ import { loadText, searchDocuments, snippet } from '../lib/doctext.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 import { failedChecksFor } from '../lib/failedChecks.js';
 import { SECTION_ORDER } from '../lib/sections.js';
+import { makeApprovalNotices } from '../lib/approvalNotices.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ProfileBody = z.object({
@@ -35,6 +36,7 @@ export async function pilotRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
   const { db, key, cfg } = ctx;
   const g = guard(ctx);
+  const notices = makeApprovalNotices(ctx.db, ctx.policy, ctx.cfg.publicUrl);
 
   /** Which pilots this person may see at all. */
   function visiblePilotIds(a: Actor): Set<number> | null {
@@ -380,6 +382,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       else setProfile(db, key, c.pilot_id, { [c.field]: value });
       recalculated = recalcMedicals(db, key, c.pilot_id, c.field, c.requested_by);
     })();
+    notices.profileDecided(id);
     g.log(req, b.approve ? 'profile.change_approved' : 'profile.change_declined', 'pilot', c.pilot_id, { field: c.field, recalculatedMedicals: recalculated, ...(b.note ? { note: b.note } : {}) });
     return { ok: true, recalculated };
   });

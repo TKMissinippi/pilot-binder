@@ -30,6 +30,7 @@ import { GoLive } from './GoLive';
 import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
+import { Notices } from './Notices';
 import { Sent, needsYou, type SentEntry } from './Sent';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
@@ -45,6 +46,7 @@ const ALL: Screen[] = [
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'] },
+  { path: '/notices', label: 'Notifications', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
@@ -79,6 +81,15 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const nav = [...screens.filter((n) => !n.group), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
+  const [unread, setUnread] = useState(0);
+  const countUnread = () => api.get<{ read_at: string | null; link: string | null }[]>('/my/notifications').then((r) => setUnread(r.filter((n) => !n.read_at && n.link).length), () => {});
+  // Counts approval and form notices only: expiry reminders have their own tab and would drown the count.
+  // Notices arrive without anyone navigating (a pilot sends something in), so the count is checked each minute too.
+  useEffect(() => {
+    void countUnread();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void countUnread(); }, 60_000);
+    return () => clearInterval(t);
+  }, [path]);
   // What this person sent that was sent back and still needs them (Sent for approval).
   const [sentBack, setSentBack] = useState(0);
   const [sentTick, setSentTick] = useState(0);
@@ -103,6 +114,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   else switch (active) {
     case '/library': page = <Library me={me} />; break;
     case '/approvals': page = <Approvals me={me} />; break;
+    case '/notices': page = <Notices onRead={() => void countUnread()} />; break;
     case '/currency': page = <Currency />; break;
     case '/training': page = <Training />; break;
     case '/integrations': page = <Integrations />; break;
@@ -138,13 +150,13 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         <div className="brand">
           <div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b>
           <button className="menu-btn" aria-expanded={menuOpen} aria-controls="main-menu" onClick={() => setMenuOpen((o) => !o)} data-testid="menu-btn">
-            <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign + sentBack > 0 && <span className="count">{waiting + toSign + sentBack}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
+            <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign + sentBack + unread > 0 && <span className="count">{waiting + toSign + sentBack + unread}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
           </button>
         </div>
         <div className="nav-items" id="main-menu">
           {nav.map((n) => (
             <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}
+              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
             </button>
           ))}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>

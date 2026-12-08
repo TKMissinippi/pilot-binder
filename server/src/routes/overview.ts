@@ -110,7 +110,7 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   app.get('/my/notifications', async (req) => {
     if (!req.actor) throw new HttpError(401, 'Please sign in.');
-    return db.prepare("SELECT id, subject, body, created_at, read_at FROM notifications WHERE user_id = ? AND channel = 'app' ORDER BY id DESC LIMIT 100").all(req.actor.id);
+    return db.prepare("SELECT id, subject, body, created_at, read_at, link FROM notifications WHERE user_id = ? AND channel = 'app' ORDER BY id DESC LIMIT 100").all(req.actor.id);
   });
   app.post('/notifications/:id/read', async (req) => {
     if (!req.actor) throw new HttpError(401, 'Please sign in.');

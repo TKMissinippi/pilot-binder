@@ -74,16 +74,17 @@ export function makePush(db: DB, key: Buffer, publicUrl: string, sender: PushSen
   /** Delivers every recent in-app notification not pushed yet. Safe to run repeatedly and from one process. */
   async function sweep(): Promise<{ notifications: number; phones: number }> {
     const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
-    const rows = db.prepare(`SELECT n.id, n.user_id, n.subject, n.body FROM notifications n JOIN users u ON u.id = n.user_id AND u.status = 'active'
+    const rows = db.prepare(`SELECT n.id, n.user_id, n.subject, n.body, n.link FROM notifications n JOIN users u ON u.id = n.user_id AND u.status = 'active'
       WHERE n.channel = 'app' AND n.user_id IS NOT NULL AND n.read_at IS NULL AND n.created_at >= ?
         AND NOT EXISTS (SELECT 1 FROM push_sent p WHERE p.notification_id = n.id)
         AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = n.user_id)
-      ORDER BY n.id LIMIT 500`).all(since) as { id: number; user_id: number; subject: string; body: string }[];
+      ORDER BY n.id LIMIT 500`).all(since) as { id: number; user_id: number; subject: string; body: string; link: string | null }[];
     let phones = 0;
     for (const n of rows) {
       // Mark first, so a crash mid-send never causes a repeat.
       db.prepare('INSERT OR IGNORE INTO push_sent (notification_id, sent_at, delivered) VALUES (?,?,0)').run(n.id, nowIso());
-      const got = await sendTo(n.user_id, { title: n.subject, body: n.body, tag: `n${n.id}` });
+      // A notice with a link (an approval result, the queue) opens that page; reminders open the pilot app's list.
+      const got = await sendTo(n.user_id, { title: n.subject, body: n.body, tag: `n${n.id}`, url: n.link ?? undefined });
       db.prepare('UPDATE push_sent SET delivered = ? WHERE notification_id = ?').run(got, n.id);
       phones += got;
     }
