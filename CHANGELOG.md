@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (one upload for double-sided paper, Taiyo, 8 December)
+- **The two-pass choice is gone from the upload.** The office copiers scan both sides in one pass, so a binder is uploaded as one PDF again, double-sided and one-sided pages mixed. The upload says to use the copier's 2-sided setting and to leave its blank-page skipping off.
+
 ### Fixed (blank backs with staple marks, Taiyo, 8 December)
 - **Blank backs from a binder are left out again.** A blank back with a staple, the holes of a pulled staple, punched holes, the shadow of the page edge or dust on it was kept as a page, because those marks (and the stray characters OCR read off them) counted as writing. Each mark is now looked at on its own: small marks in the corners and along the edges, marks touching the edge of the scan, and specks are set aside, and stray characters are not counted as words. A signature, a note, or a stamp too big for a staple still keeps the page. Pages left out can still be put back.
 

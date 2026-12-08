@@ -50,10 +50,6 @@ function BatchList() {
   const [allSections, setAllSections] = useState(true);
   const [breaks, setBreaks] = useState(5);
   const [uploadPilot, setUploadPilot] = useState('');
-  // How the paper was scanned: one pass (one-sided, or both sides at once on the copier), or two passes.
-  const [sides, setSides] = useState<'one-pass' | 'two-files' | 'one-file'>('one-pass');
-  const [fronts, setFronts] = useState<File | null>(null);
-  const [backs, setBacks] = useState<File | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   const reading = list.data?.batches.some((b) => b.state === 'reading');
@@ -63,17 +59,12 @@ function BatchList() {
     return () => clearInterval(t);
   }, [reading]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function upload(f: File, b?: File) {
+  async function upload(f: File) {
     const fd = new FormData();
     if (uploadPilot) fd.append('pilotId', uploadPilot);
-    if (sides !== 'one-pass') fd.append('duplex', sides === 'two-files' ? 'two' : 'one');
     fd.append('file', f);
-    if (b) fd.append('backs', b);
     const r = await run(() => api.upload<{ id: number }>('/backscan', fd));
-    if (r) {
-      setFlash(`${f.name}${b ? ` and ${b.name}` : ''} uploaded. ${sides === 'one-pass' ? 'It is' : 'They are'} being read in the background; you can leave this page.${sides !== 'one-pass' ? ' Then open it to check the fronts and backs are paired right.' : ''}`);
-      setFronts(null); setBacks(null); list.reload();
-    }
+    if (r) { setFlash(`${f.name} uploaded. It is being read in the background; you can leave this page.`); list.reload(); }
   }
   // A scan that could not be read can't be opened, so it is thrown away from the list (then scanned again).
   async function discardFailed(b: Batch) {
@@ -105,41 +96,14 @@ function BatchList() {
         </section>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
           <h2>2. Upload the scan</h2>
-          <p className="small muted" style={{ margin: 0 }}>Up to 300 MB. 200 to 300 dpi, greyscale or black and white. Blank backs are left out.</p>
-          <fieldset className="sides" aria-label="How the paper was scanned">
-            <legend className="small"><b>Double-sided pages?</b></legend>
-            <label className="check small"><input type="radio" name="sides" checked={sides === 'one-pass'} onChange={() => setSides('one-pass')} />
-              <span>One pass: one-sided pages, or the copier scanned both sides at once (2-sided original). <b>Best when the copier can.</b></span></label>
-            <label className="check small"><input type="radio" name="sides" checked={sides === 'two-files'} onChange={() => setSides('two-files')} />
-              <span>Two passes, two files: the fronts, then the whole stack turned over for the backs</span></label>
-            <label className="check small"><input type="radio" name="sides" checked={sides === 'one-file'} onChange={() => setSides('one-file')} />
-              <span>Two passes saved as one file: all the fronts, then all the backs</span></label>
-          </fieldset>
-          {sides !== 'one-pass' && (
-            <div className="two-pass-how small">
-              <b>Scanning in two passes</b>
-              <ol>
-                <li>Scan the stack face up, separator sheets and all. These are the fronts.</li>
-                <li>Without shuffling it, turn the whole stack over <b>like turning the page of a book</b> (left to right, not top to bottom, so the backs are not upside down) and scan it again.</li>
-                <li>The backs come out last sheet first. The app puts them back behind their fronts and shows you the pairs to check before anything is split.</li>
-              </ol>
-            </div>
-          )}
+          <p className="small muted" style={{ margin: 0 }}>One PDF, up to 300 MB. 200 to 300 dpi, greyscale or black and white. Double-sided pages: scan both sides in one pass (the copier's 2-sided setting), with one-sided pages mixed in. Blank backs are left out, staple marks and punched holes and all; turn off the copier's own blank-page skipping.</p>
           <label className="field"><span>Pilot, if the scan has no pilot sheet</span>
             <select value={uploadPilot} onChange={(e) => setUploadPilot(e.target.value)} aria-label="Pilot for the scan">
               <option value="">From the pilot sheet in the scan</option>
               {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          {sides === 'two-files' ? (
-            <>
-              <label className="field"><span>1. Fronts (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} aria-label="Fronts (PDF)" onChange={(e) => setFronts(e.target.files?.[0] ?? null)} /></label>
-              <label className="field"><span>2. Backs, after turning the stack over (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} aria-label="Backs (PDF)" onChange={(e) => setBacks(e.target.files?.[0] ?? null)} /></label>
-              <div><button className="btn primary" disabled={busy || !fronts || !backs} onClick={() => fronts && backs && void upload(fronts, backs)}>Upload fronts and backs</button></div>
-            </>
-          ) : (
-            <label className="field"><span>{sides === 'one-file' ? 'Fronts then backs, in one PDF' : 'Scanned binder (PDF)'}</span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
-          )}
+          <label className="field"><span>Scanned binder (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
           {busy && <div className="small muted">Uploading and checking…</div>}
         </section>
       </div>
