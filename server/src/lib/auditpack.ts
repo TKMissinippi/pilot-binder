@@ -327,9 +327,9 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
       }
       const fails = failedOf.get(i.itemId) ?? [];
       if (fails.length) {
-        w.text(`Checks not passed (${fails.length}): filed for the record. They did not renew this item or change its expiry date.`, { size: 8, color: GREY, gap: 2 });
+        w.text(`Checks not passed (${fails.length}): filed for the record. They did not renew this item or change its expiry date.${fails.some((c) => c.voided) ? ' A voided form was filed wrong and replaced; it is kept to show what happened.' : ''}`, { size: 8, color: GREY, gap: 2 });
         w.table([{ h: 'Date of check', w: 0.9 }, { h: 'Form', w: 3.4 }, { h: 'Result', w: 0.8 }, { h: 'Signed', w: 2 }, { h: 'Doc. page', w: 0.6 }],
-          fails.map((c): Row => [d(c.completedOn), `${c.template} (version ${c.version})`, 'Not passed', `${c.signedBy ?? '—'} ${d(c.signedAt?.slice(0, 10) ?? null)}`,
+          fails.map((c): Row => [d(c.completedOn), `${c.template} (version ${c.version})${c.voided ? ` · VOIDED by ${c.voided.by ?? 'an admin'} ${d(c.voided.at)}: ${c.voided.reason}` : ''}`, c.voided ? 'Voided' : 'Not passed', `${c.signedBy ?? '—'} ${d(c.signedAt?.slice(0, 10) ?? null)}`,
             canOpen(c.documentId) ? { ref: `fail:${s.key}:${i.itemId}:${c.documentId}` } : c.documentId ? 'not in this copy' : '—']), { size: 7 });
       }
       const failDocs = fails.filter((c) => canOpen(c.documentId));
@@ -344,7 +344,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
         }
         for (const c of failDocs) {
           const ref = `fail:${s.key}:${i.itemId}:${c.documentId}`;
-          const label = `Check not passed, ${d(c.completedOn)}`;
+          const label = `${c.voided ? 'Voided form' : 'Check not passed'}, ${d(c.completedOn)}`;
           await appendDocument(c.documentId!, ref, `${p.name} · ${s.archive ? 'Archive › ' : ''}${i.sectionNum} ${i.sectionName} › ${i.name} · ${label} (${c.template})`);
           kids.push({ title: label, ref });
         }
