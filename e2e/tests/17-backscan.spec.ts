@@ -115,6 +115,28 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   expect(chief.errors).toEqual([]);
 });
 
+test('separator sheets for only the sections picked', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const id = await pilotId(api, 'Casey Nakamura');
+  const sections = await api.get<{ id: number; num: string; name: string }[]>('/sections');
+  await go(page, '/backscan');
+  await page.getByLabel('Pilot for the sheets').selectOption(String(id));
+  await page.getByLabel('Break sheets').fill('0');
+  await expect(page.getByText(`Section sheets: all ${sections.length}`)).toBeVisible();
+  await page.getByText('Section sheets:').click();
+  await page.getByRole('button', { name: 'None' }).click();
+  await expect(page.getByText('Section sheets: none')).toBeVisible();
+  const two = [sections[0], sections[2]];
+  for (const s of two) await page.getByRole('checkbox', { name: `${s.num} ${s.name}` }).check();
+  await expect(page.getByText(`Section sheets: 2 of ${sections.length}`)).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download sheets (PDF)' }).click()]);
+  expect((await PDFDocument.load(fs.readFileSync((await dl.path())!))).getPageCount()).toBe(1 + 2);
+  // Select all puts every section back.
+  await page.getByRole('button', { name: 'Select all' }).click();
+  await expect(page.getByText(`Section sheets: all ${sections.length}`)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('the item and date chosen for a document stay with its pages when the split changes', async ({ browser }) => {
   test.setTimeout(180_000);
   const { page, api, errors } = await pageAs(browser, ADMIN);
