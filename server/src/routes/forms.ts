@@ -16,7 +16,7 @@ import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, MAX_FORM_FIELDS, FormPdfErr
 import { checkPages, coverageProblems, softPages, sameBox, type PageSeen, type Review as PageReviews } from '../lib/formCoverage.js';
 import { brandFor } from '../lib/branding.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
-import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
+import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, mayOpenDocument, type SubmissionRow } from '../lib/formFlow.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import nodeCrypto from 'node:crypto';
@@ -761,12 +761,15 @@ export async function formRoutes(app: FastifyInstance) {
   app.get('/pilots/:id/forms', async (req) => {
     const id = idParam(req);
     const a = g.allow(req, 'record.view', { pilotId: id });
-    return (db.prepare(`SELECT s.id, v.name AS template, s.template_version AS version, s.status, s.step, s.signed_at, s.signature_name, s.record_id, s.data, v.workflow
+    return (db.prepare(`SELECT s.id, v.name AS template, s.template_version AS version, s.status, s.step, s.signed_at, s.signature_name, s.record_id, s.document_id, s.data, v.workflow
       FROM form_submissions s JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version WHERE s.pilot_id = ? ORDER BY s.id DESC`).all(id) as any[])
       .filter((s) => mayView(db, a, workflowOf(s.workflow)))
       .map((s) => {
         const d = JSON.parse(s.data); const wf = workflowOf(s.workflow);
-        return { ...s, data: undefined, workflow: undefined, result: s.step == null ? d.result : null, completedOn: d.completedOn ?? null, itemId: d.itemId, waitingFor: s.step != null ? wf.steps[s.step]?.name ?? null : null };
+        // Where it is filed in the binder: the item it renews (or was a check for) and that item's section.
+        const at = d.itemId != null ? db.prepare('SELECT i.name, s.num || \' \' || s.name AS section FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.id = ?').get(d.itemId) as { name: string; section: string } | undefined : undefined;
+        const documentId = s.step == null && s.document_id && mayOpenDocument(db, ctx.policy, a, s.document_id) ? s.document_id : null;
+        return { ...s, data: undefined, workflow: undefined, document_id: documentId, result: s.step == null ? d.result : null, completedOn: d.completedOn ?? null, itemId: d.itemId, item: at?.name ?? null, section: at?.section ?? null, waitingFor: s.step != null ? wf.steps[s.step]?.name ?? null : null };
       })
       .filter((s) => s.itemId == null || ctx.policy.can(a, 'record.view', { pilotId: id, itemId: s.itemId }));
   });
