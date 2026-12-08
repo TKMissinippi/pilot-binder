@@ -219,6 +219,10 @@ describe('sign-off steps', () => {
     expect(t.db.prepare('SELECT status FROM records WHERE id = ?').get(fin.body.recordId)).toEqual({ status: 'pending' });
     const [, p2] = await textOf((await t.ctx.docs.read(fin.body.documentId))!.data);
     expect(p2).toMatch(/Candidate: Pat Example, signed/);
+    // Pilots see only how current they are (the default): once signed, the form and its PDF stay with the office.
+    expect((await pat.get(`/api/forms/submissions/${sid}`)).status).toBe(403);
+    expect((await pat.get(`/api/documents/${fin.body.documentId}`)).status).toBe(403);
+    expect((await pat.get(`/api/pilots/${s.p.pid}/forms`)).status).toBe(403);
   });
 
   it('an outside person signs by a one-time link and an emailed code, or in person on the tablet', async () => {

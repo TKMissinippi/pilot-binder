@@ -70,7 +70,16 @@ test('batch approval skips what you entered yourself', async () => {
   await admin.post(`/records/${byChief.id}/decide`, { approve: true });
 });
 
-test('a pilot changing their date of birth waits for approval, then the medical date is worked out again', async ({ browser }) => {
+test('a pilot changing their date of birth waits for approval, then the medical date is worked out again (currency only off)', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  await admin.patch('/settings', { pilotsCurrencyOnly: false });
+  try {
+    await dobChange(browser);
+  } finally {
+    await admin.patch('/settings', { pilotsCurrencyOnly: true });
+  }
+});
+async function dobChange(browser: import('@playwright/test').Browser) {
   const pilot = await signIn(pilotEmail(9)); // Alex Gauthier
   await pilot.patch('/my/profile', { dob: '1983-12-02' });
   expect((await pilot.get('/my/profile')).dob).toBe('1983-12-01');
@@ -84,7 +93,7 @@ test('a pilot changing their date of birth waits for approval, then the medical 
   // Phone numbers don't need approval.
   await pilot.patch('/my/profile', { phone: '204-555-0177' });
   expect((await pilot.get('/my/profile')).phone).toBe('204-555-0177');
-});
+}
 
 test('the queue shows what a scanned document says beside what the pilot entered', async ({ browser }) => {
   const pilot = await signIn(pilotEmail(6));

@@ -58,7 +58,7 @@ const ALL: Screen[] = [
   { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
   { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
   { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in', blurb: 'File scanned paper binders into the right sections.' },
-  { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'Switches, limits and storage.' },
+  { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'What pilots can do, signing in, reminders, backups and storage.' },
   { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
   { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System', blurb: 'Put back one deleted or changed setting, tag or training rule from a backup.' },
   { path: '/go-live', label: 'Go-live checklist', roles: ADMIN, group: 'System', blurb: 'What must be in place before real pilot records go in: backups, key copies, the outside security test, tests on real phones.' },
@@ -113,7 +113,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/backscan': page = <Backscan path={path} />; break;
     case '/forms': page = <FormTemplates path={path} />; break;
     case '/signing': page = <FormSigning me={me} path={path} />; break;
-    case '/settings': page = <Settings me={me} />; break;
+    case '/settings': page = <Settings me={me} path={path} />; break;
     case '/audit': page = <AuditLog />; break;
     case '/recover': page = <Recover />; break;
     case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
@@ -150,7 +150,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
       </nav>
       <main className="main">
-        {allowed && isTool && <button className="btn link" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
+        {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
         {allowed ? page : <div className="flash err">This page is for admins only.</div>}
       </main>
     </div>

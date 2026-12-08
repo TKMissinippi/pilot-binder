@@ -4,6 +4,7 @@ import type { DB } from '../db/db.js';
 import { loadTagGraph, pilotEffectiveTags, fleetsOf } from '../lib/tags.js';
 import { suppliedByOf } from '../lib/binder.js';
 import { levelReader } from './levels.js';
+import { getSettings } from '../lib/settings.js';
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
 /** A person can hold several kinds of access at once (a line pilot who is also a training captain on two aircraft,
@@ -44,7 +45,7 @@ const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 
 
 export class Forbidden extends Error { statusCode = 403; }
 
-export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } = {}) {
+export function makePolicy(db: DB) {
 
   const itemFleets = db.prepare(`SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL`);
   const itemInfo = db.prepare('SELECT personal FROM training_items WHERE id = ?');
@@ -65,6 +66,21 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
     return fleets.length === 0 || fleets.some((f) => a.fleets.includes(f)); // general items (no fleet) or their own fleets
   };
   const own = (a: Actor, pilotId?: number) => a.pilotId != null && a.pilotId === pilotId;
+  // Admin settings: "Pilots see only how current they are" (on unless an admin turns it off). Read on every check,
+  // so turning it off or on applies at once.
+  const settingsRow = db.prepare("SELECT value FROM settings WHERE key = 'app'");
+  let seenSettings: string | null | undefined; let currencyOnlyOn = true;
+  const pilotsCurrencyOnly = () => {
+    const raw = (settingsRow.get() as { value: string } | undefined)?.value ?? null;
+    if (raw !== seenSettings) { seenSettings = raw; currencyOnlyOn = getSettings(db).pilotsCurrencyOnly; }
+    return currencyOnlyOn;
+  };
+  /** Whether this person sees this binder as its pilot under the currency-only rule: their own binder, seen as its
+   *  pilot (a line pilot, or a training captain's own binder), with the setting on. They see each item's status
+   *  and dates, and their own personal details; no documents, no record history or check forms. Staff
+   *  looking at other people's binders, and an admin or chief pilot looking at their own, are not affected. */
+  const currencyOnly = (a: Actor, pilotId: number | null | undefined): boolean =>
+    pilotId != null && own(a, pilotId) && hatFor(a, pilotId) === 'pilot' && pilotsCurrencyOnly();
 
   /** Everything any one of their roles allows. Each role's own limits hold inside it, so holding more roles never
    *  loosens one: no role lets anyone approve their own record, only a role set to allow it on the Access levels
@@ -121,6 +137,10 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
         return ['pilots.list', 'pilot.view', 'record.view', 'document.view', 'dashboard.view', 'currency.view', 'auditpack.export'].includes(action);
       case 'pilot':
         if (!own(a, ctx.pilotId)) return false;
+        // Currency only (Admin settings): the status and dates of each item (pilot.view, for My Binder), their own
+        // personal details, sending a document to the approval queue, and nothing that shows what is filed: no
+        // documents, no records with their notes and history. Forms they are asked to sign are checked in routes/forms.ts.
+        if (pilotsCurrencyOnly() && ['document.view', 'record.view'].includes(action)) return false;
         switch (action) {
           case 'pilot.view': case 'record.view': case 'pilot.viewProfile': case 'pilot.editProfile': case 'document.upload': return true;
           case 'record.create': return true; // creates a pending record that someone else must approve
@@ -159,7 +179,7 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
     return a.roles.some((role) => {
       switch (role) {
         case 'training_captain': return !own(a, pilotId) && captainCoversPilot(a, pilotId) && itemIds.every((id) => captainCoversItem(a, id));
-        case 'pilot': return own(a, pilotId) && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
+        case 'pilot': return own(a, pilotId) && !pilotsCurrencyOnly() && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
         default: return itemIds.every((itemId) => canAs(role, a, 'document.view', { pilotId, itemId }));
       }
     });
@@ -170,6 +190,6 @@ export function makePolicy(db: DB, _opts: { pilotsCanSeeDocs?: () => boolean } =
   }
   /** Whether any access this person holds is set to approve records they entered themselves. */
   const approvesOwnEntries = (a: Actor) => a.roles.some((r) => (r === 'admin' || r === 'chief_pilot') && level(r, 'approveOwn') === 'yes');
-  return { can, assert, captainItems, canSeeDocumentOf, approvesOwnEntries };
+  return { can, assert, captainItems, canSeeDocumentOf, approvesOwnEntries, currencyOnly };
 }
 export type Policy = ReturnType<typeof makePolicy>;

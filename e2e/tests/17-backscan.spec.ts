@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect, ADMIN, CHIEF, go, pageAs, pilotId, adminsNeedSomeoneElse } from '../lib';
 
 adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
@@ -43,10 +43,20 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
 
   const docs = page.getByRole('region', { name: 'Documents to file' }).getByRole('article');
   await expect(docs).toHaveCount(2);
+  // Grouped by the section sheets: the document after the section 01 sheet sits under that section's heading.
+  const groups = page.getByRole('region', { name: 'Documents to file' }).getByRole('heading', { name: /^Section group/ });
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toContainText('No section sheet');
+  await expect(groups.nth(1)).toContainText(`Section ${sections.find((s) => s.num === '01')!.num}`);
+  await expect(groups.nth(1)).toContainText('from the section sheet on page 3');
+  await expect(docs.nth(1)).toContainText(/Section\s*01 /);
   const first = docs.nth(0);
   await expect(first).toContainText('Looks like: Medical certificate');
   await expect(first.getByLabel('Pilot')).toHaveValue(String(id));
   await expect(first.getByLabel('Training item')).toHaveValue(/\d+/);
+  // Read from the page, so marked as suggested; the pilot came from the pilot sheet, so it is not.
+  await expect(first.locator('.field > span', { hasText: /^Training item/ })).toContainText('Suggested');
+  await expect(first.locator('.field > span', { hasText: /^Pilot/ })).not.toContainText('Suggested');
   await expect(first.getByLabel('Completed / issued')).toHaveValue('2026-03-14');
   await expect(first.getByRole('link', { name: 'Open as PDF' })).toHaveAttribute('href', /\/api\/backscan\/parts\/\d+\/pdf/);
 
@@ -138,6 +148,39 @@ test('the item and date chosen for a document stay with its pages when the split
   await expect(docs.nth(1).getByLabel('Training item')).not.toHaveValue(String(other.id));
   await expect(docs.nth(1).getByLabel('Completed / issued')).not.toHaveValue('2024-07-07');
   // Nothing from this scan was filed, so it can go.
+  expect((await api.call('DELETE', `/backscan/${page.url().match(/backscan\/(\d+)/)![1]}`)).status).toBe(200);
+  expect(errors).toEqual([]);
+});
+
+test('with no pilot sheet, what is read from the page is filled in for checking, and can be changed', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const id = await pilotId(api, 'Casey Nakamura');
+  const other = (await api.get<{ id: number; status: string }[]>('/pilots')).find((p) => p.status === 'active' && p.id !== id)!.id;
+  // A document with the pilot's name and the dates printed on it, and no separator sheets at all.
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pg = doc.addPage([612, 792]);
+  ['MEDICAL CERTIFICATE', 'Name / Nom: NAKAMURA, Casey', 'Date of examination 2026-03-14', 'Date of expiry 2027-03-31']
+    .forEach((t, i) => pg.drawText(t, { x: 60, y: 720 - i * 28, size: i ? 13 : 20, font }));
+  await go(page, '/backscan');
+  await page.getByLabel('Scanned binder (PDF)').setInputFiles({ name: 'no sheets.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  const row = page.getByRole('table', { name: 'Scans' }).getByRole('row', { name: /no sheets\.pdf/ });
+  await expect(row).toContainText('1 document to check and file', { timeout: 90_000 });
+  await row.getByRole('button', { name: 'Open' }).click();
+  const card = page.getByRole('region', { name: 'Documents to file' }).getByRole('article').first();
+  // Filled in from the page, each marked Suggested, and File is ready to press.
+  await expect(card.getByLabel('Pilot')).toHaveValue(String(id));
+  await expect(card.locator('.field > span', { hasText: /^Pilot/ })).toContainText('Suggested');
+  await expect(card.getByLabel('Training item').locator('option:checked')).toHaveText('Medical certificate');
+  await expect(card.getByLabel('Completed / issued')).toHaveValue('2026-03-14');
+  await expect(card.getByRole('button', { name: 'File in the binder' })).toBeEnabled();
+  await expect(card).not.toContainText('Choose the pilot');
+  // Changing one is kept, and its Suggested mark goes.
+  await card.getByLabel('Pilot').selectOption(String(other));
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(card.getByLabel('Pilot')).toHaveValue(String(other));
+  await expect(card.locator('.field > span', { hasText: /^Pilot/ })).not.toContainText('Suggested');
   expect((await api.call('DELETE', `/backscan/${page.url().match(/backscan\/(\d+)/)![1]}`)).status).toBe(200);
   expect(errors).toEqual([]);
 });

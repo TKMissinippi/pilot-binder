@@ -159,8 +159,9 @@ describe('setting a password from an invite', () => {
 });
 
 describe('what a pilot may open', () => {
-  it('always opens the documents they send, never the ones the office files; staff still open the rest', async () => {
+  it('with currency only off, opens the documents they send, never the ones the office files; staff still open the rest', async () => {
     const s = setup();
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
     t.addUser('a@x.ca', 'admin');
     t.addUser('tc@x.ca', 'training_captain', 'BE20');
     const a = await t.login('a@x.ca');

@@ -1,12 +1,14 @@
 // Scans from many kinds of scanner, copier and phone app: every page must be read the way a PDF viewer shows it.
 // Each file in fixtures/scanners (made by make.py there, made-up content only) is a section separator sheet for
-// pilot 7, section 3, then a made-up medical certificate, stored in one way scanners write PDFs:
+// pilot 7, section 3, a made-up medical certificate, then a document break sheet, stored in one way scanners write PDFs.
+// The sheets are the printed ones (sheets.pdf, from make-sheets.ts); old-design-* use the sheets as printed before
+// December 2026 (sheets-old.pdf), so sheets already on paper keep working. The ways of storing a page:
 //   one picture per page in every common format (JPEG grey, colour, CMYK and with a colour profile; JPEG 2000;
 //   uncompressed 1, 4, 8 and 16 bits; a palette; CCITT Group 4; JBIG2), 100 to 600 dpi;
 //   layered "compact" copier pages (a background picture plus the text as a masked ink layer, a soft mask, or a
 //   filled stencil); a page stored as strips; a page turned with /Rotate; a landscape certificate scanned sideways;
 //   a page fed upside down; a crooked page; A4 and legal sizes in one scan; a phone scanner app's colour photo.
-// For each: the separator is found from its QR code, the certificate's words are read, and the preview is paper with
+// For each: both separators are found from their QR codes, the certificate's words are read, and the preview is paper with
 // ink on it (not black, not blank).
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
@@ -17,7 +19,7 @@ import { closeOcr, eachPdfPage } from '../src/lib/doctext.js';
 import { readPage, type ReadPage } from '../src/lib/backscan.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'scanners');
-const files = fs.readdirSync(dir).filter((f) => f.endsWith('.pdf')).sort();
+const files = fs.readdirSync(dir).filter((f) => f.endsWith('.pdf') && !f.startsWith('sheets')).sort();
 
 /** The pixels of a greyscale PNG made by grayPng (8-bit grey, no filters). */
 function pixels(png: Buffer) {
@@ -41,7 +43,10 @@ function looksLikePaper(png: Buffer | null | undefined) {
 afterAll(() => closeOcr());
 
 describe('scans from many kinds of scanner and copier', () => {
-  it('has the whole set', () => expect(files.length).toBeGreaterThanOrEqual(26));
+  it('has the whole set', () => {
+    expect(files.filter((f) => !f.startsWith('old-design-')).length).toBeGreaterThanOrEqual(26);
+    expect(files.filter((f) => f.startsWith('old-design-')).length).toBeGreaterThanOrEqual(5);
+  });
 
   it.each(files)('%s', async (f) => {
     const read: ReadPage[] = [];
@@ -52,8 +57,8 @@ describe('scans from many kinds of scanner and copier', () => {
       expect(imgs.undecoded).toBe(0);
       read.push(await readPage(p));
     });
-    expect(read).toHaveLength(2);
-    expect(pictures).toEqual([1, 1]); // each page read as one picture of the page
+    expect(read).toHaveLength(3);
+    expect(pictures).toEqual([1, 1, 1]); // each page read as one picture of the page
     expect(read[0].kind).toBe('section');
     expect(read[0].kind === 'section' && read[0].sep).toMatchObject({ pilotId: 7, sectionId: 3 });
     looksLikePaper(read[0].thumb);
@@ -61,5 +66,7 @@ describe('scans from many kinds of scanner and copier', () => {
     const words = read[1].kind === 'content' ? read[1].text.words.map((w) => w.t.toLowerCase()).join(' ') : '';
     for (const w of ['medical', 'certificate', '123456', '2027-03-31']) expect(words).toContain(w);
     looksLikePaper(read[1].thumb);
-  }, 60_000);
+    expect(read[2].kind).toBe('break');
+    looksLikePaper(read[2].thumb);
+  }, 90_000);
 });

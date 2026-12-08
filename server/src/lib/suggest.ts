@@ -129,6 +129,20 @@ export function bestItem(t: DocText, items: { id: number; name: string }[]): Ite
   return tie ? null : best;
 }
 
+/** The pilot whose full name is printed on the document, when exactly one does: every part of the name (at least two,
+ *  so a first name alone never counts), in any order ("NAKAMURA, Casey" on a licence matches Casey Nakamura). */
+export function bestPilot(t: DocText, pilots: { id: number; name: string }[]): { id: number; name: string } | null {
+  const have = new Set(wordsOf(t.pages.map((p) => p.words.map((w) => w.t).join(' ')).join(' ')));
+  let best: { id: number; name: string } | null = null, bestN = 0, tie = false;
+  for (const p of pilots) {
+    const need = [...new Set(wordsOf(p.name))];
+    if (need.length < 2 || !need.every((w) => have.has(w))) continue;
+    if (need.length > bestN) { best = { id: p.id, name: p.name }; bestN = need.length; tie = false; }
+    else if (need.length === bestN) tie = true;
+  }
+  return tie ? null : best;
+}
+
 /** Everything suggested for one document. */
 export function suggest(t: DocText, items: { id: number; name: string }[], today: string): Suggestions {
   const lines = linesOf(t);

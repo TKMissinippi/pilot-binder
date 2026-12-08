@@ -111,8 +111,8 @@ export async function backscanRoutes(app: FastifyInstance) {
       const first = textOf.get(id, part.pages[0]) as { text_enc: string | null } | undefined;
       part.preview = first?.text_enc ? unpackText(key, first.text_enc).words.slice(0, 30).map((w) => w.t).join(' ') : '';
       if (part.state === 'proposed') {
-        const s = suggestionsFor(db, key, id, part.pages, part.pilot_id, now);
-        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure } : null, sectionId: s.sectionId, expiry: s.expiry, issued: s.issued };
+        const s = suggestionsFor(db, key, id, part.pages, part.pilot_id, now, part.section_id);
+        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure, ...(s.item.noLongerRequired ? { noLongerRequired: true } : {}) } : null, sectionId: s.sectionId, otherSection: !!s.otherSection, pilot: s.pilot, expiry: s.expiry, issued: s.issued };
       }
     }
     g.log(req, 'backscan.viewed', 'backscan', id);

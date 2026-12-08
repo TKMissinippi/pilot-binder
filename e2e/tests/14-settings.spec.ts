@@ -34,7 +34,23 @@ test('switches and numbers save, out-of-range values are refused, each change is
   expect({ ...after, reminderHour: before.reminderHour }).toEqual(before);
   await api.patch('/settings', { reminderHour: before.reminderHour });
 
+  // A number shows its unit beside it; a value out of range is not saved, and says what is allowed.
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: /^Signing in/ }).click();
+  await expect(page).toHaveURL(/\/settings\/signing-in$/);
+  const idle = page.getByRole('spinbutton', { name: 'Sign out after idle (minutes)' });
+  await idle.fill('2'); await idle.blur();
+  await expect(page.getByText('From 5 to 240.')).toBeVisible();
+  expect((await api.get('/settings')).idleMinutes).toBe(before.idleMinutes);
+  await page.getByRole('button', { name: `Put back ${before.idleMinutes}` }).click();
+  await expect(idle).toHaveValue(String(before.idleMinutes));
+  // An hour of the day is picked as a time.
+  await page.goto('/settings/training');
+  await page.getByRole('combobox', { name: 'Send reminders at' }).selectOption({ label: '8:00 a.m.' });
+  await expect.poll(async () => (await api.get('/settings')).reminderHour).toBe(8);
+  await api.patch('/settings', { reminderHour: before.reminderHour });
+
   // Storage check runs and reports.
+  await page.goto('/settings/storage');
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Check finished.')).toBeVisible();
   await expect(page.getByText(/Stored in/)).toContainText('this server (encrypted)');
@@ -48,6 +64,8 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
+  // The chain is checked as the page opens.
+  await expect(page.getByText(/Nothing has been altered/)).toBeVisible();
   await page.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Sign-ins' });
   // Plain sentences: "Demo Admin signed in."
   await expect(page.locator('tbody tr').first().locator('td').nth(1)).toContainText(/signed in|sign in|signed out|password|two-step/);

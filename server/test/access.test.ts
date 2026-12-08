@@ -5,6 +5,7 @@ import { testApp } from './helpers/app.js';
 import { makeActor, makePolicy, hatFor } from '../src/security/permissions.js';
 import { accessOf, actorFor } from '../src/security/access.js';
 import { planReminders } from '../src/lib/reminders.js';
+import { updateSettings } from '../src/lib/settings.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
@@ -51,11 +52,15 @@ describe('a pilot who is also a training captain', () => {
     expect((await tc.post('/api/records', { pilotId: p2.pid, itemId: med, documentExpiry: '2027-01-01' })).status).toBe(403);
     expect((await tc.get(`/api/pilots/${p2.pid}/profile`)).status).toBe(403);
     expect((await tc.get(`/api/pilots/${p3.pid}`)).status).toBe(403);
+    // Their own binder is not in their list while pilots see only how current they are (the default); it is with that off.
+    expect((await tc.get('/api/pilots')).body.map((p: any) => p.name).sort()).toEqual(['Lee Two']);
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
     expect((await tc.get('/api/pilots')).body.map((p: any) => p.name).sort()).toEqual(['Lee Two', 'Pat One']);
     expect((await tc.post('/api/records', { pilotId: p2.pid, itemId: c550, completedOn: '2026-11-01' })).status).toBe(200);
   });
 
-  it('sees their own binder as its pilot: their own medical is there, and they never approve their own record', async () => {
+  it('sees their own binder as its pilot: their own medical is there (with currency only off), and they never approve their own record', async () => {
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
     t.db.prepare("UPDATE users SET role = 'training_captain', fleet = 'BE20' WHERE id = ?").run(p1.uid);
     const tc = await t.login(p1.email);
     expect(names(await tc.get(`/api/pilots/${p1.pid}`)).sort()).toEqual(['BE20 PPC', 'Medical certificate']);
@@ -79,6 +84,10 @@ describe('a pilot who is also a training captain', () => {
     expect(t.db.prepare('SELECT fleet FROM users WHERE id = ?').get(p1.uid)).toEqual({ fleet: null });
     const pilot = await t.login(p1.email);
     expect((await pilot.get(`/api/pilots/${p2.pid}`)).status).toBe(403);
+    // Pilots see only how current they are (the default): My Binder, not the binder itself.
+    expect((await pilot.get(`/api/pilots/${p1.pid}`)).status).toBe(403);
+    expect((await pilot.get('/api/my/binder')).status).toBe(200);
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
     expect((await pilot.get(`/api/pilots/${p1.pid}`)).status).toBe(200);
   });
 });
@@ -120,7 +129,11 @@ describe('what combining roles can and cannot do', () => {
     expect(policy.canSeeDocumentOf(tcPilot, p2.pid, [c550, med])).toBe(false);
     expect(policy.can(tcPilot, 'pilot.viewProfile', { pilotId: p2.pid })).toBe(false);
     expect(policy.can(tcPilot, 'record.view', { pilotId: p3.pid, itemId: van })).toBe(false);
-    expect(policy.can(tcPilot, 'record.view', { pilotId: p1.pid, itemId: med })).toBe(true); // their own
+    // Their own: only how current they are by default (no records or documents), everything of theirs with it off.
+    expect(policy.can(tcPilot, 'record.view', { pilotId: p1.pid, itemId: med })).toBe(false);
+    expect(policy.can(tcPilot, 'pilot.view', { pilotId: p1.pid })).toBe(true);
+    updateSettings(t.db, { pilotsCurrencyOnly: false });
+    expect(policy.can(tcPilot, 'record.view', { pilotId: p1.pid, itemId: med })).toBe(true);
     expect(policy.can(tcPilot, 'record.approve', { pilotId: p1.pid, itemId: ppc, ...rec(chiefId, p1.pid) })).toBe(false);
     expect(policy.can(tcPilot, 'record.approve', { pilotId: p2.pid, itemId: c550, ...rec(p1.uid, p2.pid) })).toBe(false);
     expect(policy.can(tcPilot, 'record.approve', { pilotId: p2.pid, itemId: c550, ...rec(chiefId, p2.pid) })).toBe(true);
