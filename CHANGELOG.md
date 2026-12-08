@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (blank backs with staple marks, Taiyo, 8 December)
+- **Blank backs from a binder are left out again.** A blank back with a staple, the holes of a pulled staple, punched holes, the shadow of the page edge or dust on it was kept as a page, because those marks (and the stray characters OCR read off them) counted as writing. Each mark is now looked at on its own: small marks in the corners and along the edges, marks touching the edge of the scan, and specks are set aside, and stray characters are not counted as words. A signature, a note, or a stamp too big for a staple still keeps the page. Pages left out can still be put back.
+
 ### Added (double-sided paper in back-scan, Taiyo, 8 December)
 - **Scan both sides in two passes.** Scan the stack's fronts, turn the whole stack over and scan the backs, then upload the two PDFs (or one PDF with all the fronts then all the backs). The app reverses the backs and puts each behind its front, so the documents come out in the order of the paper.
 - **Check the pairs before anything is split.** Every sheet is shown with its front and back. Choose whether the backs were scanned last sheet first (turned over) or in the same order; the separator sheets' blank backs pick the likely one, and a separator whose back has something on it is flagged. Two passes with different page counts are warned about. Blank backs and the backs of separator sheets are left out but listed to put back. Section, pilot and break sheets work as before.
