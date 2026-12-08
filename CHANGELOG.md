@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (AeroStudies Register on the beta, Taiyo, 8 December)
+- **Register failed with "AeroStudies answered 502".** AeroStudies documents this call's body as form-data; when their server fails on the usual form, the binder now sends it again as form-data. When AeroStudies still refuses, the message says which address answered and what its error page said, instead of the number alone.
+
 ### Added (choose which separator sheets to print, Taiyo, 8 December)
 - **Back scan, Print separator sheets: pick the sections.** With a pilot chosen, a "Section sheets" menu lists every section with a checkbox, plus Select all and None, so only the sheets you need are printed. Every section is picked to start with, as before. It replaces the "A sheet for every section" checkbox.
 

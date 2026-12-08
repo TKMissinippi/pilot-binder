@@ -154,19 +154,32 @@ export function toIso(s: string): string | null {
 
 // ---------- over HTTPS ----------
 export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): AeroAdapter {
-  async function call(url: string, params: Record<string, string>, token?: AeroTokens): Promise<any> {
+  /** multipart: sent as multipart/form-data ("formdata" in AeroStudies' documentation) instead of a urlencoded form. */
+  async function call(url: string, params: Record<string, string>, token?: AeroTokens, o: { multipart?: boolean } = {}): Promise<any> {
+    const all = { ...params, ...(token ? { access_token: token.accessToken } : {}) };
+    let body: URLSearchParams | FormData = new URLSearchParams(all);
+    if (o.multipart) { body = new FormData(); for (const [k, v] of Object.entries(all)) body.append(k, v); }
     const res = await fetchFn(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', ...(token ? { authorization: `Bearer ${token.accessToken}` } : {}) },
-      body: new URLSearchParams({ ...params, ...(token ? { access_token: token.accessToken } : {}) }),
+      // A FormData body sets its own content type, with the boundary.
+      headers: { ...(o.multipart ? {} : { 'content-type': 'application/x-www-form-urlencoded' }), accept: 'application/json', ...(token ? { authorization: `Bearer ${token.accessToken}` } : {}) },
+      body,
       redirect: 'error',
       signal: AbortSignal.timeout(60_000),
     });
+    return answer(url, res);
+  }
+  async function answer(url: string, res: Response): Promise<any> {
     const text = await res.text();
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
     if (res.status === 401 || body?.error === 'invalid_grant' || body?.error === 'invalid_token') throw new AeroError('AeroStudies no longer accepts this connection. Approve it again.', 401, true);
-    if (!res.ok) throw new AeroError(`AeroStudies answered ${res.status}${body?.message || body?.error ? `: ${String(body.message ?? body.error).slice(0, 200)}` : ''}`, res.status);
+    if (!res.ok) {
+      // What AeroStudies said, so the page can show it: its own message, or the start of the page it sent (an error
+      // page from their web server says whether it was them or the address).
+      const said = body?.message || body?.error ? String(body.message ?? body.error) : plainStart(text);
+      throw new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said.slice(0, 200)}` : ''}`, res.status);
+    }
     if (body === null) throw new AeroError(`AeroStudies sent an answer that is not JSON (${url.replace(/\?.*$/, '')}).`, 404);
     return body;
   }
@@ -205,7 +218,17 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     async register(o) {
       if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
       if (!cfg.apiId) throw new AeroError('The AeroStudies API Access ID has not been added to the server settings yet.');
-      const b = unwrap(await call(`${cfg.baseUrl}/oauth/register`, { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri, callbackEnabled: 'false' }));
+      const params = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri, callbackEnabled: 'false' };
+      // AeroStudies documents this call's body as "formdata". A urlencoded form is tried first (like every other call);
+      // if their server fails on it (5xx) or refuses its type, it is sent again as multipart/form-data.
+      let b: any;
+      try { b = unwrap(await call(`${cfg.baseUrl}/oauth/register`, params)); } catch (e) {
+        if (!(e instanceof AeroError) || e.expired || !((e.status ?? 0) >= 500 || e.status === 415 || e.status === 400)) throw e;
+        try { b = unwrap(await call(`${cfg.baseUrl}/oauth/register`, params, undefined, { multipart: true })); } catch (e2) {
+          if (e2 instanceof AeroError && !e2.expired) throw new AeroError(`${e2.message} (sent both as a form and as form-data)`, e2.status);
+          throw e2;
+        }
+      }
       const clientId = pick(b, 'client_id', 'clientId', 'clientID');
       const clientSecret = pick(b, 'client_secret', 'clientSecret');
       if (!clientId || !clientSecret) throw new AeroError(`AeroStudies accepted the request but sent no client id and secret (it sent: ${describeShape(b)}). Ask AeroStudies how the binder should get them (docs/AEROSTUDIES.md).`);
@@ -244,6 +267,12 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       return fetchPdf(String(link), fetchFn);
     },
   };
+}
+
+/** The first words of a page AeroStudies sent instead of JSON (an error page): its text, without the markup. */
+export function plainStart(text: string): string {
+  const t = text.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.slice(0, 160);
 }
 
 /** The field names of an answer, never its values: enough to fix the mapping without copying anyone's details. */

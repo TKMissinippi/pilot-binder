@@ -231,6 +231,24 @@ describe('AeroStudies over HTTPS', () => {
     expect(Object.fromEntries(seen[1].body)).toMatchObject({ grant_type: 'authorization_code', code: 'CODE', client_id: 'c', client_secret: 's' });
   });
 
+  it('sends Register again as form-data when AeroStudies fails on the form, and says what AeroStudies answered', async () => {
+    const seen: string[] = [];
+    let fail = 'urlencoded';
+    const a = httpAdapter(cfg, (async (_url: any, init: any) => {
+      const kind = init.body instanceof FormData ? 'multipart' : 'urlencoded';
+      seen.push(kind);
+      if (fail === 'both' || fail === kind) return new Response('<html><head><title>502</title></head><body><h1>502 Bad Gateway</h1><hr>nginx</body></html>', { status: 502 });
+      const b = init.body instanceof FormData ? init.body : new URLSearchParams(init.body);
+      expect(b.get('apiId')).toBe('api-id');
+      return json({ client_id: 'c', client_secret: 's' });
+    }) as any);
+    const o = { companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' };
+    expect(await a.register(o)).toEqual({ clientId: 'c', clientSecret: 's' });
+    expect(seen).toEqual(['urlencoded', 'multipart']);
+    fail = 'both';
+    await expect(a.register(o)).rejects.toThrow('AeroStudies answered 502 at https://ascent.example.test/oauth/register: 502 502 Bad Gateway nginx (sent both as a form and as form-data)');
+  });
+
   it('tries the likely addresses for the undocumented calls and remembers the one that answers', async () => {
     const hits: string[] = [];
     const a = httpAdapter(cfg, (async (url: any) => {
