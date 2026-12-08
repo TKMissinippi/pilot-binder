@@ -22,7 +22,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
 import { eachPdfPage, ocrImages, closeOcr, type PdfPage, type PageImage, type PageText } from './doctext.js';
-import { shrink, inkShare, grayPng } from './png.js';
+import { shrink, grayPng } from './png.js';
 import { breathe } from './pace.js';
 import { offthread } from './offthread.js';
 import { SECTION_ORDER } from './sections.js';
@@ -224,14 +224,65 @@ export function qrIn(im: Pick<PageImage, 'gray' | 'w' | 'h'>): string | null {
   return null;
 }
 
-/** Next to no ink, ignoring the edges: 8% at the sides (punched holes, scanner edges) and 5% at the top and bottom. */
+// Where marks on a blank back come from, on paper out of a binder: staples (and the holes and dents a removed staple
+// leaves) near a corner, punched holes down a side or along the top, the shadow of the page edge in the scanner, and
+// dust. These zones are fractions of the page, the same on any scan; a back shows the staple at the other top corner,
+// and a page fed upside down at a bottom corner, so all four corners count.
+const CORNER_W = 0.2, CORNER_H = 0.15;   // a staple, or what is left of one
+const SIDE_W = 0.12, END_H = 0.08;       // punched holes: down the sides, or along the top or bottom
+const MARK_W = 0.12, MARK_H = 0.1;       // a mark in those zones is ignored only while it is small: a stamp or a note is kept
+const DUST = 3;                          // pixels (at 600 x 900): specks of dust and scanner noise
+
+/** True when (x, y), as fractions of the page from a corner, is in the corners or edges where binder marks sit. */
+export function inMarkZone(fx: number, fy: number): boolean {
+  const ex = Math.min(fx, 1 - fx), ey = Math.min(fy, 1 - fy);
+  return (ex < CORNER_W && ey < CORNER_H) || ex < SIDE_W || ey < END_H;
+}
+
+/** Next to no ink once the marks paper picks up in a binder are set aside: staples and staple holes near the corners,
+ *  punched holes along the edges, the page edge's shadow, and dust. Each dark patch on the page is looked at on its
+ *  own: one that touches the edge of the scan, or a small one wholly inside a corner or edge zone, or a speck, is
+ *  ignored. What is left must be under BLANK_INK of the page (a lone signature or a short note is more). */
 export function looksBlank(im: Pick<PageImage, 'gray' | 'w' | 'h'>): boolean {
   const s = shrink(im.gray, im.w, im.h, 600, 900);
-  const mx = Math.floor(s.w * 0.08), my = Math.floor(s.h * 0.05);
-  const inner = Buffer.alloc((s.w - 2 * mx) * (s.h - 2 * my));
-  let k = 0;
-  for (let y = my; y < s.h - my; y++) for (let x = mx; x < s.w - mx; x++) inner[k++] = s.gray[y * s.w + x] < 160 ? 0 : 255;
-  return inkShare(inner) < BLANK_INK;
+  const W = s.w, H = s.h, n = W * H;
+  const dark = new Uint8Array(n);
+  for (let i = 0; i < n; i++) dark[i] = s.gray[i] < 160 ? 1 : 0;
+  const seen = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  let ink = 0;
+  for (let i = 0; i < n; i++) {
+    if (!dark[i] || seen[i]) continue;
+    // One dark patch (8-connected): its size and the box round it.
+    let top = 0, area = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
+    stack[top++] = i; seen[i] = 1;
+    while (top) {
+      const j = stack[--top];
+      const x = j % W, y = (j - x) / W;
+      area++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const k = yy * W + xx;
+        if (dark[k] && !seen[k]) { seen[k] = 1; stack[top++] = k; }
+      }
+    }
+    if (area <= DUST) continue;
+    if (x0 === 0 || y0 === 0 || x1 === W - 1 || y1 === H - 1) continue;              // the page edge, or its shadow
+    const small = (x1 - x0 + 1) <= W * MARK_W && (y1 - y0 + 1) <= H * MARK_H;
+    const zoned = inMarkZone(x0 / W, y0 / H) && inMarkZone(x1 / W, y1 / H) && inMarkZone(x0 / W, y1 / H) && inMarkZone(x1 / W, y0 / H)
+      && inMarkZone((x0 + x1) / 2 / W, (y0 + y1) / 2 / H);
+    if (small && zoned) continue;                                                     // a staple, or a punched hole
+    ink += area;
+  }
+  return ink / n < BLANK_INK;
+}
+
+/** Words that say a page has something written on it: three letters or digits together, outside the corners and
+ *  edges. OCR reads a staple or a punched hole as stray marks ("|", "'", "ii"), which say nothing. */
+export function realWords(t: Pick<PageText, 'w' | 'h' | 'words'>): number {
+  return t.words.filter((w) => /[\p{L}\p{N}]{3}/u.test(w.t) && !inMarkZone((w.x + w.w / 2) / t.w, (w.y + w.h / 2) / t.h)).length;
 }
 
 export async function readPage(p: PdfPage, o: { ocr?: boolean } = {}): Promise<ReadPage> {
@@ -257,7 +308,8 @@ export async function readPage(p: PdfPage, o: { ocr?: boolean } = {}): Promise<R
   if (sep) return { kind: sep.kind, sep, thumb };                   // the printed code, when the QR code was unreadable
   // A page is blank only when its picture was seen and is empty. A scan that could not be decoded is kept as a page
   // to check, so nothing on paper is ever dropped as a blank back.
-  if (!r.words.length && !imgs.undecoded && (!big || looksBlank(big))) return { kind: 'blank', thumb };
+  // Stray marks OCR read off a staple or a punched hole don't count as writing (realWords).
+  if (!realWords({ w: p.w, h: p.h, words: r.words }) && !imgs.undecoded && (!big || looksBlank(big))) return { kind: 'blank', thumb };
   return { kind: 'content', text: { w: p.w, h: p.h, source: r.words.length ? 'ocr' : 'none', words: r.words }, confidence: r.confidence, thumb };
 }
 
