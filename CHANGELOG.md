@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (AeroStudies on its v4 API, Taiyo, 8 December)
+- **Approval works.** AeroStudies' approval page on ascent.aerostudies.com answers "502 Bad Gateway"; the binder now starts it on api.aerostudies.com, where it shows "PTR by Missinippi Airways would like... Allow?". Register and token go there too, as JSON, and every other call goes to api.aerostudies.com/api with the token as a Bearer header, as AeroStudies' v4 documentation says.
+- **Training calls instead of Express.** AeroStudies (Justin) advised the Training calls for a company's own courses. Start the course now finds the pilot in AeroStudies by e-mail and assigns the course to them (it never creates people in AeroStudies), checks it with Get Training Progress, and files the certificate and exam report from Generate Certificate and Generate Exam Detail PDF.
+- **Finished training is read the documented way**: AeroStudies' people are listed and matched to pilots by e-mail, then the training of the matched people is read in batches. The People table lists everyone in the AeroStudies account, so an admin can match anyone the e-mail didn't.
+- **No flood of old certificates.** A course finished more than 30 days before AeroStudies was connected is listed but left out, so connecting doesn't fill the approval queue with a year of history; an admin can put any of them back.
+- **Approval without the state.** If AeroStudies doesn't send back the check the binder adds to the approval link, the approval is still accepted when it is the one the same admin started in the last 15 minutes.
+
 ### Changed (the platform is now called PTR, Taiyo, 8 December)
 - **PTR everywhere people see the name.** The sign-in page, the menu, the browser tab and the app's home-screen name, every email (invites, reminders, password resets, alerts), the PDFs it makes (audit packs, filed forms, scans), the setup wizard, and the Windows installer and Start menu now say PTR.
 - **Nothing to redo on the server.** The Windows service, the updater task, the install folder, the settings (PB_*), the SharePoint folder and the Microsoft 365 app registrations keep their old names, so the one-click update works as before. On upgrade the old "Pilot Binder" Start menu folder is replaced by a "PTR" one.

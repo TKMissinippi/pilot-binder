@@ -77,7 +77,7 @@ export const LMS_MIGRATIONS: string[] = [
   ALTER TABLE lms_connections ADD COLUMN events_count INTEGER NOT NULL DEFAULT 0;
   `,
   `
-  -- Enrolments, the way Cirro does it (AeroStudies' Express API): the binder assigns a course to a pilot, the pilot
+  -- Enrolments, the way Cirro does it (AeroStudies' Training API): the binder assigns a course to a pilot, the pilot
   -- takes it at the link AeroStudies gives, and when it is finished the binder fetches the certificate (and the exam
   -- report) and puts the record in the approval queue. The token and the link are the pilot's own way into the
   -- course, so they are kept encrypted. Each assignment uses one AeroStudies token.

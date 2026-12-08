@@ -25,7 +25,7 @@ async function setup() {
 
 /** Registers and approves (following the redirect back like a browser). The older tests below were written for
  *  filing straight in as approved, so that switch is turned on unless `queue` is asked for (the default since then). */
-async function connect(admin: Awaited<ReturnType<T['login']>>, o: { queue?: boolean } = {}) {
+async function connect(admin: Awaited<ReturnType<T['login']>>, o: { queue?: boolean; recent?: boolean } = {}) {
   expect((await admin.post('/api/integrations/aerostudies/register')).status).toBe(200);
   const { url } = (await admin.post('/api/integrations/aerostudies/approve')).body as { url: string };
   const state = new URL(url).searchParams.get('state')!;
@@ -33,6 +33,8 @@ async function connect(admin: Awaited<ReturnType<T['login']>>, o: { queue?: bool
   expect(back.status).toBe(302);
   expect(back.raw.headers.location).toBe('/integrations?aerostudies=connected');
   if (!o.queue) expect((await admin.patch('/api/integrations/aerostudies/settings', { autoApprove: true })).status).toBe(200);
+  // The tests below use fixed dates: as if AeroStudies had been connected long before them.
+  if (!o.recent) t!.db.prepare("UPDATE lms_connections SET connected_at = '2020-01-01T00:00:00.000Z'").run();
 }
 
 const done = (aero: FakeAero, o: { user: string; email: string | null; module: string; at: string; percent?: number }) =>
@@ -105,7 +107,25 @@ describe('AeroStudies connection', () => {
     expect(aero.calls.filter((c) => c.startsWith('listCompletions')).at(-1)).toBe('listCompletions since 2026-11-26');
   });
 
-  it('waits for an admin to choose the pilot when the e-mail matches nobody', async () => {
+  it('leaves out courses finished long before AeroStudies was connected, until an admin puts one back', async () => {
+    const { t, aero, pilot, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const recent = new Date(Date.now() - 5 * 86_400_000).toISOString();
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: old });
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: recent });
+    await connect(admin, { recent: true });
+    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    const skipped = page.completions.find((x: any) => x.state === 'skipped');
+    expect(skipped.note).toMatch(/30 days before/);
+    expect((await admin.post(`/api/integrations/aerostudies/completions/${skipped.id}/skip`, { skip: false })).status).toBe(200);
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item)).toEqual({ n: 2 });
+  });
+
+  it('reads nobody\'s training until an admin matches a person whose e-mail matches no pilot', async () => {
     const { t, aero, other, item, admin } = await setup();
     aero.courses = [{ id: '501', name: 'DG' }];
     done(aero, { user: '90', email: 'robert.personal@example.com', module: '501', at: '2026-10-02T15:00:00.000Z' });
@@ -113,10 +133,9 @@ describe('AeroStudies connection', () => {
     await admin.post('/api/integrations/aerostudies/sync');
     await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
     let s = (await admin.post('/api/integrations/aerostudies/sync')).body;
-    expect(s).toMatchObject({ filed: 0, waiting: 1 });
+    expect(s).toMatchObject({ seen: 0, filed: 0 });
     const page = (await admin.get('/api/integrations/aerostudies')).body;
-    expect(page.completions[0]).toMatchObject({ state: 'waiting_person' });
-    expect(page.completions[0].note).toMatch(/robert.personal@example.com/);
+    expect(page.people[0]).toMatchObject({ lms_user_id: '90', email: 'robert.personal@example.com', pilot_id: null });
     expect((await admin.put('/api/integrations/aerostudies/people/90', { pilotId: other.pid })).status).toBe(200);
     s = (await admin.post('/api/integrations/aerostudies/sync')).body;
     expect(s.filed).toBe(1);
@@ -261,7 +280,7 @@ describe('AeroStudies connection', () => {
   });
 });
 
-describe('AeroStudies enrolments (Express, as Cirro does it)', () => {
+describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
   async function ready(o: { queue?: boolean } = {}) {
     const s = await setup();
     s.aero.courses = [{ id: '501', name: 'Dangerous Goods Recurrent' }];
@@ -279,15 +298,15 @@ describe('AeroStudies enrolments (Express, as Cirro does it)', () => {
 
     const start = await ann.post(`/api/my/courses/${item}/start`);
     expect(start.status).toBe(200);
-    expect(start.body.url).toBe('https://ascent.example.test/student/express_learn/x-1');
+    expect(start.body.url).toBe('https://ascent.example.test/main/auth/signin?course=501');
     const a = aero.assignments.get('x-1')!;
-    expect(a).toMatchObject({ firstName: 'Ann', lastName: 'Able', email: 'ann@x.ca', moduleId: '501', returnUrl: 'https://binder.test/pilot/' });
+    expect(a).toMatchObject({ email: 'ann@x.ca', moduleId: '501' });
     // Starting again goes back to the same course: no second assignment (each one uses an AeroStudies token).
     expect((await ann.post(`/api/my/courses/${item}/start`)).body.url).toBe(start.body.url);
     expect(aero.assignments.size).toBe(1);
     const stored = t.db.prepare('SELECT token_enc, link_enc FROM lms_enrolments').get() as any;
     expect(JSON.stringify(stored)).not.toContain('x-1');
-    expect(JSON.stringify((await admin.get('/api/integrations/aerostudies')).body)).not.toContain('express_learn');
+    expect(JSON.stringify((await admin.get('/api/integrations/aerostudies')).body)).not.toContain('signin?course');
 
     // Not finished: nothing filed.
     await admin.post('/api/integrations/aerostudies/sync');
@@ -325,7 +344,7 @@ describe('AeroStudies enrolments (Express, as Cirro does it)', () => {
     expect((await chief.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' })).status).toBe(403);
     const r = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
     expect(r.status).toBe(200);
-    expect(aero.assignments.get('x-1')).toMatchObject({ firstName: 'Bob', lastName: 'Baker', email: 'bob@x.ca' });
+    expect(aero.assignments.get('x-1')).toMatchObject({ email: 'bob@x.ca' });
     expect((await admin.del(`/api/integrations/aerostudies/enrolments/${r.body.id}`)).status).toBe(200);
     expect(aero.assignments.get('x-1')!.withdrawn).toBe(true);
     expect((t.db.prepare('SELECT state FROM lms_enrolments WHERE id = ?').get(r.body.id) as any).state).toBe('withdrawn');
@@ -346,83 +365,86 @@ describe('AeroStudies enrolments (Express, as Cirro does it)', () => {
   });
 });
 
-describe('AeroStudies over HTTPS', () => {
-  const cfg: AeroConfig = { apiId: 'api-id', baseUrl: 'https://ascent.example.test', apiUrls: ['https://ascent.example.test/api', 'https://ascent.example.test'], paths: DEFAULT_PATHS, syncMinutes: 10 };
+describe('AeroStudies over HTTPS (API v4)', () => {
+  const cfg: AeroConfig = { apiId: 'api-id', baseUrl: 'https://ascent.example.test', oauthUrl: 'https://api.example.test', apiUrls: ['https://api.example.test/api'], paths: DEFAULT_PATHS, syncMinutes: 10 };
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  type Seen = { url: string; body: any; auth?: string; type?: string };
+  const recorder = (answer: (s: Seen) => Response | Promise<Response>) => {
+    const seen: Seen[] = [];
+    const f = (async (url: any, init: any) => {
+      const s = { url: String(url), body: init?.body ? JSON.parse(init.body) : null, auth: init?.headers?.authorization, type: init?.headers?.['content-type'] };
+      seen.push(s);
+      return answer(s);
+    }) as any;
+    return { seen, f };
+  };
 
-  it('sends the documented OAuth requests', async () => {
-    const seen: { url: string; body: URLSearchParams }[] = [];
-    const a = httpAdapter(cfg, (async (url: any, init: any) => {
-      seen.push({ url: String(url), body: new URLSearchParams(init.body) });
-      if (String(url).endsWith('/oauth/register')) return json({ client_id: 'c', client_secret: 's' });
-      return json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 });
-    }) as any);
+  it('sends the documented OAuth requests as JSON to api.aerostudies.com', async () => {
+    const { seen, f } = recorder((s) => s.url.endsWith('/oauth/register') ? json({ client_id: 'c', client_secret: 's' }) : json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 }));
+    const a = httpAdapter(cfg, f);
     expect(await a.register({ companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
-    expect(Object.fromEntries(seen[0].body)).toEqual({ apiId: 'api-id', companyName: 'Co', applicationName: 'PTR', redirect_uri: 'https://b/cb', callbackEnabled: 'true' });
+    expect(seen[0]).toMatchObject({ url: 'https://api.example.test/oauth/register', type: 'application/json' });
+    expect(seen[0].body).toMatchObject({ apiId: 'api-id', companyName: 'Co', applicationName: 'PTR', redirect_uri: 'https://b/cb', callbackEnabled: true, callbackUri: 'https://b/cb' });
     const url = new URL(a.authorizeUrl({ clientId: 'c', clientSecret: 's' }, 'https://b/cb', 'st'));
-    expect(`${url.origin}${url.pathname}`).toBe('https://ascent.example.test/oauth/authorize');
-    expect(url.searchParams.get('client_id')).toBe('c');
+    expect(`${url.origin}${url.pathname}`).toBe('https://api.example.test/oauth/authorize');
+    expect([...url.searchParams.keys()]).toEqual(['client_id', 'redirect_uri', 'state']);
     const tk = await a.exchangeCode({ clientId: 'c', clientSecret: 's' }, 'CODE', 'https://b/cb');
     expect(tk.accessToken).toBe('A');
-    expect(Object.fromEntries(seen[1].body)).toMatchObject({ grant_type: 'authorization_code', code: 'CODE', client_id: 'c', client_secret: 's' });
+    expect(seen[1]).toMatchObject({ url: 'https://api.example.test/oauth/token', body: { grant_type: 'authorization_code', code: 'CODE', client_id: 'c', client_secret: 's', redirect_uri: 'https://b/cb' } });
   });
 
-  it('sends Register again as form-data when AeroStudies fails on the form, and says what AeroStudies answered', async () => {
-    const seen: string[] = [];
-    let fail = 'urlencoded';
-    const a = httpAdapter(cfg, (async (_url: any, init: any) => {
-      const kind = init.body instanceof FormData ? 'multipart' : 'urlencoded';
-      seen.push(kind);
-      if (fail === 'both' || fail === kind) return new Response('<html><head><title>502</title></head><body><h1>502 Bad Gateway</h1><hr>nginx</body></html>', { status: 502 });
-      const b = init.body instanceof FormData ? init.body : new URLSearchParams(init.body);
-      expect(b.get('apiId')).toBe('api-id');
-      return json({ client_id: 'c', client_secret: 's' });
-    }) as any);
-    const o = { companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' };
-    expect(await a.register(o)).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
-    expect(seen).toEqual(['urlencoded', 'multipart']);
-    fail = 'both';
-    await expect(a.register(o)).rejects.toThrow('AeroStudies answered 502 at https://ascent.example.test/oauth/register: 502 502 Bad Gateway nginx (sent both as a form and as form-data)');
-  });
-
-  it('asks for System Callbacks when registering, and registers without them if AeroStudies refuses', async () => {
-    const seen: (URLSearchParams | FormData)[] = [];
+  it('registers without callbacks if AeroStudies refuses them, and says what AeroStudies answered', async () => {
     let refuse = false;
-    const a = httpAdapter(cfg, (async (_url: any, init: any) => {
-      const b = init.body instanceof FormData ? init.body : new URLSearchParams(init.body);
-      seen.push(b);
-      if (refuse && b.get('callbackEnabled') === 'true') return json({ error: 'callbacks are not available' }, 400);
-      return json({ client_id: 'c', client_secret: 's' });
-    }) as any);
+    const { seen, f } = recorder((s) => refuse && s.body.callbackEnabled ? json({ status: 'error', message: 'callbacks are not available' }, 422) : json({ client_id: 'c', client_secret: 's' }));
+    const a = httpAdapter(cfg, f);
     const o = { companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' };
-    expect(await a.register(o)).toMatchObject({ clientId: 'c', callbacks: true });
-    expect(seen[0].get('callbackEnabled')).toBe('true');
-    expect(seen[0].get('redirect_uri')).toBe('https://b/cb');
     refuse = true;
     expect(await a.register(o)).toMatchObject({ clientId: 'c', callbacks: false });
-    // true as a form, true as form-data, then false.
-    expect(seen.slice(1).map((b) => b.get('callbackEnabled'))).toEqual(['true', 'true', 'false']);
+    expect(seen.map((x) => x.body.callbackEnabled)).toEqual([true, false]);
+    const b = httpAdapter(cfg, (async () => new Response('<html><body><h1>502 Bad Gateway</h1></body></html>', { status: 502 })) as any);
+    await expect(b.register(o)).rejects.toThrow('AeroStudies answered 502 at https://api.example.test/oauth/register: 502 Bad Gateway');
   });
 
-  it('tries the likely addresses for the undocumented calls and remembers the one that answers', async () => {
-    const hits: string[] = [];
-    const a = httpAdapter(cfg, (async (url: any) => {
-      hits.push(String(url));
-      if (String(url) === 'https://ascent.example.test/api/training/list') return json({ data: [{ Student: { userID: 7, email: 'a@x.ca', firstName: 'A', lastName: 'B' }, Module: { id: 5, name: 'DG' }, Progress: { isComplete: true, percentComplete: 100, dateCompleted: '2026-11-27 21:00:23' } }] });
-      return new Response('<html>not found</html>', { status: 404 });
-    }) as any);
-    const tk = { accessToken: 'A' };
-    const list = await a.listCompletions(tk, {});
-    expect(list).toHaveLength(1);
+  it('lists AeroStudies\' people, and reads training for the people asked about, with the token as a Bearer header', async () => {
+    const { seen, f } = recorder((s) => {
+      if (s.url.endsWith('/users/listAll')) return json({ status: 'success', data: [{ userID: 7, email: 'A@x.ca', first_name: 'A', last_name: 'B' }, { userID: 8, email: 'stranger@x.ca' }] });
+      if (s.url.endsWith('/training/progress/users')) return json({ status: 'success', data: [
+        { Student: { firstName: 'A', lastName: 'B', email: 'a@x.ca' }, Module: { id: 5, name: 'DG' }, Progress: { isComplete: true, percentComplete: 100, dateCompleted: '2026-11-27 21:00:23', certificatePdfLink: 'https://ascent.example.test/cert.pdf' } },
+        { Student: { firstName: 'A', lastName: 'B', email: 'a@x.ca' }, Module: { id: 6, name: 'CRM' }, Progress: { isComplete: false, percentComplete: 40, dateCompleted: '0000-00-00 00:00:00' } },
+      ], pagination: { current_page: 1, last_page: 1 } });
+      return new Response('nope', { status: 404 });
+    });
+    const a = httpAdapter(cfg, f);
+    expect(await a.listPeople({ accessToken: 'A' })).toEqual([{ id: '7', email: 'A@x.ca', name: 'A B' }, { id: '8', email: 'stranger@x.ca', name: null }]);
+    const list = await a.listCompletions({ accessToken: 'A' }, { people: [{ id: '7', email: 'A@x.ca', name: 'A B' }] });
+    expect(seen.map((x) => x.url)).toEqual(['https://api.example.test/api/users/listAll', 'https://api.example.test/api/training/progress/users']);
+    expect(seen.every((x) => x.auth === 'Bearer A' && x.type === 'application/json')).toBe(true);
+    expect(seen[1].body).toMatchObject({ userIds: [7], page: 1, per_page: 100 });
+    expect(list).toHaveLength(2);
     expect(list[0]).toMatchObject({ lmsUserId: '7', email: 'a@x.ca', name: 'A B', moduleId: '5', percent: 100, completedAt: '2026-11-27T21:00:23.000Z' });
-    expect(hits).toEqual(['https://ascent.example.test/api/training/listTraining', 'https://ascent.example.test/api/training/list']);
-    await a.listCompletions(tk, {});
-    expect(hits.at(-1)).toBe('https://ascent.example.test/api/training/list');
-    expect(a.setup().shapes.listTraining).toContain('Student');
-    expect(a.setup().shapes.listTraining).not.toContain('a@x.ca');
+    expect(list[1]).toMatchObject({ moduleId: '6', percent: 40, completedAt: null });
+    expect(a.setup().shapes.progressUsers).toContain('Student');
+    expect(a.setup().shapes.progressUsers).not.toContain('a@x.ca');
   });
 
-  it('treats 401 as an expired approval, and gives up clearly when no address answers', async () => {
+  it('assigns a course to the person AeroStudies has for the pilot\'s e-mail, and checks it with the same person and course', async () => {
+    const { seen, f } = recorder((s) => {
+      if (s.url.endsWith('/users/getByEmail')) return s.body.email === 'ann@x.ca' ? json({ status: 'success', data: { userID: 41, email: 'ann@x.ca' } }) : json({ status: 'error', message: 'User not found' }, 404);
+      if (s.url.endsWith('/training/assign')) return json({ status: 'success', data: null });
+      if (s.url.endsWith('/training/progress')) return json({ status: 'success', data: { Progress: { isComplete: true, percentComplete: 100, dateCompleted: '2026-12-08 17:30:00' } } });
+      return json({ status: 'success', data: null });
+    });
+    const a = httpAdapter(cfg, f);
+    const got = await a.assignTraining({ accessToken: 'A' }, { emails: ['old@x.ca', 'ann@x.ca'], moduleId: '501' });
+    expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign']);
+    expect(seen[2].body).toEqual({ userId: 41, trainingId: 501 });
+    expect(got.link).toBe(`https://ascent.example.test/main/auth/signin?redirect=${encodeURIComponent(Buffer.from('/student/learn/501').toString('base64'))}`);
+    expect(await a.trainingProgress({ accessToken: 'A' }, got.token)).toEqual({ complete: true, percent: 100, completedAt: '2026-12-08T17:30:00.000Z' });
+    expect(seen.at(-1)!.body).toEqual({ userId: 41, trainingId: 501 });
+    await expect(a.assignTraining({ accessToken: 'A' }, { emails: ['nobody@x.ca'], moduleId: '501' })).rejects.toThrow(/Nobody in AeroStudies uses nobody@x.ca/);
+  });
+
+  it('treats 401 as an expired approval, and gives up clearly when the address is wrong', async () => {
     const a = httpAdapter(cfg, (async () => new Response('', { status: 401 })) as any);
     await expect(a.listCourses({ accessToken: 'A' })).rejects.toMatchObject({ expired: true });
     const b = httpAdapter(cfg, (async () => new Response('nope', { status: 404 })) as any);

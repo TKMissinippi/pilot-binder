@@ -1,24 +1,27 @@
 // How the binder talks to AeroStudies (Ascent). Everything goes through this one interface so that
 //   - the browser never talks to AeroStudies and never sees a key or token (only this server does), and
-//   - the parts of the API that AeroStudies has not documented yet (training progress, certificates) can be
-//     changed in one place, or replaced by the in-memory fake in tests and the demo.
+//   - the calls can be replaced by the in-memory fake in tests and the demo.
 //
-// Documented (wp.aerostudies.com/api-documentation, read 4 Dec 2026):
-//   GET  {url}/oauth/authorize?client_id&redirect_uri            the Registrar approves the connection
-//   POST {url}/oauth/token  grant_type=authorization_code|refresh_token, code|refresh_token, client_id, client_secret
-//   POST {url}/oauth/register  apiId, companyName, applicationName, redirect_uri, callbackEnabled
-//   POST {apiUrl}/modules/listModules                             the course list
-// Not documented ("listed by name only"): Training > List Training, Get Training Progress, Generate Module
-// Certificate, and the API's base address ({{apiUrl}}). The documented endpoints are named after their titles
-// ("List Modules" is /modules/listModules, "Generate Express Certificate" is /express/generateCertificate), so the
-// likely addresses are tried in turn and the first one AeroStudies answers is remembered. Once AeroStudies confirms
-// them they can be fixed with PB_AEROSTUDIES_API_URL and PB_AEROSTUDIES_PATHS (docs/AEROSTUDIES.md).
+// AeroStudies API v4 (api.aerostudies.com/documentation, "Aerostudies API - V4", read 8 Dec 2026):
+//   OAuth, on https://api.aerostudies.com (JSON bodies):
+//     GET  /oauth/authorize?client_id&redirect_uri         the Registrar approves the connection (it then shows on
+//                                                         ascent.aerostudies.com/main/api/authorize/...)
+//     POST /oauth/register  apiId, companyName, applicationName, redirect_uri, callbackEnabled, callbackUri
+//     POST /oauth/token     grant_type=authorization_code|refresh_token, code|refresh_token, client_id, client_secret
+//   Everything else on https://api.aerostudies.com/api, POST with a JSON body and "Authorization: Bearer <token>":
+//     /modules/listModules                     the course list
+//     /users/listAll, /users/getByEmail        Ascent's people (userID, email)
+//     /training/progress/users                 progress for many people (completed rows carry certificatePdfLink)
+//     /training/assign, /training/progress, /training/generateCertificate, /training/generateExamDetailPdf,
+//     /training/withdraw                       one person and one course: { userId, trainingId (the module id) }
+// Callbacks (when the client has them on) POST { Action: { type, method }, Data } to the callback address.
 //
-// This connection only ever reads. It never creates students, assigns or enrols training, or requests tokens, so it
-// never spends AeroStudies student or module tokens.
+// Assigning a course (a pilot pressing Start the course, or an admin enrolling them) is the only thing it changes in
+// AeroStudies. It never creates people in AeroStudies or requests tokens.
 
 export interface AeroTokens { accessToken: string; refreshToken?: string | null; expiresAt?: string | null }
 export interface AeroClient { clientId: string; clientSecret: string }
+export interface AeroPerson { id: string; email: string | null; name: string | null }
 export interface AeroCourse { id: string; name: string; status?: string | null; number?: string | null }
 export interface AeroCompletion {
   key: string;                 // stable id for this person + course attempt
@@ -35,32 +38,34 @@ export interface AeroCompletion {
 export interface AeroAdapter {
   /** What the server has been given (never the values themselves). */
   setup(): { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; found: Record<string, string>; shapes: Record<string, string> };
-  /** Asks for AeroStudies' System Callbacks too (sent to redirectUri); callbacks says whether AeroStudies took that. */
+  /** Asks for AeroStudies' callbacks too (sent to redirectUri); callbacks says whether AeroStudies took that. */
   register(o: { companyName: string; applicationName: string; redirectUri: string }): Promise<AeroClient & { callbacks?: boolean }>;
   authorizeUrl(client: AeroClient, redirectUri: string, state: string): string;
   exchangeCode(client: AeroClient, code: string, redirectUri: string): Promise<AeroTokens>;
   refresh(client: AeroClient, refreshToken: string): Promise<AeroTokens>;
   listCourses(t: AeroTokens): Promise<AeroCourse[]>;
-  /** Courses started or finished, newest included, at or after `since` when given. */
-  listCompletions(t: AeroTokens, o: { since?: string | null }): Promise<AeroCompletion[]>;
+  /** Everyone in the company's AeroStudies (Ascent) account. */
+  listPeople(t: AeroTokens): Promise<AeroPerson[]>;
+  /** Courses these people started or finished, assigned in the last year. */
+  listCompletions(t: AeroTokens, o: { since?: string | null; people: AeroPerson[] }): Promise<AeroCompletion[]>;
   /** The completion certificate as a PDF, or null if AeroStudies has none. */
   certificate(t: AeroTokens, c: AeroCompletion): Promise<Buffer | null>;
-  // Express (documented): how Cirro enrols people. Each assignment uses one AeroStudies token.
-  /** Assigns a course to a person. Returns the assignment's token and the link the person takes it at. */
-  expressAssign(t: AeroTokens, o: { firstName: string; lastName: string; email: string; moduleId: string; returnUrl?: string }): Promise<{ token: string; link: string | null }>;
+  // Enrolling (Training): one person and one course. The handle names both, so the calls below need nothing else.
+  /** Assigns a course to the person in AeroStudies with the first of these e-mails that AeroStudies knows. Returns a handle for it and the link to take it at. */
+  assignTraining(t: AeroTokens, o: { emails: string[]; moduleId: string }): Promise<{ token: string; link: string | null }>;
   /** How far the person has got. */
-  expressProgress(t: AeroTokens, token: string): Promise<ExpressProgress>;
-  /** The certificate PDF of a finished assignment (null if AeroStudies has none). */
-  expressCertificate(t: AeroTokens, token: string): Promise<Buffer | null>;
+  trainingProgress(t: AeroTokens, token: string): Promise<TrainingProgress>;
+  /** The certificate PDF of a finished course (null if AeroStudies has none). */
+  trainingCertificate(t: AeroTokens, token: string): Promise<Buffer | null>;
   /** The exam report PDF (null if the course has no exam). */
-  expressExamPdf(t: AeroTokens, token: string): Promise<Buffer | null>;
-  /** A fresh link to the course, for a person who comes back to it. */
-  expressLink(t: AeroTokens, token: string): Promise<string | null>;
-  /** Takes the assignment away (before it is started). */
-  expressWithdraw(t: AeroTokens, token: string): Promise<void>;
+  trainingExamPdf(t: AeroTokens, token: string): Promise<Buffer | null>;
+  /** The link to the course, for a person who comes back to it. */
+  trainingLink(t: AeroTokens, token: string): Promise<string | null>;
+  /** Takes the course away from the person. */
+  withdrawTraining(t: AeroTokens, token: string): Promise<void>;
 }
 
-export interface ExpressProgress { complete: boolean; percent: number; completedAt: string | null }
+export interface TrainingProgress { complete: boolean; percent: number; completedAt: string | null }
 
 export class AeroError extends Error {
   constructor(message: string, public status?: number, public expired = false) { super(message); }
@@ -70,27 +75,27 @@ export interface AeroConfig {
   apiId?: string;              // PB_AEROSTUDIES_API_ID: Ascent > Utilities > API Management > API Access ID (secret)
   clientId?: string;           // PB_AEROSTUDIES_CLIENT_ID / _SECRET: only if AeroStudies issues the client by hand
   clientSecret?: string;
-  baseUrl: string;             // PB_AEROSTUDIES_URL, default https://ascent.aerostudies.com
-  apiUrls: string[];           // PB_AEROSTUDIES_API_URL, or tried in turn: {url}/api, {url}
+  baseUrl: string;             // PB_AEROSTUDIES_URL, default https://ascent.aerostudies.com (where people take courses)
+  oauthUrl: string;            // PB_AEROSTUDIES_OAUTH_URL, default https://api.aerostudies.com (authorize, register, token)
+  apiUrls: string[];           // PB_AEROSTUDIES_API_URL, default https://api.aerostudies.com/api
   paths: Paths;
   syncMinutes: number;         // PB_AEROSTUDIES_SYNC_MINUTES, default 2 (1 at the least)
 }
 
 export interface Paths {
-  listModules: string[]; listTraining: string[]; certificate: string[];
-  expressAssign: string[]; expressProgress: string[]; expressCertificate: string[]; expressExam: string[]; expressLink: string[]; expressWithdraw: string[];
+  listModules: string[]; listUsers: string[]; userByEmail: string[]; progressUsers: string[];
+  assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[];
 }
 export const DEFAULT_PATHS: Paths = {
   listModules: ['/modules/listModules'],
-  // Documented (Express): {apiUrl}/express/<call>, access_token in the body.
-  expressAssign: ['/express/assignTraining'],
-  expressProgress: ['/express/progress'],
-  expressCertificate: ['/express/generateCertificate'],
-  expressExam: ['/express/generateExamPDF'],
-  expressLink: ['/express/trainingLink'],
-  expressWithdraw: ['/express/withdraw'],
-  listTraining: ['/training/listTraining', '/training/list', '/training/getTrainingProgress', '/training/progress'],
-  certificate: ['/training/generateModuleCertificate', '/training/generateCertificate', '/training/moduleCertificate'],
+  listUsers: ['/users/listAll'],
+  userByEmail: ['/users/getByEmail'],
+  progressUsers: ['/training/progress/users'],
+  assign: ['/training/assign'],
+  progress: ['/training/progress'],
+  certificate: ['/training/generateCertificate'],
+  exam: ['/training/generateExamDetailPdf'],
+  withdraw: ['/training/withdraw'],
 };
 
 const env = (n: string) => { const v = process.env[n]; return v === undefined || v.trim() === '' ? undefined : v.trim(); };
@@ -101,11 +106,12 @@ export function loadAeroConfig(): AeroConfig {
   const p = env('PB_AEROSTUDIES_PATHS');
   if (p) {
     let given: Record<string, string | string[]>;
-    try { given = JSON.parse(p); } catch { throw new Error('PB_AEROSTUDIES_PATHS must be JSON, for example {"listTraining":"/training/listTraining"}.'); }
+    try { given = JSON.parse(p); } catch { throw new Error('PB_AEROSTUDIES_PATHS must be JSON, for example {"progressUsers":"/training/progress/users"}.'); }
     for (const k of Object.keys(DEFAULT_PATHS) as (keyof Paths)[]) if (given[k]) paths[k] = ([] as string[]).concat(given[k]);
   }
   // https only (plain http is accepted for this computer itself, for trying it against a local stand-in).
-  for (const u of [baseUrl, env('PB_AEROSTUDIES_API_URL')]) if (u && !/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(u)) throw new Error('AeroStudies addresses must start with https://');
+  const oauthUrl = (env('PB_AEROSTUDIES_OAUTH_URL') ?? 'https://api.aerostudies.com').replace(/\/+$/, '');
+  for (const u of [baseUrl, oauthUrl, env('PB_AEROSTUDIES_API_URL')]) if (u && !/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(u)) throw new Error('AeroStudies addresses must start with https://');
   const minutes = Number(env('PB_AEROSTUDIES_SYNC_MINUTES') ?? 2);
   const apiUrl = env('PB_AEROSTUDIES_API_URL')?.replace(/\/+$/, '');
   return {
@@ -113,7 +119,8 @@ export function loadAeroConfig(): AeroConfig {
     clientId: env('PB_AEROSTUDIES_CLIENT_ID'),
     clientSecret: env('PB_AEROSTUDIES_CLIENT_SECRET'),
     baseUrl,
-    apiUrls: apiUrl ? [apiUrl] : [`${baseUrl}/api`, baseUrl],
+    oauthUrl,
+    apiUrls: [apiUrl ?? 'https://api.aerostudies.com/api'],
     paths,
     syncMinutes: Number.isFinite(minutes) && minutes >= 1 ? Math.min(Math.round(minutes), 24 * 60) : 2,
   };
@@ -150,7 +157,7 @@ export function readCompletion(r: any): AeroCompletion | null {
   const moduleId = pick(module, 'courseID', 'courseId', 'moduleID', 'moduleId', 'id') ?? pick(r, 'courseID', 'moduleId');
   if (lmsUserId == null || moduleId == null) return null;
   const done = pick(progress, 'isComplete', 'completed', 'is_complete');
-  let percent = Number(pick(progress, 'percentComplete', 'percent', 'progress') ?? (done === true || done === 1 || done === '1' ? 100 : 0));
+  let percent = Number(pick(progress, 'percentComplete', 'percentageComplete', 'percent', 'progress') ?? (done === true || done === 1 || done === '1' ? 100 : 0));
   if (!Number.isFinite(percent)) percent = 0;
   const completedRaw = pick(progress, 'dateCompleted', 'date_completed', 'completedAt', 'completed_at') ?? pick(r, 'dateCompleted', 'date_completed');
   const completedAt = completedRaw ? toIso(String(completedRaw)) : null;
@@ -179,17 +186,25 @@ export function toIso(s: string): string | null {
 }
 
 // ---------- over HTTPS ----------
+/** The handle of one person's course: their AeroStudies user id and the module id. */
+const handle = (userId: string, moduleId: string) => JSON.stringify({ u: userId, m: moduleId });
+function readHandle(token: string): { userId: number; trainingId: number } {
+  let h: any;
+  try { h = JSON.parse(token); } catch { h = null; }
+  const userId = Number(h?.u), trainingId = Number(h?.m);
+  if (!Number.isFinite(userId) || !Number.isFinite(trainingId)) throw new AeroError('This enrolment was made the old way (Express) and cannot be checked. Withdraw it and enrol again.', 400);
+  return { userId, trainingId };
+}
+/** Where a person takes a course: Ascent's sign-in, which then opens the course (the address AeroStudies' own
+ *  training links use). */
+export const courseLink = (baseUrl: string, moduleId: string) => `${baseUrl}/main/auth/signin?redirect=${encodeURIComponent(Buffer.from(`/student/learn/${moduleId}`).toString('base64'))}`;
+
 export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): AeroAdapter {
-  /** multipart: sent as multipart/form-data ("formdata" in AeroStudies' documentation) instead of a urlencoded form. */
-  async function call(url: string, params: Record<string, string>, token?: AeroTokens, o: { multipart?: boolean } = {}): Promise<any> {
-    const all = { ...params, ...(token ? { access_token: token.accessToken } : {}) };
-    let body: URLSearchParams | FormData = new URLSearchParams(all);
-    if (o.multipart) { body = new FormData(); for (const [k, v] of Object.entries(all)) body.append(k, v); }
+  async function call(url: string, body: Record<string, unknown>, token?: AeroTokens): Promise<any> {
     const res = await fetchFn(url, {
       method: 'POST',
-      // A FormData body sets its own content type, with the boundary.
-      headers: { ...(o.multipart ? {} : { 'content-type': 'application/x-www-form-urlencoded' }), accept: 'application/json', ...(token ? { authorization: `Bearer ${token.accessToken}` } : {}) },
-      body,
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...(token ? { authorization: `Bearer ${token.accessToken}` } : {}) },
+      body: JSON.stringify(body),
       redirect: 'error',
       signal: AbortSignal.timeout(60_000),
     });
@@ -200,11 +215,10 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
     if (res.status === 401 || body?.error === 'invalid_grant' || body?.error === 'invalid_token') throw new AeroError('AeroStudies no longer accepts this connection. Approve it again.', 401, true);
-    if (!res.ok) {
-      // What AeroStudies said, so the page can show it: its own message, or the start of the page it sent (an error
-      // page from their web server says whether it was them or the address).
+    if (!res.ok || body?.status === 'error') {
+      // What AeroStudies said, so the page can show it: its own message, or the start of the page it sent.
       const said = body?.message || body?.error ? String(body.message ?? body.error) : plainStart(text);
-      throw new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said.slice(0, 200)}` : ''}`, res.status);
+      throw new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said.slice(0, 200)}` : ''}`, res.ok ? 400 : res.status);
     }
     if (body === null) throw new AeroError(`AeroStudies sent an answer that is not JSON (${url.replace(/\?.*$/, '')}).`, 404);
     return body;
@@ -217,134 +231,139 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     return { accessToken: String(accessToken), refreshToken: pick(d, 'refresh_token', 'refreshToken') ?? null, expiresAt: Number.isFinite(exp) && exp > 0 ? new Date(Date.now() + exp * 1000).toISOString() : null };
   };
 
-  // The address that answered for each kind of call, so later calls go straight there.
+  // The address that answered for each kind of call, and the field names it sent (never the values).
   const found: Record<string, string> = {};
   const shapes: Record<string, string> = {};
   const join = (base: string, p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
-  async function api(kind: keyof Paths, params: Record<string, string>, t: AeroTokens): Promise<any> {
+  async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
     const tried: string[] = [];
     const urls = found[kind] ? [found[kind]] : cfg.apiUrls.flatMap((b) => cfg.paths[kind].map((p) => join(b, p)));
     for (const url of urls) {
       try {
-        const body = await call(url, params, t);
+        const b = await call(url, body, t);
         found[kind] = url;
-        shapes[kind] = describeShape(body).slice(0, 800);
-        return body;
+        shapes[kind] = describeShape(b).slice(0, 800);
+        return b;
       } catch (e) {
-        // Not there (404, 405, or a web page instead of JSON): try the next likely address. Anything else is real.
         if (!(e instanceof AeroError) || e.expired || ![404, 405].includes(e.status ?? 0) || found[kind]) throw e;
         tried.push(url);
       }
     }
     throw new AeroError(`AeroStudies has none of the addresses tried for ${kind}: ${tried.join(', ')}. Ask AeroStudies for the right one and set it in PB_AEROSTUDIES_PATHS (docs/AEROSTUDIES.md).`, 404);
   }
+  const link = (d: any, ...names: string[]) => { const v = typeof d === 'string' ? d : pick(d, ...names); return v ? String(v) : null; };
+  const pdfAt = async (d: any, ...names: string[]) => { const l = link(unwrap(d), ...names); return l ? fetchPdf(l, fetchFn) : null; };
 
   return {
     setup: () => ({ apiIdSet: !!cfg.apiId, clientPreset: !!(cfg.clientId && cfg.clientSecret), baseUrl: cfg.baseUrl, found: { ...found }, shapes: { ...shapes } }),
     async register(o) {
       if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
       if (!cfg.apiId) throw new AeroError('The AeroStudies API Access ID has not been added to the server settings yet.');
-      // callbackEnabled=true: AeroStudies' System Callbacks then call the redirect_uri ("URI for receiving OAuth and
-      // other API calls") when something happens, such as a course finished, and the binder syncs at once. If
-      // AeroStudies refuses callbacks, it is registered without them and the binder still checks every 2 minutes.
-      const params = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri };
-      // AeroStudies documents this call's body as "formdata". A urlencoded form is tried first (like every other call);
-      // if their server fails on it (5xx) or refuses its type, it is sent again as multipart/form-data.
-      const send = async (p: Record<string, string>) => {
-        try { return unwrap(await call(`${cfg.baseUrl}/oauth/register`, p)); } catch (e) {
-          if (!(e instanceof AeroError) || e.expired || !((e.status ?? 0) >= 500 || e.status === 415 || e.status === 400)) throw e;
-          try { return unwrap(await call(`${cfg.baseUrl}/oauth/register`, p, undefined, { multipart: true })); } catch (e2) {
-            if (e2 instanceof AeroError && !e2.expired) throw new AeroError(`${e2.message} (sent both as a form and as form-data)`, e2.status);
-            throw e2;
-          }
-        }
-      };
+      const base = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri, description: 'PTR: pilot training records' };
+      // Callbacks go to the same address as the approval (the binder tells them apart by GET and POST). If AeroStudies
+      // refuses callbacks, it is registered without them and the binder still checks every 2 minutes.
       let callbacks = true;
       let b: any;
-      try { b = await send({ ...params, callbackEnabled: 'true' }); } catch (e) {
+      try { b = unwrap(await call(`${cfg.oauthUrl}/oauth/register`, { ...base, callbackEnabled: true, callbackUri: o.redirectUri })); } catch (e) {
         if (!(e instanceof AeroError) || e.expired || ![400, 422].includes(e.status ?? 0)) throw e;
         callbacks = false;
-        b = await send({ ...params, callbackEnabled: 'false' });
+        b = unwrap(await call(`${cfg.oauthUrl}/oauth/register`, { ...base, callbackEnabled: false }));
       }
       const clientId = pick(b, 'client_id', 'clientId', 'clientID');
       const clientSecret = pick(b, 'client_secret', 'clientSecret');
-      if (!clientId || !clientSecret) throw new AeroError(`AeroStudies accepted the request but sent no client id and secret (it sent: ${describeShape(b)}). Ask AeroStudies how the binder should get them (docs/AEROSTUDIES.md).`);
+      if (!clientId || !clientSecret) throw new AeroError(`AeroStudies accepted the request but sent no client id and secret (it sent: ${describeShape(b)}). Create the client in Ascent under Utilities > API Management instead (docs/AEROSTUDIES.md).`);
       return { clientId: String(clientId), clientSecret: String(clientSecret), callbacks };
     },
     authorizeUrl(client, redirectUri, state) {
-      const u = new URL(`${cfg.baseUrl}/oauth/authorize`);
-      u.searchParams.set('response_type', 'code');
+      const u = new URL(`${cfg.oauthUrl}/oauth/authorize`);
       u.searchParams.set('client_id', client.clientId);
       u.searchParams.set('redirect_uri', redirectUri);
       u.searchParams.set('state', state);
       return u.toString();
     },
     async exchangeCode(client, code, redirectUri) {
-      return tokens(await call(`${cfg.baseUrl}/oauth/token`, { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: client.clientId, client_secret: client.clientSecret }));
+      return tokens(await call(`${cfg.oauthUrl}/oauth/token`, { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: client.clientId, client_secret: client.clientSecret }));
     },
     async refresh(client, refreshToken) {
-      return tokens(await call(`${cfg.baseUrl}/oauth/token`, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret }));
+      return tokens(await call(`${cfg.oauthUrl}/oauth/token`, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret }));
     },
     async listCourses(t) {
       return asList(await api('listModules', {}, t)).map(readCourse).filter((c): c is AeroCourse => !!c);
     },
+    async listPeople(t) {
+      return asList(await api('listUsers', {}, t)).map((u) => {
+        const id = pick(u, 'userID', 'userId', 'id');
+        const name = [pick(u, 'first_name', 'firstName'), pick(u, 'last_name', 'lastName')].filter(Boolean).join(' ');
+        return id == null ? null : { id: String(id), email: pick(u, 'email') ? String(pick(u, 'email')).trim() : null, name: name || null };
+      }).filter((p): p is AeroPerson => !!p);
+    },
     async listCompletions(t, o) {
-      const params: Record<string, string> = {};
-      if (o.since) params.completedSince = o.since.slice(0, 10);
-      return asList(await api('listTraining', params, t)).map(readCompletion).filter((c): c is AeroCompletion => !!c);
+      // The progress rows name the person by e-mail only, so the ids come from the people asked about.
+      const idOf = new Map(o.people.filter((p) => p.email).map((p) => [p.email!.toLowerCase(), p.id]));
+      const out: AeroCompletion[] = [];
+      const ids = [...new Set(o.people.map((p) => p.id))];
+      for (let i = 0; i < ids.length; i += 50) {
+        const userIds = ids.slice(i, i + 50).map(Number);
+        for (let page = 1; page <= 50; page++) {
+          const b = await api('progressUsers', { userIds, assignedFrom: '1 year', page, per_page: 100 }, t);
+          for (const r of asList(b)) {
+            const email = String(pick(r?.Student, 'email') ?? '').trim().toLowerCase();
+            const userID = pick(r?.Student, 'userID', 'userId') ?? pick(r, 'userID', 'userId') ?? idOf.get(email);
+            const c = readCompletion({ ...r, userID });
+            if (c) out.push(c);
+          }
+          const pg = b?.pagination ?? b?.meta;
+          if (!pg || !(Number(pg.current_page ?? page) < Number(pg.last_page ?? 0))) break;
+        }
+      }
+      return out;
     },
     async certificate(t, c) {
-      const r = c.raw as any;
-      const params: Record<string, string> = { userID: c.lmsUserId, userId: c.lmsUserId, courseID: c.moduleId };
-      const own = pick(r, 'trainingID', 'trainingId', 'token');
-      if (own != null) { params.trainingID = String(own); params.token = String(own); }
-      const b = unwrap(await api('certificate', params, t));
-      const link = typeof b === 'string' ? b : pick(b, 'certificatePdfLink', 'pdfLink', 'link', 'url');
-      if (!link) return null;
-      return fetchPdf(String(link), fetchFn);
+      // Finished rows from the progress list carry the link already; otherwise AeroStudies makes one.
+      const given = pick((c.raw as any)?.Progress, 'certificatePdfLink');
+      if (given) return fetchPdf(String(given), fetchFn);
+      return pdfAt(await api('certificate', { trainingId: Number(c.moduleId), userId: Number(c.lmsUserId) }, t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
     },
-    async expressAssign(t, o) {
-      const params: Record<string, string> = {
-        'Student[firstName]': o.firstName, 'Student[lastName]': o.lastName, 'Student[email]': o.email,
-        'Module[id]': o.moduleId, 'Module[sendCertificate]': 'true',
-      };
-      if (o.returnUrl) params['Module[onCompleteRedirectUri]'] = o.returnUrl;
-      const d = unwrap(await api('expressAssign', params, t));
-      const token = pick(d, 'token', 'Token');
-      if (!token) throw new AeroError(`AeroStudies did not send a token for the assignment (it sent: ${describeShape(d)}).`);
-      const link = pick(d, 'trainingLink', 'link', 'url');
-      return { token: String(token), link: link ? String(link) : null };
+    async assignTraining(t, o) {
+      let id: unknown = null;
+      for (const email of o.emails) {
+        try {
+          const u = unwrap(await api('userByEmail', { email }, t));
+          id = pick(Array.isArray(u) ? u[0] : u?.User ?? u, 'userID', 'userId', 'id');
+        } catch (e) { if (!(e instanceof AeroError) || e.expired || ![400, 404, 422].includes(e.status ?? 0)) throw e; }
+        if (id != null) break;
+      }
+      if (id == null) throw new AeroError(`Nobody in AeroStudies uses ${o.emails.join(' or ')}. Add this pilot in Ascent (or correct their e-mail in the binder) first.`, 404);
+      try { await api('assign', { userId: Number(id), trainingId: Number(o.moduleId) }, t); } catch (e) {
+        // Already assigned in AeroStudies (by the office, or recurrent training): carry on with that assignment.
+        if (!(e instanceof AeroError) || e.expired || !/already/i.test(e.message)) throw e;
+      }
+      return { token: handle(String(id), o.moduleId), link: courseLink(cfg.baseUrl, o.moduleId) };
     },
-    async expressProgress(t, token) {
-      return readExpressProgress(unwrap(await api('expressProgress', { token }, t)));
+    async trainingProgress(t, token) {
+      return readProgress(unwrap(await api('progress', readHandle(token), t)));
     },
-    async expressCertificate(t, token) {
-      const d = unwrap(await api('expressCertificate', { token }, t));
-      const link = typeof d === 'string' ? d : pick(d, 'certificatePdfLink', 'pdfLink', 'link', 'url');
-      return link ? fetchPdf(String(link), fetchFn) : null;
+    async trainingCertificate(t, token) {
+      return pdfAt(await api('certificate', readHandle(token), t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
     },
-    async expressExamPdf(t, token) {
-      const d = unwrap(await api('expressExam', { token }, t));
-      const link = typeof d === 'string' ? d : pick(d, 'examPdfLink', 'pdfLink', 'link', 'url');
-      return link ? fetchPdf(String(link), fetchFn) : null;
+    async trainingExamPdf(t, token) {
+      return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
-    async expressLink(t, token) {
-      const d = unwrap(await api('expressLink', { token }, t));
-      const link = typeof d === 'string' ? d : pick(d, 'trainingLink', 'link', 'url');
-      return link ? String(link) : null;
+    async trainingLink(_t, token) {
+      return courseLink(cfg.baseUrl, String(readHandle(token).trainingId));
     },
-    async expressWithdraw(t, token) {
-      await api('expressWithdraw', { token }, t);
+    async withdrawTraining(t, token) {
+      await api('withdraw', readHandle(token), t);
     },
   };
 }
 
-/** Express "Get Progress": data.Progress { isComplete, percentComplete, dateCompleted } ("0000-00-00 00:00:00" when not done). */
-export function readExpressProgress(d: any): ExpressProgress {
+/** "Get Training Progress": data.Progress { isComplete, percentComplete, dateCompleted } ("0000-00-00 00:00:00" when not done). */
+export function readProgress(d: any): TrainingProgress {
   const p = d?.Progress ?? d?.progress ?? d;
   const done = pick(p, 'isComplete', 'completed', 'is_complete');
   const complete = done === true || done === 1 || done === '1' || done === 'true';
-  let percent = Number(pick(p, 'percentComplete', 'percent', 'progress') ?? (complete ? 100 : 0));
+  let percent = Number(pick(p, 'percentComplete', 'percentageComplete', 'percent', 'progress') ?? (complete ? 100 : 0));
   if (!Number.isFinite(percent)) percent = 0;
   const raw = pick(p, 'dateCompleted', 'date_completed', 'completedAt');
   const completedAt = raw && !String(raw).startsWith('0000') ? toIso(String(raw)) : null;
@@ -367,6 +386,7 @@ export function describeShape(b: any, depth = 0): string {
 /** Downloads a certificate PDF from the link AeroStudies gives (https only, 25 MB at most, must really be a PDF). */
 export async function fetchPdf(link: string, fetchFn: typeof fetch = fetch): Promise<Buffer> {
   const u = new URL(link);
+  if (u.protocol === 'http:' && /(^|\.)aerostudies\.com$/.test(u.hostname)) u.protocol = 'https:'; // their links are sometimes written http
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname))) throw new AeroError('The certificate link is not https.');
   const res = await fetchFn(u, { redirect: 'follow', signal: AbortSignal.timeout(60_000) });
   if (!res.ok) throw new AeroError(`The certificate could not be downloaded (${res.status}).`, res.status);

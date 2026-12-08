@@ -1,12 +1,13 @@
-// Enrolling pilots in AeroStudies courses, the way Cirro does it (AeroStudies' documented Express API):
+// Enrolling pilots in AeroStudies courses, the way Cirro does it (AeroStudies' Training API, v4):
 //   1. an admin, or the pilot from their phone, starts a course for a binder item that an AeroStudies course counts for;
-//      the binder assigns it in AeroStudies (assignTraining) and keeps the assignment's token and link, encrypted;
+//      the binder finds the pilot in AeroStudies by e-mail, assigns the course there (training/assign) and keeps which
+//      person and course it was, encrypted;
 //   2. the pilot takes the course at that link, in AeroStudies;
 //   3. each sync (every few minutes, at once when AeroStudies calls back, or when the pilot comes back to the app)
 //      asks how far each open enrolment has got; when it is finished, the binder fetches the certificate and the exam
 //      report, and files the record exactly as a finished course from the list is filed: in the approval queue,
 //      entered in the pilot's name, unless an admin has switched AeroStudies to file straight away.
-// Each assignment uses one AeroStudies token, so a course already open for the pilot is reused, never assigned twice.
+// A course already open for the pilot is reused, never assigned twice (an assignment can use an AeroStudies token).
 import { PDFDocument } from 'pdf-lib';
 import type { DB } from '../../db/db.js';
 import { nowIso } from '../../db/db.js';
@@ -44,13 +45,6 @@ function courseFor(db: DB, connectionId: number, o: { itemId?: number; moduleId?
   return db.prepare('SELECT module_id, name, item_id FROM lms_courses WHERE connection_id = ? AND item_id = ? AND active = 1 ORDER BY name, module_id LIMIT 1').get(connectionId, o.itemId) as { module_id: string; name: string; item_id: number | null } | undefined;
 }
 
-/** First and last name for AeroStudies, from the one name the binder keeps. */
-export function splitName(name: string): { firstName: string; lastName: string } {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length <= 1) return { firstName: parts[0] ?? 'Pilot', lastName: parts[0] ?? 'Pilot' };
-  return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] };
-}
-
 /** The open enrolment of a pilot for an item, if there is one. */
 function openFor(db: DB, connectionId: number, pilotId: number, itemId: number) {
   return db.prepare("SELECT * FROM lms_enrolments WHERE connection_id = ? AND pilot_id = ? AND item_id = ? AND state = 'enrolled' ORDER BY id DESC LIMIT 1").get(connectionId, pilotId, itemId) as EnrolmentRow | undefined;
@@ -72,17 +66,16 @@ export async function enrol(d: AeroDeps, o: { pilotId: number; itemId?: number; 
   if (open) {
     let link = decryptJson<string | null>(key, open.link_enc, null);
     if (!link) {
-      link = await withAccess(d, c, (t) => d.adapter.expressLink(t, decryptJson<string>(key, open.token_enc, '')));
+      link = await withAccess(d, c, (t) => d.adapter.trainingLink(t, decryptJson<string>(key, open.token_enc, '')));
       if (link) db.prepare('UPDATE lms_enrolments SET link_enc = ?, updated_at = ? WHERE id = ?').run(encryptJson(key, link), nowIso(), open.id);
     }
     return { id: open.id, link, reused: true, course: course.name };
   }
 
-  const email = (pilot.login ?? getProfile(key, pilot).email ?? '').trim();
-  if (!email) throw new AeroSetupError('This pilot has no e-mail address in the binder, and AeroStudies needs one. Add it to their profile first.');
-  const { firstName, lastName } = splitName(pilot.name);
-  const returnUrl = `${d.publicUrl.replace(/\/$/, '')}/pilot/`;
-  const got = await withAccess(d, c, (t) => d.adapter.expressAssign(t, { firstName, lastName, email, moduleId: course.module_id, returnUrl }));
+  // AeroStudies finds the person by e-mail: their sign-in first, then the one in their profile.
+  const emails = [...new Set([pilot.login, getProfile(key, pilot).email].map((e) => e?.trim()).filter((e): e is string => !!e))];
+  if (!emails.length) throw new AeroSetupError('This pilot has no e-mail address in the binder, and AeroStudies finds people by e-mail. Add it to their profile first.');
+  const got = await withAccess(d, c, (t) => d.adapter.assignTraining(t, { emails, moduleId: course.module_id }));
   const now = nowIso();
   const id = Number(db.prepare(`INSERT INTO lms_enrolments (connection_id, pilot_id, item_id, module_id, token_enc, link_enc, state, enrolled_by, created_at, updated_at)
     VALUES (?,?,?,?,?,?, 'enrolled', ?,?,?)`).run(c.id, o.pilotId, itemId, course.module_id, encryptJson(key, got.token), got.link ? encryptJson(key, got.link) : null, o.by, now, now).lastInsertRowid);
@@ -96,7 +89,7 @@ export async function withdraw(d: AeroDeps, id: number) {
   if (!e) throw new AeroSetupError('No such enrolment.');
   if (e.state !== 'enrolled') throw new AeroSetupError('This enrolment is not open.');
   const c = connected(db);
-  await withAccess(d, c, (t) => d.adapter.expressWithdraw(t, decryptJson<string>(key, e.token_enc, '')));
+  await withAccess(d, c, (t) => d.adapter.withdrawTraining(t, decryptJson<string>(key, e.token_enc, '')));
   db.prepare("UPDATE lms_enrolments SET state = 'withdrawn', note = 'Withdrawn by an admin.', updated_at = ? WHERE id = ?").run(nowIso(), id);
 }
 
@@ -125,7 +118,7 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
   for (const e of rows) {
     const token = decryptJson<string>(key, e.token_enc, '');
     let progress;
-    try { progress = await run((t) => d.adapter.expressProgress(t, token)); } catch (err) {
+    try { progress = await run((t) => d.adapter.trainingProgress(t, token)); } catch (err) {
       if (err instanceof AeroError && err.expired) throw err;
       note.run(`AeroStudies could not say how far it has got (${(err as Error).message.slice(0, 200)}). Trying again.`, nowIso(), nowIso(), e.id);
       continue;
@@ -138,8 +131,8 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
     let pdf: Buffer | null = null;
     let certNote = '';
     try {
-      const cert = await run((t) => d.adapter.expressCertificate(t, token));
-      const exam = await run((t) => d.adapter.expressExamPdf(t, token)).catch((err) => { if (err instanceof AeroError && err.expired) throw err; return null; });
+      const cert = await run((t) => d.adapter.trainingCertificate(t, token));
+      const exam = await run((t) => d.adapter.trainingExamPdf(t, token)).catch((err) => { if (err instanceof AeroError && err.expired) throw err; return null; });
       pdf = await joinPdfs([cert, exam].filter((x): x is Buffer => !!x));
       if (!cert) certNote = ' AeroStudies has no certificate for it.';
     } catch (err) {
