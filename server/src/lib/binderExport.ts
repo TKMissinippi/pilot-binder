@@ -31,7 +31,7 @@ export async function exportBinders(ctx: Pick<AppContext, 'db' | 'docs'> & { pol
   for (const p of pilots) {
     await breathe();
     try {
-      const pdf = await buildAuditPack(full, p.id, { withDocuments: true, generatedBy: SYSTEM.name, actor: SYSTEM });
+      const pdf = await buildAuditPack(full, p.id, { withDocuments: true, generatedBy: SYSTEM.name, actor: SYSTEM, history: true });
       const file = path.join(tmp, p.status === 'active' ? '' : '_Offboarded', `${p.folder.replace(/[^\w.-]+/g, '_')}.pdf`);
       fs.writeFileSync(file, pdf, { mode: 0o600 });
       bytes += pdf.length;
