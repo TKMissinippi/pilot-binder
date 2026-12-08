@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import type { Binder, BinderItem, ExpiryCalc, Holds, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
+import type { Binder, BinderItem, ExpiryCalc, Holds, OtherDocument, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
 import { effectiveIds } from '../tags';
 import { RemoveModal } from './Remove';
 import { fmt, fmtTime, daysText, Flash, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
@@ -122,6 +122,8 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
     // Archive: items no longer required that hold something (a record or one waiting). One never done is not history.
     const archived = b.sections.flatMap((s) => s.items.filter((i) => i.assignment === 'archived' && (i.record || i.pending > 0)));
     if (archived.length) list.push({ key: 'archive', label: 'Archive (no longer required)', items: archived });
+    // Documents filed without a record (a failed check not tied to an item, a letter): never out of sight.
+    if (b.other?.length) list.push({ key: 'other', label: 'Other documents', items: [] });
     return list;
   }, [b]);
   // ?todo=1 (from the dashboard's one line per pilot): open on the first section with something still to file.
@@ -148,7 +150,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
       </label>
       <nav className="card sec-list" style={{ flex: '0 1 300px', padding: 10 }} aria-label="Binder sections">
         {secs.map((s) => {
-          const w = s.key === 'archive' ? 'on_file' : worst(s.items);
+          const w = s.key === 'archive' || s.key === 'other' ? 'on_file' : worst(s.items);
           const pr = s.progress;
           const full = !!pr && pr.done === pr.total;
           // "3 / 6" on file in this section, with a dot in the colour of the most urgent item (none when all is well).
@@ -160,7 +162,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
                 <span className={`sec-count ${full ? 'full' : ''}`} data-testid={`sec-count-${s.key}`} title={`${pr.done} of ${pr.total} on file${pr.waiting ? `, ${pr.waiting} waiting for approval` : ''}`}>
                   {DOT[w] && <i className="dot" style={{ background: DOT[w] }} aria-label={w} />}{full ? `✓ ${pr.total}` : `${pr.done} / ${pr.total}`}
                 </span>
-              ) : <span className="sec-count">{s.items.length}</span>}
+              ) : <span className="sec-count">{s.key === 'other' ? b.other!.length : s.items.length}</span>}
             </button>
           );
         })}
@@ -174,9 +176,10 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
         </div>
       </nav>
       <section className="card grow" style={{ flex: '1 1 480px' }}>
-        <div className="row between"><h2>{cur.label}</h2><label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Only what needs action</label></div>
+        <div className="row between"><h2>{cur.label}</h2>{cur.key !== 'other' && <label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Only what needs action</label>}</div>
         {cur.progress && <div style={{ maxWidth: 360, margin: '8px 0 4px' }}><ProgressBar p={cur.progress} /></div>}
-        {shown.length === 0 && <p className="muted small">Everything in this section is current.</p>}
+        {cur.key === 'other' && <OtherDocuments docs={b.other ?? []} />}
+        {cur.key !== 'other' && shown.length === 0 && <p className="muted small">Everything in this section is current.</p>}
         {shown.map((i) => (
           <div key={i.itemId} id={`item-${i.itemId}`} className="item-row" style={{ background: i.itemId === wantItem ? '#FFF8E6' : undefined }}>
             <div className="grow" style={{ flex: '1 1 260px' }}>
@@ -188,6 +191,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
                 {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : i.newDueBy ? <span data-testid="new-due">New, due by {fmt(i.newDueBy)}</span> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
+              <FailedCheckLine item={i} canSeeDocuments={b.canSeeDocuments} />
             </div>
             <StatusBadge s={i.status} label={i.newDueBy ? 'New' : undefined} />
             <div className="row" style={{ gap: 6 }}>
@@ -327,7 +331,52 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
           ))}</tbody>
         </table>
       )}
+      {!!item.failedChecks?.length && (
+        <>
+          <h3 style={{ marginTop: 14 }}>Checks not passed</h3>
+          <div className="small muted">Filed for the record. A check that was not passed never renews this item or changes its expiry date.</div>
+          <table className="list" data-testid="history-failed-checks">
+            <thead><tr><th>Date of check</th><th>Form</th><th>Signed by</th><th /></tr></thead>
+            <tbody>{item.failedChecks.map((c) => (
+              <tr key={c.submissionId}><td>{fmt(c.completedOn)}</td><td>{c.template}<div className="tiny muted">Not passed</div></td><td className="small">{c.signedBy ?? '—'}{c.signedAt && <div className="tiny muted">{fmtTime(c.signedAt)}</div>}</td>
+                <td>{c.documentId && <a className="btn small" href={`/api/documents/${c.documentId}`} target="_blank" rel="noopener">View form</a>}</td></tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
     </Modal>
+  );
+}
+
+/** The latest check signed as not passed, on the item's row, when it came after the record in use (or there is none). */
+function FailedCheckLine({ item, canSeeDocuments }: { item: BinderItem; canSeeDocuments: boolean }) {
+  const c = item.failedChecks?.[0];
+  if (!c) return null;
+  if (item.record?.completedOn && c.completedOn && c.completedOn < item.record.completedOn) return null;
+  return (
+    <div className="small" style={{ marginTop: 4 }} data-testid="failed-check">
+      <span className="badge b-expired">Check not passed</span> {fmt(c.completedOn)} · {c.template}{c.signedBy ? `, signed by ${c.signedBy}` : ''}.
+      <span className="muted"> Filed; the expiry date did not change.</span>
+      {canSeeDocuments && c.documentId && <> <a href={`/api/documents/${c.documentId}`} target="_blank" rel="noopener">View form</a></>}
+    </div>
+  );
+}
+
+function OtherDocuments({ docs }: { docs: OtherDocument[] }) {
+  return (
+    <>
+      <p className="small muted">Filed to this binder without a training record: letters, older paperwork, and checks not passed that were not tied to a binder item.</p>
+      <table className="list" data-testid="other-documents">
+        <thead><tr><th>Document</th><th>Section</th><th>Filed</th><th /></tr></thead>
+        <tbody>{docs.map((d) => (
+          <tr key={d.id}>
+            <td>{d.check ? <>{d.check.template}<div className="tiny"><span className="badge b-expired">Not passed</span> check of {fmt(d.check.completedOn)}{d.check.signedBy ? `, signed by ${d.check.signedBy}` : ''}</div></> : d.filename}</td>
+            <td className="small">{d.section ?? <span className="muted">No section</span>}</td><td className="small">{fmt(d.filedAt.slice(0, 10))}</td>
+            <td><a className="btn small" href={`/api/documents/${d.id}`} target="_blank" rel="noopener">View</a></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </>
   );
 }
 
@@ -472,15 +521,19 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
 }
 
 function Forms({ pilotId }: { pilotId: number }) {
-  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string | null; completedOn: string | null; record_id: number | null; waitingFor: string | null }[]>(`/pilots/${pilotId}/forms`));
+  const f = useLoad(() => api.get<{ id: number; template: string; status: string; signed_at: string; signature_name: string; result: string | null; completedOn: string | null; record_id: number | null; document_id: number | null; item: string | null; section: string | null; waitingFor: string | null }[]>(`/pilots/${pilotId}/forms`));
   if (!f.data) return <Loading error={f.error} />;
   return (
     <section className="card">
       {f.data.length === 0 ? <p className="muted">No check forms signed in the app yet.</p> : (
-        <table className="list"><thead><tr><th>Form</th><th>Date</th><th>Result</th><th>Signed by</th></tr></thead>
-          <tbody>{f.data.map((s) => s.waitingFor
-            ? <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td></tr>
-            : <tr key={s.id}><td>{s.template}</td><td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : 'Not passed'}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td></tr>)}</tbody>
+        <table className="list"><thead><tr><th>Form</th><th>Filed under</th><th>Date</th><th>Result</th><th>Signed by</th><th /></tr></thead>
+          <tbody>{f.data.map((s) => {
+            const where = <td className="small">{s.item ? <>{s.item}<div className="tiny muted">{s.section}</div></> : <span className="muted">Other documents</span>}</td>;
+            return s.waitingFor
+              ? <tr key={s.id}><td>{s.template}</td>{where}<td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td><td /></tr>
+              : <tr key={s.id}><td>{s.template}</td>{where}<td>{fmt(s.completedOn)}</td><td>{s.result === 'pass' ? 'Pass' : <>Not passed<div className="tiny muted">Filed; expiry unchanged</div></>}</td><td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td>
+                <td>{s.document_id && <a className="btn small" href={`/api/documents/${s.document_id}`} target="_blank" rel="noopener">View</a>}</td></tr>;
+          })}</tbody>
         </table>
       )}
     </section>
