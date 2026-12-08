@@ -3,7 +3,10 @@
   --ink: #121A24; --muted: #5B6573; --line: #E1E5EB; --bg: #F4F5F7; --card: #FFFFFF;
   --nav: #0F2233; --accent: #2457C5; --accent-ink: #fff;
   --bad: #B42318; --bad-bg: #FEE4E2; --warn: #B54708; --warn-bg: #FEF0C7; --ok: #05603A; --ok-bg: #DCF5E7; --info: #175CD3; --info-bg: #D1E9FF; --grey: #475467; --grey-bg: #EEF0F3;
-  --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  /* --home-gap: how far an iPhone home-screen app's viewport stops short of the screen (fitScreen() in main.tsx). iOS
+     paints nothing in that strip, and it already covers the home bar, so the home-bar space shrinks by as much. */
+  --home-gap: 0px; --home-bar: env(safe-area-inset-bottom, 0px);
+  --safe-b: max(0px, var(--home-bar) - var(--home-gap)); --safe-t: env(safe-area-inset-top, 0px);
   --app-top: var(--safe-t); /* space for the phone's clock and battery above the app (none under the beta banner, which has it) */
   font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; /* white below the tab bar if Safari shows any page under it */
   -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
@@ -13,11 +16,11 @@ html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 /* The page itself never scrolls: only <main> does, and the tab bar is a normal part of the layout below it, not
    position: fixed. iPhone Safari moves fixed bars when its toolbar or the keyboard changes the viewport, and the
    tab bar was left floating in the middle of the screen with the list showing below it. */
-/* The page is pinned to the whole screen (inset: 0) rather than 100dvh: on an iPhone home-screen app the viewport
-   height comes up short by the status bar, which left a band of empty page under the tab bar. fitScreen() in main.tsx
-   sets --app-h if that still happens. */
+/* The page is pinned to the viewport (inset: 0) rather than 100dvh. On an iPhone home-screen app iOS can report a
+   viewport short of the screen by the status bar's height, and draws nothing below it: the page must not be stretched
+   to the screen there (that pushed the tab bar's labels and the bottom of its icons into the strip iOS leaves blank).
+   fitScreen() in main.tsx measures the strip as --home-gap instead, and the tab bar drops the home-bar space it covers. */
 body { display: flex; flex-direction: column; position: fixed; inset: 0; overflow: hidden; }
-html.pb-short body { bottom: auto; height: var(--app-h); }
 #root { flex: 1; min-height: 0; }
 body > [role=note] ~ #root { --app-top: 0px; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -129,7 +132,9 @@ h2 { font-size: 16px; margin: 0; }
 .tabs { order: 2; flex: none; z-index: 10; display: flex; background: #fff; border-top: 1px solid var(--line); padding-bottom: min(var(--safe-b), 34px); max-height: max(12dvh, 64px); }
 .tabs a { flex: 1; min-height: clamp(44px, 6dvh, 49px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: var(--muted); text-decoration: none; }
 .tabs a.on { color: var(--accent); font-weight: 600; }
-.tab-icon { position: relative; font-size: 20px; line-height: 1; }
+.tab-icon { position: relative; display: block; width: 24px; height: 24px; flex: none; }
+.tab-icon svg { display: block; width: 100%; height: 100%; }
+.tabs a > span:last-child { line-height: 1.2; white-space: nowrap; }
 .tab-badge { position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-style: normal; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 
 .notices li.unread { background: #F5F9FF; }
@@ -168,7 +173,7 @@ h2 { font-size: 16px; margin: 0; }
     padding: calc(16px + var(--app-top)) 0 calc(16px + var(--safe-b)) env(safe-area-inset-left, 0px); border-top: 0; border-right: 1px solid var(--line); }
   .tabs a { flex: none; min-height: 72px; font-size: 13px; border-radius: 12px; margin: 0 8px; }
   .tabs a.on { background: #EEF4FF; }
-  .tab-icon { font-size: 24px; }
+  .tab-icon { width: 28px; height: 28px; }
   .rail-logo { display: block; width: 64px; height: auto; margin: 0 auto 12px; }
   .brand { display: none; }
   .screen { max-width: 760px; padding: 0 28px 32px; gap: 20px; }

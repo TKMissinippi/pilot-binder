@@ -10,6 +10,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Admins can enrol and withdraw** pilots under **Enrolments** on the Integrations page, and see each enrolment's progress and what happened to it.
 - **The sync carries on** checking enrolments when AeroStudies has no list of finished courses, and says which call was missing.
 
+### Fixed (phone tab bar cut in half on the iPhone home-screen app, Taiyo, 8 December)
+- **The bottom menu showed half its icons, no labels, and an empty band under it.** On an iPhone home-screen app, iOS gives the page a screen 62px short (the status bar's height) and draws nothing below it. The app stretched itself to the full screen to hide that band, which pushed the labels and the bottom of the icons into the strip iOS leaves blank. The app now stays inside what iOS draws, and since that strip already covers the home bar, the menu drops its own home-bar space: icons and labels sit fully in the bar.
+- **Drawn icons.** The tab icons were text symbols, which iPhones show as mismatched colour emoji (My info came out as a face). They are now drawn icons in the tab's colour.
+- **Check:** the phone end-to-end test opens the app at the iPhone 16 Pro Max, iPhone 15 and SE sizes with the short screen, and on ordinary phones with and without the home bar, and fails if any icon or label is outside the bar or off the screen.
+
 ### Changed (admins approve what they sent in themselves, Taiyo, 8 December)
 - **An admin can approve a record about themselves.** An admin who also has a binder (their own medical, licence or training sent in from the pilot app or entered in the office) can now approve it, as they already could for records they entered for other pilots. It is a new choice on Access levels, "Records about themselves", on for admins by default; chief pilots, training captains and pilots still always need someone else.
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
