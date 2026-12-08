@@ -68,6 +68,24 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
     const h = setTimeout(() => { api.post<ExpiryCalc>('/records/preview', { pilotId, itemId: fileTo, completedOn: date }).then(setCalc, () => setCalc(null)); }, 250);
     return () => clearTimeout(h);
   }, [pilotId, fileTo, date, res]);
+  // Void and re-sign: the voided form's answers, filled in again on a fresh copy (signatures are not carried over).
+  const [resigning, setResigning] = useState<string | null>(null);
+  useEffect(() => {
+    if (!t.data) return;
+    const k = `pb.resign.${pilotId}`;
+    const raw = sessionStorage.getItem(k);
+    if (!raw) return;
+    sessionStorage.removeItem(k);
+    try {
+      const r = JSON.parse(raw) as { templateId: number; answers: Record<string, unknown>; itemId: number | null; completedOn: string | null; result: 'pass' | 'fail' | null; from: string; on: string | null; newer?: boolean };
+      if (!t.data.templates.some((x) => x.id === r.templateId)) { setResigning(`${r.from} is no longer published, so it could not be opened again. Pick a form below.`); return; }
+      setTid(r.templateId); setData(r.answers ?? {}); setSigs({}); setProblems(null);
+      setItemId(r.itemId ?? t.data.templates.find((x) => x.id === r.templateId)?.item_id ?? null);
+      if (r.completedOn) setCompletedOn(r.completedOn);
+      if (r.result) setResult(r.result);
+      setResigning(`The voided form's answers are filled in again${r.on ? ` (check of ${fmt(r.on)})` : ''}. Fix what was wrong, then sign it again.${r.newer ? ' The form has a newer version since, so check every answer.' : ''}`);
+    } catch { /* nothing to restore */ }
+  }, [t.data, pilotId]);
   if (!t.data || !b.data) return <Loading error={t.error ?? b.error} />;
   const items = b.data.sections.flatMap((s) => s.items).filter((i) => i.assignment === 'active');
   const itemName = items.find((i) => i.itemId === fileTo)?.name ?? null;
@@ -145,6 +163,7 @@ export function CheckForm({ me, pilotId }: { me: Me; pilotId: number }) {
       <button className="btn link" onClick={() => navigate(`/pilots/${pilotId}`)}>‹ Back to {b.data.name}</button>
       <h1>Check form: {b.data.name}</h1>
       {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
+      {resigning && <div className="flash ok" data-testid="resigning">{resigning}</div>}
       <section className="card col">
         <label className="field"><span>Form</span><select value={tid ?? ''} onChange={(e) => { const id = Number(e.target.value) || null; void pick(id); }}>
           <option value="">Pick a form</option>{t.data.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
