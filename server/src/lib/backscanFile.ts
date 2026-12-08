@@ -132,7 +132,7 @@ export async function partPdf(db: DB, files: BatchFiles, batchId: number, pages:
   const b = db.prepare('SELECT sha256 FROM backscan_batches WHERE id = ?').get(batchId) as { sha256: string };
   const src = await scanPdf(files, batchId, b.sha256);
   const out = await PDFDocument.create();
-  out.setCreator('Pilot Binder (from the paper binder)');
+  out.setCreator('PTR (from the paper binder)');
   for (const p of await out.copyPages(src, pages.map((n) => n - 1))) out.addPage(p);
   return Buffer.from(await out.save());
 }

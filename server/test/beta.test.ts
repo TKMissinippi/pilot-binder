@@ -74,9 +74,9 @@ describe('hosted beta', () => {
     const sp = { ...on, ...graph, PB_STORAGE: 'sharepoint' };
     expect(() => withEnv(sp, () => loadConfig(base))).toThrow(/test folder/);
     expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binders' }, () => loadConfig(base))).toThrow(/test folder/);
-    expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binder beta', PB_OFFSITE_SHAREPOINT_FOLDER: 'Offsite beta' }, () => loadConfig(base))).toThrow(/off-site/);
-    const ok = withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binder beta' }, () => loadConfig(base)) as any;
-    expect(ok.storage).toMatchObject({ kind: 'sharepoint', rootFolder: 'Pilot Binder beta' });
+    expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'PTR beta', PB_OFFSITE_SHAREPOINT_FOLDER: 'Offsite beta' }, () => loadConfig(base))).toThrow(/off-site/);
+    const ok = withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'PTR beta' }, () => loadConfig(base)) as any;
+    expect(ok.storage).toMatchObject({ kind: 'sharepoint', rootFolder: 'PTR beta' });
   });
 
   it('with Microsoft 365 testing on, the Microsoft admin is there, says so in the banner, and survives a reset', async () => {

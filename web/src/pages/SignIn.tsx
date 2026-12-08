@@ -57,7 +57,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="center-page">
       <div className="auth-card">
-        <div className="col" style={{ alignItems: 'center', gap: 6 }}><img src="/missinippi-logo.png" alt="Missinippi Airways" style={{ width: '100%', maxWidth: 300, height: 'auto' }} /><h1 style={{ fontSize: 20 }}>Pilot Binder</h1><div className="muted small">Flight Operations</div></div>
+        <div className="col" style={{ alignItems: 'center', gap: 6 }}><img src="/missinippi-logo.png" alt="Missinippi Airways" style={{ width: '100%', maxWidth: 300, height: 'auto' }} /><h1 style={{ fontSize: 20 }}>PTR</h1><div className="muted small">Flight Operations</div></div>
         {err && <div className="flash err" role="alert">{err}</div>}
 
         {step === 'password' && (
@@ -87,7 +87,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         {step === 'enrol' && enrol && (
           <form className="col" onSubmit={submitCode}>
             <h2>Set up two-step sign-in</h2>
-            <p className="small" style={{ margin: 0 }}>You need an authenticator app (Microsoft Authenticator, Google Authenticator or similar). Add Pilot Binder to it, then type the six-digit code it shows.</p>
+            <p className="small" style={{ margin: 0 }}>You need an authenticator app (Microsoft Authenticator, Google Authenticator or similar). Add PTR to it, then type the six-digit code it shows.</p>
             {/* On a phone the QR code can't be scanned by the same phone: the otpauth link opens the authenticator app
                 with the account filled in. */}
             <div className="col" style={{ gap: 6 }}>
@@ -109,7 +109,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         {step === 'code' && (
           <form className="col" onSubmit={submitCode}>
             <h2>Enter your code</h2>
-            <p className="small" style={{ margin: 0 }}>Open your authenticator app and type the six-digit code for Pilot Binder.</p>
+            <p className="small" style={{ margin: 0 }}>Open your authenticator app and type the six-digit code for PTR (it may be listed as Pilot Binder if you added it before the name changed).</p>
             <CodeInput code={code} setCode={setCode} />
             <button className="btn primary" disabled={busy || code.length !== 6}>Sign in</button>
             <button type="button" className="btn link" onClick={() => { setStep('password'); setCode(''); }}>Start again</button>

@@ -1,6 +1,6 @@
 # Security
 
-This is the security write-up for Pilot Binder: what it protects, how, and what the company still has to do. The install steps are in [docs/INSTALL.md](docs/INSTALL.md). The independent security review (findings, fixes, the full IT checklist, privacy and the penetration test) is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), and what to do if something goes wrong is in [docs/INCIDENT-RESPONSE.md](docs/INCIDENT-RESPONSE.md).
+This is the security write-up for PTR: what it protects, how, and what the company still has to do. The install steps are in [docs/INSTALL.md](docs/INSTALL.md). The independent security review (findings, fixes, the full IT checklist, privacy and the penetration test) is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), and what to do if something goes wrong is in [docs/INCIDENT-RESPONSE.md](docs/INCIDENT-RESPONSE.md).
 
 ## What it holds
 
@@ -80,7 +80,7 @@ The full checklist is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md#what-
 1. Turn on BitLocker (or equivalent) on the server's data and backup disks.
 2. Keep the master key in the password vault, and the backup disk or share away from the server.
 3. Choose application proxy or VPN for outside access and keep it to company and guest accounts with MFA; publish the signing address (if used) with Passthrough to the signing port only.
-4. Patch Windows and update Pilot Binder releases (each release has a SHA-256 checksum to check before installing).
+4. Patch Windows and update PTR releases (each release has a SHA-256 checksum to check before installing).
 5. Review users each quarter (Users and access), and end auditor access after inspections.
 6. Set App Proxy pre-authentication to Microsoft Entra ID, and turn on the upload virus scan (`PB_AV_SCAN=defender`).
 7. Have an outside penetration test done before real pilot data goes in ([docs/PENTEST-SCOPE.md](docs/PENTEST-SCOPE.md)).

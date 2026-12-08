@@ -1,4 +1,4 @@
-// Multi-user stress test. Starts a throwaway Pilot Binder with a full crew of made-up pilots and staff, then
+// Multi-user stress test. Starts a throwaway PTR with a full crew of made-up pilots and staff, then
 // has them all use it at once, the way a deadline morning looks:
 //   1. rush        everyone signs in within a few seconds and opens their first screens
 //   2. deadline    every pilot scans and sends documents at the same time, while staff browse and approve

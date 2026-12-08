@@ -48,7 +48,7 @@ export function collectServerSettings(env: NodeJS.ProcessEnv = process.env): Buf
     const f = env[k];
     if (f && fs.existsSync(f) && fs.statSync(f).size < 1_000_000) files[k] = { path: f, base64: fs.readFileSync(f).toString('base64') };
   }
-  return Buffer.from(JSON.stringify({ takenAt: nowIso(), note: 'Pilot Binder server settings. The master key is not here: get it from the password vault.', vars, files }, null, 1));
+  return Buffer.from(JSON.stringify({ takenAt: nowIso(), note: 'PTR server settings. The master key is not here: get it from the password vault.', vars, files }, null, 1));
 }
 
 const hmacKey = (key: Buffer) => crypto.createHmac('sha256', key).update('pilot-binder backup manifest v1').digest();

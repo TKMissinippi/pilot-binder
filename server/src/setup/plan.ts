@@ -105,7 +105,7 @@ export function buildEnv(current: Map<string, string>, a: Answers, configDir: st
       env.set('PB_SMTP_PORT', String(a.mail.smtpPort ?? 587));
       env.set('PB_SMTP_SECURE', a.mail.smtpSecure ? 'true' : 'false');
       if (a.mail.smtpUser) env.set('PB_SMTP_USER', a.mail.smtpUser); else del(env, 'PB_SMTP_USER');
-      env.set('PB_SMTP_FROM', a.mail.smtpFrom || a.mail.smtpUser || 'Pilot Binder <no-reply@localhost>');
+      env.set('PB_SMTP_FROM', a.mail.smtpFrom || a.mail.smtpUser || 'PTR <no-reply@localhost>');
     } else del(env, 'PB_MAIL_FROM_GRAPH', ...SMTP_KEYS);
   }
 

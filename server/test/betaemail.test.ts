@@ -61,7 +61,7 @@ describe('beta with real email', () => {
     expect(r.json()).toMatchObject({ emailed: true });
     expect(r.json().link).toBeUndefined();
     const mail = real.sent.slice(sentBefore).find((s) => s.to === 'riley.real@missinippiair.ca')!;
-    expect(mail.subject).toBe('Your Pilot Binder account');
+    expect(mail.subject).toBe('Your PTR account');
     const token = mail.text.match(/\/welcome#([\w-]+)/)![1];
 
     // The new pilot opens the link, sets a password and is signed in; later sign-ins work with that password.

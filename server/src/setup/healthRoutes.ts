@@ -21,7 +21,7 @@ export async function healthRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'settings.manage');
     const { to } = z.object({ to: z.string().trim().email().optional() }).parse(req.body ?? {});
     const email = to ?? (ctx.db.prepare('SELECT email FROM users WHERE id = ?').get(a.id) as { email: string }).email;
-    const t = await sendTestEmail(ctx.db, ctx.mailer, email, getCompany(ctx.db) ?? 'Pilot Binder');
+    const t = await sendTestEmail(ctx.db, ctx.mailer, email, getCompany(ctx.db) ?? 'PTR');
     g.log(req, 'mail.test', undefined, undefined, { to: email, ok: t.ok });
     return t;
   });

@@ -151,7 +151,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     <div className="shell">
       <nav className={`nav${menuOpen ? ' open' : ''}`} aria-label="Main">
         <div className="brand">
-          <div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>Pilot Binder</b>
+          <div className="brand-card"><img src="/missinippi-logo.png" alt="Missinippi Airways" /></div><b>PTR</b>
           <button className="menu-btn" aria-expanded={menuOpen} aria-controls="main-menu" onClick={() => setMenuOpen((o) => !o)} data-testid="menu-btn">
             <span>{menuOpen ? 'Close' : 'Menu'}</span>{!menuOpen && waiting + toSign + sentBack + unread > 0 && <span className="count">{waiting + toSign + sentBack + unread}</span>}<span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
           </button>

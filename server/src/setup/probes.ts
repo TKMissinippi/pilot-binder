@@ -20,7 +20,7 @@ export function probeFolder(dir: string, opts: { appendOnly?: boolean } = {}): P
   if (!path.isAbsolute(dir) && !dir.startsWith('\\\\')) return { ok: false, detail: 'Use a full path, such as E:\\PilotBinderBackups or \\\\nas01\\PilotBinderBackups.' };
   const name = `.pilot-binder-write-test-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const file = path.join(dir, name);
-  const body = Buffer.from(`Pilot Binder write test ${new Date().toISOString()}\n`);
+  const body = Buffer.from(`PTR write test ${new Date().toISOString()}\n`);
   try {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, body, { flag: 'wx' });
@@ -118,7 +118,7 @@ export function probePublicUrl(publicUrl: string): Promise<ProbeResult> {
         if (res.statusCode === 200 && body.includes('"ok":true')) return resolve({ ok: true, detail: `${u.origin} answers from this server.` });
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && /login\.microsoftonline\.com|login\.microsoft\.com/.test(loc))
           return resolve({ ok: true, detail: `${u.origin} answers and sends visitors to Microsoft sign-in first (application proxy pre-authentication).` });
-        resolve({ ok: false, detail: `${u.origin} answered ${res.statusCode}${loc ? ` (to ${loc.slice(0, 80)})` : ''}, not Pilot Binder.` });
+        resolve({ ok: false, detail: `${u.origin} answered ${res.statusCode}${loc ? ` (to ${loc.slice(0, 80)})` : ''}, not PTR.` });
       });
     });
     req.on('timeout', () => req.destroy(new Error('no answer within 10 seconds')));

@@ -252,7 +252,7 @@ function loadBeta(cfg: Config): NonNullable<Config['beta']> {
   if (!cfg.entra && cfg.storage.kind !== 'sharepoint') throw new Error('PB_BETA_ALLOW_M365=true is for testing Microsoft sign-in (PB_ENTRA_*) or SharePoint (PB_STORAGE=sharepoint): set at least one.');
   if (cfg.entra && !cfg.authModes.includes('local')) throw new Error('The beta keeps its demo sign-ins: PB_AUTH_MODES must include local.');
   if (cfg.storage.kind === 'sharepoint' && (!process.env.PB_SHAREPOINT_ROOT || !/\b(beta|test)\b/i.test(cfg.storage.rootFolder)))
-    throw new Error('In the beta, PB_SHAREPOINT_ROOT must name a test folder with "beta" or "test" in its name (for example "Pilot Binder beta"), so demo files never land in real binders.');
+    throw new Error('In the beta, PB_SHAREPOINT_ROOT must name a test folder with "beta" or "test" in its name (for example "PTR beta"), so demo files never land in real binders.');
   return { accessCode, m365: { admin }, ...(email ? { email } : {}) };
 }
 
@@ -280,7 +280,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
       secure: process.env.PB_SMTP_SECURE === 'true',
       user: process.env.PB_SMTP_USER,
       pass: env('PB_SMTP_PASS'),
-      from: process.env.PB_SMTP_FROM ?? 'Pilot Binder <no-reply@localhost>',
+      from: process.env.PB_SMTP_FROM ?? 'PTR <no-reply@localhost>',
     } : undefined,
     graphMail: 'graphMail' in overrides ? overrides.graphMail : loadGraphMail(),
     timezone: process.env.PB_TIMEZONE ?? 'America/Winnipeg',

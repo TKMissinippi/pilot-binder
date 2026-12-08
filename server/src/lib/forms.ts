@@ -122,7 +122,7 @@ export async function renderFormPdf(o: {
   template: string; pilot: string; completedOn: string; result: 'pass' | 'fail'; fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[]; brand?: Brand;
 }) {
   const doc = await PDFDocument.create();
-  doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('Pilot Binder');
+  doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('PTR');
   const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   let page = doc.addPage([595.28, 841.89]); let y = 800;
   const clean = (s: string) => s.replace(/[^\x20-\xff–—‘’“”•]/g, '?');

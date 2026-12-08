@@ -107,7 +107,7 @@ export async function makePage(p: Photo, q: Quad, clean: boolean): Promise<Page>
 /** All pages, in order, as one PDF. Each page keeps its shape, with the long side at 11 inches. */
 export async function pagesToPdf(pages: Page[]): Promise<Blob> {
   const pdf = await PDFDocument.create();
-  pdf.setProducer('Pilot Binder scanner'); pdf.setCreator('Pilot Binder');
+  pdf.setProducer('PTR scanner'); pdf.setCreator('PTR');
   for (const pg of pages) {
     const img = await pdf.embedJpg(new Uint8Array(await pg.blob.arrayBuffer()));
     const k = 792 / Math.max(pg.w, pg.h);

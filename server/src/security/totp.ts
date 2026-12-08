@@ -52,5 +52,5 @@ export function matchTotp(secret: string, code: string, timeMs = Date.now(), ste
 
 export const verifyTotp = (secret: string, code: string, timeMs = Date.now()) => matchTotp(secret, code, timeMs) !== null;
 
-export const totpUri = (secret: string, account: string, issuer = 'Pilot Binder') =>
+export const totpUri = (secret: string, account: string, issuer = 'PTR') =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;

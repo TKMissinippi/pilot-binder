@@ -63,7 +63,7 @@ export function OutsideSign() {
 
   const shell = (body: React.ReactNode, wide = false) => (
     <div className="center-page"><div className="auth-card" style={wide ? { maxWidth: 760, width: '100%' } : undefined}>
-      <div className="tiny muted">Missinippi Airways · Pilot Binder</div>
+      <div className="tiny muted">Missinippi Airways · PTR</div>
       {body}
     </div></div>
   );

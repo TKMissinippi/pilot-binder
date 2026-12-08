@@ -70,7 +70,7 @@ jobs:
           prerelease: ${{ contains(env.TAG, '-') }}
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
-          name: Pilot Binder ${{ env.TAG }}
+          name: PTR ${{ env.TAG }}
           files: |
             release/PilotBinder-Setup-*.exe
             release/PilotBinder-Setup-*.exe.sha256

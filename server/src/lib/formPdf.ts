@@ -226,7 +226,7 @@ export async function fillFormPdf(o: {
   fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[]; brand?: Brand;
 }): Promise<Buffer> {
   const doc = await PDFDocument.load(o.original, { updateMetadata: false });
-  doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('Pilot Binder');
+  doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('PTR');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const form = doc.getForm();
@@ -374,13 +374,13 @@ export async function fillFormPdf(o: {
   dropDangling(doc);
   const fresh = await PDFDocument.create();
   for (const p of await fresh.copyPages(doc, doc.getPageIndices())) fresh.addPage(p);
-  fresh.setTitle(`${o.template} – ${o.pilot}`); fresh.setProducer('Pilot Binder'); fresh.setCreator('Pilot Binder');
+  fresh.setTitle(`${o.template} – ${o.pilot}`); fresh.setProducer('PTR'); fresh.setCreator('PTR');
   const body = Buffer.from(await fresh.save({ useObjectStreams: false }));
   // A fingerprint of everything above, printed at the foot of the record page in a second pass.
   const hash = crypto.createHash('sha256').update(body).digest('hex');
   const final = await PDFDocument.load(body);
   const last = final.getPage(final.getPageCount() - 1);
-  last.drawText(`Filled and signed in Pilot Binder. Fingerprint of the form above (SHA-256): ${hash}`, { x: 42, y: 40, size: 7, font: await final.embedFont(StandardFonts.Helvetica), color: rgb(0.35, 0.35, 0.35), maxWidth: 510 });
+  last.drawText(`Filled and signed in PTR. Fingerprint of the form above (SHA-256): ${hash}`, { x: 42, y: 40, size: 7, font: await final.embedFont(StandardFonts.Helvetica), color: rgb(0.35, 0.35, 0.35), maxWidth: 510 });
   return Buffer.from(await final.save({ useObjectStreams: false }));
 }
 

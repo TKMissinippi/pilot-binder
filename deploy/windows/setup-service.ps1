@@ -1,4 +1,4 @@
-# Installs or upgrades the Pilot Binder Windows service. The installer (PilotBinder-Setup-<version>.exe) runs this
+# Installs or upgrades PTR Windows service. The installer (PilotBinder-Setup-<version>.exe) runs this
 # after it has unpacked the new version into <Root>\app.incoming; install.ps1 does the same from an unpacked zip.
 # Nothing is downloaded: the Node.js runtime, the service wrapper and every library come inside the package.
 #
@@ -80,11 +80,11 @@ function Retry([string]$what, [scriptblock]$action) {
 function Write-ServiceXml([string]$appDir) {
   # The service definition, with this install's real paths (WinSW reads it at every start).
   $x = @"
-<!-- Written by setup-service.ps1. To change settings, use the setup wizard (Start menu: Pilot Binder setup). -->
+<!-- Written by setup-service.ps1. To change settings, use the setup wizard (Start menu: PTR setup). -->
 <service>
   <id>$svcName</id>
   <name>Pilot Binder</name>
-  <description>Pilot records, training and expiry tracking (Pilot Binder)</description>
+  <description>Pilot records, training and expiry tracking (PTR)</description>
   <executable>$appDir\node\node.exe</executable>
   <arguments>"$appDir\server\dist\index.js"</arguments>
   <workingdirectory>$appDir\server</workingdirectory>
@@ -140,21 +140,21 @@ function Install-Updater {
     $boot = New-ScheduledTaskTrigger -AtStartup
     $set = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $who = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    Register-ScheduledTask -TaskName $task -Action $action -Trigger $every, $boot -Settings $set -Principal $who -Description 'Installs new versions of Pilot Binder when an admin asks for it in the app (Admin tools > Updates). A backup is taken first.' -Force | Out-Null
+    Register-ScheduledTask -TaskName $task -Action $action -Trigger $every, $boot -Settings $set -Principal $who -Description 'Installs new versions of PTR when an admin asks for it in the app (Admin tools > Updates). A backup is taken first.' -Force | Out-Null
     Log "Updater task registered ($task, every 5 minutes, as SYSTEM)."
   } catch { Log "WARNING: the updater could not be set up ($($_.Exception.Message)). New versions can still be installed by running the installer." }
 }
 
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
-Log "---- Pilot Binder setup-service.ps1, root $Root, port $Port"
+Log "---- PTR setup-service.ps1, root $Root, port $Port"
 try {
   # ---- 1. Checks before touching anything ----
-  if (-not [Environment]::Is64BitOperatingSystem) { Fail 'Pilot Binder needs 64-bit Windows.' }
+  if (-not [Environment]::Is64BitOperatingSystem) { Fail 'PTR needs 64-bit Windows.' }
   $os = Get-CimInstance Win32_OperatingSystem
-  if ([version]$os.Version -lt [version]'10.0.17763') { Fail "Pilot Binder needs Windows Server 2019 or later (this is $($os.Caption) $($os.Version))." }
+  if ([version]$os.Version -lt [version]'10.0.17763') { Fail "PTR needs Windows Server 2019 or later (this is $($os.Caption) $($os.Version))." }
   if (-not (Test-Path "$incoming\node\node.exe")) { Fail "The new version is not in $incoming (node\node.exe missing)." }
   $drive = Get-PSDrive -Name ([IO.Path]::GetPathRoot($Root).Substring(0, 1))
-  if ($drive.Free -lt 2GB) { Fail "Only $([math]::Round($drive.Free / 1GB, 1)) GB free on $($drive.Name):. Pilot Binder needs at least 2 GB, more for documents and backups." }
+  if ($drive.Free -lt 2GB) { Fail "Only $([math]::Round($drive.Free / 1GB, 1)) GB free on $($drive.Name):. PTR needs at least 2 GB, more for documents and backups." }
   $newVersion = (Get-Content "$incoming\package.json" -Raw | ConvertFrom-Json).version
   $svc = Get-Service $svcName -ErrorAction SilentlyContinue
   $upgrade = Test-Path "$app\server\dist\index.js"
@@ -262,7 +262,7 @@ try {
   Log "Running: $h"
   Install-Updater
   $result.STATUS = $(if ($upgrade) { 'upgraded' } else { 'installed' })
-  $result.MESSAGE = $(if ($upgrade) { "Upgraded to $newVersion. The previous version is kept in $previous$(if ($stamp) { " and backup $stamp was taken first" })." } else { "Pilot Binder $newVersion is installed and waiting to be set up." })
+  $result.MESSAGE = $(if ($upgrade) { "Upgraded to $newVersion. The previous version is kept in $previous$(if ($stamp) { " and backup $stamp was taken first" })." } else { "PTR $newVersion is installed and waiting to be set up." })
   if ($CodeFile -and $result.SETUP_CODE) {
     Set-Content -Path $CodeFile -Value $result.SETUP_CODE -Encoding ASCII
     & icacls $CodeFile /inheritance:r /grant:r 'Administrators:F' 'SYSTEM:F' | Out-Null

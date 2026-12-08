@@ -164,7 +164,7 @@ describe('reminders and demo data', () => {
     // One summary email per person, not one per item: the chief pilot gets a single roll-up.
     const to = mailer.sent.map((m) => m.to);
     expect(new Set(to).size).toBe(to.length);
-    const chief = mailer.sent.find((m) => m.subject.startsWith('Pilot Binder daily summary'))!;
+    const chief = mailer.sent.find((m) => m.subject.startsWith('PTR daily summary'))!;
     expect(chief.text).toMatch(/Coming due \(\d+\):/);
     expect(plan.filter((n) => n.channel === 'email' && n.to === chief.to).length).toBeGreaterThan(1);
     // Office-filed items never tell the pilot to upload anything.
@@ -195,7 +195,7 @@ describe('reminders and demo data', () => {
 
   it('rewords the old default messages that told pilots to upload office-filed checks', () => {
     const db = openMemoryDb(); seedDefaults(db);
-    db.prepare("UPDATE reminder_rules SET message = '{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through the Pilot Binder.' WHERE name = 'Coming due'").run();
+    db.prepare("UPDATE reminder_rules SET message = '{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through PTR.' WHERE name = 'Coming due'").run();
     db.prepare("UPDATE reminder_rules SET message = 'My own words' WHERE name = 'Overdue'").run();
     seedDefaultReminders(db);
     const msg = (n: string) => (db.prepare('SELECT message FROM reminder_rules WHERE name = ?').get(n) as { message: string }).message;

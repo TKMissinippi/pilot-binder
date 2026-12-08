@@ -1,6 +1,6 @@
-# Pilot Binder: incident response plan
+# PTR: incident response plan
 
-What to do if the Pilot Binder, the server it runs on, or the Microsoft 365 accounts that reach it may have been
+What to do if PTR, the server it runs on, or the Microsoft 365 accounts that reach it may have been
 misused. Print this page and keep it with the server's emergency contacts. Review it once a year and after any
 incident.
 

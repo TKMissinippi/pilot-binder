@@ -20,7 +20,7 @@ export function TrainingSetup() {
     setPreview(null); setFile(null); act.setErr(null);
     if (!f) return;
     let data: unknown;
-    try { data = JSON.parse(await f.text()); } catch { act.setErr('This is not a training setup file from Pilot Binder.'); return; }
+    try { data = JSON.parse(await f.text()); } catch { act.setErr('This is not a training setup file from PTR.'); return; }
     const r = await act.run(() => api.post<{ summary: Summary; result: Result }>('/training-setup/preview', data));
     if (r) { setFile({ name: f.name, data }); setPreview(r); }
   }
@@ -39,7 +39,7 @@ export function TrainingSetup() {
     <div className="col" style={{ gap: 16 }}>
       <div>
         <h1>Training setup</h1>
-        <div className="muted small">Carry your licences, certificates and training, validity rules, tags, binder layout, check forms, reminders and access levels from one Pilot Binder to another, for example from the beta to the real binder. Pilots, staff accounts, records and documents are never in the file.</div>
+        <div className="muted small">Carry your licences, certificates and training, validity rules, tags, binder layout, check forms, reminders and access levels from one PTR to another, for example from the beta to the real binder. Pilots, staff accounts, records and documents are never in the file.</div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {act.err && <div className="flash err" role="alert">{act.err}</div>}
@@ -52,7 +52,7 @@ export function TrainingSetup() {
 
       <section className="card col" style={{ gap: 8 }}>
         <h2>Import</h2>
-        <div className="small">Choose a file exported from another Pilot Binder. You'll see what it changes before anything is saved. Items are matched by name: nothing is deleted, and importing the same file again changes nothing.</div>
+        <div className="small">Choose a file exported from another PTR. You'll see what it changes before anything is saved. Items are matched by name: nothing is deleted, and importing the same file again changes nothing.</div>
         <div><input type="file" accept=".json,application/json" aria-label="Training setup file" disabled={act.busy} onChange={(e) => choose(e.target.files?.[0])} /></div>
         {preview && (
           <div className="col" style={{ gap: 6 }}>

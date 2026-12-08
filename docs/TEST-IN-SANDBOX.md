@@ -1,7 +1,7 @@
 # Trying a test installer in Windows Sandbox
 
 Windows Sandbox is a throwaway Windows desktop inside your own PC. Everything in it is deleted when you close it,
-so you can try the Pilot Binder installer and the setup page without touching a server.
+so you can try the PTR installer and the setup page without touching a server.
 
 ## 1. Turn Windows Sandbox on (once)
 

@@ -74,8 +74,8 @@ const LAYOUT: [string, string[]][] = [
 export function writeEnvFile(configDir: string, values: Map<string, string>) {
   for (const k of values.keys()) if (isSecretKey(k)) throw new Error(`${k} is a secret and is not written to ${ENV_FILE}.`);
   const lines = [
-    '# Pilot Binder configuration, written by the setup wizard. Every setting is explained in deploy/pilot-binder.env.example.',
-    '# To change it, run the setup again (Start menu: "Pilot Binder setup", or .\\pb.cmd reconfigure), or edit this file',
+    '# PTR configuration, written by the setup wizard. Every setting is explained in deploy/pilot-binder.env.example.',
+    '# To change it, run the setup again (Start menu: "PTR setup", or .\\pb.cmd reconfigure), or edit this file',
     '# and restart the PilotBinder service. Passwords and client secrets are not here: they are encrypted in secrets.pbe.',
   ];
   const done = new Set<string>();

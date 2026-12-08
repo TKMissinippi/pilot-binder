@@ -9,8 +9,8 @@ export function accountReadyEmail(cfg: Pick<Config, 'authModes' | 'publicUrl'>, 
   const phone = o.pilot ? '\n\nAfter that, add the app to your phone\'s home screen to scan and send documents.' : '';
   if (microsoftOnly(cfg)) {
     const url = cfg.publicUrl.replace(/\/$/, '');
-    return { link: url, text: `Hello ${o.name},\n\nYour Pilot Binder account is ready. Open ${url} and sign in with your company Microsoft account (${o.email}). There is no separate password to set.${phone}` };
+    return { link: url, text: `Hello ${o.name},\n\nYour PTR account is ready. Open ${url} and sign in with your company Microsoft account (${o.email}). There is no separate password to set.${phone}` };
   }
   const also = cfg.authModes.includes('entra') ? '\n\nYou can also sign in with your Microsoft work account.' : '';
-  return { link: o.link, text: `Hello ${o.name},\n\nYour Pilot Binder account is ready. Set your password here (link works for 7 days):\n${o.link}${also}${phone}` };
+  return { link: o.link, text: `Hello ${o.name},\n\nYour PTR account is ready. Set your password here (link works for 7 days):\n${o.link}${also}${phone}` };
 }
