@@ -150,7 +150,16 @@ export function resultBoxes<F extends RuleField>(fields: F[]): { pass: F; fail: 
   const boxes = fields.filter((f) => f.type === 'checkbox');
   const pass = boxes.find((f) => /^\s*(pass|passed|competent|satisfactory)\s*$/i.test(f.pdfOption ?? f.label));
   const fail = boxes.find((f) => /^\s*(fail|failed|not passed|not competent|unsatisfactory|not yet competent)\s*$/i.test(f.pdfOption ?? f.label));
-  return pass && fail ? { pass, fail } : null;
+  if (pass && fail) return { pass, fail };
+  // Otherwise by the box's own option, its label or its name in the PDF; the word may end a longer label
+  // ("Competency check: Passed", "overall_result_fail"). A fail word is checked first: "not competent" is not a pass.
+  const FAILW = /(^|[\s:_\-–(])(fail|failed|not passed|not competent|unsatisfactory|not yet competent|nyc)\s*\)?\s*$/i;
+  const PASSW = /(^|[\s:_\-–(])(pass|passed|competent|satisfactory)\s*\)?\s*$/i;
+  const says = (f: F, re: RegExp) => [f.pdfOption, f.label, (f as RuleField & { pdfName?: string }).pdfName].some((t) => t != null && re.test(t));
+  const fails = boxes.filter((f) => says(f, FAILW));
+  const passes = boxes.filter((f) => !fails.includes(f) && says(f, PASSW));
+  // Exactly one of each, or it is not a result the app can read by itself (the examiner is asked instead).
+  return passes.length === 1 && fails.length === 1 ? { pass: passes[0], fail: fails[0] } : null;
 }
 /** Whether the form asks pass or fail itself (so nobody is asked a second time). */
 export const hasOwnResult = (fields: RuleField[]) => !!resultField(fields) || !!resultBoxes(fields);

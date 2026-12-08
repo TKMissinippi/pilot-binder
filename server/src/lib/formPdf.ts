@@ -19,6 +19,7 @@ import { boxText, formatDate } from './formRules.js';
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
+import { pageGlyphs, genericName, wordBeside, dateSlots, type Glyph } from './formText.js';
 
 export const MAX_FORM_PDF = 15 * 1024 * 1024;
 export interface PageSize { w: number; h: number }
@@ -180,6 +181,29 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
       found.push({ ...def, _order: [page, -Math.round(r.y + r.height), Math.round(r.x)] });
     }
   }
+  // What the printed page says about boxes the PDF did not name: a tick box called "Check Box12" beside the word
+  // "Passed" is the Passed box; a date box over "__/__/__ (dd/mm/yr)" is filled in that style.
+  const unnamed = (f: FieldDef) => f.type === 'checkbox' && f.pdfOption == null && genericName(f.label);
+  if (found.length <= MAX_FORM_FIELDS && found.some((f) => f.place && (unnamed(f) || (f.type === 'date' && !f.dateStyle)))) {
+    let glyphs: Glyph[][] = [];
+    try { glyphs = await pageGlyphs(data); } catch { /* no readable text: the names stay as they are */ }
+    for (const f of found) {
+      const g = f.place ? glyphs[f.place.page] : undefined;
+      if (!g?.length) continue;
+      if (unnamed(f)) { const w = wordBeside(g, f.place!); if (w) f.label = w; }
+      if (f.type === 'date' && !f.dateStyle) { const st = dateSlots(g, f.place!).style; if (st) f.dateStyle = st; }
+    }
+  }
+  // A blank row of a marks table: an unnamed box for the check's name ("Text58") just left of a narrow mark box. The
+  // mark is accepted only with a name beside it, so a mark never lands in a row that names no check.
+  for (const f of found) {
+    if (f.type !== 'text' || !f.place || !genericName(f.label) || f.copyOf) continue;
+    const mark = found.find((m) => m !== f && m.type === 'text' && m.place && !m.copyOf && m.place.page === f.place!.page && m.place.w < 60
+      && Math.abs(m.place.y - f.place!.y) <= 3 && m.place.x >= f.place!.x + f.place!.w - 2 && m.place.x - (f.place!.x + f.place!.w) <= 8);
+    if (!mark) continue;
+    f.label = `Name of the check for ${mark.label}`.slice(0, 120);
+    f.requiredIf = { key: mark.key };
+  }
   if (found.length > MAX_FORM_FIELDS) throw new FormPdfError(`This PDF has ${found.length} fillable boxes. A form can have up to ${MAX_FORM_FIELDS}; nothing was set up, so that no part of it is left out.`);
   found.sort((a, b) => a._order[0] - b._order[0] || a._order[1] - b._order[1] || a._order[2] - b._order[2]);
   // A second "licence number" further down is usually the examiner's own, not the pilot's; only the first date that
@@ -214,9 +238,16 @@ export async function fillFormPdf(o: {
     return f.type === 'date' && v ? (f.dateStyle ? formatDate(String(v), f.dateStyle) : fmt(String(v))) : String(v ?? '');
   };
   const unplaced: FieldDef[] = [];
+  // Dates go into the form's own day/month/year slots when it prints them ("__/__/__ (dd/mm/yr)"), in that style.
+  let glyphs: Glyph[][] | null = null;
+  const slotsOf = async (f: FieldDef) => {
+    if (!f.place) return {};
+    if (!glyphs) { try { glyphs = await pageGlyphs(o.original); } catch { glyphs = []; } }
+    return glyphs[f.place.page]?.length ? dateSlots(glyphs[f.place.page], f.place) : {};
+  };
   // A box marked for the candidate takes the candidate's signature on that step; any other box, the step's signer.
   const sigOf = (f: FieldDef) => o.signers.find((s) => s.step === (f.step ?? 0) && !!s.candidate === (f.signer === 'candidate'));
-  for (const f of o.fields) {
+  for (let f of o.fields) {
     if (f.type === 'signature') {
       // Signed box by box: a box the signer left unsigned stays empty. (A form signed before boxes were signed one
       // by one says nothing about its boxes, and has the signature in each.)
@@ -233,6 +264,21 @@ export async function fillFormPdf(o: {
       const r = w0.getRectangle();
       if (Math.abs(r.x - f.place.x) > 0.5 || Math.abs(r.y - f.place.y) > 0.5 || Math.abs(r.width - f.place.w) > 0.5 || Math.abs(r.height - f.place.h) > 0.5)
         w0.setRectangle({ x: f.place.x, y: f.place.y, width: f.place.w, height: f.place.h });
+    }
+    if (f.type === 'date' && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && f.place && pages[f.place.page]) {
+      const sl = await slotsOf(f);
+      const style = f.dateStyle ?? sl.style;
+      if (sl.cuts && style && style !== 'long') {
+        // Day, month and year each centred in its own slot, between the printed slashes.
+        const [d, m, y] = formatDate(v, style).split('/');
+        const bt = boxText(o.fields, f);
+        const [c1, c2] = sl.cuts, r = f.place;
+        const slots = [{ x: r.x, w: c1 - r.x }, { x: c1 + 3, w: c2 - c1 - 3 }, { x: c2 + 3, w: r.x + r.w - c2 - 3 }];
+        [d, m, y].forEach((t, i) => drawInBox(pages[r.page], font, t, { ...r, x: slots[i].x, w: slots[i].w }, false, { ...bt, center: true, top: false }));
+        if (field instanceof PDFTextField) field.setText(undefined);
+        continue;
+      }
+      if (!f.dateStyle && style) f = { ...f, dateStyle: style };
     }
     try {
       if (field instanceof PDFTextField) {
