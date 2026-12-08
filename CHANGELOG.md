@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (audit pack laid out like the binder, Taiyo, 8 December)
+- **The audit pack follows the binder.** Sections come in the company's binder order (Admin tools, Binder layout), each opening with a divider page that lists its items with their status and page. Under each item: its record and full history, then its documents, the current one first, then any waiting for approval, then older versions from newest to oldest (by the date they were done, not the order they were entered). The documents used to be appended at the end, item by item in alphabetical order, each behind its own half-page title.
+- **Easy to find your way in.** A contents page lists every section and item with its status, expiry, number of documents and page number, and each line is a link. Every page is numbered ("page 27 of 77"), every document page is labelled at its foot with the pilot, section, item and version, and the PDF opens with bookmarks for every section, item and document.
+- **Nothing is left out.** Items no longer required stay in an Archive section after the others; documents filed to a section without a record (letters, older paperwork) come after that section's items and are now in the pack, with the same rule as opening them; records waiting for approval and sent back are in each item's history. The separate "Record history" table is replaced by each item's own history; the audit trail stays at the end.
+
 ### Changed (audit log page, Taiyo, 8 December)
 - **The audit log checks itself as it opens.** A problem shows at the top straight away, and when the only problem is a lost audit key, the sign-off is right there, saying that backups fail with it until it is signed off.
 - **Details in plain words.** Each entry's Details list its fields as words ("Backup: 2026-12-08 01:57 UTC", "Failed checks: audit log failed (Broken at entry 1: …)") instead of raw JSON. The entry as stored is still there, under "As stored".

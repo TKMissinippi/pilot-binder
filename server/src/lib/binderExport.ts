@@ -39,7 +39,7 @@ export async function exportBinders(ctx: Pick<AppContext, 'db' | 'docs'> & { pol
   }
   fs.writeFileSync(path.join(tmp, 'README.txt'), [
     `Pilot Binder: readable copy of every binder, made ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
-    'One PDF per pilot: summary, every record and its history, approvals, and the documents themselves.',
+    'One PDF per pilot, laid out like the binder: contents, then each section with every record, its history and approvals, and the documents themselves.',
     'For use when the Pilot Binder app is not available. The live binders in the app are the official record.',
     'Personal information: keep this folder restricted. Copies older than 3 months are removed automatically.',
     failed.length ? `\nNot exported (see the server log): ${failed.join('; ')}` : '',
