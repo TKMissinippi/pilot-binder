@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (AeroStudies Register on the beta, Taiyo, 8 December)
+- **Register failed with "AeroStudies answered 502".** AeroStudies documents this call's body as form-data; when their server fails on the usual form, the binder now sends it again as form-data. When AeroStudies still refuses, the message says which address answered and what its error page said, instead of the number alone.
+
 ### Changed (one upload for double-sided paper, Taiyo, 8 December)
 - **The two-pass choice is gone from the upload.** The office copiers scan both sides in one pass, so a binder is uploaded as one PDF again, double-sided and one-sided pages mixed. The upload says to use the copier's 2-sided setting and to leave its blank-page skipping off.
 
