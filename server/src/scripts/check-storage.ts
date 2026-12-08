@@ -9,7 +9,7 @@ const store = makeStore(cfg);
 const c = await store.check();
 console.log(`${c.ok ? 'OK  ' : 'FAIL'} ${cfg.storage.kind}: ${c.detail}`);
 if (c.ok && process.argv.includes('--write-test')) {
-  const body = Buffer.from(`Pilot Binder write test ${new Date().toISOString()}\n`);
+  const body = Buffer.from(`PTR write test ${new Date().toISOString()}\n`);
   const r = await store.put({ folder: ['_healthcheck'], filename: `write-test-${Date.now()}.txt`, data: body, mime: 'text/plain' });
   const back = await store.get(r.ref);
   console.log(back.equals(body) ? `OK   wrote and read back ${r.remotePath}` : 'FAIL read-back did not match');

@@ -61,9 +61,9 @@ export async function buildSetupApp(o: { configDir: string; logger?: boolean; we
   if (hasWeb) await app.register(fstatic, { root: webDir, wildcard: false, index: false });
   app.get('/', async (_req, reply) => reply.redirect('/setup'));
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(req.url.startsWith('/api/') ? 503 : 404).send({ error: 'Pilot Binder is being set up. Open /setup to continue.', setup: true });
+    if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(req.url.startsWith('/api/') ? 503 : 404).send({ error: 'PTR is being set up. Open /setup to continue.', setup: true });
     if (hasWeb) return reply.sendFile('index.html', webDir);
-    return reply.type('text/plain').send('Pilot Binder setup: the web app is missing from this install.');
+    return reply.type('text/plain').send('PTR setup: the web app is missing from this install.');
   });
   app.addHook('onClose', async () => { db.close(); });
   return { app, finished };
@@ -75,8 +75,8 @@ export async function runSetupMode(configDir: string) {
   const port = Number(process.env.PB_PORT ?? 8443);
   const host = process.env.PB_HOST ?? '0.0.0.0';
   await app.listen({ port, host });
-  app.log.info({ version: VERSION, port }, `Pilot Binder setup is waiting: open https://<this server>:${port}/setup and enter the setup code from the installer.`);
+  app.log.info({ version: VERSION, port }, `PTR setup is waiting: open https://<this server>:${port}/setup and enter the setup code from the installer.`);
   await finished;
-  app.log.info('Setup finished: starting Pilot Binder with the new settings.');
+  app.log.info('Setup finished: starting PTR with the new settings.');
   await app.close();
 }

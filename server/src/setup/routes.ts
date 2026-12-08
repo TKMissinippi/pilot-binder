@@ -209,7 +209,7 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     log('setup.master_key_downloaded');
     reply.header('content-disposition', `attachment; filename="pilot-binder-master-key-${os.hostname()}.txt"`);
     return reply.type('text/plain').send(
-      `Pilot Binder master key for ${os.hostname()} (${new Date().toISOString().slice(0, 10)})\r\n` +
+      `PTR master key for ${os.hostname()} (${new Date().toISOString().slice(0, 10)})\r\n` +
       `Keep this in the company password vault, and a sealed copy offline. Never email it.\r\n` +
       `Without it, the database, the server copy of documents and every backup are unreadable.\r\n\r\n` +
       `${fs.readFileSync(file, 'utf8').trim()}\r\n`);
@@ -249,7 +249,7 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     // that opened setup warn again (and one that remembered the old one may refuse the page outright).
     const reused = reusableSelfSigned(crt, keyFile, names);
     if (!reused) {
-      const c = selfSignedCertificate({ commonName: host, organisation: getCompany(db) ?? 'Pilot Binder', names, days: 825 });
+      const c = selfSignedCertificate({ commonName: host, organisation: getCompany(db) ?? 'PTR', names, days: 825 });
       writeFileAtomic(crt, c.certPem);
       writeFileAtomic(keyFile, c.keyPem);
     }
@@ -514,9 +514,9 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     const m = m365();
     let mailer;
     if (mail?.mode === 'graph' && mail.from && m.storage && m.tenantId) mailer = graphMailer(mail.from, creds(m.tenantId, m.storage, 'PB_GRAPH_CLIENT_SECRET'));
-    else if (mail?.mode === 'smtp' && mail.smtpHost) mailer = makeMailer({ smtp: { host: mail.smtpHost, port: mail.smtpPort ?? 587, secure: !!mail.smtpSecure, user: mail.smtpUser, pass: readSecrets(key, secretsPath()).PB_SMTP_PASS, from: mail.smtpFrom || mail.smtpUser || 'Pilot Binder <no-reply@localhost>' } } as Config);
+    else if (mail?.mode === 'smtp' && mail.smtpHost) mailer = makeMailer({ smtp: { host: mail.smtpHost, port: mail.smtpPort ?? 587, secure: !!mail.smtpSecure, user: mail.smtpUser, pass: readSecrets(key, secretsPath()).PB_SMTP_PASS, from: mail.smtpFrom || mail.smtpUser || 'PTR <no-reply@localhost>' } } as Config);
     else throw bad('Save the email settings first.');
-    const t = await sendTestEmail(db, mailer, to, getCompany(db) ?? 'Pilot Binder');
+    const t = await sendTestEmail(db, mailer, to, getCompany(db) ?? 'PTR');
     return t;
   });
   app.get('/api/setup/mail/test', async () => getMailTest(db));
@@ -585,7 +585,7 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     const mode = answers().av?.mode ?? 'off';
     if (mode === 'off') return { ok: false, detail: 'Scanning is off.' };
     try {
-      const r = await makeScanner({ mode, workDir: path.join(deps.dataDir, 'scan') }).scan(Buffer.from('Pilot Binder scanner self-test'));
+      const r = await makeScanner({ mode, workDir: path.join(deps.dataDir, 'scan') }).scan(Buffer.from('PTR scanner self-test'));
       return { ok: r.clean, detail: r.clean ? `Microsoft Defender scanned a test file as this service (${safeUser()}).` : 'Defender flagged a harmless test file.' };
     } catch (e) { return { ok: false, detail: (e as Error).message }; }
   });
@@ -707,7 +707,7 @@ async function storageWriteTest(store: SharePointStore, waitMs: number): Promise
     try {
       const c = await store.check();
       if (!c.ok) throw new Error(c.detail);
-      const body = Buffer.from(`Pilot Binder write test ${new Date().toISOString()}\n`);
+      const body = Buffer.from(`PTR write test ${new Date().toISOString()}\n`);
       const r = await store.put({ folder: ['_healthcheck'], filename: 'setup-write-test.txt', data: body, mime: 'text/plain' });
       if (!(await store.get(r.ref)).equals(body)) return { ok: false, detail: 'SharePoint accepted a test file but gave back something different.' };
       return { ok: true, detail: `Wrote and read back a test file in ${r.remotePath ?? 'the library'}.` };

@@ -53,7 +53,7 @@ export async function registerConnection(d: AeroDeps, actor: { id: number }, com
   const { db, key, adapter } = d;
   const existing = currentConnection(db);
   if (existing?.status === 'connected') throw new AeroSetupError('AeroStudies is already connected.');
-  const client = await adapter.register({ companyName, applicationName: 'Pilot Binder', redirectUri: redirectUriFor(d.publicUrl) });
+  const client = await adapter.register({ companyName, applicationName: 'PTR', redirectUri: redirectUriFor(d.publicUrl) });
   if (existing) {
     db.prepare('UPDATE lms_connections SET client_enc = ? WHERE id = ?').run(encryptJson(key, client), existing.id);
     return existing.id;

@@ -1,4 +1,4 @@
-// The hosted beta (PB_BETA=true): a demo copy of Pilot Binder for showing and testing, on made-up data only.
+// The hosted beta (PB_BETA=true): a demo copy of PTR for showing and testing, on made-up data only.
 //   - Access code: every page and API call needs the beta cookie, which /beta/access gives for the right code.
 //     The code is the first lock; the normal sign-in (each role's demo account) is the second.
 //   - Banner: every page says "BETA – demo data", with links to the demo sign-ins and the reset.
@@ -152,13 +152,13 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
 
   app.get('/beta/access', async (req, reply) => {
     const next = safeNext((req.query as any)?.next);
-    return page(reply, 'Pilot Binder beta', accessForm(next, ''));
+    return page(reply, 'PTR beta', accessForm(next, ''));
   });
   app.post('/beta/access', strict, async (req, reply) => {
     const b = (req.body ?? {}) as { code?: string; next?: string };
     const next = safeNext(b.next);
     const ok = crypto.timingSafeEqual(hash(String(b.code ?? '').trim()), codeHash);
-    if (!ok) return page(reply.code(401), 'Pilot Binder beta', accessForm(next, 'That code is not right. Check it and try again.'));
+    if (!ok) return page(reply.code(401), 'PTR beta', accessForm(next, 'That code is not right. Check it and try again.'));
     reply.setCookie(gateName, gateValue, { httpOnly: true, secure: o.secureCookies, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 30 });
     return reply.redirect(next);
   });
@@ -214,7 +214,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 export const banner = (m365: boolean, resetLink = true) => `<style>@media (max-width:600px){.pb-beta-long{display:none}}</style><div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data.<span class="pb-beta-long"> Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''}</span> <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a>${resetLink ? ' · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a>' : ''}</div>`;
 
 function accessForm(next: string, error: string) {
-  return `<p>This is the <b>beta</b> of Missinippi Airways' Pilot Binder, with made-up demo data. Enter the access code you were given.</p>
+  return `<p>This is the <b>beta</b> of Missinippi Airways' PTR, with made-up demo data. Enter the access code you were given.</p>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
     <!-- No action: the form posts to this page's own address, #fragment included, so an invite link's token
          (/welcome#token) survives the code step: the redirect after it has no fragment, and browsers keep the old one. -->

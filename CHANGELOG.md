@@ -11,6 +11,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **No flood of old certificates.** A course finished more than 30 days before AeroStudies was connected is listed but left out, so connecting doesn't fill the approval queue with a year of history; an admin can put any of them back.
 - **Approval without the state.** If AeroStudies doesn't send back the check the binder adds to the approval link, the approval is still accepted when it is the one the same admin started in the last 15 minutes.
 
+### Changed (the platform is now called PTR, Taiyo, 8 December)
+- **PTR everywhere people see the name.** The sign-in page, the menu, the browser tab and the app's home-screen name, every email (invites, reminders, password resets, alerts), the PDFs it makes (audit packs, filed forms, scans), the setup wizard, and the Windows installer and Start menu now say PTR.
+- **Nothing to redo on the server.** The Windows service, the updater task, the install folder, the settings (PB_*), the SharePoint folder and the Microsoft 365 app registrations keep their old names, so the one-click update works as before. On upgrade the old "Pilot Binder" Start menu folder is replaced by a "PTR" one.
+- **Authenticator apps.** People who set up two-step sign-in before this change still see "Pilot Binder" in their authenticator app; their codes work as before.
+
 ### Added (enrol pilots in AeroStudies courses, like Cirro, Taiyo, 8 December)
 - **Start the course from the binder.** For any AeroStudies course matched to a training item, the item in the pilot's phone app shows **Start the course**. It assigns the course in AeroStudies (the documented Express API, the way Cirro's "Enroll in courses" works) and opens it. Coming back to it reopens the same course; it is never assigned twice, since each assignment uses an AeroStudies token.
 - **The certificate files itself.** Each sync, and as soon as the pilot comes back to the app, the binder checks how far each enrolment has got. When the course is finished, the certificate and the exam report go into the approval queue as one PDF, in the pilot's name, the same as any AeroStudies record.

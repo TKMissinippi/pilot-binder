@@ -60,13 +60,13 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     why: 'If the server is lost (fire, theft, ransomware), the backups on it are lost with it.',
     status: !cfg.offsite.length ? 'todo' : offProblems.length ? 'due' : 'done',
     detail: !cfg.offsite.length ? 'Not set up: every backup stays on this server.' : offProblems.length ? offProblems.map((p) => p.message).join(' ') : 'Set up, and the last copy was checked.',
-    askIt: 'Please set up the off-site copy of the Pilot Binder backups: run the setup again on the server (Start menu, "Pilot Binder setup"), step "Backups", and add a network share (ideally append-only) or a SharePoint folder. Then run .\\pb.cmd offsite --full and check it says GOOD. Details: docs\\DISASTER-RECOVERY.md, "Setting up the off-site copy".',
+    askIt: 'Please set up the off-site copy of the PTR backups: run the setup again on the server (Start menu, "PTR setup"), step "Backups", and add a network share (ideally append-only) or a SharePoint folder. Then run .\\pb.cmd offsite --full and check it says GOOD. Details: docs\\DISASTER-RECOVERY.md, "Setting up the off-site copy".',
   });
   add({
     id: 'virus-scan', group: GROUPS[0], kind: 'auto', who: 'it', label: 'Virus scan of uploaded documents',
     why: 'Pilots send files from their own phones and computers. Each one should be scanned before staff open it.',
     status: o.scanOn ? 'done' : 'todo', detail: o.scanOn ? 'On: every upload is scanned on the server before it is accepted.' : 'Off: uploads are not scanned.',
-    askIt: 'Please turn on the virus scan of Pilot Binder uploads: run the setup again on the server (Start menu, "Pilot Binder setup"), step "Outside access", choose Microsoft Defender and press "Test the scanner as the service".',
+    askIt: 'Please turn on the virus scan of PTR uploads: run the setup again on the server (Start menu, "PTR setup"), step "Outside access", choose Microsoft Defender and press "Test the scanner as the service".',
   });
   const key = keyCopiesState(getJson<KeyCopies>(db, 'key.copies'), o.fingerprint);
   add({
@@ -89,7 +89,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     detail: !drill ? 'Not done yet.' : `Done ${day(drill.date ?? drill.at)} by ${drill.by}${drill.hours ? `, in ${drill.hours} hours` : ''}${drill.note ? `: ${drill.note}` : '.'}${Date.now() - Date.parse(drill.date ?? drill.at) > YEAR ? ' Over a year ago: do it again.' : ''}`,
     steps: [
       'Take a spare PC or a test virtual machine that is not the binder server. Do not use the live server.',
-      'Install Pilot Binder on it from the installer (docs\\INSTALL.md), and put the master key from the vault in its config folder as master.key. Using the vault copy proves the stored key works.',
+      'Install PTR on it from the installer (docs\\INSTALL.md), and put the master key from the vault in its config folder as master.key. Using the vault copy proves the stored key works.',
       'Pull the newest off-site backup: .\\pb.cmd offsite --pull E:\\Restore (it checks the download with a trial restore).',
       'Restore it: .\\pb.cmd restore --from E:\\Restore --stamp <the stamp it printed> --yes, then start the service.',
       'Sign in on that PC, open two pilots\' binders and open one document. Write down how long it all took (the target is one working day).',
@@ -109,7 +109,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     why: 'An examiner from outside the company has no company Microsoft account, so their emailed link needs its own address.',
     status: !o.mailOn ? 'na' : cfg.signDoor ? 'done' : 'todo',
     detail: !o.mailOn ? 'Email is not set up, so outside examiners sign in person on a staff tablet.' : cfg.signDoor ? `Set up: links use ${cfg.signDoor.url}. Server health tests it; try one from a phone below.` : 'No signing address: an emailed link stops at Microsoft sign-in. Signing in person on a staff tablet still works.',
-    askIt: 'Please set up the Pilot Binder signing address for outside examiners: run the setup again on the server (Start menu, "Pilot Binder setup"), step "Outside access", fill in the signing address, and publish it in Entra as a second application with Passthrough pre-authentication (docs\\INSTALL.md, D2).',
+    askIt: 'Please set up the PTR signing address for outside examiners: run the setup again on the server (Start menu, "PTR setup"), step "Outside access", fill in the signing address, and publish it in Entra as a second application with Passthrough pre-authentication (docs\\INSTALL.md, D2).',
   });
 
   // ---- Things that can only be tried for real, on staging and real phones ----

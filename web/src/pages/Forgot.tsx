@@ -29,13 +29,13 @@ export function Forgot() {
         {!off && cfg.data && (sent ? (
           <div className="col" role="status">
             <div className="flash ok">Check your email.</div>
-            <p className="small" style={{ margin: 0 }}>If that address has a Pilot Binder account, a link is on its way. It works once, for 30 minutes.</p>
+            <p className="small" style={{ margin: 0 }}>If that address has a PTR account, a link is on its way. It works once, for 30 minutes.</p>
             <p className="small muted" style={{ margin: 0 }}>Nothing after a few minutes? Check your junk folder, then call Flight Ops.</p>
             {cfg.data.forgot === 'beta' && <p className="small flash" style={{ margin: 0 }}>This beta sends no real email. If the account exists, the message is in Reminders, under Email log.</p>}
           </div>
         ) : (
           <form className="col" onSubmit={submit}>
-            <p className="small" style={{ margin: 0 }}>Enter the email you use for Pilot Binder. We'll email you a link to set a new password.</p>
+            <p className="small" style={{ margin: 0 }}>Enter the email you use for PTR. We'll email you a link to set a new password.</p>
             <label className="field"><span>Email</span><input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a link'}</button>
           </form>

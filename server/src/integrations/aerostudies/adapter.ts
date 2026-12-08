@@ -259,7 +259,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     async register(o) {
       if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
       if (!cfg.apiId) throw new AeroError('The AeroStudies API Access ID has not been added to the server settings yet.');
-      const base = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri, description: 'Pilot Binder: training records' };
+      const base = { apiId: cfg.apiId, companyName: o.companyName, applicationName: o.applicationName, redirect_uri: o.redirectUri, description: 'PTR: pilot training records' };
       // Callbacks go to the same address as the approval (the binder tells them apart by GET and POST). If AeroStudies
       // refuses callbacks, it is registered without them and the binder still checks every 2 minutes.
       let callbacks = true;

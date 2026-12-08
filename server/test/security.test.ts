@@ -170,7 +170,7 @@ describe('stored copies of the master key', () => {
   it('reads the bare key and the file setup downloads, as they are', () => {
     const key = Buffer.alloc(32, 7), b64 = key.toString('base64');
     expect(masterKeyFromText(`${b64}\n`)?.equals(key)).toBe(true);
-    const downloaded = `Pilot Binder master key for breadloaf (2026-12-06)\r\nKeep this in the company password vault, and a sealed copy offline. Never email it.\r\nWithout it, the database, the server copy of documents and every backup are unreadable.\r\n\r\n${b64}\r\n`;
+    const downloaded = `PTR master key for breadloaf (2026-12-06)\r\nKeep this in the company password vault, and a sealed copy offline. Never email it.\r\nWithout it, the database, the server copy of documents and every backup are unreadable.\r\n\r\n${b64}\r\n`;
     expect(masterKeyFromText(downloaded)?.equals(key)).toBe(true);
     expect(masterKeyFromText('not a key')).toBeNull();
     expect(masterKeyFromText(Buffer.alloc(16).toString('base64'))).toBeNull();

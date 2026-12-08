@@ -1,5 +1,5 @@
 @echo off
-rem Removes a Pilot Binder installed from the release zip with install.cmd (an install made with the Setup .exe
+rem Removes a PTR installed from the release zip with install.cmd (an install made with the Setup .exe
 rem is removed from Settings > Apps > Installed apps instead). As administrator:
 rem   <install folder>\app\deploy\windows\uninstall.cmd                keeps settings, master key, data and backups
 rem   <install folder>\app\deploy\windows\uninstall.cmd -DeleteData    removes those too

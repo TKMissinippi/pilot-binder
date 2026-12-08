@@ -1,7 +1,7 @@
 # Shared by the installer test jobs (windows-installer.yml): on this clean Windows Server runner, cut the internet
 # off for everything the installer runs or installs, prepare the folders IT would, install the program silently
 # and wait until it answers. Expects env ROOT and VERSION, and the test installers in .\kit (from the build job).
-name: Install Pilot Binder offline
+name: Install PTR offline
 description: Block the internet for the installed program, install it silently and wait for it to answer.
 runs:
   using: composite

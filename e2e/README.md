@@ -1,6 +1,6 @@
 # End-to-end tests
 
-These tests start a real Pilot Binder (HTTPS with a throwaway certificate, a fresh data folder and the demo
+These tests start a real PTR (HTTPS with a throwaway certificate, a fresh data folder and the demo
 data), then use it the way people do: through the browser for the admin screens and through the same API the
 phone app uses. Nothing here touches a real install, and no real pilot names are used.
 

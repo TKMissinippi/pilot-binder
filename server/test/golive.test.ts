@@ -19,7 +19,7 @@ describe('go-live checklist', () => {
       'stage-sharepoint', 'stage-microsoft', 'stage-guest', 'stage-signing', 'stage-email', 'stage-camera', 'stage-push', 'stage-installer']);
     expect(item(r, 'two-step')).toMatchObject({ status: 'todo', detail: 'Off. Staff sign in with a password only.' });
     expect(item(r, 'offsite')).toMatchObject({ status: 'todo', who: 'it' });
-    expect(item(r, 'offsite').askIt).toMatch(/Pilot Binder setup/);
+    expect(item(r, 'offsite').askIt).toMatch(/PTR setup/);
     expect(item(r, 'virus-scan').status).toBe('todo');
     expect(item(r, 'signing-address')).toMatchObject({ status: 'done' });
     expect(r.summary).toMatchObject({ done: 1, total: 15, readyForRealRecords: false });

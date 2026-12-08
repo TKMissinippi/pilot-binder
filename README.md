@@ -1,4 +1,4 @@
-# Pilot Binder
+# PTR
 
 Missinippi Airways' digital pilot binder. It replaces the paper binders and the Skyline tracker with a self-hosted app:
 

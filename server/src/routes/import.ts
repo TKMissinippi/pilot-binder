@@ -33,7 +33,7 @@ export async function importRoutes(app: FastifyInstance) {
   app.get('/import/template.xlsx', async (req, reply) => {
     g.allow(req, 'import.run');
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    reply.header('content-disposition', 'attachment; filename="Pilot Binder import template.xlsx"');
+    reply.header('content-disposition', 'attachment; filename="PTR import template.xlsx"');
     return reply.send(await templateWorkbook());
   });
 }

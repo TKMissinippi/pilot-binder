@@ -382,9 +382,9 @@ describe('AeroStudies over HTTPS (API v4)', () => {
   it('sends the documented OAuth requests as JSON to api.aerostudies.com', async () => {
     const { seen, f } = recorder((s) => s.url.endsWith('/oauth/register') ? json({ client_id: 'c', client_secret: 's' }) : json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 }));
     const a = httpAdapter(cfg, f);
-    expect(await a.register({ companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
+    expect(await a.register({ companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
     expect(seen[0]).toMatchObject({ url: 'https://api.example.test/oauth/register', type: 'application/json' });
-    expect(seen[0].body).toMatchObject({ apiId: 'api-id', companyName: 'Co', applicationName: 'Pilot Binder', redirect_uri: 'https://b/cb', callbackEnabled: true, callbackUri: 'https://b/cb' });
+    expect(seen[0].body).toMatchObject({ apiId: 'api-id', companyName: 'Co', applicationName: 'PTR', redirect_uri: 'https://b/cb', callbackEnabled: true, callbackUri: 'https://b/cb' });
     const url = new URL(a.authorizeUrl({ clientId: 'c', clientSecret: 's' }, 'https://b/cb', 'st'));
     expect(`${url.origin}${url.pathname}`).toBe('https://api.example.test/oauth/authorize');
     expect([...url.searchParams.keys()]).toEqual(['client_id', 'redirect_uri', 'state']);
@@ -397,7 +397,7 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     let refuse = false;
     const { seen, f } = recorder((s) => refuse && s.body.callbackEnabled ? json({ status: 'error', message: 'callbacks are not available' }, 422) : json({ client_id: 'c', client_secret: 's' }));
     const a = httpAdapter(cfg, f);
-    const o = { companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' };
+    const o = { companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' };
     refuse = true;
     expect(await a.register(o)).toMatchObject({ clientId: 'c', callbacks: false });
     expect(seen.map((x) => x.body.callbackEnabled)).toEqual([true, false]);

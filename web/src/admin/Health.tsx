@@ -35,7 +35,7 @@ export function Health() {
           ))}
         </section>
         {err && <div className="flash err">{err}</div>}
-        {!r.data.beta && <div className="tiny muted">To change the server's settings (certificate, Microsoft 365, email, backups), IT runs the setup again on the server: Start menu, "Pilot Binder setup", or <code>.\pb.cmd reconfigure</code>.</div>}
+        {!r.data.beta && <div className="tiny muted">To change the server's settings (certificate, Microsoft 365, email, backups), IT runs the setup again on the server: Start menu, "PTR setup", or <code>.\pb.cmd reconfigure</code>.</div>}
       </>}
     </>
   );

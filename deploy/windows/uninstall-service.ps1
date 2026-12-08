@@ -1,4 +1,4 @@
-# Removes the Pilot Binder service and program. Run by the uninstaller (Settings > Apps > Pilot Binder > Uninstall).
+# Removes the Pilot Binder service and program. Run by the uninstaller (Settings > Apps > PTR > Uninstall).
 # The configuration (with the master key), the data and the backups are KEPT unless -DeleteData is given: they are
 # the company's records, and a reinstall in the same folder picks them up again.
 param([Parameter(Mandatory = $true)][string]$Root, [switch]$DeleteData)
@@ -7,7 +7,7 @@ $Root = [IO.Path]::GetFullPath($Root)
 $log = Join-Path $Root 'install.log'
 function Log([string]$m) { $line = "$(Get-Date -Format s)  uninstall: $m"; Write-Host $line; Add-Content -Path $log -Value $line -ErrorAction SilentlyContinue }
 function Svc { Get-CimInstance Win32_Service -Filter "Name='PilotBinder'" -ErrorAction SilentlyContinue }
-Log "---- removing Pilot Binder from $Root$(if ($DeleteData) { ', with its data' })"
+Log "---- removing PTR from $Root$(if ($DeleteData) { ', with its data' })"
 $s = Svc
 if ($s) {
   Log "Service state: $($s.State) (process $($s.ProcessId))."
@@ -46,7 +46,7 @@ if ($DeleteData) {
   foreach ($d in 'config', 'data', 'backups', 'updater') { $p = Join-Path $Root $d; if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
   Remove-Item -Force (Join-Path $Root 'install.log') -ErrorAction SilentlyContinue
   if (-not (Get-ChildItem $Root -Force -ErrorAction SilentlyContinue)) { Remove-Item -Force $Root -ErrorAction SilentlyContinue }
-  Write-Host 'Pilot Binder, its settings, data and local backups were removed.'
+  Write-Host 'PTR, its settings, data and local backups were removed.'
 } else {
-  Write-Host "Pilot Binder was removed. Settings, master key, data and backups are kept in $Root (config, data, backups)."
+  Write-Host "PTR was removed. Settings, master key, data and backups are kept in $Root (config, data, backups)."
 }

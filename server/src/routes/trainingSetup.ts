@@ -14,7 +14,7 @@ export async function trainingSetupRoutes(app: FastifyInstance) {
   const allow = (req: any) => { g.allow(req, 'training.manage'); return g.allow(req, 'settings.manage'); };
   const parse = <T>(f: () => T): T => {
     try { return f(); } catch (e) {
-      if (e instanceof ZodError || (e instanceof SyntaxError)) throw new HttpError(400, 'This is not a training setup file from Pilot Binder.');
+      if (e instanceof ZodError || (e instanceof SyntaxError)) throw new HttpError(400, 'This is not a training setup file from PTR.');
       throw e;
     }
   };

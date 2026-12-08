@@ -1,4 +1,4 @@
-# Start menu > Pilot Binder > Pilot Binder setup. Opens the setup wizard in the browser with a fresh one-time code:
+# Start menu > PTR > PTR setup. Opens the setup wizard in the browser with a fresh one-time code:
 # while setup is still open it only makes a new code; on a working install it asks first, because the service then
 # serves only the setup wizard until someone presses Finish again (settings are kept and shown, secrets are not).
 param([switch]$Elevated)
@@ -17,7 +17,7 @@ $port = (Select-String -Path "$config\pilot-binder.env" -Pattern '^PB_PORT=(\d+)
 if ($state -and $state.pending) {
   $out = & "$app\node\node.exe" "$app\server\dist\scripts\setup-init.js" --config $config --new-code
 } else {
-  $answer = [System.Windows.MessageBox]::Show("Pilot Binder is running. Open the setup again to change its settings?`n`nUntil you press Finish in the setup, people cannot use Pilot Binder (it shows the setup page instead).", 'Pilot Binder setup', 'YesNo', 'Question')
+  $answer = [System.Windows.MessageBox]::Show("PTR is running. Open the setup again to change its settings?`n`nUntil you press Finish in the setup, people cannot use PTR (it shows the setup page instead).", 'PTR setup', 'YesNo', 'Question')
   if ($answer -ne 'Yes') { exit }
   $out = & "$app\node\node.exe" "$app\server\dist\scripts\setup-init.js" --config $config --reopen
   Restart-Service PilotBinder

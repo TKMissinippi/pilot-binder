@@ -44,13 +44,13 @@ export function Setup() {
   }, []);
   if (finished) return <Frame><Starting {...finished} /></Frame>;
   if (status === null) return <Frame><Loading /></Frame>;
-  if (status === 'normal' || !status.pending) return <Frame><div className="card col"><h1>Pilot Binder is set up</h1><p>This server has finished its setup. To change settings, IT runs <code>.\pb.cmd reconfigure</code> on the server (or "Pilot Binder setup" in the Start menu), which gives a new setup code.</p><a className="btn primary" href="/">Sign in</a></div></Frame>;
+  if (status === 'normal' || !status.pending) return <Frame><div className="card col"><h1>PTR is set up</h1><p>This server has finished its setup. To change settings, IT runs <code>.\pb.cmd reconfigure</code> on the server (or "PTR setup" in the Start menu), which gives a new setup code.</p><a className="btn primary" href="/">Sign in</a></div></Frame>;
   if (!status.unlocked) return <Frame><Unlock onDone={() => setStatus({ ...status, unlocked: true })} /></Frame>;
   return <Wizard lastStartError={status.lastStartError} onFinished={setFinished} />;
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  return <div className="setup-page"><div className="setup-narrow"><div className="setup-brand"><img src="/missinippi-logo.png" alt="" /><b>Pilot Binder setup</b></div>{children}</div></div>;
+  return <div className="setup-page"><div className="setup-narrow"><div className="setup-brand"><img src="/missinippi-logo.png" alt="" /><b>PTR setup</b></div>{children}</div></div>;
 }
 
 function Unlock({ onDone }: { onDone: () => void }) {
@@ -68,7 +68,7 @@ function Unlock({ onDone }: { onDone: () => void }) {
   return (
     <form className="card col" onSubmit={(e) => { e.preventDefault(); void go(code); }}>
       <h1>Welcome</h1>
-      <p className="small">Type the setup code the installer showed. If you closed it, get a new one on the server from the Start menu: <b>Pilot Binder › Pilot Binder setup</b> (it asks for administrator rights and opens this page with a new code).</p>
+      <p className="small">Type the setup code the installer showed. If you closed it, get a new one on the server from the Start menu: <b>PTR › PTR setup</b> (it asks for administrator rights and opens this page with a new code).</p>
       <label className="field"><span>Setup code</span><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX" autoFocus autoComplete="off" spellCheck={false} /></label>
       {err && <div className="flash err">{err}</div>}
       <button className="btn primary" disabled={busy || code.length < 4}>Continue</button>
@@ -96,7 +96,7 @@ function Wizard({ lastStartError, onFinished }: { lastStartError: string | null;
     <div className="setup-page">
       <div className="setup-shell">
         <nav className="setup-steps" aria-label="Setup steps">
-          <div className="setup-brand"><img src="/missinippi-logo.png" alt="" /><b>Pilot Binder setup</b></div>
+          <div className="setup-brand"><img src="/missinippi-logo.png" alt="" /><b>PTR setup</b></div>
           {STEPS.map(([id, label], i) => (
             <button key={id} className={step === id ? 'on' : ''} aria-current={step === id ? 'step' : undefined} onClick={() => setStep(id)}>
               <span className={`setup-dot ${done[id] === true ? 'ok' : done[id] === 'warn' ? 'warn' : ''}`}>{done[id] === true ? '✓' : done[id] === 'warn' ? '!' : i + 1}</span>{label}
@@ -184,7 +184,7 @@ function Admin({ st, next }: StepProps) {
   };
   return (
     <section className="card col">
-      <Head title="First administrator">The person who runs Pilot Binder day to day (Flight Ops), not necessarily IT. They add everyone else from inside the app.</Head>
+      <Head title="First administrator">The person who runs PTR day to day (Flight Ops), not necessarily IT. They add everyone else from inside the app.</Head>
       {a && <div className="flash ok">✓ {a.name} ({a.email}) is set up. Fill this in again only to change it.</div>}
       <div className="split">
         <label className="field"><span>Name</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" /></label>
@@ -208,7 +208,7 @@ function MasterKey({ st, next }: StepProps) {
   return (
     <section className="card col">
       <Head title="Master key">The installer made a key that encrypts the database, the server copy of every document and every backup.</Head>
-      <div className="flash warn">Without this key, the data and every backup are unreadable, including after a server failure. Nobody, including the makers of Pilot Binder, can recover it.</div>
+      <div className="flash warn">Without this key, the data and every backup are unreadable, including after a server failure. Nobody, including the makers of PTR, can recover it.</div>
       <ol className="small" style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 6 }}>
         <li>Download the key and put it in the company password vault, in an entry at least two people can open.</li>
         <li>Print it, or copy it to a USB key, and keep it sealed in the safe, away from this server.</li>
@@ -449,7 +449,7 @@ function Email({ st, reload, next }: StepProps) {
         <label className="field"><span>Port</span><input type="number" value={f.smtpPort} onChange={(e) => setF({ ...f, smtpPort: Number(e.target.value) })} /><span className="hint">587 with STARTTLS, or 465 with TLS.</span></label>
         <label className="field"><span>User name (if it needs one)</span><input value={f.smtpUser} onChange={(e) => setF({ ...f, smtpUser: e.target.value })} autoComplete="off" /></label>
         <label className="field"><span>Password</span><input type="password" value={f.smtpPass} onChange={(e) => setF({ ...f, smtpPass: e.target.value })} autoComplete="off" placeholder={st.secretsSaved.includes('PB_SMTP_PASS') ? 'Saved (leave empty to keep it)' : ''} /><span className="hint">Kept encrypted, never shown again.</span></label>
-        <label className="field"><span>From</span><input value={f.smtpFrom} onChange={(e) => setF({ ...f, smtpFrom: e.target.value })} placeholder="Pilot Binder <pilotbinder@company.ca>" /></label>
+        <label className="field"><span>From</span><input value={f.smtpFrom} onChange={(e) => setF({ ...f, smtpFrom: e.target.value })} placeholder="PTR <pilotbinder@company.ca>" /></label>
         <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={f.smtpSecure} onChange={(e) => setF({ ...f, smtpSecure: e.target.checked })} />TLS from the start (port 465)</label>
       </div>}
       <Err err={err} />
@@ -606,7 +606,7 @@ function Finish({ go, onFinished }: StepProps & { go: (s: StepId) => void; onFin
   const label = (id: StepId) => STEPS.find(([s]) => s === id)?.[1] ?? id;
   return (
     <section className="card col">
-      <Head title="Check and finish">Finish saves the settings and starts Pilot Binder with them. You can run the setup again later to change anything.</Head>
+      <Head title="Check and finish">Finish saves the settings and starts PTR with them. You can run the setup again later to change anything.</Head>
       {stops.length === 0 && warns.length === 0 && <div className="flash ok">✓ Everything is set up and tested.</div>}
       {stops.map((p, i) => <div key={i} className="flash err"><span>✗ {p.text}</span><button className="btn link" onClick={() => go(p.step)}>{label(p.step)}</button></div>)}
       {warns.map((p, i) => <div key={i} className="flash warn"><span>⚠ {p.text}</span><button className="btn link" onClick={() => go(p.step)}>{label(p.step)}</button></div>)}
@@ -636,7 +636,7 @@ function Starting({ port }: { publicUrl: string; port: number }) {
   }, [here]);
   return (
     <div className="card col">
-      <h1>{up ? 'Pilot Binder is running' : 'Starting Pilot Binder…'}</h1>
+      <h1>{up ? 'PTR is running' : 'Starting PTR…'}</h1>
       {!up && <p className="small">Saving the settings and starting with them. If the certificate changed, the browser may ask about it again.</p>}
       {late && !up && <div className="flash warn">This is taking longer than it should. On the server, look at the newest file in the logs folder (data\logs), or open the Windows Services console and check that "Pilot Binder" is running.</div>}
       {up && <>

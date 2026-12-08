@@ -41,11 +41,11 @@ async function main() {
   applyShippedBundle(ctx.db, ctx.key, { beta: !!cfg.beta, log: (m) => console.log(m) });
   const app = await buildApp(ctx);
   const check = await ctx.docs.store.check();
-  app.log.info({ version: VERSION, storage: cfg.storage.kind, storeCheck: check, auth: cfg.authModes }, 'Pilot Binder starting');
+  app.log.info({ version: VERSION, storage: cfg.storage.kind, storeCheck: check, auth: cfg.authModes }, 'PTR starting');
   if (!check.ok) app.log.error(check, 'Document store is not reachable. Uploads will queue on the server until it is.');
   if (ctx.scanner.mode !== 'off') {
     // Prove the virus scanner runs under this service account now, rather than at a pilot's first upload.
-    await ctx.scanner.scan(Buffer.from('Pilot Binder scanner self-test'))
+    await ctx.scanner.scan(Buffer.from('PTR scanner self-test'))
       .then((r) => app.log.info({ engine: r.engine, clean: r.clean }, 'virus scanner ready'))
       .catch((e) => app.log.error(e, 'Virus scanner is not working: uploads will be refused until it is fixed.'));
   }
@@ -81,7 +81,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`Pilot Binder failed to start: ${e.message}`);
+  console.error(`PTR failed to start: ${e.message}`);
   // Straight after the setup wizard's Finish, a setting that stops the app from starting reopens the wizard (locked:
   // a new code is needed, .\pb.cmd setup-code) showing the error, instead of the service failing in a loop.
   try {

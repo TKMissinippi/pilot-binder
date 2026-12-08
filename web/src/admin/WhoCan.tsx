@@ -108,7 +108,7 @@ export function WhoCan() {
         </div>
         {!people.length && <div className="muted small" style={{ padding: 12 }}>Nobody matches.</div>}
       </section>
-      <p className="tiny muted print-only">Printed from Pilot Binder, {new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}. {people.length} {people.length === 1 ? 'person' : 'people'}.</p>
+      <p className="tiny muted print-only">Printed from PTR, {new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}. {people.length} {people.length === 1 ? 'person' : 'people'}.</p>
     </>
   );
 }

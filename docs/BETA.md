@@ -1,6 +1,6 @@
 # The hosted beta
 
-A demo copy of Pilot Binder for showing and testing, on **made-up data only**. It is not the real install, which
+A demo copy of PTR for showing and testing, on **made-up data only**. It is not the real install, which
 runs on Missinippi's own server (INSTALL.md).
 
 ## What it is
@@ -19,7 +19,7 @@ runs on Missinippi's own server (INSTALL.md).
 ## Onboarding real people with real invite emails
 
 Off unless these are set on the service's Environment page. With it on, onboarding a pilot (Library, **Onboard
-pilot**) or inviting staff (Users) with a real email address sends the real "Your Pilot Binder account" email, with
+pilot**) or inviting staff (Users) with a real email address sends the real "Your PTR account" email, with
 the link to set a password, exactly as the real install does. The new person sets a password, then signs in to the
 binder and the phone app. The made-up demo accounts (`@demo.local` and other addresses that can't be real) still get
 no real email: theirs stays in Reminders, Email log, and an invite for one shows its link on screen as before.
@@ -27,7 +27,7 @@ no real email: theirs stays in Reminders, Email log, and an invite for one shows
 | Setting | Value |
 | --- | --- |
 | `PB_BETA_ALLOW_EMAIL` | `true` |
-| `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_USER`, `PB_SMTP_PASS`, `PB_SMTP_FROM` | An SMTP mailbox to send from, for example `smtp.office365.com`, `587`, the mailbox, its password, and `Pilot Binder <that mailbox>`. Microsoft 365 needs "Authenticated SMTP" allowed for that mailbox. |
+| `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_USER`, `PB_SMTP_PASS`, `PB_SMTP_FROM` | An SMTP mailbox to send from, for example `smtp.office365.com`, `587`, the mailbox, its password, and `PTR <that mailbox>`. Microsoft 365 needs "Authenticated SMTP" allowed for that mailbox. |
 | or `PB_MAIL_FROM_GRAPH` with `PB_GRAPH_TENANT_ID`, `PB_GRAPH_CLIENT_ID`, `PB_GRAPH_CLIENT_SECRET` | Instead of SMTP: send through Microsoft Graph, as on the real server (INSTALL.md, Mail.Send for that one mailbox). |
 
 Keep in mind: a **reset wipes everyone you onboarded** along with the demo data, and the beta is still a demo
@@ -49,7 +49,7 @@ Off unless these are set on the service's Environment page. The demo data, the d
 | `PB_STORAGE` | `sharepoint`, only to test SharePoint (otherwise leave it out) |
 | `PB_GRAPH_TENANT_ID`, `PB_GRAPH_CLIENT_ID`, `PB_GRAPH_CLIENT_SECRET` | The SharePoint app registration (Sites.Selected, granted to the test site only). |
 | `PB_SHAREPOINT_SITE_ID`, `PB_SHAREPOINT_DRIVE_ID` | The **test** site and its document library. |
-| `PB_SHAREPOINT_ROOT` | Required, and must have "beta" or "test" in its name, for example `Pilot Binder beta`, so demo files never land in real binders. |
+| `PB_SHAREPOINT_ROOT` | Required, and must have "beta" or "test" in its name, for example `PTR beta`, so demo files never land in real binders. |
 
 Either half can be tested alone: Microsoft sign-in without SharePoint, or SharePoint without Microsoft sign-in.
 The banner then also says the beta is connected to Microsoft 365 for testing. The demo files are written to the

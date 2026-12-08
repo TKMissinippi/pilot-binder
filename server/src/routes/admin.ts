@@ -143,7 +143,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const ready = kind === 'invite' ? accountReadyEmail(cfg, { name, email, link, pilot: false }) : null;
     if (ready) link = ready.link;
     if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up', link };
-    const subject = kind === 'invite' ? 'Your Pilot Binder account' : 'Reset your Pilot Binder password';
+    const subject = kind === 'invite' ? 'Your PTR account' : 'Reset your PTR password';
     const body = ready ? ready.text
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
     try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})`, link }; }

@@ -30,7 +30,7 @@ function rng(seed: number) { let s = seed >>> 0 || 1; return () => ((s = (s * 11
 export async function samplePdf(f: SampleFacts): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`SAMPLE ${f.item} - ${f.pilot}`);
-  pdf.setSubject('Made-up sample document for the Pilot Binder demo. Not a real certificate.');
+  pdf.setSubject('Made-up sample document for PTR demo. Not a real certificate.');
   const page = pdf.addPage([612, 792]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -99,7 +99,7 @@ export async function samplePdf(f: SampleFacts): Promise<Buffer> {
 
   // Big watermark across the page.
   page.drawText('SAMPLE', { x: 110, y: 250, size: 130, font: bold, color: red, opacity: 0.11, rotate: degrees(32) });
-  page.drawText('Made-up person, dates and numbers for the Pilot Binder demo. This is not a real certificate.', { x: 64, y: 70, size: 9, font, color: rgb(0.4, 0.4, 0.4) });
+  page.drawText('Made-up person, dates and numbers for PTR demo. This is not a real certificate.', { x: 64, y: 70, size: 9, font, color: rgb(0.4, 0.4, 0.4) });
 
   // Specks and a faint streak, as a phone camera picks up.
   for (let i = 0; i < 40; i++) page.drawCircle({ x: 30 + r() * 550, y: 30 + r() * 740, size: 0.3 + r() * 0.9, color: rgb(0.3, 0.3, 0.3), opacity: 0.25 + r() * 0.3 });

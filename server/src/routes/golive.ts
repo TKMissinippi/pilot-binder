@@ -79,9 +79,9 @@ export async function goLiveRoutes(app: FastifyInstance) {
     g.allow(req, 'settings.manage');
     const here = path.dirname(fileURLToPath(import.meta.url));
     const f = [path.resolve(here, '../../../docs/PENTEST-SCOPE.md'), path.resolve(process.cwd(), 'docs/PENTEST-SCOPE.md')].find((p) => fs.existsSync(p));
-    if (!f) throw new HttpError(404, 'The scope document is not on this server. It is docs/PENTEST-SCOPE.md in the Pilot Binder source.');
+    if (!f) throw new HttpError(404, 'The scope document is not on this server. It is docs/PENTEST-SCOPE.md in the PTR source.');
     const text = fs.readFileSync(f, 'utf8')
       .replaceAll('{{PUBLIC_URL}}', ctx.cfg.publicUrl).replaceAll('{{SIGN_URL}}', ctx.cfg.signDoor?.url ?? '(no signing address set up)').replaceAll('{{VERSION}}', VERSION);
-    return reply.header('content-disposition', 'attachment; filename="Pilot Binder - penetration test scope.md"').type('text/markdown; charset=utf-8').send(text);
+    return reply.header('content-disposition', 'attachment; filename="PTR - penetration test scope.md"').type('text/markdown; charset=utf-8').send(text);
   });
 }

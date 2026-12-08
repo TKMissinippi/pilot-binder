@@ -13,7 +13,7 @@ export function encryptBuffer(key: Buffer, plain: Buffer): Buffer {
 }
 
 export function decryptBuffer(key: Buffer, blob: Buffer): Buffer {
-  if (blob.length < 32 || !blob.subarray(0, 4).equals(MAGIC)) throw new Error('Not an encrypted Pilot Binder file');
+  if (blob.length < 32 || !blob.subarray(0, 4).equals(MAGIC)) throw new Error('Not an encrypted PTR file');
   const iv = blob.subarray(4, 16), tag = blob.subarray(16, 32), body = blob.subarray(32);
   const d = crypto.createDecipheriv(ALG, key, iv);
   d.setAuthTag(tag);

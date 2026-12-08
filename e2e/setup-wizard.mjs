@@ -152,7 +152,7 @@ try {
   if (!envText.includes('PB_BACKUP_DIR=') || /SECRET|PASS=/.test(envText)) throw new Error(`Unexpected settings preview:\n${envText}`);
   await shot('finish');
   await page.getByRole('button', { name: /^Finish/ }).click();
-  await page.getByRole('heading', { name: 'Pilot Binder is running', exact: true }).waitFor({ timeout: 90_000 });
+  await page.getByRole('heading', { name: 'PTR is running', exact: true }).waitFor({ timeout: 90_000 });
   await shot('running');
   const h = await health();
   if (h.setup) throw new Error('The server is still in setup mode after Finish.');
