@@ -20,6 +20,7 @@ import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
+import { checkEnrolments } from './express.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
@@ -33,8 +34,8 @@ export interface ConnectionRow {
 
 export class AeroSetupError extends Error { statusCode = 400; }
 
-const SYSTEM = 'system:aerostudies';
-const MAX_CERT_TRIES = 5;
+export const SYSTEM = 'system:aerostudies';
+export const MAX_CERT_TRIES = 5;
 
 /** Where AeroStudies sends the Registrar back after the approval (GET), and where its System Callbacks call (POST). */
 export const CALLBACK_PATH = '/api/integrations/aerostudies/callback';
@@ -127,7 +128,7 @@ export function matchPeople(db: DB, key: Buffer, connectionId: number) {
 
 export interface SyncResult { ok: boolean; courses: number; seen: number; filed: number; waiting: number; error?: string; skipped?: string }
 
-async function accessFor(d: AeroDeps, c: ConnectionRow, force = false): Promise<AeroTokens> {
+export async function accessFor(d: AeroDeps, c: ConnectionRow, force = false): Promise<AeroTokens> {
   const t = decryptJson<AeroTokens | null>(d.key, c.tokens_enc, null);
   if (!t) throw new AeroError('Not approved yet.', undefined, true);
   const soon = t.expiresAt && Date.parse(t.expiresAt) - Date.now() < 2 * 60_000;
@@ -192,12 +193,21 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
 
     // A day of overlap, so a completion written late on AeroStudies' side is not missed (repeats are ignored).
     const since = c.cursor ? new Date(Date.parse(c.cursor) - 86_400_000).toISOString() : null;
-    const list = await withRetry((x) => d.adapter.listCompletions(x, { since }));
+    // If AeroStudies has no list of finished courses at any address tried, the enrolments below still work (Express
+    // is checked one assignment at a time), so the sync carries on and the page says what was missing.
+    let listNote: string | null = null;
+    const list = await withRetry((x) => d.adapter.listCompletions(x, { since })).catch((e) => {
+      if (!(e instanceof AeroError) || e.expired || e.status !== 404) throw e;
+      listNote = e.message.slice(0, 500);
+      return [] as AeroCompletion[];
+    });
     const cursor = recordSeen(db, c.id, list) ?? c.cursor;
     matchPeople(db, d.key, c.id);
-    const filed = await fileWaiting(d, c, t, Object.fromEntries(list.map((x) => [x.key, x])));
+    let filed = await fileWaiting(d, c, t, Object.fromEntries(list.map((x) => [x.key, x])));
+    // Courses the binder enrolled people in (Express), checked one by one.
+    filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
     const waiting = (db.prepare("SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state IN ('waiting_course','waiting_person','failed')").get(c.id) as { n: number }).n;
-    db.prepare('UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 1, last_error = NULL, cursor = ? WHERE id = ?').run(nowIso(), cursor, c.id);
+    db.prepare('UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 1, last_error = ?, cursor = ? WHERE id = ?').run(nowIso(), listNote, cursor, c.id);
     return { ok: true, courses: courses.length, seen: list.length, filed, waiting };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 500);
@@ -291,7 +301,10 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: 
   return filed;
 }
 
-function fileOne(d: AeroDeps, c: ConnectionRow, r: WaitingRow, pdf: Buffer | null, certNote: string) {
+/** What filing needs to know about one finished course (from the completions list, or an enrolment). */
+export type ToFile = Pick<WaitingRow, 'pilot_id' | 'item_id' | 'completed_at' | 'course' | 'module_id'>;
+
+export function fileOne(d: AeroDeps, c: ConnectionRow, r: ToFile, pdf: Buffer | null, certNote: string) {
   const { db, key, docs } = d;
   const item = db.prepare('SELECT name, section_id FROM training_items WHERE id = ?').get(r.item_id) as { name: string; section_id: number };
   const completedOn = today(new Date(r.completed_at));

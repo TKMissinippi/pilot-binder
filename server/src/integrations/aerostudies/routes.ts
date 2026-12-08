@@ -9,6 +9,7 @@ import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
+import { enrol, withdraw } from './express.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
 /** Tests swap in a stand-in here; the app always uses the real AeroStudies. */
@@ -65,7 +66,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const setup = { ...d.adapter.setup(), redirectUri: redirectUriFor(ctx.cfg.publicUrl) };
     const items = db.prepare(`SELECT i.id, i.name, s.num AS section, i.rule, i.months FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.active = 1 ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all();
     const pilots = db.prepare(`SELECT p.id, p.name FROM pilots p WHERE p.status = 'active' ORDER BY p.name`).all();
-    if (!c) return { setup, connection: null, courses: [], people: [], completions: [], items, pilots };
+    if (!c) return { setup, connection: null, courses: [], people: [], completions: [], enrolments: [], items, pilots };
     const courses = db.prepare(`SELECT k.module_id, k.name, k.status, k.number, k.active, k.item_id, i.name AS item,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'filed') AS filed,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'waiting_course') AS waiting
@@ -78,8 +79,14 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
       FROM lms_completions x LEFT JOIN lms_courses k ON k.connection_id = x.connection_id AND k.module_id = x.module_id
       LEFT JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id LEFT JOIN pilots p ON p.id = pp.pilot_id
       WHERE x.connection_id = ? ORDER BY x.updated_at DESC, x.id DESC LIMIT 300`).all(c.id);
+    // Never the token or the link: they are the pilot's own way into the course.
+    const enrolments = db.prepare(`SELECT e.id, e.pilot_id, p.name AS pilot, e.item_id, i.name AS item, e.module_id, k.name AS course, e.state, e.percent,
+      e.completed_at, e.note, e.record_id, e.created_at, e.updated_at, e.checked_at
+      FROM lms_enrolments e JOIN pilots p ON p.id = e.pilot_id JOIN training_items i ON i.id = e.item_id
+      LEFT JOIN lms_courses k ON k.connection_id = e.connection_id AND k.module_id = e.module_id
+      WHERE e.connection_id = ? ORDER BY e.state = 'enrolled' DESC, e.updated_at DESC, e.id DESC LIMIT 300`).all(c.id);
     const { client_enc: _c, tokens_enc: _t, state_hash: _s, state_user: _u, cursor: _k, ...connection } = c;
-    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, people, completions, items, pilots };
+    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve }, courses, people, completions, enrolments, items, pilots };
   });
 
   // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.
@@ -176,6 +183,44 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (x.state === 'in_progress') throw new HttpError(409, 'This course is not finished yet.');
     db.prepare("UPDATE lms_completions SET state = ?, note = ?, updated_at = ? WHERE id = ?").run(skip ? 'skipped' : 'waiting_course', skip ? 'Left out by an admin.' : null, nowIso(), id);
     g.log(req, skip ? 'aerostudies.skipped' : 'aerostudies.unskipped', 'integration', id);
+    return { ok: true };
+  });
+
+  // Enrol a pilot in an AeroStudies course (Express). Uses one AeroStudies token; a course already open is reused.
+  app.post(`${base}/enrolments`, { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const a = g.allow(req, 'settings.manage');
+    const b = z.object({ pilotId: z.number().int().positive(), moduleId: z.string().min(1).max(100) }).parse(req.body);
+    const r = await plain(() => enrol(deps(), { pilotId: b.pilotId, moduleId: b.moduleId, by: a.id }));
+    g.log(req, r.reused ? 'aerostudies.enrolment_reused' : 'aerostudies.enrolled', 'integration', r.id, { pilotId: b.pilotId, moduleId: b.moduleId });
+    return { id: r.id, reused: r.reused, hasLink: !!r.link };
+  });
+
+  app.delete(`${base}/enrolments/:id`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const id = z.coerce.number().int().positive().parse((req.params as any).id);
+    await plain(() => withdraw(deps(), id));
+    g.log(req, 'aerostudies.enrolment_withdrawn', 'integration', id);
+    return { ok: true };
+  });
+
+  // The pilot's own: start (or go back to) the AeroStudies course for one of their binder items. The answer is the
+  // link to take it at; it is only ever given to that pilot.
+  app.post('/my/courses/:itemId/start', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const pilotId = req.actor?.pilotId ?? -1;
+    const a = g.allow(req, 'pilot.view', { pilotId });
+    const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
+    if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
+    const r = await plain(() => enrol(deps(), { pilotId, itemId, by: a.id }));
+    if (!r.link) throw new HttpError(502, 'AeroStudies did not send a link to the course. Try again in a minute, or ask the office.');
+    g.log(req, r.reused ? 'aerostudies.course_reopened' : 'aerostudies.enrolled', 'integration', r.id, { pilotId, itemId });
+    return { url: r.link, course: r.course };
+  });
+
+  // The pilot is back from AeroStudies: check now, so a finished course reaches the approval queue at once.
+  app.post('/my/courses/check', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const pilotId = req.actor?.pilotId ?? -1;
+    g.allow(req, 'pilot.view', { pilotId });
+    if (db.prepare("SELECT 1 FROM lms_enrolments WHERE pilot_id = ? AND state = 'enrolled'").get(pilotId) && currentConnection(db)?.status === 'connected') syncSoon(deps(), req.log);
     return { ok: true };
   });
 

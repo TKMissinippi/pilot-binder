@@ -261,6 +261,91 @@ describe('AeroStudies connection', () => {
   });
 });
 
+describe('AeroStudies enrolments (Express, as Cirro does it)', () => {
+  async function ready(o: { queue?: boolean } = {}) {
+    const s = await setup();
+    s.aero.courses = [{ id: '501', name: 'Dangerous Goods Recurrent' }];
+    await connect(s.admin, { queue: o.queue ?? true });
+    await s.admin.put('/api/integrations/aerostudies/courses/501', { itemId: s.item });
+    await s.admin.post('/api/integrations/aerostudies/sync');
+    return s;
+  }
+
+  it('lets a pilot start the course from their binder, and puts the certificate and exam report in the approval queue when it is finished', async () => {
+    const { t, aero, pilot, item, admin } = await ready();
+    const ann = await t.login('ann@x.ca');
+    const before = (await ann.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item);
+    expect(before.course).toEqual({ name: 'Dangerous Goods Recurrent', enrolled: false, percent: 0 });
+
+    const start = await ann.post(`/api/my/courses/${item}/start`);
+    expect(start.status).toBe(200);
+    expect(start.body.url).toBe('https://ascent.example.test/student/express_learn/x-1');
+    const a = aero.assignments.get('x-1')!;
+    expect(a).toMatchObject({ firstName: 'Ann', lastName: 'Able', email: 'ann@x.ca', moduleId: '501', returnUrl: 'https://binder.test/pilot/' });
+    // Starting again goes back to the same course: no second assignment (each one uses an AeroStudies token).
+    expect((await ann.post(`/api/my/courses/${item}/start`)).body.url).toBe(start.body.url);
+    expect(aero.assignments.size).toBe(1);
+    const stored = t.db.prepare('SELECT token_enc, link_enc FROM lms_enrolments').get() as any;
+    expect(JSON.stringify(stored)).not.toContain('x-1');
+    expect(JSON.stringify((await admin.get('/api/integrations/aerostudies')).body)).not.toContain('express_learn');
+
+    // Not finished: nothing filed.
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ?').get(pilot.pid)).toEqual({ n: 0 });
+
+    aero.finish('x-1', '2026-12-08T17:30:00.000Z');
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    const rec = t.db.prepare('SELECT * FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item) as any;
+    expect(rec).toMatchObject({ status: 'pending', source: 'aerostudies', entered_by: pilot.uid, completed_on: '2026-12-08' });
+    const pdf = await t.ctx.docs.read(rec.document_id);
+    const { PDFDocument } = await import('pdf-lib');
+    expect((await PDFDocument.load(pdf!.data)).getPageCount()).toBe(2); // certificate + exam report
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    expect(page.enrolments[0]).toMatchObject({ pilot: 'Ann Able', course: 'Dangerous Goods Recurrent', state: 'filed', percent: 100, record_id: rec.id });
+    expect((await ann.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course.enrolled).toBe(false);
+
+    // Checked again: not filed twice.
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ?').get(pilot.pid)).toEqual({ n: 1 });
+  });
+
+  it('refuses a course for an item that is not the pilot\'s, and shows nothing when AeroStudies is not connected', async () => {
+    const { t, aero, item } = await setup();
+    const ann = await t.login('ann@x.ca');
+    expect((await ann.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course).toBeNull();
+    expect((await ann.post(`/api/my/courses/${item}/start`)).status).toBe(400);
+    const other = t.addItem('Something else', { section: '15', months: 12, any: [] });
+    expect((await ann.post(`/api/my/courses/${other}/start`)).body.error).toMatch(/not one of your requirements/);
+    expect(aero.assignments.size).toBe(0);
+  });
+
+  it('lets an admin enrol a pilot and withdraw the enrolment', async () => {
+    const { t, aero, other, admin } = await ready();
+    const chief = await t.login('chief@x.ca');
+    expect((await chief.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' })).status).toBe(403);
+    const r = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
+    expect(r.status).toBe(200);
+    expect(aero.assignments.get('x-1')).toMatchObject({ firstName: 'Bob', lastName: 'Baker', email: 'bob@x.ca' });
+    expect((await admin.del(`/api/integrations/aerostudies/enrolments/${r.body.id}`)).status).toBe(200);
+    expect(aero.assignments.get('x-1')!.withdrawn).toBe(true);
+    expect((t.db.prepare('SELECT state FROM lms_enrolments WHERE id = ?').get(r.body.id) as any).state).toBe('withdrawn');
+    expect((await admin.del(`/api/integrations/aerostudies/enrolments/${r.body.id}`)).status).toBe(400);
+  });
+
+  it('keeps checking enrolments when AeroStudies has no list of finished courses', async () => {
+    const { t, aero, pilot, item, admin } = await ready({ queue: false });
+    const ann = await t.login('ann@x.ca');
+    await ann.post(`/api/my/courses/${item}/start`);
+    aero.listCompletions = async () => { const { AeroError } = await import('../src/integrations/aerostudies/adapter.js'); throw new AeroError('AeroStudies has none of the addresses tried for listTraining', 404); };
+    aero.finish('x-1');
+    aero.noExam = true;
+    const s = (await admin.post('/api/integrations/aerostudies/sync')).body;
+    expect(s).toMatchObject({ ok: true, filed: 1 });
+    expect(t.db.prepare('SELECT status FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item)).toEqual({ status: 'approved' });
+    expect((await admin.get('/api/integrations/aerostudies')).body.connection.last_error).toMatch(/listTraining/);
+  });
+});
+
 describe('AeroStudies over HTTPS', () => {
   const cfg: AeroConfig = { apiId: 'api-id', baseUrl: 'https://ascent.example.test', apiUrls: ['https://ascent.example.test/api', 'https://ascent.example.test'], paths: DEFAULT_PATHS, syncMinutes: 10 };
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });

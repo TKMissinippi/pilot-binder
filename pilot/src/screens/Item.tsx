@@ -1,4 +1,5 @@
-import type { MyBinder, Sent } from '../api';
+import { useEffect, useState } from 'react';
+import { api, type BinderItem, type MyBinder, type Sent } from '../api';
 import { ResultChip, sentLine } from './Sent';
 import { navigate } from '../router';
 import { Header, STATUS_LABEL, daysText, fmt, tone } from '../ui';
@@ -46,11 +47,49 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
         </section>
       )}
       {i.documentId && <a className="btn block" href={`/api/documents/${i.documentId}`} target="_blank" rel="noopener" data-testid="view-doc">View your document</a>}
+      {i.course && i.status !== 'na' && <CourseButton item={i} />}
       {i.by === 'office'
         ? <p className="muted small" data-testid="office-files">{i.completedOn
           ? 'Filed by the office or your training captain. You see its status and dates here; the record itself stays at the office.'
           : 'The office or your training captain files this after you complete it. Nothing for you to send.'}</p>
         : binder.canUpload && i.status !== 'na' && <button className="btn primary block big" onClick={() => navigate(`/scan?item=${i.itemId}`)}>Scan and send a new document</button>}
     </div>
+  );
+}
+
+/** Opens the AeroStudies course for this item. The binder assigns it the first time (one AeroStudies token) and goes
+ *  back to the same course after that. When the pilot comes back to the app, the binder checks at once, so a finished
+ *  course reaches the office's approval queue straight away. */
+function CourseButton({ item }: { item: BinderItem }) {
+  const c = item.course!;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!c.enrolled) return;
+    const back = () => { if (document.visibilityState === 'visible') void api.post('/api/my/courses/check').catch(() => {}); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [c.enrolled]);
+  async function start() {
+    setBusy(true); setErr(null);
+    // Opened before the wait, so a phone does not block it as a pop-up.
+    const w = window.open('', '_blank');
+    try {
+      const r = await api.post<{ url: string }>(`/api/my/courses/${item.itemId}/start`);
+      if (w) { w.opener = null; w.location.href = r.url; } else window.location.href = r.url;
+    } catch (e) {
+      w?.close();
+      setErr((e as Error).message);
+    } finally { setBusy(false); }
+  }
+  return (
+    <section className="card" data-testid="course">
+      <p><b>{c.name}</b> (AeroStudies)</p>
+      <p className="muted small">{c.enrolled
+        ? `Started${c.percent ? `, ${c.percent}% done` : ''}. When you finish, your certificate goes to the office for approval by itself.`
+        : 'Take this course in AeroStudies. When you finish, your certificate goes to the office for approval by itself.'}</p>
+      <button className="btn primary block big" disabled={busy} onClick={start}>{busy ? 'Opening…' : c.enrolled ? 'Continue the course' : 'Start the course'}</button>
+      {err && <p className="flash err">{err}</p>}
+    </section>
   );
 }

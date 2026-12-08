@@ -1,6 +1,6 @@
 // An AeroStudies stand-in held in memory, for the automated tests only (the app always talks to the real one).
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { AeroError, type AeroAdapter, type AeroCompletion, type AeroCourse, type AeroTokens } from '../../src/integrations/aerostudies/adapter.js';
+import { AeroError, type AeroAdapter, type AeroCompletion, type AeroCourse, type AeroTokens, type ExpressProgress } from '../../src/integrations/aerostudies/adapter.js';
 
 export interface FakeAero extends AeroAdapter {
   courses: AeroCourse[];
@@ -10,13 +10,17 @@ export interface FakeAero extends AeroAdapter {
   expire(): void;
   failCertificates: number;
   apiIdSet: boolean;
+  /** Express assignments, by token. finish() marks one done, as if the pilot had passed the course. */
+  assignments: Map<string, { email: string; firstName: string; lastName: string; moduleId: string; returnUrl?: string; progress: ExpressProgress; withdrawn: boolean }>;
+  finish(token: string, at?: string): void;
+  noExam: boolean;
 }
 
 export function fakeAero(): FakeAero {
   let n = 0;
   let valid = new Set<string>();
   const f: FakeAero = {
-    courses: [], completions: [], calls: [], failCertificates: 0, apiIdSet: true,
+    courses: [], completions: [], calls: [], failCertificates: 0, apiIdSet: true, assignments: new Map(), noExam: false,
     setup: () => ({ apiIdSet: f.apiIdSet, clientPreset: false, baseUrl: 'https://ascent.example.test', found: {}, shapes: {} }),
     async register(o) {
       f.calls.push('register');
@@ -45,8 +49,26 @@ export function fakeAero(): FakeAero {
       if (f.failCertificates > 0) { f.failCertificates--; throw new AeroError('certificate service unavailable', 503); }
       return certificatePdf(c.name ?? c.lmsUserId, c.moduleName ?? c.moduleId, c.completedAt ?? '');
     },
+    async expressAssign(t, o) {
+      check(t); f.calls.push(`assign ${o.moduleId} ${o.email}`);
+      const token = `x-${f.assignments.size + 1}`;
+      f.assignments.set(token, { ...o, progress: { complete: false, percent: 0, completedAt: null }, withdrawn: false });
+      return { token, link: `https://ascent.example.test/student/express_learn/${token}` };
+    },
+    async expressProgress(t, token) { check(t); f.calls.push(`progress ${token}`); return { ...one(token).progress }; },
+    async expressCertificate(t, token) {
+      check(t); f.calls.push(`certificate ${token}`);
+      if (f.failCertificates > 0) { f.failCertificates--; throw new AeroError('certificate service unavailable', 503); }
+      const a = one(token);
+      return certificatePdf(`${a.firstName} ${a.lastName}`, a.moduleId, a.progress.completedAt ?? '');
+    },
+    async expressExamPdf(t, token) { check(t); f.calls.push(`exam ${token}`); return f.noExam ? null : certificatePdf('Exam report', one(token).moduleId, ''); },
+    async expressLink(t, token) { check(t); one(token); return `https://ascent.example.test/student/express_learn/${token}`; },
+    async expressWithdraw(t, token) { check(t); f.calls.push(`withdraw ${token}`); one(token).withdrawn = true; },
+    finish(token, at = new Date().toISOString()) { one(token).progress = { complete: true, percent: 100, completedAt: at }; },
     expire() { valid = new Set(); },
   };
+  function one(token: string) { const a = f.assignments.get(token); if (!a) throw new AeroError('Invalid token', 400); return a; }
   function issue(): AeroTokens {
     n++;
     valid.add(`at-${n}`);
