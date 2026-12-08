@@ -32,6 +32,9 @@ const Review = z.object({ pages: z.record(z.string().regex(/^\d{1,3}$/), z.objec
 const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(MAX_FORM_FIELDS), workflow: Workflow.optional(), review: Review.optional() });
 /** Raised whenever the way pages are read changes, so stored readings are made again. */
 const ANALYSIS_VERSION = 2;
+/** How long an offline kit stays on an iPad (web/src/offline/vault.ts), and so the oldest form it can send. */
+export const OFFLINE_DAYS = 14;
+interface OfflineNote { note: string; detail: { filledAt: string; receivedAt: string; clientId: string; olderVersion?: number; currentVersion?: number | null } }
 
 export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -334,18 +337,43 @@ export async function formRoutes(app: FastifyInstance) {
     const v = currentVersion(id);
     const p = db.prepare('SELECT * FROM pilots WHERE id = ?').get(q.pilotId) as any;
     if (!p) throw new HttpError(404, 'No such pilot');
+    return { values: prefillValues(a, JSON.parse(v.fields) as FieldDef[], p) };
+  });
+  function prefillValues(a: Actor, fields: FieldDef[], p: any) {
     // Personal details as this person may see them: hidden numbers (licence number) only in full, as on the profile.
-    const prof: Record<string, any> = ctx.policy.can(a, 'pilot.viewProfile', { pilotId: q.pilotId }) ? getProfile(key, p) : {};
+    const prof: Record<string, any> = ctx.policy.can(a, 'pilot.viewProfile', { pilotId: p.id }) ? getProfile(key, p) : {};
     const full = a.role === 'admin';
     const value: Record<string, string> = {
       'pilot.name': p.name, 'pilot.licenceType': p.licence_type ?? '', 'pilot.licenceNumber': full || !MASKED_FIELDS.has('licenceNumber') ? prof.licenceNumber ?? '' : '',
       'pilot.base': full || !MASKED_FIELDS.has('base') ? prof.base ?? '' : '', 'examiner.name': a.name, today: today(),
     };
     const out: Record<string, string> = {};
-    for (const f of JSON.parse(v.fields) as FieldDef[]) if (f.bind && value[f.bind]) out[f.key] = value[f.bind];
-    return { values: out };
+    for (const f of fields) if (f.bind && value[f.bind]) out[f.key] = value[f.bind];
+    return out;
+  }
+
+  // ---------- Filling with no signal ----------
+  // What an examiner takes onto their iPad before going where there is no signal (web/src/offline): the answers each
+  // chosen form fills in by itself for each chosen pilot. The forms, their blank PDFs and the pilots' binder items are
+  // fetched with the routes the screens already use. Each download is in the audit log: pilot details left the office.
+  app.post('/forms/offline-kit', async (req) => {
+    const a = g.allow(req, 'pilots.list');
+    if (a.role === 'pilot' || a.role === 'auditor') throw new HttpError(403, 'Check forms are filled in by examiners.');
+    const b = z.object({ pilotIds: z.array(z.number().int().positive()).min(1).max(60), templateIds: z.array(z.number().int().positive()).min(1).max(40) }).parse(req.body);
+    const pilots = [...new Set(b.pilotIds)].map((pid) => {
+      g.allow(req, 'form.sign', { pilotId: pid });
+      if (a.pilotId === pid) throw new HttpError(403, 'You cannot sign your own check.');
+      assertActivePilot(db, pid);
+      return db.prepare('SELECT * FROM pilots WHERE id = ?').get(pid) as any;
+    });
+    const versions = [...new Set(b.templateIds)].map((tid) => currentVersion(tid));
+    const prefill: Record<number, Record<number, Record<string, string>>> = {};
+    for (const p of pilots) prefill[p.id] = Object.fromEntries(versions.map((v) => [v.template_id, prefillValues(a, JSON.parse(v.fields) as FieldDef[], p)]));
+    g.log(req, 'form.offline_kit', 'user', a.id, { pilots: pilots.map((p) => p.name), forms: versions.map((v) => `${v.name} (version ${v.version})`) });
+    return { issuedAt: nowIso(), prefill };
   });
 
+  const versionOf = (templateId: number, version: number) => db.prepare('SELECT * FROM form_template_versions WHERE template_id = ? AND version = ?').get(templateId, version) as VersionRow;
   function currentVersion(templateId: number) {
     const v = db.prepare(`SELECT v.* FROM form_templates t JOIN form_template_versions v ON v.template_id = t.id AND v.version = t.current_version
       WHERE t.id = ? AND t.status = 'published'`).get(templateId) as VersionRow | undefined;
@@ -361,7 +389,6 @@ export async function formRoutes(app: FastifyInstance) {
     if (!s) throw new HttpError(404, 'No such form');
     return s;
   };
-  const versionOf = (templateId: number, version: number) => db.prepare('SELECT * FROM form_template_versions WHERE template_id = ? AND version = ?').get(templateId, version) as VersionRow;
   const fingerprint = (templateId: number, version: number, data: Record<string, unknown>) =>
     nodeCrypto.createHash('sha256').update(JSON.stringify({ templateId, version, data })).digest('hex');
 
@@ -383,7 +410,7 @@ export async function formRoutes(app: FastifyInstance) {
 
   /** The last step is signed: print the form, file it, and on a pass enter the record (approved by a countersignature). */
   /** signer: who signed the last step. Only someone with an account (actor) can approve the record by signing it. */
-  async function finalize(req: FastifyRequest, signer: { id: number | null; name: string; actor: Actor | null }, sub: SubmissionRow, t: VersionRow, wf: Workflow) {
+  async function finalize(req: FastifyRequest, signer: { id: number | null; name: string; actor: Actor | null }, sub: SubmissionRow, t: VersionRow, wf: Workflow, offline?: OfflineNote) {
     const a = signer.actor;
     const fields = JSON.parse(t.fields) as FieldDef[];
     const data = answersOf(sub);
@@ -421,7 +448,7 @@ export async function formRoutes(app: FastifyInstance) {
       let recordId: number | null = null, expiresOn: string | null = null, approved = false;
       if (result === 'pass') {
         const signedBy = signers.filter((x) => !x.candidate).map((x) => (wf.steps.length > 1 ? `${x.name} (${x.stepName})` : x.name)).join(', ');
-        const r = createRecord(db, key, { pilotId: sub.pilot_id, itemId: itemId!, completedOn, documentId: doc.id, formSubmissionId: sub.id, note: `${t.name} (version ${t.version}) signed by ${signedBy}` }, starter.id);
+        const r = createRecord(db, key, { pilotId: sub.pilot_id, itemId: itemId!, completedOn, documentId: doc.id, formSubmissionId: sub.id, note: `${t.name} (version ${t.version}) signed by ${signedBy}${offline ? `. ${offline.note}` : ''}` }, starter.id);
         recordId = r.id; expiresOn = r.expiresOn ?? null;
         db.prepare('UPDATE form_submissions SET record_id = ? WHERE id = ?').run(r.id, sub.id);
         // The countersignature is the second person's check: it approves the record if that person may approve it.
@@ -432,7 +459,7 @@ export async function formRoutes(app: FastifyInstance) {
         }
       }
       // The audit entries are saved with the change, in the same transaction.
-      audit(db, { actorId: signer.id, actorLabel: signer.actor ? signer.name : `outside signer: ${signer.name}`, action: result === 'pass' ? 'form.signed' : 'form.failed', entity: 'form_submission', entityId: sub.id, ip: req.ip, detail: { pilotId: sub.pilot_id, itemId, template: t.name, version: t.version, recordId, final: true } });
+      audit(db, { actorId: signer.id, actorLabel: signer.actor ? signer.name : `outside signer: ${signer.name}`, action: result === 'pass' ? 'form.signed' : 'form.failed', entity: 'form_submission', entityId: sub.id, ip: req.ip, detail: { pilotId: sub.pilot_id, itemId, template: t.name, version: t.version, recordId, final: true, ...(offline ? { offline: offline.detail } : {}) } });
       if (approved) g.log(req, 'record.approved', 'record', recordId!, { pilotId: sub.pilot_id, itemId, expiresOn, via: 'form countersignature', submissionId: sub.id, ...(a?.pilotId != null && a.pilotId === sub.pilot_id ? { aboutSelf: true } : {}) });
       return { submissionId: sub.id, documentId: doc.id, recordId, expiresOn, approved };
     })();
@@ -447,13 +474,47 @@ export async function formRoutes(app: FastifyInstance) {
       templateId: z.number().int(), version: z.number().int().optional(), pilotId: z.number().int(), itemId: z.number().int().nullable().optional(),
       completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), result: z.enum(['pass', 'fail']).optional(),
       data: z.record(z.string(), z.unknown()), examinerSignature: Sig, candidateSignature: Sig.nullable().optional(),
-    }).parse(req.body);
+      // Filled in with no signal and sent later (web/src/offline/outbox.ts): the form's own id, made on the iPad, and
+      // when it was signed there.
+      clientId: z.string().regex(/^[0-9a-f-]{36}$/).optional(), filledAt: z.string().datetime().optional(),
+    }).refine((x) => !x.filledAt || (x.clientId && x.version != null), 'A form filled in offline needs its id and version').parse(req.body);
     const a = g.allow(req, 'form.sign', { pilotId: b.pilotId, itemId: b.itemId ?? undefined });
     if (a.pilotId === b.pilotId) throw new HttpError(403, 'You cannot sign your own check.');
+    // Sent again (the signal dropped before the answer came back): what the first send did, never a second form.
+    if (b.clientId) {
+      const was = db.prepare('SELECT * FROM form_submissions WHERE client_id = ?').get(b.clientId) as (SubmissionRow & { status: string }) | undefined;
+      if (was) {
+        if (was.created_by !== a.id || was.pilot_id !== b.pilotId) throw new HttpError(409, 'This form was already sent by someone else.');
+        const d = answersOf(was);
+        const rec = was.record_id ? db.prepare('SELECT expires_on FROM records WHERE id = ?').get(was.record_id) as { expires_on: string | null } | undefined : undefined;
+        const wf0 = workflowOf(versionOf(was.template_id, was.template_version).workflow);
+        return { submissionId: was.id, final: was.step == null, waitingFor: was.step == null ? null : wf0.steps[was.step]?.name ?? null, recordId: was.record_id ?? null,
+          expiresOn: rec?.expires_on ?? null, documentId: d.documentId ?? null, approved: false, alreadySent: true };
+      }
+    }
     assertActivePilot(db, b.pilotId);
-    const t = currentVersion(b.templateId);
+    // Filled in offline: when it was signed. Never later than now (a few minutes allowed for the iPad's clock), and
+    // not older than an offline kit can be kept.
+    const filledAt = b.filledAt ?? null;
+    if (filledAt) {
+      const ms = Date.parse(filledAt);
+      if (ms > Date.now() + 10 * 60_000) throw new HttpError(400, "The iPad's clock is ahead: the form says it was signed later than now. Set the date and time on the iPad, then send it again.");
+      if (ms < Date.now() - OFFLINE_DAYS * 86_400_000) throw new HttpError(400, `This form was signed more than ${OFFLINE_DAYS} days ago. Fill in a new form, or file the paper copy.`);
+    }
     // A form opened before a new version was published is refused, so nobody signs answers to a form they did not see.
-    if (b.version != null && b.version !== t.version) throw new HttpError(409, `This form was updated to version ${t.version} while it was open. Open it again; your answers are not lost from the screen.`);
+    // A form signed offline was already signed on the version it showed, even if the form was updated or retired
+    // since: it is filed on that version, and the record says so for whoever approves it.
+    const latest: VersionRow | null = filledAt ? (() => { try { return currentVersion(b.templateId); } catch { return null; } })() : currentVersion(b.templateId);
+    let t = latest!;
+    if (filledAt && (!latest || b.version !== latest.version)) {
+      t = versionOf(b.templateId, b.version!);
+      if (!t) throw new HttpError(409, `Version ${b.version} of this form is not on file. Fill in the form again.`);
+    } else if (b.version != null && b.version !== t.version) throw new HttpError(409, `This form was updated to version ${t.version} while it was open. Open it again; your answers are not lost from the screen.`);
+    const older = !!filledAt && t.version !== latest?.version;
+    const offline: OfflineNote | undefined = filledAt ? {
+      note: `Filled in offline on ${filledAt.slice(0, 16).replace('T', ' ')} UTC, received ${nowIso().slice(0, 16).replace('T', ' ')} UTC${older ? `, on version ${t.version} of the form (${latest ? `version ${latest.version} is current` : 'the form has been retired since'})` : ''}`,
+      detail: { filledAt, receivedAt: nowIso(), clientId: b.clientId!, ...(older ? { olderVersion: t.version, currentVersion: latest?.version ?? null } : {}) },
+    } : undefined;
     const wf = workflowOf(t.workflow);
     const why = whyNotSign(db, ctx.policy, a, wf, { pilot_id: b.pilotId }, 0);
     if (why) throw new HttpError(403, why);
@@ -472,10 +533,10 @@ export async function formRoutes(app: FastifyInstance) {
       if ((hasOwnResult(fields) ? formResult(fields, answers) : b.result) === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
     }
     const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(b.pilotId) as { name: string };
-    const at = nowIso();
+    const at = filledAt ?? nowIso();
     const subId = db.transaction(() => {
-      const id = Number(db.prepare(`INSERT INTO form_submissions (template_id, template_version, pilot_id, data, status, step, created_by, created_at) VALUES (?,?,?,?, 'draft', 0, ?, ?)`)
-        .run(t.template_id, t.version, b.pilotId, JSON.stringify(data), a.id, at).lastInsertRowid);
+      const id = Number(db.prepare(`INSERT INTO form_submissions (template_id, template_version, pilot_id, data, status, step, created_by, created_at, client_id, filled_offline_at) VALUES (?,?,?,?, 'draft', 0, ?, ?, ?, ?)`)
+        .run(t.template_id, t.version, b.pilotId, JSON.stringify(data), a.id, nowIso(), b.clientId ?? null, filledAt).lastInsertRowid);
       const sha = fingerprint(t.template_id, t.version, data);
       addSignature(id, 0, { id: a.id, name: a.name, role: a.role, candidate: false }, examinerSig, sha, at);
       if (candidateSig) addSignature(id, 0, { id: null, name: pilot.name, role: null, candidate: true }, candidateSig, sha, at);
@@ -483,10 +544,10 @@ export async function formRoutes(app: FastifyInstance) {
       return id;
     })();
     if (wf.steps.length === 1) {
-      try { return await finalize(req, { id: a.id, name: a.name, actor: a }, subOr404(subId), t, wf); }
+      try { return await finalize(req, { id: a.id, name: a.name, actor: a }, subOr404(subId), t, wf, offline); }
       catch (e) { db.prepare('DELETE FROM form_signatures WHERE submission_id = ?').run(subId); db.prepare('DELETE FROM form_submissions WHERE id = ?').run(subId); throw e; }
     }
-    g.log(req, 'form.step_signed', 'form_submission', subId, { pilotId: b.pilotId, template: t.name, version: t.version, step: 1, stepName: wf.steps[0].name, next: wf.steps[1].name });
+    g.log(req, 'form.step_signed', 'form_submission', subId, { pilotId: b.pilotId, template: t.name, version: t.version, step: 1, stepName: wf.steps[0].name, next: wf.steps[1].name, ...(offline ? { offline: offline.detail } : {}) });
     tellCandidate(subId, b.pilotId, t, wf, 1);
     return { submissionId: subId, final: false, waitingFor: wf.steps[1].name, recordId: null, expiresOn: null };
   });
