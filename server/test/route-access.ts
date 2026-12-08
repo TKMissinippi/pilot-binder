@@ -7,7 +7,8 @@
 // call (their own binder, their profile, signing forms they are part of) goes in `pilot`; its own checks then decide
 // which pilot. Anything for the office goes in `staff`.
 export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] } = {
-  // Answered without a sign-in: sign-in itself, health checks for monitoring, and outside signers (their emailed one-time link and code).
+  // Answered without a sign-in: sign-in itself, health checks for monitoring, outside signers (their emailed one-time link and
+  // code), and AeroStudies' System Callbacks (they only start a sync).
   public: [
     'GET /healthz',
     'GET /healthz/backup',
@@ -22,6 +23,8 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/outside/code',
     'POST /api/outside/verify',
     'POST /api/outside/sign',
+    // AeroStudies' System Callbacks: a call only makes the binder sync (integrations/aerostudies/routes.ts).
+    'POST /api/integrations/aerostudies/callback',
   ],
   // Signed in as anyone, a pilot included. The route itself checks it is their own binder, form or notification.
   pilot: [
