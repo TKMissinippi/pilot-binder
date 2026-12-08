@@ -96,8 +96,8 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const pdf = await dl.createReadStream().then(async (s) => { const c: Buffer[] = []; for await (const x of s) c.push(x as Buffer); return Buffer.concat(c); });
   expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   // Past records are a separate, quieter download.
-  const [hist] = await Promise.all([page.waitForEvent('download'), page.getByTestId('history-pack').click()]);
-  expect(hist.suggestedFilename()).toMatch(/^Audit pack with history /);
+  const [histDl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('history-pack').click()]);
+  expect(histDl.suggestedFilename()).toMatch(/^Audit pack with history /);
 
   // The invite works; offboarding signs the pilot out and freezes the binder; reinstating brings it back.
   const invite = (await api.post<{ link: string }>(`/users/${(await api.get<any[]>('/users')).find((u) => u.email === email).id}/reset-password`)).link;
