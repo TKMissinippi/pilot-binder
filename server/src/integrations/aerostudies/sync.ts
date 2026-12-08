@@ -21,6 +21,7 @@ import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
 import { checkEnrolments } from './enrolments.js';
+import { itemsToFile } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
@@ -187,9 +188,9 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     const courses = await withRetry((x) => d.adapter.listCourses(x));
     const now = nowIso();
     db.transaction(() => {
-      const up = db.prepare(`INSERT INTO lms_courses (connection_id, module_id, name, status, number, active, seen_at) VALUES (?,?,?,?,?,1,?)
-        ON CONFLICT(connection_id, module_id) DO UPDATE SET name = excluded.name, status = excluded.status, number = excluded.number, active = 1, seen_at = excluded.seen_at`);
-      for (const k of courses) up.run(c.id, k.id, k.name, k.status ?? null, k.number ?? null, now);
+      const up = db.prepare(`INSERT INTO lms_courses (connection_id, module_id, name, status, number, created_on, active, seen_at) VALUES (?,?,?,?,?,?,1,?)
+        ON CONFLICT(connection_id, module_id) DO UPDATE SET name = excluded.name, status = excluded.status, number = excluded.number, created_on = COALESCE(excluded.created_on, created_on), active = 1, seen_at = excluded.seen_at`);
+      for (const k of courses) up.run(c.id, k.id, k.name, k.status ?? null, k.number ?? null, k.createdOn ?? null, now);
       if (courses.length) db.prepare('UPDATE lms_courses SET active = 0 WHERE connection_id = ? AND seen_at <> ?').run(c.id, now);
     })();
 
@@ -274,12 +275,13 @@ function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connec
   return latest;
 }
 
-interface WaitingRow { id: number; ext_key: string; lms_user_id: string; module_id: string; completed_at: string; attempts: number; pilot_id: number | null; item_id: number | null; course: string | null; person: string | null; email: string | null; pilot_status: string | null }
+interface WaitingRow { id: number; ext_key: string; lms_user_id: string; module_id: string; completed_at: string; attempts: number; pilot_id: number | null; links: number; course: string | null; person: string | null; email: string | null; pilot_status: string | null }
 
 /** Files every finished course that can be filed now. Returns how many were filed. */
 async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: Record<string, AeroCompletion>): Promise<number> {
   const { db, key, docs } = d;
-  const rows = db.prepare(`SELECT x.id, x.ext_key, x.lms_user_id, x.module_id, x.completed_at, x.attempts, pp.pilot_id, k.item_id, k.name AS course, pp.name AS person, pp.email, p.status AS pilot_status
+  const rows = db.prepare(`SELECT x.id, x.ext_key, x.lms_user_id, x.module_id, x.completed_at, x.attempts, pp.pilot_id, k.name AS course, pp.name AS person, pp.email, p.status AS pilot_status,
+      (SELECT COUNT(*) FROM lms_course_items l WHERE l.connection_id = x.connection_id AND l.module_id = x.module_id) AS links
     FROM lms_completions x
     LEFT JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id
     LEFT JOIN lms_courses k ON k.connection_id = x.connection_id AND k.module_id = x.module_id
@@ -288,9 +290,11 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: 
   const setState = db.prepare('UPDATE lms_completions SET state = ?, note = ?, updated_at = ? WHERE id = ?');
   let filed = 0;
   for (const r of rows) {
-    if (r.item_id == null) { setState.run('waiting_course', 'Choose which binder training item this course counts for.', nowIso(), r.id); continue; }
+    if (!r.links) { setState.run('waiting_course', 'Choose which binder training item this course counts for.', nowIso(), r.id); continue; }
     if (r.pilot_id == null) { setState.run('waiting_person', r.email ? `No active pilot uses ${r.email}. Choose the pilot.` : 'AeroStudies sent no e-mail for this person. Choose the pilot.', nowIso(), r.id); continue; }
     if (r.pilot_status !== 'active') { setState.run('waiting_person', 'This pilot is offboarded. Reinstate them, or choose another pilot.', nowIso(), r.id); continue; }
+    const target = itemsToFile(db, c.id, r.module_id, r.pilot_id);
+    if (!target.items.length) { setState.run('waiting_course', target.note ?? 'Choose which binder training item this course counts for.', nowIso(), r.id); continue; }
 
     // The certificate. If AeroStudies keeps failing to give one, the record is filed without it after a few tries,
     // so the binder's dates are not held up, and the note says so.
@@ -309,13 +313,12 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: 
     }
 
     try {
-      const res = db.transaction(() => { // the record and its audit entry are saved together
-        const res = fileOne(d, c, r, pdf, certNote);
-        db.prepare("UPDATE lms_completions SET state = 'filed', note = ?, record_id = ?, document_id = ?, updated_at = ? WHERE id = ?").run(res.note, res.recordId, res.documentId, nowIso(), r.id);
-        audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: r.pilot_id, itemId: r.item_id, module: r.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId } });
-        return res;
-      })();
-      if (res.documentId) void docs.flush(res.documentId).catch(() => {});
+      const res = db.transaction(() => fileAll(d, c, { ...r, items: target.items }, pdf, certNote, (res, itemId) => { // the records and their audit entries are saved together
+        audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: r.pilot_id, itemId, module: r.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId } });
+      }, (first, note) => {
+        db.prepare("UPDATE lms_completions SET state = 'filed', note = ?, record_id = ?, document_id = ?, updated_at = ? WHERE id = ?").run(note, first.recordId, first.documentId, nowIso(), r.id);
+      }))();
+      for (const id of res.documentIds) void docs.flush(id).catch(() => {});
       filed++;
     } catch (e) {
       if (!(e instanceof RecordError)) throw e;
@@ -326,7 +329,19 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: 
 }
 
 /** What filing needs to know about one finished course (from the completions list, or an enrolment). */
-export type ToFile = Pick<WaitingRow, 'pilot_id' | 'item_id' | 'completed_at' | 'course' | 'module_id'>;
+export type ToFile = Pick<WaitingRow, 'pilot_id' | 'completed_at' | 'course' | 'module_id'> & { item_id: number };
+
+type Filed = ReturnType<typeof fileOne>;
+
+/** Files one finished course against each item it counts for (one record each, with the same certificate). Call it
+ *  inside a transaction. each() runs for every record, done() once with the first record and a note for them all. */
+export function fileAll(d: AeroDeps, c: ConnectionRow, r: Omit<ToFile, 'item_id'> & { items: number[] }, pdf: Buffer | null, certNote: string,
+  each: (res: Filed, itemId: number) => void, done: (first: Filed, note: string) => void) {
+  const all = r.items.map((itemId) => { const res = fileOne(d, c, { ...r, item_id: itemId }, pdf, certNote); each(res, itemId); return { res, itemId }; });
+  const note = all.length === 1 ? all[0].res.note : all.map(({ res, itemId }) => `${(d.db.prepare('SELECT name FROM training_items WHERE id = ?').get(itemId) as { name: string }).name}: ${res.note}`).join(' ');
+  done(all[0].res, note);
+  return { first: all[0].res, documentIds: all.map((x) => x.res.documentId).filter((x): x is number => x != null) };
+}
 
 export function fileOne(d: AeroDeps, c: ConnectionRow, r: ToFile, pdf: Buffer | null, certNote: string) {
   const { db, key, docs } = d;

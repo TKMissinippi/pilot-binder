@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { AeroCourses, type Course, type Suggestion } from './AeroCourses';
 
 interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; syncMinutes?: number }
 interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number }
-interface Course { module_id: string; name: string; status: string | null; number: string | null; active: number; item_id: number | null; item: string | null; filed: number; waiting: number }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
 interface Enrolment { id: number; pilot_id: number; pilot: string; item_id: number; item: string; module_id: string; course: string | null; state: 'enrolled' | 'filed' | 'withdrawn' | 'failed'; percent: number; completed_at: string | null; note: string | null; record_id: number | null; created_at: string; checked_at: string | null }
-interface Data { setup: Setup; connection: Connection | null; courses: Course[]; people: Person[]; completions: Completion[]; enrolments?: Enrolment[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
+interface Data { setup: Setup; connection: Connection | null; courses: Course[]; suggestions?: Suggestion[]; people: Person[]; completions: Completion[]; enrolments?: Enrolment[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
 
 const ENROLLED: Record<Enrolment['state'], [string, string]> = {
   enrolled: ['Taking it', 'b-on_file'], filed: ['In the binder', 'b-current'], withdrawn: ['Withdrawn', 'b-on_file'], failed: ['Could not file', 'b-expired'],
@@ -41,8 +41,9 @@ export function Integrations() {
   }, []);
 
   if (!d.data) return <Loading error={d.error} />;
-  const { setup, connection: c, courses, people, completions, items, pilots, enrolments = [] } = d.data;
-  const enrollable = courses.filter((k) => k.active && k.item_id != null);
+  const { setup, connection: c, courses, suggestions = [], people, completions, items, pilots, enrolments = [] } = d.data;
+  const enrollable = courses.filter((k) => k.active && k.item_ids.length > 0);
+  const itemNames = new Map(items.map((i) => [i.id, i.name]));
   const act = async (f: () => Promise<unknown>, msg?: string) => { const r = await run(f); if (r !== undefined) { if (msg) setFlash(msg); d.reload(); } return r; };
   const sync = async () => {
     const r = await run(() => api.post<{ ok: boolean; courses: number; seen: number; filed: number; waiting: number; error?: string; skipped?: string }>('/integrations/aerostudies/sync'));
@@ -121,25 +122,7 @@ export function Integrations() {
         </section>
       )}
 
-      {c && courses.length > 0 && (
-        <section className="card col">
-          <h2>Courses</h2>
-          <div className="small muted">Choose which binder training item each AeroStudies course counts for. The expiry comes from that item's rule (for example recurrent, 12 months), not from AeroStudies. Only courses published in AeroStudies are listed (drafts and archived ones are left out). Courses left on "Not used" are ignored.</div>
-          <table className="list">
-            <thead><tr><th>AeroStudies course</th><th>Counts for</th><th>Filed</th></tr></thead>
-            <tbody>{courses.map((k) => (
-              <tr key={k.module_id}>
-                <td>{k.name}<div className="tiny muted">{[k.number, k.status, !k.active && 'not published in AeroStudies any more'].filter(Boolean).join(' · ')}</div>{k.waiting > 0 && <div className="tiny warn-text">{k.waiting} finished, waiting for this choice</div>}</td>
-                <td><select aria-label={`Training item for ${k.name}`} value={k.item_id ?? ''} disabled={busy} onChange={(e) => act(() => api.put(`/integrations/aerostudies/courses/${encodeURIComponent(k.module_id)}`, { itemId: e.target.value ? Number(e.target.value) : null }), 'Saved. Sync now to file anything that was waiting.')} style={{ minHeight: 38, maxWidth: 360 }}>
-                  <option value="">Not used</option>
-                  {items.map((i) => <option key={i.id} value={i.id}>{i.section} · {i.name}</option>)}
-                </select></td>
-                <td className="small">{k.filed}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </section>
-      )}
+      {c && courses.length > 0 && <AeroCourses courses={courses} suggestions={suggestions} items={items} busy={busy} run={run} done={(m) => { setFlash(m); d.reload(); }} />}
 
       {c && people.length > 0 && (
         <section className="card col">
@@ -172,7 +155,7 @@ export function Integrations() {
               </select>
               <select aria-label="Course to enrol in" value={enrolCourse} onChange={(e) => setEnrolCourse(e.target.value)} style={{ minHeight: 38, maxWidth: 360 }}>
                 <option value="">Choose a course</option>
-                {enrollable.map((k) => <option key={k.module_id} value={k.module_id}>{k.name} ({k.item})</option>)}
+                {enrollable.map((k) => <option key={k.module_id} value={k.module_id}>{k.name} ({k.item_ids.map((i) => itemNames.get(i)).join(', ')})</option>)}
               </select>
               <button className="btn primary" disabled={busy || !enrolPilot || !enrolCourse} onClick={async () => {
                 const r = await run(() => api.post<{ reused: boolean }>('/integrations/aerostudies/enrolments', { pilotId: Number(enrolPilot), moduleId: enrolCourse }));

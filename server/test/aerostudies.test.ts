@@ -467,3 +467,113 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     expect(toIso('2026-11-27T21:00:23Z')).toBe('2026-11-27T21:00:23.000Z');
   });
 });
+
+describe('AeroStudies course links', () => {
+  async function linked() {
+    const s = await setup();
+    const be20 = s.t.addItem('BE20 MEL course certificate', { section: '15', months: 12, any: ['BE20'] });
+    const c208 = s.t.addItem('C208B MEL course certificate', { section: '15', months: 12, any: ['C208B'] });
+    syncAllPilots(s.t.db, 'test');
+    return { ...s, be20, c208 };
+  }
+
+  it('files a course that counts for several items only against the ones the pilot holds', async () => {
+    const { t, aero, pilot, admin, be20, c208 } = await linked();
+    aero.courses = [{ id: '601', name: 'MEL 2026' }];
+    await connect(admin);
+    expect((await admin.put('/api/integrations/aerostudies/courses/601', { itemIds: [be20, c208] })).status).toBe(200);
+    done(aero, { user: '77', email: 'ann@x.ca', module: '601', at: '2026-11-27T21:00:23.000Z' });
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare('SELECT item_id FROM records WHERE pilot_id = ? AND source = ?').all(pilot.pid, 'aerostudies')).toEqual([{ item_id: be20 }]);
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    expect(page.courses.find((k: any) => k.module_id === '601').item_ids).toEqual([be20, c208]);
+    // Not used: no links, and nothing more is filed.
+    expect((await admin.put('/api/integrations/aerostudies/courses/601', { itemIds: [] })).status).toBe(200);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM lms_course_items').get()).toEqual({ n: 0 });
+  });
+
+  it('waits, and says why, when the pilot holds none of the items a course counts for', async () => {
+    const { t, aero, admin, c208 } = await linked();
+    const other = t.addItem('C550 MEL course certificate', { section: '15', months: 12, any: ['C208B'] });
+    aero.courses = [{ id: '601', name: 'MEL 2026' }];
+    await connect(admin);
+    await admin.put('/api/integrations/aerostudies/courses/601', { itemIds: [c208, other] });
+    done(aero, { user: '77', email: 'ann@x.ca', module: '601', at: '2026-11-27T21:00:23.000Z' });
+    await admin.post('/api/integrations/aerostudies/sync');
+    const x = t.db.prepare('SELECT state, note FROM lms_completions').get() as any;
+    expect(x.state).toBe('waiting_course');
+    expect(x.note).toMatch(/none of them is on this pilot's requirements/);
+  });
+
+  it('gives a pilot the newest course when several count for one item', async () => {
+    const { t, aero, item, admin } = await setup();
+    aero.courses = [
+      { id: '700', name: 'Dangerous Goods 2025', createdOn: '2025-01-10' },
+      { id: '650', name: 'Dangerous Goods 2026', createdOn: '2026-01-10' },
+    ];
+    await connect(admin, { queue: true });
+    await admin.post('/api/integrations/aerostudies/sync');
+    await admin.post('/api/integrations/aerostudies/courses/links', { add: [{ moduleId: '700', itemId: item }, { moduleId: '650', itemId: item }] });
+    const ann = await t.login('ann@x.ca');
+    expect((await ann.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course.name).toBe('Dangerous Goods 2026');
+    expect((await ann.post(`/api/my/courses/${item}/start`)).status).toBe(200);
+    expect([...aero.assignments.values()][0].moduleId).toBe('650');
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    expect(page.courses.find((k: any) => k.module_id === '650').given_for).toEqual([item]);
+    expect(page.courses.find((k: any) => k.module_id === '700').older_for).toEqual([item]);
+  });
+
+  it('suggests a new version of a linked course for the same items', async () => {
+    const { aero, admin, be20, c208 } = await linked();
+    aero.courses = [{ id: '601', name: 'MEL 2026' }, { id: '602', name: 'MEL 2027 (Eff. 01/27)' }, { id: '603', name: 'MEL Recurrent 2027' }];
+    await connect(admin);
+    await admin.put('/api/integrations/aerostudies/courses/601', { itemIds: [be20, c208] });
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    expect(page.suggestions.map((x: any) => [x.moduleId, x.itemId, x.why])).toEqual([['602', be20, 'version'], ['602', c208, 'version']]);
+    expect((await admin.post('/api/integrations/aerostudies/courses/links', { add: page.suggestions.map((x: any) => ({ moduleId: x.moduleId, itemId: x.itemId })) })).body.added).toBe(2);
+    expect((await admin.get('/api/integrations/aerostudies')).body.suggestions).toEqual([]);
+  });
+
+  it('suggests links from the Training Master and changes nothing until they are accepted', async () => {
+    const { t, aero, admin, be20, c208, item } = await linked();
+    aero.courses = [{ id: '601', name: 'MEL 2026' }, { id: '610', name: 'Dangerous Goods' }, { id: '611', name: 'Old archived thing' }];
+    await connect(admin);
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Online vs off-line');
+    ws.addRow([]);
+    ws.addRow(['Online vs off-line training']);
+    ws.addRow(['PTR section', 'Required item', 'Applies to', 'Validity', 'Delivery', 'Aerostudies module – initial', 'Aerostudies module – recurrent', 'Other module', 'Other module 2', 'Notes']);
+    ws.addRow(['15', 'BE20 MEL course certificate', '', '', 'Online module', 'MEL 2026', 'MEL Recurrent 2026']);
+    ws.addRow(['15', 'c208b mel course  certificate', '', '', 'Online module', 'MEL 2026']);
+    ws.addRow(['15', 'Dangerous Goods', '', '', 'Online module', 'Dangerous Goods', '—']);
+    ws.addRow(['15', 'Not in the binder', '', '', 'Online module', 'MEL 2026']);
+    ws.addRow(['15', 'Survival', '', '', 'Off-line', '']);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const r = await admin.upload('/api/integrations/aerostudies/courses/suggest', buf, 'Training Master.xlsx');
+    expect(r.status).toBe(200);
+    expect(r.body.suggestions.map((x: any) => [x.moduleId, x.itemId])).toEqual([['601', be20], ['601', c208], ['610', item]]);
+    expect(r.body.itemsNotFound).toEqual(['Not in the binder']);
+    expect(r.body.modulesNotFound).toEqual(['MEL Recurrent 2026']);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM lms_course_items').get()).toEqual({ n: 0 });
+    await admin.post('/api/integrations/aerostudies/courses/links', { add: r.body.suggestions.map((x: any) => ({ moduleId: x.moduleId, itemId: x.itemId })) });
+    expect(t.db.prepare('SELECT COUNT(*) n FROM lms_course_items').get()).toEqual({ n: 3 });
+    const again = await admin.upload('/api/integrations/aerostudies/courses/suggest', buf, 'Training Master.xlsx');
+    expect(again.body.suggestions).toEqual([]);
+    expect(again.body.alreadyLinked).toBe(3);
+    expect((await admin.upload('/api/integrations/aerostudies/courses/suggest', Buffer.from('nope'), 'x.xlsx')).status).toBe(400);
+  });
+});
+
+describe('AeroStudies tables', () => {
+  it('moves the old one-item links over, and runs again safely after the beta reset empties settings', async () => {
+    const { t, aero, admin, item } = await setup();
+    aero.courses = [{ id: '501', name: 'Dangerous Goods' }];
+    await connect(admin);
+    const { ensureLmsSchema } = await import('../src/integrations/aerostudies/schema.js');
+    t.db.prepare("UPDATE lms_courses SET item_id = ? WHERE module_id = '501'").run(item);
+    t.db.prepare("DELETE FROM settings WHERE key = 'aerostudies.schema'").run();
+    expect(() => ensureLmsSchema(t.db)).not.toThrow();
+    expect(t.db.prepare('SELECT module_id, item_id FROM lms_course_items').all()).toEqual([{ module_id: '501', item_id: item }]);
+  });
+});

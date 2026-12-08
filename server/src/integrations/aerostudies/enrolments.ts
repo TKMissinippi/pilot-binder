@@ -16,7 +16,8 @@ import { audit } from '../../security/audit.js';
 import { RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { AeroError, type AeroTokens } from './adapter.js';
-import { accessFor, currentConnection, fileOne, AeroSetupError, SYSTEM, MAX_CERT_TRIES, type AeroDeps, type ConnectionRow } from './sync.js';
+import { courseItems, itemsToFile, newestCourseFor, OLDEST } from './links.js';
+import { accessFor, currentConnection, fileAll, AeroSetupError, SYSTEM, MAX_CERT_TRIES, type AeroDeps, type ConnectionRow } from './sync.js';
 
 export interface EnrolmentRow {
   id: number; connection_id: number; pilot_id: number; item_id: number; module_id: string; token_enc: string; link_enc: string | null;
@@ -39,10 +40,18 @@ function connected(db: DB): ConnectionRow {
   return c;
 }
 
-/** The AeroStudies course that counts for a binder item (the one an admin matched; the first by name if several). */
-function courseFor(db: DB, connectionId: number, o: { itemId?: number; moduleId?: string }) {
-  if (o.moduleId) return db.prepare('SELECT module_id, name, item_id FROM lms_courses WHERE connection_id = ? AND module_id = ? AND active = 1').get(connectionId, o.moduleId) as { module_id: string; name: string; item_id: number | null } | undefined;
-  return db.prepare('SELECT module_id, name, item_id FROM lms_courses WHERE connection_id = ? AND item_id = ? AND active = 1 ORDER BY name, module_id LIMIT 1').get(connectionId, o.itemId) as { module_id: string; name: string; item_id: number | null } | undefined;
+/** The course to enrol in, and the item it is for. For an item: the newest published course that counts for it. For
+ *  a course (an admin's choice): the item it counts for, or of several, the first one on the pilot's requirements. */
+function courseFor(db: DB, connectionId: number, o: { itemId?: number; moduleId?: string; pilotId: number }): { module_id: string; name: string; item_id: number | null } | undefined {
+  if (o.moduleId) {
+    const k = db.prepare('SELECT module_id, name FROM lms_courses WHERE connection_id = ? AND module_id = ? AND active = 1').get(connectionId, o.moduleId) as { module_id: string; name: string } | undefined;
+    if (!k) return undefined;
+    const linked = courseItems(db, connectionId, k.module_id);
+    const held = itemsToFile(db, connectionId, k.module_id, o.pilotId).items;
+    return { ...k, item_id: held[0] ?? linked[0] ?? null };
+  }
+  const k = newestCourseFor(db, connectionId, o.itemId!);
+  return k && { ...k, item_id: o.itemId! };
 }
 
 /** The open enrolment of a pilot for an item, if there is one. */
@@ -144,13 +153,14 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
     }
 
     try {
-      const res = db.transaction(() => {
-        const res = fileOne(d, c, { pilot_id: e.pilot_id, item_id: e.item_id, completed_at: progress.completedAt ?? nowIso(), course: e.course, module_id: e.module_id }, pdf, certNote);
-        db.prepare("UPDATE lms_enrolments SET state = 'filed', note = ?, record_id = ?, updated_at = ? WHERE id = ?").run(res.note, res.recordId, nowIso(), e.id);
-        audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: e.pilot_id, itemId: e.item_id, module: e.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId, enrolment: e.id } });
-        return res;
-      })();
-      if (res.documentId) void docs.flush(res.documentId).catch(() => {});
+      // The item the pilot started it from, and any other item the course counts for that they hold.
+      const items = [...new Set([e.item_id, ...itemsToFile(db, c.id, e.module_id, e.pilot_id).items])];
+      const res = db.transaction(() => fileAll(d, c, { pilot_id: e.pilot_id, items, completed_at: progress.completedAt ?? nowIso(), course: e.course, module_id: e.module_id }, pdf, certNote, (res, itemId) => {
+        audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: e.pilot_id, itemId, module: e.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId, enrolment: e.id } });
+      }, (first, note) => {
+        db.prepare("UPDATE lms_enrolments SET state = 'filed', note = ?, record_id = ?, updated_at = ? WHERE id = ?").run(note, first.recordId, nowIso(), e.id);
+      }))();
+      for (const id of res.documentIds) void docs.flush(id).catch(() => {});
       filed++;
     } catch (err) {
       if (!(err instanceof RecordError)) throw err;
@@ -166,7 +176,9 @@ export function coursesFor(db: DB, pilotId: number): Map<number, { name: string;
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_enrolments'").get()) return out;
   const c = currentConnection(db);
   if (!c || c.status !== 'connected') return out;
-  const courses = db.prepare('SELECT item_id, name FROM lms_courses WHERE connection_id = ? AND active = 1 AND item_id IS NOT NULL ORDER BY name DESC, module_id DESC').all(c.id) as { item_id: number; name: string }[];
+  // Oldest first, so the newest course for each item is the one left in the map.
+  const courses = db.prepare(`SELECT l.item_id, k.name FROM lms_courses k JOIN lms_course_items l ON l.connection_id = k.connection_id AND l.module_id = k.module_id
+    WHERE k.connection_id = ? AND k.active = 1 ORDER BY ${OLDEST}`).all(c.id) as { item_id: number; name: string }[];
   for (const k of courses) out.set(k.item_id, { name: k.name, enrolled: false, percent: 0 });
   const open = db.prepare("SELECT item_id, percent FROM lms_enrolments WHERE connection_id = ? AND pilot_id = ? AND state = 'enrolled'").all(c.id, pilotId) as { item_id: number; percent: number }[];
   for (const e of open) { const k = out.get(e.item_id); if (k) { k.enrolled = true; k.percent = e.percent; } }

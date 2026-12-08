@@ -22,7 +22,7 @@
 export interface AeroTokens { accessToken: string; refreshToken?: string | null; expiresAt?: string | null }
 export interface AeroClient { clientId: string; clientSecret: string }
 export interface AeroPerson { id: string; email: string | null; name: string | null }
-export interface AeroCourse { id: string; name: string; status?: string | null; number?: string | null }
+export interface AeroCourse { id: string; name: string; status?: string | null; number?: string | null; createdOn?: string | null }
 export interface AeroCompletion {
   key: string;                 // stable id for this person + course attempt
   lmsUserId: string;
@@ -146,7 +146,9 @@ export function readCourse(c: any): AeroCourse | null {
   const id = pick(src, 'courseID', 'courseId', 'id', 'moduleId', 'module_id');
   const name = pick(src, 'course_name', 'name', 'title');
   if (id == null || !name) return null;
-  return { id: String(id), name: String(name), status: pick(src, 'status') != null ? String(pick(src, 'status')) : null, number: pick(src, 'number', 'course_number') != null ? String(pick(src, 'number', 'course_number')) : null };
+  const made = pick(src, 'date_created', 'created_at', 'dateCreated');
+  const createdOn = made != null && /^\d{4}-\d{2}-\d{2}/.test(String(made)) ? String(made).slice(0, 10) : null;
+  return { id: String(id), name: String(name), status: pick(src, 'status') != null ? String(pick(src, 'status')) : null, number: pick(src, 'number', 'course_number') != null ? String(pick(src, 'number', 'course_number')) : null, createdOn };
 }
 
 export function readCompletion(r: any): AeroCompletion | null {
