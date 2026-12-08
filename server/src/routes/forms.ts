@@ -16,6 +16,7 @@ import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, MAX_FORM_FIELDS, FormPdfErr
 import { checkPages, coverageProblems, softPages, sameBox, type PageSeen, type Review as PageReviews } from '../lib/formCoverage.js';
 import { brandFor } from '../lib/branding.js';
 import { assertActivePilot, createRecord, decideRecord, previewExpiry } from '../lib/records.js';
+import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { Workflow, workflowOf, defaultWorkflow, checkWorkflow, whyNotSign, whoMatches, mayView, mayBringOutsider, liveSignatures, stepOf, type SubmissionRow } from '../lib/formFlow.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { hatFor, type Actor } from '../security/permissions.js';
@@ -36,6 +37,7 @@ export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
   const { db, key } = ctx;
   const g = guard(ctx);
+  const notices = makeApprovalNotices(db, ctx.policy, ctx.cfg.publicUrl);
 
   const templateOr404 = (id: number) => {
     const t = db.prepare('SELECT * FROM form_templates WHERE id = ?').get(id) as TemplateRow | undefined;
@@ -574,12 +576,23 @@ export async function formRoutes(app: FastifyInstance) {
    *  then on to the next step, or the form is final. Nothing is half-done if filing fails. */
   /** When a form reaches the pilot's own step, a reminder in their app (and on their phone, if they turned that on). */
   function tellCandidate(subId: number, pilotId: number, t: { name: string }, wf: Workflow, step: number) {
+    tellSigners(subId, pilotId, t, wf, step);
     if (!wf.steps[step]?.who.candidate) return;
     const u = db.prepare(`SELECT u.id, u.email FROM pilots p JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE p.id = ?`).get(pilotId) as { id: number; email: string } | undefined;
     if (!u) return;
     db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,'app',?,?,?,?,'delivered')`)
       .run(u.id, u.email, `Please sign: ${t.name}`, `Your ${t.name} is waiting for your signature (step ${step + 1}, ${wf.steps[step].name}). Open My Binder and tap Forms to sign.`,
         `form:${subId}:${step}:${Date.now()}`, nowIso());
+  }
+
+  /** When a form reaches a staff step (a countersignature, say), the people who can sign it are told. */
+  function tellSigners(subId: number, pilotId: number, t: { name: string }, wf: Workflow, step: number) {
+    const s = wf.steps[step];
+    if (!s || s.who.candidate || s.who.outside) return;
+    const sub = subOr404(subId);
+    const pilot = (db.prepare('SELECT name FROM pilots WHERE id = ?').get(pilotId) as { name: string }).name;
+    const who = notices.staffActors().filter((a) => !whyNotSign(db, ctx.policy, a, wf, sub, step)).map((a) => a.id);
+    notices.formWaiting(subId, step, s.name, t.name, pilot, who);
   }
 
   async function signStep(req: FastifyRequest, o: {
@@ -611,11 +624,17 @@ export async function formRoutes(app: FastifyInstance) {
     })();
     // The pilot's "Please sign" reminder for this step is done with once the step is signed.
     db.prepare("UPDATE notifications SET read_at = ? WHERE channel = 'app' AND read_at IS NULL AND dedupe_key LIKE ?").run(at, `form:${id}:${step}:%`);
+    notices.formStepDone(id, step);
     const label = o.who.role === 'outside' ? `outside signer: ${o.who.name}${o.who.witnessId ? ` (in person, witnessed by ${a?.name})` : ' (by invitation)'}` : o.who.name;
     audit(db, { actorId: o.who.id ?? o.who.witnessId ?? null, actorLabel: label, action: 'form.step_signed', entity: 'form_submission', entityId: id, ip: req.ip,
       detail: { pilotId: sub.pilot_id, template: t.name, step: step + 1, stepName: wf.steps[step].name, ...(last ? { last: true } : { next: wf.steps[step + 1].name }) } });
     if (!last) { tellCandidate(id, sub.pilot_id, t, wf, step + 1); return { submissionId: id, final: false, waitingFor: wf.steps[step + 1].name, recordId: null, expiresOn: null }; }
-    try { return await finalize(req, { id: o.who.id, name: o.who.name, actor: o.who.id != null ? a : null }, { ...sub, data: JSON.stringify(data) }, t, wf); }
+    try {
+      const done = await finalize(req, { id: o.who.id, name: o.who.name, actor: o.who.id != null ? a : null }, { ...sub, data: JSON.stringify(data) }, t, wf);
+      // Approved by the countersignature: the examiner who started it and the pilot hear the result.
+      if (done.approved && done.recordId != null) notices.recordDecided(done.recordId);
+      return done;
+    }
     catch (e) {
       // Nothing is half-filed: the signature just added is taken back and the form waits at this step again.
       db.prepare("UPDATE form_signatures SET withdrawn_at = ?, withdrawn_by = ?, withdrawn_reason = 'Filing failed' WHERE submission_id = ? AND step = ? AND withdrawn_at IS NULL").run(nowIso(), a?.id ?? null, id, step);
@@ -642,6 +661,10 @@ export async function formRoutes(app: FastifyInstance) {
       db.prepare('UPDATE form_submissions SET step = ?, sent_back = ? WHERE id = ?').run(back, `${a.name}: ${b.reason}`, id);
       db.prepare('UPDATE form_invites SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL').run(nowIso(), id);
     })();
+    notices.formStepDone(id, sub.step);
+    notices.formSentBack(id, back, t.name, (db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string }).name, a.id, a.name, b.reason);
+    // Back on the pilot's own step: their "Please sign" again. A staff step: the signers were just told above.
+    if (wf.steps[back]?.who.candidate) tellCandidate(id, sub.pilot_id, t, wf, back);
     g.log(req, 'form.sent_back', 'form_submission', id, { pilotId: sub.pilot_id, template: t.name, toStep: back + 1, stepName: wf.steps[back].name, reason: b.reason });
     return { step: back, waitingFor: wf.steps[back].name };
   });

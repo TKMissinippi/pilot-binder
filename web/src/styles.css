@@ -516,3 +516,11 @@ select.set-input { width: 170px; }
   .set-row { padding: 12px 16px; gap: 12px; } .set-card h2 { padding: 12px 16px 10px; }
   .set-num { grid-template-columns: 72px 72px; } .set-num input { width: 72px; } select.set-input { width: 140px; }
 }
+
+/* Notifications (admin/Notices.tsx) */
+.notice-list { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 8px; max-width: 760px; }
+.notice-list button { width: 100%; text-align: left; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line, #E4E7EC); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; color: inherit; }
+.notice-list li.unread button { border-color: #84ADFF; background: #F5F8FF; }
+.notice-list b { display: flex; gap: 8px; align-items: center; } .notice-list .dot { background: #2E6BE6; }
+.notice-list .notice-body { white-space: pre-line; overflow-wrap: anywhere; }
+.tab-count { margin-left: 8px; font-size: 12px; font-weight: 700; background: #2E6BE6; color: #fff; border-radius: 10px; padding: 1px 8px; }

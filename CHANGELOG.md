@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (approval notices, Taiyo, 8 December)
+- **Approvers hear what lands in the queue.** Uploads from pilots, records entered by the office, signed check forms, back-scanned pages and personal-detail changes: once a minute, each person who can approve them gets one notice listing what is new ("2 new items waiting for your approval"), in the app and by email. Nobody is told about their own entry.
+- **The sender hears the result.** When something is approved or sent back, the person who sent it in and the pilot whose binder it is are told: approved and valid until when, or sent back with the reason. A pilot's notice names the item and the result only, never what the document says. The countersignature that approves a check form, and a personal-detail change approved or not, are told the same way.
+- **Check forms.** When a form reaches a staff step (a Chief Pilot countersignature, say), the people who can sign it are told; when a form is sent back, the people who signed that step are told why. These are marked done once the step is signed.
+- **Notifications page for staff** (menu, with an unread count), with approvals and forms kept apart from expiry reminders. In the pilot app the results show under Reminders and on the phone when notifications are on; tapping one opens what was sent.
+- Two switches under Admin settings, Training and reminders: email approvers, email senders. The notices always show in the app. Without email set up nothing is counted as a failed email.
+
 ### Changed (audit pack laid out like the binder, Taiyo, 8 December)
 - **The audit pack follows the binder.** Sections come in the company's binder order (Admin tools, Binder layout), each opening with a divider page that lists its items with their status and page. Under each item: its record and full history, then its documents, the current one first, then any waiting for approval, then older versions from newest to oldest (by the date they were done, not the order they were entered). The documents used to be appended at the end, item by item in alphabetical order, each behind its own half-page title.
 - **Easy to find your way in.** A contents page lists every section and item with its status, expiry, number of documents and page number, and each line is a link. Every page is numbered ("page 27 of 77"), every document page is labelled at its foot with the pilot, section, item and version, and the PDF opens with bookmarks for every section, item and document.

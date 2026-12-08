@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
-interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string }
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; emailApproversQueue: boolean; emailSendersResults: boolean }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
 type Tone = 'warn' | 'bad' | null;
@@ -52,6 +52,9 @@ const BLOCKS: Partial<Record<SectionId, Block[]>> = {
     { kind: 'switch', k: 'autoSync', label: 'Auto-sync training when tags change', help: 'On: assign and archive straight away. Off: preview first, then sync from the binder.' },
     { kind: 'number', k: 'renewalWindowDays', label: 'Renew early without losing time', help: 'Training renewed this close to its due date keeps its anniversary.', min: 0, max: 365, unit: 'days' },
     { kind: 'hour', k: 'reminderHour', label: 'Send reminders at' },
+  ] }, { title: 'Approval notices', rows: [
+    { kind: 'switch', k: 'emailApproversQueue', label: 'Email approvers when something new waits for them', help: 'Uploads, signed check forms and personal-detail changes, and forms waiting for a signature. Always shown under Notifications in the app.' },
+    { kind: 'switch', k: 'emailSendersResults', label: 'Email people the result of what they sent in', help: 'Approved, or sent back with the reason. Pilots are told the item and the result only. Always shown in the app.' },
   ] }],
   backups: [{ title: 'Schedule', rows: [
     { kind: 'hour', k: 'backupHour', label: 'Nightly backup at' },

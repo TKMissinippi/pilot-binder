@@ -521,4 +521,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_files ADD COLUMN analysis TEXT;
   ALTER TABLE form_templates ADD COLUMN review TEXT;
   `,
+  // 26: where a notice opens when tapped (lib/approvalNotices.ts): /sent/r<record id> for a result, /approvals, /signing.
+  // The queue is announced from here on: what was already waiting at the upgrade is not announced all at once.
+  `
+  ALTER TABLE notifications ADD COLUMN link TEXT;
+  INSERT OR IGNORE INTO settings (key, value) SELECT 'notices.queue', json_object('record', (SELECT COALESCE(MAX(id), 0) FROM records), 'profile', (SELECT COALESCE(MAX(id), 0) FROM profile_changes));
+  `,
 ];

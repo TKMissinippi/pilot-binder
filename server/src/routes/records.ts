@@ -10,6 +10,7 @@ import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDat
 import { hatFor, type Actor } from '../security/permissions.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 import { suppliedByOf } from '../lib/binder.js';
+import { makeApprovalNotices } from '../lib/approvalNotices.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const RecordBody = z.object({
@@ -22,6 +23,7 @@ export async function recordRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
   const { db, key } = ctx;
   const g = guard(ctx);
+  const notices = makeApprovalNotices(db, ctx.policy, ctx.cfg.publicUrl);
 
   /** Attaching an existing document needs the same permission as opening it, so nobody reaches a document (or the
    *  text read from it) by attaching it to a record of an item they cover. */
@@ -75,6 +77,7 @@ export async function recordRoutes(app: FastifyInstance) {
     })();
     if (out.fixed?.changed.length) g.log(req, 'record.date_corrected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, changed: out.fixed.changed, before: out.fixed.before, expiresOn: out.fixed.expiresOn });
     const expiresOn = out.fixed?.changed.length ? out.fixed.expiresOn : out.refreshed ? out.refreshed.to : r.expires_on;
+    notices.recordDecided(id); // the sender (and the pilot) hear the result, with the reason when sent back
     g.log(req, b.approve ? 'record.approved' : 'record.rejected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, expiresOn, note: b.note, ...(out.refreshed ? { expiryWorkedOutAgain: out.refreshed } : {}), ...(ownEntry ? { ownEntry: true } : {}) });
     return { status: out.status, expiresOn, ...(out.refreshed ? { expiryWorkedOutAgain: out.refreshed } : {}) };
   });
@@ -88,6 +91,7 @@ export async function recordRoutes(app: FastifyInstance) {
         if (!req.actor || !ctx.policy.can(req.actor, 'record.approve', c)) { skipped.push({ id, why: r.entered_by === req.actor?.id ? 'you entered it' : 'not allowed' }); continue; }
         const ownEntry = r.entered_by === req.actor.id; // allowed above only where their access is set to
         const refreshed = db.transaction(() => { const x = refreshPendingExpiry(db, key, id); decideRecord(db, id, req.actor!.id, true, undefined, { ownEntry }); return x; })();
+        notices.recordDecided(id);
         g.log(req, 'record.approved', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, batch: true, ...(refreshed ? { expiryWorkedOutAgain: refreshed } : {}), ...(ownEntry ? { ownEntry: true } : {}) });
         done.push(id);
       } catch (e) { skipped.push({ id, why: (e as Error).message }); }
