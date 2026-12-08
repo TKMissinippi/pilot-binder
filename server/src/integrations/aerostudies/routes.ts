@@ -9,7 +9,7 @@ import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
-import { enrol, withdraw } from './express.js';
+import { enrol, withdraw } from './enrolments.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
 /** Tests swap in a stand-in here; the app always uses the real AeroStudies. */
@@ -110,12 +110,12 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'settings.manage');
     const q = z.object({ code: z.string().max(2000).optional(), state: z.string().max(200).optional(), error: z.string().max(200).optional(), error_description: z.string().max(500).optional() }).parse(req.query);
     const back = (status: string, msg?: string) => reply.redirect(`/integrations?aerostudies=${status}${msg ? `&msg=${encodeURIComponent(msg.slice(0, 300))}` : ''}`);
-    if (q.error || !q.code || !q.state) {
+    if (q.error || !q.code) {
       g.log(req, 'aerostudies.approval_refused', 'integration', currentConnection(db)?.id, { error: q.error ?? 'no code' });
       return back('error', q.error_description ?? (q.error === 'access_denied' ? 'The connection was not approved in AeroStudies.' : 'AeroStudies did not send an approval code.'));
     }
     try {
-      const id = await finishApproval(deps(), a, q.code, q.state);
+      const id = await finishApproval(deps(), a, q.code, q.state ?? null);
       g.log(req, 'aerostudies.connected', 'integration', id);
       void syncNow(deps()).catch(() => {});
       return back('connected');
@@ -186,7 +186,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Enrol a pilot in an AeroStudies course (Express). Uses one AeroStudies token; a course already open is reused.
+  // Enrol a pilot in an AeroStudies course (AeroStudies' Training API). Uses one AeroStudies token; a course already open is reused.
   app.post(`${base}/enrolments`, { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
     const a = g.allow(req, 'settings.manage');
     const b = z.object({ pilotId: z.number().int().positive(), moduleId: z.string().min(1).max(100) }).parse(req.body);

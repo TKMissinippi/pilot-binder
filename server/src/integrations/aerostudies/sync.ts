@@ -20,8 +20,8 @@ import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
-import { checkEnrolments } from './express.js';
-import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroTokens } from './adapter.js';
+import { checkEnrolments } from './enrolments.js';
+import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
 
@@ -74,11 +74,13 @@ export function startApproval(d: AeroDeps, actor: { id: number }) {
 }
 
 /** AeroStudies sends the Registrar back here with a one-time code, which the server swaps for its tokens. */
-export async function finishApproval(d: AeroDeps, actor: { id: number }, code: string, state: string) {
+export async function finishApproval(d: AeroDeps, actor: { id: number }, code: string, state: string | null) {
   const { db, key } = d;
   const c = currentConnection(db);
   if (!c?.client_enc || !c.state_hash) throw new AeroSetupError('No approval was started. Start again from the Integrations page.');
-  const ok = c.state_hash === sha256(state) && c.state_user === actor.id && !!c.state_expires_at && c.state_expires_at > nowIso();
+  // AeroStudies may not send the state back (its documentation names only client_id and redirect_uri). Then the
+  // approval must still be the one this same admin started in the last 15 minutes; the code itself is single-use.
+  const ok = (state == null || c.state_hash === sha256(state)) && c.state_user === actor.id && !!c.state_expires_at && c.state_expires_at > nowIso();
   db.prepare('UPDATE lms_connections SET state_hash = NULL, state_user = NULL, state_expires_at = NULL WHERE id = ?').run(c.id);
   if (!ok) throw new AeroSetupError('This approval link has expired or was started by someone else. Start again from the Integrations page.');
   const tokens = await d.adapter.exchangeCode(decryptJson<AeroClient>(key, c.client_enc, null as any), code, redirectUriFor(d.publicUrl));
@@ -193,18 +195,26 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
 
     // A day of overlap, so a completion written late on AeroStudies' side is not missed (repeats are ignored).
     const since = c.cursor ? new Date(Date.parse(c.cursor) - 86_400_000).toISOString() : null;
-    // If AeroStudies has no list of finished courses at any address tried, the enrolments below still work (Express
-    // is checked one assignment at a time), so the sync carries on and the page says what was missing.
+    // Everyone in AeroStudies, matched to pilots by e-mail (or by an admin); then training is read for those matched.
+    const everyone = await withRetry((x) => d.adapter.listPeople(x)).catch((e) => {
+      if (!(e instanceof AeroError) || e.expired || e.status !== 404) throw e;
+      return null;
+    });
+    if (everyone) recordPeople(db, c.id, everyone);
+    matchPeople(db, d.key, c.id);
+    const people = (db.prepare('SELECT lms_user_id AS id, email, name FROM lms_people WHERE connection_id = ? AND pilot_id IS NOT NULL').all(c.id) as { id: string; email: string | null; name: string | null }[]);
+    // If AeroStudies has no list of finished courses at any address tried, the enrolments below still work (they are
+    // checked one by one), so the sync carries on and the page says what was missing.
     let listNote: string | null = null;
-    const list = await withRetry((x) => d.adapter.listCompletions(x, { since })).catch((e) => {
+    const list = await withRetry((x) => d.adapter.listCompletions(x, { since, people })).catch((e) => {
       if (!(e instanceof AeroError) || e.expired || e.status !== 404) throw e;
       listNote = e.message.slice(0, 500);
       return [] as AeroCompletion[];
     });
-    const cursor = recordSeen(db, c.id, list) ?? c.cursor;
+    const cursor = recordSeen(db, c.id, list, c.connected_at) ?? c.cursor;
     matchPeople(db, d.key, c.id);
     let filed = await fileWaiting(d, c, t, Object.fromEntries(list.map((x) => [x.key, x])));
-    // Courses the binder enrolled people in (Express), checked one by one.
+    // Courses the binder enrolled people in, checked one by one.
     filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
     const waiting = (db.prepare("SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state IN ('waiting_course','waiting_person','failed')").get(c.id) as { n: number }).n;
     db.prepare('UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 1, last_error = ?, cursor = ? WHERE id = ?').run(nowIso(), listNote, cursor, c.id);
@@ -221,8 +231,19 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
   }
 }
 
-/** Stores what AeroStudies listed. Returns the latest completion time seen. */
-function recordSeen(db: DB, connectionId: number, list: AeroCompletion[]): string | null {
+/** Stores AeroStudies' people (a manual match is kept). */
+function recordPeople(db: DB, connectionId: number, list: AeroPerson[]) {
+  const now = nowIso();
+  const up = db.prepare(`INSERT INTO lms_people (connection_id, lms_user_id, email, name, seen_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(connection_id, lms_user_id) DO UPDATE SET email = COALESCE(excluded.email, email), name = COALESCE(excluded.name, name), seen_at = excluded.seen_at`);
+  db.transaction(() => { for (const p of list) up.run(connectionId, p.id, p.email, p.name, now); })();
+}
+
+/** Stores what AeroStudies listed. Returns the latest completion time seen. A course finished more than 30 days before
+ *  AeroStudies was connected is history the binder already has some other way: it is listed but left out (an admin
+ *  can put it back), so connecting does not fill the approval queue with a year of old certificates. */
+function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connectedAt: string | null = null): string | null {
+  const oldBefore = connectedAt ? new Date(Date.parse(connectedAt) - 30 * 86_400_000).toISOString() : null;
   const now = nowIso();
   let latest: string | null = null;
   db.transaction(() => {
@@ -244,7 +265,10 @@ function recordSeen(db: DB, connectionId: number, list: AeroCompletion[]): strin
       }
       const prev = state !== 'in_progress' ? (open.get(connectionId, x.lmsUserId, x.moduleId) as { id: number } | undefined) : undefined;
       if (prev) update.run(x.key, x.percent, x.completedAt ?? null, state, now, prev.id);
-      else insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt ?? null, state, now, now);
+      else if (state !== 'in_progress' && oldBefore && x.completedAt && x.completedAt < oldBefore) {
+        const id = insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt, 'skipped', now, now).lastInsertRowid;
+        db.prepare('UPDATE lms_completions SET note = ? WHERE id = ?').run('Finished more than 30 days before AeroStudies was connected, so left out. Put it back to file it.', id);
+      } else insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt ?? null, state, now, now);
     }
   })();
   return latest;

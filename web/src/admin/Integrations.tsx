@@ -91,7 +91,7 @@ export function Integrations() {
               <div><button className="btn primary" disabled={busy || !c} onClick={approve}>Approve in AeroStudies</button></div>
             </div>
           </div>
-          <div className="tiny muted">The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or an admin enrols them (each assignment uses one AeroStudies token, and a course already started is reused).</div>
+          <div className="tiny muted">The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or an admin enrols them, and a course already started is reused. It never creates people in AeroStudies.</div>
         </section>
       )}
 
@@ -144,7 +144,7 @@ export function Integrations() {
       {c && people.length > 0 && (
         <section className="card col">
           <h2>People</h2>
-          <div className="small muted">People are matched to pilots by e-mail (their sign-in or the one in their profile). Choose the pilot for anyone the e-mail did not match.</div>
+          <div className="small muted">Everyone in your AeroStudies account. They are matched to pilots by e-mail (their sign-in or the one in their profile), and the binder reads training only for people matched to a pilot. Choose the pilot for anyone the e-mail did not match.</div>
           <table className="list">
             <thead><tr><th>In AeroStudies</th><th>Pilot</th></tr></thead>
             <tbody>{people.map((p) => (
@@ -163,7 +163,7 @@ export function Integrations() {
       {c?.status === 'connected' && (
         <section className="card col">
           <h2>Enrolments</h2>
-          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate and exam report come into the approval queue by themselves. Each enrolment uses one AeroStudies token; a course a pilot has already started is reused, never assigned twice.</div>
+          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate and exam report come into the approval queue by themselves. A course a pilot has already started is reused, never assigned twice. The pilot must already be in AeroStudies with the same e-mail.</div>
           {enrollable.length === 0 ? <div className="small muted">Match a course to a training item above first.</div> : (
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <select aria-label="Pilot to enrol" value={enrolPilot} onChange={(e) => setEnrolPilot(e.target.value)} style={{ minHeight: 38 }}>

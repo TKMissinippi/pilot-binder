@@ -23,7 +23,7 @@ import { mayOpenDocument } from '../lib/formFlow.js';
 import { failedChecksFor } from '../lib/failedChecks.js';
 import { SECTION_ORDER } from '../lib/sections.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
-import { coursesFor } from '../integrations/aerostudies/express.js';
+import { coursesFor } from '../integrations/aerostudies/enrolments.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ProfileBody = z.object({
