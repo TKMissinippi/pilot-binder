@@ -76,6 +76,30 @@ export const LMS_MIGRATIONS: string[] = [
   ALTER TABLE lms_connections ADD COLUMN last_event_shape TEXT;
   ALTER TABLE lms_connections ADD COLUMN events_count INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- Enrolments, the way Cirro does it (AeroStudies' Express API): the binder assigns a course to a pilot, the pilot
+  -- takes it at the link AeroStudies gives, and when it is finished the binder fetches the certificate (and the exam
+  -- report) and puts the record in the approval queue. The token and the link are the pilot's own way into the
+  -- course, so they are kept encrypted. Each assignment uses one AeroStudies token.
+  CREATE TABLE IF NOT EXISTS lms_enrolments (
+    id INTEGER PRIMARY KEY,
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    module_id TEXT NOT NULL,
+    token_enc TEXT NOT NULL,
+    link_enc TEXT,
+    state TEXT NOT NULL CHECK (state IN ('enrolled','filed','withdrawn','failed')),
+    percent INTEGER NOT NULL DEFAULT 0,
+    completed_at TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    note TEXT,
+    record_id INTEGER REFERENCES records(id),
+    enrolled_by INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, checked_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS lms_enrolments_open ON lms_enrolments(state, pilot_id);
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {

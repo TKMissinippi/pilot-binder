@@ -46,6 +46,27 @@ Code: `server/src/integrations/aerostudies/` (`adapter.ts` the calls to AeroStud
 filing, `routes.ts` the admin API, `schema.ts` its own tables) and `web/src/admin/Integrations.tsx`.
 Tests: `server/test/aerostudies.test.ts`.
 
+## Enrolling pilots in courses (Express, as Cirro does it)
+
+This is how Cirro's "Enroll in courses" works, using the calls AeroStudies documents under **Express**
+(assignTraining, progress, generateCertificate, generateExamPDF, trainingLink, withdraw). Express is part of the
+Ascent API, not a separate product: the courses are the ordinary Ascent courses.
+
+1. Once a course is matched to a training item (Courses table), the item shows **Start the course** in the pilot's
+   phone app. An admin can also enrol a pilot under **Enrolments** on the Integrations page.
+2. The binder assigns the course in AeroStudies (with the pilot's name and e-mail) and opens the course link. Each
+   assignment uses one AeroStudies token, so a course the pilot already started is reopened, never assigned again.
+   The token and the link are kept encrypted and only ever given to that pilot.
+3. Every sync checks each open enrolment's progress, and at once when the pilot comes back to the app. When the
+   course is finished, the certificate and the exam report (one PDF, certificate first) are filed exactly like a
+   finished course from the list: in the approval queue, in the pilot's name, unless the auto-approve switch is on.
+4. An admin can withdraw an open enrolment.
+
+If AeroStudies has no list of finished courses at any address tried, the sync still checks enrolments, and the
+page shows which call was missing.
+
+Code: `server/src/integrations/aerostudies/express.ts`, the pilot app's `pilot/src/screens/Item.tsx`.
+
 ## Server settings
 
 | Setting | What |

@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (enrol pilots in AeroStudies courses, like Cirro, Taiyo, 8 December)
+- **Start the course from the binder.** For any AeroStudies course matched to a training item, the item in the pilot's phone app shows **Start the course**. It assigns the course in AeroStudies (the documented Express API, the way Cirro's "Enroll in courses" works) and opens it. Coming back to it reopens the same course; it is never assigned twice, since each assignment uses an AeroStudies token.
+- **The certificate files itself.** Each sync, and as soon as the pilot comes back to the app, the binder checks how far each enrolment has got. When the course is finished, the certificate and the exam report go into the approval queue as one PDF, in the pilot's name, the same as any AeroStudies record.
+- **Admins can enrol and withdraw** pilots under **Enrolments** on the Integrations page, and see each enrolment's progress and what happened to it.
+- **The sync carries on** checking enrolments when AeroStudies has no list of finished courses, and says which call was missing.
+
 ### Fixed (phone tab bar cut in half on the iPhone home-screen app, Taiyo, 8 December)
 - **The bottom menu showed half its icons, no labels, and an empty band under it.** On an iPhone home-screen app, iOS gives the page a screen 62px short (the status bar's height) and draws nothing below it. The app stretched itself to the full screen to hide that band, which pushed the labels and the bottom of the icons into the strip iOS leaves blank. The app now stays inside what iOS draws, and since that strip already covers the home bar, the menu drops its own home-bar space: icons and labels sit fully in the bar.
 - **Drawn icons.** The tab icons were text symbols, which iPhones show as mismatched colour emoji (My info came out as a face). They are now drawn icons in the tab's colour.

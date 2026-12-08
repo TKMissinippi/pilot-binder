@@ -23,6 +23,7 @@ import { mayOpenDocument } from '../lib/formFlow.js';
 import { failedChecksFor } from '../lib/failedChecks.js';
 import { SECTION_ORDER } from '../lib/sections.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
+import { coursesFor } from '../integrations/aerostudies/express.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ProfileBody = z.object({
@@ -605,12 +606,13 @@ export async function pilotRoutes(app: FastifyInstance) {
     const items = all.filter((i) => i.assignment === 'active');
     // Records for a position the pilot no longer holds (King Air papers after a move to the C550): read-only, kept.
     const kept = all.filter((i) => i.assignment === 'archived' && (i.record || i.pending));
+    const courses = coursesFor(db, a.pilotId!); // AeroStudies courses the pilot can take from here
     return {
       kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: docOf(i) })),
       overall: overallStatus(items), progress: progressOf(items),
       // pos: the item's place in the company's binder layout (the list below is sorted by date instead).
       items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: docOf(i),
-        by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null }))
+        by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null, course: courses.get(i.itemId) ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
       canUpload: getSettings(db).pilotsCanUpload, currencyOnly: limited,
     };

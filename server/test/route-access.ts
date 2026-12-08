@@ -64,6 +64,8 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/my/notifications/read-all',
     'GET /api/my/submissions',
     'GET /api/my/sent',
+    'POST /api/my/courses/:itemId/start',
+    'POST /api/my/courses/check',
   ],
   // Office only: a pilot is refused (403).
   staff: [
@@ -193,6 +195,8 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'PUT /api/integrations/aerostudies/courses/:moduleId',
     'PUT /api/integrations/aerostudies/people/:lmsUserId',
     'POST /api/integrations/aerostudies/completions/:id/skip',
+    'POST /api/integrations/aerostudies/enrolments',
+    'DELETE /api/integrations/aerostudies/enrolments/:id',
     'DELETE /api/integrations/aerostudies',
     'GET /api/admin/health',
     'POST /api/admin/health/mail-test',
