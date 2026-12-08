@@ -20,6 +20,7 @@ import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '
 import { hatFor, type Actor } from '../security/permissions.js';
 import { loadText, searchDocuments, snippet } from '../lib/doctext.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
+import { failedChecksFor } from '../lib/failedChecks.js';
 import { SECTION_ORDER } from '../lib/sections.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -176,17 +177,31 @@ export async function pilotRoutes(app: FastifyInstance) {
     // Every tag the pilot holds and how: given directly, combined from given tags, or implied by a position.
     const tags = tagSources(loadTagGraph(db), directTagIds(db, id));
     const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
+    const seeDocs = ctx.policy.can(a, 'document.view', { pilotId: id });
+    const openable = (docId: number | null) => (seeDocs && docId != null && mayOpenDocument(db, ctx.policy, a, docId) ? docId : null);
+    // Checks signed as not passed: filed, never a record, so the expiry does not change. Shown under their item.
+    const failed = failedChecksFor(db, id).filter((c) => c.itemId == null || ctx.policy.can(a, 'record.view', { pilotId: id, itemId: c.itemId }))
+      .map((c) => ({ submissionId: c.submissionId, template: c.template, itemId: c.itemId, completedOn: c.completedOn, documentId: openable(c.documentId), signedBy: c.signedBy, signedAt: c.signedAt }));
+    const onItem = new Set(failed.filter((c) => c.itemId != null && items.some((i) => i.itemId === c.itemId)).map((c) => c.documentId));
+    const failedByDoc = new Map(failed.map((c) => [c.documentId, c]));
+    // Documents filed without a record (letters, older paperwork, a failed check not tied to an item): listed under
+    // Other documents so nothing filed is out of sight. A failed check that is under its item is not repeated.
+    const other = seeDocs ? (db.prepare(`SELECT d.id, d.filename, d.created_at, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
+      WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.created_at DESC, d.id DESC`).all(id) as { id: number; filename: string; created_at: string; section: string | null }[])
+      .filter((d) => !onItem.has(d.id) && mayOpenDocument(db, ctx.policy, a, d.id))
+      .map((d) => { const c = failedByDoc.get(d.id); return { id: d.id, filename: d.filename, filedAt: d.created_at, section: d.section, check: c ? { template: c.template, completedOn: c.completedOn, signedBy: c.signedBy } : null }; }) : [];
+    const itemsOut = items.map((i) => ({ ...i, failedChecks: failed.filter((c) => c.itemId === i.itemId) }));
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
-      tags, overall: overallStatus(items), progress: progressOf(items),
-      sections: sections.map((s) => { const own = items.filter((i) => i.sectionNum === s.num); return { ...s, items: own, progress: progressOf(own) }; }).filter((s) => s.items.length),
+      tags, overall: overallStatus(items), progress: progressOf(items), other,
+      sections: sections.map((s) => { const own = itemsOut.filter((i) => i.sectionNum === s.num); return { ...s, items: own, progress: progressOf(own) }; }).filter((s) => s.items.length),
       canMarkNa: p.status === 'active' && ctx.policy.can(a, 'record.markNa', { pilotId: id }),
       // What the binder's buttons offer this person; each is checked again when used.
       can: {
         enter: ctx.policy.can(a, 'document.upload', { pilotId: id }), sign: ctx.policy.can(a, 'form.sign', { pilotId: id }), override: ctx.policy.can(a, 'record.override', { pilotId: id }),
         offboard: ctx.policy.can(a, 'pilots.offboard', { pilotId: id }), profile: ctx.policy.can(a, 'pilot.viewProfile', { pilotId: id }), auditPack: ctx.policy.can(a, 'auditpack.export', { pilotId: id }),
       },
-      canSeeDocuments: ctx.policy.can(a, 'document.view', { pilotId: id }),
+      canSeeDocuments: seeDocs,
       // With auto-sync off, tag and training changes wait here until someone presses Sync in the binder.
       syncPending: p.status === 'active' && ctx.policy.can(a, 'pilots.editTags', { pilotId: id }) ? previewSync(db, id) : [],
     };
@@ -527,6 +542,17 @@ export async function pilotRoutes(app: FastifyInstance) {
       byItem.set(r.item_id, list);
     }
     const docOk = (itemId: number) => ctx.policy.can(a, 'document.view', { pilotId: id, itemId });
+    // Checks signed as not passed go behind the item's own documents, marked as such: filed, never a record.
+    const failedDocs = new Map<number, any[]>();
+    const failedIds = new Set<number>();
+    const shownItems = new Set(items.map((i) => i.itemId));
+    for (const c of failedChecksFor(db, id)) {
+      if (c.itemId == null || c.documentId == null || !shownItems.has(c.itemId) || !mayOpenDocument(db, ctx.policy, a, c.documentId)) continue;
+      const d = db.prepare('SELECT d.id, d.filename, d.mime, t.pages FROM documents d LEFT JOIN document_text t ON t.document_id = d.id WHERE d.id = ?').get(c.documentId) as any;
+      if (!d) continue;
+      failedIds.add(d.id);
+      failedDocs.set(c.itemId, [...(failedDocs.get(c.itemId) ?? []), { id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, completedOn: c.completedOn, current: false, failed: true, template: c.template }]);
+    }
     // pages: known once the text reader has been through the document (null until then; the view counts them itself).
     const asDoc = (r: any, current: boolean) => ({ id: r.id, filename: r.filename, mime: r.mime, pages: r.pages ?? null, version: r.version, completedOn: r.completed_on, expiresOn: r.expires_on, current, paper: r.source === 'paper' });
     const bookItem = (i: BinderItem) => {
@@ -536,7 +562,7 @@ export async function pilotRoutes(app: FastifyInstance) {
         itemId: i.itemId, name: i.name, why: i.why, essential: i.essential, status: i.status, daysLeft: i.daysLeft, pending: i.pending,
         completedOn: i.record?.completedOn ?? null, expiresOn: i.record?.expiresOn ?? null, version: i.record?.version ?? null,
         // The current version's document first, then the older ones, newest first.
-        documents: [...docs.filter((d) => d.id === curId).map((d) => asDoc(d, true)), ...docs.filter((d) => d.id !== curId).map((d) => asDoc(d, false))],
+        documents: [...docs.filter((d) => d.id === curId).map((d) => asDoc(d, true)), ...docs.filter((d) => d.id !== curId).map((d) => asDoc(d, false)), ...(docOk(i.itemId) ? failedDocs.get(i.itemId) ?? [] : [])],
       };
     };
     const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
@@ -547,7 +573,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     // ones they uploaded, the same rule as opening them.
     const loose = (db.prepare(`SELECT d.id, d.filename, d.mime, d.created_at, d.uploaded_by, t.pages, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
       LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.id DESC`).all(id) as any[])
-      .filter((d) => (a.role !== 'training_captain' && a.role !== 'pilot') || d.uploaded_by === a.id)
+      .filter((d) => !failedIds.has(d.id) && ((a.role !== 'training_captain' && a.role !== 'pilot') || d.uploaded_by === a.id))
       .map((d) => ({ id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, uploadedAt: d.created_at, section: d.section }));
     const docCount = out.reduce((n, s) => n + s.items.reduce((m, i) => m + i.documents.length, 0), 0) + loose.length;
     const active = items.filter((i) => i.assignment === 'active');
