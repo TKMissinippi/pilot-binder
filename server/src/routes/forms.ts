@@ -781,10 +781,43 @@ export async function formRoutes(app: FastifyInstance) {
     return { final: r.final, waitingFor: r.waitingFor };
   });
 
+  // ---------- Void and re-sign ----------
+  // A signed form filed wrong (Passed ticked but read as not passed, a wrong date): an admin voids it with a reason.
+  // It stays on file, marked voided, so an audit sees what happened; it no longer counts. A record it made that is
+  // still waiting for approval is sent back with the same reason. An approved record is corrected the usual way
+  // (History > Correct), so a void never quietly changes an expiry that is in use.
+  app.post('/forms/submissions/:id/void', async (req) => {
+    const id = idParam(req);
+    if (!req.actor?.roles.includes('admin')) throw new HttpError(403, 'Only an admin can void a signed form.');
+    const a = g.allow(req, 'record.view', { pilotId: subOr404(id).pilot_id });
+    const b = z.object({ reason: z.string().trim().min(5, 'Say why it is being voided, in a few words.').max(500) }).parse(req.body);
+    const sub = subOr404(id);
+    if (sub.step != null) throw new HttpError(409, 'This form is not finished. Send it back or let it be signed instead.');
+    if ((sub as any).voided_at) throw new HttpError(409, 'This form is already voided.');
+    const rec = sub.record_id ? db.prepare('SELECT id, status, item_id FROM records WHERE id = ?').get(sub.record_id) as { id: number; status: string; item_id: number } : undefined;
+    if (rec && (rec.status === 'approved' || rec.status === 'superseded'))
+      throw new HttpError(409, 'The record made from this form is already approved. Correct it from the item\'s History instead, so its expiry is changed openly.');
+    db.transaction(() => {
+      if (rec?.status === 'pending') {
+        db.prepare("UPDATE records SET status = 'rejected', decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?").run(a.id, nowIso(), `Form voided: ${b.reason}`, rec.id);
+      }
+      db.prepare('UPDATE form_submissions SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?').run(nowIso(), a.id, b.reason, id);
+      audit(db, { actorId: a.id, actorLabel: a.name, action: 'form.voided', entity: 'form_submission', entityId: id, ip: req.ip, detail: { pilotId: sub.pilot_id, reason: b.reason, recordId: rec?.id ?? null, recordSentBack: rec?.status === 'pending' } });
+    })();
+    const t = versionOf(sub.template_id, sub.template_version);
+    const cur = db.prepare("SELECT current_version, status FROM form_templates WHERE id = ?").get(sub.template_id) as { current_version: number | null; status: string };
+    // What the fresh copy starts from: the old answers, without signatures (they are signed again).
+    const fields = JSON.parse(t.fields) as FieldDef[];
+    const answers = Object.fromEntries(Object.entries(answersOf(sub)).filter(([k]) => fields.some((f) => f.key === k && f.type !== 'signature')));
+    const old = answersOf(sub);
+    return { ok: true, templateId: sub.template_id, sameVersion: cur.status === 'published' && cur.current_version === sub.template_version, answers, itemId: old.itemId ?? null, completedOn: old.completedOn ?? null, result: old.result ?? null };
+  });
+
   app.get('/pilots/:id/forms', async (req) => {
     const id = idParam(req);
     const a = g.allow(req, 'record.view', { pilotId: id });
-    return (db.prepare(`SELECT s.id, v.name AS template, s.template_version AS version, s.status, s.step, s.signed_at, s.signature_name, s.record_id, s.document_id, s.data, v.workflow
+    return (db.prepare(`SELECT s.id, s.template_id, v.name AS template, s.template_version AS version, s.status, s.step, s.signed_at, s.signature_name, s.record_id, s.document_id, s.data, v.workflow,
+      s.voided_at, s.void_reason, (SELECT name FROM users WHERE id = s.voided_by) AS voided_by, (SELECT status FROM records WHERE id = s.record_id) AS record_status
       FROM form_submissions s JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version WHERE s.pilot_id = ? ORDER BY s.id DESC`).all(id) as any[])
       .filter((s) => mayView(db, a, workflowOf(s.workflow)))
       .map((s) => {

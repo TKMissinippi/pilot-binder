@@ -521,7 +521,14 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_files ADD COLUMN analysis TEXT;
   ALTER TABLE form_templates ADD COLUMN review TEXT;
   `,
-  // 26: where a notice opens when tapped (lib/approvalNotices.ts): /sent/r<record id> for a result, /approvals, /signing.
+  // 26: a signed form voided by an admin because it was filed wrong (routes/forms.ts, "Void and re-sign"). The form
+  // and its PDF stay on file, marked voided with who, when and why; it no longer counts for anything.
+  `
+  ALTER TABLE form_submissions ADD COLUMN voided_at TEXT;
+  ALTER TABLE form_submissions ADD COLUMN voided_by INTEGER REFERENCES users(id);
+  ALTER TABLE form_submissions ADD COLUMN void_reason TEXT;
+  `,
+  // 27: where a notice opens when tapped (lib/approvalNotices.ts): /sent/r<record id> for a result, /approvals, /signing.
   // The queue is announced from here on: what was already waiting at the upgrade is not announced all at once.
   `
   ALTER TABLE notifications ADD COLUMN link TEXT;
