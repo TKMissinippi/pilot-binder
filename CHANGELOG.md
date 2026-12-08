@@ -9,6 +9,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **It sends itself when the signal is back.** Once the iPad reaches the office and the examiner is signed in, each waiting form is sent and filed, then goes to the approval queue (or to the next sign-off step) as usual. Every form carries its own id, so a form sent twice (the signal dropped before the answer came back) is filed once.
 - **Audit trail.** The record says when the form was signed on the iPad and when it reached the office. The signatures keep the time they were drawn. Each save of forms onto an iPad is in the audit log, with the pilots and forms saved. A form signed on a version that was replaced while the iPad was offline is filed on that version, and the record says so for whoever approves it. The server refuses a form whose iPad clock is ahead, or that is older than 14 days.
 - **Protection.** Everything saved is encrypted with the PIN. The saved forms and pilots are removed after 14 days, when the Sign out button is pressed, or after 10 wrong PINs, after which each try waits 5 minutes. Signed forms waiting to send are never removed on their own. The expiry date is worked out by the office when the form arrives.
+### Added (choose which separator sheets to print, Taiyo, 8 December)
+- **Back scan, Print separator sheets: pick the sections.** With a pilot chosen, a "Section sheets" menu lists every section with a checkbox, plus Select all and None, so only the sheets you need are printed. Every section is picked to start with, as before. It replaces the "A sheet for every section" checkbox.
+
 ### Changed (one upload for double-sided paper, Taiyo, 8 December)
 - **The two-pass choice is gone from the upload.** The office copiers scan both sides in one pass, so a binder is uploaded as one PDF again, double-sided and one-sided pages mixed. The upload says to use the copier's 2-sided setting and to leave its blank-page skipping off.
 
