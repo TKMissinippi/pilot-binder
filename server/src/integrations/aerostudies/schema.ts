@@ -68,6 +68,14 @@ export const LMS_MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS lms_completions_state ON lms_completions(connection_id, state);
   `,
+  `
+  -- AeroStudies' "System Callbacks": it calls the binder (at the redirect address) when something happens, such as a
+  -- course finished, and the binder syncs at once instead of waiting for the next check. When the last call came,
+  -- how many, and what it looked like (field names only, never the values).
+  ALTER TABLE lms_connections ADD COLUMN last_event_at TEXT;
+  ALTER TABLE lms_connections ADD COLUMN last_event_shape TEXT;
+  ALTER TABLE lms_connections ADD COLUMN events_count INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {

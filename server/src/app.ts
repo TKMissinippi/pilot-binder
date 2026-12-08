@@ -28,6 +28,7 @@ import { importRoutes } from './routes/import.js';
 import { meRoutes } from './routes/me.js';
 import { backscanRoutes } from './routes/backscan.js';
 import { aerostudiesRoutes } from './integrations/aerostudies/routes.js';
+import { CALLBACK_PATH as AERO_CALLBACK } from './integrations/aerostudies/sync.js';
 import { makePush } from './lib/push.js';
 import { VERSION } from './version.js';
 import { backupHealth } from './lib/backupRun.js';
@@ -131,6 +132,9 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     if (!req.url.startsWith('/api/')) return;
     reply.header('cache-control', 'no-store');
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
+    // AeroStudies' System Callbacks, from their server, not a browser. They carry no cookie, so they can't act as
+    // anyone, and all they do is start a sync (integrations/aerostudies/routes.ts).
+    if (req.method === 'POST' && req.url.split('?')[0] === AERO_CALLBACK) return;
     const origin = req.headers.origin;
     if (req.headers['x-pb-request'] !== '1' || (origin && origin !== publicOrigin && !cfg.devInsecureCookies && !ownLoopbackOrigin(origin, listenPort, req.socket.remoteAddress))) {
       return reply.code(403).send({ error: 'Request blocked (cross-site check).' });
@@ -143,9 +147,10 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     const token = req.cookies[cookieName];
     const sess = getSession(ctx.db, token);
     if (sess) { req.actor = actorFor(ctx.db, sess.user_id); req.sessionToken = token; }
-    // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists. The one
-    // exception is an outside signer's form link (routes/forms.ts), which checks its own one-time token and emailed code.
-    else if (!req.url.startsWith('/api/auth/') && !req.url.startsWith('/api/outside/')) throw new HttpError(401, 'Please sign in.');
+    // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists. The
+    // exceptions are an outside signer's form link (routes/forms.ts), which checks its own one-time token and emailed code,
+    // and AeroStudies' System Callbacks, which can only start a sync.
+    else if (!req.url.startsWith('/api/auth/') && !req.url.startsWith('/api/outside/') && !(req.method === 'POST' && req.url.split('?')[0] === AERO_CALLBACK)) throw new HttpError(401, 'Please sign in.');
   });
 
   app.setErrorHandler((err: any, req, reply) => {

@@ -3,8 +3,8 @@ import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 
-interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string> }
-interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null }
+interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; syncMinutes?: number }
+interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number }
 interface Course { module_id: string; name: string; status: string | null; number: string | null; active: number; item_id: number | null; item: string | null; filed: number; waiting: number }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
@@ -49,7 +49,7 @@ export function Integrations() {
     <>
       <div>
         <h1>AeroStudies training</h1>
-        <div className="muted small">Training from AeroStudies (Ascent). When a pilot finishes a course there, the binder files the certificate in their binder and works out the expiry from the matching training item, the same way as any other record.</div>
+        <div className="muted small">Training from AeroStudies (Ascent). When a pilot finishes a course there, the certificate comes into the approval queue with the expiry worked out from the matching training item, the same way as any other record.</div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {back && <Flash kind="err" msg={back} onClose={() => setBack(null)} />}
@@ -93,13 +93,23 @@ export function Integrations() {
             <h2>AeroStudies</h2>
             <div className="row"><StatusPill c={c} /><button className="btn" disabled={busy} onClick={sync}>Sync now</button></div>
           </div>
-          <div className="small">Connected since {fmtTime(c.connected_at)} · checks for new training every few minutes · last check: {c.last_sync_at ? <>{fmtTime(c.last_sync_at)} {c.last_sync_ok ? <span className="ok-text">worked</span> : <span style={{ color: 'var(--bad)' }}>failed: {c.last_error}</span>}</> : 'not yet'}</div>
+          <div className="small">Connected since {fmtTime(c.connected_at)} · checks for new training every {setup.syncMinutes && setup.syncMinutes > 1 ? `${setup.syncMinutes} minutes` : 'minute'}, and at once when AeroStudies calls back · last check: {c.last_sync_at ? <>{fmtTime(c.last_sync_at)} {c.last_sync_ok ? <span className="ok-text">worked</span> : <span style={{ color: 'var(--bad)' }}>failed: {c.last_error}</span>}</> : 'not yet'}</div>
           {(waitingCourses > 0 || waitingPeople > 0) && <div className="flash err">Finished courses are waiting for you: {[waitingCourses && `${waitingCourses} course${waitingCourses === 1 ? '' : 's'} to match to a training item`, waitingPeople && `${waitingPeople} ${waitingPeople === 1 ? 'person' : 'people'} to match to a pilot`].filter(Boolean).join(' and ')}.</div>}
           <label className="check" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
             <span><b style={{ fontWeight: 500 }}>File finished courses as approved</b>
-              <span className="tiny muted" style={{ display: 'block' }}>On: the AeroStudies certificate is the evidence, so the record goes straight into the binder. Off: each one waits in the approval queue for someone other than the admin who connected AeroStudies.</span></span>
+              <span className="tiny muted" style={{ display: 'block' }}>Off (the usual): each certificate waits in the approval queue, sent in the pilot's name, until someone checks it. On: the AeroStudies certificate is the evidence, so the record goes straight into the binder.</span></span>
             <input type="checkbox" role="switch" checked={c.autoApprove} disabled={busy} onChange={(e) => act(() => api.patch('/integrations/aerostudies/settings', { autoApprove: e.target.checked }), 'Saved.')} />
           </label>
+          <div className="small" style={{ borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
+            <b style={{ fontWeight: 500 }}>Instant updates from AeroStudies</b>{' '}
+            {c.last_event_at
+              ? <span className="ok-text">working: last call {fmtTime(c.last_event_at)} ({c.events_count} so far)</span>
+              : <span className="muted">no call from AeroStudies yet, so new training is picked up at the next check</span>}
+            {c.last_event_shape && <details className="how"><summary>What AeroStudies sent</summary>
+              <span className="tiny muted">The field names of the last call, never the values. The binder uses nothing from the call: it only checks AeroStudies straight away.</span>
+              <code className="tiny" style={{ display: 'block', wordBreak: 'break-all', marginTop: 4 }}>{c.last_event_shape}</code>
+            </details>}
+          </div>
         </section>
       )}
 

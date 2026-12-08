@@ -111,7 +111,7 @@ export function Approvals({ me }: { me: Me }) {
                 <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} />
                 <button onClick={() => pick(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
                   <b>{r.pilot}</b> · {r.item}<div className="tiny muted">{r.section}{r.completed_on ? ` · completed ${fmt(r.completed_on)}` : ''}{r.replaces_id ? ' · correction' : ''}</div>
-                  <div className="tiny muted">{r.entered_by_id === me.id ? <b className="warn-text">Entered by you</b> : r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}{r.source === 'paper' ? ' · from the paper binder' : ''}</div>
+                  <div className="tiny muted">{r.entered_by_id === me.id ? <b className="warn-text">Entered by you</b> : r.entered_by === r.pilot ? 'Sent by the pilot' : `Entered by ${r.entered_by}`} {fmtTime(r.created_at)}{r.source === 'paper' ? ' · from the paper binder' : r.source === 'aerostudies' ? ' · from AeroStudies' : ''}</div>
                 </button>
               </div>
             ))}
