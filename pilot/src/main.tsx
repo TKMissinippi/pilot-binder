@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Sent } from './api';
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
@@ -112,21 +112,30 @@ function App() {
     <div className="app">
       <nav className="tabs" aria-label="Main">
         <img className="rail-logo" src="/pilot/missinippi-mark-128.png" alt="" />
-        <Tab on={tab === 'status'} to="/" icon="◉" label="Status" />
-        <Tab on={tab === 'scan'} to="/scan" icon="⎙" label="Scan" />
-        <Tab on={tab === 'alerts'} to="/alerts" icon="🔔" label="Reminders" badge={me.unread} />
-        <Tab on={tab === 'me'} to="/me" icon="☺" label="My info" />
+        <Tab on={tab === 'status'} to="/" icon="status" label="Status" />
+        <Tab on={tab === 'scan'} to="/scan" icon="scan" label="Scan" />
+        <Tab on={tab === 'alerts'} to="/alerts" icon="alerts" label="Reminders" badge={me.unread} />
+        <Tab on={tab === 'me'} to="/me" icon="me" label="My info" />
       </nav>
       <main>{screen}</main>
     </div>
   );
 }
 
-function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: string; label: string; badge?: number }) {
+/** Tab icons drawn as lines in the tab's own colour. Text symbols (◉ ⎙ 🔔 ☺) came out as mismatched colour emoji on
+ * an iPhone, the ☺ as a face. */
+const TAB_ICONS: Record<'status' | 'scan' | 'alerts' | 'me', ReactNode> = {
+  status: <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.8" /></>,
+  scan: <><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /><path d="M8.5 9h7M8.5 12h7M8.5 15h4.5" /></>,
+  alerts: <><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" /><path d="M10 20.5a2.2 2.2 0 0 0 4 0" /></>,
+  me: <><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20c.9-3.7 3.9-5.8 7.5-5.8s6.6 2.1 7.5 5.8" /></>,
+};
+
+function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: keyof typeof TAB_ICONS; label: string; badge?: number }) {
   return (
     <a href={`/pilot${to === '/' ? '/' : to}`} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
       onClick={(e) => { e.preventDefault(); navigate(to); }}>
-      <span className="tab-icon" aria-hidden="true">{icon}{badge ? <i className="tab-badge">{badge > 9 ? '9+' : badge}</i> : null}</span>
+      <span className="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={on ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>{badge ? <i className="tab-badge">{badge > 9 ? '9+' : badge}</i> : null}</span>
       <span>{label}</span>
     </a>
   );
@@ -171,21 +180,22 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 /**
- * iPhone home-screen app: the page should fill the whole screen, but iOS can report a viewport short by the status bar
- * (a band of empty page under the tab bar). If the page ends above the bottom of the screen, size it to the screen.
+ * iPhone home-screen app: iOS can report a viewport short of the screen by the status bar's height and paints nothing in
+ * the strip below it. Stretching the page over that strip cut the tab bar in half (labels and the bottom of the icons
+ * went into the blank strip), so the page stays inside the viewport and --home-gap tells the CSS how tall the strip is:
+ * it already covers the home bar, so the tab bar needs that much less space for it.
  * iPhone only: an iPad window can be smaller than its screen (Split View, Stage Manager).
  */
 function fitScreen() {
   const standalone = (navigator as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
   if (!standalone || !/iPhone|iPod/.test(navigator.userAgent)) return;
   const root = document.documentElement;
-  root.classList.remove('pb-short');
   const portrait = matchMedia('(orientation: portrait)').matches;
   const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height); // never swapped on iOS
-  if (document.body.getBoundingClientRect().bottom < full - 1) {
-    root.style.setProperty('--app-h', `${full}px`);
-    root.classList.add('pb-short');
-  }
+  const gap = Math.round(full - window.innerHeight);
+  // A gap bigger than the status bar is a keyboard or a stale reading, not the blank strip.
+  if (gap > 1 && gap < 80) { root.style.setProperty('--home-gap', `${gap}px`); root.classList.add('pb-short'); }
+  else { root.style.removeProperty('--home-gap'); root.classList.remove('pb-short'); }
 }
 fitScreen();
 window.addEventListener('resize', fitScreen);
