@@ -49,7 +49,8 @@ jobs:
             $notes = "**Test version, not for the production server.**`n`n" + $(if ($u.Success) { $u.Groups[1].Value.Trim() } else { $notes })
             $notes += "`n`n---`n`n" + ((Get-Content docs\TEST-IN-SANDBOX.md -Raw) -replace '<version>', $v)
           }
-          $notes += "`n`n**To install or upgrade:** run PilotBinder-Setup-$v.exe on the server as an administrator. Upgrades keep all settings and data, take a backup first, and put the previous version back by themselves if the new one does not start. Check the SHA-256 against the .sha256 file first (docs/INSTALL.md)."
+          # The updater on the server shows what is above the first "---" as "What changed".
+          $notes += "`n`n---`n`n**To install or upgrade:** in the app, Admin tools > Updates > Install (or on the server, pb.cmd update --now). Or run PilotBinder-Setup-$v.exe on the server as an administrator. Upgrades keep all settings and data, take a backup first, and put the previous version back by themselves if the new one does not start. Check the SHA-256 against the .sha256 file first (docs/INSTALL.md)."
           Set-Content release-notes.md $notes
       - name: Sign the installer (when a code-signing certificate is configured)
         env:

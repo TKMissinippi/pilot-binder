@@ -77,6 +77,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Setup's Email step saves on Continue.** Filling in the boxes and pressing Continue moved on without saving unless the kind of email had changed, with no hint that Save came first. Continue now saves any change, the page says when changes are not saved yet, and the test email box says to save first.
 - **key-check reads the file setup downloads.** pb.cmd key-check (and rekey, and the service) refused the downloaded key file because of the explanation lines above the key; they now find the key line in it. The help says to run it from an administrator PowerShell in the install's app\deploy\windows folder.
 
+### Added (updates from the app, Taiyo, 7 December)
+- **Admin tools > Updates.** Admins see the newest published version and what changed, and press Install now or Install tonight (2 to 3 AM server time). Nobody signs in to the server. A small updater on the server (a scheduled task) downloads the installer from GitHub's Releases page, or from a folder IT chooses for a server without internet, checks its SHA-256 and runs it. The installer still takes a backup first and puts the previous version back by itself if the new one doesn't start. The result goes in the audit log. Works with a private repository through a read-only key that IT stores once (`pb.cmd update-key`). On the server, `pb.cmd update --now` does the same from PowerShell.
+- The Windows installer test now also checks the updater on a clean server: it refuses a tampered installer, rolls back a broken version, and installs a good one.
+
+
 ### Changed (security test, last two findings, Taiyo, 7 December)
 - **Pilots send documents only from the phone app.** A pilot could also upload a file to their own binder through the office's upload route, where it skipped the approval queue and landed under Other documents. That is refused now; every pilot document goes through Send and the approval queue. Office uploads are unchanged. Security test, finding 4.
 - **Microsoft sign-in finds the account by the sign-in name.** The first Microsoft sign-in used the token's optional email, which Microsoft does not check for every kind of account. It now uses the sign-in name (preferred_username) only. Accounts already linked are unchanged. Security test, finding 5.

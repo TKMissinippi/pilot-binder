@@ -2,7 +2,7 @@
 
 Pilot Binder installs like any Windows server software: one installer, then a setup page in the browser that walks through the rest and tests each part as it goes. Allow about an hour, most of it in Microsoft 365. Do it on a **staging** server first (see [GO-LIVE.md](GO-LIVE.md)), then repeat for production.
 
-**Nothing is downloaded during install or upgrade.** The installer holds everything: its own Node.js runtime (checked against nodejs.org's published hashes when the release was built), the WinSW service wrapper (pinned by hash), every library, and the language data for reading text in scans. The automated tests install it on a clean Windows Server with the internet blocked for everything it runs.
+**Nothing is downloaded during install or upgrade.** (Only the optional updater, below, downloads a new version's installer, when an admin asks for it.) The installer holds everything: its own Node.js runtime (checked against nodejs.org's published hashes when the release was built), the WinSW service wrapper (pinned by hash), every library, and the language data for reading text in scans. The automated tests install it on a clean Windows Server with the internet blocked for everything it runs.
 
 To try a test version on your own PC first, without a server, see [TEST-IN-SANDBOX.md](TEST-IN-SANDBOX.md).
 
@@ -101,6 +101,24 @@ Settings, data and the service account are untouched. The installer log is `D:\P
 
 New versions appear on the repository's **Releases** page, with what changed. Merging code does not make a release; a release is made when a version is tagged (`v1.4.0`), and its installer is published only after it has passed the full install, upgrade, rollback and uninstall test on a clean, offline Windows Server. Watch the repository's releases (GitHub: Watch > Custom > Releases) to be emailed when one is out.
 
+## Updates from the app (the updater)
+
+So that nobody has to sign in to the server for each new version, the installer also sets up the **updater**: a scheduled task, "Pilot Binder updater", that runs as SYSTEM every 5 minutes. Admins then see new versions under **Admin tools > Updates**, with what changed, and press **Install now** or **Install tonight** (between 2 and 3 AM, server time). The updater downloads that version's installer, checks its SHA-256 and runs it silently, which does exactly what is described under Upgrading: a backup first, and the previous version and that backup put back by themselves if the new one does not start. The result shows on the Updates page and in the audit log.
+
+The app cannot install anything itself: it runs as an account that may not change the program, and it can only ask. The updater looks the version up again at the source, installs only a published release newer than the one installed, and only if its SHA-256 matches. Test versions (pre-releases) are never offered.
+
+**What IT does once** (PowerShell as administrator, in `D:\PilotBinder\app\deploy\windows`):
+
+- Allow the server outbound HTTPS to `api.github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`. Through a proxy: `.\pb.cmd update-source --proxy http://proxy:8080`.
+- If the repository is **private**: create a GitHub fine-grained personal access token with access to that one repository and only **Contents: Read-only** (it can download releases and nothing else), then run `.\pb.cmd update-key` and paste it. It is kept encrypted for this machine in `D:\PilotBinder\updater`, which only administrators and SYSTEM can open. Give it an expiry and put the renewal date in the IT calendar; when it expires, the Updates page says so.
+- Optional: `.\pb.cmd update-source --require-signed` once releases are code-signed, so an unsigned installer is never run.
+
+**No internet on the server?** Point the updater at a folder instead: `.\pb.cmd update-source --folder D:\PilotBinderReleases`, and copy each new `PilotBinder-Setup-<version>.exe` and its `.sha256` there. Admins then install from the app as above.
+
+**From PowerShell instead:** `.\pb.cmd update` shows the newest version and what changed; `.\pb.cmd update --now` installs it. The updater writes to `D:\PilotBinder\install.log` like the installer.
+
+To turn the updater off, disable the "Pilot Binder updater" task in Task Scheduler; updates are then installed by running the installer, as above.
+
 ## Uninstalling
 
 Settings > Apps > **Pilot Binder** > Uninstall. It stops and removes the service, the firewall rule and the program. It asks whether to delete the settings, master key, data and local backups too: **No** is the default, because they are the company's records, and installing again in the same folder picks them up as they were.
@@ -123,7 +141,7 @@ Use the `.cmd` files (`install.cmd`, `pb.cmd`), not the `.ps1` files behind them
 
 ## Admin commands on the server
 
-In PowerShell or a Command Prompt opened as administrator, in `<install folder>\app\deploy\windows` (`C:\PilotBinder\…` or `D:\PilotBinder\…`): `.\pb.cmd backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
+In PowerShell or a Command Prompt opened as administrator, in `<install folder>\app\deploy\windows` (`C:\PilotBinder\…` or `D:\PilotBinder\…`): `.\pb.cmd update [--now]`, `update-key`, `update-source`, `backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
 
 ## Reference: doing the Microsoft 365 part by hand
 

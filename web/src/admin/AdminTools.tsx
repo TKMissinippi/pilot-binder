@@ -26,6 +26,7 @@ const ICONS: Record<string, string> = {
   '/audit': 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
   '/recover': 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
   '/health': 'M3 12h4l3-8 4 16 3-8h4',
+  '/updates': 'M12 3v12M7 10l5 5 5-5M4 19h16',
 };
 
 function Icon({ path }: { path: string }) {
