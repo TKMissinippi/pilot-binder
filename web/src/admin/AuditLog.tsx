@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { fmtTime, Loading, useAction, useLoad } from '../ui';
 
-interface Entry { id: number; at: string; actor_label: string; action: string; entity: string | null; entity_id: string | null; detail: string | null; ip: string | null; text?: string }
+interface Entry { id: number; at: string; actor_label: string; action: string; entity: string | null; entity_id: string | null; detail: string | null; ip: string | null; text?: string; details?: string[] }
 
 interface Check {
   ok: boolean; checked: number; brokenAt?: number; reason?: string;
@@ -18,15 +18,21 @@ export function AuditLog() {
   const first = useLoad(() => api.get<Entry[]>(`/audit?limit=100${action ? `&action=${encodeURIComponent(action)}` : ''}`).then((r) => { setRows(r); return r; }), [action]);
   const [check, setCheck] = useState<Check | null>(null);
   const { busy, run } = useAction();
+  // The chain is checked as the page opens, so a problem (and, for a lost audit key, the sign-off) is in front of the
+  // admin at once instead of behind a button.
+  const verify = async () => setCheck((await run(() => api.get<Check>('/audit/verify'))) ?? null);
+  useEffect(() => { void verify(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   async function more() { const last = rows![rows!.length - 1]; const r = await run(() => api.get<Entry[]>(`/audit?limit=100&before=${last.id}${action ? `&action=${encodeURIComponent(action)}` : ''}`)); if (r) setRows([...rows!, ...r]); }
   return (
     <>
       <div className="row between"><div><h1>Audit log</h1><div className="muted small">Everything people did in the binder, newest first.</div></div>
-        <button className="btn" disabled={busy} onClick={async () => setCheck((await run(() => api.get('/audit/verify'))) ?? null)}>Check the chain</button></div>
+        <button className="btn" disabled={busy} onClick={verify}>Check the chain</button></div>
       {check && <div className={`flash ${check.ok ? 'ok' : 'err'}`}>{check.ok
         ? `All ${check.checked} entries check out. Nothing has been altered.${check.sealsLost ? ` The seals of entries up to ${check.sealsLost.upTo} were made with an audit key that was lost (signed off in entry ${check.sealsLost.signedOffAt}); their hashes still check.` : ''}`
-        : `The chain breaks at entry ${check.brokenAt}${check.reason ? `: ${check.reason}` : '.'} Tell your security team.`}</div>}
-      {check?.lostKey && <LostKey k={check.lostKey} done={async () => setCheck((await run(() => api.get<Check>('/audit/verify'))) ?? null)} />}
+        : check.lostKey
+          ? `The tamper check fails at entry ${check.brokenAt}, and backups fail with it, because the audit key that sealed the first ${check.lostKey.count === 1 ? 'entry' : `${check.lostKey.count} entries`} is lost. No entry has been changed. Sign it off below to clear it.`
+          : `The chain breaks at entry ${check.brokenAt}${check.reason ? `: ${check.reason}` : '.'} Tell your security team.`}</div>}
+      {check?.lostKey && <LostKey k={check.lostKey} done={verify} />}
       <section className="card row">
         <label className="field"><span className="small">Kind</span><select value={action} onChange={(e) => setAction(e.target.value)}>
           <option value="">Everything</option>{[['auth.', 'Sign-ins'], ['record.', 'Records'], ['document.', 'Documents'], ['pilot.', 'Pilots'], ['user.', 'Users'], ['tag.', 'Tags'], ['training.', 'Training'], ['settings.', 'Settings'], ['storage.', 'Storage'], ['backup.', 'Backups'], ['recover.', 'Brought back from backup']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -39,8 +45,12 @@ export function AuditLog() {
               <tr key={r.id}>
                 <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtTime(r.at)}</td>
                 <td>{r.text ?? `${r.actor_label}: ${r.action}`}
-                  {/* The raw entry, for IT or an investigation. */}
-                  <details className="how"><summary>Details</summary><div className="tiny muted" style={{ wordBreak: 'break-word' }}>Entry {r.id} · {r.action}{r.entity ? ` · ${r.entity} ${r.entity_id ?? ''}` : ''}{r.ip ? ` · from ${r.ip}` : ''}{r.detail ? ` · ${r.detail}` : ''}</div></details>
+                  {/* The entry's details in plain words; the stored entry, for IT or an investigation, under them. */}
+                  <details className="how"><summary>Details</summary><div className="tiny muted" style={{ wordBreak: 'break-word' }}>
+                    {r.details?.length ? <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{r.details.map((l, i) => <li key={i}>{l}</li>)}</ul> : null}
+                    <div>Entry {r.id}{r.ip ? ` · from ${r.ip}` : ''}</div>
+                    <details><summary>As stored</summary>{r.action}{r.entity ? ` · ${r.entity} ${r.entity_id ?? ''}` : ''}{r.detail ? ` · ${r.detail}` : ''}</details>
+                  </div></details>
                 </td>
               </tr>
             ))}</tbody>

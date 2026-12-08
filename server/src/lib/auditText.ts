@@ -117,3 +117,39 @@ function longestKept(before: string[], after: string[]): Set<string> {
   return keep;
 }
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+
+// ---------- the entry's details, in plain words ----------
+
+/** Field names as words: "firstNewEntry" -> "First new entry", "pilot_id" -> "Pilot id". */
+const LABEL: Record<string, string> = {
+  stamp: 'Backup', docs: 'Documents', quick: 'Quick check', checks: 'Failed checks', ip: 'From', why: 'Reason', upTo: 'Up to entry',
+  entries: 'Entries', firstNewEntry: 'First entry with the new key', confirmedWith: 'Confirmed with', via: 'Confirmed with', error: 'Error',
+};
+const words = (k: string) => LABEL[k] ?? (k.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, (c) => c.toUpperCase()));
+/** A backup's stamp (20261208-015730) as a time. */
+const stampText = (v: string) => /^\d{8}-\d{6}$/.test(v) ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)} ${v.slice(9, 11)}:${v.slice(11, 13)} UTC` : v;
+
+function valueText(k: string, v: unknown): string {
+  if (v === null || v === undefined || v === '') return 'none';
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'string') return k === 'stamp' ? stampText(v) : v;
+  if (typeof v === 'number') return String(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return 'none';
+    // A list of checks ({ name, ok, detail }), as backups record them.
+    if (v.every((x) => x && typeof x === 'object' && 'name' in x)) return v.map((x: any) => `${x.name}${x.ok === false ? ' failed' : x.ok === true ? ' passed' : ''}${x.detail ? ` (${x.detail})` : ''}`).join('; ');
+    return v.map((x) => valueText(k, x)).join(', ');
+  }
+  if (typeof v === 'object') return Object.entries(v as Record<string, unknown>).map(([kk, vv]) => `${words(kk).toLowerCase()} ${valueText(kk, vv)}`).join(', ');
+  return String(v);
+}
+
+/** The entry's stored details as lines of "Label: value", for the Audit log's Details. The stored JSON stays as it is
+ *  (it is part of the chain); this only reads it. Details that are not JSON are shown as they are. */
+export function detailLines(detail: string | null): string[] {
+  if (!detail) return [];
+  let d: unknown;
+  try { d = JSON.parse(detail); } catch { return [detail]; }
+  if (d === null || typeof d !== 'object' || Array.isArray(d)) return [valueText('', d)];
+  return Object.entries(d as Record<string, unknown>).map(([k, v]) => `${words(k)}: ${valueText(k, v)}`);
+}
