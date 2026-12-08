@@ -288,7 +288,9 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       return tokens(await call(`${cfg.oauthUrl}/oauth/token`, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret }));
     },
     async listCourses(t) {
-      return asList(await api('listModules', {}, t)).map(readCourse).filter((c): c is AeroCourse => !!c);
+      // Published courses only: AeroStudies marks an active (published) module status 1 (v5's "List active modules"
+      // is status=1). Drafts and archived modules are left out.
+      return asList(await api('listModules', {}, t)).map(readCourse).filter((c): c is AeroCourse => !!c && (c.status == null || c.status === '1'));
     },
     async listPeople(t) {
       return asList(await api('listUsers', {}, t)).map((u) => {

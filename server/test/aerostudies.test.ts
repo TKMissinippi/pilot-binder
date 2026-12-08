@@ -444,6 +444,15 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     await expect(a.assignTraining({ accessToken: 'A' }, { emails: ['nobody@x.ca'], moduleId: '501' })).rejects.toThrow(/Nobody in AeroStudies uses nobody@x.ca/);
   });
 
+  it('lists published courses only', async () => {
+    const { f } = recorder(() => json({ status: 'success', data: [
+      { Course: { courseID: 1, course_name: 'Published', status: 1 } },
+      { Course: { courseID: 2, course_name: 'Draft', status: 0 } },
+      { Course: { courseID: 3, course_name: 'Archived', status: 2 } },
+    ] }));
+    expect((await httpAdapter(cfg, f).listCourses({ accessToken: 'A' })).map((c) => c.name)).toEqual(['Published']);
+  });
+
   it('treats 401 as an expired approval, and gives up clearly when the address is wrong', async () => {
     const a = httpAdapter(cfg, (async () => new Response('', { status: 401 })) as any);
     await expect(a.listCourses({ accessToken: 'A' })).rejects.toMatchObject({ expired: true });
