@@ -131,7 +131,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const { link, text } = accountReadyEmail(cfg, { name: b.name, email: b.email, link: `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${r.token}`, pilot: true });
     let emailed = false; let why: string | undefined = 'Email is not set up';
     if (ctx.mailer.enabled) {
-      why = await ctx.mailer.send(b.email, 'Your Pilot Binder account', text)
+      why = await ctx.mailer.send(b.email, 'Your PTR account', text)
         .then(() => (heldBack(ctx.mailer, b.email) ? heldWhy(ctx.mailer) : undefined), (e) => `The email could not be sent (${(e as Error).message})`);
       emailed = !why;
     }

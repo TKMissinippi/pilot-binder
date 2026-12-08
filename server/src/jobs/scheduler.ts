@@ -56,7 +56,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         const { alerts } = collectSecurityAlerts(db, { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key });
         if (alerts.length) {
           log.info({ alerts: alerts.length }, 'security alerts');
-          await alertAdmins(`Pilot Binder security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
+          await alertAdmins(`PTR security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
         }
       }
       if (Date.now() - lastRetry > 60 * 60_000) {
@@ -77,7 +77,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         const r = await runBackup(db, ctx.cfg, ctx.key, 'hourly');
         log.info({ stamp: r.stamp, problems: r.problems.length }, 'hourly snapshot');
         // One alert when hourly snapshots start failing, not one an hour. The nightly run reports it again.
-        if (r.problems.length && !lastHourlyFailed) await alertAdmins(`Pilot Binder backup problem ${date}`, `${r.problems.join('\n\n')}\n\nWhat to do: docs/DISASTER-RECOVERY.md.`);
+        if (r.problems.length && !lastHourlyFailed) await alertAdmins(`PTR backup problem ${date}`, `${r.problems.join('\n\n')}\n\nWhat to do: docs/DISASTER-RECOVERY.md.`);
         lastHourlyFailed = r.problems.length > 0;
       }
       if (hour >= s.reminderHour && last('reminders') !== date) {
@@ -124,7 +124,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
     if (mail.n) problems.push(`${mail.n} reminder email(s) could not be sent after several tries${mail.error ? ` (last error: ${mail.error})` : ''}. The reminders still show in the app. Check the email settings with IT.`);
     const stale = staleApprovals(db);
     if (stale.records || stale.profile) problems.push(`The approval queue has ${[stale.records && `${stale.records} upload(s)`, stale.profile && `${stale.profile} profile change(s)`].filter(Boolean).join(' and ')} waiting more than ${stale.days} days${stale.oldest ? ` (oldest from ${stale.oldest.slice(0, 10)})` : ''}. Pilots' expiry dates are not updated until they are approved (Approvals).`);
-    if (problems.length) await alertAdmins(`Pilot Binder nightly check ${date}: action needed`, problems.join('\n\n'));
+    if (problems.length) await alertAdmins(`PTR nightly check ${date}: action needed`, problems.join('\n\n'));
   }
 
   async function alertAdmins(subject: string, body: string) {

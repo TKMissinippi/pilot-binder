@@ -40,7 +40,7 @@ export function initConfig(o: InitOptions): string | null {
   const crt = path.join(tlsDir, 'selfsigned.crt'), key = path.join(tlsDir, 'selfsigned.key');
   if (!envExists && !fs.existsSync(crt)) {
     const names = [...new Set([fqdn, os.hostname().toLowerCase(), 'localhost', '127.0.0.1'])];
-    const c = selfSignedCertificate({ commonName: fqdn, organisation: 'Pilot Binder (temporary)', names, days: 825 });
+    const c = selfSignedCertificate({ commonName: fqdn, organisation: 'PTR (temporary)', names, days: 825 });
     writeFileAtomic(crt, c.certPem);
     writeFileAtomic(key, c.keyPem);
     log(`Created a temporary HTTPS certificate for ${names.join(', ')}.`);

@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (the platform is now called PTR, Taiyo, 8 December)
+- **PTR everywhere people see the name.** The sign-in page, the menu, the browser tab and the app's home-screen name, every email (invites, reminders, password resets, alerts), the PDFs it makes (audit packs, filed forms, scans), the setup wizard, and the Windows installer and Start menu now say PTR.
+- **Nothing to redo on the server.** The Windows service, the updater task, the install folder, the settings (PB_*), the SharePoint folder and the Microsoft 365 app registrations keep their old names, so the one-click update works as before. On upgrade the old "Pilot Binder" Start menu folder is replaced by a "PTR" one.
+- **Authenticator apps.** People who set up two-step sign-in before this change still see "Pilot Binder" in their authenticator app; their codes work as before.
+
 ### Changed (admins approve what they sent in themselves, Taiyo, 8 December)
 - **An admin can approve a record about themselves.** An admin who also has a binder (their own medical, licence or training sent in from the pilot app or entered in the office) can now approve it, as they already could for records they entered for other pilots. It is a new choice on Access levels, "Records about themselves", on for admins by default; chief pilots, training captains and pilots still always need someone else.
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.

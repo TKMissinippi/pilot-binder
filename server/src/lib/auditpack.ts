@@ -139,7 +139,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   const { db } = ctx;
   const p = db.prepare('SELECT * FROM pilots WHERE id = ?').get(pilotId) as any;
   const doc = await PDFDocument.create();
-  doc.setTitle(`Training record – ${p.name}`); doc.setProducer('Pilot Binder'); doc.setCreationDate(new Date());
+  doc.setTitle(`Training record – ${p.name}`); doc.setProducer('PTR'); doc.setCreationDate(new Date());
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const brand = brandFor(db, ctx.cfg?.dataDir);

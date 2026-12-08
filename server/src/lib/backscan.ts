@@ -176,7 +176,7 @@ export type SheetSpec = { kind: 'pilot'; sep: Sep; pilot: string } | { kind: 'se
 export async function drawSheets(specs: SheetSpec[]): Promise<Buffer> {
   const doc = await PDFDocument.create();
   doc.setTitle('Back-scan separator sheets');
-  doc.setCreator('Pilot Binder');
+  doc.setCreator('PTR');
   const f = { bold: await doc.embedFont(StandardFonts.HelveticaBold), reg: await doc.embedFont(StandardFonts.Helvetica), mono: await doc.embedFont(StandardFonts.CourierBold) };
   for (const s of specs) {
     if (s.kind === 'pilot') pilotSheet(doc, f, s.sep, s.pilot);
@@ -471,7 +471,7 @@ export function settleDuplex(db: DB, batchId: number, total: number) {
 /** Two scans of the same stack (fronts, then the backs) as one PDF, fronts first. The pages are copied unchanged. */
 export async function joinScans(fronts: Buffer, backs: Buffer): Promise<{ pdf: Buffer; fronts: number; backs: number }> {
   const out = await PDFDocument.create();
-  out.setCreator('Pilot Binder (two-pass double-sided scan: fronts, then backs)');
+  out.setCreator('PTR (two-pass double-sided scan: fronts, then backs)');
   const counts: number[] = [];
   for (const data of [fronts, backs]) {
     const src = await PDFDocument.load(data, { updateMetadata: false });

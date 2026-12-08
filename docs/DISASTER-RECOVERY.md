@@ -1,6 +1,6 @@
 # Disaster recovery plan
 
-For IT and the Pilot Binder administrators. It says what is protected, where the copies are, how much could be lost, and the steps for each kind of bad day. Commands are run in `D:\PilotBinder` with `.\pb.cmd` (see [OPERATIONS.md](OPERATIONS.md)).
+For IT and PTR administrators. It says what is protected, where the copies are, how much could be lost, and the steps for each kind of bad day. Commands are run in `D:\PilotBinder` with `.\pb.cmd` (see [OPERATIONS.md](OPERATIONS.md)).
 
 ## Targets
 

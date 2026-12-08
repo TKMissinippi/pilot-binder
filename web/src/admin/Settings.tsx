@@ -96,7 +96,7 @@ function KeyCopies({ k, onSaved }: { k: { data: KeyCopiesData | null; error: str
       {err && <div className="flash err">{err}</div>}
       {missing && <div className="flash err">{missing}</div>}
       <label className="field"><span className="small">Where the copies are</span><input value={whereNow} onChange={(e) => { setWhere(e.target.value); setMissing(null); }} placeholder="Type where they are kept" />
-        <span className="hint">For example: the vault entry "Pilot Binder master key", and a sealed envelope in the office safe.</span></label>
+        <span className="hint">For example: the vault entry "PTR master key", and a sealed envelope in the office safe.</span></label>
       <label className="field"><span className="small">Who can get to them</span><input value={peopleNow} onChange={(e) => { setPeople(e.target.value); setMissing(null); }} placeholder="Type who can open them" />
         <span className="hint">For example: the Director of Flight Operations and the IT manager.</span></label>
       <div><button className="btn primary" disabled={busy} onClick={async () => {

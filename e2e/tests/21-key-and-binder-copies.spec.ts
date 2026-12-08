@@ -29,7 +29,7 @@ test('master key copies: checked by fingerprint, confirmed on the settings page,
   expect((await api.get('/dashboard')).keyCopies).toMatch(/Nobody has confirmed/);
   await page.goto('/settings/backups');
   await expect(page.getByText(fp)).toBeVisible();
-  await page.getByLabel('Where the copies are').fill('Vault entry "Pilot Binder master key"; sealed envelope in the safe');
+  await page.getByLabel('Where the copies are').fill('Vault entry "PTR master key"; sealed envelope in the safe');
   await page.getByLabel('Who can get to them').fill('Director of Flight Operations, IT manager');
   await page.getByRole('button', { name: 'I checked both copies' }).click();
   await expect(page.getByText(/Last confirmed .* Vault entry/)).toBeVisible();
@@ -58,6 +58,6 @@ test('a readable PDF of every binder, written away from the server', async () =>
   const files = fs.readdirSync(path.join(dir, month)).filter((f) => f.endsWith('.pdf'));
   expect(files.length).toBeGreaterThan(5);
   for (const f of files) expect(fs.readFileSync(path.join(dir, month, f)).subarray(0, 5).toString()).toBe('%PDF-');
-  expect(fs.readFileSync(path.join(dir, month, 'README.txt'), 'utf8')).toMatch(/when the Pilot Binder app is not available/);
+  expect(fs.readFileSync(path.join(dir, month, 'README.txt'), 'utf8')).toMatch(/when the PTR app is not available/);
   expect(r.out).toMatch(new RegExp(`${files.length + fs.readdirSync(path.join(dir, month, '_Offboarded')).length} binder PDF`));
 });

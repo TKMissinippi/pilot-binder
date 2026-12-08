@@ -1,4 +1,4 @@
-# Running Pilot Binder
+# Running PTR
 
 For IT. Commands are run on the server in `D:\PilotBinder\app\deploy\windows` with `.\pb.cmd <command>` (it uses the service's configuration). On Docker, use `docker exec <container> node dist/scripts/<command>.js`.
 

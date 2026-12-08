@@ -79,7 +79,7 @@ export function Integrations() {
             </div>
             <div className="col" style={{ gap: 6 }}>
               <b>3. Approve it in AeroStudies</b>
-              <span className="small muted">You sign in to AeroStudies as a Registrar and allow the Pilot Binder to read training. You come back here when it is done.</span>
+              <span className="small muted">You sign in to AeroStudies as a Registrar and allow PTR to read training. You come back here when it is done.</span>
               <div><button className="btn primary" disabled={busy || !c} onClick={approve}>Approve in AeroStudies</button></div>
             </div>
           </div>

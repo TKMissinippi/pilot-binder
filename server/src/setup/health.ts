@@ -44,7 +44,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     const c = await servedCertificate(cfg.port, new URL(cfg.publicUrl).hostname);
     if (!c) return { status: 'fail', detail: `Could not read the certificate on port ${cfg.port}.` };
     const j = judgeCertificate(c, cfg.publicUrl);
-    return { status: j.ok ? (j.warn ? 'warn' : 'ok') : 'fail', detail: j.detail, fix: j.ok && !j.warn ? undefined : 'Run the setup again (Start menu: Pilot Binder setup) and choose the company certificate.' };
+    return { status: j.ok ? (j.warn ? 'warn' : 'ok') : 'fail', detail: j.detail, fix: j.ok && !j.warn ? undefined : 'Run the setup again (Start menu: PTR setup) and choose the company certificate.' };
   });
 
   await guard('database', 'Database', () => {
@@ -65,7 +65,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     if (cfg.storage.kind === 'local' && cfg.beta) return { status: 'ok', detail: `Demo documents are kept on the beta's own disk (${c.detail}).` };
     if (cfg.storage.kind === 'local') return { status: 'warn', detail: `Documents are kept on this server only (${c.detail}).`, fix: 'Connect SharePoint in the setup wizard for production.' };
     if (opts.deep) {
-      const body = Buffer.from(`Pilot Binder health check ${new Date().toISOString()}\n`);
+      const body = Buffer.from(`PTR health check ${new Date().toISOString()}\n`);
       const r = await ctx.docs.store.put({ folder: ['_healthcheck'], filename: 'health-check.txt', data: body, mime: 'text/plain' });
       const back = await ctx.docs.store.get(r.ref);
       if (!back.equals(body)) return { status: 'fail', detail: 'SharePoint accepted a test file but gave back something different.' };
@@ -118,7 +118,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     if (ctx.scanner.mode === 'off' && cfg.beta) return { status: 'off', detail: 'Not used in the beta: uploads are not scanned.' };
     if (ctx.scanner.mode === 'off') return { status: 'warn', detail: 'Off: uploads are not scanned.', fix: 'Turn on Microsoft Defender scanning in the setup wizard.' };
     if (!opts.deep) return { status: 'ok', detail: `On (${ctx.scanner.mode}).` };
-    const r = await ctx.scanner.scan(Buffer.from('Pilot Binder scanner self-test'));
+    const r = await ctx.scanner.scan(Buffer.from('PTR scanner self-test'));
     return { status: r.clean ? 'ok' : 'fail', detail: r.clean ? `On, and ${r.engine} scanned a test file as this service.` : 'The scanner flagged a harmless test file.' };
   });
 

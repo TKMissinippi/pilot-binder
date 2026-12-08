@@ -1,6 +1,6 @@
-# Installing Pilot Binder (for IT)
+# Installing PTR (for IT)
 
-Pilot Binder installs like any Windows server software: one installer, then a setup page in the browser that walks through the rest and tests each part as it goes. Allow about an hour, most of it in Microsoft 365. Do it on a **staging** server first (see [GO-LIVE.md](GO-LIVE.md)), then repeat for production.
+PTR installs like any Windows server software: one installer, then a setup page in the browser that walks through the rest and tests each part as it goes. Allow about an hour, most of it in Microsoft 365. Do it on a **staging** server first (see [GO-LIVE.md](GO-LIVE.md)), then repeat for production.
 
 **Nothing is downloaded during install or upgrade.** (Only the optional updater, below, downloads a new version's installer, when an admin asks for it.) The installer holds everything: its own Node.js runtime (checked against nodejs.org's published hashes when the release was built), the WinSW service wrapper (pinned by hash), every library, and the language data for reading text in scans. The automated tests install it on a clean Windows Server with the internet blocked for everything it runs.
 
@@ -46,7 +46,7 @@ It then checks the server (Windows version, 64-bit, disk space, port free), and:
 - opens the port in Windows Firewall for the domain and private networks only.
 - starts the service and checks that it answers.
 
-The last page shows a **one-time setup code** and opens the setup page. The code works until the setup is finished. If it is lost, Start menu > **Pilot Binder** > **Pilot Binder setup** makes a new one and opens the page.
+The last page shows a **one-time setup code** and opens the setup page. The code works until the setup is finished. If it is lost, Start menu > **PTR** > **PTR setup** makes a new one and opens the page.
 
 ## 3. The setup page
 
@@ -64,7 +64,7 @@ Open `https://<server>:8443/setup` (from the server or any computer that can rea
 6. **Email.** Type the mailbox to send from. Because Microsoft only allows "send as this one mailbox" from Exchange Online PowerShell, the page shows the commands filled in with the app's IDs and the mailbox (Reference C explains them). After the Exchange admin runs them, **Send a test email** confirms it; it can take up to two hours to apply. SMTP is there for an on-site relay instead.
 7. **Backups.** The backup folder on another disk, and an off-site share (for example `\\nas01\PilotBinderBackups`). Give the computer account (`DOMAIN\SERVER$`) write access on the share; with *append-only*, give it write but not delete, so ransomware on the server cannot wipe the backups. Each has a **Test** button. With SharePoint connected, a SharePoint folder can hold a second copy too.
 8. **Outside access and virus scan.** The application proxy values to enter in Entra, filled in (Reference D), with a test of the address; the **signing address** for outside examiners (D2); **how people sign in** (Microsoft accounts only, or Microsoft or a binder password: D3); and Microsoft Defender scanning of uploads, with a test.
-9. **Check and finish.** Lists anything missing (red stops Finish, amber is a warning) and can show the exact settings file that will be written. **Finish** writes it and starts Pilot Binder with it; the page moves on by itself.
+9. **Check and finish.** Lists anything missing (red stops Finish, amber is a warning) and can show the exact settings file that will be written. **Finish** writes it and starts PTR with it; the page moves on by itself.
 
 Then sign in as the administrator and open **Server health** (bottom of the menu). It checks every part for real: the service, master key, certificate (what is really served on the port, and its expiry), database, admin account, SharePoint (writes a test file), Microsoft sign-in (asks Entra), email (last test, and a button to send one), backups (last backup, off-site share reachable), virus scanner, the public address, the signing address (reaches the signing door with no Microsoft sign-in in front), disk space, and that no secret sits in plain text. Each line says what to do when it is not green.
 
@@ -84,7 +84,7 @@ Next for Flight Ops: **Import spreadsheet** (pilots and their dates from the Tra
 | `config\setup.json` | Where the setup is up to. The setup code is kept only as a hash. |
 | `config\tls`, `config\entra`, `config\graph` | Certificates and their private keys. |
 
-To change settings later, run the setup again: Start menu > **Pilot Binder setup** (or `.\pb.cmd reconfigure`). Current settings are filled in; secrets are kept unless re-entered. Until Finish is pressed again, people see the setup page instead of the binder, so do it out of hours. If the service cannot start with the settings from a Finish, the setup page opens again showing why, instead of the service failing in a loop.
+To change settings later, run the setup again: Start menu > **PTR setup** (or `.\pb.cmd reconfigure`). Current settings are filled in; secrets are kept unless re-entered. Until Finish is pressed again, people see the setup page instead of the binder, so do it out of hours. If the service cannot start with the settings from a Finish, the setup page opens again showing why, instead of the service failing in a loop.
 
 ## Upgrading
 
@@ -121,7 +121,7 @@ To turn the updater off, disable the "Pilot Binder updater" task in Task Schedul
 
 ## Uninstalling
 
-Settings > Apps > **Pilot Binder** > Uninstall. It stops and removes the service, the firewall rule and the program. It asks whether to delete the settings, master key, data and local backups too: **No** is the default, because they are the company's records, and installing again in the same folder picks them up as they were.
+Settings > Apps > **PTR** > Uninstall. It stops and removes the service, the firewall rule and the program. It asks whether to delete the settings, master key, data and local backups too: **No** is the default, because they are the company's records, and installing again in the same folder picks them up as they were.
 
 ## Scripted install
 
@@ -250,8 +250,8 @@ The administrator from setup step 2 must sign in with the Microsoft account for 
 
 Microsoft's guest accounts (Entra B2B) let someone use their own email to pass the company sign-in, with a code Microsoft emails them. Application proxy supports guests ([Microsoft: B2B users and on-premises apps](https://learn.microsoft.com/entra/external-id/hybrid-cloud-to-on-premises)). Guests are billed as External ID monthly active users, with the first 50,000 a month free ([pricing](https://learn.microsoft.com/entra/external-id/external-identities-pricing)); the tenant may need linking to an Azure subscription for that.
 
-1. Entra admin centre, Users, **New user, Invite external user**: their email, display name, and a message such as "Transport Canada inspection, access to the Pilot Binder until 31 January".
-2. Add them to the group assigned to the Pilot Binder application (D1 step 3). Conditional Access applies to guests too.
+1. Entra admin centre, Users, **New user, Invite external user**: their email, display name, and a message such as "Transport Canada inspection, access to PTR until 31 January".
+2. Add them to the group assigned to the main-address application (D1 step 3). Conditional Access applies to guests too.
 3. In the binder, Users and access: add them with the **same email**. An inspector is an **Auditor** with an end date (read-only, until that date); a pilot without a company account is onboarded in the Library as usual.
 4. They open the binder's address, choose their email at Microsoft, enter the code Microsoft emails them, and land in the binder. With Microsoft accounts only (D3) that is the only sign-in; otherwise they also set the binder password from the welcome email.
 5. After the inspection, the auditor access ends by itself on its end date; remove the guest in Entra too.

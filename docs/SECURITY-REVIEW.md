@@ -1,6 +1,6 @@
-# Pilot Binder: security review, December 2026
+# PTR: security review, December 2026
 
-An independent review of the Pilot Binder code (server, admin web app, deployment scripts) against the OWASP
+An independent review of PTR code (server, admin web app, deployment scripts) against the OWASP
 Top 10 (2021) and the OWASP Application Security Verification Standard (ASVS 4.0, level 2), done before go-live.
 It lists what was checked, what was found and fixed, and what IT must set up, because much of the protection
 depends on how the server and Microsoft 365 are configured. The phone app is reviewed with the same checks when

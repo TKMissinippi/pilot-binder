@@ -38,7 +38,7 @@ const copy = (rel) => fs.cpSync(path.join(root, rel), path.join(stage, rel), { r
 for (const rel of ['package.json', 'node_modules', 'server/package.json', 'server/dist', 'web/dist', 'deploy', 'docs', 'README.md', 'SECURITY.md', 'CHANGELOG.md']) if (fs.existsSync(path.join(root, rel))) copy(rel);
 if (fs.existsSync(path.join(root, 'pilot/dist'))) copy('pilot/dist');
 fs.writeFileSync(path.join(stage, 'deploy/windows/pilot-binder.exe'), winsw);
-fs.writeFileSync(path.join(stage, 'VERSION.txt'), `Pilot Binder ${version}\nBuilt ${new Date().toISOString()}\nNode.js ${nodeV}\nWinSW ${winswV} (sha256 ${winswSha})\nCommit ${process.env.GITHUB_SHA ?? 'local'}\n`);
+fs.writeFileSync(path.join(stage, 'VERSION.txt'), `PTR ${version}\nBuilt ${new Date().toISOString()}\nNode.js ${nodeV}\nWinSW ${winswV} (sha256 ${winswSha})\nCommit ${process.env.GITHUB_SHA ?? 'local'}\n`);
 
 const zip = path.join(out, `${name}.zip`);
 // Windows' own tar.exe crashes (access violation) zipping a folder this size, so .NET's ZipFile makes it there.

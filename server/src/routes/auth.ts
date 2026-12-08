@@ -55,7 +55,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!sess || sess.stage !== 'password') throw new AuthError('Start again from your email and password.');
     const user = db.prepare('SELECT email FROM users WHERE id = ?').get(sess.user_id) as { email: string };
     const secret = startTotpEnrolment(db, key, sess.user_id);
-    const uri = totpUri(secret, user.email, 'Pilot Binder');
+    const uri = totpUri(secret, user.email, 'PTR');
     return { secret, uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 220 }) };
   });
 

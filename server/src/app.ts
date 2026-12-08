@@ -227,7 +227,7 @@ export function signDoorAllows(method: string, url: string): boolean {
   return method === 'POST' && /^\/api\/outside\/(form|code|verify|sign)$/.test(p);
 }
 
-const SIGN_DOOR_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pilot Binder</title>'
+const SIGN_DOOR_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PTR</title>'
   + '<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 1em;color:#1f2a37}</style></head>'
   + '<body><h1 style="font-size:1.3em">This address is only for signing links</h1><p>Open the link from the email you were sent. If it does not work, ask the person who sent it for a new one.</p></body></html>';
 

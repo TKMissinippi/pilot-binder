@@ -40,7 +40,7 @@ export function Updates() {
 
   return (
     <>
-      <div><h1>Updates</h1><div className="muted small">New versions of Pilot Binder. Binders, documents, settings and backups stay as they are.</div></div>
+      <div><h1>Updates</h1><div className="muted small">New versions of PTR. Binders, documents, settings and backups stay as they are.</div></div>
       <div className="flash ok" role="status" data-testid="installed"><span>Version <b>{x.installed}</b> is installed.</span></div>
       {err && <div className="flash err">{err}</div>}
       {lost && <div className="flash warn" role="status">The binder is restarting with the new version. This page carries on by itself.</div>}

@@ -1,4 +1,4 @@
-; Pilot Binder installer (Inno Setup 6). Built by .github/workflows/release.yml (and windows-installer.yml in CI):
+; PTR installer (Inno Setup 6). Built by .github/workflows/release.yml (and windows-installer.yml in CI):
 ;   iscc /DAppVersion=1.4.0 /DPayload=..\..\..\release\pilot-binder-1.4.0-win-x64 /DOutDir=..\..\..\release pilot-binder.iss
 ;
 ; One file IT runs on the server: everything is inside (Node.js runtime, service wrapper, libraries, text-reading
@@ -27,15 +27,15 @@
 
 [Setup]
 AppId={{8C2E7A51-3F4B-4E6A-9D7E-5B1F0C2A9E47}
-AppName=Pilot Binder
+AppName=PTR
 AppVersion={#AppVersion}
-AppVerName=Pilot Binder {#AppVersion}
+AppVerName=PTR {#AppVersion}
 AppPublisher=Missinippi Airways
 AppComments=Pilot records, training and expiry tracking
 DefaultDirName={code:DefaultRoot}
 UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
-DefaultGroupName=Pilot Binder
+DefaultGroupName=PTR
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -43,7 +43,7 @@ MinVersion=10.0.17763
 WizardStyle=modern
 SetupIconFile=..\..\..\web\public\favicon.ico
 UninstallDisplayIcon={app}\app\deploy\windows\installer\pilot-binder.ico
-UninstallDisplayName=Pilot Binder
+UninstallDisplayName=PTR
 OutputDir={#OutDir}
 OutputBaseFilename=PilotBinder-Setup-{#AppVersion}
 Compression=lzma2/max
@@ -54,11 +54,11 @@ SetupLogging=yes
 DirExistsWarning=no
 AllowNoIcons=yes
 VersionInfoVersion={#NumericVersion}
-VersionInfoProductName=Pilot Binder
+VersionInfoProductName=PTR
 
 [Messages]
-WelcomeLabel2=This installs Pilot Binder [ver] on this server as a Windows service.%n%nEverything it needs is inside this installer: nothing is downloaded.%n%nIf Pilot Binder is already installed, this upgrades it. Settings and data are kept, and a backup is taken first.
-SelectDirDesc=Where should Pilot Binder keep its program, settings and data?
+WelcomeLabel2=This installs PTR [ver] on this server as a Windows service.%n%nEverything it needs is inside this installer: nothing is downloaded.%n%nIf PTR is already installed, this upgrades it. Settings and data are kept, and a backup is taken first.
+SelectDirDesc=Where should PTR keep its program, settings and data?
 SelectDirLabel3=The folder will hold app (the program), config (settings and the master key), data (the database and documents) and backups. A data disk such as D: is best. Use BitLocker on it: it holds personal information.
 
 [Files]
@@ -66,11 +66,15 @@ SelectDirLabel3=The folder will hold app (the program), config (settings and the
 Source: "{#Payload}\*"; DestDir: "{app}\app.incoming"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "pilot-binder.ico"; DestDir: "{app}\app.incoming\deploy\windows\installer"; Flags: ignoreversion
 
+[InstallDelete]
+; The Start menu folder used to be called "Pilot Binder": remove it on upgrade so only the PTR folder is left.
+Type: filesandordirs; Name: "{autoprograms}\Pilot Binder"
+
 [Icons]
-Name: "{autoprograms}\Pilot Binder\Pilot Binder setup"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\deploy\windows\setup-link.ps1"""; IconFilename: "{app}\app\deploy\windows\installer\pilot-binder.ico"; Comment: "Open the setup wizard (new setup code, or change settings)"
-Name: "{autoprograms}\Pilot Binder\Pilot Binder"; Filename: "https://localhost:{code:ThePort}/"; IconFilename: "{app}\app\deploy\windows\installer\pilot-binder.ico"
-Name: "{autoprograms}\Pilot Binder\Pilot Binder logs"; Filename: "{app}\data\logs"
-Name: "{autoprograms}\Pilot Binder\Install guide"; Filename: "{app}\app\docs\INSTALL.md"
+Name: "{autoprograms}\PTR\PTR setup"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\deploy\windows\setup-link.ps1"""; IconFilename: "{app}\app\deploy\windows\installer\pilot-binder.ico"; Comment: "Open the setup wizard (new setup code, or change settings)"
+Name: "{autoprograms}\PTR\PTR"; Filename: "https://localhost:{code:ThePort}/"; IconFilename: "{app}\app\deploy\windows\installer\pilot-binder.ico"
+Name: "{autoprograms}\PTR\PTR logs"; Filename: "{app}\data\logs"
+Name: "{autoprograms}\PTR\Install guide"; Filename: "{app}\app\docs\INSTALL.md"
 
 [Run]
 Filename: "{code:SetupUrl}"; Description: "Open the setup page now"; Flags: postinstall shellexec nowait skipifsilent; Check: HasSetupCode
@@ -104,8 +108,8 @@ end;
 
 procedure InitializeWizard();
 begin
-  PortPage := CreateInputQueryPage(wpSelectDir, 'Network port', 'Which port should Pilot Binder use for HTTPS?',
-    'People and Microsoft''s application proxy connector reach Pilot Binder on this port. Keep 8443 unless IT uses it for something else.');
+  PortPage := CreateInputQueryPage(wpSelectDir, 'Network port', 'Which port should PTR use for HTTPS?',
+    'People and Microsoft''s application proxy connector reach PTR on this port. Keep 8443 unless IT uses it for something else.');
   PortPage.Add('Port:', False);
   PortPage.Values[0] := ExpandConstant('{param:PORT|8443}');
 end;
@@ -189,11 +193,11 @@ begin
     if Failed then
       WizardForm.FinishedLabel.Caption := ResultMessage
     else if SetupCode <> '' then
-      WizardForm.FinishedLabel.Caption := 'Pilot Binder is installed and running.' + #13#10#13#10 +
+      WizardForm.FinishedLabel.Caption := 'PTR is installed and running.' + #13#10#13#10 +
         'Finish the setup in a browser. Your one-time setup code is:' + #13#10#13#10 + '        ' + SetupCode + #13#10#13#10 +
         'From another computer, open https://' + GetComputerNameString + ':' + ThePort('') + '/setup and type the code. ' +
         'The browser warns about the certificate until the company''s certificate is installed in the setup; that is expected.' + #13#10#13#10 +
-        'Lost the code? Start menu > Pilot Binder > Pilot Binder setup makes a new one.'
+        'Lost the code? Start menu > PTR > PTR setup makes a new one.'
     else
       WizardForm.FinishedLabel.Caption := ResultMessage + #13#10#13#10 + 'Admins can check everything under Server health in the app.';
   end;
@@ -212,7 +216,7 @@ function InitializeUninstall(): Boolean;
 begin
   DeleteData := CmdLineHas('/DELETEDATA');
   if not UninstallSilent() then
-    DeleteData := MsgBox('Also delete Pilot Binder''s settings, master key, database, documents and local backups?' + #13#10#13#10 +
+    DeleteData := MsgBox('Also delete PTR''s settings, master key, database, documents and local backups?' + #13#10#13#10 +
       'Choose No (recommended) to keep them: they are the company''s records, and reinstalling in the same folder picks them up again.',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   Result := True;

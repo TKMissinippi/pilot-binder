@@ -1,4 +1,4 @@
-// Starts a throwaway Pilot Binder for the end-to-end tests: fresh data folder, demo data, HTTPS with a
+// Starts a throwaway PTR for the end-to-end tests: fresh data folder, demo data, HTTPS with a
 // self-signed certificate (so cookies are Secure and the Origin check is on, as in production).
 // Playwright starts this through webServer in playwright.config.ts. Nothing here touches a real install.
 import { execFileSync, spawn } from 'node:child_process';

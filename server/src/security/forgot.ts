@@ -62,8 +62,8 @@ function plan(db: DB, typed: string, ip?: string): Plan {
 export function resetEmail(cfg: Config, u: Target, token: string) {
   const link = `${cfg.publicUrl.replace(/\/$/, '')}/welcome#${token}`;
   return {
-    subject: 'Reset your Pilot Binder password',
-    text: `Hello ${u.name},\n\nSomeone asked to reset the password for your Pilot Binder account. Use this link within ${RESET_MINUTES} minutes to choose a new one:\n${link}\n\n`
+    subject: 'Reset your PTR password',
+    text: `Hello ${u.name},\n\nSomeone asked to reset the password for your PTR account. Use this link within ${RESET_MINUTES} minutes to choose a new one:\n${link}\n\n`
       + `The link works once.${u.totp_enabled ? ' You will still need your authenticator code to sign in.' : ''}\n`
       + `${u.entra_oid ? `\nYou can also sign in with your Microsoft work account; its password is reset at ${MICROSOFT_RESET_URL}.\n` : ''}`
       + '\nIf you did not ask for this, ignore this email; your password has not changed. If it keeps happening, tell Flight Ops.',
@@ -72,15 +72,15 @@ export function resetEmail(cfg: Config, u: Target, token: string) {
 
 export function microsoftEmail(u: Target) {
   return {
-    subject: 'Your Pilot Binder sign-in',
-    text: `Hello ${u.name},\n\nYou sign in to Pilot Binder with your Microsoft work account, so there is no separate password to reset. `
+    subject: 'Your PTR sign-in',
+    text: `Hello ${u.name},\n\nYou sign in to PTR with your Microsoft work account, so there is no separate password to reset. `
       + `To reset your Microsoft password go to ${MICROSOFT_RESET_URL} or ask IT.\n\nIf you did not ask for this, ignore this email.`,
   };
 }
 
 /** Sends one email. The beta's outbox also lists it in the email log (Reminders), the only way to read it there. */
 async function deliver(db: DB, mailer: Mailer, userId: number, to: string, subject: string, text: string): Promise<void> {
-  await mailer.send(to, subject, `${text}\n\n— Pilot Binder`);
+  await mailer.send(to, subject, `${text}\n\n— PTR`);
   // Real email is not copied into the log: it would keep a working link in the database, and failed log entries are retried.
   if (heldBack(mailer, to)) {
     db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, sent_at, status) VALUES (?,?,'email',?,?,?,?,?,'demo')")
@@ -127,10 +127,10 @@ export async function requestPasswordReset(
 export async function sendPasswordChanged(db: DB, mailer: Mailer, u: { userId: number; email: string; name: string; unlocked: boolean }) {
   if (!mailer.enabled) return;
   const when = new Date().toLocaleString('en-CA', { timeZone: timeZone(), year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
-  const text = `Hello ${u.name},\n\nThe password for your Pilot Binder account was changed on ${when}. Every device was signed out.`
+  const text = `Hello ${u.name},\n\nThe password for your PTR account was changed on ${when}. Every device was signed out.`
     + `${u.unlocked ? ' Your account was locked after wrong passwords; it is unlocked now.' : ''}\n\nIf this was not you, call Flight Ops right away.`;
   try {
-    await deliver(db, mailer, u.userId, u.email, 'Your Pilot Binder password was changed', text);
+    await deliver(db, mailer, u.userId, u.email, 'Your PTR password was changed', text);
   } catch (e) {
     audit(db, { actorId: u.userId, actorLabel: u.email, action: 'auth.password_changed_notice_failed', detail: { error: String((e as Error).message).slice(0, 300) } });
   }

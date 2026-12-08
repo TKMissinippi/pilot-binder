@@ -272,8 +272,8 @@ describe('AeroStudies over HTTPS', () => {
       if (String(url).endsWith('/oauth/register')) return json({ client_id: 'c', client_secret: 's' });
       return json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 });
     }) as any);
-    expect(await a.register({ companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
-    expect(Object.fromEntries(seen[0].body)).toEqual({ apiId: 'api-id', companyName: 'Co', applicationName: 'Pilot Binder', redirect_uri: 'https://b/cb', callbackEnabled: 'true' });
+    expect(await a.register({ companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' })).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
+    expect(Object.fromEntries(seen[0].body)).toEqual({ apiId: 'api-id', companyName: 'Co', applicationName: 'PTR', redirect_uri: 'https://b/cb', callbackEnabled: 'true' });
     const url = new URL(a.authorizeUrl({ clientId: 'c', clientSecret: 's' }, 'https://b/cb', 'st'));
     expect(`${url.origin}${url.pathname}`).toBe('https://ascent.example.test/oauth/authorize');
     expect(url.searchParams.get('client_id')).toBe('c');
@@ -293,7 +293,7 @@ describe('AeroStudies over HTTPS', () => {
       expect(b.get('apiId')).toBe('api-id');
       return json({ client_id: 'c', client_secret: 's' });
     }) as any);
-    const o = { companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' };
+    const o = { companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' };
     expect(await a.register(o)).toEqual({ clientId: 'c', clientSecret: 's', callbacks: true });
     expect(seen).toEqual(['urlencoded', 'multipart']);
     fail = 'both';
@@ -309,7 +309,7 @@ describe('AeroStudies over HTTPS', () => {
       if (refuse && b.get('callbackEnabled') === 'true') return json({ error: 'callbacks are not available' }, 400);
       return json({ client_id: 'c', client_secret: 's' });
     }) as any);
-    const o = { companyName: 'Co', applicationName: 'Pilot Binder', redirectUri: 'https://b/cb' };
+    const o = { companyName: 'Co', applicationName: 'PTR', redirectUri: 'https://b/cb' };
     expect(await a.register(o)).toMatchObject({ clientId: 'c', callbacks: true });
     expect(seen[0].get('callbackEnabled')).toBe('true');
     expect(seen[0].get('redirect_uri')).toBe('https://b/cb');

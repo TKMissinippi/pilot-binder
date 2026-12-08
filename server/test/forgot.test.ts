@@ -44,7 +44,7 @@ describe('forgot password', () => {
     const to = t.mailer.sent.map((m) => m.to).sort();
     expect(to).toEqual(['active@x.ca', 'locked@x.ca', 'ms@x.ca']);
     const ms = t.mailer.sent.find((m) => m.to === 'ms@x.ca')!;
-    expect(ms.subject).toBe('Your Pilot Binder sign-in');
+    expect(ms.subject).toBe('Your PTR sign-in');
     expect(tokenIn(ms.text)).toBeUndefined();
     expect(ms.text).toContain('https://aka.ms/sspr');
     expect(audits('auth.reset_suppressed').map((a) => JSON.parse(a.detail).why).sort()).toEqual(['disabled', 'expired', 'unknown']);
@@ -74,7 +74,7 @@ describe('forgot password', () => {
     await settle();
     const m1 = t.mailer.sent[1];
     expect(m1.to).toBe('Pilot.One@x.ca');
-    expect(m1.subject).toBe('Reset your Pilot Binder password');
+    expect(m1.subject).toBe('Reset your PTR password');
     const t1 = tokenIn(m1.text)!;
     const row = t.db.prepare('SELECT reset_token_hash, reset_expires_at FROM users WHERE id = ?').get(id) as any;
     expect(row.reset_token_hash).toBe(sha256(t1));
@@ -121,7 +121,7 @@ describe('forgot password', () => {
     const u = t.db.prepare('SELECT status, failed_attempts, totp_enabled, totp_secret_enc FROM users WHERE id = ?').get(id) as any;
     expect(u).toEqual({ status: 'active', failed_attempts: 0, totp_enabled: 1, totp_secret_enc: secretBefore });
     const changed = t.mailer.sent[1];
-    expect(changed.subject).toBe('Your Pilot Binder password was changed');
+    expect(changed.subject).toBe('Your PTR password was changed');
     expect(changed.text).toMatch(/unlocked now/);
     expect(JSON.parse(audits('auth.password_set').at(-1).detail)).toEqual({ via: 'reset', unlocked: true });
     // The next sign-in still stops at the authenticator code.
@@ -176,7 +176,7 @@ describe('forgot password', () => {
     expect((await t.app.inject({ method: 'GET', url: '/api/auth/config' })).json().forgot).toBe('beta');
     await forgot('beta@x.ca'); await settle();
     const log = emailLog(t.db);
-    expect(log[0]).toMatchObject({ recipient: 'beta@x.ca', subject: 'Reset your Pilot Binder password', status: 'demo' });
+    expect(log[0]).toMatchObject({ recipient: 'beta@x.ca', subject: 'Reset your PTR password', status: 'demo' });
     expect(tokenIn(log[0].body)).toBeTruthy();
   });
 
