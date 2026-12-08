@@ -193,6 +193,8 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/integrations/aerostudies/sync',
     'PATCH /api/integrations/aerostudies/settings',
     'PUT /api/integrations/aerostudies/courses/:moduleId',
+    'PUT /api/integrations/aerostudies/courses/:moduleId/items/:itemId',
+    'GET /api/integrations/aerostudies/items/:itemId/check',
     'POST /api/integrations/aerostudies/courses/suggest',
     'POST /api/integrations/aerostudies/courses/links',
     'PUT /api/integrations/aerostudies/people/:lmsUserId',

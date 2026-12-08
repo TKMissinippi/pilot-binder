@@ -114,6 +114,16 @@ export const LMS_MIGRATIONS: string[] = [
   INSERT OR IGNORE INTO lms_course_items (connection_id, module_id, item_id) SELECT connection_id, module_id, item_id FROM lms_courses WHERE item_id IS NOT NULL;
   ALTER TABLE lms_courses ADD COLUMN created_on TEXT;
   `,
+  `
+  -- What each linked course is used for. Some items have one course for the first time and a shorter one to renew
+  -- (initial, recurrent); others use the same course for both. Start the course picks by what the pilot needs
+  -- (links.ts needFor). Links made before this are guessed from the course's name, as new ones are.
+  ALTER TABLE lms_course_items ADD COLUMN counts_as TEXT NOT NULL DEFAULT 'both' CHECK (counts_as IN ('both','initial','recurrent'));
+  UPDATE lms_course_items SET counts_as = 'initial' WHERE counts_as = 'both' AND EXISTS (SELECT 1 FROM lms_courses k WHERE k.connection_id = lms_course_items.connection_id AND k.module_id = lms_course_items.module_id
+    AND (' ' || lower(k.name) || ' ') LIKE '% initial %' AND lower(k.name) NOT LIKE '%recurrent%' AND lower(k.name) NOT LIKE '%refresher%');
+  UPDATE lms_course_items SET counts_as = 'recurrent' WHERE counts_as = 'both' AND EXISTS (SELECT 1 FROM lms_courses k WHERE k.connection_id = lms_course_items.connection_id AND k.module_id = lms_course_items.module_id
+    AND ((' ' || lower(k.name) || ' ') LIKE '% recurrent %' OR (' ' || lower(k.name) || ' ') LIKE '% refresher %') AND lower(k.name) NOT LIKE '%initial%');
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {

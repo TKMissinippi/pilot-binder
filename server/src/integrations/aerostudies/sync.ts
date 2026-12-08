@@ -21,7 +21,7 @@ import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
 import { checkEnrolments } from './enrolments.js';
-import { itemsToFile } from './links.js';
+import { itemsToFile, countsAs, needFor } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
@@ -352,17 +352,23 @@ export function fileOne(d: AeroDeps, c: ConnectionRow, r: ToFile, pdf: Buffer | 
   // who connected AeroStudies included) can approve it. Filed as approved, or for a pilot with no sign-in: in the name
   // of the admin who connected it, as before.
   const own = db.prepare("SELECT u.id FROM pilots p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND u.status = 'active'").get(r.pilot_id) as { id: number } | undefined;
-  const enteredBy = !c.auto_approve && own ? own.id : c.created_by;
+  // Initial or recurrent: a recurrent-only course finished by a pilot who needed the initial (never held the item, or
+  // lapsed past its rule) is never filed as approved. It waits in the queue with a warning for an approver.
+  const kind = countsAs(db, c.id, r.module_id, r.item_id);
+  const wrong = kind === 'recurrent' && needFor(db, r.pilot_id!, r.item_id, completedOn).need === 'initial';
+  const approve = !!c.auto_approve && !wrong;
+  const kindNote = `${kind === 'initial' ? ' Initial course.' : kind === 'recurrent' ? ' Recurrent course.' : ''}${wrong ? ' CHECK: this pilot needed the initial course (never held this item, or lapsed past its rule), and this is the recurrent one.' : ''}`;
+  const enteredBy = !approve && own ? own.id : c.created_by;
   return db.transaction(() => {
     // Already in the binder or the queue for that day (entered by hand, or sent twice by AeroStudies): not again.
     const same = db.prepare("SELECT id, status FROM records WHERE pilot_id = ? AND item_id = ? AND completed_on = ? AND source = 'aerostudies' AND status IN ('pending','approved','superseded') ORDER BY id DESC LIMIT 1").get(r.pilot_id, r.item_id, completedOn) as { id: number; status: string } | undefined;
     if (same) return { recordId: same.id, documentId: null, status: same.status, completedOn, note: 'Already in the binder from AeroStudies for that day.' };
     const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: enteredBy }) : null;
-    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${certNote}` }, enteredBy);
+    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${kindNote}${certNote}` }, enteredBy);
     db.prepare("UPDATE records SET source = 'aerostudies' WHERE id = ?").run(rec.id);
     let status = 'pending';
-    if (c.auto_approve) status = decideRecord(db, rec.id, enteredBy, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
-    const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${certNote}`;
+    if (approve) status = decideRecord(db, rec.id, enteredBy, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
+    const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${wrong ? ' Check: the pilot needed the initial course, and this is the recurrent one.' : ''}${certNote}`;
     return { recordId: rec.id, documentId: doc?.id ?? null, status, completedOn, note };
   })();
 }

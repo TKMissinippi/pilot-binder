@@ -5,6 +5,8 @@
 import ExcelJS from 'exceljs';
 import type { DB } from '../../db/db.js';
 import { normaliseWorkbook } from '../../lib/importMaster.js';
+import { itemParams } from '../../lib/validityRules.js';
+import { addMonthsClamped, today, type ISODate } from '../../rules/dates.js';
 
 /** The items a course counts for, in item order. */
 export function courseItems(db: DB, connectionId: number, moduleId: string): number[] {
@@ -16,10 +18,56 @@ export const NEWEST = 'k.created_on IS NULL, k.created_on DESC, CAST(k.module_id
 /** The same order the other way round. */
 export const OLDEST = 'k.created_on IS NOT NULL, k.created_on, CAST(k.module_id AS INTEGER), k.module_id';
 
-/** The course a pilot is given for an item: the newest published course that counts for it. */
-export function newestCourseFor(db: DB, connectionId: number, itemId: number) {
-  return db.prepare(`SELECT k.module_id, k.name FROM lms_courses k JOIN lms_course_items l ON l.connection_id = k.connection_id AND l.module_id = k.module_id
-    WHERE k.connection_id = ? AND l.item_id = ? AND k.active = 1 ORDER BY ${NEWEST} LIMIT 1`).get(connectionId, itemId) as { module_id: string; name: string } | undefined;
+/** What a linked course is used for: the first time (and after a long lapse), renewing, or both. */
+export type CountsAs = 'both' | 'initial' | 'recurrent';
+export type Need = 'initial' | 'recurrent';
+
+/** The guess for a new link, from the course's name: "... Initial 2025" and "... Recurrent 2025" are one each, a
+ *  name with neither word (or both) is the same course for both. An admin can change it. */
+export function guessCountsAs(name: string): CountsAs {
+  const initial = /\binitial\b/i.test(name), recurrent = /\b(recurrent|refresher)\b/i.test(name);
+  return initial === recurrent ? 'both' : initial ? 'initial' : 'recurrent';
+}
+
+/** Which course a pilot needs for an item on a day. Initial: they have never held it (no approved record), or its
+ *  validity ended the rule's lapse (TPM 2.8.4: 24 months) or more ago. Recurrent otherwise: current, due, or expired
+ *  inside the lapse. The same test as rules/engine.ts makes of a record, made before the course is given out. */
+export function needFor(db: DB, pilotId: number, itemId: number, on: ISODate = today(), o: { exceptRecord?: number } = {}): { need: Need; expiresOn: ISODate | null; held: boolean } {
+  const recs = db.prepare("SELECT id, expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status IN ('approved','superseded')").all(pilotId, itemId) as { id: number; expires_on: string | null }[];
+  const held = recs.filter((r) => r.id !== o.exceptRecord);
+  if (!held.length) return { need: 'initial', expiresOn: null, held: false };
+  if (held.some((r) => !r.expires_on)) return { need: 'recurrent', expiresOn: null, held: true }; // no expiry: still held
+  const expiresOn = held.map((r) => r.expires_on!).sort().at(-1)!;
+  const item = db.prepare('SELECT rule FROM training_items WHERE id = ?').get(itemId) as { rule: string } | undefined;
+  const lapse = itemParams(db, itemId)?.lapseMonths ?? (item?.rule === 'recurrent' ? 24 : 0);
+  return { need: lapse > 0 && addMonthsClamped(expiresOn, lapse) <= on ? 'initial' : 'recurrent', expiresOn, held: true };
+}
+
+/** The published courses that count for an item, newest first, with what each is used for. */
+function linksFor(db: DB, connectionId: number, itemId: number) {
+  return db.prepare(`SELECT k.module_id, k.name, l.counts_as FROM lms_courses k JOIN lms_course_items l ON l.connection_id = k.connection_id AND l.module_id = k.module_id
+    WHERE k.connection_id = ? AND l.item_id = ? AND k.active = 1 ORDER BY ${NEWEST}`).all(connectionId, itemId) as { module_id: string; name: string; counts_as: CountsAs }[];
+}
+
+/** The course given for a need, of an item's courses (newest first): the newest one used for that need (or for
+ *  both). Someone renewing, where only an initial course is linked, gets the initial. Someone who needs the initial
+ *  is never given a recurrent-only course: there is none to give. */
+export function pickCourse<T extends { counts_as: CountsAs }>(links: T[], need: Need): T | undefined {
+  return links.find((l) => l.counts_as === need || l.counts_as === 'both') ?? (need === 'recurrent' ? links.find((l) => l.counts_as === 'initial') : undefined);
+}
+
+export const NO_INITIAL = 'You need the initial course for this, and none is set up to start from here yet. Ask the office.';
+
+/** The course a pilot is given for an item: by what they need (needFor), the newest that fits (pickCourse). */
+export function courseForPilot(db: DB, connectionId: number, itemId: number, pilotId: number) {
+  const links = linksFor(db, connectionId, itemId);
+  const { need } = needFor(db, pilotId, itemId);
+  return { need, linked: links.length > 0, course: pickCourse(links, need) };
+}
+
+/** What a link is used for (null: the course does not count for the item). */
+export function countsAs(db: DB, connectionId: number, moduleId: string, itemId: number): CountsAs | null {
+  return (db.prepare('SELECT counts_as FROM lms_course_items WHERE connection_id = ? AND module_id = ? AND item_id = ?').get(connectionId, moduleId, itemId) as { counts_as: CountsAs } | undefined)?.counts_as ?? null;
 }
 
 /** Which items a finished course is filed against for one pilot. One linked item: that one. Several: the ones on the
@@ -34,11 +82,17 @@ export function itemsToFile(db: DB, connectionId: number, moduleId: string, pilo
   return { items: [], note: `This course counts for ${names.join(', ')}, and none of them is on this pilot's requirements. Assign the right one to the pilot, and it is filed at the next sync.` };
 }
 
-/** Sets the items a course counts for (empty: not used). */
+/** Adds a link, used for what the course's name says (guessCountsAs). An existing link is left as it is. */
+export function addLink(db: DB, connectionId: number, moduleId: string, itemId: number): number {
+  const k = db.prepare('SELECT name FROM lms_courses WHERE connection_id = ? AND module_id = ?').get(connectionId, moduleId) as { name: string } | undefined;
+  return db.prepare('INSERT OR IGNORE INTO lms_course_items (connection_id, module_id, item_id, counts_as) VALUES (?,?,?,?)').run(connectionId, moduleId, itemId, guessCountsAs(k?.name ?? '')).changes;
+}
+
+/** Sets the items a course counts for (empty: not used). Links that stay keep what they are used for. */
 export function setCourseItems(db: DB, connectionId: number, moduleId: string, itemIds: number[]) {
-  db.prepare('DELETE FROM lms_course_items WHERE connection_id = ? AND module_id = ?').run(connectionId, moduleId);
-  const add = db.prepare('INSERT OR IGNORE INTO lms_course_items (connection_id, module_id, item_id) VALUES (?,?,?)');
-  for (const i of itemIds) add.run(connectionId, moduleId, i);
+  const del = db.prepare('DELETE FROM lms_course_items WHERE connection_id = ? AND module_id = ? AND item_id = ?');
+  for (const i of courseItems(db, connectionId, moduleId)) if (!itemIds.includes(i)) del.run(connectionId, moduleId, i);
+  for (const i of itemIds) addLink(db, connectionId, moduleId, i);
 }
 
 // ---------- suggestions ----------
@@ -97,7 +151,7 @@ export async function readMasterLinks(buf: Buffer): Promise<{ rows: MasterRow[];
   return { rows, warnings: [] };
 }
 
-export interface Suggestion { moduleId: string; course: string; itemId: number; item: string; why: 'master' | 'version'; from: string }
+export interface Suggestion { moduleId: string; course: string; itemId: number; item: string; why: 'master' | 'version'; from: string; countsAs: CountsAs }
 
 interface CourseRow { module_id: string; name: string; active: number }
 
@@ -120,7 +174,7 @@ export function versionSuggestions(db: DB, connectionId: number): Suggestion[] {
     for (const m of byBase.get(baseName(k.name)) ?? []) {
       if (seen.has(m.itemId)) continue;
       seen.add(m.itemId);
-      out.push({ moduleId: k.module_id, course: k.name, itemId: m.itemId, item: m.item, why: 'version', from: m.course });
+      out.push({ moduleId: k.module_id, course: k.name, itemId: m.itemId, item: m.item, why: 'version', from: m.course, countsAs: guessCountsAs(k.name) });
     }
   }
   return out;
@@ -150,7 +204,7 @@ export function masterSuggestions(db: DB, connectionId: number, rows: MasterRow[
         if (taken.has(key)) continue;
         taken.add(key);
         if (have.has(key)) { alreadyLinked++; continue; }
-        suggestions.push({ moduleId: k.module_id, course: k.name, itemId: item.id, item: item.name, why: 'master', from: m });
+        suggestions.push({ moduleId: k.module_id, course: k.name, itemId: item.id, item: item.name, why: 'master', from: m, countsAs: guessCountsAs(k.name) });
       }
     }
   }

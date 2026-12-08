@@ -72,8 +72,9 @@ export interface BinderItem {
   description?: string | null;
   /** New, not done yet: required from this date. */
   newDueBy?: string | null;
-  /** An AeroStudies course the pilot can take for this item from the app (enrolled: already started). */
-  course?: { name: string; enrolled: boolean; percent: number } | null;
+  /** An AeroStudies course the pilot can take for this item from the app (enrolled: already started; blocked: they
+   *  need the initial course and the office has not set one up, so there is nothing to start). */
+  course?: { name: string; enrolled: boolean; percent: number; blocked?: string } | null;
 }
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 /** A record for an item the pilot no longer needs (an aircraft or seat they left): kept on file, read-only. */
