@@ -77,7 +77,7 @@ export function makePolicy(db: DB) {
   };
   /** Whether this person sees this binder as its pilot under the currency-only rule: their own binder, seen as its
    *  pilot (a line pilot, or a training captain's own binder), with the setting on. They see each item's status
-   *  and dates and nothing else: no documents, no personal details, no record history or check forms. Staff
+   *  and dates, and their own personal details; no documents, no record history or check forms. Staff
    *  looking at other people's binders, and an admin or chief pilot looking at their own, are not affected. */
   const currencyOnly = (a: Actor, pilotId: number | null | undefined): boolean =>
     pilotId != null && own(a, pilotId) && hatFor(a, pilotId) === 'pilot' && pilotsCurrencyOnly();
@@ -137,10 +137,10 @@ export function makePolicy(db: DB) {
         return ['pilots.list', 'pilot.view', 'record.view', 'document.view', 'dashboard.view', 'currency.view', 'auditpack.export'].includes(action);
       case 'pilot':
         if (!own(a, ctx.pilotId)) return false;
-        // Currency only (Admin settings): the status and dates of each item (pilot.view, for My Binder), sending a
-        // document to the approval queue, and nothing that shows what is filed: no documents, no personal details,
-        // no records with their notes and history. Forms they are asked to sign are checked in lib/formFlow.ts.
-        if (pilotsCurrencyOnly() && ['document.view', 'record.view', 'pilot.viewProfile', 'pilot.editProfile'].includes(action)) return false;
+        // Currency only (Admin settings): the status and dates of each item (pilot.view, for My Binder), their own
+        // personal details, sending a document to the approval queue, and nothing that shows what is filed: no
+        // documents, no records with their notes and history. Forms they are asked to sign are checked in routes/forms.ts.
+        if (pilotsCurrencyOnly() && ['document.view', 'record.view'].includes(action)) return false;
         switch (action) {
           case 'pilot.view': case 'record.view': case 'pilot.viewProfile': case 'pilot.editProfile': case 'document.upload': return true;
           case 'record.create': return true; // creates a pending record that someone else must approve

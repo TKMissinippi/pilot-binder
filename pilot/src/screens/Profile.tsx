@@ -18,25 +18,6 @@ const FIELDS: Field[] = [
 ];
 
 export function ProfileScreen({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
-  return me.settings.currencyOnly ? <AccountOnly me={me} onSignOut={onSignOut} /> : <FullProfile me={me} onSignOut={onSignOut} />;
-}
-
-/** Pilots see only how current they are (Admin settings): their sign-in, and nothing kept in the binder. */
-function AccountOnly({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
-  return (
-    <div className="screen">
-      <Header title="My information" />
-      <section className="card">
-        <h2>{me.name}</h2>
-        <p className="muted small">{me.email}</p>
-      </section>
-      <p className="muted small" data-testid="details-at-office">Your personal details and documents are kept by the office. My Binder shows how current you are. To change your details, contact the office.</p>
-      <button className="btn block danger" onClick={onSignOut}>Sign out</button>
-    </div>
-  );
-}
-
-function FullProfile({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const p = useLoad(() => api.get<Profile>('/my/profile'));
   const [edit, setEdit] = useState<Partial<Record<keyof Profile, string>> | null>(null);
   const [busy, setBusy] = useState(false);
