@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (choose which separator sheets to print, Taiyo, 8 December)
+- **Back scan, Print separator sheets: pick the sections.** With a pilot chosen, a "Section sheets" menu lists every section with a checkbox, plus Select all and None, so only the sheets you need are printed. Every section is picked to start with, as before. It replaces the "A sheet for every section" checkbox.
 ### Fixed (finding the boxes on a form, Taiyo, 8 December)
 - **Tables are read cell by cell.** On a scanned or photographed form the boxes of a table were found from whole closed rectangles, so a faint or broken line lost a whole column: on a licence booklet page only the first column of four was found. Lines are now followed where they fade, a crooked page is straightened first, and every cell of every row and column is offered.
 - **Artwork behind the form is left alone.** A watermark, a security pattern or a logo no longer becomes thin stray boxes or cuts cells in two; pale lines are not taken for the sides of a cell.

@@ -128,6 +128,10 @@ iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-ra
 .thumb.k-pilot img, .thumb.k-section img, .thumb.k-break img { border-color: #2f6fd6; }
 .thumb .btn.small { padding: 4px 8px; font-size: 12px; min-height: 0; }
 a.btn.disabled { opacity: .5; pointer-events: none; }
+/* Back-scan: which sections get a separator sheet */
+.section-pick { border: 1px solid #EAECF0; border-radius: 8px; padding: 8px 12px; }
+.section-pick summary { cursor: pointer; }
+.section-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; max-height: 280px; overflow-y: auto; }
 
 /* ---------- Flip-through view (admin/Book.tsx) ---------- */
 .seg { display: inline-flex; border: 1px solid #C9CFD8; border-radius: 8px; overflow: hidden; }

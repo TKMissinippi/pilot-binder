@@ -28,6 +28,42 @@ export function Backscan({ path }: { path: string }) {
   return m ? <BatchPage id={Number(m[1])} /> : <BatchList />;
 }
 
+/** Which sections get a section sheet. Every section is picked to start with; the ones taken off are kept, so a
+ *  section added later is picked too. */
+function useSectionPick() {
+  const sections = useLoad(() => api.get<Section[]>('/sections'));
+  const [off, setOff] = useState<Set<number>>(() => new Set());
+  const list = sections.data ?? [];
+  const picked = list.filter((s) => !off.has(s.id));
+  const param = picked.length === list.length ? 'all' : picked.length === 0 ? 'none' : picked.map((s) => s.id).join(',');
+  const toggle = (id: number, on: boolean) => setOff((o) => { const n = new Set(o); if (on) n.delete(id); else n.add(id); return n; });
+  return { list, picked, param, toggle, all: () => setOff(new Set()), none: () => setOff(new Set(list.map((s) => s.id))) };
+}
+
+/** The menu of sections to print a sheet for, with Select all and None. */
+function SectionPick({ pick }: { pick: ReturnType<typeof useSectionPick> }) {
+  const { list, picked } = pick;
+  const summary = picked.length === list.length ? `all ${list.length}` : picked.length === 0 ? 'none' : `${picked.length} of ${list.length}`;
+  return (
+    <details className="section-pick">
+      <summary className="small"><b>Section sheets:</b> {summary}</summary>
+      <div className="row" style={{ gap: 8, margin: '8px 0' }}>
+        <button type="button" className="btn small" disabled={picked.length === list.length} onClick={pick.all}>Select all</button>
+        <button type="button" className="btn small" disabled={picked.length === 0} onClick={pick.none}>None</button>
+      </div>
+      <div className="section-pick-list" role="group" aria-label="Sections to print a sheet for">
+        {list.map((s) => (
+          <label key={s.id} className="check small">
+            <input type="checkbox" checked={!!picked.find((x) => x.id === s.id)} onChange={(e) => pick.toggle(s.id, e.target.checked)} />
+            <span>{s.num} {s.name}</span>
+          </label>
+        ))}
+      </div>
+      {picked.length === 0 && <div className="tiny muted" style={{ marginTop: 6 }}>Only the pilot sheet and any break sheets will print.</div>}
+    </details>
+  );
+}
+
 function stateText(b: Batch) {
   if (b.state === 'reading') return b.pages ? `Reading page ${b.read_pages} of ${b.pages}` : 'Waiting to be read';
   if (b.state === 'failed') return `Could not be read: ${b.last_error ?? 'unknown error'}`;
@@ -39,7 +75,6 @@ function BatchList() {
   const list = useLoad(() => api.get<{ batches: Batch[]; reading: boolean }>('/backscan'));
   const pilots = useLoad(() => api.get<PilotLite[]>('/pilots'));
   const [sheetPilot, setSheetPilot] = useState('');
-  const [allSections, setAllSections] = useState(true);
   const [breaks, setBreaks] = useState(5);
   const [uploadPilot, setUploadPilot] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
@@ -65,7 +100,8 @@ function BatchList() {
     if (ok) { setFlash(`${b.filename} thrown away.`); list.reload(); }
   }
   const active = (pilots.data ?? []).filter((p) => p.status === 'active');
-  const sheetsHref = `/api/backscan/sheets?${new URLSearchParams({ ...(sheetPilot ? { pilotId: sheetPilot } : {}), sections: allSections ? 'all' : 'none', breaks: String(breaks) })}`;
+  const sectionSheets = useSectionPick();
+  const sheetsHref = `/api/backscan/sheets?${new URLSearchParams({ ...(sheetPilot ? { pilotId: sheetPilot } : {}), sections: sectionSheets.param, breaks: String(breaks) })}`;
 
   return (
     <>
@@ -82,7 +118,7 @@ function BatchList() {
               {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          {sheetPilot && <label className="check small"><input type="checkbox" checked={allSections} onChange={(e) => setAllSections(e.target.checked)} /> A sheet for every section</label>}
+          {sheetPilot && <SectionPick pick={sectionSheets} />}
           <label className="field"><span>Break sheets</span><input type="number" min={0} max={50} value={breaks} onChange={(e) => setBreaks(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} /></label>
           <div><a className={`btn ${!sheetPilot && breaks === 0 ? 'disabled' : ''}`} href={sheetsHref} download aria-disabled={!sheetPilot && breaks === 0}>Download sheets (PDF)</a></div>
         </section>
