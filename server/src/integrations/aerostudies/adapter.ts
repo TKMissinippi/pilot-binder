@@ -13,7 +13,7 @@
 //     /users/listAll, /users/getByEmail        Ascent's people (userID, email)
 //     /training/progress/users                 progress for many people (completed rows carry certificatePdfLink)
 //     /training/assign, /training/progress, /training/generateCertificate, /training/generateExamDetailPdf,
-//     /training/withdraw                       one person and one course: { userId, trainingId (the module id) }
+//     /training/withdraw                       one person and one course: { userId, trainingId, withdraws: [...] }
 //     /users/generateOtp                       a one-time link that signs one person in to Ascent: { userId }
 //     /tokens/inventory                        AeroStudies' tokens (licences) left, by kind
 //   Errors: { status: "error", error, message, errors: { field: [..] } }, and sometimes 200 with status "failed" and
@@ -442,7 +442,18 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       return loginLink(t, readHandle(token).userId);
     },
     async withdrawTraining(t, token) {
-      await api('withdraw', readHandle(token), t);
+      // The documentation shows { userId, trainingId }, but AeroStudies answers 422 "The withdraws field is required."
+      // to it. So the list is sent too, first as person-and-course pairs, then as course ids, and the documented
+      // body last; only a 422 (a field missing or the wrong shape) moves on to the next.
+      const h = readHandle(token);
+      let last: unknown = null;
+      for (const body of [{ ...h, withdraws: [h] }, { ...h, withdraws: [h.trainingId] }, h]) {
+        try { await api('withdraw', body, t); return; } catch (e) {
+          if (!(e instanceof AeroError) || e.expired || e.status !== 422) throw e;
+          last = e;
+        }
+      }
+      throw last;
     },
   };
 }

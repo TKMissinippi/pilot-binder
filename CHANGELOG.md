@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (withdrawing a course in AeroStudies, Taiyo, 9 December)
+- **Withdraw didn't reach AeroStudies** ("The withdraws field is required"). AeroStudies wants a list of what to withdraw, which its documentation doesn't show. The binder now sends it, so withdrawing an enrolment takes the course away in Ascent too.
+
 ### Fixed (AeroStudies review against the API guide, Taiyo, 9 December)
 Every call the binder makes to AeroStudies was checked against AeroStudies' API guide (v4). What was wrong, and what changed:
 - **A refused request could be taken as done.** AeroStudies sometimes answers "failed" without an error code. The binder only looked at the code, so a course AeroStudies had refused to assign could show as "Started", and opening it gave an error in Ascent. Any refusal is now an error, shown with AeroStudies' own words.

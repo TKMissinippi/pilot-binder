@@ -596,6 +596,25 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     expect(down.seen.filter((x) => x.url.endsWith('/training/assign'))).toHaveLength(1); // a change: sent once
   });
 
+  it('withdraws with the withdraws list AeroStudies asks for, trying the next shape only on a 422', async () => {
+    const tok = JSON.stringify({ u: '41', m: '501' });
+    const strict = recorder((s) => Array.isArray(s.body.withdraws) && typeof s.body.withdraws[0] === 'number' ? json({ status: 'success', data: true }) : json({ message: 'The withdraws field is required.' }, 422));
+    await httpAdapter(cfg, strict.f).withdrawTraining({ accessToken: 'A' }, tok);
+    expect(strict.seen.map((x) => x.body)).toEqual([
+      { userId: 41, trainingId: 501, withdraws: [{ userId: 41, trainingId: 501 }] },
+      { userId: 41, trainingId: 501, withdraws: [501] },
+    ]);
+    const first = recorder(() => json({ status: 'success', data: true }));
+    await httpAdapter(cfg, first.f).withdrawTraining({ accessToken: 'A' }, tok);
+    expect(first.seen).toHaveLength(1);
+    const never = recorder(() => json({ message: 'The withdraws field is required.' }, 422));
+    await expect(httpAdapter(cfg, never.f).withdrawTraining({ accessToken: 'A' }, tok)).rejects.toThrow(/withdraws field is required/);
+    expect(never.seen).toHaveLength(3);
+    const other = recorder(() => json({ message: 'Server error' }, 500));
+    await expect(httpAdapter(cfg, other.f).withdrawTraining({ accessToken: 'A' }, tok)).rejects.toThrow(/500/);
+    expect(other.seen).toHaveLength(1);
+  });
+
   it('tells "AeroStudies says no such thing" apart from a wrong address', async () => {
     const a = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'Training not found for this user' }, 404)).f);
     const e = await a.trainingProgress({ accessToken: 'A' }, JSON.stringify({ u: '41', m: '501' })).catch((x) => x);
