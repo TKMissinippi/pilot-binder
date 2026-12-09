@@ -1,3 +1,4 @@
+import { DocLink } from '../DocViewer';
 import { useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
@@ -126,8 +127,8 @@ export function Approvals({ me }: { me: Me }) {
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
               {sel.document_id ? (sel.document_mime?.startsWith('image/')
                 // A photo in an iframe shows at full size (only its corner fits): fit it to the box as PDFs are.
-                ? <a className="doc-img" href={`/api/documents/${sel.document_id}`} target="_blank" rel="noopener" title="Open the photo full size"><img src={`/api/documents/${sel.document_id}`} alt="The uploaded photo" /></a>
-                : <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" />) : (sel.canSeeDocument ? <div className="small warn-text">No document attached. Approving files this record with no proof in the binder.</div> : <div className="muted small">You cannot see this document.</div>)}
+                ? <DocLink className="doc-img" href={`/api/documents/${sel.document_id}`} title="Open the photo full size"><img src={`/api/documents/${sel.document_id}`} alt="The uploaded photo" /></DocLink>
+                : <><iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /><div><DocLink className="btn small" href={`/api/documents/${sel.document_id}`}>Open full screen</DocLink></div></>) : (sel.canSeeDocument ? <div className="small warn-text">No document attached. Approving files this record with no proof in the binder.</div> : <div className="muted small">You cannot see this document.</div>)}
               <div className="split small">
                 <div><b>Completed</b><div>{fmt(sel.completed_on)}</div><div className="tiny muted">{sel.entered_by === sel.pilot ? 'Sent by the pilot' : `Entered by ${sel.entered_by}`} {fmtTime(sel.created_at)}</div></div>
                 <div><b>New expiry</b>

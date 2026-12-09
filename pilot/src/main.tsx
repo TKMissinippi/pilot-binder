@@ -12,6 +12,7 @@ import { AlertsScreen } from './screens/Alerts';
 import { ProfileScreen } from './screens/Profile';
 import { SignScreen } from './screens/Sign';
 import { SentDetail, SentScreen } from './screens/Sent';
+import { DocViewerHost } from '../../web/src/DocViewer';
 import './styles.css';
 
 function App() {
@@ -202,4 +203,4 @@ window.addEventListener('resize', fitScreen);
 // innerHeight is stale straight after turning the phone: measure again once it has settled.
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><App /><DocViewerHost /></StrictMode>);
