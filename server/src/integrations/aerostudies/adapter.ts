@@ -71,9 +71,11 @@ export interface AeroAdapter {
   trainingCertificate(t: AeroTokens, token: string): Promise<Buffer | null>;
   /** The exam report PDF (null if the course has no exam). */
   trainingExamPdf(t: AeroTokens, token: string): Promise<Buffer | null>;
-  /** A one-time link that signs the person in to Ascent, where the course is. Made fresh each time, only when the
-   *  pilot themself asks to open the course, and never stored: whoever holds it is signed in as that person. */
-  signInLink(t: AeroTokens, token: string): Promise<string>;
+  /** A one-time link that signs the person in to Ascent and opens the course's page. Made fresh each time, only when
+   *  the pilot themself asks to open the course, and never stored: whoever holds it is signed in as that person.
+   *  course: false leaves the course page out (the pilot lands on their training): for when AeroStudies does not show
+   *  the course on the person's training, where the course page would only say "An error occurred". */
+  signInLink(t: AeroTokens, token: string, o?: { course?: boolean }): Promise<string>;
   /** Takes the course away from the person. */
   withdrawTraining(t: AeroTokens, token: string): Promise<void>;
 }
@@ -332,20 +334,53 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
    *  redirect (a whole address, base64, as in AeroStudies' example) is set to the course's page. It works once and
    *  expires, so it is made fresh each time and never stored. Without one, the course page itself (Ascent asks them to
    *  sign in first). */
-  async function loginLink(t: AeroTokens, token: string): Promise<string> {
+  async function loginLink(t: AeroTokens, token: string, deep: boolean): Promise<string> {
     const { userId } = readHandle(token);
-    const page = `${cfg.baseUrl}${coursePath(token)}`;
+    const page = deep ? `${cfg.baseUrl}${coursePath(token)}` : null;
     try {
-      const d = unwrap(await api('otp', { userId, redirect: page }, t));
+      const d = unwrap(await api('otp', page ? { userId, redirect: page } : { userId }, t));
       let link = pick(d, 'link', 'url', 'otpLink');
       if (typeof link === 'string' && /^http:\/\/[^/]*aerostudies\.com\//.test(link)) link = link.replace(/^http:/, 'https:');
       if (typeof link === 'string' && /^https:\/\//.test(link)) {
+        if (!page) return link;
         const u = new URL(link);
         u.searchParams.set('redirect', Buffer.from(page).toString('base64'));
         return u.toString();
       }
     } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; }
-    return page;
+    return page ?? `${cfg.baseUrl}/main/auth/signin`;
+  }
+  /** What an accepted answer says it did not do: anything under "failed", "errors", "rejected", "skipped" or "not
+   *  assigned" (its own words, shortened), or null. */
+  const notDone = (d: any): string | null => {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+    for (const [k, v] of Object.entries(d)) {
+      if (!/^(failed|failures|errors?|rejected|skipped|not_?assigned|unassigned)$/i.test(k)) continue;
+      if (v == null || v === false || v === 0 || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Object.keys(v as object).length)) continue;
+      return (typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 300);
+    }
+    return null;
+  };
+  /** Assigns one course to one person. The guide shows { userId, trainingId }, but AeroStudies answers "The
+   *  assignments field is required." to that (beta, 9 December 2026), as it wants a "withdraws" list for a withdrawal.
+   *  So the list is sent too: first with the course under each name it may be read by, then as bare course ids, and
+   *  the documented body last. Only a 422 (a field missing or the wrong shape: nothing was assigned) moves on to the
+   *  next; if none is taken, the answer that says most about the list is the one passed on. */
+  async function assign(c: Course, t: AeroTokens): Promise<any> {
+    const refusals: AeroError[] = [];
+    for (const body of [{ ...c, assignments: [{ ...c, courseId: c.moduleId }] }, { ...c, assignments: [c.moduleId] }, c]) {
+      try {
+        const b = await api('assign', body, t);
+        // "success" that lists what it did not assign is a refusal too (never repeated: part of it may have landed).
+        const not = notDone(unwrap(b));
+        if (not) { said.assign = words(`accepted, but: ${not}`); throw new AeroError(`AeroStudies accepted the request but did not assign the course: ${not}`, 400, false, true); }
+        return b;
+      } catch (e) {
+        if (!(e instanceof AeroError) || e.expired || e.status !== 422) throw e;
+        refusals.push(e);
+      }
+    }
+    throw refusals.find((e) => /assignments\.\d/.test(e.message)) ?? refusals[refusals.length - 1];
   }
   const WRITES: (keyof Paths)[] = ['assign', 'withdraw'];
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
@@ -474,7 +509,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       if (id == null) throw new AeroError(`Nobody in AeroStudies uses ${o.emails.join(' or ')}. Add this pilot in Ascent (or correct their e-mail in the binder) first.`, 404);
       let already = false;
       let learn: string | null = null;
-      try { learn = learnPathIn(await api('assign', course(String(id), o.moduleId), t)); } catch (e) {
+      try { learn = learnPathIn(await assign(course(String(id), o.moduleId), t)); } catch (e) {
         // Already assigned in AeroStudies (by the office, or its Auto Recurrent): carry on with that assignment. Only
         // when AeroStudies itself says so about the assignment, never for any other refusal.
         if (!(e instanceof AeroError) || e.expired || !e.answered || !/already\s+(been\s+)?(assigned|enrolled|enroled)|already\s+(has|have|in)\b|is\s+already\b/i.test(e.message)) throw e;
@@ -491,8 +526,8 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     async trainingExamPdf(t, token) {
       return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
-    async signInLink(t, token) {
-      return loginLink(t, token);
+    async signInLink(t, token, o) {
+      return loginLink(t, token, o?.course !== false);
     },
     async withdrawTraining(t, token) {
       // The documentation shows { userId, trainingId }, but AeroStudies answers 422 "The withdraws field is required."
@@ -514,11 +549,17 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
 /** "Get Training Progress": data.Progress { isComplete, percentComplete, dateCompleted } ("0000-00-00 00:00:00" when not done). */
 export function readProgress(d: any): TrainingProgress {
   const p = d?.Progress ?? d?.progress ?? d;
-  const done = pick(p, 'isComplete', 'completed', 'is_complete');
-  const complete = isYes(done);
-  let percent = Number(pick(p, 'percentComplete', 'percentageComplete', 'percent', 'progress') ?? (complete ? 100 : 0));
-  if (!Number.isFinite(percent)) percent = 0;
+  const done = pick(p, 'isComplete', 'is_complete', 'completed');
+  const pct = pick(p, 'percentComplete', 'percentageComplete', 'percentage_complete', 'percent', 'progress');
   const raw = pick(p, 'dateCompleted', 'date_completed', 'completedAt');
+  // An answer with none of the fields progress is told by is not "0%": it is an answer the binder cannot read, and
+  // it says so (a course that is not on the person's training was once read as "Taking it, 0%").
+  if (done === undefined && (pct === undefined || typeof pct === 'object') && raw === undefined && pick(p, 'dateAssigned', 'date_assigned', 'furthestPage', 'furthest_page', 'secondsSpentInModule', 'seconds_spent_in_module') === undefined) {
+    throw new AeroError(`AeroStudies' answer about this course's progress has none of the fields expected (it sent: ${describeShape(d).slice(0, 200)}).`, 422, false, true);
+  }
+  const complete = isYes(done);
+  let percent = Number(pct ?? (complete ? 100 : 0));
+  if (!Number.isFinite(percent)) percent = 0;
   const completedAt = raw && !String(raw).startsWith('0000') ? toIso(String(raw)) : null;
   // isComplete decides when AeroStudies sends it; only without it do 100% and a date count as finished.
   const finished = complete || (!isNo(done) && percent >= 100 && !!completedAt);

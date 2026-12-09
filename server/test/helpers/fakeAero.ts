@@ -85,7 +85,7 @@ export function fakeAero(): FakeAero {
       return certificatePdf(a.email, a.moduleId, a.progress.completedAt ?? '');
     },
     async trainingExamPdf(t, token) { check(t); f.calls.push(`exam ${token}`); return f.noExam ? null : certificatePdf('Exam report', one(token).moduleId, ''); },
-    async signInLink(t, token) { check(t); f.links++; f.calls.push(`otp ${token}`); return `https://ascent.example.test/main/auth/otp/${token}-${f.links}`; },
+    async signInLink(t, token, o) { check(t); f.links++; f.calls.push(`otp ${token}`); return `https://ascent.example.test/main/auth/otp/${token}-${f.links}${o?.course === false ? '?list' : ''}`; },
     async withdrawTraining(t, token) { check(t); f.calls.push(`withdraw ${token}`); one(token).withdrawn = true; },
     finish(token, at = new Date().toISOString()) { one(token).progress = { complete: true, percent: 100, completedAt: at }; },
     expire() { valid = new Set(); },

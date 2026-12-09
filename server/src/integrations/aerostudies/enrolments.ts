@@ -94,11 +94,7 @@ async function enrolOnce(d: AeroDeps, o: { pilotId: number; itemId?: number; mod
   if (!pilot || pilot.status !== 'active') throw new AeroSetupError('That pilot is not active.');
 
   const open = openFor(db, c.id, o.pilotId, itemId);
-  if (open) {
-    // One the binder has to assign again (schema.ts assign_again): now, since the pilot is about to open it.
-    if (open.assign_again) await assignAgain(d, c, open, true);
-    return { id: open.id, reused: true, course: course.name };
-  }
+  if (open) return { id: open.id, reused: true, course: course.name }; // signInLink checks it is really assigned
 
   // Who the pilot is in AeroStudies: the person matched to them on the People list (an admin's own match first), so
   // a pilot whose AeroStudies e-mail differs can be enrolled too. With no match, or more than one, AeroStudies finds
@@ -147,9 +143,35 @@ export async function assignAgain(d: AeroDeps, c: ConnectionRow, e: EnrolmentRow
 /** The pilot's own way in: a one-time link that signs them in to Ascent, where the course is. Made fresh each time
  *  (it works once and expires) and never stored. Only the pilot's own Start/Continue asks for it. */
 export async function signInLink(d: AeroDeps, enrolmentId: number, pilotId: number): Promise<string> {
-  const e = d.db.prepare("SELECT * FROM lms_enrolments WHERE id = ? AND pilot_id = ? AND state = 'enrolled'").get(enrolmentId, pilotId) as EnrolmentRow | undefined;
+  const { db, key } = d;
+  const get = () => db.prepare("SELECT * FROM lms_enrolments WHERE id = ? AND pilot_id = ? AND state = 'enrolled'").get(enrolmentId, pilotId) as EnrolmentRow | undefined;
+  let e = get();
   if (!e) throw new AeroSetupError('This course is not open for you any more.');
-  return withAccess(d, connected(d.db), (t) => d.adapter.signInLink(t, decryptJson<string>(d.key, e.token_enc, '')));
+  const c = connected(db);
+  // Is the course really on their training in AeroStudies? Its course page only says "An error occurred" when it is
+  // not, so that is checked first, each time.
+  let why = '';
+  const shown = async (row: EnrolmentRow) => {
+    try { await withAccess(d, c, (t) => d.adapter.trainingProgress(t, decryptJson<string>(key, row.token_enc, ''))); return true; } catch (err) {
+      if (!(err instanceof AeroError) || err.expired) throw err;
+      why = err.message.slice(0, 200);
+      return false;
+    }
+  };
+  let there = await shown(e);
+  // Not there (never landed, or taken away in Ascent): the pilot is asking for it, so it is assigned again, to the
+  // same person. A refusal is shown to them in AeroStudies' words. One AeroStudies assigned itself is left alone.
+  if (!there && e.assigned_here) {
+    await assignAgain(d, c, e, true);
+    e = get()!;
+    there = await shown(e);
+  }
+  // Still not shown: they land signed in on their training instead of on a page that would say "An error occurred",
+  // and the enrolment says why for the office.
+  if (!there) db.prepare('UPDATE lms_enrolments SET note = ?, updated_at = ? WHERE id = ?').run(`AeroStudies does not show this course's progress (${why}), so the pilot was sent to their training list in Ascent instead of the course page.`, nowIso(), e.id);
+  else if (e.assign_again || (e.note && /^AeroStudies (does not show|has not assigned)/.test(e.note))) db.prepare('UPDATE lms_enrolments SET assign_again = 0, note = NULL, updated_at = ? WHERE id = ?').run(nowIso(), e.id);
+  const token = decryptJson<string>(key, e.token_enc, '');
+  return withAccess(d, c, (t) => d.adapter.signInLink(t, token, { course: there }));
 }
 
 /** Takes an open enrolment away in AeroStudies and in the binder. A course AeroStudies had assigned itself (the
