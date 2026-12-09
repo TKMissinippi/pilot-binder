@@ -5,7 +5,7 @@ import { testApp } from './helpers/app.js';
 import { fakeAero, type FakeAero } from './helpers/fakeAero.js';
 import { syncAllPilots } from '../src/lib/assignment.js';
 import { setAeroAdapter } from '../src/integrations/aerostudies/routes.js';
-import { httpAdapter, readCompletion, toIso, DEFAULT_PATHS, type AeroConfig } from '../src/integrations/aerostudies/adapter.js';
+import { httpAdapter, readCompletion, readProgress, toIso, DEFAULT_PATHS, type AeroConfig } from '../src/integrations/aerostudies/adapter.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T | null = null;
@@ -265,7 +265,42 @@ describe('AeroStudies connection', () => {
     // Approving again picks up where it left off.
     const { url } = (await admin.post('/api/integrations/aerostudies/approve')).body;
     await admin.get(`/api/integrations/aerostudies/callback?code=good-code&state=${new URL(url).searchParams.get('state')}`);
-    expect((t.db.prepare('SELECT status FROM lms_connections').get() as any).status).toBe('connected');
+    // ...and keeps the day it was first connected, so the 30-day line for old certificates does not move.
+    expect(t.db.prepare('SELECT status, connected_at FROM lms_connections').get()).toEqual({ status: 'connected', connected_at: '2020-01-01T00:00:00.000Z' });
+  });
+
+  it('refreshes once when a sync and a pilot both find the access stale at the same moment', async () => {
+    const { t, aero, admin } = await setup();
+    await connect(admin);
+    const { accessFor, currentConnection } = await import('../src/integrations/aerostudies/sync.js');
+    const { aeroDeps } = await import('../src/integrations/aerostudies/routes.js');
+    const d = aeroDeps(t.ctx);
+    const c = currentConnection(t.db)!;
+    const stale = await accessFor(d, c);
+    aero.expire();
+    aero.calls.length = 0;
+    const [a, b] = await Promise.all([accessFor(d, c, stale), accessFor(d, c, stale)]);
+    expect(aero.calls.filter((x) => x === 'refresh')).toHaveLength(1);
+    expect(a.accessToken).toBe(b.accessToken);
+    // A caller that comes later with the old access gets what the first refresh stored, with no second refresh.
+    expect((await accessFor(d, c, stale)).accessToken).toBe(a.accessToken);
+    expect(aero.calls.filter((x) => x === 'refresh')).toHaveLength(1);
+  });
+
+  it('attaches the exam report to a certificate from the list too, and shows the tokens AeroStudies has left', async () => {
+    const { t, aero, pilot, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'Dangerous Goods Recurrent' }];
+    aero.tokens = [{ kind: 'Student', total: 130, used: 24, available: 106 }, { kind: 'Module', total: 50, used: 2, available: 48 }];
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: '2026-11-27T21:00:23.000Z' });
+    await connect(admin);
+    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    const rec = t.db.prepare('SELECT document_id FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item) as any;
+    const { PDFDocument } = await import('pdf-lib');
+    expect((await PDFDocument.load((await t.ctx.docs.read(rec.document_id))!.data)).getPageCount()).toBe(2); // certificate + exam report
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    expect(page.connection.tokens).toEqual(aero.tokens);
+    expect(JSON.stringify(page)).not.toContain('tokens_json');
   });
 
   it('disconnects without touching what was filed', async () => {
@@ -303,15 +338,17 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
 
     const start = await ann.post(`/api/my/courses/${item}/start`);
     expect(start.status).toBe(200);
-    expect(start.body.url).toBe('https://ascent.example.test/main/auth/signin?course=501');
+    // The pilot's own one-time sign-in link from AeroStudies.
+    expect(start.body.url).toBe('https://ascent.example.test/main/auth/otp/x-1-1');
     const a = aero.assignments.get('x-1')!;
     expect(a).toMatchObject({ email: 'ann@x.ca', moduleId: '501' });
-    // Starting again goes back to the same course: no second assignment (each one uses an AeroStudies token).
-    expect((await ann.post(`/api/my/courses/${item}/start`)).body.url).toBe(start.body.url);
+    // Starting again goes back to the same course: no second assignment, and a fresh link (the last one works once).
+    expect((await ann.post(`/api/my/courses/${item}/start`)).body.url).toBe('https://ascent.example.test/main/auth/otp/x-1-2');
     expect(aero.assignments.size).toBe(1);
     const stored = t.db.prepare('SELECT token_enc, link_enc FROM lms_enrolments').get() as any;
     expect(JSON.stringify(stored)).not.toContain('x-1');
-    expect(JSON.stringify((await admin.get('/api/integrations/aerostudies')).body)).not.toContain('signin?course');
+    expect(stored.link_enc).toBeNull(); // the link is never kept
+    expect(JSON.stringify((await admin.get('/api/integrations/aerostudies')).body)).not.toContain('auth/otp');
 
     // Not finished: nothing filed.
     await admin.post('/api/integrations/aerostudies/sync');
@@ -350,10 +387,84 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
     const r = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
     expect(r.status).toBe(200);
     expect(aero.assignments.get('x-1')).toMatchObject({ email: 'bob@x.ca' });
+    // No sign-in link is made for an admin: it would sign its holder in to AeroStudies as the pilot.
+    expect(aero.links).toBe(0);
+    expect(JSON.stringify(r.body)).not.toMatch(/link|url/i);
     expect((await admin.del(`/api/integrations/aerostudies/enrolments/${r.body.id}`)).status).toBe(200);
     expect(aero.assignments.get('x-1')!.withdrawn).toBe(true);
     expect((t.db.prepare('SELECT state FROM lms_enrolments WHERE id = ?').get(r.body.id) as any).state).toBe('withdrawn');
     expect((await admin.del(`/api/integrations/aerostudies/enrolments/${r.body.id}`)).status).toBe(400);
+  });
+
+  it('makes one assignment when Start the course is pressed twice at once', async () => {
+    const { t, aero, item } = await ready();
+    const ann = await t.login('ann@x.ca');
+    const [a, b] = await Promise.all([ann.post(`/api/my/courses/${item}/start`), ann.post(`/api/my/courses/${item}/start`)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(aero.assignments.size).toBe(1);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM lms_enrolments').get()).toEqual({ n: 1 });
+  });
+
+  it('enrols the AeroStudies person an admin matched to the pilot, whatever their e-mail there', async () => {
+    const { t, aero, other, admin } = await ready();
+    aero.unknown.add('bob@x.ca'); // AeroStudies knows Bob under another address
+    done(aero, { user: '88', email: 'robert@elsewhere.ca', module: '999', at: '2026-11-01T10:00:00.000Z', percent: 10 });
+    aero.completions.at(-1)!.completedAt = null;
+    // Read for a matched person only, so the people list is what brings him in.
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect((await admin.put('/api/integrations/aerostudies/people/88', { pilotId: other.pid })).status).toBe(200);
+    const r = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
+    expect(r.status).toBe(200);
+    expect(aero.assignments.get('x-1')).toMatchObject({ email: 'user:88', moduleId: '501' });
+    expect(t.db.prepare('SELECT lms_user_id, assigned_here FROM lms_enrolments').get()).toEqual({ lms_user_id: '88', assigned_here: 1 });
+  });
+
+  it('does not file an earlier finish of the same course again, and files the new one', async () => {
+    const { t, aero, pilot, item, admin } = await ready();
+    const ann = await t.login('ann@x.ca');
+    // Ann took this same course last year: AeroStudies still shows that finish until she finishes it again.
+    aero.before.set('501', { complete: true, percent: 100, completedAt: '2025-12-01T15:00:00.000Z' });
+    expect((await ann.post(`/api/my/courses/${item}/start`)).status).toBe(200);
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(0);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ?').get(pilot.pid)).toEqual({ n: 0 });
+    const page = (await admin.get('/api/integrations/aerostudies')).body;
+    expect(page.enrolments[0]).toMatchObject({ state: 'enrolled', percent: 0 });
+    expect(page.enrolments[0].note).toMatch(/earlier finish/);
+    aero.finish('x-1', '2026-12-08T17:30:00.000Z');
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    expect(t.db.prepare('SELECT completed_on FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item)).toEqual({ completed_on: '2026-12-08' });
+  });
+
+  it('says so when AeroStudies will not assign a finished course again, and leaves a course the office assigned alone', async () => {
+    const { t, aero, other, item, admin } = await ready();
+    const ann = await t.login('ann@x.ca');
+    aero.alreadyAssigned.add('501');
+    aero.before.set('501', { complete: true, percent: 100, completedAt: '2025-12-01T15:00:00.000Z' });
+    const r = await ann.post(`/api/my/courses/${item}/start`);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/already finished on .*2025.* did not assign it again/);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM lms_enrolments').get()).toEqual({ n: 0 });
+    // Assigned by the office and not finished: the binder follows that one, and withdrawing it here leaves it there.
+    aero.before.delete('501');
+    const e = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
+    expect(e.status).toBe(200);
+    expect((await admin.del(`/api/integrations/aerostudies/enrolments/${e.body.id}`)).status).toBe(200);
+    expect(aero.calls.filter((c) => c.startsWith('withdraw'))).toEqual([]);
+    expect(t.db.prepare('SELECT state, note FROM lms_enrolments WHERE id = ?').get(e.body.id)).toMatchObject({ state: 'withdrawn', note: expect.stringMatching(/still assigned there/) });
+  });
+
+  it('closes an enrolment in the binder when AeroStudies says there is nothing to withdraw', async () => {
+    const { t, aero, other, admin } = await ready();
+    const e = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
+    const { AeroError } = await import('../src/integrations/aerostudies/adapter.js');
+    aero.withdrawTraining = async () => { throw new AeroError('AeroStudies answered 400 at /training/withdraw: Training is not assigned to this user', 400, false, true); };
+    expect((await admin.del(`/api/integrations/aerostudies/enrolments/${e.body.id}`)).status).toBe(200);
+    expect(t.db.prepare('SELECT state, note FROM lms_enrolments WHERE id = ?').get(e.body.id)).toMatchObject({ state: 'withdrawn', note: expect.stringMatching(/not assigned to this user/) });
+    // AeroStudies down (no answer of its own): nothing is closed.
+    const e2 = await admin.post('/api/integrations/aerostudies/enrolments', { pilotId: other.pid, moduleId: '501' });
+    aero.withdrawTraining = async () => { throw new AeroError('AeroStudies answered 503', 503); };
+    expect((await admin.del(`/api/integrations/aerostudies/enrolments/${e2.body.id}`)).status).toBe(400);
+    expect((t.db.prepare('SELECT state FROM lms_enrolments WHERE id = ?').get(e2.body.id) as any).state).toBe('enrolled');
   });
 
   it('keeps checking enrolments when AeroStudies has no list of finished courses', async () => {
@@ -371,7 +482,7 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
 });
 
 describe('AeroStudies over HTTPS (API v4)', () => {
-  const cfg: AeroConfig = { apiId: 'api-id', baseUrl: 'https://ascent.example.test', oauthUrl: 'https://api.example.test', apiUrls: ['https://api.example.test/api'], paths: DEFAULT_PATHS, syncMinutes: 10 };
+  const cfg: AeroConfig = { apiId: 'api-id', baseUrl: 'https://ascent.example.test', oauthUrl: 'https://api.example.test', apiUrls: ['https://api.example.test/api'], paths: DEFAULT_PATHS, syncMinutes: 10, retryWaitMs: 1 };
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
   type Seen = { url: string; body: any; auth?: string; type?: string };
   const recorder = (answer: (s: Seen) => Response | Promise<Response>) => {
@@ -442,18 +553,79 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     });
     const a = httpAdapter(cfg, f);
     const got = await a.assignTraining({ accessToken: 'A' }, { emails: ['old@x.ca', 'ann@x.ca'], moduleId: '501' });
-    expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign', '/users/generateOtp']);
+    // Assigning makes no sign-in link: that is asked for apart, only when the pilot opens the course.
+    expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign']);
     expect(seen[2].body).toEqual({ userId: 41, trainingId: 501 });
+    expect(got).toMatchObject({ userId: '41', already: false });
     // AeroStudies' one-time sign-in link for that person (made https), fresh each time the pilot opens it.
-    expect(got.link).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
-    expect(seen[3].body).toEqual({ userId: 41 });
-    expect(await a.trainingLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
+    expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
+    expect(seen[3]).toMatchObject({ url: 'https://api.example.test/api/users/generateOtp', body: { userId: 41 } });
     // No link from AeroStudies: Ascent's sign-in page, never an error for the pilot.
     const bare = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'nope' }, 400)).f);
-    expect(await bare.trainingLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.example.test/main/auth/signin');
+    expect(await bare.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.example.test/main/auth/signin');
+    // A person the binder already knows is assigned by their id, with no look-up by e-mail.
+    seen.length = 0;
+    await a.assignTraining({ accessToken: 'A' }, { userId: '77', emails: ['ann@x.ca'], moduleId: '501' });
+    expect(seen.map((x) => [x.url.replace('https://api.example.test/api', ''), x.body])).toEqual([['/training/assign', { userId: 77, trainingId: 501 }]]);
     expect(await a.trainingProgress({ accessToken: 'A' }, got.token)).toEqual({ complete: true, percent: 100, completedAt: '2026-12-08T17:30:00.000Z' });
     expect(seen.at(-1)!.body).toEqual({ userId: 41, trainingId: 501 });
     await expect(a.assignTraining({ accessToken: 'A' }, { emails: ['nobody@x.ca'], moduleId: '501' })).rejects.toThrow(/Nobody in AeroStudies uses nobody@x.ca/);
+  });
+
+  it('never takes a refusal for done: 200 with status "failed" is an error, and says what AeroStudies said', async () => {
+    const refuse = (answer: Response) => httpAdapter(cfg, recorder((s) => s.url.endsWith('/training/assign') ? answer.clone() : json({ status: 'success', data: null })).f)
+      .assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' });
+    await expect(refuse(json({ status: 'failed', data: { trainingId: ['The selected training id is invalid.'] } }))).rejects.toThrow(/The selected training id is invalid/);
+    await expect(refuse(json({ status: 'error', error: 'validation_error', message: 'Validation failed', errors: { userId: ['User is archived.'] } }, 422))).rejects.toThrow(/Validation failed.*User is archived/);
+    // "Already assigned", said by AeroStudies itself, is the one refusal that carries on, and is reported as such.
+    await expect(refuse(json({ status: 'error', message: 'This training has already been assigned to the user' }, 400))).resolves.toMatchObject({ already: true });
+    // A page from a broken server that happens to say "already" is not.
+    await expect(refuse(new Response('<h1>Session already closed</h1>', { status: 500 }))).rejects.toThrow(/answered 500/);
+  });
+
+  it('tries once more when AeroStudies is busy, but never repeats an assignment that may have gone through', async () => {
+    let n = 0;
+    const busy = recorder(() => ++n === 1 ? new Response('slow down', { status: 429, headers: { 'retry-after': '0' } }) : json({ status: 'success', data: [] }));
+    expect(await httpAdapter(cfg, busy.f).listPeople({ accessToken: 'A' })).toEqual([]);
+    expect(busy.seen).toHaveLength(2);
+    n = 0;
+    const down = recorder((s) => s.url.endsWith('/training/assign') ? new Response('bad gateway', { status: 502 }) : ++n === 1 ? new Response('bad gateway', { status: 502 }) : json({ status: 'success', data: [{ userID: 1 }] }));
+    const a = httpAdapter(cfg, down.f);
+    expect(await a.listPeople({ accessToken: 'A' })).toHaveLength(1); // a read: tried again
+    await expect(a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).rejects.toThrow(/answered 502/);
+    expect(down.seen.filter((x) => x.url.endsWith('/training/assign'))).toHaveLength(1); // a change: sent once
+  });
+
+  it('tells "AeroStudies says no such thing" apart from a wrong address', async () => {
+    const a = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'Training not found for this user' }, 404)).f);
+    const e = await a.trainingProgress({ accessToken: 'A' }, JSON.stringify({ u: '41', m: '501' })).catch((x) => x);
+    expect(e).toMatchObject({ answered: true, status: 404 });
+    expect(e.message).toMatch(/Training not found for this user/);
+    expect(e.message).not.toMatch(/PB_AEROSTUDIES_PATHS/);
+  });
+
+  it('never guesses whose training a row is: people sharing an e-mail are asked for one at a time', async () => {
+    const { seen, f } = recorder((s) => json({ status: 'success', data: s.body.userIds.includes(9)
+      ? [{ Student: { email: 'solo@x.ca' }, Module: { id: 5 }, Progress: { isComplete: false, percentComplete: 10 } }, { Student: { email: 'who@x.ca' }, Module: { id: 5 }, Progress: { isComplete: false, percentComplete: 10 } }]
+      : [{ Student: { email: 'shared@x.ca' }, Module: { id: 5 }, Progress: { isComplete: true, percentComplete: 100, dateCompleted: '2026-11-27 21:00:23' } }], pagination: { current_page: 1, last_page: 1 } }));
+    const a = httpAdapter(cfg, f);
+    const list = await a.listCompletions({ accessToken: 'A' }, { people: [{ id: '7', email: 'shared@x.ca', name: null }, { id: '8', email: 'Shared@x.ca', name: null }, { id: '9', email: 'solo@x.ca', name: null }, { id: '11', email: 'other@x.ca', name: null }, { id: '10', email: null, name: null }] });
+    expect(seen.map((x) => x.body.userIds)).toEqual([[9, 11], [7], [8], [10]]);
+    expect(list.map((c) => [c.lmsUserId, c.moduleId])).toEqual([['9', '5'], ['7', '5'], ['8', '5'], ['10', '5']]);
+    expect(a.setup().shapes.progressUnplaced).toMatch(/^1 row/); // who@x.ca is nobody asked about: left out, and counted
+  });
+
+  it('reads the exam report and the tokens left, and does without the tokens if AeroStudies will not say', async () => {
+    const { seen, f } = recorder((s) => {
+      if (s.url.endsWith('/training/generateExamDetailPdf')) return json({ status: 'success', data: { examPdfLink: 'https://ascent.example.test/exam.pdf' } });
+      if (s.url.endsWith('/tokens/inventory')) return json({ status: 'success', data: [{ Total: 130, Used: 24, Available: 106, tokenType: 'Student' }, { Total: 50, Used: 2, Available: 48, tokenType: 'Module' }] });
+      return new Response('%PDF-1.4 exam', { status: 200 });
+    });
+    const a = httpAdapter(cfg, f);
+    expect((await a.examReport({ accessToken: 'A' }, { key: 'k', lmsUserId: '41', moduleId: '501', percent: 100 }))!.toString()).toBe('%PDF-1.4 exam');
+    expect(seen[0].body).toEqual({ trainingId: 501, userId: 41 });
+    expect(await a.tokenInventory({ accessToken: 'A' })).toEqual([{ kind: 'Student', total: 130, used: 24, available: 106 }, { kind: 'Module', total: 50, used: 2, available: 48 }]);
+    expect(await httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'Forbidden' }, 403)).f).tokenInventory({ accessToken: 'A' })).toBeNull();
   });
 
   it('lists published courses only', async () => {
@@ -475,6 +647,11 @@ describe('AeroStudies over HTTPS (API v4)', () => {
   it('reads the answers in their documented shapes', () => {
     expect(readCompletion({ userId: '3', courseID: '9', percentComplete: 55 })).toMatchObject({ lmsUserId: '3', moduleId: '9', percent: 55, completedAt: null });
     expect(readCompletion({ nothing: 1 })).toBeNull();
+    // 100% of the online part with the practical still to confirm: AeroStudies says not complete, so not finished.
+    const hybrid = { isComplete: false, percentComplete: 100, dateCompleted: '2026-11-27 21:00:23' };
+    expect(readCompletion({ userId: '3', courseID: '9', Progress: hybrid })).toMatchObject({ percent: 99, completedAt: null });
+    expect(readProgress({ Progress: hybrid })).toEqual({ complete: false, percent: 99, completedAt: null });
+    expect(readProgress({ Progress: { ...hybrid, isComplete: true } })).toEqual({ complete: true, percent: 100, completedAt: '2026-11-27T21:00:23.000Z' });
     expect(toIso('1764277223')).toBe('2025-11-27T21:00:23.000Z');
     expect(toIso('2026-11-27T21:00:23Z')).toBe('2026-11-27T21:00:23.000Z');
   });
@@ -620,6 +797,7 @@ describe('AeroStudies course links', () => {
     await admin.post('/api/integrations/aerostudies/sync');
     await admin.post('/api/integrations/aerostudies/sync');
     expect([...aero.assignments.values()].map((a) => [a.email, a.moduleId])).toEqual([['bob@x.ca', '902']]);
+    expect(aero.links).toBe(0); // no sign-in link is made until Bob opens it himself
     const bob = await t.login('bob@x.ca');
     expect((await bob.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course).toMatchObject({ name: 'CRM-1st year', enrolled: true });
     // Withdrawn by an admin: not assigned again for the same record.

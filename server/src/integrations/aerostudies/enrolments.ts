@@ -1,8 +1,10 @@
 // Enrolling pilots in AeroStudies courses, the way Cirro does it (AeroStudies' Training API, v4):
 //   1. an admin, or the pilot from their phone, starts a course for a binder item that an AeroStudies course counts for;
-//      the binder finds the pilot in AeroStudies by e-mail, assigns the course there (training/assign) and keeps which
-//      person and course it was, encrypted;
-//   2. the pilot takes the course at that link, in AeroStudies;
+//      the binder finds the pilot in AeroStudies (the person matched to them on the People list, else by e-mail),
+//      assigns the course there (training/assign) and keeps which person and course it was, encrypted;
+//   2. the pilot opens Ascent with a one-time sign-in link AeroStudies makes for them (users/generateOtp). It is made
+//      only when the pilot themself presses the button, and never for an admin or an automatic assignment, because
+//      whoever holds it is signed in as that pilot;
 //   3. each sync (every few minutes, at once when AeroStudies calls back, or when the pilot comes back to the app)
 //      asks how far each open enrolment has got; when it is finished, the binder fetches the certificate and the exam
 //      report, and files the record exactly as a finished course from the list is filed: in the approval queue,
@@ -18,13 +20,14 @@ import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { AeroError, type AeroTokens } from './adapter.js';
 import { courseItems, itemsToFile, courseForPilot, planFor, needFor, NO_INITIAL } from './links.js';
 import { getSettings } from '../../lib/settings.js';
-import { today, daysBetween } from '../../rules/dates.js';
+import { today, daysBetween, fmt } from '../../rules/dates.js';
 import { accessFor, currentConnection, fileAll, AeroSetupError, SYSTEM, MAX_CERT_TRIES, type AeroDeps, type ConnectionRow } from './sync.js';
 
 export interface EnrolmentRow {
   id: number; connection_id: number; pilot_id: number; item_id: number; module_id: string; token_enc: string; link_enc: string | null;
   state: 'enrolled' | 'filed' | 'withdrawn' | 'failed'; percent: number; completed_at: string | null; attempts: number; note: string | null;
   record_id: number | null; enrolled_by: number; created_at: string; updated_at: string; checked_at: string | null;
+  baseline_completed_at: string | null; lms_user_id: string | null; assigned_here: number;
 }
 
 /** Runs f with the connection's access, once more with fresh access if AeroStudies says it has gone stale. */
@@ -32,7 +35,7 @@ async function withAccess<T>(d: AeroDeps, c: ConnectionRow, f: (t: AeroTokens) =
   const t = await accessFor(d, c);
   try { return await f(t); } catch (e) {
     if (!(e instanceof AeroError && e.expired)) throw e;
-    return f(await accessFor(d, currentConnection(d.db) ?? c, true));
+    return f(await accessFor(d, c, t));
   }
 }
 
@@ -68,9 +71,19 @@ function openFor(db: DB, connectionId: number, pilotId: number, itemId: number) 
   return db.prepare("SELECT * FROM lms_enrolments WHERE connection_id = ? AND pilot_id = ? AND item_id = ? AND state = 'enrolled' ORDER BY id DESC LIMIT 1").get(connectionId, pilotId, itemId) as EnrolmentRow | undefined;
 }
 
-/** Enrols a pilot in the course for an item (or a given course), or gives back the one already open. Returns the
- *  link the pilot takes it at. */
-export async function enrol(d: AeroDeps, o: { pilotId: number; itemId?: number; moduleId?: string; by: number }): Promise<{ id: number; link: string | null; reused: boolean; course: string }> {
+const starting = new Map<string, Promise<Enrolled>>();
+export interface Enrolled { id: number; reused: boolean; course: string }
+
+/** Enrols a pilot in the course for an item (or a given course), or gives back the one already open. Two presses at
+ *  once (a double tap, or the pilot and the office together) make one assignment: the second waits for the first. */
+export function enrol(d: AeroDeps, o: { pilotId: number; itemId?: number; moduleId?: string; by: number }): Promise<Enrolled> {
+  const k = `${o.pilotId}|${o.itemId ?? ''}|${o.moduleId ?? ''}`;
+  let p = starting.get(k);
+  if (!p) { p = enrolOnce(d, o).finally(() => starting.delete(k)); starting.set(k, p); }
+  return p;
+}
+
+async function enrolOnce(d: AeroDeps, o: { pilotId: number; itemId?: number; moduleId?: string; by: number }): Promise<Enrolled> {
   const { db, key } = d;
   const c = connected(db);
   const course = courseFor(db, c.id, o);
@@ -81,31 +94,62 @@ export async function enrol(d: AeroDeps, o: { pilotId: number; itemId?: number; 
   if (!pilot || pilot.status !== 'active') throw new AeroSetupError('That pilot is not active.');
 
   const open = openFor(db, c.id, o.pilotId, itemId);
-  if (open) {
-    // A fresh link each time: AeroStudies' sign-in link works once and expires.
-    const link = await withAccess(d, c, (t) => d.adapter.trainingLink(t, decryptJson<string>(key, open.token_enc, '')));
-    return { id: open.id, link, reused: true, course: course.name };
-  }
+  if (open) return { id: open.id, reused: true, course: course.name };
 
-  // AeroStudies finds the person by e-mail: their sign-in first, then the one in their profile.
+  // Who the pilot is in AeroStudies: the person matched to them on the People list (an admin's own match first), so
+  // a pilot whose AeroStudies e-mail differs can be enrolled too. With no match, or more than one, AeroStudies finds
+  // them by e-mail: their sign-in first, then the one in their profile.
+  const matched = db.prepare("SELECT lms_user_id, matched_by FROM lms_people WHERE connection_id = ? AND pilot_id = ? ORDER BY matched_by = 'manual' DESC").all(c.id, o.pilotId) as { lms_user_id: string; matched_by: string | null }[];
+  const userId = matched.length === 1 || (matched.length > 1 && matched[0].matched_by === 'manual' && matched[1].matched_by !== 'manual') ? matched[0].lms_user_id : null;
   const emails = [...new Set([pilot.login, getProfile(key, pilot).email].map((e) => e?.trim()).filter((e): e is string => !!e))];
-  if (!emails.length) throw new AeroSetupError('This pilot has no e-mail address in the binder, and AeroStudies finds people by e-mail. Add it to their profile first.');
-  const got = await withAccess(d, c, (t) => d.adapter.assignTraining(t, { emails, moduleId: course.module_id }));
+  if (!userId && !emails.length) throw new AeroSetupError('This pilot has no e-mail address in the binder, and AeroStudies finds people by e-mail. Add it to their profile, or match them on the People list first.');
+  const got = await withAccess(d, c, (t) => d.adapter.assignTraining(t, { userId, emails, moduleId: course.module_id }));
+
+  // What AeroStudies shows for it now. A pilot who took this course before can still show as finished: that earlier
+  // finish is remembered so it is never filed as the new one. If AeroStudies would not assign it again and still
+  // shows it finished, there is nothing to take, and the binder says so instead of showing "Started".
+  let baseline: string | null = null;
+  try {
+    const p = await withAccess(d, c, (t) => d.adapter.trainingProgress(t, got.token));
+    if (p.complete) baseline = p.completedAt ?? DONE;
+  } catch (e) { if (e instanceof AeroError && e.expired) throw e; }
+  if (got.already && baseline) {
+    throw new AeroSetupError(`AeroStudies shows this course as already finished${baseline === DONE ? '' : ` on ${fmt(today(new Date(baseline)))}`} and did not assign it again. If that is the one you just did, it reaches the office by itself. Otherwise ask the office to assign it again in AeroStudies.`);
+  }
   const now = nowIso();
-  const id = Number(db.prepare(`INSERT INTO lms_enrolments (connection_id, pilot_id, item_id, module_id, token_enc, link_enc, state, enrolled_by, created_at, updated_at)
-    VALUES (?,?,?,?,?,?, 'enrolled', ?,?,?)`).run(c.id, o.pilotId, itemId, course.module_id, encryptJson(key, got.token), null, o.by, now, now).lastInsertRowid);
-  return { id, link: got.link, reused: false, course: course.name };
+  const id = Number(db.prepare(`INSERT INTO lms_enrolments (connection_id, pilot_id, item_id, module_id, token_enc, link_enc, state, enrolled_by, created_at, updated_at, baseline_completed_at, lms_user_id, assigned_here, note)
+    VALUES (?,?,?,?,?,NULL, 'enrolled', ?,?,?,?,?,?,?)`).run(c.id, o.pilotId, itemId, course.module_id, encryptJson(key, got.token), o.by, now, now, baseline, got.userId, got.already ? 0 : 1,
+    got.already ? 'AeroStudies had assigned this course already; the binder is following that one.' : null).lastInsertRowid);
+  return { id, reused: false, course: course.name };
+}
+const DONE = 'done';
+
+/** The pilot's own way in: a one-time link that signs them in to Ascent, where the course is. Made fresh each time
+ *  (it works once and expires) and never stored. Only the pilot's own Start/Continue asks for it. */
+export async function signInLink(d: AeroDeps, enrolmentId: number, pilotId: number): Promise<string> {
+  const e = d.db.prepare("SELECT * FROM lms_enrolments WHERE id = ? AND pilot_id = ? AND state = 'enrolled'").get(enrolmentId, pilotId) as EnrolmentRow | undefined;
+  if (!e) throw new AeroSetupError('This course is not open for you any more.');
+  return withAccess(d, connected(d.db), (t) => d.adapter.signInLink(t, decryptJson<string>(d.key, e.token_enc, '')));
 }
 
-/** Takes an open enrolment away in AeroStudies and in the binder. */
+/** Takes an open enrolment away in AeroStudies and in the binder. A course AeroStudies had assigned itself (the
+ *  office, or its Auto Recurrent) is left alone there: only the binder stops following it. If AeroStudies answers
+ *  that there is nothing to withdraw (the office took it away there already), the binder's entry is closed anyway. */
 export async function withdraw(d: AeroDeps, id: number) {
   const { db, key } = d;
   const e = db.prepare('SELECT * FROM lms_enrolments WHERE id = ?').get(id) as EnrolmentRow | undefined;
   if (!e) throw new AeroSetupError('No such enrolment.');
   if (e.state !== 'enrolled') throw new AeroSetupError('This enrolment is not open.');
-  const c = connected(db);
-  await withAccess(d, c, (t) => d.adapter.withdrawTraining(t, decryptJson<string>(key, e.token_enc, '')));
-  db.prepare("UPDATE lms_enrolments SET state = 'withdrawn', note = 'Withdrawn by an admin.', updated_at = ? WHERE id = ?").run(nowIso(), id);
+  let note = 'Withdrawn by an admin.';
+  if (!e.assigned_here) note = 'Closed by an admin. AeroStudies had assigned this course itself, so it is still assigned there.';
+  else {
+    const c = connected(db);
+    try { await withAccess(d, c, (t) => d.adapter.withdrawTraining(t, decryptJson<string>(key, e.token_enc, ''))); } catch (err) {
+      if (!(err instanceof AeroError) || err.expired || !err.answered) throw err;
+      note = `Closed by an admin. AeroStudies did not withdraw it (${err.message.slice(0, 200)}), so check it there.`;
+    }
+  }
+  db.prepare("UPDATE lms_enrolments SET state = 'withdrawn', note = ?, updated_at = ? WHERE id = ?").run(note, nowIso(), id);
 }
 
 /** The certificate and the exam report as one PDF (the certificate first). */
@@ -138,8 +182,15 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
       note.run(`AeroStudies could not say how far it has got (${(err as Error).message.slice(0, 200)}). Trying again.`, nowIso(), nowIso(), e.id);
       continue;
     }
+    // Still the finish from before the binder assigned it (the pilot took this course an earlier time): not started
+    // again yet, so nothing to file.
+    if (progress.complete && e.baseline_completed_at && (progress.completedAt ?? DONE) === e.baseline_completed_at) {
+      db.prepare('UPDATE lms_enrolments SET percent = 0, checked_at = ? WHERE id = ?').run(nowIso(), e.id);
+      note.run(`AeroStudies still shows the earlier finish${e.baseline_completed_at === DONE ? '' : ` of ${fmt(today(new Date(e.baseline_completed_at)))}`}. Waiting for the pilot to take it again.`, nowIso(), nowIso(), e.id);
+      continue;
+    }
     db.prepare('UPDATE lms_enrolments SET percent = ?, completed_at = ?, checked_at = ? WHERE id = ?').run(progress.percent, progress.completedAt, nowIso(), e.id);
-    if (!progress.complete) continue;
+    if (!progress.complete) { if (e.note && /^AeroStudies (could not say|still shows)/.test(e.note)) note.run(null, nowIso(), nowIso(), e.id); continue; }
     if (e.pilot_status !== 'active') { note.run('Finished, but this pilot is offboarded, so it was not filed.', nowIso(), nowIso(), e.id); continue; }
 
     // The certificate (and the exam report, if the course has one). After a few failed tries it is filed without.
@@ -205,7 +256,7 @@ const triedToday = new Map<string, string>(); // pilot|item: the day an automati
  *  an admin turns it on. Returns how many were assigned. */
 export async function autoAssign(d: AeroDeps, c: ConnectionRow, max = 25): Promise<number> {
   const { db } = d;
-  if (!(c as ConnectionRow & { auto_assign?: number }).auto_assign) return 0;
+  if (!c.auto_assign) return 0;
   const window = getSettings(db).renewalWindowDays || 90;
   const day = today();
   // The record each active pilot holds for each item that has a course plan, where none is waiting for approval.

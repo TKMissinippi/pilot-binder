@@ -20,7 +20,7 @@ import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
-import { checkEnrolments, autoAssign } from './enrolments.js';
+import { checkEnrolments, autoAssign, joinPdfs } from './enrolments.js';
 import { itemsToFile, planFor, firstCourse, baseName, needFor } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
@@ -31,6 +31,7 @@ export interface ConnectionRow {
   state_hash: string | null; state_user: number | null; state_expires_at: string | null; auto_approve: number; created_by: number;
   created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; cursor: string | null;
   last_event_at: string | null; last_event_shape: string | null; events_count: number;
+  auto_assign?: number; tokens_json?: string | null; tokens_at?: string | null;
 }
 
 export class AeroSetupError extends Error { statusCode = 400; }
@@ -74,7 +75,9 @@ export function startApproval(d: AeroDeps, actor: { id: number }) {
   return d.adapter.authorizeUrl(decryptJson<AeroClient>(d.key, c.client_enc, null as any), redirectUriFor(d.publicUrl), state);
 }
 
-/** AeroStudies sends the Registrar back here with a one-time code, which the server swaps for its tokens. */
+/** AeroStudies sends the Registrar back here with a one-time code, which the server swaps for its tokens. Approving
+ *  again keeps the day it was first connected, so the 30-day line for old certificates does not move forward and
+ *  leave out courses finished while the approval had run out. */
 export async function finishApproval(d: AeroDeps, actor: { id: number }, code: string, state: string | null) {
   const { db, key } = d;
   const c = currentConnection(db);
@@ -85,7 +88,7 @@ export async function finishApproval(d: AeroDeps, actor: { id: number }, code: s
   db.prepare('UPDATE lms_connections SET state_hash = NULL, state_user = NULL, state_expires_at = NULL WHERE id = ?').run(c.id);
   if (!ok) throw new AeroSetupError('This approval link has expired or was started by someone else. Start again from the Integrations page.');
   const tokens = await d.adapter.exchangeCode(decryptJson<AeroClient>(key, c.client_enc, null as any), code, redirectUriFor(d.publicUrl));
-  db.prepare("UPDATE lms_connections SET status = 'connected', tokens_enc = ?, connected_at = ?, last_error = NULL WHERE id = ?").run(encryptJson(key, tokens), nowIso(), c.id);
+  db.prepare("UPDATE lms_connections SET status = 'connected', tokens_enc = ?, connected_at = COALESCE(connected_at, ?), last_error = NULL WHERE id = ?").run(encryptJson(key, tokens), nowIso(), c.id);
   return c.id;
 }
 
@@ -131,16 +134,32 @@ export function matchPeople(db: DB, key: Buffer, connectionId: number) {
 
 export interface SyncResult { ok: boolean; courses: number; seen: number; filed: number; waiting: number; error?: string; skipped?: string }
 
-export async function accessFor(d: AeroDeps, c: ConnectionRow, force = false): Promise<AeroTokens> {
-  const t = decryptJson<AeroTokens | null>(d.key, c.tokens_enc, null);
+const refreshing = new Map<number, Promise<AeroTokens>>();
+
+/** The connection's access. stale: the access AeroStudies has just refused, which makes this fetch fresh access.
+ *  A refresh token works once, so only one refresh runs at a time: a sync and a pilot pressing Start the course at
+ *  the same moment share it, and whoever comes second uses what the first one got. (Two refreshes with the same
+ *  token would have the second refused, and the connection wrongly marked as needing approval again.) */
+export async function accessFor(d: AeroDeps, c: ConnectionRow, stale?: AeroTokens): Promise<AeroTokens> {
+  // The row as it is now: another call may have refreshed since c was read.
+  const row = (d.db.prepare('SELECT client_enc, tokens_enc FROM lms_connections WHERE id = ?').get(c.id) as Pick<ConnectionRow, 'client_enc' | 'tokens_enc'> | undefined) ?? c;
+  const t = decryptJson<AeroTokens | null>(d.key, row.tokens_enc, null);
   if (!t) throw new AeroError('Not approved yet.', undefined, true);
   const soon = t.expiresAt && Date.parse(t.expiresAt) - Date.now() < 2 * 60_000;
-  if (!force && !soon) return t;
+  const refused = !!stale && stale.accessToken === t.accessToken;
+  if (!refused && !soon) return t;
+  const going = refreshing.get(c.id);
+  if (going) return going;
   if (!t.refreshToken) throw new AeroError('The AeroStudies approval has run out. Approve it again.', undefined, true);
-  const next = await d.adapter.refresh(decryptJson<AeroClient>(d.key, c.client_enc, null as any), t.refreshToken);
-  const merged = { ...next, refreshToken: next.refreshToken ?? t.refreshToken };
-  d.db.prepare('UPDATE lms_connections SET tokens_enc = ? WHERE id = ?').run(encryptJson(d.key, merged), c.id);
-  return merged;
+  const p = (async () => {
+    const next = await d.adapter.refresh(decryptJson<AeroClient>(d.key, row.client_enc, null as any), t.refreshToken!);
+    const merged = { ...next, refreshToken: next.refreshToken ?? t.refreshToken };
+    // Not written back to a connection that was disconnected while this ran.
+    d.db.prepare("UPDATE lms_connections SET tokens_enc = ? WHERE id = ? AND status <> 'disconnected' AND tokens_enc IS NOT NULL").run(encryptJson(d.key, merged), c.id);
+    return merged;
+  })().finally(() => refreshing.delete(c.id));
+  refreshing.set(c.id, p);
+  return p;
 }
 
 let running: Promise<SyncResult> | null = null;
@@ -181,7 +200,7 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     const withRetry = async <T>(f: (t: AeroTokens) => Promise<T>): Promise<T> => {
       try { return await f(t); } catch (e) {
         if (!(e instanceof AeroError && e.expired)) throw e;
-        t = await accessFor(d, currentConnection(db)!, true);
+        t = await accessFor(d, c, t);
         return f(t);
       }
     };
@@ -214,10 +233,18 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     });
     const cursor = recordSeen(db, c.id, list, c.connected_at) ?? c.cursor;
     matchPeople(db, d.key, c.id);
-    let filed = await fileWaiting(d, c, t, Object.fromEntries(list.map((x) => [x.key, x])));
+    let filed = await fileWaiting(d, c, (f) => withRetry(f), Object.fromEntries(list.map((x) => [x.key, x])));
     // Courses the binder enrolled people in, checked one by one.
     filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
-    await autoAssign(d, currentConnection(db)!);
+    const assigned = await autoAssign(d, currentConnection(db)!);
+    // AeroStudies' tokens left, for the page: after anything was assigned, and otherwise every half hour.
+    const seenTokens = (currentConnection(db) ?? c).tokens_at;
+    if (assigned || !seenTokens || Date.parse(seenTokens) < Date.now() - 30 * 60_000) {
+      const inv = await withRetry((x) => d.adapter.tokenInventory(x));
+      db.prepare('UPDATE lms_connections SET tokens_json = ?, tokens_at = ? WHERE id = ?').run(inv ? JSON.stringify(inv) : null, nowIso(), c.id);
+    }
+    const unplaced = d.adapter.setup().shapes.progressUnplaced;
+    if (unplaced && !listNote) listNote = `AeroStudies' training list: ${unplaced}, so ${/^1 /.test(unplaced) ? 'it was' : 'they were'} left out. Check People for two accounts on one e-mail.`;
     const waiting = (db.prepare("SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state IN ('waiting_course','waiting_person','failed')").get(c.id) as { n: number }).n;
     db.prepare('UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 1, last_error = ?, cursor = ? WHERE id = ?').run(nowIso(), listNote, cursor, c.id);
     return { ok: true, courses: courses.length, seen: list.length, filed, waiting };
@@ -279,7 +306,7 @@ function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connec
 interface WaitingRow { id: number; ext_key: string; lms_user_id: string; module_id: string; completed_at: string; attempts: number; pilot_id: number | null; links: number; course: string | null; person: string | null; email: string | null; pilot_status: string | null }
 
 /** Files every finished course that can be filed now. Returns how many were filed. */
-async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: Record<string, AeroCompletion>): Promise<number> {
+async function fileWaiting(d: AeroDeps, c: ConnectionRow, run: <T>(f: (t: AeroTokens) => Promise<T>) => Promise<T>, fresh: Record<string, AeroCompletion>): Promise<number> {
   const { db, key, docs } = d;
   const rows = db.prepare(`SELECT x.id, x.ext_key, x.lms_user_id, x.module_id, x.completed_at, x.attempts, pp.pilot_id, k.name AS course, pp.name AS person, pp.email, p.status AS pilot_status,
       (SELECT COUNT(*) FROM lms_course_items l WHERE l.connection_id = x.connection_id AND l.module_id = x.module_id) AS links
@@ -303,8 +330,13 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, t: AeroTokens, fresh: 
     let certNote = '';
     const completion: AeroCompletion = fresh[r.ext_key] ?? { key: r.ext_key, lmsUserId: r.lms_user_id, moduleId: r.module_id, percent: 100, completedAt: r.completed_at, name: r.person, moduleName: r.course };
     try {
-      pdf = await d.adapter.certificate(t, completion);
-      if (!pdf) certNote = ' AeroStudies has no certificate for it.';
+      // The certificate, and the exam report if the course has one, as one PDF (certificate first): the same for a
+      // course AeroStudies or the office assigned as for one started from the binder. A failing exam report never
+      // holds up the certificate.
+      const cert = await run((t) => d.adapter.certificate(t, completion));
+      const exam = cert ? await run((t) => d.adapter.examReport(t, completion)).catch((e) => { if (e instanceof AeroError && e.expired) throw e; return null; }) : null;
+      pdf = await joinPdfs([cert, exam].filter((x): x is Buffer => !!x));
+      if (!cert) certNote = ' AeroStudies has no certificate for it.';
     } catch (e) {
       if (e instanceof AeroError && e.expired) throw e;
       const tries = r.attempts + 1;

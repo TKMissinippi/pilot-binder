@@ -45,7 +45,15 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   `date_created`, then the higher course number).
 - **Opening a course:** Start the course assigns it (`/training/assign`) and sends the pilot to the one-time sign-in
   link AeroStudies makes for them (`/users/generateOtp`, fresh each time, never stored). It signs them in to Ascent,
-  where the assigned course is listed. Without one, Ascent's sign-in page.
+  where the assigned course is listed. Without one, Ascent's sign-in page. The link signs its holder in as that
+  pilot, so it is made only for the pilot's own Start/Continue: never for an admin's enrolment or an automatic
+  assignment, and it is never shown on the admin page.
+- **Refusals:** AeroStudies' errors are `{ status: "error", error, message, errors }`, and some come back as HTTP 200
+  with `status: "failed"` and the reasons under `data`. Either is treated as a refusal whatever the HTTP code, and the
+  page shows AeroStudies' own words. "Too many requests" (429; the limit is 600 a minute) is tried once more; a
+  gateway error (502/503/504) is tried once more for reads only, never for an assignment or a withdrawal.
+- **Access:** the access token is renewed with the refresh token shortly before it runs out. Only one renewal runs
+  at a time (a refresh token works once), and a second caller uses what the first one got.
 - **Suggested links:** uploading the Training Master on the AeroStudies page reads its "Online vs off-line" sheet
   (Required item, and the AeroStudies module columns) and suggests each course-to-item link it names; a module name
   matches the published course of the same name, or if there is none, its other versions (year, length and
@@ -54,15 +62,23 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 - **Finished training:** every 2 minutes (`PB_AEROSTUDIES_SYNC_MINUTES`), on **Sync now**, and at once when
   AeroStudies calls back, the server reads the matched people's training assigned in the last year
   (`/training/progress/users`, 50 people and 100 rows at a time). A finished row carries its certificate link;
-  otherwise `/training/generateCertificate` makes one.
+  otherwise `/training/generateCertificate` makes one. The exam report (`/training/generateExamDetailPdf`) is joined
+  to it when the course has one. Finished means AeroStudies' `isComplete`: a hybrid course at 100% online with its
+  practical still to confirm is not finished. The rows name people by e-mail only, so two AeroStudies accounts on
+  one e-mail (or with none) are asked for one at a time; a row that fits nobody asked about is left out and the page
+  says how many. The list reaches back one year by assignment date (AeroStudies' limit), so a course assigned more
+  than a year before it was finished is not seen: enter that one by hand.
 - **Filing:** a finished course is filed once its course and person are matched. By default it waits in the approval
   queue, entered in the pilot's name like an upload of their own (so any approver, the admin who connected
   AeroStudies included, can approve it) and marked "from AeroStudies". The switch "File finished courses as approved"
   files them straight in as approved instead. A course already in the binder from AeroStudies for the same pilot,
   item and day is not filed again. If the certificate can't be fetched, it is tried again on each sync and, after 5
   tries, the record is filed without it and its note says so. Every filing is in the audit log (`aerostudies.filed`).
-- **No flood of old certificates:** a course finished more than 30 days before AeroStudies was connected is listed
-  but left out ("Finished more than 30 days before AeroStudies was connected"). An admin can **Put back** any of them.
+- **No flood of old certificates:** a course finished more than 30 days before AeroStudies was first connected is
+  listed but left out ("Finished more than 30 days before AeroStudies was connected"). An admin can **Put back** any
+  of them. Approving again later does not move that line.
+- **Tokens left:** the page shows AeroStudies' token inventory (`/tokens/inventory`), read after an assignment and
+  otherwise every half hour. The binder never requests tokens.
 - **Callbacks (instant):** AeroStudies POSTs `{ Action: { type, method }, Data }` to the callback address when
   something happens (a course finished, a module changed). That POST needs no sign-in (nor the beta's access code),
   because AeroStudies has none of ours and documents no signature. So nothing in the call is used: it only makes the
@@ -77,16 +93,39 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 
 1. Once a course is matched to a training item (Courses table), the item shows **Start the course** in the pilot's
    phone app. An admin can also enrol a pilot under **Enrolments** on the Integrations page.
-2. The binder finds the pilot in AeroStudies by e-mail (`/users/getByEmail`, their sign-in first, then their profile
-   e-mail), assigns the course (`/training/assign` with `userId` and `trainingId` = the module id) and opens Ascent's
-   sign-in, which then opens the course. It never creates people in AeroStudies: a pilot who isn't there is told so.
-   A course already assigned in AeroStudies is used as it is. A course the pilot already started from the binder is
-   reopened, never assigned again. Which person and course it was is kept encrypted.
-3. Every sync checks each open enrolment (`/training/progress`), and at once when the pilot comes back to the app.
+2. The binder finds the pilot in AeroStudies: the person matched to them under **People** (an admin's own match
+   first), else by e-mail (`/users/getByEmail`, their sign-in first, then their profile e-mail). It assigns the
+   course (`/training/assign` with `userId` and `trainingId` = the module id), and for the pilot's own press opens
+   the one-time sign-in link. It never creates people in AeroStudies: a pilot who isn't there is told so. A course
+   already assigned in AeroStudies is used as it is. A course the pilot already started from the binder is reopened,
+   never assigned again, and two presses at once make one assignment. Which person and course it was is kept
+   encrypted.
+3. Right after assigning, the binder asks what AeroStudies shows for the course (`/training/progress`). A pilot who
+   took the same course before can still show as finished: that earlier finish is remembered and never filed as the
+   new one. If AeroStudies said "already assigned" and still shows it finished, nothing is started and the pilot is
+   told to ask the office.
+4. Every sync checks each open enrolment (`/training/progress`), and at once when the pilot comes back to the app.
    When the course is finished, the certificate (`/training/generateCertificate`) and the exam report
    (`/training/generateExamDetailPdf`) are joined into one PDF, certificate first, and filed like any other
    AeroStudies record.
-4. An admin can withdraw an open enrolment (`/training/withdraw`).
+5. An admin can withdraw an open enrolment (`/training/withdraw`). A course AeroStudies had assigned itself (the
+   office, or its Auto Recurrent) is only closed in the binder and left assigned there. If AeroStudies answers that
+   there is nothing to withdraw, the binder's entry is closed anyway.
+
+## Open questions for AeroStudies (Justin)
+
+The guide does not say, and the binder is written so that either answer is safe:
+
+1. **Landing in the course.** `/users/generateOtp` is said to take `redirect`; what exactly should be sent (a full
+   address or a path, plain or base64) to land the pilot in one course? Until then pilots land signed in on their
+   training list. (`/training/listTraining` and `/training/trainingLink` give
+   `…/main/auth/signin?redirect=base64("/student/learn/<courseID>")`, the address that showed "An error occurred" on
+   9 December, and `/training/trainingLink` is documented with a `token` the Training calls never return.)
+2. **Tokens.** Does `/training/assign` use a token, and of which kind (Student, Module)? The page shows the
+   inventory so it can be seen.
+3. **Time zone** of `dateCompleted` ("2026-11-27 21:00:23"). The binder reads it as UTC.
+4. **Assigning a course the person finished before:** does `/training/assign` start a fresh attempt, and what does
+   `/training/progress` show until they finish again?
 
 ## Course plans (initial, recurrent and loops)
 
@@ -128,7 +167,7 @@ and the pilot app's `pilot/src/screens/Item.tsx`. Tests: `server/test/aerostudie
 | `PB_AEROSTUDIES_URL` | Where pilots take courses, if not `https://ascent.aerostudies.com`. |
 | `PB_AEROSTUDIES_OAUTH_URL` | Approval, register and token, if not `https://api.aerostudies.com`. |
 | `PB_AEROSTUDIES_API_URL` | The API, if not `https://api.aerostudies.com/api`. |
-| `PB_AEROSTUDIES_PATHS` | JSON, only if a call moves, e.g. `{"progressUsers":"/training/progress/users"}`. |
+| `PB_AEROSTUDIES_PATHS` | JSON, only if a call moves, e.g. `{"progressUsers":"/training/progress/users"}`. Names: `listModules`, `listUsers`, `userByEmail`, `progressUsers`, `assign`, `progress`, `certificate`, `exam`, `withdraw`, `otp`, `tokens`. |
 | `PB_AEROSTUDIES_SYNC_MINUTES` | How often to check, default 2 (1 or more). Callbacks make it sync at once in between. |
 
 ## Testing it on the Render beta

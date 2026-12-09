@@ -14,10 +14,16 @@
 //     /training/progress/users                 progress for many people (completed rows carry certificatePdfLink)
 //     /training/assign, /training/progress, /training/generateCertificate, /training/generateExamDetailPdf,
 //     /training/withdraw                       one person and one course: { userId, trainingId (the module id) }
+//     /users/generateOtp                       a one-time link that signs one person in to Ascent: { userId }
+//     /tokens/inventory                        AeroStudies' tokens (licences) left, by kind
+//   Errors: { status: "error", error, message, errors: { field: [..] } }, and sometimes 200 with status "failed" and
+//   the reasons under data. Either is a refusal, whatever the HTTP code.
+//   600 requests a minute at most (429 beyond that).
 // Callbacks (when the client has them on) POST { Action: { type, method }, Data } to the callback address.
 //
-// Assigning a course (a pilot pressing Start the course, or an admin enrolling them) is the only thing it changes in
-// AeroStudies. It never creates people in AeroStudies or requests tokens.
+// Assigning a course (a pilot pressing Start the course, an admin enrolling them, or the automatic next course when
+// that is switched on) and withdrawing one are the only things it changes in AeroStudies. It never creates people in
+// AeroStudies or requests tokens.
 
 export interface AeroTokens { accessToken: string; refreshToken?: string | null; expiresAt?: string | null }
 export interface AeroClient { clientId: string; clientSecret: string }
@@ -50,25 +56,35 @@ export interface AeroAdapter {
   listCompletions(t: AeroTokens, o: { since?: string | null; people: AeroPerson[] }): Promise<AeroCompletion[]>;
   /** The completion certificate as a PDF, or null if AeroStudies has none. */
   certificate(t: AeroTokens, c: AeroCompletion): Promise<Buffer | null>;
+  /** The exam report PDF for a finished course from the list (null if the course has no exam). */
+  examReport(t: AeroTokens, c: AeroCompletion): Promise<Buffer | null>;
+  /** AeroStudies' tokens (licences) left, by kind, or null if AeroStudies will not say. */
+  tokenInventory(t: AeroTokens): Promise<AeroTokenCount[] | null>;
   // Enrolling (Training): one person and one course. The handle names both, so the calls below need nothing else.
-  /** Assigns a course to the person in AeroStudies with the first of these e-mails that AeroStudies knows. Returns a handle for it and the link to take it at. */
-  assignTraining(t: AeroTokens, o: { emails: string[]; moduleId: string }): Promise<{ token: string; link: string | null }>;
+  /** Assigns a course to a person in AeroStudies: the one given (userId, a match the binder already has), or the
+   *  first of these e-mails that AeroStudies knows. Returns a handle for it, who it was, and whether AeroStudies said
+   *  the course was assigned already. It makes no sign-in link: that is signInLink, for the pilot alone. */
+  assignTraining(t: AeroTokens, o: { userId?: string | null; emails: string[]; moduleId: string }): Promise<{ token: string; userId: string; already: boolean }>;
   /** How far the person has got. */
   trainingProgress(t: AeroTokens, token: string): Promise<TrainingProgress>;
   /** The certificate PDF of a finished course (null if AeroStudies has none). */
   trainingCertificate(t: AeroTokens, token: string): Promise<Buffer | null>;
   /** The exam report PDF (null if the course has no exam). */
   trainingExamPdf(t: AeroTokens, token: string): Promise<Buffer | null>;
-  /** The link to the course, for a person who comes back to it. */
-  trainingLink(t: AeroTokens, token: string): Promise<string | null>;
+  /** A one-time link that signs the person in to Ascent, where the course is. Made fresh each time, only when the
+   *  pilot themself asks to open the course, and never stored: whoever holds it is signed in as that person. */
+  signInLink(t: AeroTokens, token: string): Promise<string>;
   /** Takes the course away from the person. */
   withdrawTraining(t: AeroTokens, token: string): Promise<void>;
 }
 
 export interface TrainingProgress { complete: boolean; percent: number; completedAt: string | null }
 
+export interface AeroTokenCount { kind: string; total: number; used: number; available: number }
+
 export class AeroError extends Error {
-  constructor(message: string, public status?: number, public expired = false) { super(message); }
+  /** answered: AeroStudies itself said no (its JSON error), as opposed to a wrong address or a server that is down. */
+  constructor(message: string, public status?: number, public expired = false, public answered = false) { super(message); }
 }
 
 export interface AeroConfig {
@@ -80,11 +96,12 @@ export interface AeroConfig {
   apiUrls: string[];           // PB_AEROSTUDIES_API_URL, default https://api.aerostudies.com/api
   paths: Paths;
   syncMinutes: number;         // PB_AEROSTUDIES_SYNC_MINUTES, default 2 (1 at the least)
+  retryWaitMs?: number;        // how long to wait before the one retry (1 second; the tests shorten it)
 }
 
 export interface Paths {
   listModules: string[]; listUsers: string[]; userByEmail: string[]; progressUsers: string[];
-  assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[]; otp: string[];
+  assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[]; otp: string[]; tokens: string[];
 }
 export const DEFAULT_PATHS: Paths = {
   listModules: ['/modules/listModules'],
@@ -97,6 +114,7 @@ export const DEFAULT_PATHS: Paths = {
   exam: ['/training/generateExamDetailPdf'],
   withdraw: ['/training/withdraw'],
   otp: ['/users/generateOtp'],
+  tokens: ['/tokens/inventory'],
 };
 
 const env = (n: string) => { const v = process.env[n]; return v === undefined || v.trim() === '' ? undefined : v.trim(); };
@@ -131,6 +149,8 @@ export function loadAeroConfig(): AeroConfig {
 // The documented answers are not consistent (userId / userID, results sometimes under "data"), so fields are looked
 // up by any of their known spellings.
 const pick = (o: any, ...names: string[]) => { for (const n of names) if (o?.[n] != null && o[n] !== '') return o[n]; return undefined; };
+const isYes = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
+const isNo = (v: unknown) => v === false || v === 0 || v === '0' || v === 'false';
 const unwrap = (b: any) => (b && typeof b === 'object' && !Array.isArray(b) && 'data' in b ? b.data : b);
 const asList = (b: any): any[] => {
   const d = unwrap(b);
@@ -164,7 +184,10 @@ export function readCompletion(r: any): AeroCompletion | null {
   if (!Number.isFinite(percent)) percent = 0;
   const completedRaw = pick(progress, 'dateCompleted', 'date_completed', 'completedAt', 'completed_at') ?? pick(r, 'dateCompleted', 'date_completed');
   const completedAt = completedRaw ? toIso(String(completedRaw)) : null;
-  if (completedAt && (done === true || done === 1 || done === '1')) percent = 100;
+  if (completedAt && isYes(done)) percent = 100;
+  // AeroStudies says it is not complete (a hybrid course whose practical is still to be confirmed shows 100% of the
+  // online part): never finished, whatever the percentage.
+  if (isNo(done)) percent = Math.min(percent, 99);
   const first = pick(student, 'firstName', 'first_name'), last = pick(student, 'lastName', 'last_name');
   const own = pick(r, 'trainingID', 'trainingId', 'token', 'enrollmentId');
   return {
@@ -202,25 +225,49 @@ function readHandle(token: string): { userId: number; trainingId: number } {
 export const signInPage = (baseUrl: string) => `${baseUrl}/main/auth/signin`;
 
 export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): AeroAdapter {
-  async function call(url: string, body: Record<string, unknown>, token?: AeroTokens): Promise<any> {
-    const res = await fetchFn(url, {
+  // retry: 'read' for calls that change nothing in AeroStudies. Those are tried once more when AeroStudies is briefly
+  // unreachable (502, 503, 504). "Too many requests" (429) is tried once more for every call, since AeroStudies did
+  // not act on it. A call that changes something is never repeated after a failure that may have gone through.
+  async function call(url: string, body: Record<string, unknown>, token?: AeroTokens, retry: 'read' | 'write' = 'write'): Promise<any> {
+    const send = () => fetchFn(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', ...(token ? { authorization: `Bearer ${token.accessToken}` } : {}) },
       body: JSON.stringify(body),
       redirect: 'error',
       signal: AbortSignal.timeout(60_000),
     });
+    let res = await send();
+    if (res.status === 429 || (retry === 'read' && [502, 503, 504].includes(res.status))) {
+      const after = Number(res.headers.get('retry-after'));
+      await res.arrayBuffer().catch(() => {});
+      await new Promise((r) => setTimeout(r, Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : cfg.retryWaitMs ?? 1000, 5000)));
+      res = await send();
+    }
     return answer(url, res);
   }
+  /** What AeroStudies said was wrong: its message, and what it said about each field ("errors", or "data" on a
+   *  failed answer: { "User.email": ["The user.email has already been taken."] }). */
+  const saidIn = (body: any): string => {
+    const parts: string[] = [];
+    for (const v of [body?.message, typeof body?.error === 'string' ? body.error : body?.error?.message, body?.error_description]) if (typeof v === 'string' && v && !parts.includes(v)) parts.push(v);
+    for (const bag of [body?.errors, body?.status && body.status !== 'success' ? body?.data : null]) {
+      if (typeof bag === 'string' && bag) parts.push(bag);
+      else if (bag && typeof bag === 'object') for (const v of Object.values(bag).flat()) if (typeof v === 'string' && v && !parts.includes(v)) parts.push(v);
+    }
+    return parts.join(' ').slice(0, 300);
+  };
   async function answer(url: string, res: Response): Promise<any> {
     const text = await res.text();
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
     if (res.status === 401 || body?.error === 'invalid_grant' || body?.error === 'invalid_token') throw new AeroError('AeroStudies no longer accepts this connection. Approve it again.', 401, true);
-    if (!res.ok || body?.status === 'error') {
+    // AeroStudies does not always use an error code: a refused call can come back as 200 with status "error" or
+    // "failed" (its guide shows both). Those are refusals, never taken as done.
+    const refused = typeof body?.status === 'string' && /^(error|errors|fail|failed|failure)$/i.test(body.status);
+    if (!res.ok || refused) {
       // What AeroStudies said, so the page can show it: its own message, or the start of the page it sent.
-      const said = body?.message || body?.error ? String(body.message ?? body.error) : plainStart(text);
-      throw new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said.slice(0, 200)}` : ''}`, res.ok ? 400 : res.status);
+      const said = saidIn(body) || (body === null ? plainStart(text) : '');
+      throw new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said}` : refused ? `: ${String(body.status)}` : ''}`, res.ok ? 400 : res.status, false, body !== null && typeof body === 'object');
     }
     if (body === null) throw new AeroError(`AeroStudies sent an answer that is not JSON (${url.replace(/\?.*$/, '')}).`, 404);
     return body;
@@ -250,17 +297,20 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; }
     return signInPage(cfg.baseUrl);
   }
+  const WRITES: (keyof Paths)[] = ['assign', 'withdraw'];
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
     const tried: string[] = [];
     const urls = found[kind] ? [found[kind]] : cfg.apiUrls.flatMap((b) => cfg.paths[kind].map((p) => join(b, p)));
     for (const url of urls) {
       try {
-        const b = await call(url, body, t);
+        const b = await call(url, body, t, WRITES.includes(kind) ? 'write' : 'read');
         found[kind] = url;
         shapes[kind] = describeShape(b).slice(0, 800);
         return b;
       } catch (e) {
-        if (!(e instanceof AeroError) || e.expired || ![404, 405].includes(e.status ?? 0) || found[kind]) throw e;
+        // Only a missing address moves on to the next one. "Not found" said by AeroStudies itself (no such person,
+        // course not assigned) is its answer, and is passed on as it is.
+        if (!(e instanceof AeroError) || e.expired || e.answered || ![404, 405].includes(e.status ?? 0) || found[kind]) throw e;
         tried.push(url);
       }
     }
@@ -315,24 +365,33 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       }).filter((p): p is AeroPerson => !!p);
     },
     async listCompletions(t, o) {
-      // The progress rows name the person by e-mail only, so the ids come from the people asked about.
-      const idOf = new Map(o.people.filter((p) => p.email).map((p) => [p.email!.toLowerCase(), p.id]));
+      // The progress rows name the person by e-mail only (no id), so whose row it is comes from the people asked
+      // about. People whose e-mail is theirs alone are asked for 50 at a time and told apart by it. Anyone with no
+      // e-mail, or sharing one, is asked for alone, so their rows can only be theirs. A row that still fits nobody
+      // asked about is never guessed at: it is left out and counted (setup().shapes.progressUnplaced).
+      const people = [...new Map(o.people.map((p) => [p.id, p])).values()];
+      const count = new Map<string, number>();
+      for (const p of people) { const e = p.email?.trim().toLowerCase(); if (e) count.set(e, (count.get(e) ?? 0) + 1); }
+      const own = people.filter((p) => { const e = p.email?.trim().toLowerCase(); return !!e && count.get(e) === 1; });
+      const alone = people.filter((p) => !own.includes(p));
+      const groups = [...Array.from({ length: Math.ceil(own.length / 50) }, (_, i) => own.slice(i * 50, i * 50 + 50)), ...alone.map((p) => [p])];
       const out: AeroCompletion[] = [];
-      const ids = [...new Set(o.people.map((p) => p.id))];
-      for (let i = 0; i < ids.length; i += 50) {
-        const userIds = ids.slice(i, i + 50).map(Number);
+      let unplaced = 0;
+      for (const group of groups) {
+        const idOf = new Map(group.filter((p) => p.email).map((p) => [p.email!.trim().toLowerCase(), p.id]));
         for (let page = 1; page <= 50; page++) {
-          const b = await api('progressUsers', { userIds, assignedFrom: '1 year', page, per_page: 100 }, t);
+          const b = await api('progressUsers', { userIds: group.map((p) => Number(p.id)), assignedFrom: '1 year', page, per_page: 100 }, t);
           for (const r of asList(b)) {
             const email = String(pick(r?.Student, 'email') ?? '').trim().toLowerCase();
-            const userID = pick(r?.Student, 'userID', 'userId') ?? pick(r, 'userID', 'userId') ?? idOf.get(email);
-            const c = readCompletion({ ...r, userID });
-            if (c) out.push(c);
+            const userID = pick(r?.Student, 'userID', 'userId') ?? pick(r, 'userID', 'userId') ?? idOf.get(email) ?? (group.length === 1 ? group[0].id : undefined);
+            const c = userID == null ? null : readCompletion({ ...r, userID });
+            if (c) out.push(c); else unplaced++;
           }
           const pg = b?.pagination ?? b?.meta;
           if (!pg || !(Number(pg.current_page ?? page) < Number(pg.last_page ?? 0))) break;
         }
       }
+      if (unplaced) shapes.progressUnplaced = `${unplaced} row${unplaced === 1 ? '' : 's'} named nobody the binder asked about`; else delete shapes.progressUnplaced;
       return out;
     },
     async certificate(t, c) {
@@ -341,9 +400,19 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       if (given) return fetchPdf(String(given), fetchFn);
       return pdfAt(await api('certificate', { trainingId: Number(c.moduleId), userId: Number(c.lmsUserId) }, t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
     },
+    async examReport(t, c) {
+      return pdfAt(await api('exam', { trainingId: Number(c.moduleId), userId: Number(c.lmsUserId) }, t), 'examPdfLink', 'pdfLink', 'link', 'url');
+    },
+    async tokenInventory(t) {
+      try {
+        const out = asList(await api('tokens', {}, t)).map((r) => ({ kind: String(pick(r, 'tokenType', 'type') ?? ''), total: Number(pick(r, 'Total', 'total') ?? 0), used: Number(pick(r, 'Used', 'used') ?? 0), available: Number(pick(r, 'Available', 'available') ?? 0) }))
+          .filter((r) => r.kind && [r.total, r.used, r.available].every(Number.isFinite));
+        return out.length ? out : null;
+      } catch (e) { if (e instanceof AeroError && e.expired) throw e; return null; }
+    },
     async assignTraining(t, o) {
-      let id: unknown = null;
-      for (const email of o.emails) {
+      let id: unknown = o.userId != null && /^\d+$/.test(String(o.userId)) ? o.userId : null;
+      for (const email of id == null ? o.emails : []) {
         try {
           const u = unwrap(await api('userByEmail', { email }, t));
           id = pick(Array.isArray(u) ? u[0] : u?.User ?? u, 'userID', 'userId', 'id');
@@ -351,11 +420,14 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
         if (id != null) break;
       }
       if (id == null) throw new AeroError(`Nobody in AeroStudies uses ${o.emails.join(' or ')}. Add this pilot in Ascent (or correct their e-mail in the binder) first.`, 404);
+      let already = false;
       try { await api('assign', { userId: Number(id), trainingId: Number(o.moduleId) }, t); } catch (e) {
-        // Already assigned in AeroStudies (by the office, or recurrent training): carry on with that assignment.
-        if (!(e instanceof AeroError) || e.expired || !/already/i.test(e.message)) throw e;
+        // Already assigned in AeroStudies (by the office, or its Auto Recurrent): carry on with that assignment. Only
+        // when AeroStudies itself says so about the assignment, never for any other refusal.
+        if (!(e instanceof AeroError) || e.expired || !e.answered || !/already\s+(been\s+)?(assigned|enrolled|enroled)|already\s+(has|have|in)\b|is\s+already\b/i.test(e.message)) throw e;
+        already = true;
       }
-      return { token: handle(String(id), o.moduleId), link: await loginLink(t, Number(id)) };
+      return { token: handle(String(id), o.moduleId), userId: String(id), already };
     },
     async trainingProgress(t, token) {
       return readProgress(unwrap(await api('progress', readHandle(token), t)));
@@ -366,7 +438,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     async trainingExamPdf(t, token) {
       return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
-    async trainingLink(t, token) {
+    async signInLink(t, token) {
       return loginLink(t, readHandle(token).userId);
     },
     async withdrawTraining(t, token) {
@@ -379,12 +451,14 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
 export function readProgress(d: any): TrainingProgress {
   const p = d?.Progress ?? d?.progress ?? d;
   const done = pick(p, 'isComplete', 'completed', 'is_complete');
-  const complete = done === true || done === 1 || done === '1' || done === 'true';
+  const complete = isYes(done);
   let percent = Number(pick(p, 'percentComplete', 'percentageComplete', 'percent', 'progress') ?? (complete ? 100 : 0));
   if (!Number.isFinite(percent)) percent = 0;
   const raw = pick(p, 'dateCompleted', 'date_completed', 'completedAt');
   const completedAt = raw && !String(raw).startsWith('0000') ? toIso(String(raw)) : null;
-  return { complete: complete || (percent >= 100 && !!completedAt), percent: Math.max(0, Math.min(100, Math.round(complete ? 100 : percent))), completedAt };
+  // isComplete decides when AeroStudies sends it; only without it do 100% and a date count as finished.
+  const finished = complete || (!isNo(done) && percent >= 100 && !!completedAt);
+  return { complete: finished, percent: Math.max(0, Math.min(finished ? 100 : 99, Math.round(complete ? 100 : percent))), completedAt: finished ? completedAt : null };
 }
 
 /** The first words of a page AeroStudies sent instead of JSON (an error page): its text, without the markup. */
