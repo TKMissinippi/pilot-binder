@@ -120,6 +120,10 @@ function pilotEmails(db: DB, key: Buffer): Map<string, number[]> {
 /** Matches people not yet matched by e-mail. A manual match is never changed; two pilots on one address match neither. */
 export function matchPeople(db: DB, key: Buffer, connectionId: number) {
   const emails = pilotEmails(db, key);
+  // A match made by e-mail holds only while that e-mail is still the pilot's (a sign-in or profile e-mail can change).
+  const byEmail = db.prepare("SELECT lms_user_id, email, pilot_id FROM lms_people WHERE connection_id = ? AND matched_by = 'email'").all(connectionId) as { lms_user_id: string; email: string | null; pilot_id: number }[];
+  const unset = db.prepare('UPDATE lms_people SET pilot_id = NULL, matched_by = NULL WHERE connection_id = ? AND lms_user_id = ?');
+  for (const p of byEmail) { const ids = p.email ? emails.get(p.email.toLowerCase()) : undefined; if (ids?.length !== 1 || ids[0] !== p.pilot_id) unset.run(connectionId, p.lms_user_id); }
   const open = db.prepare('SELECT lms_user_id, email FROM lms_people WHERE connection_id = ? AND pilot_id IS NULL AND email IS NOT NULL').all(connectionId) as { lms_user_id: string; email: string }[];
   const set = db.prepare("UPDATE lms_people SET pilot_id = ?, matched_by = 'email' WHERE connection_id = ? AND lms_user_id = ?");
   let n = 0;

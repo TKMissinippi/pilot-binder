@@ -169,6 +169,7 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
   const [roles, setRoles] = useState<Role[]>(held);
   const [picked, setPicked] = useState<string[]>(u.fleets);
   const [ends, setEnds] = useState(u.access_expires_at?.slice(0, 10) ?? '');
+  const [newEmail, setNewEmail] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   const first = u.name.trim().split(/\s+/)[0];
   const tc = roles.includes('training_captain');
@@ -226,6 +227,19 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
       <div className="col" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
         <span className="tiny muted" style={{ fontWeight: 600 }}>Sign-in</span>
         <div className="small"><SignInState u={u} /></div>
+        {newEmail === null ? (
+          <div className="small">Signs in with {u.email} <button className="btn link small" disabled={busy || changed} onClick={() => setNewEmail(u.email)}>Change email</button></div>
+        ) : (
+          <div className="col" style={{ gap: 6 }}>
+            <div className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <label className="field" style={{ flex: '1 1 240px' }}><span>New sign-in email</span><input type="email" autoFocus value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></label>
+              <button className="btn primary" disabled={busy || !/^\S+@\S+\.\S+$/.test(newEmail.trim()) || newEmail.trim().toLowerCase() === u.email.toLowerCase()}
+                onClick={() => act(`${u.name} now signs in with ${newEmail.trim().toLowerCase()}.${self ? '' : ` ${first} was signed out and signs in again with the new email.`}`, () => api.post(`/users/${u.id}/email`, { email: newEmail.trim() }))}>Save email</button>
+              <button className="btn" onClick={() => setNewEmail(null)}>Cancel</button>
+            </div>
+            <div className="tiny muted">Their password, two-step, binder and history stay as they are. Both addresses get a notice. A Microsoft sign-in links again at the new address, and AeroStudies matches them by the new address at the next sync.</div>
+          </div>
+        )}
         <div className="row" style={{ gap: 6 }}>
           {u.status === 'locked' && <button className="btn small" disabled={busy || changed} onClick={() => act(`${u.name} unlocked.`, () => api.post(`/users/${u.id}/unlock`))}>Unlock</button>}
           <button className="btn small" disabled={busy || changed} onClick={() => act(u.status === 'invited' ? `New invite link issued for ${u.name}.` : `Password reset link issued for ${u.name}.`, () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>

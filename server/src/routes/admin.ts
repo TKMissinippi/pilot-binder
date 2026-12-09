@@ -238,6 +238,27 @@ export async function adminRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // A new sign-in email. The person keeps their password, two-step, binder and history (everything hangs on their
+  // account, not the address). Their other sessions end, a Microsoft link is dropped so the next Microsoft sign-in
+  // links the account at the new address, and the old address is told, in case it was not them.
+  app.post('/users/:id/email', async (req) => {
+    const a = g.allow(req, 'users.manage');
+    const id = idParam(req);
+    const email = z.string().trim().toLowerCase().email().max(200).parse((req.body as any)?.email);
+    const u = db.prepare('SELECT id, email, name, erased_at FROM users WHERE id = ?').get(id) as { id: number; email: string; name: string; erased_at: string | null } | undefined;
+    if (!u || u.erased_at) throw new HttpError(404, 'No such user');
+    if (u.email.toLowerCase() === email) return { ok: true, changed: false };
+    if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id <> ?').get(email, id)) throw new HttpError(409, 'Someone else already signs in with that email.');
+    db.prepare('UPDATE users SET email = ?, entra_oid = NULL WHERE id = ?').run(email, id);
+    if (id !== a.id) revokeAllSessions(db, id);
+    g.log(req, 'user.email_changed', 'user', id, { changes: changesBetween({ email: u.email }, { email }) });
+    if (ctx.mailer.enabled) {
+      const body = `Hello ${u.name},\n\nThe email you sign in to PTR with was changed from ${u.email} to ${email}. Sign in with the new address from now on; your password stays the same.\n\nIf you did not expect this, tell your administrator.`;
+      for (const to of [u.email, email]) await ctx.mailer.send(to, 'Your PTR sign-in email changed', body).catch(() => {});
+    }
+    return { ok: true, changed: true, signedOut: id !== a.id };
+  });
+
   app.post('/users/:id/sign-out-everywhere', async (req) => {
     g.allow(req, 'users.manage');
     const id = idParam(req);

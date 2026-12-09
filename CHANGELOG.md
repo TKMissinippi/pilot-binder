@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (change someone's sign-in email, Taiyo, 9 December)
+- **Change email** in a person's panel under Users. They keep their password, two-step, binder and history. Their other sessions end, both addresses get a notice, and a Microsoft sign-in links again at the new address.
+- **AeroStudies follows the change.** A person matched to a pilot by e-mail is matched again by the new e-mail at the next sync, and an e-mail the pilot no longer uses stops matching. Courses already started carry on.
+
 ### Fixed (withdrawing a course in AeroStudies, Taiyo, 9 December)
 - **Withdraw didn't reach AeroStudies** ("The withdraws field is required"). AeroStudies wants a list of what to withdraw, which its documentation doesn't show. The binder now sends it, so withdrawing an enrolment takes the course away in Ascent too.
 
