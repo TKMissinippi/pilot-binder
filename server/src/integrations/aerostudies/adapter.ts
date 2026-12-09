@@ -102,6 +102,7 @@ export interface AeroConfig {
 export interface Paths {
   listModules: string[]; listUsers: string[]; userByEmail: string[]; progressUsers: string[];
   assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[]; otp: string[]; tokens: string[];
+  link: string[]; listTraining: string[];
 }
 export const DEFAULT_PATHS: Paths = {
   listModules: ['/modules/listModules'],
@@ -115,6 +116,8 @@ export const DEFAULT_PATHS: Paths = {
   withdraw: ['/training/withdraw'],
   otp: ['/users/generateOtp'],
   tokens: ['/tokens/inventory'],
+  link: ['/training/trainingLink'],
+  listTraining: ['/training/listTraining'],
 };
 
 const env = (n: string) => { const v = process.env[n]; return v === undefined || v.trim() === '' ? undefined : v.trim(); };
@@ -212,8 +215,9 @@ export function toIso(s: string): string | null {
 }
 
 // ---------- over HTTPS ----------
-/** The handle of one person's course: their AeroStudies user id and the module id. */
-const handle = (userId: string, moduleId: string) => JSON.stringify({ u: userId, m: moduleId });
+/** The handle of one person's course: their AeroStudies user id and the module id, and the course's own page in
+ *  Ascent when AeroStudies named it on assigning. */
+const handle = (userId: string, moduleId: string, learn?: string | null) => JSON.stringify({ u: userId, m: moduleId, ...(learn ? { l: learn } : {}) });
 function readHandle(token: string): { userId: number; trainingId: number } {
   let h: any;
   try { h = JSON.parse(token); } catch { h = null; }
@@ -221,9 +225,36 @@ function readHandle(token: string): { userId: number; trainingId: number } {
   if (!Number.isFinite(userId) || !Number.isFinite(trainingId)) throw new AeroError('This enrolment was made the old way (Express) and cannot be checked. Withdraw it and enrol again.', 400);
   return { userId, trainingId };
 }
+const learnOf = (token: string): string | null => { try { const l = JSON.parse(token)?.l; return typeof l === 'string' && LEARN.test(l) ? l : null; } catch { return null; } };
 /** Ascent's own sign-in page: where a pilot goes if AeroStudies gives no one-time sign-in link. */
-/** Ascent's page for one course, as a student sees it (https://ascent.aerostudies.com/student/learn/31033). */
-export const coursePage = (baseUrl: string, moduleId: number | string) => `${baseUrl}/student/learn/${moduleId}`;
+export const signInPage = (baseUrl: string) => `${baseUrl}/main/auth/signin`;
+
+// Ascent's page for one person's course is /student/learn/<number> (https://ascent.aerostudies.com/student/learn/31033).
+// That number is Ascent's own: it is NOT the module id from the course list (/student/learn/<module id> shows "An
+// error occurred" for every course, tried twice on 9 December). So the binder never makes that address up. It only
+// uses one AeroStudies itself names in an answer, plain or inside a base64 "redirect".
+const LEARN = /^\/student\/learn\/\d+$/;
+const LEARN_IN = /\/student\/learn\/(\d+)(?![\w-])/;
+function learnInText(s: string): string | null {
+  const m = LEARN_IN.exec(s);
+  if (m) return `/student/learn/${m[1]}`;
+  // base64 pieces: a "redirect=" value, or the whole of a short string
+  const pieces = [...s.matchAll(/[?&]redirect=([^&#\s]+)/g)].map((x) => { try { return decodeURIComponent(x[1]); } catch { return x[1]; } });
+  if (s.length <= 400 && /^[A-Za-z0-9+/_=-]{16,}$/.test(s)) pieces.push(s);
+  for (const b of pieces) {
+    const d = LEARN_IN.exec(Buffer.from(b, 'base64').toString('latin1'));
+    if (d) return `/student/learn/${d[1]}`;
+  }
+  return null;
+}
+/** The course page AeroStudies names anywhere in an answer ("/student/learn/31033"), or null. `skip` leaves out one
+ *  number: the module id, which is known not to be the page's number. */
+export function learnPathIn(answer: unknown, skip?: number | string, depth = 0): string | null {
+  if (typeof answer === 'string') { const p = learnInText(answer); return p && (skip == null || p !== `/student/learn/${skip}`) ? p : null; }
+  if (!answer || typeof answer !== 'object' || depth > 6) return null;
+  for (const v of Object.values(answer as object).slice(0, 500)) { const p = learnPathIn(v, skip, depth + 1); if (p) return p; }
+  return null;
+}
 
 export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): AeroAdapter {
   // retry: 'read' for calls that change nothing in AeroStudies. Those are tried once more when AeroStudies is briefly
@@ -285,23 +316,48 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
   const found: Record<string, string> = {};
   const shapes: Record<string, string> = {};
   const join = (base: string, p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
-  /** A one-time sign-in link for the person (AeroStudies' Generate OTP) that opens the course itself: the link's
-   *  redirect (a whole address, base64, as in AeroStudies' example) is set to Ascent's course page,
-   *  /student/learn/<module id> (the address Ascent shows with a course open). It works once and expires, so it is
-   *  made fresh each time and never stored. Without one, the course page itself (Ascent asks them to sign in). */
-  async function loginLink(t: AeroTokens, userId: number, moduleId: number): Promise<string> {
-    const course = coursePage(cfg.baseUrl, moduleId);
+  /** The course's own page in Ascent for this person, as AeroStudies names it: the one it named on assigning, else
+   *  the one in its training link, its progress answer, or the person's training list. Null if it names none. */
+  async function coursePath(t: AeroTokens, token: string): Promise<string | null> {
+    const kept = learnOf(token);
+    if (kept) return kept;
+    const h = readHandle(token);
+    const quiet = async <T>(run: () => Promise<T>): Promise<T | null> => { try { return await run(); } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; return null; } };
+    for (const kind of ['link', 'progress'] as const) {
+      const p = learnPathIn(await quiet(() => api(kind, h, t)), h.trainingId);
+      if (p) return p;
+    }
+    // The person's training list: only the row that names this course (and nobody else).
+    for (const r of asList(await quiet(() => api('listTraining', { userId: h.userId }, t)))) {
+      const c = readCompletion(r);
+      const who = pick(r?.Student ?? r?.student ?? r?.User ?? r?.user ?? r, 'userID', 'userId', 'studentID', 'studentId');
+      if (!c || c.moduleId !== String(h.trainingId) || (who != null && String(who) !== String(h.userId))) continue;
+      const p = learnPathIn(r, h.trainingId);
+      if (p) return p;
+    }
+    return null;
+  }
+  /** A one-time sign-in link for the person (AeroStudies' Generate OTP). When AeroStudies has named the course's own
+   *  page, the link's redirect (a whole address, base64, as in AeroStudies' example) is set to it, so the course
+   *  opens. Otherwise the link is used as AeroStudies made it: signed in, on their training, where the course is
+   *  listed. It works once and expires, so it is made fresh each time and never stored. Without one, the course page
+   *  (Ascent asks them to sign in first), or Ascent's sign-in page. */
+  async function loginLink(t: AeroTokens, token: string): Promise<string> {
+    const { userId } = readHandle(token);
+    const path = await coursePath(t, token);
+    const course = path ? `${cfg.baseUrl}${path}` : null;
     try {
-      const d = unwrap(await api('otp', { userId, redirect: course }, t));
+      const d = unwrap(await api('otp', course ? { userId, redirect: course } : { userId }, t));
       let link = pick(d, 'link', 'url', 'otpLink');
       if (typeof link === 'string' && /^http:\/\/[^/]*aerostudies\.com\//.test(link)) link = link.replace(/^http:/, 'https:');
       if (typeof link === 'string' && /^https:\/\//.test(link)) {
+        if (!course) return link;
         const u = new URL(link);
         u.searchParams.set('redirect', Buffer.from(course).toString('base64'));
         return u.toString();
       }
     } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; }
-    return course;
+    return course ?? signInPage(cfg.baseUrl);
   }
   const WRITES: (keyof Paths)[] = ['assign', 'withdraw'];
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
@@ -427,13 +483,14 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       }
       if (id == null) throw new AeroError(`Nobody in AeroStudies uses ${o.emails.join(' or ')}. Add this pilot in Ascent (or correct their e-mail in the binder) first.`, 404);
       let already = false;
-      try { await api('assign', { userId: Number(id), trainingId: Number(o.moduleId) }, t); } catch (e) {
+      let learn: string | null = null;
+      try { learn = learnPathIn(await api('assign', { userId: Number(id), trainingId: Number(o.moduleId) }, t), o.moduleId); } catch (e) {
         // Already assigned in AeroStudies (by the office, or its Auto Recurrent): carry on with that assignment. Only
         // when AeroStudies itself says so about the assignment, never for any other refusal.
         if (!(e instanceof AeroError) || e.expired || !e.answered || !/already\s+(been\s+)?(assigned|enrolled|enroled)|already\s+(has|have|in)\b|is\s+already\b/i.test(e.message)) throw e;
         already = true;
       }
-      return { token: handle(String(id), o.moduleId), userId: String(id), already };
+      return { token: handle(String(id), o.moduleId, learn), userId: String(id), already };
     },
     async trainingProgress(t, token) {
       return readProgress(unwrap(await api('progress', readHandle(token), t)));
@@ -445,8 +502,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
     async signInLink(t, token) {
-      const h = readHandle(token);
-      return loginLink(t, h.userId, h.trainingId);
+      return loginLink(t, token);
     },
     async withdrawTraining(t, token) {
       // The documentation shows { userId, trainingId }, but AeroStudies answers 422 "The withdraws field is required."

@@ -44,8 +44,13 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   waits, and says so. When several courses count for one item, Start the course gives the newest (AeroStudies'
   `date_created`, then the higher course number).
 - **Opening a course:** Start the course assigns it (`/training/assign`) and sends the pilot to the one-time sign-in
-  link AeroStudies makes for them (`/users/generateOtp`, fresh each time, never stored). It signs them in to Ascent,
-  where the assigned course is listed. Without one, Ascent's sign-in page. The link signs its holder in as that
+  link AeroStudies makes for them (`/users/generateOtp`, fresh each time, never stored). Ascent's page for one
+  person's course is `/student/learn/<number>`, and that number is Ascent's own, **not the module id** from the course
+  list: `/student/learn/<module id>` shows "An error occurred" for every course (tried twice, 9 December). So the
+  binder never makes that address up. It uses the page AeroStudies itself names (in the answer to the assignment, else
+  `/training/trainingLink`, `/training/progress`, or the person's row in `/training/listTraining`) as the link's
+  redirect, and the course opens. If AeroStudies names none, the link is used as it is: signed in, on their training,
+  where the assigned course is listed. Without a link, Ascent's sign-in page. The link signs its holder in as that
   pilot, so it is made only for the pilot's own Start/Continue: never for an admin's enrolment or an automatic
   assignment, and it is never shown on the admin page.
 - **Refusals:** AeroStudies' errors are `{ status: "error", error, message, errors }`, and some come back as HTTP 200
@@ -116,11 +121,9 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 
 The guide does not say, and the binder is written so that either answer is safe:
 
-1. **Landing in the course.** `/users/generateOtp` is said to take `redirect`; what exactly should be sent (a full
-   address or a path, plain or base64) to land the pilot in one course? Until then pilots land signed in on their
-   training list. (`/training/listTraining` and `/training/trainingLink` give
-   `…/main/auth/signin?redirect=base64("/student/learn/<courseID>")`, the address that showed "An error occurred" on
-   9 December, and `/training/trainingLink` is documented with a `token` the Training calls never return.)
+1. **Landing in the course.** Which call gives the number in `/student/learn/<number>` for one person's course?
+   It is not the module id (see "Opening a course"). The binder looks for a course page in the answers named there;
+   **Technical details** on the admin page shows the field names each of those calls sent, which is what to check.
 2. **Tokens.** Does `/training/assign` use a token, and of which kind (Student, Module)? The page shows the
    inventory so it can be seen.
 3. **Time zone** of `dateCompleted` ("2026-11-27 21:00:23"). The binder reads it as UTC.
@@ -167,7 +170,7 @@ and the pilot app's `pilot/src/screens/Item.tsx`. Tests: `server/test/aerostudie
 | `PB_AEROSTUDIES_URL` | Where pilots take courses, if not `https://ascent.aerostudies.com`. |
 | `PB_AEROSTUDIES_OAUTH_URL` | Approval, register and token, if not `https://api.aerostudies.com`. |
 | `PB_AEROSTUDIES_API_URL` | The API, if not `https://api.aerostudies.com/api`. |
-| `PB_AEROSTUDIES_PATHS` | JSON, only if a call moves, e.g. `{"progressUsers":"/training/progress/users"}`. Names: `listModules`, `listUsers`, `userByEmail`, `progressUsers`, `assign`, `progress`, `certificate`, `exam`, `withdraw`, `otp`, `tokens`. |
+| `PB_AEROSTUDIES_PATHS` | JSON, only if a call moves, e.g. `{"progressUsers":"/training/progress/users"}`. Names: `listModules`, `listUsers`, `userByEmail`, `progressUsers`, `assign`, `progress`, `certificate`, `exam`, `withdraw`, `otp`, `tokens`, `link`, `listTraining`. |
 | `PB_AEROSTUDIES_SYNC_MINUTES` | How often to check, default 2 (1 or more). Callbacks make it sync at once in between. |
 
 ## Testing it on the Render beta
