@@ -155,6 +155,14 @@ export const LMS_MIGRATIONS: string[] = [
   -- the binder leaves it alone in AeroStudies.
   ALTER TABLE lms_enrolments ADD COLUMN assigned_here INTEGER NOT NULL DEFAULT 1;
   `,
+  `
+  -- 1: the binder must assign this course in AeroStudies again. Until 9 December 2026 an assignment AeroStudies had
+  -- not taken could be read as done, so the enrolments open at that time are assigned again (once by the next sync,
+  -- 2 after that try failed, and again when the pilot next opens the course). AeroStudies answers "already assigned"
+  -- to one that did land, and that is taken as it is.
+  ALTER TABLE lms_enrolments ADD COLUMN assign_again INTEGER NOT NULL DEFAULT 0;
+  UPDATE lms_enrolments SET assign_again = 1 WHERE state = 'enrolled' AND assigned_here = 1;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {

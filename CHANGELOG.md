@@ -4,8 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
-### Fixed (seeing why a course doesn't reach Ascent, Taiyo, 9 December)
-- **Technical details on the AeroStudies training page now shows what AeroStudies answered.** Start the course could be accepted by AeroStudies and still not appear on the pilot's training in Ascent, with nothing to show why. The box now lists AeroStudies' own words for each kind of call (e-mail addresses left out), so the cause can be read off the page.
+### Fixed (Start the course never reached Ascent, Taiyo, 9 December)
+- **Courses started from the binder never appeared on the pilot's training in Ascent**, so Ascent showed "An error occurred" or an empty training list. AeroStudies wants the course named differently from what its guide says, and it answered the binder's requests with a list of what was wrong but no error, which the binder read as "done" and "0%". The binder now names the course both ways, and treats that kind of answer as a refusal and shows AeroStudies' words.
+- **Courses already showing "Taking it" are assigned again by themselves** at the next check, to the same person, so nobody has to withdraw and start over. If AeroStudies refuses, the enrolment says what it answered.
+- **Start the course opens the course itself again** (Ascent's page for that course), now that the course is really on the pilot's training.
+- **Technical details on the AeroStudies training page now shows what AeroStudies answered** for each kind of call (e-mail addresses left out).
 
 ### Fixed (documents no longer trap you on an iPad, Taiyo, 9 December)
 - **Opening a document on an iPad or phone keeps you in the app.** In the app added to the home screen, pressing **View**, **Open**, **View form**, **Audit pack** or the pilots' **View your document** opened the PDF over the whole window with no way back, so the only way out was to close the app. Documents now open in a viewer inside the app with a big **‹ Close** button at the top (Esc on a keyboard), every page shown one under the other, and **Save or share** for Save to Files, Mail, Print or AirDrop. This covers the binder, the library, the flip-through view, the approval queue (new **Open full screen** button under a PDF), back-scanning, form templates and the audit packs. On a computer with a mouse, these links still open a new tab or download as before.

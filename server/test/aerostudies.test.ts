@@ -396,6 +396,32 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
     expect((await admin.del(`/api/integrations/aerostudies/enrolments/${r.body.id}`)).status).toBe(400);
   });
 
+  it('assigns again an enrolment AeroStudies never really took, by itself, and says so if AeroStudies refuses', async () => {
+    const { t, aero, item, admin } = await ready();
+    const ann = await t.login('ann@x.ca');
+    await ann.post(`/api/my/courses/${item}/start`);
+    // As the enrolments open on 9 December 2026 are marked: the assignment may never have landed.
+    t.db.prepare('UPDATE lms_enrolments SET assign_again = 1').run();
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(aero.calls.filter((c: string) => c.startsWith('assign ')).length).toBe(2);
+    expect(t.db.prepare('SELECT assign_again, state FROM lms_enrolments').get()).toEqual({ assign_again: 0, state: 'enrolled' });
+    // The pilot's next Start opens the newly assigned course, with no third assignment.
+    expect((await ann.post(`/api/my/courses/${item}/start`)).status).toBe(200);
+    expect(aero.calls.filter((c: string) => c.startsWith('assign ')).length).toBe(2);
+
+    // AeroStudies refuses: written on the enrolment, not tried on every sync, and shown to the pilot who tries.
+    t.db.prepare('UPDATE lms_enrolments SET assign_again = 1').run();
+    const { AeroError } = await import('../src/integrations/aerostudies/adapter.js');
+    aero.assignTraining = async () => { aero.calls.push('assign refused'); throw new AeroError('AeroStudies answered 200: The module id field is required.', 422, false, true); };
+    await admin.post('/api/integrations/aerostudies/sync');
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(aero.calls.filter((c: string) => c === 'assign refused').length).toBe(1);
+    expect(t.db.prepare('SELECT assign_again, note FROM lms_enrolments').get()).toMatchObject({ assign_again: 2, note: expect.stringMatching(/has not assigned this course \(.*module id field is required/) });
+    const again = await ann.post(`/api/my/courses/${item}/start`);
+    expect(again.status).toBe(400);
+    expect(again.body.error).toMatch(/module id field is required/);
+  });
+
   it('makes one assignment when Start the course is pressed twice at once', async () => {
     const { t, aero, item } = await ready();
     const ann = await t.login('ann@x.ca');
@@ -555,73 +581,46 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     const got = await a.assignTraining({ accessToken: 'A' }, { emails: ['old@x.ca', 'ann@x.ca'], moduleId: '501' });
     // Assigning makes no sign-in link: that is asked for apart, only when the pilot opens the course.
     expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign']);
-    expect(seen[2].body).toEqual({ userId: 41, trainingId: 501 });
+    expect(seen[2].body).toEqual({ userId: 41, trainingId: 501, moduleId: 501 });
     expect(got).toMatchObject({ userId: '41', already: false });
-    // AeroStudies' one-time sign-in link for that person (made https), fresh each time the pilot opens it. AeroStudies
-    // named no course page, so the link is used as it is (signed in, on their training): the binder never makes up
-    // /student/learn/<module id>, which only shows "An error occurred".
-    expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
-    expect(seen.at(-1)).toMatchObject({ url: 'https://api.example.test/api/users/generateOtp', body: { userId: 41 } });
-    expect(seen.at(-1)!.body.redirect).toBeUndefined();
-    // No link from AeroStudies: Ascent's sign-in page, never an error for the pilot.
+    // AeroStudies' one-time sign-in link for that person (made https), fresh each time the pilot opens it.
+    // Signs them in and opens the course itself: the redirect is Ascent's course page, base64, as AeroStudies' example.
+    const page = 'https://ascent.example.test/student/learn/501';
+    expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe(`https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=${encodeURIComponent(Buffer.from(page).toString('base64'))}`);
+    expect(seen.at(-1)).toMatchObject({ url: 'https://api.example.test/api/users/generateOtp', body: { userId: 41, redirect: page } });
+    // No link from AeroStudies: the course page itself (Ascent asks them to sign in), never an error for the pilot.
     const bare = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'nope' }, 400)).f);
-    expect(await bare.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.example.test/main/auth/signin');
+    expect(await bare.signInLink({ accessToken: 'A' }, got.token)).toBe(page);
     // A person the binder already knows is assigned by their id, with no look-up by e-mail.
     seen.length = 0;
     await a.assignTraining({ accessToken: 'A' }, { userId: '77', emails: ['ann@x.ca'], moduleId: '501' });
-    expect(seen.map((x) => [x.url.replace('https://api.example.test/api', ''), x.body])).toEqual([['/training/assign', { userId: 77, trainingId: 501 }]]);
+    expect(seen.map((x) => [x.url.replace('https://api.example.test/api', ''), x.body])).toEqual([['/training/assign', { userId: 77, trainingId: 501, moduleId: 501 }]]);
     expect(await a.trainingProgress({ accessToken: 'A' }, got.token)).toEqual({ complete: true, percent: 100, completedAt: '2026-12-08T17:30:00.000Z' });
-    expect(seen.at(-1)!.body).toEqual({ userId: 41, trainingId: 501 });
+    expect(seen.at(-1)!.body).toEqual({ userId: 41, trainingId: 501, moduleId: 501 });
     await expect(a.assignTraining({ accessToken: 'A' }, { emails: ['nobody@x.ca'], moduleId: '501' })).rejects.toThrow(/Nobody in AeroStudies uses nobody@x.ca/);
   });
 
-  it('opens the course page AeroStudies itself names, never one made from the module id', async () => {
+  it('opens the page AeroStudies names on assigning, and takes an answer that only lists what is wrong as a refusal', async () => {
     const b64 = (x: string) => Buffer.from(x).toString('base64');
-    const otp = (s: any) => json({ status: 'success', data: { link: `https://ascent.aerostudies.com/main/auth/otp/one-time-${s.body.userId}` } });
     const opened = (link: string) => Buffer.from(new URL(link).searchParams.get('redirect') ?? '', 'base64').toString();
-    // Named on assigning (inside a base64 redirect, as AeroStudies writes its links): kept, and no other call is needed.
-    let r = recorder((s) => {
-      if (s.url.endsWith('/training/assign')) return json({ status: 'success', data: { Training: { trainingID: 31033, link: `https://ascent.aerostudies.com/main/auth/signin?redirect=${encodeURIComponent(b64('/student/learn/31033'))}` } } });
-      if (s.url.endsWith('/users/generateOtp')) return otp(s);
+    const r = recorder((s) => {
+      if (s.url.endsWith('/training/assign')) return json({ status: 'success', data: { link: `https://ascent.aerostudies.com/main/auth/signin?redirect=${encodeURIComponent(b64('/student/learn/31033'))}` } });
+      if (s.url.endsWith('/users/generateOtp')) return json({ status: 'success', data: { link: `https://ascent.aerostudies.com/main/auth/otp/one-time-${s.body.userId}` } });
       return new Response('nope', { status: 404 });
     });
-    let a = httpAdapter(cfg, r.f);
-    let got = await a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' });
+    const a = httpAdapter(cfg, r.f);
+    const got = await a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' });
+    // The course goes under both names: the guide says trainingId, /training/progress asks for moduleId.
+    expect(r.seen[0].body).toEqual({ userId: 41, trainingId: 73224, moduleId: 73224 });
     expect(opened(await a.signInLink({ accessToken: 'A' }, got.token))).toBe('https://ascent.example.test/student/learn/31033');
-    expect(r.seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/training/assign', '/users/generateOtp']);
-    expect(r.seen.at(-1)!.body).toEqual({ userId: 41, redirect: 'https://ascent.example.test/student/learn/31033' });
-
-    // Not named on assigning: asked for when the pilot opens it (the training link, then progress, then their list).
-    r = recorder((s) => {
-      if (s.url.endsWith('/training/assign')) return json({ status: 'success', data: null });
-      if (s.url.endsWith('/training/trainingLink')) return json({ status: 'error', message: 'The token field is required.' }, 422);
-      if (s.url.endsWith('/training/progress')) return json({ status: 'success', data: { Progress: { isComplete: false, percentComplete: 0 } } });
-      if (s.url.endsWith('/training/listTraining')) return json({ status: 'success', data: [
-        { Student: { userID: 41 }, Module: { id: 999 }, trainingLink: 'https://ascent.aerostudies.com/student/learn/11111' },
-        { Student: { userID: 42 }, Module: { id: 73224 }, trainingLink: 'https://ascent.aerostudies.com/student/learn/22222' },
-        { Student: { userID: 41 }, Module: { id: 73224 }, trainingLink: 'http://ascent.aerostudies.com/student/learn/31033' },
-      ] });
-      if (s.url.endsWith('/users/generateOtp')) return otp(s);
-      return new Response('nope', { status: 404 });
-    });
-    a = httpAdapter(cfg, r.f);
-    got = await a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' });
-    expect(opened(await a.signInLink({ accessToken: 'A' }, got.token))).toBe('https://ascent.example.test/student/learn/31033');
-
-    // A link that only repeats the module id is the address that fails: not used, the pilot lands on their training.
-    r = recorder((s) => {
-      if (s.url.endsWith('/training/trainingLink')) return json({ status: 'success', data: { link: `https://ascent.aerostudies.com/main/auth/signin?redirect=${b64('/student/learn/73224')}` } });
-      if (s.url.endsWith('/users/generateOtp')) return otp(s);
-      return json({ status: 'success', data: null });
-    });
-    a = httpAdapter(cfg, r.f);
-    got = await a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' });
-    expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41');
-    // AeroStudies' own words for each call are kept for Technical details, without anyone's e-mail.
     expect(a.setup().said.assign).toBe('success');
-    const no = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'No training for ann@x.ca' }, 400)).f);
-    await expect(no.trainingProgress({ accessToken: 'A' }, got.token)).rejects.toThrow();
-    expect(no.setup().said.progress).toContain('No training for (e-mail)');
+
+    // 200 with nothing but the fields that are wrong (what /training/progress sent on the beta) is a refusal, never
+    // "assigned" and never "0%". AeroStudies' words are kept for Technical details, without anyone's e-mail.
+    const no = httpAdapter(cfg, recorder(() => json({ moduleId: ['The module id field is required for ann@x.ca.'] })).f);
+    await expect(no.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' })).rejects.toThrow(/The module id field is required/);
+    await expect(no.trainingProgress({ accessToken: 'A' }, got.token)).rejects.toThrow(/The module id field is required/);
+    expect(no.setup().said.progress).toContain('required for (e-mail)');
   });
 
   it('never takes a refusal for done: 200 with status "failed" is an error, and says what AeroStudies said', async () => {
@@ -653,8 +652,8 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     const strict = recorder((s) => Array.isArray(s.body.withdraws) && typeof s.body.withdraws[0] === 'number' ? json({ status: 'success', data: true }) : json({ message: 'The withdraws field is required.' }, 422));
     await httpAdapter(cfg, strict.f).withdrawTraining({ accessToken: 'A' }, tok);
     expect(strict.seen.map((x) => x.body)).toEqual([
-      { userId: 41, trainingId: 501, withdraws: [{ userId: 41, trainingId: 501 }] },
-      { userId: 41, trainingId: 501, withdraws: [501] },
+      { userId: 41, trainingId: 501, moduleId: 501, withdraws: [{ userId: 41, trainingId: 501, moduleId: 501 }] },
+      { userId: 41, trainingId: 501, moduleId: 501, withdraws: [501] },
     ]);
     const first = recorder(() => json({ status: 'success', data: true }));
     await httpAdapter(cfg, first.f).withdrawTraining({ accessToken: 'A' }, tok);
@@ -694,7 +693,7 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     });
     const a = httpAdapter(cfg, f);
     expect((await a.examReport({ accessToken: 'A' }, { key: 'k', lmsUserId: '41', moduleId: '501', percent: 100 }))!.toString()).toBe('%PDF-1.4 exam');
-    expect(seen[0].body).toEqual({ trainingId: 501, userId: 41 });
+    expect(seen[0].body).toEqual({ userId: 41, trainingId: 501, moduleId: 501 });
     expect(await a.tokenInventory({ accessToken: 'A' })).toEqual([{ kind: 'Student', total: 130, used: 24, available: 106 }, { kind: 'Module', total: 50, used: 2, available: 48 }]);
     expect(await httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'Forbidden' }, 403)).f).tokenInventory({ accessToken: 'A' })).toBeNull();
   });
