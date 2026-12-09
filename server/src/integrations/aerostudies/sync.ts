@@ -20,8 +20,8 @@ import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
-import { checkEnrolments } from './enrolments.js';
-import { itemsToFile, countsAs, needFor } from './links.js';
+import { checkEnrolments, autoAssign } from './enrolments.js';
+import { itemsToFile, planFor, firstCourse, baseName, needFor } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
@@ -217,6 +217,7 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     let filed = await fileWaiting(d, c, t, Object.fromEntries(list.map((x) => [x.key, x])));
     // Courses the binder enrolled people in, checked one by one.
     filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
+    await autoAssign(d, currentConnection(db)!);
     const waiting = (db.prepare("SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state IN ('waiting_course','waiting_person','failed')").get(c.id) as { n: number }).n;
     db.prepare('UPDATE lms_connections SET last_sync_at = ?, last_sync_ok = 1, last_error = ?, cursor = ? WHERE id = ?').run(nowIso(), listNote, cursor, c.id);
     return { ok: true, courses: courses.length, seen: list.length, filed, waiting };
@@ -352,12 +353,16 @@ export function fileOne(d: AeroDeps, c: ConnectionRow, r: ToFile, pdf: Buffer | 
   // who connected AeroStudies included) can approve it. Filed as approved, or for a pilot with no sign-in: in the name
   // of the admin who connected it, as before.
   const own = db.prepare("SELECT u.id FROM pilots p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND u.status = 'active'").get(r.pilot_id) as { id: number } | undefined;
-  // Initial or recurrent: a recurrent-only course finished by a pilot who needed the initial (never held the item, or
-  // lapsed past its rule) is never filed as approved. It waits in the queue with a warning for an approver.
-  const kind = countsAs(db, c.id, r.module_id, r.item_id);
-  const wrong = kind === 'recurrent' && needFor(db, r.pilot_id!, r.item_id, completedOn).need === 'initial';
+  // A pilot who needed the first course of the item's plan (never held the item, or lapsed past its rule) and finished
+  // a later one instead is never filed as approved: it waits in the queue with a warning for an approver.
+  const plan = planFor(db, c.id, r.item_id);
+  const first = firstCourse(plan);
+  const mine = plan.find((l) => l.module_id === r.module_id);
+  const isFirst = !!mine && (!!mine.first || (!!first && baseName(mine.name) === baseName(first.name)));
+  const several = new Set(plan.map((l) => baseName(l.name))).size > 1;
+  const wrong = !!mine && !isFirst && needFor(db, r.pilot_id!, r.item_id, completedOn).need === 'initial';
   const approve = !!c.auto_approve && !wrong;
-  const kindNote = `${kind === 'initial' ? ' Initial course.' : kind === 'recurrent' ? ' Recurrent course.' : ''}${wrong ? ' CHECK: this pilot needed the initial course (never held this item, or lapsed past its rule), and this is the recurrent one.' : ''}`;
+  const kindNote = wrong ? ' CHECK: this pilot needed the first course for this item (never held it, or lapsed past its rule), and this is a later one.' : several && isFirst ? ' First course.' : '';
   const enteredBy = !approve && own ? own.id : c.created_by;
   return db.transaction(() => {
     // Already in the binder or the queue for that day (entered by hand, or sent twice by AeroStudies): not again.
@@ -366,9 +371,10 @@ export function fileOne(d: AeroDeps, c: ConnectionRow, r: ToFile, pdf: Buffer | 
     const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: enteredBy }) : null;
     const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${kindNote}${certNote}` }, enteredBy);
     db.prepare("UPDATE records SET source = 'aerostudies' WHERE id = ?").run(rec.id);
+    db.prepare('INSERT OR REPLACE INTO lms_record_courses (record_id, module_id) VALUES (?,?)').run(rec.id, r.module_id);
     let status = 'pending';
     if (approve) status = decideRecord(db, rec.id, enteredBy, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
-    const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${wrong ? ' Check: the pilot needed the initial course, and this is the recurrent one.' : ''}${certNote}`;
+    const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${wrong ? ' Check: the pilot needed the first course, and this is a later one.' : ''}${certNote}`;
     return { recordId: rec.id, documentId: doc?.id ?? null, status, completedOn, note };
   })();
 }

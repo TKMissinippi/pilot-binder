@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
-import { AeroCourses, type Course, type Suggestion } from './AeroCourses';
+import { AeroCourses, type Course, type Plan, type Suggestion } from './AeroCourses';
 
 interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; syncMinutes?: number }
-interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number }
+interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
 interface Enrolment { id: number; pilot_id: number; pilot: string; item_id: number; item: string; module_id: string; course: string | null; state: 'enrolled' | 'filed' | 'withdrawn' | 'failed'; percent: number; completed_at: string | null; note: string | null; record_id: number | null; created_at: string; checked_at: string | null }
-interface Data { setup: Setup; connection: Connection | null; courses: Course[]; suggestions?: Suggestion[]; people: Person[]; completions: Completion[]; enrolments?: Enrolment[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
+interface Data { setup: Setup; connection: Connection | null; courses: Course[]; plans?: Plan[]; suggestions?: Suggestion[]; people: Person[]; completions: Completion[]; enrolments?: Enrolment[]; items: { id: number; name: string; section: string; rule: string; months: number | null }[]; pilots: { id: number; name: string }[] }
 
 const ENROLLED: Record<Enrolment['state'], [string, string]> = {
   enrolled: ['Taking it', 'b-on_file'], filed: ['In the binder', 'b-current'], withdrawn: ['Withdrawn', 'b-on_file'], failed: ['Could not file', 'b-expired'],
@@ -41,7 +41,7 @@ export function Integrations() {
   }, []);
 
   if (!d.data) return <Loading error={d.error} />;
-  const { setup, connection: c, courses, suggestions = [], people, completions, items, pilots, enrolments = [] } = d.data;
+  const { setup, connection: c, courses, plans = [], suggestions = [], people, completions, items, pilots, enrolments = [] } = d.data;
   const enrollable = courses.filter((k) => k.active && k.item_ids.length > 0);
   const itemNames = new Map(items.map((i) => [i.id, i.name]));
   const act = async (f: () => Promise<unknown>, msg?: string) => { const r = await run(f); if (r !== undefined) { if (msg) setFlash(msg); d.reload(); } return r; };
@@ -109,6 +109,11 @@ export function Integrations() {
               <span className="tiny muted" style={{ display: 'block' }}>Off (the usual): each certificate waits in the approval queue, sent in the pilot's name, until someone checks it. On: the AeroStudies certificate is the evidence, so the record goes straight into the binder.</span></span>
             <input type="checkbox" role="switch" checked={c.autoApprove} disabled={busy} onChange={(e) => act(() => api.patch('/integrations/aerostudies/settings', { autoApprove: e.target.checked }), 'Saved.')} />
           </label>
+          <label className="check" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
+            <span><b style={{ fontWeight: 500 }}>Assign the next course automatically</b>
+              <span className="tiny muted" style={{ display: 'block' }}>On: when something a pilot holds comes within the renewal window (Admin settings, 90 days) or has expired, the next course in its plan is assigned to them in AeroStudies by itself, once, and shows in their app as started. Each assignment can use an AeroStudies token. A first course is always started by a person. If AeroStudies' own Auto Recurrent has already assigned the course, that one is used.</span></span>
+            <input type="checkbox" role="switch" checked={c.autoAssign} disabled={busy} onChange={(e) => act(() => api.patch('/integrations/aerostudies/settings', { autoAssign: e.target.checked }), 'Saved.')} />
+          </label>
           <div className="small" style={{ borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
             <b style={{ fontWeight: 500 }}>Instant updates from AeroStudies</b>{' '}
             {c.last_event_at
@@ -122,7 +127,7 @@ export function Integrations() {
         </section>
       )}
 
-      {c && courses.length > 0 && <AeroCourses courses={courses} suggestions={suggestions} items={items} busy={busy} run={run} done={(m) => { setFlash(m); d.reload(); }} />}
+      {c && courses.length > 0 && <AeroCourses courses={courses} plans={plans} suggestions={suggestions} items={items} busy={busy} run={run} done={(m) => { setFlash(m); d.reload(); }} />}
 
       {c && people.length > 0 && (
         <section className="card col">

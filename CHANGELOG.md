@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (AeroStudies course plans, like Auto Recurrent, Taiyo, 8 December)
+- **The Courses section is now a list of items, each with its course plan**, instead of a long list of courses. A plan works the way Auto Recurrent does in AeroStudies: one course to start with, and after each course either "the same course again" or another course. So one CRM item can hold CRM-Initial, then CRM-1st year, then CRM-2nd year, then round again. This replaces the "Used for" setting; plans already set that way are carried over.
+- **Start the course follows the plan.** A pilot who has never held the item (or lapsed past its rule) gets the first course. After that they get whatever comes after the course they last finished. Every course files against the one item.
+- **The Training Master sets the plans for you.** "Suggest links from the Training Master" now also reads the Auto Recurrent setup sheet and sets which course comes first and what follows each.
+- **Assign the next course automatically** (a new switch on the AeroStudies page, off until you turn it on). When something a pilot holds comes within the renewal window or has expired, the next course in its plan is assigned in AeroStudies by itself and shows in their app as started. Each assignment can use an AeroStudies token.
+
 ### Changed (initial and recurrent AeroStudies courses, Taiyo, 8 December)
 - **One licence or qualification, an initial course and a recurrent one.** Each course linked to an item now has "Used for": Initial and recurrent (the same course is reused to renew), Initial only, or Recurrent only. It's pre-set from the course's name ("Initial" or "Recurrent" in it), links made before this included, and you can change it.
 - **Start the course gives the right one.** A pilot who has never held the item, or whose item lapsed past its validity rule (24 months under TPM 2.8.4), gets the initial course. Everyone else (current, due, or expired inside the lapse) gets the recurrent. The newest course that fits is the one given.

@@ -88,7 +88,7 @@ describe('AeroStudies connection', () => {
     expect(page.completions[0].state).toBe('waiting_course');
 
     expect((await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item })).status).toBe(200);
-    expect((await admin.put(`/api/integrations/aerostudies/courses/501/items/${item}`, { countsAs: 'both' })).status).toBe(200); // the one course for it
+    expect((await admin.put(`/api/integrations/aerostudies/courses/501/items/${item}`, { first: true })).status).toBe(200); // the one course for it
     s = (await admin.post('/api/integrations/aerostudies/sync')).body;
     expect(s).toMatchObject({ ok: true, filed: 1, waiting: 0 });
     const rec = t.db.prepare('SELECT * FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item) as any;
@@ -291,7 +291,7 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
     await s.admin.put('/api/integrations/aerostudies/courses/501', { itemId: s.item });
     await s.admin.post('/api/integrations/aerostudies/sync');
     // The one course for this item, whatever its name says: first time and renewing alike.
-    await s.admin.put(`/api/integrations/aerostudies/courses/501/items/${s.item}`, { countsAs: 'both' });
+    await s.admin.put(`/api/integrations/aerostudies/courses/501/items/${s.item}`, { first: true });
     return s;
   }
 
@@ -524,9 +524,27 @@ describe('AeroStudies course links', () => {
     expect((await ann.post(`/api/my/courses/${item}/start`)).status).toBe(200);
     expect([...aero.assignments.values()][0].moduleId).toBe('650');
     const page = (await admin.get('/api/integrations/aerostudies')).body;
-    expect(page.courses.find((k: any) => k.module_id === '650').links).toEqual([{ itemId: item, countsAs: 'both', gives: ['initial', 'recurrent'], several: true, noInitial: false }]);
-    expect(page.courses.find((k: any) => k.module_id === '700').links[0]).toMatchObject({ gives: [], several: true });
+    expect(page.plans).toEqual([{ itemId: item, noFirst: false, courses: [
+      { moduleId: '650', name: 'Dangerous Goods 2026', active: true, createdOn: '2026-01-10', first: true, next: null, given: true },
+      { moduleId: '700', name: 'Dangerous Goods 2025', active: true, createdOn: '2025-01-10', first: true, next: null, given: false },
+    ] }]);
   });
+
+  /** One CRM item with the three-course loop, set the way the page sets it. */
+  async function setupLoop() {
+    const s = await setup();
+    s.aero.courses = [{ id: '901', name: 'CRM-Initial', createdOn: '2026-08-31' }, { id: '902', name: 'CRM-1st year', createdOn: '2026-08-31' }, { id: '903', name: 'CRM-2nd year', createdOn: '2026-08-31' }];
+    await connect(s.admin);
+    await s.admin.post('/api/integrations/aerostudies/sync');
+    await s.admin.post('/api/integrations/aerostudies/courses/links', { add: ['902', '903', '901'].map((moduleId) => ({ moduleId, itemId: s.item })) });
+    for (const [from, to] of [['901', '902'], ['902', '903'], ['903', '901']]) expect((await s.admin.put(`/api/integrations/aerostudies/courses/${from}/items/${s.item}`, { next: to })).status).toBe(200);
+    const held = (pid: number, completedOn: string) => {
+      const by = (s.t.db.prepare("SELECT id FROM users WHERE email = 'admin@x.ca'").get() as { id: number }).id;
+      const rec = createRecord(s.t.db, s.t.ctx.key, { pilotId: pid, itemId: s.item, completedOn, documentId: null, note: 'test' }, by);
+      decideRecord(s.t.db, rec.id, by, true, 'test', { imported: true });
+    };
+    return { ...s, held };
+  }
 
   /** One item with an initial and a recurrent course, linked by name. on: Ann's record for it, finished that day. */
   async function pair(o: { queue?: boolean } = {}) {
@@ -548,17 +566,60 @@ describe('AeroStudies course links', () => {
     return { ...s, held, given };
   }
 
-  it('sets what a new link is used for from the course name, and keeps it when the course\'s items change', async () => {
+  it('places a new link in the item\'s plan from the course name, and keeps the plan when the course\'s items change', async () => {
     const { admin, item, t } = await pair();
-    const links = () => Object.fromEntries((t.db.prepare('SELECT module_id, counts_as FROM lms_course_items WHERE item_id = ?').all(item) as any[]).map((r) => [r.module_id, r.counts_as]));
-    expect(links()).toEqual({ 801: 'initial', 802: 'recurrent' });
+    const plan = () => Object.fromEntries((t.db.prepare('SELECT module_id, first, next_module_id FROM lms_course_items WHERE item_id = ?').all(item) as any[]).map((r) => [r.module_id, [r.first, r.next_module_id]]));
+    // The initial course comes first and is followed by the recurrent one, which repeats.
+    expect(plan()).toEqual({ 801: [1, '802'], 802: [0, null] });
     expect(guessCountsAs('Dangerous Goods 2026')).toBe('both');
     expect(guessCountsAs('CRM Initial & Recurrent')).toBe('both');
-    expect((await admin.put(`/api/integrations/aerostudies/courses/802/items/${item}`, { countsAs: 'both' })).status).toBe(200);
     const other = t.addItem('Ground Icing', { section: '15', months: 12, any: ['BE20'] });
     await admin.put('/api/integrations/aerostudies/courses/802', { itemIds: [item, other] });
-    expect(links()).toEqual({ 801: 'initial', 802: 'both' });
-    expect((await admin.put(`/api/integrations/aerostudies/courses/801/items/${other}`, { countsAs: 'both' })).status).toBe(404);
+    expect(plan()).toEqual({ 801: [1, '802'], 802: [0, null] });
+    expect((await admin.put(`/api/integrations/aerostudies/courses/801/items/${other}`, { first: true })).status).toBe(404);
+    expect((await admin.put(`/api/integrations/aerostudies/courses/802/items/${item}`, { next: 'nope' })).status).toBe(404);
+    // Taking the recurrent course out: the initial one repeats itself.
+    await admin.put('/api/integrations/aerostudies/courses/802', { itemIds: [] });
+    expect(plan()).toEqual({ 801: [1, null] });
+  });
+
+  it('follows a loop of courses like AeroStudies\' Auto Recurrent: CRM-Initial, 1st year, 2nd year, and round again', async () => {
+    const { t, aero, admin, item, pilot, other, held } = await setupLoop();
+    const given = async (email: string) => (await (await t.login(email)).get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course?.name;
+    expect((await admin.get('/api/integrations/aerostudies')).body.plans[0].courses.map((k: any) => [k.name, k.first, k.next])).toEqual([['CRM-Initial', true, '902'], ['CRM-1st year', false, '903'], ['CRM-2nd year', false, '901']]);
+    expect(await given('ann@x.ca')).toBe('CRM-Initial'); // never held it
+    held(other.pid, new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10)); // on file from paper: which course is not known
+    expect(await given('bob@x.ca')).toBe('CRM-1st year');
+    // Ann finishes each course in turn; every one is filed against the same item, and the next one is offered.
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    for (const [module, daysAgo, next] of [['901', 30, 'CRM-1st year'], ['902', 20, 'CRM-2nd year'], ['903', 10, 'CRM-Initial']] as const) {
+      done(aero, { user: '77', email: 'ann@x.ca', module, at: at(daysAgo) });
+      expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+      expect(await given('ann@x.ca')).toBe(next);
+    }
+    expect(t.db.prepare("SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND item_id = ? AND status IN ('approved','superseded')").get(pilot.pid, item)).toEqual({ n: 3 });
+    expect((t.db.prepare('SELECT note FROM records WHERE pilot_id = ? AND item_id = ? ORDER BY completed_on').all(pilot.pid, item) as any[]).map((r) => /CHECK/.test(r.note))).toEqual([false, false, false]);
+  });
+
+  it('assigns the next course by itself when an item comes up for renewal, once, and only when switched on', async () => {
+    const { t, aero, admin, item, other, held } = await setupLoop();
+    // Bob's CRM (24 months in this test) runs out in about a month; Ann has never held it.
+    const d = new Date(); d.setUTCMonth(d.getUTCMonth() - 23);
+    held(other.pid, d.toISOString().slice(0, 10));
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(aero.assignments.size).toBe(0);
+    expect((await admin.patch('/api/integrations/aerostudies/settings', { autoAssign: true })).status).toBe(200);
+    expect((await admin.get('/api/integrations/aerostudies')).body.connection).toMatchObject({ autoAssign: true, autoApprove: true });
+    await admin.post('/api/integrations/aerostudies/sync');
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect([...aero.assignments.values()].map((a) => [a.email, a.moduleId])).toEqual([['bob@x.ca', '902']]);
+    const bob = await t.login('bob@x.ca');
+    expect((await bob.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course).toMatchObject({ name: 'CRM-1st year', enrolled: true });
+    // Withdrawn by an admin: not assigned again for the same record.
+    const id = (t.db.prepare('SELECT id FROM lms_enrolments').get() as any).id;
+    expect((await admin.del(`/api/integrations/aerostudies/enrolments/${id}`)).status).toBe(200);
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(aero.assignments.size).toBe(1);
   });
 
   it('gives the initial course to a pilot who never held the item or lapsed past the rule, and the recurrent to the rest', async () => {
@@ -582,12 +643,12 @@ describe('AeroStudies course links', () => {
   it('never gives a recurrent-only course to a pilot who needs the initial, and says so', async () => {
     const { t, aero, admin, item, other, held, given } = await pair();
     await admin.put('/api/integrations/aerostudies/courses/801', { itemIds: [] }); // only the recurrent is linked now
-    expect(await given('ann@x.ca')).toMatchObject({ name: '', blocked: expect.stringMatching(/initial course/) });
+    expect(await given('ann@x.ca')).toMatchObject({ name: '', blocked: expect.stringMatching(/first course/) });
     const ann = await t.login('ann@x.ca');
     const start = await ann.post(`/api/my/courses/${item}/start`);
     expect(start.status).toBeGreaterThanOrEqual(400);
     expect(aero.assignments.size).toBe(0);
-    expect((await admin.get('/api/integrations/aerostudies')).body.courses.find((k: any) => k.module_id === '802').links[0]).toMatchObject({ gives: ['recurrent'], noInitial: true });
+    expect((await admin.get('/api/integrations/aerostudies')).body.plans[0]).toMatchObject({ noFirst: true });
     // The other way round is fine: someone renewing, with only an initial course linked, is given the initial.
     held(other.pid, new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10));
     await admin.put('/api/integrations/aerostudies/courses/802', { itemIds: [] });
@@ -605,9 +666,10 @@ describe('AeroStudies course links', () => {
     expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(3);
     const recs = (pid: number) => t.db.prepare("SELECT status, note, completed_on FROM records WHERE pilot_id = ? AND item_id = ? AND source = 'aerostudies' ORDER BY completed_on").all(pid, item) as any[];
     // Bob held it: his recurrent is filed as approved. Ann's initial too, so the recurrent after it is fine as well.
-    expect(recs(other.pid)[0]).toMatchObject({ status: 'approved', note: expect.stringMatching(/Recurrent course\./) });
+    expect(recs(other.pid)[0]).toMatchObject({ status: 'approved' });
     expect(recs(other.pid)[0].note).not.toMatch(/CHECK/);
-    expect(recs(pilot.pid).map((r) => r.note).join(' ')).toMatch(/Initial course\./);
+    expect(recs(pilot.pid).map((r) => r.note).join(' ')).toMatch(/First course/);
+    expect(recs(pilot.pid).map((r) => r.note).join(' ')).not.toMatch(/CHECK/);
   });
 
   it('holds a recurrent course finished by a pilot who needed the initial for approval, with a warning, even when filing as approved', async () => {
@@ -615,7 +677,7 @@ describe('AeroStudies course links', () => {
     done(aero, { user: '77', email: 'ann@x.ca', module: '802', at: '2026-11-27T21:00:00.000Z' });
     expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
     const rec = t.db.prepare('SELECT status, note, entered_by FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item) as any;
-    expect(rec).toMatchObject({ status: 'pending', entered_by: pilot.uid, note: expect.stringMatching(/CHECK: this pilot needed the initial course/) });
+    expect(rec).toMatchObject({ status: 'pending', entered_by: pilot.uid, note: expect.stringMatching(/CHECK: this pilot needed the first course/) });
   });
 
   it('suggests a new version of a linked course for the same items', async () => {
@@ -644,9 +706,16 @@ describe('AeroStudies course links', () => {
     ws.addRow(['15', 'Dangerous Goods', '', '', 'Online module', 'Dangerous Goods', '—']);
     ws.addRow(['15', 'Not in the binder', '', '', 'Online module', 'MEL 2026']);
     ws.addRow(['15', 'Survival', '', '', 'Off-line', '']);
+    const ar = wb.addWorksheet('Auto Recurrent setup');
+    ar.addRow(['Auto Recurrent setup']);
+    ar.addRow(['#', 'Chain', 'Aerostudies module', 'Done', 'Step 8: Assign']);
+    ar.addRow([1, 'Same module', 'Dangerous Goods', '', 'Same Module Again']);
+    ar.addRow([2, 'MEL', 'MEL 2026', '', 'Module: MEL Recurrent 2026']);
     const buf = Buffer.from(await wb.xlsx.writeBuffer());
     const r = await admin.upload('/api/integrations/aerostudies/courses/suggest', buf, 'Training Master.xlsx');
     expect(r.status).toBe(200);
+    // The order from the Auto Recurrent sheet: the initial module first; what follows, where that course is published.
+    expect(r.body.plan).toEqual([{ moduleId: '601', itemId: be20, first: true }, { moduleId: '601', itemId: c208, first: true }, { moduleId: '610', itemId: item, first: true, next: null }]);
     expect(r.body.suggestions.map((x: any) => [x.moduleId, x.itemId])).toEqual([['601', be20], ['601', c208], ['610', item]]);
     expect(r.body.itemsNotFound).toEqual(['Not in the binder']);
     expect(r.body.modulesNotFound).toEqual(['MEL Recurrent 2026']);

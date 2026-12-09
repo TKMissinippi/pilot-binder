@@ -124,6 +124,24 @@ export const LMS_MIGRATIONS: string[] = [
   UPDATE lms_course_items SET counts_as = 'recurrent' WHERE counts_as = 'both' AND EXISTS (SELECT 1 FROM lms_courses k WHERE k.connection_id = lms_course_items.connection_id AND k.module_id = lms_course_items.module_id
     AND ((' ' || lower(k.name) || ' ') LIKE '% recurrent %' OR (' ' || lower(k.name) || ' ') LIKE '% refresher %') AND lower(k.name) NOT LIKE '%initial%');
   `,
+  `
+  -- The course plan of an item, the way AeroStudies' Auto Recurrent does it: one course comes first (for a pilot who
+  -- has never held the item, or lapsed), and each course says what comes after it: the same course again
+  -- (next_module_id NULL) or another one. CRM: CRM-Initial > CRM-1st year > CRM-2nd year > CRM-Initial. This replaces
+  -- counts_as, which is carried over: an initial course comes first and is followed by the recurrent one.
+  ALTER TABLE lms_course_items ADD COLUMN first INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lms_course_items ADD COLUMN next_module_id TEXT;
+  UPDATE lms_course_items SET first = 1 WHERE counts_as = 'initial' OR (counts_as = 'both' AND NOT EXISTS (SELECT 1 FROM lms_course_items o WHERE o.connection_id = lms_course_items.connection_id AND o.item_id = lms_course_items.item_id AND o.counts_as = 'initial'));
+  UPDATE lms_course_items SET next_module_id = (SELECT o.module_id FROM lms_course_items o JOIN lms_courses k ON k.connection_id = o.connection_id AND k.module_id = o.module_id
+    WHERE o.connection_id = lms_course_items.connection_id AND o.item_id = lms_course_items.item_id AND o.counts_as = 'recurrent' ORDER BY k.active DESC, k.created_on DESC, CAST(k.module_id AS INTEGER) DESC LIMIT 1) WHERE counts_as = 'initial';
+  -- Which course a record filed from AeroStudies was, so the next one in the plan is known.
+  CREATE TABLE IF NOT EXISTS lms_record_courses (record_id INTEGER PRIMARY KEY REFERENCES records(id), module_id TEXT NOT NULL);
+  INSERT OR IGNORE INTO lms_record_courses (record_id, module_id) SELECT record_id, module_id FROM lms_enrolments WHERE record_id IS NOT NULL;
+  INSERT OR IGNORE INTO lms_record_courses (record_id, module_id) SELECT record_id, module_id FROM lms_completions WHERE record_id IS NOT NULL;
+  -- 1: the binder assigns the next course by itself when an item comes up for renewal (off until an admin turns it on:
+  -- each assignment can use an AeroStudies token).
+  ALTER TABLE lms_connections ADD COLUMN auto_assign INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {
