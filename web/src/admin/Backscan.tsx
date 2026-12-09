@@ -1,3 +1,4 @@
+import { DocLink } from '../DocViewer';
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
@@ -128,7 +129,7 @@ function BatchList() {
           </label>
           {sheetPilot && <SectionPick pick={sectionSheets} />}
           <label className="field"><span>Break sheets</span><input type="number" min={0} max={50} value={breaks} onChange={(e) => setBreaks(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} /></label>
-          <div><a className={`btn ${!sheetPilot && breaks === 0 ? 'disabled' : ''}`} href={sheetsHref} download aria-disabled={!sheetPilot && breaks === 0}>Download sheets (PDF)</a></div>
+          <div><DocLink className={`btn ${!sheetPilot && breaks === 0 ? 'disabled' : ''}`} href={sheetsHref} download aria-disabled={!sheetPilot && breaks === 0}>Download sheets (PDF)</DocLink></div>
         </section>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
           <h2>2. Upload the scan</h2>
@@ -300,7 +301,7 @@ function BatchPage({ id }: { id: number }) {
               <tr key={p.id}>
                 <td>{p.pages.join(', ')}</td><td>{p.pilot ?? '—'}</td><td>{p.section ?? '—'}</td>
                 <td>{p.state === 'filed' ? 'Filed' : 'Skipped'}</td>
-                <td>{p.state === 'filed' && p.document_id ? <a className="btn small" href={`/api/documents/${p.document_id}`} target="_blank" rel="noreferrer">Open</a>
+                <td>{p.state === 'filed' && p.document_id ? <DocLink className="btn small" href={`/api/documents/${p.document_id}`}>Open</DocLink>
                   : p.state === 'skipped' && (canEdit || batch.kept_until) ? <button className="btn small" disabled={busy} onClick={() => skip(p, false)}>Undo skip</button> : null}</td>
               </tr>
             ))}</tbody>
@@ -400,7 +401,7 @@ function PartCard(props: {
       </div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button className="btn primary" disabled={busy || !pilotVal} onClick={() => props.onFile({ pilotId: Number(pilotVal), sectionId: item ? null : sectionVal ? Number(sectionVal) : null, itemId: item ? item.id : null, completedOn: item ? completedOn || null : null, expiresOn: item && item.rule === 'document' ? expiresOn || null : null })}>File in the binder</button>
-        <a className="btn" href={`/api/backscan/parts/${p.id}/pdf`} target="_blank" rel="noreferrer">Open as PDF</a>
+        <DocLink className="btn" href={`/api/backscan/parts/${p.id}/pdf`}>Open as PDF</DocLink>
         {!props.last && <button className="btn" disabled={busy} onClick={props.onJoin}>Join with the next document</button>}
         <button className="btn" disabled={busy} onClick={props.onSkip}>Skip</button>
       </div>
