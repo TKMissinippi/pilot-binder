@@ -3,6 +3,7 @@
 // a "not on file" page where there is nothing. PDFs are drawn in the browser with pdf.js, a page at a time, and
 // only the documents near the page being read are fetched. Turn pages with the arrow keys, a swipe, the page
 // edges or the buttons; the tabs down the right jump to a section.
+import { DocLink } from '../DocViewer';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Status } from '../api';
 import { fmt, daysText, Loading, StatusBadge, STATUS_LABEL } from '../ui';
@@ -152,7 +153,7 @@ function Flip({ book }: { book: Book }) {
           <span className="small muted" aria-live="polite">Page {at + 1}{shown.length > 1 ? `–${at + shown.length}` : ''} of {sheets.length}</span>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {openDoc && <a className="btn small" href={docUrl(openDoc.id, false)} target="_blank" rel="noopener">Open this document on its own</a>}
+          {openDoc && <DocLink className="btn small" href={docUrl(openDoc.id, false)}>Open this document on its own</DocLink>}
           <span className="tiny muted">Arrow keys, swipe or the page edges turn the pages</span>
         </div>
       </div>
@@ -201,7 +202,7 @@ function Leaf({ s, book, load, onItem }: { s: Sheet; book: Book; load: (id: numb
       <div className="leaf-paper">
         {isPdf(s.doc) ? <PdfPage load={load} doc={s.doc} n={s.n} />
           : isImage(s.doc) ? <img src={docUrl(s.doc.id)} alt={`${s.item?.name ?? s.doc.filename} (photo)`} />
-          : <div className="leaf-note">This file ({s.doc.filename}) can't be shown as a page. <a href={docUrl(s.doc.id, false)} target="_blank" rel="noopener">Open it</a>.</div>}
+          : <div className="leaf-note">This file ({s.doc.filename}) can't be shown as a page. <DocLink href={docUrl(s.doc.id, false)}>Open it</DocLink>.</div>}
       </div>
       <footer className="leaf-foot tiny muted"><span>{book.name}</span><span>{s.sec ? `${s.sec.num} ${s.sec.name}` : 'Other documents'}{s.of && s.of > 1 ? ` · page ${s.n} of ${s.of}` : ''}</span></footer>
     </article>
@@ -258,7 +259,7 @@ function PdfPage({ load, doc, n }: { load: (id: number) => Promise<PDFDocumentPr
     <div ref={box} className="pdf-page" data-state={state === 'loading' || state === 'ready' ? state : 'error'}>
       <canvas ref={canvas} role="img" aria-label={`${doc.filename}, page ${n}`} style={{ visibility: state === 'ready' ? 'visible' : 'hidden' }} />
       {state === 'loading' && <div className="leaf-note muted">Opening the page…</div>}
-      {state !== 'loading' && state !== 'ready' && <div className="leaf-note">{state} <a href={docUrl(doc.id, false)} target="_blank" rel="noopener">Open it on its own</a>.</div>}
+      {state !== 'loading' && state !== 'ready' && <div className="leaf-note">{state} <DocLink href={docUrl(doc.id, false)}>Open it on its own</DocLink>.</div>}
     </div>
   );
 }
