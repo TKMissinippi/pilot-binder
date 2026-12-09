@@ -27,7 +27,7 @@ export interface EnrolmentRow {
   id: number; connection_id: number; pilot_id: number; item_id: number; module_id: string; token_enc: string; link_enc: string | null;
   state: 'enrolled' | 'filed' | 'withdrawn' | 'failed'; percent: number; completed_at: string | null; attempts: number; note: string | null;
   record_id: number | null; enrolled_by: number; created_at: string; updated_at: string; checked_at: string | null;
-  baseline_completed_at: string | null; lms_user_id: string | null; assigned_here: number;
+  baseline_completed_at: string | null; lms_user_id: string | null; assigned_here: number; assign_again: number;
 }
 
 /** Runs f with the connection's access, once more with fresh access if AeroStudies says it has gone stale. */
@@ -94,7 +94,11 @@ async function enrolOnce(d: AeroDeps, o: { pilotId: number; itemId?: number; mod
   if (!pilot || pilot.status !== 'active') throw new AeroSetupError('That pilot is not active.');
 
   const open = openFor(db, c.id, o.pilotId, itemId);
-  if (open) return { id: open.id, reused: true, course: course.name };
+  if (open) {
+    // One the binder has to assign again (schema.ts assign_again): now, since the pilot is about to open it.
+    if (open.assign_again) await assignAgain(d, c, open, true);
+    return { id: open.id, reused: true, course: course.name };
+  }
 
   // Who the pilot is in AeroStudies: the person matched to them on the People list (an admin's own match first), so
   // a pilot whose AeroStudies e-mail differs can be enrolled too. With no match, or more than one, AeroStudies finds
@@ -123,6 +127,22 @@ async function enrolOnce(d: AeroDeps, o: { pilotId: number; itemId?: number; mod
   return { id, reused: false, course: course.name };
 }
 const DONE = 'done';
+
+/** Assigns an open enrolment's course in AeroStudies again, to the same person (schema.ts assign_again). "Already
+ *  assigned" counts as done. A refusal is written on the enrolment; for the pilot's own press it is also shown. */
+export async function assignAgain(d: AeroDeps, c: ConnectionRow, e: EnrolmentRow, loud = false): Promise<boolean> {
+  const { db, key } = d;
+  try {
+    const got = await withAccess(d, c, (t) => d.adapter.assignTraining(t, { userId: e.lms_user_id, emails: [], moduleId: e.module_id }));
+    db.prepare('UPDATE lms_enrolments SET assign_again = 0, token_enc = ?, lms_user_id = ?, note = NULL, updated_at = ? WHERE id = ?').run(encryptJson(key, got.token), got.userId, nowIso(), e.id);
+    return true;
+  } catch (err) {
+    if (!(err instanceof AeroError) || err.expired) throw err;
+    db.prepare('UPDATE lms_enrolments SET assign_again = 2, note = ?, updated_at = ? WHERE id = ?').run(`AeroStudies has not assigned this course (${err.message.slice(0, 200)}).`, nowIso(), e.id);
+    if (loud) throw err;
+    return false;
+  }
+}
 
 /** The pilot's own way in: a one-time link that signs them in to Ascent, where the course is. Made fresh each time
  *  (it works once and expires) and never stored. Only the pilot's own Start/Continue asks for it. */
@@ -175,6 +195,8 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
   const note = db.prepare('UPDATE lms_enrolments SET note = ?, checked_at = ?, updated_at = ? WHERE id = ?');
   let filed = 0;
   for (const e of rows) {
+    if (e.assign_again === 1) await assignAgain(d, c, e);
+    if (e.assign_again) continue; // not assigned (or only just): nothing to read yet
     const token = decryptJson<string>(key, e.token_enc, '');
     let progress;
     try { progress = await run((t) => d.adapter.trainingProgress(t, token)); } catch (err) {

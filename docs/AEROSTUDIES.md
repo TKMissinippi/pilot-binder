@@ -44,17 +44,18 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   waits, and says so. When several courses count for one item, Start the course gives the newest (AeroStudies'
   `date_created`, then the higher course number).
 - **Opening a course:** Start the course assigns it (`/training/assign`) and sends the pilot to the one-time sign-in
-  link AeroStudies makes for them (`/users/generateOtp`, fresh each time, never stored). Ascent's page for one
-  person's course is `/student/learn/<number>`, and that number is Ascent's own, **not the module id** from the course
-  list: `/student/learn/<module id>` shows "An error occurred" for every course (tried twice, 9 December). So the
-  binder never makes that address up. It uses the page AeroStudies itself names (in the answer to the assignment, else
-  `/training/trainingLink`, `/training/progress`, or the person's row in `/training/listTraining`) as the link's
-  redirect, and the course opens. If AeroStudies names none, the link is used as it is: signed in, on their training,
-  where the assigned course is listed. Without a link, Ascent's sign-in page. The link signs its holder in as that
+  link AeroStudies makes for them (`/users/generateOtp`, fresh each time, never stored), with its redirect set to the
+  course's page in Ascent, `/student/learn/<module id>` (or the page AeroStudies names when it assigns, if it names
+  one). That page shows "An error occurred. Please contact support" when the course is **not on the person's
+  training**: if a pilot sees it, the assignment did not land, so look at the enrolment's note and at Technical
+  details. Without a link, the course page itself (Ascent asks them to sign in). The link signs its holder in as that
   pilot, so it is made only for the pilot's own Start/Continue: never for an admin's enrolment or an automatic
   assignment, and it is never shown on the admin page.
+- **Naming the course:** the guide names the course `trainingId` in the Training calls, but `/training/progress`
+  answers `{ "moduleId": ["The module id field is required."] }` to that, with HTTP 200 and no status (seen on the
+  beta, 9 December 2026). So every Training call sends the course as both `moduleId` and `trainingId`.
 - **Refusals:** AeroStudies' errors are `{ status: "error", error, message, errors }`, and some come back as HTTP 200
-  with `status: "failed"` and the reasons under `data`. Either is treated as a refusal whatever the HTTP code, and the
+  with `status: "failed"` and the reasons under `data`, or with nothing but the reasons by field and no status at all. Either is treated as a refusal whatever the HTTP code, and the
   page shows AeroStudies' own words. "Too many requests" (429; the limit is 600 a minute) is tried once more; a
   gateway error (502/503/504) is tried once more for reads only, never for an assignment or a withdrawal.
 - **Access:** the access token is renewed with the refresh token shortly before it runs out. Only one renewal runs
@@ -100,7 +101,7 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    phone app. An admin can also enrol a pilot under **Enrolments** on the Integrations page.
 2. The binder finds the pilot in AeroStudies: the person matched to them under **People** (an admin's own match
    first), else by e-mail (`/users/getByEmail`, their sign-in first, then their profile e-mail). It assigns the
-   course (`/training/assign` with `userId` and `trainingId` = the module id), and for the pilot's own press opens
+   course (`/training/assign` with `userId` and the module id as `moduleId` and `trainingId`), and for the pilot's own press opens
    the one-time sign-in link. It never creates people in AeroStudies: a pilot who isn't there is told so. A course
    already assigned in AeroStudies is used as it is. A course the pilot already started from the binder is reopened,
    never assigned again, and two presses at once make one assignment. Which person and course it was is kept
@@ -113,6 +114,10 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    When the course is finished, the certificate (`/training/generateCertificate`) and the exam report
    (`/training/generateExamDetailPdf`) are joined into one PDF, certificate first, and filed like any other
    AeroStudies record.
+   **Assigned again:** enrolments that were open on 9 December 2026 (when an assignment AeroStudies had not taken
+   could be read as done) are assigned again by the next sync, to the same person. "Already assigned" is taken as
+   done. If AeroStudies refuses, the enrolment's note says what it answered, and it is tried again when the pilot
+   next opens the course.
 5. An admin can withdraw an open enrolment (`/training/withdraw`). A course AeroStudies had assigned itself (the
    office, or its Auto Recurrent) is only closed in the binder and left assigned there. If AeroStudies answers that
    there is nothing to withdraw, the binder's entry is closed anyway.
@@ -121,9 +126,7 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 
 The guide does not say, and the binder is written so that either answer is safe:
 
-1. **Landing in the course.** Which call gives the number in `/student/learn/<number>` for one person's course?
-   It is not the module id (see "Opening a course"). The binder looks for a course page in the answers named there;
-   **Technical details** on the admin page shows the field names each of those calls sent, which is what to check.
+1. **Field names.** Which of `moduleId` / `trainingId` does each Training call read (the binder sends both)?
 2. **Tokens.** Does `/training/assign` use a token, and of which kind (Student, Module)? The page shows the
    inventory so it can be seen.
 3. **Time zone** of `dateCompleted` ("2026-11-27 21:00:23"). The binder reads it as UTC.
@@ -170,7 +173,7 @@ and the pilot app's `pilot/src/screens/Item.tsx`. Tests: `server/test/aerostudie
 | `PB_AEROSTUDIES_URL` | Where pilots take courses, if not `https://ascent.aerostudies.com`. |
 | `PB_AEROSTUDIES_OAUTH_URL` | Approval, register and token, if not `https://api.aerostudies.com`. |
 | `PB_AEROSTUDIES_API_URL` | The API, if not `https://api.aerostudies.com/api`. |
-| `PB_AEROSTUDIES_PATHS` | JSON, only if a call moves, e.g. `{"progressUsers":"/training/progress/users"}`. Names: `listModules`, `listUsers`, `userByEmail`, `progressUsers`, `assign`, `progress`, `certificate`, `exam`, `withdraw`, `otp`, `tokens`, `link`, `listTraining`. |
+| `PB_AEROSTUDIES_PATHS` | JSON, only if a call moves, e.g. `{"progressUsers":"/training/progress/users"}`. Names: `listModules`, `listUsers`, `userByEmail`, `progressUsers`, `assign`, `progress`, `certificate`, `exam`, `withdraw`, `otp`, `tokens`. |
 | `PB_AEROSTUDIES_SYNC_MINUTES` | How often to check, default 2 (1 or more). Callbacks make it sync at once in between. |
 
 ## Testing it on the Render beta
