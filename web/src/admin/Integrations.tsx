@@ -139,7 +139,7 @@ export function Integrations() {
       {c && people.length > 0 && (
         <section className="card col">
           <h2>People</h2>
-          <div className="small muted">Everyone in your AeroStudies account. They are matched to pilots by e-mail (their sign-in or the one in their profile), and the binder reads training only for people matched to a pilot. Choose the pilot for anyone the e-mail did not match.</div>
+          <div className="small muted">Everyone in your AeroStudies account. They are matched to pilots by e-mail (their sign-in or the one in their profile), and the binder reads training only for people matched to a pilot. Choose the pilot for anyone the e-mail did not match. Only people with a binder are in the list: to give an admin or other staff member their own training, use Onboard pilot in the Library with the email they sign in with. They keep their access and get a binder too.</div>
           <table className="list">
             <thead><tr><th>In AeroStudies</th><th>Pilot</th></tr></thead>
             <tbody>{people.map((p) => (

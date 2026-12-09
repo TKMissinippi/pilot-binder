@@ -41,3 +41,22 @@ describe('changing a sign-in email', () => {
     expect((await bob.post(`/api/users/${ann.uid}/email`, { email: 'x@x.ca' })).status).toBe(403);
   });
 });
+
+describe('a binder for someone who already signs in', () => {
+  it('adds a binder to an admin account, keeping their access, with no invite', async () => {
+    t = await testApp();
+    const admin = await (async () => { t!.addUser('admin@x.ca', 'admin'); return t!.login('admin@x.ca'); })();
+    const cheryl = t.addUser('cheryl@x.ca', 'admin');
+    const sent = t.mailer.sent.length;
+    const r = await admin.post('/api/pilots', { name: 'Cheryl Example', email: 'Cheryl@x.ca' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ existingAccount: true, emailed: false });
+    expect(t.db.prepare('SELECT user_id FROM pilots WHERE id = ?').get(r.body.pilotId)).toEqual({ user_id: cheryl });
+    expect(t.db.prepare('SELECT role, status FROM users WHERE id = ?').get(cheryl)).toMatchObject({ role: 'admin' });
+    expect(t.mailer.sent.length).toBe(sent);
+    const c = await t.login('cheryl@x.ca');
+    expect((await c.get('/api/my/binder')).status).toBe(200);
+    expect((await c.get('/api/integrations/aerostudies')).status).toBe(200); // still an admin
+    expect((await admin.post('/api/pilots', { name: 'Cheryl Example', email: 'cheryl@x.ca' })).status).toBe(409);
+  });
+});
