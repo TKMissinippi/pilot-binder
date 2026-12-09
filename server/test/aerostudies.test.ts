@@ -437,13 +437,20 @@ describe('AeroStudies over HTTPS (API v4)', () => {
       if (s.url.endsWith('/users/getByEmail')) return s.body.email === 'ann@x.ca' ? json({ status: 'success', data: { userID: 41, email: 'ann@x.ca' } }) : json({ status: 'error', message: 'User not found' }, 404);
       if (s.url.endsWith('/training/assign')) return json({ status: 'success', data: null });
       if (s.url.endsWith('/training/progress')) return json({ status: 'success', data: { Progress: { isComplete: true, percentComplete: 100, dateCompleted: '2026-12-08 17:30:00' } } });
+      if (s.url.endsWith('/users/generateOtp')) return json({ status: 'success', data: { link: `http://ascent.aerostudies.com/main/auth/otp/one-time-${s.body.userId}?redirect=x`, expires: '2026-12-09T05:00:00Z' } });
       return json({ status: 'success', data: null });
     });
     const a = httpAdapter(cfg, f);
     const got = await a.assignTraining({ accessToken: 'A' }, { emails: ['old@x.ca', 'ann@x.ca'], moduleId: '501' });
-    expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign']);
+    expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign', '/users/generateOtp']);
     expect(seen[2].body).toEqual({ userId: 41, trainingId: 501 });
-    expect(got.link).toBe(`https://ascent.example.test/main/auth/signin?redirect=${encodeURIComponent(Buffer.from('/student/learn/501').toString('base64'))}`);
+    // AeroStudies' one-time sign-in link for that person (made https), fresh each time the pilot opens it.
+    expect(got.link).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
+    expect(seen[3].body).toEqual({ userId: 41 });
+    expect(await a.trainingLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
+    // No link from AeroStudies: Ascent's sign-in page, never an error for the pilot.
+    const bare = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'nope' }, 400)).f);
+    expect(await bare.trainingLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.example.test/main/auth/signin');
     expect(await a.trainingProgress({ accessToken: 'A' }, got.token)).toEqual({ complete: true, percent: 100, completedAt: '2026-12-08T17:30:00.000Z' });
     expect(seen.at(-1)!.body).toEqual({ userId: 41, trainingId: 501 });
     await expect(a.assignTraining({ accessToken: 'A' }, { emails: ['nobody@x.ca'], moduleId: '501' })).rejects.toThrow(/Nobody in AeroStudies uses nobody@x.ca/);

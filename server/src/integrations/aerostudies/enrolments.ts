@@ -82,11 +82,8 @@ export async function enrol(d: AeroDeps, o: { pilotId: number; itemId?: number; 
 
   const open = openFor(db, c.id, o.pilotId, itemId);
   if (open) {
-    let link = decryptJson<string | null>(key, open.link_enc, null);
-    if (!link) {
-      link = await withAccess(d, c, (t) => d.adapter.trainingLink(t, decryptJson<string>(key, open.token_enc, '')));
-      if (link) db.prepare('UPDATE lms_enrolments SET link_enc = ?, updated_at = ? WHERE id = ?').run(encryptJson(key, link), nowIso(), open.id);
-    }
+    // A fresh link each time: AeroStudies' sign-in link works once and expires.
+    const link = await withAccess(d, c, (t) => d.adapter.trainingLink(t, decryptJson<string>(key, open.token_enc, '')));
     return { id: open.id, link, reused: true, course: course.name };
   }
 
@@ -96,7 +93,7 @@ export async function enrol(d: AeroDeps, o: { pilotId: number; itemId?: number; 
   const got = await withAccess(d, c, (t) => d.adapter.assignTraining(t, { emails, moduleId: course.module_id }));
   const now = nowIso();
   const id = Number(db.prepare(`INSERT INTO lms_enrolments (connection_id, pilot_id, item_id, module_id, token_enc, link_enc, state, enrolled_by, created_at, updated_at)
-    VALUES (?,?,?,?,?,?, 'enrolled', ?,?,?)`).run(c.id, o.pilotId, itemId, course.module_id, encryptJson(key, got.token), got.link ? encryptJson(key, got.link) : null, o.by, now, now).lastInsertRowid);
+    VALUES (?,?,?,?,?,?, 'enrolled', ?,?,?)`).run(c.id, o.pilotId, itemId, course.module_id, encryptJson(key, got.token), null, o.by, now, now).lastInsertRowid);
   return { id, link: got.link, reused: false, course: course.name };
 }
 

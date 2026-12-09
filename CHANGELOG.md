@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (Start the course opens Ascent, Taiyo, 9 December)
+- **Ascent showed "An error occurred".** Start the course sent pilots to a course address the binder made up. It now uses the one-time sign-in link AeroStudies makes for that pilot, so they arrive signed in to Ascent, with the course in their training. The link works once, so a new one is made each time they press Start or Continue.
+
 ### Changed (one CRM certificate item, Taiyo, 8 December)
 - **CRM is one item now: "CRM certificate", 12 months.** It replaces "CRM certificate – initial syllabus" (36 months) and "CRM certificate – annual syllabus" (12 months). The hire checklist has one CRM line, and the AeroStudies courses run as one loop inside the item (CRM-Initial, CRM-1st year, CRM-2nd year, 12 months each), so the initial syllabus still comes round every third year.
 - **Existing binders are moved over once, at the next start.** The annual item is renamed and keeps its records. The initial-syllabus item is switched off; its records stay on it as history and are not moved, because their 36-month dates would be wrong on a 12-month item. A pilot whose only CRM record was on the initial-syllabus item will show CRM certificate as due. AeroStudies courses linked to the old item move to the one item.

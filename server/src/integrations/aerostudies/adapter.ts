@@ -84,7 +84,7 @@ export interface AeroConfig {
 
 export interface Paths {
   listModules: string[]; listUsers: string[]; userByEmail: string[]; progressUsers: string[];
-  assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[];
+  assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[]; otp: string[];
 }
 export const DEFAULT_PATHS: Paths = {
   listModules: ['/modules/listModules'],
@@ -96,6 +96,7 @@ export const DEFAULT_PATHS: Paths = {
   certificate: ['/training/generateCertificate'],
   exam: ['/training/generateExamDetailPdf'],
   withdraw: ['/training/withdraw'],
+  otp: ['/users/generateOtp'],
 };
 
 const env = (n: string) => { const v = process.env[n]; return v === undefined || v.trim() === '' ? undefined : v.trim(); };
@@ -197,9 +198,8 @@ function readHandle(token: string): { userId: number; trainingId: number } {
   if (!Number.isFinite(userId) || !Number.isFinite(trainingId)) throw new AeroError('This enrolment was made the old way (Express) and cannot be checked. Withdraw it and enrol again.', 400);
   return { userId, trainingId };
 }
-/** Where a person takes a course: Ascent's sign-in, which then opens the course (the address AeroStudies' own
- *  training links use). */
-export const courseLink = (baseUrl: string, moduleId: string) => `${baseUrl}/main/auth/signin?redirect=${encodeURIComponent(Buffer.from(`/student/learn/${moduleId}`).toString('base64'))}`;
+/** Ascent's own sign-in page: where a pilot goes if AeroStudies gives no one-time sign-in link. */
+export const signInPage = (baseUrl: string) => `${baseUrl}/main/auth/signin`;
 
 export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): AeroAdapter {
   async function call(url: string, body: Record<string, unknown>, token?: AeroTokens): Promise<any> {
@@ -237,6 +237,19 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
   const found: Record<string, string> = {};
   const shapes: Record<string, string> = {};
   const join = (base: string, p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
+  /** A one-time sign-in link for the person (AeroStudies' Generate OTP): it signs them in to Ascent and opens their
+   *  training, where the course just assigned is listed. A made-up course address only showed "An error occurred",
+   *  so the binder uses the address AeroStudies gives. It works once and expires, so it is made fresh each time and
+   *  never stored. Without one, Ascent's sign-in page. */
+  async function loginLink(t: AeroTokens, userId: number): Promise<string> {
+    try {
+      const d = unwrap(await api('otp', { userId }, t));
+      const link = pick(d, 'link', 'url', 'otpLink');
+      if (typeof link === 'string' && /^https:\/\//.test(link)) return link;
+      if (typeof link === 'string' && /^http:\/\/[^/]*aerostudies\.com\//.test(link)) return link.replace(/^http:/, 'https:');
+    } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; }
+    return signInPage(cfg.baseUrl);
+  }
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
     const tried: string[] = [];
     const urls = found[kind] ? [found[kind]] : cfg.apiUrls.flatMap((b) => cfg.paths[kind].map((p) => join(b, p)));
@@ -342,7 +355,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
         // Already assigned in AeroStudies (by the office, or recurrent training): carry on with that assignment.
         if (!(e instanceof AeroError) || e.expired || !/already/i.test(e.message)) throw e;
       }
-      return { token: handle(String(id), o.moduleId), link: courseLink(cfg.baseUrl, o.moduleId) };
+      return { token: handle(String(id), o.moduleId), link: await loginLink(t, Number(id)) };
     },
     async trainingProgress(t, token) {
       return readProgress(unwrap(await api('progress', readHandle(token), t)));
@@ -353,8 +366,8 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     async trainingExamPdf(t, token) {
       return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
-    async trainingLink(_t, token) {
-      return courseLink(cfg.baseUrl, String(readHandle(token).trainingId));
+    async trainingLink(t, token) {
+      return loginLink(t, readHandle(token).userId);
     },
     async withdrawTraining(t, token) {
       await api('withdraw', readHandle(token), t);
