@@ -558,11 +558,13 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     expect(seen[2].body).toEqual({ userId: 41, trainingId: 501 });
     expect(got).toMatchObject({ userId: '41', already: false });
     // AeroStudies' one-time sign-in link for that person (made https), fresh each time the pilot opens it.
-    expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=x');
-    expect(seen[3]).toMatchObject({ url: 'https://api.example.test/api/users/generateOtp', body: { userId: 41 } });
+    // Signs them in and opens the course itself: the redirect is Ascent's course page, base64, as AeroStudies' example.
+    const course = 'https://ascent.example.test/student/learn/501';
+    expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe(`https://ascent.aerostudies.com/main/auth/otp/one-time-41?redirect=${encodeURIComponent(Buffer.from(course).toString('base64'))}`);
+    expect(seen.at(-1)).toMatchObject({ url: 'https://api.example.test/api/users/generateOtp', body: { userId: 41, redirect: course } });
     // No link from AeroStudies: Ascent's sign-in page, never an error for the pilot.
     const bare = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'nope' }, 400)).f);
-    expect(await bare.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.example.test/main/auth/signin');
+    expect(await bare.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.example.test/student/learn/501');
     // A person the binder already knows is assigned by their id, with no look-up by e-mail.
     seen.length = 0;
     await a.assignTraining({ accessToken: 'A' }, { userId: '77', emails: ['ann@x.ca'], moduleId: '501' });

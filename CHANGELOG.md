@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (Start the course opens the course, Taiyo, 9 December)
+- **Start the course signed pilots in but left them on Ascent's home page.** The one-time sign-in link now sends them straight on to the course's own page (ascent.aerostudies.com/student/learn/<course>).
+
 ### Added (admins can have their own training, Taiyo, 9 December)
 - **A binder for someone who already signs in.** Onboard pilot with the email an admin, chief pilot or training captain already signs in with now adds a binder to their account instead of refusing. They keep their access, see their own training, and can be matched to their AeroStudies profile. No invite is sent.
 - **The AeroStudies People list no longer jumps around.** Choosing a pilot moved that person to the bottom of the list, so it looked as if the choice hadn't saved. The list now stays in name order.
