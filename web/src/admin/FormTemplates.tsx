@@ -1,5 +1,6 @@
 // Check form templates (admins): make a form from the company's own blank PDF form, or as a list of fields in the
 // app; name and fix the fields beside a preview of the form; publish it as a locked version; retire old forms.
+import { DocLink } from '../DocViewer';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { api } from '../api';
@@ -461,7 +462,7 @@ function Editor({ id }: { id: number }) {
             <tbody>{tpl.versions.map((v) => (
               <tr key={v.version}><td>v{v.version}{v.version === tpl.version && tpl.status !== 'retired' ? ' (in use)' : ''}</td><td className="small">{fmtTime(v.published_at)}</td><td className="small">{v.published_by ?? 'Set up with the app'}</td>
                 <td className="small">{v.used} time{v.used === 1 ? '' : 's'}</td><td className="small">{v.note ?? ''}</td>
-                <td>{tpl.pdf && <a className="btn small" href={`/api/forms/templates/${id}/pdf?version=${v.version}`} target="_blank" rel="noopener">Blank form</a>}</td></tr>
+                <td>{tpl.pdf && <DocLink className="btn small" href={`/api/forms/templates/${id}/pdf?version=${v.version}`}>Blank form</DocLink>}</td></tr>
             ))}</tbody>
           </table>
           <div className="tiny muted">A published version is never changed. Forms already filled keep the version they used.</div>

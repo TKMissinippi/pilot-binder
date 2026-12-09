@@ -1,3 +1,4 @@
+import { DocLink } from '../DocViewer';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
@@ -173,7 +174,7 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
               <div className="row between">
                 <div><button className="btn link" onClick={() => navigate(`/pilots/${d.pilot_id}`)}>{d.pilot}</button>{d.pilot_status === 'offboarded' && <span className="muted small"> (offboarded)</span>}
                   <span className="muted small"> · {d.item ?? d.section ?? 'Unsorted'}{d.expires_on ? ` · expires ${fmt(d.expires_on)}` : ''}</span></div>
-                <a className="btn small" href={`/api/documents/${d.id}`} target="_blank" rel="noopener">Open</a>
+                <DocLink className="btn small" href={`/api/documents/${d.id}`}>Open</DocLink>
               </div>
               <div className="small">{d.filename} <span className="muted">· added {fmt(d.created_at.slice(0, 10))}</span></div>
               {d.snippet && <div className="small muted snippet">{d.snippet}</div>}

@@ -1,3 +1,4 @@
+import { DocLink } from '../DocViewer';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
@@ -50,7 +51,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {p.can.auditPack && <a className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download title="Current records only">Audit pack (PDF)</a>}
+          {p.can.auditPack && <DocLink className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download title="Current records only">Audit pack (PDF)</DocLink>}
           {canSign && p.status === 'active' && <button className="btn" onClick={() => navigate(`/pilots/${pilotId}/check`)}>Sign a check form</button>}
           {admin && p.status === 'active' && <button className="btn" onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
           {p.can.offboard && (p.status === 'active'
@@ -98,7 +99,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       {/* Past records stay out of the standard audit pack; this quiet link makes the history pack when someone asks for it. */}
       {tab === 'binder' && p.can.auditPack && (
         <div className="tiny muted" style={{ textAlign: 'right', marginTop: 4 }}>
-          <a className="muted" href={`/api/pilots/${pilotId}/audit-pack.pdf?history=1`} download data-testid="history-pack" title="Every earlier version, items no longer required and the audit trail">Audit pack with past records</a>
+          <DocLink className="muted" href={`/api/pilots/${pilotId}/audit-pack.pdf?history=1`} download data-testid="history-pack" title="Every earlier version, items no longer required and the audit trail">Audit pack with past records</DocLink>
         </div>
       )}
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
@@ -201,7 +202,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
             </div>
             <StatusBadge s={i.status} label={i.newDueBy ? 'New' : undefined} />
             <div className="row" style={{ gap: 6 }}>
-              {b.canSeeDocuments && i.record?.documentId && <a className="btn small" href={`/api/documents/${i.record.documentId}`} target="_blank" rel="noopener">View</a>}
+              {b.canSeeDocuments && i.record?.documentId && <DocLink className="btn small" href={`/api/documents/${i.record.documentId}`}>View</DocLink>}
               <button className="btn small" onClick={() => onHistory(i)}>History</button>
               {b.canMarkNa && i.assignment === 'active' && !i.record && i.pending === 0 && (
                 <button className="btn small" onClick={() => onNa(i)}>{i.na ? 'Required again' : 'Not applicable'}</button>
@@ -331,7 +332,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
               <td>v{r.version}</td><td>{fmt(r.completed_on)}</td><td>{fmt(r.expires_on)}{r.override_reason && <div className="tiny muted">Override: {r.override_reason}</div>}</td>
               <td>{r.status}</td><td className="small">{r.entered_by}<div className="tiny muted">{fmtTime(r.created_at)}</div>{r.note && <div className="tiny">{r.note}</div>}</td>
               <td className="small">{r.decided_by ?? '—'}{r.decided_at && <div className="tiny muted">{fmtTime(r.decided_at)}</div>}{r.decision_note && <div className="tiny">{r.decision_note}</div>}</td>
-              <td className="row" style={{ gap: 6 }}>{r.document_id && <a className="btn small" href={`/api/documents/${r.document_id}`} target="_blank" rel="noopener">View</a>}
+              <td className="row" style={{ gap: 6 }}>{r.document_id && <DocLink className="btn small" href={`/api/documents/${r.document_id}`}>View</DocLink>}
                 {correctable(r) && <button className="btn small" onClick={() => onCorrect(r)}>Correct</button>}</td>
             </tr>
           ))}</tbody>
@@ -345,7 +346,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
             <thead><tr><th>Date of check</th><th>Form</th><th>Signed by</th><th /></tr></thead>
             <tbody>{item.failedChecks.map((c) => (
               <tr key={c.submissionId}><td>{fmt(c.completedOn)}</td><td>{c.template}<div className="tiny muted">{c.voided ? <>Voided by {c.voided.by ?? 'an admin'} {fmt(c.voided.at.slice(0, 10))}: {c.voided.reason}</> : 'Not passed'}</div></td><td className="small">{c.signedBy ?? '—'}{c.signedAt && <div className="tiny muted">{fmtTime(c.signedAt)}</div>}</td>
-                <td>{c.documentId && <a className="btn small" href={`/api/documents/${c.documentId}`} target="_blank" rel="noopener">View form</a>}</td></tr>
+                <td>{c.documentId && <DocLink className="btn small" href={`/api/documents/${c.documentId}`}>View form</DocLink>}</td></tr>
             ))}</tbody>
           </table>
         </>
@@ -363,7 +364,7 @@ function FailedCheckLine({ item, canSeeDocuments }: { item: BinderItem; canSeeDo
     <div className="small" style={{ marginTop: 4 }} data-testid="failed-check">
       <span className="badge b-expired">Check not passed</span> {fmt(c.completedOn)} · {c.template}{c.signedBy ? `, signed by ${c.signedBy}` : ''}.
       <span className="muted"> Filed; the expiry date did not change.</span>
-      {canSeeDocuments && c.documentId && <> <a href={`/api/documents/${c.documentId}`} target="_blank" rel="noopener">View form</a></>}
+      {canSeeDocuments && c.documentId && <> <DocLink href={`/api/documents/${c.documentId}`}>View form</DocLink></>}
     </div>
   );
 }
@@ -378,7 +379,7 @@ function OtherDocuments({ docs }: { docs: OtherDocument[] }) {
           <tr key={d.id}>
             <td>{d.check ? <>{d.check.template}<div className="tiny"><span className="badge b-expired">{d.check.voided ? 'Voided' : 'Not passed'}</span> check of {fmt(d.check.completedOn)}{d.check.signedBy ? `, signed by ${d.check.signedBy}` : ''}</div></> : d.filename}</td>
             <td className="small">{d.section ?? <span className="muted">No section</span>}</td><td className="small">{fmt(d.filedAt.slice(0, 10))}</td>
-            <td><a className="btn small" href={`/api/documents/${d.id}`} target="_blank" rel="noopener">View</a></td>
+            <td><DocLink className="btn small" href={`/api/documents/${d.id}`}>View</DocLink></td>
           </tr>
         ))}</tbody>
       </table>
@@ -545,7 +546,7 @@ function Forms({ pilotId, isAdmin, active }: { pilotId: number; isAdmin: boolean
                 <td>{s.template}{s.voided_at && <div className="tiny" data-testid="voided"><span className="badge b-expired">Voided</span> by {s.voided_by ?? 'an admin'} {fmt(s.voided_at.slice(0, 10))}: {s.void_reason}</div>}</td>{where}<td>{fmt(s.completedOn)}</td>
                 <td>{s.result === 'pass' ? 'Pass' : <>Not passed<div className="tiny muted">Filed; expiry unchanged</div></>}</td>
                 <td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td>
-                <td className="row" style={{ gap: 6 }}>{s.document_id && <a className="btn small" href={`/api/documents/${s.document_id}`} target="_blank" rel="noopener">View</a>}
+                <td className="row" style={{ gap: 6 }}>{s.document_id && <DocLink className="btn small" href={`/api/documents/${s.document_id}`}>View</DocLink>}
                   {canVoid(s) && <button className="btn small" onClick={() => setVoiding(s)}>Void and re-sign…</button>}</td>
               </tr>
             );

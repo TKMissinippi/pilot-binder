@@ -28,7 +28,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 09-reminders | Default rules, a tag-limited rule, what would go out on a date, editing, turning off, validation |
 | 10-users | Inviting staff (several kinds of access, several aircraft) and auditors, a line pilot made training captain and put back, access changes and turning off signing people out, last-admin guard, auditor access ending |
 | 25-access-levels | Admins approving their own entries (marked in the queue and the audit log), switching it on for the chief pilot from the screen with a confirmation, fixed rules shown as fixed and refused by the server |
-| 35-office-boxes | Office boxes on a form (entered in PTR: initials, date) left off the tablet, filled in on the page in the approval queue on an iPad with the date and initials already in, printed on the filed form, in the audit log |
+| 36-office-boxes | Office boxes on a form (entered in PTR: initials, date) left off the tablet, filled in on the page in the approval queue on an iPad with the date and initials already in, printed on the filed form, in the audit log |
 | 11-import | Template, preview without changes, apply, positions, past records as history, problems reported |
 | 12-forms | Tablet check form with a drawn signature, signed PDF, approval by someone else, failed checks |
 | 27-form-on-page | An official form filled in on the page itself: fields read from the PDF (pilot's name and licence fill themselves in), rules set per box, Validate listing and outlining what is wrong and keeping up as boxes are fixed, signing in the form's own box, sent to the approval queue in one go; the server refusing the same mistakes; the typing panel on a phone |

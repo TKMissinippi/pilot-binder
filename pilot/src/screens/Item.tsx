@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type BinderItem, type MyBinder, type Sent } from '../api';
 import { ResultChip, sentLine } from './Sent';
 import { navigate } from '../router';
+import { DocLink } from '../../../web/src/DocViewer';
 import { Header, STATUS_LABEL, daysText, fmt, tone } from '../ui';
 
 const RULE_TEXT: Record<string, string> = {
@@ -46,7 +47,7 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
           </li></ul>
         </section>
       )}
-      {i.documentId && <a className="btn block" href={`/api/documents/${i.documentId}`} target="_blank" rel="noopener" data-testid="view-doc">View your document</a>}
+      {i.documentId && <DocLink className="btn block" href={`/api/documents/${i.documentId}`} data-testid="view-doc">View your document</DocLink>}
       {i.course && i.status !== 'na' && <CourseButton item={i} />}
       {i.by === 'office'
         ? <p className="muted small" data-testid="office-files">{i.completedOn

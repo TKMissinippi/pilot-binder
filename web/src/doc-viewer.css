@@ -1,0 +1,18 @@
+/* The document viewer (DocViewer.tsx), shared by the admin app and the pilots' phone app. */
+.docv { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #3B4350; }
+.docv-bar { display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 8px) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); background: #0F2233; color: #fff; flex: none; }
+.docv-close, .docv-save { min-height: 44px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; flex: none; }
+.docv-close { background: #fff; color: #0F2233; border: 0; }
+.docv-save { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .5); }
+.docv-save:disabled { opacity: .5; cursor: default; }
+.docv-title { flex: 1 1 auto; min-width: 0; text-align: center; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.docv-pages { font-weight: 400; opacity: .75; }
+.docv-note { background: #DCF5E7; color: #05603A; font-size: 14px; padding: 8px 14px; text-align: center; flex: none; }
+.docv-body { flex: 1 1 auto; overflow: auto; -webkit-overflow-scrolling: touch; padding: 16px 12px calc(env(safe-area-inset-bottom, 0px) + 16px); }
+.docv-msg { color: #fff; text-align: center; padding: 40px 16px; font-size: 16px; }
+.docv-pdf { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.docv-page { position: relative; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); flex: none; max-width: 100%; }
+.docv-page canvas { display: block; width: 100%; height: 100%; }
+.docv-page .docv-msg { position: absolute; inset: 0; color: #5B6573; }
+.docv-img { display: block; max-width: 100%; height: auto; margin: 0 auto; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+@media (max-width: 520px) { .docv-save { padding: 0 10px; font-size: 14px; } .docv-close { padding: 0 12px; } .docv-body { padding-left: 6px; padding-right: 6px; } }
