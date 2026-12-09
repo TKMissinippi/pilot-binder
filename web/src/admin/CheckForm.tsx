@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
-import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt } from '../ui';
+import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 import { FormPage, answerPatch, signedBoxes, type Who } from './FormPage';
-import { checkAnswers, formResult, hasOwnResult, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
+import { checkAnswers, formResult, hasOwnResult, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 import { addToOutbox, type Kit } from '../offline/vault';
+import { ImportError, answersOf, holdImport, readFilled, signaturesOf, takeImport, DATE_FIELD, PASS_FIELD, FAIL_FIELD } from '../offline/importPdf';
 
 /** Filling in with no signal (web/src/offline): the forms, the pilot and the blank PDFs come from the iPad's saved
  *  kit, and Validate puts the signed form in the outbox instead of sending it. */
@@ -58,6 +59,11 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [focus, setFocus] = useState<{ key: string; n: number } | null>(null);
   const [asList, setAsList] = useState(false);
+  // A form filled in outside PTR on a downloaded PDF, imported: its id (so it is filed once), when it was filled in,
+  // and the signatures read from boxes that have no place on the page here (shown instead of a pad).
+  const [imp, setImp] = useState<{ name: string; clientId: string; filledAt: string; newer: boolean; found: number; pads: Partial<Record<Who, string>> } | null>(null);
+  const [impBusy, setImpBusy] = useState(false);
+  const [impErr, setImpErr] = useState<string | null>(null);
   const tpl = t.data?.templates.find((x) => x.id === tid) ?? null;
   // When the form has its own date and result questions, those are what gets filed: no second date or result to fill in.
   const df = tpl ? dateField(tpl.fields) : undefined;
@@ -97,6 +103,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       setResigning(`The voided form's answers are filled in again${r.on ? ` (check of ${fmt(r.on)})` : ''}. Fix what was wrong, then sign it again.${r.newer ? ' The form has a newer version since, so check every answer.' : ''}`);
     } catch { /* nothing to restore */ }
   }, [t.data, pilotId]);
+  // A file picked on another pilot's page, for this pilot.
+  useEffect(() => { if (t.data && b.data && !kit) { const f = takeImport(); if (f) void importFile(f); } }, [t.data, b.data]);
   if (!t.data || !b.data) return <Loading error={t.error ?? b.error} />;
   const items = b.data.sections.flatMap((s) => s.items).filter((i) => i.assignment === 'active');
   const itemName = items.find((i) => i.itemId === fileTo)?.name ?? null;
@@ -117,7 +125,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   ];
   // Picking a form fills in what it can by itself: the pilot's details, the examiner, today's date.
   async function pick(id: number | null) {
-    setTid(id); setData({}); setSigs({}); setProblems(null);
+    setTid(id); setData({}); setSigs({}); setProblems(null); setImp(null);
     // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
@@ -133,6 +141,38 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     if (r) setData((d) => ({ ...r.values, ...d }));
   }
 
+  /** Reads a form filled in outside PTR (a PDF downloaded from here) into this screen. Nothing is filed until
+   *  Validate. A form for another pilot opens that pilot's page with the file. */
+  async function importFile(file: File) {
+    setImpErr(null); setImpBusy(true);
+    try {
+      const f = await readFilled(file);
+      if (f.meta.p !== pilotId) { holdImport(file); navigate(`/pilots/${f.meta.p}/check`); return; }
+      const x = t.data!.templates.find((y) => y.id === f.meta.t);
+      if (!x) throw new ImportError(`${f.meta.form} is no longer in use, so this file cannot be imported. File the paper copy, or fill in the form again.`);
+      const sg = await signaturesOf(f, x.fromPdf ? `/api/forms/templates/${x.id}/blank?version=${x.version}` : null).catch(() => ({} as Record<string, string>));
+      const d = answersOf(x.fields, f.raw);
+      const page = !!x.fromPdf && x.fields.some((y) => y.place && (y.step ?? 0) === 0);
+      const nextSigs: Partial<Record<Who, string>> = {}, pads: Partial<Record<Who, string>> = {};
+      for (const [k, png] of Object.entries(sg)) {
+        const who = f.meta.sigs[k] ?? 'examiner';
+        const box = x.fields.find((y) => y.key === k && y.type === 'signature');
+        if (page && box?.place) { d[k] = true; nextSigs[who] ??= png; } else pads[who] ??= png;
+      }
+      setTid(x.id); setData(d); setSigs(nextSigs); setProblems(null); setAsList(false); setResigning(null);
+      setItemId(f.meta.item ?? x.item_id ?? null);
+      const dt = typeof f.raw[DATE_FIELD] === 'string' ? parseDate(String(f.raw[DATE_FIELD])) : null;
+      if (dt) setCompletedOn(dt);
+      if (f.raw[PASS_FIELD] === true && f.raw[FAIL_FIELD] !== true) setResult('pass');
+      if (f.raw[FAIL_FIELD] === true && f.raw[PASS_FIELD] !== true) setResult('fail');
+      setImp({ name: f.name, clientId: f.meta.c, filledAt: f.filledAt, newer: f.meta.v !== x.version, found: Object.keys(sg).length, pads });
+    } catch (e) {
+      setImpErr(e instanceof ImportError ? e.message : `This file could not be read: ${(e as Error).message}`);
+    } finally { setImpBusy(false); }
+  }
+  /** A signature from a pad, or the one read from an imported form for that pad. */
+  const padSig = (who: Who) => (who === 'candidate' ? imp?.pads.candidate ?? candidate.current?.data() : imp?.pads.examiner ?? examiner.current?.data()) ?? null;
+
   /** Every rule on the form, the signatures, and what filing needs: what Validate lists. */
   function findProblems(d: Record<string, unknown>, sg: Partial<Record<Who, string | null>>): Problem[] {
     const step0 = tpl!.fields.filter((f) => (f.step ?? 0) === 0).map((f) => (f === rf || f === df ? { ...f, required: true } : f));
@@ -141,8 +181,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     const found = checkAnswers(withImplicitRules(step0), { ...d, ...boxes }, { today: todayIso() });
     const exBox = sigBox('examiner'), caBox = sigBox('candidate');
     const signedBy = (who: Who) => tpl!.fields.some((f) => f.type === 'signature' && (f.signer === 'candidate') === (who === 'candidate') && boxes[f.key]);
-    if (!(exBox ? signedBy('examiner') : examiner.current?.data()) && !found.some((p) => p.key === exBox?.key)) found.push({ key: exBox?.key ?? '', message: exBox ? 'Sign the form: tap a signature box' : 'Examiner signature: sign it' });
-    if (candidateRequired && !(caBox ? signedBy('candidate') : candidate.current?.data()) && !found.some((p) => p.key === caBox?.key)) found.push({ key: caBox?.key ?? '', message: `${caBox?.label ?? 'Pilot signature'}: ${b.data!.name} must sign` });
+    if (!(exBox ? signedBy('examiner') : padSig('examiner')) && !found.some((p) => p.key === exBox?.key)) found.push({ key: exBox?.key ?? '', message: exBox ? 'Sign the form: tap a signature box' : 'Examiner signature: sign it' });
+    if (candidateRequired && !(caBox ? signedBy('candidate') : padSig('candidate')) && !found.some((p) => p.key === caBox?.key)) found.push({ key: caBox?.key ?? '', message: `${caBox?.label ?? 'Pilot signature'}: ${b.data!.name} must sign` });
     if (!df && !completedOn) found.push({ key: '', message: 'Fill in the date of the check' });
     if (!multi && (own ? formResult(tpl!.fields, d) : result) === 'pass' && !fileTo) found.push({ key: '', message: 'Pick the binder item this check renews' });
     return found;
@@ -163,8 +203,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     const exBox = onPage ? sigBox('examiner') : undefined, caBox = onPage ? sigBox('candidate') : undefined;
     const boxes = onPage ? signedBoxes(tpl!.fields, 0, data, sigs) : {};
     const inBox = (who: Who) => tpl!.fields.some((f) => f.type === 'signature' && (f.signer === 'candidate') === (who === 'candidate') && boxes[f.key]);
-    const sig = exBox ? (inBox('examiner') ? sigs.examiner ?? null : null) : examiner.current?.data();
-    const cand = (caBox ? (inBox('candidate') ? sigs.candidate : null) : candidate.current?.data()) ?? null;
+    const sig = exBox ? (inBox('examiner') ? sigs.examiner ?? null : null) : padSig('examiner');
+    const cand = (caBox ? (inBox('candidate') ? sigs.candidate : null) : padSig('candidate')) ?? null;
     if (!sig) { setSigErr('Sign in the examiner box first.'); return; }
     if (candidateRequired && !cand) { setSigErr(`This form needs ${b.data!.name}'s signature too.`); return; }
     setSigErr(null);
@@ -176,7 +216,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       return;
     }
     const r = await run(() => api.post<{ recordId: number | null; expiresOn?: string | null; final: boolean; waitingFor: string | null; approved?: boolean }>('/forms/submissions', { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo,
-      ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null }));
+      ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null,
+      ...(imp ? { clientId: imp.clientId, filledAt: imp.filledAt, imported: true } : {}) }));
     if (r && !r.final) { setDone(`Step 1 signed and locked. The form now waits for ${r.waitingFor}, who will find it under Forms to sign. It is filed in the binder when the last step is signed.`); return; }
     if (r) setDone(r.recordId
       ? `Signed and locked. The PDF is filed in the binder${itemName ? ` under ${itemName}` : ''}${r.expiresOn ? `, with a new expiry of ${fmt(r.expiresOn)}` : ''}. The record is waiting for a second person to approve it${onPage ? ', in the approval queue' : ''}.`
@@ -198,10 +239,21 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       <h1>Check form: {b.data.name}</h1>
       {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
       {resigning && <div className="flash ok" data-testid="resigning">{resigning}</div>}
+      {!kit && <ImportBar busy={impBusy} onFile={(f) => void importFile(f)} />}
+      {impErr && <div className="flash err" role="alert" data-testid="import-error">{impErr}</div>}
+      {imp && tpl && <div className="flash ok" data-testid="imported">
+        Imported from {imp.name} (filled in {fmtTime(imp.filledAt)}). {imp.found ? `${imp.found === 1 ? '1 signature was' : `${imp.found} signatures were`} read from it.` : 'No signature was found in it: sign below or tap the signature box.'}{' '}
+        Check the answers{onPage ? ' on the page' : ''}, then press {onPage ? 'Validate' : 'Sign and file'}. Nothing is filed until then.
+        {imp.newer && ' The form has a newer version since it was downloaded, so check every answer.'}
+      </div>}
       <section className="card col">
         <label className="field"><span>Form</span><select value={tid ?? ''} onChange={(e) => { const id = Number(e.target.value) || null; void pick(id); }}>
           <option value="">Pick a form</option>{t.data.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         {tpl && <>
+          {!kit && !imp && <div className="row small" style={{ gap: 8 }}>
+            <a className="btn small" data-testid="download-fillable" href={`/api/forms/templates/${tpl.id}/fillable?pilotId=${pilotId}${itemId ? `&itemId=${itemId}` : ''}`} download>Download to fill in with no signal</a>
+            <span className="muted">A PDF of this form for {b.data.name}, ready to fill in and sign in Adobe Acrobat Reader or the Files app. Import it here when you're back.</span>
+          </div>}
           <div className="split">
             {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
               {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
@@ -253,8 +305,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
             {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
           </div>
           {(padExaminer || padCandidate) && <div className={padExaminer && padCandidate ? 'split' : 'sign-one'}>
-            {padExaminer && <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span><SignaturePad ref={examiner} label="Examiner signature" /></div>}
-            {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
+            {padExaminer && <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span>{imp?.pads.examiner ? <ImportedSig png={imp.pads.examiner} label="Examiner signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, examiner: undefined } })} /> : <SignaturePad ref={examiner} label="Examiner signature" />}</div>}
+            {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span>{imp?.pads.candidate ? <ImportedSig png={imp.pads.candidate} label="Candidate signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, candidate: undefined } })} /> : <SignaturePad ref={candidate} label="Candidate signature" />}</div>}
           </div>}
           {onPage ? <>
             {toFix}
@@ -266,6 +318,28 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
         </>}
       </section>
     </>
+  );
+}
+
+/** Import a form filled in outside PTR, on a PDF downloaded from here. */
+function ImportBar({ busy, onFile }: { busy: boolean; onFile: (f: File) => void }) {
+  const id = useId();
+  return (
+    <div className="row small" style={{ gap: 8 }}>
+      <label htmlFor={id} className="btn small" aria-disabled={busy}>{busy ? 'Reading…' : 'Import a filled-in PDF'}</label>
+      <input id={id} type="file" accept="application/pdf,.pdf" aria-label="Import a filled-in PDF" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} disabled={busy}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <span className="muted">Filled in and signed with no signal on a form downloaded from here? Import it to check it and send it.</span>
+    </div>
+  );
+}
+/** A signature read from an imported form, in place of a pad. */
+function ImportedSig({ png, label, onClear }: { png: string; label: string; onClear: () => void }) {
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <img src={png} alt={`${label}, from the imported form`} className="sign" style={{ objectFit: 'contain', background: '#fff' }} />
+      <button type="button" className="btn link small" style={{ alignSelf: 'center' }} onClick={onClear}>Sign again instead</button>
+    </div>
   );
 }
 

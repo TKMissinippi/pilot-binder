@@ -71,6 +71,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
   staff: [
     'POST /api/forms/submissions/:id/void',
     'POST /api/forms/offline-kit',
+    'GET /api/forms/templates/:id/fillable',
     'GET /api/users',
     'GET /api/users/access-options',
     'GET /api/access-levels',

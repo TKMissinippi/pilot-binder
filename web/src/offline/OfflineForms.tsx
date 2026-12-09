@@ -11,6 +11,7 @@ import { Loading, errText, fmt, fmtTime, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
 import { CheckForm } from '../admin/CheckForm';
 import { flushOutbox, type Sent } from './outbox';
+import { ImportError, holdImport, readFilled } from './importPdf';
 import {
   KIT_DAYS, PIN_RE, dropKit, isUnlocked, lock, meta, onVaultChange, outboxCount, pdfData, readKit, readOutbox, removeFromOutbox, saveKit, unlock,
   type Kit, type Meta, type OutboxEntry,
@@ -107,6 +108,7 @@ export function OfflineForms({ me }: { me: Me }) {
       <h1>Offline forms</h1>
       <p className="muted" style={{ maxWidth: 720 }}>Going somewhere with no signal, like a hangar or an outstation? Save the check forms and pilots you'll need on this iPad first.
         You can then fill in and sign those forms with no connection. Each signed form waits on the iPad and sends itself to the office when there's signal again, then goes to the approval queue as usual.</p>
+      <PdfWay />
       <SentList sent={sent} />
       {sendErr && v.count.mine > 0 && <div className="flash err">{sendErr}</div>}
       {mine && v.count.mine > 0 && !v.unlocked && <PinUnlock m={mine} what={`${v.count.mine === 1 ? '1 check form' : `${v.count.mine} check forms`} you filled in offline ${v.count.mine === 1 ? 'is' : 'are'} waiting to send. Enter your offline PIN to send ${v.count.mine === 1 ? 'it' : 'them'}.`} />}
@@ -119,6 +121,32 @@ export function OfflineForms({ me }: { me: Me }) {
       </section>}
       {!(other && v.count.total) && <Download me={me} hasPin={!!mine} unlocked={v.unlocked} />}
     </>
+  );
+}
+
+/** The other way, which needs nothing kept on this iPad: a PDF of the form, filled in in any PDF app, imported later. */
+function PdfWay() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go(f: File) {
+    setBusy(true); setErr(null);
+    try { const r = await readFilled(f); holdImport(f); navigate(`/pilots/${r.meta.p}/check`); }
+    catch (e) { setErr(e instanceof ImportError ? e.message : errText(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section className="card col" aria-label="Fill in a PDF instead">
+      <b>Or fill in a PDF, with any app</b>
+      <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
+        <li>With signal: open the pilot's binder, <b>Check form</b>, pick the form and press <b>Download to fill in with no signal</b>. The pilot's details are already filled in.</li>
+        <li>Anywhere: fill it in and sign it in Adobe Acrobat Reader or the Files app, and save it.</li>
+        <li>Back with signal: import it here or on the pilot's check form page. The answers and signatures are read back in and checked before anything is filed.</li>
+      </ol>
+      {err && <div className="flash err" role="alert">{err}</div>}
+      <label className="btn small" style={{ alignSelf: 'flex-start' }}>{busy ? 'Reading…' : 'Import a filled-in PDF'}
+        <input type="file" accept="application/pdf,.pdf" aria-label="Import a filled-in PDF" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} disabled={busy}
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void go(f); }} /></label>
+    </section>
   );
 }
 

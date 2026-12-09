@@ -115,3 +115,58 @@ describe('a form sent from the outbox', () => {
     expect((await s.admin.post('/api/forms/submissions', s.body({ clientId, filledAt: ago(5) }))).status).toBe(409);
   });
 });
+
+describe('a form downloaded to fill in outside PTR', () => {
+  it('is the real page with a fillable box over each answer, the pilot details filled in, and what the import needs', async () => {
+    const { PDFDocument, PDFTextField, PDFCheckBox } = await import('pdf-lib');
+    const s = await setup();
+    const r = await s.chief.get(`/api/forms/templates/${s.id}/fillable?pilotId=${s.p.pid}`);
+    expect(r.status).toBe(200);
+    expect(String(r.raw.headers['content-type'])).toMatch(/pdf/);
+    expect(String(r.raw.headers['content-disposition'])).toMatch(/attachment/);
+    const doc = await PDFDocument.load(r.body as Buffer);
+    const form = doc.getForm();
+    const byName = new Map(form.getFields().map((f) => [f.getName(), f]));
+    expect((byName.get('cand_name') as InstanceType<typeof PDFTextField>).getText()).toBe('Pat Example');
+    expect(byName.get('briefing_ok')).toBeInstanceOf(PDFCheckBox);
+    // The date of the check is left for the day it is done.
+    expect((byName.get('check_date') as InstanceType<typeof PDFTextField>).getText() ?? '').toBe('');
+    const meta = JSON.parse((byName.get('PTR_FORM') as InstanceType<typeof PDFTextField>).getText()!);
+    expect(meta).toMatchObject({ kind: 'ptr-form', t: s.id, v: 1, p: s.p.pid, item: s.ppc, c: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(Object.values(meta.sigs)).toContain('examiner');
+    for (const k of Object.keys(meta.sigs)) expect(meta.places[k]).toMatchObject({ page: expect.any(Number), w: expect.any(Number) });
+    const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'form.fillable_pdf'").get() as { detail: string };
+    expect(JSON.parse(log.detail)).toMatchObject({ pilot: 'Pat Example', form: 'DEMO PPC (version 1)' });
+    // Each download is a new form: importing the same file twice files it once (the id), two downloads are two forms.
+    const again = await s.chief.get(`/api/forms/templates/${s.id}/fillable?pilotId=${s.p.pid}`);
+    const meta2 = JSON.parse((((await PDFDocument.load(again.body as Buffer)).getForm().getField('PTR_FORM')) as InstanceType<typeof PDFTextField>).getText()!);
+    expect(meta2.c).not.toBe(meta.c);
+  });
+
+  it('works for a form made in the app, with a page of its questions, the date, the result and a signature box', async () => {
+    const { PDFDocument } = await import('pdf-lib');
+    const s = await setup();
+    const made = await s.admin.post('/api/forms/templates', { name: 'Made in the app', itemId: s.ppc, fields: [{ key: 'aircraft', label: 'Aircraft', type: 'text', required: true }, { key: 'grade', label: 'Overall', type: 'grade', required: true }] });
+    expect(made.status).toBe(200);
+    expect((await s.admin.post(`/api/forms/templates/${made.body.id}/publish`)).status).toBe(200);
+    const r = await s.chief.get(`/api/forms/templates/${made.body.id}/fillable?pilotId=${s.p.pid}`);
+    expect(r.status).toBe(200);
+    const names = (await PDFDocument.load(r.body as Buffer)).getForm().getFields().map((f) => f.getName());
+    expect(names).toEqual(expect.arrayContaining(['aircraft', 'grade', 'PTR_DATE', 'PTR_PASS', 'PTR_FAIL', 'PTR_FORM']));
+  });
+
+  it('is refused for a pilot the examiner may not sign for, their own check, and pilots', async () => {
+    const s = await setup();
+    const own = t.addPilot('Chief Pilot Self', ['BE20 Captain']);
+    t.db.prepare("UPDATE pilots SET user_id = (SELECT id FROM users WHERE email = 'chief@x.ca') WHERE id = ?").run(own.pid);
+    const chief = await t.login('chief@x.ca');
+    expect((await chief.get(`/api/forms/templates/${s.id}/fillable?pilotId=${own.pid}`)).status).toBe(403);
+  });
+
+  it('is filed as imported from a downloaded PDF when sent', async () => {
+    const s = await setup();
+    const r = await s.chief.post('/api/forms/submissions', s.body({ clientId: randomUUID(), filledAt: ago(120), imported: true }));
+    expect(r.status).toBe(200);
+    expect((t.db.prepare('SELECT note FROM records').get() as any).note).toMatch(/Filled in offline on a downloaded PDF on .* UTC, imported .* UTC/);
+  });
+});

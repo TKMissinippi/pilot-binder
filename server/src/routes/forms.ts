@@ -12,6 +12,7 @@ import {
   FieldDef, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
   type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
+import { fillablePdf } from '../lib/formFillable.js';
 import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, MAX_FORM_FIELDS, FormPdfError } from '../lib/formPdf.js';
 import { checkPages, coverageProblems, softPages, sameBox, type PageSeen, type Review as PageReviews } from '../lib/formCoverage.js';
 import { brandFor } from '../lib/branding.js';
@@ -34,7 +35,7 @@ const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId:
 const ANALYSIS_VERSION = 2;
 /** How long an offline kit stays on an iPad (web/src/offline/vault.ts), and so the oldest form it can send. */
 export const OFFLINE_DAYS = 14;
-interface OfflineNote { note: string; detail: { filledAt: string; receivedAt: string; clientId: string; olderVersion?: number; currentVersion?: number | null } }
+interface OfflineNote { note: string; detail: { filledAt: string; receivedAt: string; clientId: string; imported?: boolean; olderVersion?: number; currentVersion?: number | null } }
 
 export async function formRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -373,6 +374,40 @@ export async function formRoutes(app: FastifyInstance) {
     return { issuedAt: nowIso(), prefill };
   });
 
+  // ---------- Filling outside PTR, with no signal ----------
+  // The form for one pilot as a fillable PDF (lib/formFillable.ts): filled in and signed in any PDF app with no
+  // signal, then imported (web/src/offline/importPdf.ts) and sent with POST /forms/submissions like any form filled
+  // offline. In the audit log: pilot details left the office.
+  app.get('/forms/templates/:id/fillable', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const me = g.allow(req, 'pilots.list');
+    if (me.role === 'pilot' || me.role === 'auditor') throw new HttpError(403, 'Check forms are filled in by examiners.');
+    const id = idParam(req);
+    const q = z.object({ pilotId: z.coerce.number().int().positive(), itemId: z.coerce.number().int().positive().optional() }).parse(req.query);
+    const a = g.allow(req, 'form.sign', { pilotId: q.pilotId });
+    if (a.pilotId === q.pilotId) throw new HttpError(403, 'You cannot sign your own check.');
+    assertActivePilot(db, q.pilotId);
+    const v = currentVersion(id);
+    const wf = workflowOf(v.workflow);
+    const why = whyNotSign(db, ctx.policy, a, wf, { pilot_id: q.pilotId }, 0);
+    if (why) throw new HttpError(403, why);
+    const p = db.prepare('SELECT * FROM pilots WHERE id = ?').get(q.pilotId) as any;
+    const fields = JSON.parse(v.fields) as FieldDef[];
+    // The date of the check is written on the day it is done, not the day the form is downloaded.
+    const values = prefillValues(a, fields.filter((f) => f.bind !== 'today'), p);
+    const issuedAt = nowIso();
+    const pdf = await fillablePdf({
+      original: v.pdf_sha256 ? getFormFile(db, key, v.pdf_sha256)!.pdf : null, form: v.name, version: v.version, templateId: id, pilotId: p.id, pilot: p.name,
+      itemId: q.itemId ?? v.item_id ?? null, fields, values, grades: gradeOptions, clientId: nodeCrypto.randomUUID(), issuedAt,
+      ownDate: !!dateField(fields), ownResult: hasOwnResult(fields),
+    });
+    g.log(req, 'form.fillable_pdf', 'user', a.id, { pilot: p.name, pilotId: p.id, form: `${v.name} (version ${v.version})` });
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', contentDisposition('attachment', `${safeName(`${v.name} - ${p.name}`).slice(0, 100)}.pdf`));
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    return reply.send(pdf);
+  });
+
   const versionOf = (templateId: number, version: number) => db.prepare('SELECT * FROM form_template_versions WHERE template_id = ? AND version = ?').get(templateId, version) as VersionRow;
   function currentVersion(templateId: number) {
     const v = db.prepare(`SELECT v.* FROM form_templates t JOIN form_template_versions v ON v.template_id = t.id AND v.version = t.current_version
@@ -477,6 +512,8 @@ export async function formRoutes(app: FastifyInstance) {
       // Filled in with no signal and sent later (web/src/offline/outbox.ts): the form's own id, made on the iPad, and
       // when it was signed there.
       clientId: z.string().regex(/^[0-9a-f-]{36}$/).optional(), filledAt: z.string().datetime().optional(),
+      // Filled in on a PDF downloaded from PTR (GET /forms/templates/:id/fillable), then imported.
+      imported: z.boolean().optional(),
     }).refine((x) => !x.filledAt || (x.clientId && x.version != null), 'A form filled in offline needs its id and version').parse(req.body);
     const a = g.allow(req, 'form.sign', { pilotId: b.pilotId, itemId: b.itemId ?? undefined });
     if (a.pilotId === b.pilotId) throw new HttpError(403, 'You cannot sign your own check.');
@@ -512,8 +549,8 @@ export async function formRoutes(app: FastifyInstance) {
     } else if (b.version != null && b.version !== t.version) throw new HttpError(409, `This form was updated to version ${t.version} while it was open. Open it again; your answers are not lost from the screen.`);
     const older = !!filledAt && t.version !== latest?.version;
     const offline: OfflineNote | undefined = filledAt ? {
-      note: `Filled in offline on ${filledAt.slice(0, 16).replace('T', ' ')} UTC, received ${nowIso().slice(0, 16).replace('T', ' ')} UTC${older ? `, on version ${t.version} of the form (${latest ? `version ${latest.version} is current` : 'the form has been retired since'})` : ''}`,
-      detail: { filledAt, receivedAt: nowIso(), clientId: b.clientId!, ...(older ? { olderVersion: t.version, currentVersion: latest?.version ?? null } : {}) },
+      note: `Filled in offline${b.imported ? ' on a downloaded PDF' : ''} on ${filledAt.slice(0, 16).replace('T', ' ')} UTC, ${b.imported ? 'imported' : 'received'} ${nowIso().slice(0, 16).replace('T', ' ')} UTC${older ? `, on version ${t.version} of the form (${latest ? `version ${latest.version} is current` : 'the form has been retired since'})` : ''}`,
+      detail: { filledAt, receivedAt: nowIso(), clientId: b.clientId!, ...(b.imported ? { imported: true } : {}), ...(older ? { olderVersion: t.version, currentVersion: latest?.version ?? null } : {}) },
     } : undefined;
     const wf = workflowOf(t.workflow);
     const why = whyNotSign(db, ctx.policy, a, wf, { pilot_id: b.pilotId }, 0);

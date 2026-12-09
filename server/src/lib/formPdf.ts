@@ -410,7 +410,7 @@ function drawTick(page: ReturnType<PDFDocument['getPage']>, font: PDFFont, r: { 
 }
 
 /** Removes every pointer to an object that no longer exists. */
-function dropDangling(doc: PDFDocument) {
+export function dropDangling(doc: PDFDocument) {
   const seen = new Set<string>();
   const gone = (v: unknown) => v instanceof PDFRef && doc.context.lookup(v) === undefined;
   const visit = (o: unknown) => {
