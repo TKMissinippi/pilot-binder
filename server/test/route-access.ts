@@ -82,6 +82,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/users/:id/reset-two-step',
     'POST /api/users/:id/unlock',
     'POST /api/users/:id/sign-out-everywhere',
+    'POST /api/users/:id/email',
     'GET /api/users/:id/removal',
     'POST /api/users/:id/delete',
     'GET /api/pilots/:id/removal',

@@ -118,7 +118,22 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.post('/pilots', async (req) => {
     g.allow(req, 'pilots.onboard');
     const b = OnboardBody.parse(req.body);
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(b.email)) throw new HttpError(409, 'Someone already uses that email.');
+    // Someone who already signs in (an admin or chief pilot who also flies or takes training) gets a binder on the same
+    // account: they keep their access and sign-in, and see their own training as well. No invite is sent.
+    const existing = db.prepare('SELECT id, status, erased_at FROM users WHERE email = ?').get(b.email) as { id: number; status: string; erased_at: string | null } | undefined;
+    if (existing && (existing.erased_at || existing.status === 'disabled')) throw new HttpError(409, 'Someone already uses that email, and their account is turned off.');
+    if (existing && db.prepare('SELECT 1 FROM pilots WHERE user_id = ?').get(existing.id)) throw new HttpError(409, 'That person already has a binder.');
+    if (existing) {
+      const r = db.transaction(() => {
+        const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')
+          .run(existing.id, b.name, folderName(db, b.name), b.licenceType, +b.singlePilotPax, b.onboardedAt ?? nowIso().slice(0, 10)).lastInsertRowid);
+        if (b.dob) setProfile(db, key, pilotId, { dob: b.dob });
+        setPilotTags(db, pilotId, b.tagIds);
+        return { pilotId, assigned: applySync(db, pilotId, 'Onboarded').length };
+      })();
+      g.log(req, 'pilot.onboarded', 'pilot', r.pilotId, { tags: b.tagIds, assigned: r.assigned, existingAccount: existing.id });
+      return { pilotId: r.pilotId, assigned: r.assigned, emailed: false, existingAccount: true };
+    }
     const r = db.transaction(() => {
       const userId = Number(db.prepare("INSERT INTO users (email, name, role) VALUES (?, ?, 'pilot')").run(b.email, b.name).lastInsertRowid);
       const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')

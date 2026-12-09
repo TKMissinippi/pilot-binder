@@ -92,7 +92,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     });
     const people = db.prepare(`SELECT pp.lms_user_id, pp.email, pp.name, pp.pilot_id, p.name AS pilot, pp.matched_by,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = pp.connection_id AND x.lms_user_id = pp.lms_user_id AND x.state = 'waiting_person') AS waiting
-      FROM lms_people pp LEFT JOIN pilots p ON p.id = pp.pilot_id WHERE pp.connection_id = ? ORDER BY pp.pilot_id IS NOT NULL, pp.name`).all(c.id);
+      FROM lms_people pp LEFT JOIN pilots p ON p.id = pp.pilot_id WHERE pp.connection_id = ? ORDER BY pp.name COLLATE NOCASE, pp.lms_user_id`).all(c.id);
     const completions = db.prepare(`SELECT x.id, x.module_id, k.name AS course, x.lms_user_id, pp.name AS person, pp.email, p.id AS pilot_id, p.name AS pilot,
       x.percent, x.completed_at, x.state, x.note, x.record_id, x.updated_at
       FROM lms_completions x LEFT JOIN lms_courses k ON k.connection_id = x.connection_id AND k.module_id = x.module_id

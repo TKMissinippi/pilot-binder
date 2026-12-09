@@ -933,6 +933,23 @@ describe('AeroStudies course links', () => {
   });
 });
 
+describe('AeroStudies people after an email change', () => {
+  it('drops an e-mail match when the pilot no longer uses that e-mail, and matches the new one', async () => {
+    const { t, aero, pilot, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: '2026-11-27T21:00:23.000Z', percent: 10 });
+    await connect(admin);
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare("SELECT pilot_id, matched_by FROM lms_people WHERE lms_user_id = '77'").get()).toEqual({ pilot_id: pilot.pid, matched_by: 'email' });
+    expect((await admin.post(`/api/users/${pilot.uid}/email`, { email: 'ann.new@x.ca' })).status).toBe(200);
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare("SELECT pilot_id, matched_by FROM lms_people WHERE lms_user_id = '77'").get()).toEqual({ pilot_id: null, matched_by: null });
+    aero.completions[0].email = 'ann.new@x.ca';
+    await admin.post('/api/integrations/aerostudies/sync');
+    expect(t.db.prepare("SELECT pilot_id, matched_by FROM lms_people WHERE lms_user_id = '77'").get()).toEqual({ pilot_id: pilot.pid, matched_by: 'email' });
+  });
+});
+
 describe('AeroStudies tables', () => {
   it('moves the old one-item links over, and runs again safely after the beta reset empties settings', async () => {
     const { t, aero, admin, item } = await setup();

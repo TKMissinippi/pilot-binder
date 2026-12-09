@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (admins can have their own training, Taiyo, 9 December)
+- **A binder for someone who already signs in.** Onboard pilot with the email an admin, chief pilot or training captain already signs in with now adds a binder to their account instead of refusing. They keep their access, see their own training, and can be matched to their AeroStudies profile. No invite is sent.
+- **The AeroStudies People list no longer jumps around.** Choosing a pilot moved that person to the bottom of the list, so it looked as if the choice hadn't saved. The list now stays in name order.
+
+### Added (change someone's sign-in email, Taiyo, 9 December)
+- **Change email** in a person's panel under Users. They keep their password, two-step, binder and history. Their other sessions end, both addresses get a notice, and a Microsoft sign-in links again at the new address.
+- **AeroStudies follows the change.** A person matched to a pilot by e-mail is matched again by the new e-mail at the next sync, and an e-mail the pilot no longer uses stops matching. Courses already started carry on.
+
 ### Fixed (withdrawing a course in AeroStudies, Taiyo, 9 December)
 - **Withdraw didn't reach AeroStudies** ("The withdraws field is required"). AeroStudies wants a list of what to withdraw, which its documentation doesn't show. The binder now sends it, so withdrawing an enrolment takes the course away in Ascent too.
 
