@@ -43,6 +43,9 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   for each aircraft's MEL) is filed against the ones on the pilot's requirements; if the pilot holds none of them it
   waits, and says so. When several courses count for one item, Start the course gives the newest (AeroStudies'
   `date_created`, then the higher course number).
+- **Opening a course:** Start the course assigns it (`/training/assign`) and sends the pilot to the one-time sign-in
+  link AeroStudies makes for them (`/users/generateOtp`, fresh each time, never stored). It signs them in to Ascent,
+  where the assigned course is listed. Without one, Ascent's sign-in page.
 - **Suggested links:** uploading the Training Master on the AeroStudies page reads its "Online vs off-line" sheet
   (Required item, and the AeroStudies module columns) and suggests each course-to-item link it names; a module name
   matches the published course of the same name, or if there is none, its other versions (year, length and
