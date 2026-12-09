@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (fill in check forms with no signal on a PDF, Taiyo, 9 December)
+- **Fill a check form in any PDF app, with no signal, and import it later.** The in-app offline mode only worked if the forms had been saved on the iPad beforehand with a PIN, and the app itself had to be stored on the iPad first, which often hadn't happened, so with no connection it wouldn't even open. Now, with signal, open the pilot's **Check form**, pick the form and press **Download to fill in with no signal**. You get a PDF of the company's own form with the pilot's details already filled in. Fill it in and sign it in Adobe Acrobat Reader or the Files app, anywhere, and save it. Back with signal, press **Import a filled-in PDF** (on the pilot's check form page or on Offline forms). The answers and signatures are read back onto the form on screen and **Validate** checks them before anything is filed. A form for another pilot opens that pilot's page by itself.
+- **Filed once, with an honest record.** The record says the form was filled in on a downloaded PDF, when it was filled in and when it was imported. Importing the same file twice files it once. Each download is in the audit log. A PDF that did not come from PTR, or one saved as a flattened copy, is refused with what to do instead.
+
 ### Fixed (Start the course opens the course, Taiyo, 9 December)
 - **Start the course signed pilots in but left them on Ascent's home page.** The one-time sign-in link now sends them straight on to the course's own page (ascent.aerostudies.com/student/learn/<course>).
 
