@@ -52,7 +52,8 @@ test('the admin fills in the office boxes on the form in the approval queue, the
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.goto('/approvals');
-  await page.getByRole('button', { name: new RegExp(`Alex Gauthier · ${item.name}`) }).first().click();
+  // The newest of this pilot's rows for the item (earlier tests leave forms of their own in the queue).
+  await page.getByRole('button', { name: new RegExp(`Alex Gauthier · ${item.name}`) }).last().click();
   const onPage = page.getByTestId('office-on-page');
   await expect(onPage.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
   const initials = onPage.getByLabel('Entered in PTR: initials', { exact: true });
