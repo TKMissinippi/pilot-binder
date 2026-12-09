@@ -194,7 +194,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   // The binder's sections, in the company's order; the Archive after them, as in the binder.
   const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
   const loose = o.withDocuments ? (db.prepare(`SELECT d.id, d.filename, d.created_at, d.section_id FROM documents d WHERE d.pilot_id = ?
-    AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.created_at DESC, d.id DESC`).all(pilotId) as { id: number; filename: string; created_at: string; section_id: number | null }[])
+    AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.created_at DESC, d.id DESC`).all(pilotId) as { id: number; filename: string; created_at: string; section_id: number | null }[])
     .filter((x) => !underItem.has(x.id) && mayOpenDocument(db, ctx.policy, o.actor, x.id)) : [];
   const groups: Group[] = sections.map((s) => ({
     key: s.num, num: s.num, title: `${s.num}  ${s.name}`,

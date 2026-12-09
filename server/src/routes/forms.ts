@@ -9,10 +9,11 @@ import { requireActor } from '../app.js';
 import { audit } from '../security/audit.js';
 import { nowIso } from '../db/db.js';
 import {
-  FieldDef, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
+  FieldDef, isOffice, validateFormData, resultField, formResult, hasOwnResult, dateField, decodeSignature, gradeOptions, putFormFile, getFormFile, checkFields, publishTemplate,
   type TemplateRow, type VersionRow, type Signer,
 } from '../lib/forms.js';
 import { fillablePdf } from '../lib/formFillable.js';
+import { printForm, signersOf, hasOfficeBoxes } from '../lib/formOffice.js';
 import { readFormPdf, sanitizeFormPdf, MAX_FORM_PDF, MAX_FORM_FIELDS, FormPdfError } from '../lib/formPdf.js';
 import { checkPages, coverageProblems, softPages, sameBox, type PageSeen, type Review as PageReviews } from '../lib/formCoverage.js';
 import { brandFor } from '../lib/branding.js';
@@ -211,7 +212,7 @@ export async function formRoutes(app: FastifyInstance) {
     const used = new Set<string>();
     const merged: FieldDef[] = f.fields.map((n) => {
       const o = byPdf.get(pdfId(n));
-      const keep = o ? { ...n, key: o.key, label: o.label, required: o.required, bind: o.bind, signer: o.signer ?? n.signer, ...(o.type === n.type || (n.type === 'text' && ['date', 'textarea'].includes(o.type)) ? { type: o.type } : {}) } : n;
+      const keep = o ? { ...n, key: o.key, label: o.label, required: o.required, bind: o.bind, signer: o.signer ?? n.signer, step: o.step ?? n.step, ...(o.type === n.type || (n.type === 'text' && ['date', 'textarea'].includes(o.type)) ? { type: o.type } : {}) } : n;
       if (used.has(keep.key)) keep.key = `${keep.key.slice(0, 34)}_${used.size}`;
       used.add(keep.key);
       return keep;
@@ -349,7 +350,7 @@ export async function formRoutes(app: FastifyInstance) {
       'pilot.base': full || !MASKED_FIELDS.has('base') ? prof.base ?? '' : '', 'examiner.name': a.name, today: today(),
     };
     const out: Record<string, string> = {};
-    for (const f of fields) if (f.bind && value[f.bind]) out[f.key] = value[f.bind];
+    for (const f of fields) if (f.bind && value[f.bind] && !isOffice(f)) out[f.key] = value[f.bind]; // office boxes: at approval
     return out;
   }
 
@@ -459,18 +460,9 @@ export async function formRoutes(app: FastifyInstance) {
     if (!result) throw new HttpError(400, rf ? `${rf.label}: choose a pass or a fail` : own ? 'Tick Passed or Failed' : 'Choose the result');
     const itemId: number | null = data.itemId ?? t.item_id ?? null;
     if (result === 'pass' && itemId == null) throw new HttpError(400, 'Choose which binder item this check renews.');
-    const pilot = db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string };
-    const signers: Signer[] = liveSignatures(db, sub.id).map((x) => ({
-      step: x.step, stepName: wf.steps[x.step]?.name ?? `Step ${x.step + 1}`, candidate: !!x.candidate, name: x.name, at: x.signed_at,
-      png: decryptBuffer(key, Buffer.from(x.png_enc, 'base64')),
-      how: x.role !== 'outside' ? undefined : x.invite_id
-        ? `outside signer, ${x.email}, by emailed link and code`
-        : `outside signer${x.email ? `, ${x.email}` : ''}, in person, witnessed by ${(db.prepare('SELECT name FROM users WHERE id = ?').get(x.witness_id) as { name: string } | undefined)?.name ?? 'staff'}`,
-    }));
+    const signers: Signer[] = signersOf(db, key, sub.id, wf);
     const answers = Object.fromEntries(fields.map((f) => [f.key, data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
-    const pdf = t.pdf_sha256
-      ? await offthread('fillFormPdf', { original: getFormFile(db, key, t.pdf_sha256)!.pdf, template: t.name, version: t.version, pilot: pilot.name, completedOn, result, fields, data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) })
-      : await offthread('renderFormPdf', { template: t.name, pilot: pilot.name, completedOn, result, fields: fields.filter((f) => f.type !== 'signature'), data: answers, signers, brand: brandFor(db, ctx.cfg.dataDir) });
+    const pdf = await printForm(db, key, ctx.cfg.dataDir, { sub, t, wf, completedOn, result, answers });
     if (itemId != null && result === 'pass') previewExpiry(db, key, { pilotId: sub.pilot_id, itemId, completedOn });
     const sectionId = itemId ? (db.prepare('SELECT section_id FROM training_items WHERE id = ?').get(itemId) as any).section_id : null;
     const starter = db.prepare('SELECT id, name FROM users WHERE id = ?').get(sub.created_by) as { id: number; name: string };
@@ -488,7 +480,8 @@ export async function formRoutes(app: FastifyInstance) {
         db.prepare('UPDATE form_submissions SET record_id = ? WHERE id = ?').run(r.id, sub.id);
         // The countersignature is the second person's check: it approves the record if that person may approve it.
         const c = { pilotId: sub.pilot_id, itemId: itemId!, record: { entered_by: starter.id, pilot_id: sub.pilot_id } };
-        if (a && wf.steps.length > 1 && a.id !== starter.id && ctx.policy.can(a, 'record.approve', c)) {
+        // Not when the form has office boxes: they are filled in by whoever approves it in the approval queue.
+        if (a && wf.steps.length > 1 && a.id !== starter.id && !hasOfficeBoxes(fields) && ctx.policy.can(a, 'record.approve', c)) {
           decideRecord(db, r.id, a.id, true, `Countersigned on the form (step ${wf.steps.length}, ${wf.steps[wf.steps.length - 1].name}).`);
           approved = true;
         }

@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (office boxes filled in at approval, Taiyo, 9 December)
+- **The office can fill in its own boxes on a form while approving it**, such as "Record entered into training records: initials, dated". On a form template, set a box's **Filled in by** to **The office, at approval**. Boxes the PDF calls PTR, office use or training records are set that way by themselves. The examiner's tablet leaves these boxes empty and greyed out.
+- In the **Approval queue**, the form opens as the real page with those boxes highlighted, and today's date and the approver's initials are already in them. Change them if needed (it works on an iPad, in full screen too), then **Fill in and approve**. The filed form has them printed in their boxes, and its signing record says who filled them in and when. The copy that was sent is kept, and the audit log lists what was filled in.
+- A form with office boxes always waits in the approval queue, even after a countersignature. It can't be approved in a batch, because its boxes need filling in.
+
 ### Fixed (Start the course never reached Ascent, Taiyo, 9 December)
 - **Courses started from the binder never appeared on the pilot's training in Ascent**, so Ascent showed "An error occurred" or an empty training list. AeroStudies wants the course named differently from what its guide says, and it answered the binder's requests with a list of what was wrong but no error, which the binder read as "done" and "0%". The binder now names the course both ways, and treats that kind of answer as a refusal and shows AeroStudies' words.
 - **Courses already showing "Taking it" are assigned again by themselves** at the next check, to the same person, so nobody has to withdraw and start over. If AeroStudies refuses, the enrolment says what it answered.

@@ -433,6 +433,9 @@ textarea.fp-box { resize: none; padding-top: .1em; }
 select.fp-box { -webkit-appearance: none; appearance: none; }
 .fp-box.bound { background: rgba(5, 96, 58, .07); box-shadow: inset 0 0 0 1px rgba(5, 96, 58, .3); }
 .fp-box.later { background: repeating-linear-gradient(45deg, rgba(0, 0, 0, .05) 0 4px, transparent 4px 8px); box-shadow: none; }
+/* Office boxes: striped amber while the form is filled in; a solid amber box for the approver to fill in. */
+.fp-box.later.office { background: repeating-linear-gradient(45deg, rgba(180, 110, 0, .12) 0 4px, transparent 4px 8px); }
+.fp-box.office:not(.later) { background: rgba(255, 196, 0, .16); box-shadow: inset 0 0 0 1.5px rgba(180, 110, 0, .7); }
 .fp-box.err { background: rgba(180, 35, 24, .16); box-shadow: 0 0 0 2px var(--bad); }
 .fp-check { -webkit-appearance: none; appearance: none; border: 1px solid rgba(36, 87, 197, .7); cursor: pointer; }
 .fp-check:checked { background: #0F2233 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-5' stroke='white' fill='none' stroke-width='1.6'/%3E%3C/svg%3E") center / 85% no-repeat; }

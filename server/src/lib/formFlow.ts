@@ -9,6 +9,7 @@ import type { DB } from '../db/db.js';
 import { hatFor, type Actor, type Policy } from '../security/permissions.js';
 import { pilotEffectiveTags } from './tags.js';
 import type { FieldDef } from './forms.js';
+import { isOffice } from './formRules.js';
 
 const SIGN_ROLES = ['admin', 'chief_pilot', 'training_captain'] as const;
 const VIEW_ROLES = ['admin', 'chief_pilot', 'training_captain', 'auditor'] as const;
@@ -49,7 +50,7 @@ export function checkWorkflow(db: DB, wf: Workflow, fields: FieldDef[]): string[
     if (s.who.outside && (staff || s.who.candidate)) out.push(`Step ${i + 1} (${s.name}): an outside person's step is theirs alone.`);
     if (i === 0 && !staff) out.push('Step 1 is started by staff (an examiner): choose a role, tag or person for it.');
   });
-  for (const f of fields) if (stepOf(f) >= wf.steps.length) out.push(`${f.label}: it belongs to step ${stepOf(f) + 1}, which does not exist.`);
+  for (const f of fields) if (!isOffice(f) && stepOf(f) >= wf.steps.length) out.push(`${f.label}: it belongs to step ${stepOf(f) + 1}, which does not exist.`);
   const allTags = [...wf.steps.flatMap((s) => s.who.tags), ...wf.view.tags];
   for (const t of new Set(allTags)) if (!db.prepare('SELECT 1 FROM tags WHERE id = ?').get(t)) out.push(`A tag chosen for this form no longer exists (id ${t}).`);
   const allUsers = [...wf.steps.flatMap((s) => s.who.users), ...wf.view.users];
@@ -118,7 +119,7 @@ export function mayView(db: DB, a: Actor, wf: Workflow & { legacy?: true }): boo
 /** The workflow of the form a document was filed from, if it was filed from a form. */
 export function formOfDocument(db: DB, documentId: number) {
   const r = db.prepare(`SELECT v.workflow FROM form_submissions s JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version
-    WHERE s.document_id = ?`).get(documentId) as { workflow: string | null } | undefined;
+    WHERE s.document_id = ? OR s.sent_document_id = ?`).get(documentId, documentId) as { workflow: string | null } | undefined;
   return r ? workflowOf(r.workflow) : null;
 }
 /** Whether this person may open a document, as far as the form it came from is concerned (the binder's own rules apply too). */

@@ -81,7 +81,8 @@ export interface FormField {
   // A radio button of the PDF (pdfOption), or a field the PDF shows in more than one place (copyOf: the box it repeats).
   pdfOption?: string; pdfWidget?: number; copyOf?: string;
   pdfName?: string; place?: { page: number; x: number; y: number; w: number; h: number };
-  bind?: 'pilot.name' | 'pilot.licenceType' | 'pilot.licenceNumber' | 'pilot.base' | 'examiner.name' | 'today'; signer?: 'examiner' | 'candidate';
+  bind?: 'pilot.name' | 'pilot.licenceType' | 'pilot.licenceNumber' | 'pilot.base' | 'examiner.name' | 'today' | 'approver.name' | 'approver.initials'; signer?: 'examiner' | 'candidate';
+  // The sign-off step that fills it in (0 = the first). OFFICE_STEP (5): an office box, filled in at approval.
   step?: number;
   // Rules for Validate (server/src/lib/formRules.ts).
   format?: import('../../server/src/lib/formRules').FormatName; pattern?: string; patternHint?: string; notFuture?: boolean; after?: string;
