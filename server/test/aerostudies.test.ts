@@ -581,7 +581,7 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     const got = await a.assignTraining({ accessToken: 'A' }, { emails: ['old@x.ca', 'ann@x.ca'], moduleId: '501' });
     // Assigning makes no sign-in link: that is asked for apart, only when the pilot opens the course.
     expect(seen.map((x) => x.url.replace('https://api.example.test/api', ''))).toEqual(['/users/getByEmail', '/users/getByEmail', '/training/assign']);
-    expect(seen[2].body).toEqual({ userId: 41, trainingId: 501, moduleId: 501 });
+    expect(seen[2].body).toMatchObject({ userId: 41, trainingId: 501, moduleId: 501 });
     expect(got).toMatchObject({ userId: '41', already: false });
     // AeroStudies' one-time sign-in link for that person (made https), fresh each time the pilot opens it.
     // Signs them in and opens the course itself: the redirect is Ascent's course page, base64, as AeroStudies' example.
@@ -594,7 +594,7 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     // A person the binder already knows is assigned by their id, with no look-up by e-mail.
     seen.length = 0;
     await a.assignTraining({ accessToken: 'A' }, { userId: '77', emails: ['ann@x.ca'], moduleId: '501' });
-    expect(seen.map((x) => [x.url.replace('https://api.example.test/api', ''), x.body])).toEqual([['/training/assign', { userId: 77, trainingId: 501, moduleId: 501 }]]);
+    expect(seen.map((x) => [x.url.replace('https://api.example.test/api', ''), x.body])).toEqual([['/training/assign', expect.objectContaining({ userId: 77, trainingId: 501, moduleId: 501 })]]);
     expect(await a.trainingProgress({ accessToken: 'A' }, got.token)).toEqual({ complete: true, percent: 100, completedAt: '2026-12-08T17:30:00.000Z' });
     expect(seen.at(-1)!.body).toEqual({ userId: 41, trainingId: 501, moduleId: 501 });
     await expect(a.assignTraining({ accessToken: 'A' }, { emails: ['nobody@x.ca'], moduleId: '501' })).rejects.toThrow(/Nobody in AeroStudies uses nobody@x.ca/);
@@ -611,7 +611,7 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     const a = httpAdapter(cfg, r.f);
     const got = await a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' });
     // The course goes under both names: the guide says trainingId, /training/progress asks for moduleId.
-    expect(r.seen[0].body).toEqual({ userId: 41, trainingId: 73224, moduleId: 73224 });
+    expect(r.seen[0].body).toMatchObject({ userId: 41, trainingId: 73224, moduleId: 73224 });
     expect(opened(await a.signInLink({ accessToken: 'A' }, got.token))).toBe('https://ascent.example.test/student/learn/31033');
     expect(a.setup().said.assign).toBe('success');
 
@@ -645,6 +645,29 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     expect(await a.listPeople({ accessToken: 'A' })).toHaveLength(1); // a read: tried again
     await expect(a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).rejects.toThrow(/answered 502/);
     expect(down.seen.filter((x) => x.url.endsWith('/training/assign'))).toHaveLength(1); // a change: sent once
+  });
+
+  it('assigns with the assignments list AeroStudies asks for, trying the next shape only when a field is refused', async () => {
+    // As on the beta: 200, no status, only what is wrong with each field.
+    const strict = recorder((s) => Array.isArray(s.body.assignments) && typeof s.body.assignments[0] === 'number' ? json({ status: 'success', data: true }) : json(Array.isArray(s.body.assignments) ? { 'assignments.0': ['The assignments.0 field must be an integer.'] } : { assignments: ['The assignments field is required.'] }));
+    const got = await httpAdapter(cfg, strict.f).assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' });
+    expect(got).toMatchObject({ userId: '41', already: false });
+    expect(strict.seen.map((x) => x.body)).toEqual([
+      { userId: 41, trainingId: 501, moduleId: 501, assignments: [{ userId: 41, trainingId: 501, moduleId: 501, courseId: 501 }] },
+      { userId: 41, trainingId: 501, moduleId: 501, assignments: [501] },
+    ]);
+    // The first shape is taken: one call, one assignment.
+    const easy = recorder(() => json({ status: 'success', data: null }));
+    await httpAdapter(cfg, easy.f).assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' });
+    expect(easy.seen).toHaveLength(1);
+    // None taken: the answer about the list itself is the one shown.
+    const never = recorder((s) => json(Array.isArray(s.body.assignments) && typeof s.body.assignments[0] === 'object' ? { 'assignments.0.module': ['The assignments.0.module field is required.'] } : { assignments: ['The assignments field is required.'] }));
+    await expect(httpAdapter(cfg, never.f).assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).rejects.toThrow(/assignments\.0\.module field is required/);
+    expect(never.seen).toHaveLength(3);
+    // Any other refusal stops at once: an assignment is never repeated after an answer that may have gone through.
+    const down = recorder(() => json({ status: 'error', message: 'Server error' }, 500));
+    await expect(httpAdapter(cfg, down.f).assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).rejects.toThrow(/Server error/);
+    expect(down.seen).toHaveLength(1);
   });
 
   it('withdraws with the withdraws list AeroStudies asks for, trying the next shape only on a 422', async () => {

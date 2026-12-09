@@ -54,6 +54,10 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 - **Naming the course:** the guide names the course `trainingId` in the Training calls, but `/training/progress`
   answers `{ "moduleId": ["The module id field is required."] }` to that, with HTTP 200 and no status (seen on the
   beta, 9 December 2026). So every Training call sends the course as both `moduleId` and `trainingId`.
+- **Assigning:** `/training/assign` answers "The assignments field is required." to the guide's
+  `{ userId, trainingId }` (beta, 9 December 2026), as `/training/withdraw` wants a `withdraws` list. So the binder
+  sends `assignments: [{ userId, moduleId, trainingId, courseId }]` as well, then `assignments: [<module id>]`, then
+  the documented body, moving on only when AeroStudies says a field is missing or wrong (nothing was assigned).
 - **Refusals:** AeroStudies' errors are `{ status: "error", error, message, errors }`, and some come back as HTTP 200
   with `status: "failed"` and the reasons under `data`, or with nothing but the reasons by field and no status at all. Either is treated as a refusal whatever the HTTP code, and the
   page shows AeroStudies' own words. "Too many requests" (429; the limit is 600 a minute) is tried once more; a

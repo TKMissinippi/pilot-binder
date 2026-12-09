@@ -347,6 +347,21 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; }
     return page;
   }
+  /** Assigns one course to one person. The guide shows { userId, trainingId }, but AeroStudies answers "The
+   *  assignments field is required." to that (beta, 9 December 2026), as it wants a "withdraws" list for a withdrawal.
+   *  So the list is sent too: first with the course under each name it may be read by, then as bare course ids, and
+   *  the documented body last. Only a 422 (a field missing or the wrong shape: nothing was assigned) moves on to the
+   *  next; if none is taken, the answer that says most about the list is the one passed on. */
+  async function assign(c: Course, t: AeroTokens): Promise<any> {
+    const refusals: AeroError[] = [];
+    for (const body of [{ ...c, assignments: [{ ...c, courseId: c.moduleId }] }, { ...c, assignments: [c.moduleId] }, c]) {
+      try { return await api('assign', body, t); } catch (e) {
+        if (!(e instanceof AeroError) || e.expired || e.status !== 422) throw e;
+        refusals.push(e);
+      }
+    }
+    throw refusals.find((e) => /assignments\.\d/.test(e.message)) ?? refusals[refusals.length - 1];
+  }
   const WRITES: (keyof Paths)[] = ['assign', 'withdraw'];
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
     const tried: string[] = [];
@@ -474,7 +489,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       if (id == null) throw new AeroError(`Nobody in AeroStudies uses ${o.emails.join(' or ')}. Add this pilot in Ascent (or correct their e-mail in the binder) first.`, 404);
       let already = false;
       let learn: string | null = null;
-      try { learn = learnPathIn(await api('assign', course(String(id), o.moduleId), t)); } catch (e) {
+      try { learn = learnPathIn(await assign(course(String(id), o.moduleId), t)); } catch (e) {
         // Already assigned in AeroStudies (by the office, or its Auto Recurrent): carry on with that assignment. Only
         // when AeroStudies itself says so about the assignment, never for any other refusal.
         if (!(e instanceof AeroError) || e.expired || !e.answered || !/already\s+(been\s+)?(assigned|enrolled|enroled)|already\s+(has|have|in)\b|is\s+already\b/i.test(e.message)) throw e;

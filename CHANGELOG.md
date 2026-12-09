@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (Start the course: "The assignments field is required", Taiyo, 9 December)
+- **Start the course was refused by AeroStudies** with "The assignments field is required." AeroStudies wants the course inside a list, which its guide doesn't show (the same as for withdrawing). The binder now sends that list.
+
 ### Added (office boxes filled in at approval, Taiyo, 9 December)
 - **The office can fill in its own boxes on a form while approving it**, such as "Record entered into training records: initials, dated". On a form template, set a box's **Filled in by** to **The office, at approval**. Boxes the PDF calls PTR, office use or training records are set that way by themselves. The examiner's tablet leaves these boxes empty and greyed out.
 - In the **Approval queue**, the form opens as the real page with those boxes highlighted, and today's date and the approver's initials are already in them. Change them if needed (it works on an iPad, in full screen too), then **Fill in and approve**. The filed form has them printed in their boxes, and its signing record says who filled them in and when. The copy that was sent is kept, and the audit log lists what was filled in.
