@@ -6,6 +6,7 @@ import { getSettings } from './settings.js';
 import { syncAllPilots } from './assignment.js';
 
 export const AEROMED_PILOT_2026 = 'Aeromedical licence – Pilot 2026';
+export const CRM_CERTIFICATE = 'CRM certificate', CRM_ANNUAL = 'CRM certificate – annual syllabus', CRM_INITIAL = 'CRM certificate – initial syllabus';
 
 const UPDATES: { key: string; reason: string; run: (db: DB) => void }[] = [
   {
@@ -29,6 +30,29 @@ const UPDATES: { key: string; reason: string; run: (db: DB) => void }[] = [
         const ins = db.prepare('INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name = ?');
         for (const p of POSITION_TAGS) ins.run(old.id, p.name);
       }
+    },
+  },
+  {
+    // Taiyo, 8 Dec 2026: one CRM item. The hire checklist has one CRM Certificate line, and the AeroStudies courses
+    // run as one loop (CRM-Initial, CRM-1st year, CRM-2nd year, each 12 months), so the initial syllabus comes round
+    // every 36 months inside it. The annual item becomes "CRM certificate" (12 months) and keeps its records. The
+    // initial-syllabus item is switched off: its records stay on it as history and are not moved, because their
+    // 36-month dates would be wrong on a 12-month item. Its AeroStudies courses move to the one item.
+    key: 'catalog.update.one-crm-certificate',
+    reason: 'One CRM certificate item (12 months) instead of initial and annual syllabus',
+    run(db) {
+      const id = (name: string) => (db.prepare('SELECT id FROM training_items WHERE name = ?').get(name) as { id: number } | undefined)?.id;
+      const annual = id(CRM_ANNUAL), initial = id(CRM_INITIAL);
+      if (annual && !id(CRM_CERTIFICATE)) db.prepare('UPDATE training_items SET name = ? WHERE id = ?').run(CRM_CERTIFICATE, annual);
+      const one = id(CRM_CERTIFICATE);
+      if (!one || !initial) return;
+      db.prepare('UPDATE training_items SET active = 0 WHERE id = ?').run(initial);
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_course_items'").get()) return;
+      const cols = (db.prepare("SELECT name FROM pragma_table_info('lms_course_items')").all() as { name: string }[]).map((c) => c.name);
+      // The initial item's first course (CRM-Initial) is the first of the one item.
+      if (cols.includes('first') && db.prepare('SELECT 1 FROM lms_course_items WHERE item_id = ? AND first = 1').get(initial)) db.prepare('UPDATE lms_course_items SET first = 0 WHERE item_id = ?').run(one);
+      db.prepare('UPDATE OR IGNORE lms_course_items SET item_id = ? WHERE item_id = ?').run(one, initial);
+      db.prepare('DELETE FROM lms_course_items WHERE item_id = ?').run(initial);
     },
   },
 ];

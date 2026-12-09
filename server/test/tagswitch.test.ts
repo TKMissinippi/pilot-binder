@@ -75,7 +75,7 @@ describe('tag switches keep what the pilot holds (every pair of tag sets)', () =
       holdEverything(w, pid);
       const before = active(w, pid);
       // One pending record on an item every position shares, one on an item only this fleet has, and one N/A mark.
-      const shared = w.item('CRM certificate – annual syllabus');
+      const shared = w.item('CRM certificate');
       const own = [...before].find((id) => !requiredItemIds(w.db, pid, tagIdsFor(w, ['C550 Proline F/O'])).has(id) || !requiredItemIds(w.db, pid, tagIdsFor(w, ['BE20 F/O'])).has(id))!;
       const pendShared = createRecord(w.db, KEY, { pilotId: pid, itemId: shared, completedOn: '2026-11-30' }, w.clerk).id;
       const pendOwn = createRecord(w.db, KEY, { pilotId: pid, itemId: own, completedOn: '2026-11-30' }, w.clerk).id;
@@ -133,22 +133,22 @@ describe('tag switches keep what the pilot holds (every pair of tag sets)', () =
 
 describe('named switches (counts from the Training Master)', () => {
   const S: [string, string[], string[], number, number, number][] = [
-    ['S1 King Air captain to C550 Garmin F/O', ['BE20 Captain'], ['C550 Garmin F/O'], 51, 16, 17],
-    ['S2 with Medevac kept', ['BE20 Captain', 'Medevac'], ['C550 Garmin F/O', 'Medevac'], 60, 16, 17],
-    ['S3 Medevac removed', ['BE20 Captain', 'Medevac'], ['C550 Garmin F/O'], 51, 16, 26],
-    ['S4 right seat, captain to F/O', ['BE20 Captain', 'Right seat'], ['C550 Garmin F/O', 'Right seat'], 51, 16, 18],
-    ['S5 right seat, captain to captain', ['BE20 Captain', 'Right seat'], ['C550 Garmin Captain', 'Right seat'], 51, 17, 18],
-    ['S6 seat change', ['BE20 Captain'], ['BE20 F/O'], 68, 0, 0],
-    ['S7 seat change with right seat', ['BE20 Captain', 'Right seat'], ['BE20 F/O', 'Right seat'], 68, 0, 1],
-    ['S8 avionics change', ['C550 Garmin Captain', 'Right seat'], ['C550 Proline Captain', 'Right seat'], 68, 0, 0],
-    ['S9 to Caravan captain', ['BE20 Captain'], ['C208B Captain'], 53, 15, 15],
-    ['S10 Caravan captain to King Air F/O', ['C208B Captain'], ['BE20 F/O'], 53, 15, 15],
-    ['S11 jet captain to Caravan F/O', ['C550 Proline Captain'], ['C208B F/O'], 51, 17, 16],
-    ['S12 add a second position, other seat', ['BE20 Captain'], ['BE20 Captain', 'C550 Garmin F/O'], 68, 16, 0],
-    ['S13 drop the first position', ['BE20 Captain', 'C550 Garmin F/O'], ['C550 Garmin F/O'], 67, 0, 17],
-    ['S15 Medevac removed only', ['BE20 Captain', 'Medevac'], ['BE20 Captain'], 68, 0, 9],
-    ['S16 Medevac added', ['C550 Garmin F/O'], ['C550 Garmin F/O', 'Medevac'], 67, 9, 0],
-    ['S17 every tag removed', ['BE20 Captain'], [], 0, 0, 68],
+    ['S1 King Air captain to C550 Garmin F/O', ['BE20 Captain'], ['C550 Garmin F/O'], 50, 16, 17],
+    ['S2 with Medevac kept', ['BE20 Captain', 'Medevac'], ['C550 Garmin F/O', 'Medevac'], 59, 16, 17],
+    ['S3 Medevac removed', ['BE20 Captain', 'Medevac'], ['C550 Garmin F/O'], 50, 16, 26],
+    ['S4 right seat, captain to F/O', ['BE20 Captain', 'Right seat'], ['C550 Garmin F/O', 'Right seat'], 50, 16, 18],
+    ['S5 right seat, captain to captain', ['BE20 Captain', 'Right seat'], ['C550 Garmin Captain', 'Right seat'], 50, 17, 18],
+    ['S6 seat change', ['BE20 Captain'], ['BE20 F/O'], 67, 0, 0],
+    ['S7 seat change with right seat', ['BE20 Captain', 'Right seat'], ['BE20 F/O', 'Right seat'], 67, 0, 1],
+    ['S8 avionics change', ['C550 Garmin Captain', 'Right seat'], ['C550 Proline Captain', 'Right seat'], 67, 0, 0],
+    ['S9 to Caravan captain', ['BE20 Captain'], ['C208B Captain'], 52, 15, 15],
+    ['S10 Caravan captain to King Air F/O', ['C208B Captain'], ['BE20 F/O'], 52, 15, 15],
+    ['S11 jet captain to Caravan F/O', ['C550 Proline Captain'], ['C208B F/O'], 50, 17, 16],
+    ['S12 add a second position, other seat', ['BE20 Captain'], ['BE20 Captain', 'C550 Garmin F/O'], 67, 16, 0],
+    ['S13 drop the first position', ['BE20 Captain', 'C550 Garmin F/O'], ['C550 Garmin F/O'], 66, 0, 17],
+    ['S15 Medevac removed only', ['BE20 Captain', 'Medevac'], ['BE20 Captain'], 67, 0, 9],
+    ['S16 Medevac added', ['C550 Garmin F/O'], ['C550 Garmin F/O', 'Medevac'], 66, 9, 0],
+    ['S17 every tag removed', ['BE20 Captain'], [], 0, 0, 67],
   ];
   for (const [name, A, B, stay, added, gone] of S) {
     it(name, () => {
@@ -229,7 +229,7 @@ describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', ()
     const to = ids(t, ['C550 Garmin', 'F/O', 'Medevac']);
     const pv = (await a.post(`/api/pilots/${p.pid}/tags/switch-preview`, { tagIds: to })).body;
     expect(pv).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], extrasAdded: [], extrasRemoved: [], reason: 'Tags changed: BE20 Captain to C550 Garmin F/O' });
-    expect(pv.stays.count).toBe(60);
+    expect(pv.stays.count).toBe(59);
     expect(pv.added).toHaveLength(16);
     expect(pv.added.find((x: any) => x.itemName === 'C550 Technical Ground School')).toMatchObject({ holds: 'expired', expiresOn: expect.any(String) });
     expect(pv.added.filter((x: any) => x.holds === 'none')).toHaveLength(15);
@@ -240,13 +240,13 @@ describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', ()
 
     const put = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: to, positions: ['C550 Garmin F/O'] });
     expect(put.status).toBe(200);
-    expect(put.body.summary).toMatchObject({ stays: { count: 60 }, reason: pv.reason });
+    expect(put.body.summary).toMatchObject({ stays: { count: 59 }, reason: pv.reason });
     const b = (await a.get(`/api/pilots/${p.pid}`)).body;
     const be20 = b.sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'BE20 Technical Ground School');
     expect(be20).toMatchObject({ assignment: 'archived', status: 'on_file', archivedReason: 'Tags changed: BE20 Captain to C550 Garmin F/O', record: { expiresOn: expect.any(String) } });
     expect(b.sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'Respirator')).toMatchObject({ assignment: 'active', status: 'current' });
     const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'pilot.tags_changed' ORDER BY id DESC").get() as { detail: string };
-    expect(JSON.parse(log.detail)).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], stay: 60, added: 16, archived: 17 });
+    expect(JSON.parse(log.detail)).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], stay: 59, added: 16, archived: 17 });
     // The pilot's own app keeps the BE20 record, read-only.
     const pilot = await t.login(p.email);
     const my = (await pilot.get('/api/my/binder')).body;

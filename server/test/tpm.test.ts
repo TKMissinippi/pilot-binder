@@ -91,8 +91,9 @@ const TPM: Record<string, [Rule, string]> = {
   'C550 Right Seat Conversion': R(12, '6.20 currency within every 12 months; 10.3 PIC only', { strict: true, fleets: ['C550'], all: ['Right seat'] }),
   'C208B Right Seat Conversion': R(12, '6.20 currency within every 12 months; 10.4 PIC only', { strict: true, fleets: ['C208B'], all: ['Right seat'] }),
   'CFIT course certificate': R(24, '10.1 CFIT Avoidance – Ground 24 months'),
-  'CRM certificate – initial syllabus': R(36, '10.1 CRM initial syllabus 36 months'),
-  'CRM certificate – annual syllabus': R(12, '10.1 CRM annual syllabus 12 months'),
+  // Taiyo, 8 Dec 2026: one CRM item, 12 months. The initial syllabus (10.1, 36 months) comes round every third year
+  // inside it: the AeroStudies loop is CRM-Initial, CRM-1st year, CRM-2nd year, 12 months each.
+  'CRM certificate': R(12, '10.1 CRM annual syllabus 12 months; initial syllabus every 36 months by the course loop'),
   // Taiyo, 30 Nov 2026: one course for every pilot, 12 months.
   'RNP-C, RNAV, UNS-1K & GTN650': R(12, 'Chief Pilot decision: all pilots, 12 months'),
 };

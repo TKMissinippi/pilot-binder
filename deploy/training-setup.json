@@ -3389,7 +3389,7 @@
    "alternates": []
   },
   {
-   "name": "CRM certificate – annual syllabus",
+   "name": "CRM certificate",
    "section": "23",
    "rule": "recurrent",
    "months": 12,
@@ -3405,36 +3405,6 @@
    "kind": "Company training",
    "validityRule": "12 months, to the end of the month",
    "sort": 2,
-   "anyTags": [
-    "BE20 Captain",
-    "BE20 F/O",
-    "C208B Captain",
-    "C208B F/O",
-    "C550 Garmin Captain",
-    "C550 Garmin F/O",
-    "C550 Proline Captain",
-    "C550 Proline F/O"
-   ],
-   "allTags": [],
-   "alternates": []
-  },
-  {
-   "name": "CRM certificate – initial syllabus",
-   "section": "23",
-   "rule": "recurrent",
-   "months": 36,
-   "strict": false,
-   "essential": true,
-   "personal": false,
-   "active": true,
-   "manualRef": null,
-   "notes": null,
-   "description": null,
-   "requiredFrom": null,
-   "suppliedBy": null,
-   "kind": "Company training",
-   "validityRule": "36 months, to the end of the month",
-   "sort": 3,
    "anyTags": [
     "BE20 Captain",
     "BE20 F/O",

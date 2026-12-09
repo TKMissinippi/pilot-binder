@@ -9,7 +9,7 @@ test('BE20: remove 1300 Differences, add TKS Training, review, save, Undo', asyn
   const items = (b: any) => b.sections.flatMap((s: any) => s.items);
   await page.goto('/requirements');
   await page.getByRole('navigation', { name: 'Tags' }).getByRole('button', { name: /^BE20\s*\d+$/ }).click();
-  await expect(page.getByTestId('scope-title')).toHaveText('BE20 requires 68 items');
+  await expect(page.getByTestId('scope-title')).toHaveText('BE20 requires 67 items');
   await page.getByLabel('Search items').fill('1300');
   await page.getByRole('checkbox', { name: 'BE20 requires 1300 Differences' }).uncheck();
   await page.getByRole('button', { name: /^Not required/ }).click();
