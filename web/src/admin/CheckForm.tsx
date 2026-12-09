@@ -183,6 +183,14 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       : 'Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
 
+  // Validate's list of what to fix: under the form, and at the top of it in full screen.
+  const toFix = <>
+    {problems && problems.length > 0 && <div className="fp-problems" role="alert" aria-label="What to fix">
+      <b style={{ color: 'var(--bad)' }}>{problems.length === 1 ? '1 thing to fix' : `${problems.length} things to fix`} before this can be sent</b>
+      <ol>{problems.map((p, i) => <li key={i}>{p.key ? <button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button> : <span className="small">{p.message}</span>}</li>)}</ol>
+    </div>}
+    {problems && problems.length === 0 && busy && <div className="flash ok" role="status">Everything checks out. Signing and sending…</div>}
+  </>;
   if (done) return <section className="card col"><div className="flash ok" data-testid="check-done">{done}</div><div className="row"><button className="btn primary" onClick={() => navigate(back)}>{kit ? 'Back to offline forms' : 'Back to binder'}</button></div></section>;
   return (
     <>
@@ -212,6 +220,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
             <FormPage url={offline ? offline.pdfs[`${tpl.id}@${tpl.version}`] ?? new ArrayBuffer(0) : `/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onPatch={patch}
               errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs} onSigned={signed} grades={t.data.grades} focus={focus}
               locked={busy} names={{ examiner: me.name, candidate: b.data.name }}
+              fullNotice={<>{(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}{toFix}</>}
               toolbar={<><button type="button" className="btn link small" onClick={() => setAsList(true)}>Fill in as a list</button>
                 <button type="button" className="btn primary" disabled={busy} onClick={validate}>{busy ? 'Sending…' : 'Validate'}</button></>} />
             {/* Boxes the form has no place for are filled in here, and printed on the signing record page. */}
@@ -248,11 +257,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
             {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
           </div>}
           {onPage ? <>
-            {problems && problems.length > 0 && <div className="fp-problems" role="alert" aria-label="What to fix">
-              <b style={{ color: 'var(--bad)' }}>{problems.length === 1 ? '1 thing to fix' : `${problems.length} things to fix`} before this can be sent</b>
-              <ol>{problems.map((p, i) => <li key={i}>{p.key ? <button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button> : <span className="small">{p.message}</span>}</li>)}</ol>
-            </div>}
-            {problems && problems.length === 0 && busy && <div className="flash ok" role="status">Everything checks out. Signing and sending…</div>}
+            {toFix}
             <div className="row"><button className="btn primary" disabled={busy} onClick={validate}>{busy ? (kit ? 'Saving…' : 'Sending…') : kit ? 'Validate and save to send later' : multi ? `Validate and send to ${steps[1]}` : 'Validate and send for approval'}</button>
               <span className="small muted">Checks every box on the form. If nothing is wrong, it is signed and locked, and {kit ? 'saved on this iPad until there is signal' : multi ? `sent to ${steps[1]} at once` : 'sent to the approval queue at once'}.</span></div>
           </> : <div className="row"><button className="btn primary" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : kit ? 'Sign and save to send later' : multi ? `Sign and send to ${steps[1]}` : 'Sign and file'}</button>

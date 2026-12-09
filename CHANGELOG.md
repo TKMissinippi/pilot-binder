@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (full screen for filling in a form, Taiyo, 9 December)
+- **Full screen** button above a form shown as the real page. The page then fills the whole screen (on a computer and an iPad the browser's bars go away too), so it is bigger and easier to read and fill in. Zoom, Validate and signing all work the same in full screen, and Validate's list of what to fix shows at the top. **Exit full screen** (or Esc) brings the page back as it was, with everything filled in kept.
+
 ### Fixed (Start the course opens the course, Taiyo, 9 December)
 - **Start the course signed pilots in but left them on Ascent's home page.** The one-time sign-in link now sends them straight on to the course's own page (ascent.aerostudies.com/student/learn/<course>).
 
