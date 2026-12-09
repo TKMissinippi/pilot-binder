@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (seeing why a course doesn't reach Ascent, Taiyo, 9 December)
+- **Technical details on the AeroStudies training page now shows what AeroStudies answered.** Start the course could be accepted by AeroStudies and still not appear on the pilot's training in Ascent, with nothing to show why. The box now lists AeroStudies' own words for each kind of call (e-mail addresses left out), so the cause can be read off the page.
+
 ### Fixed (documents no longer trap you on an iPad, Taiyo, 9 December)
 - **Opening a document on an iPad or phone keeps you in the app.** In the app added to the home screen, pressing **View**, **Open**, **View form**, **Audit pack** or the pilots' **View your document** opened the PDF over the whole window with no way back, so the only way out was to close the app. Documents now open in a viewer inside the app with a big **‹ Close** button at the top (Esc on a keyboard), every page shown one under the other, and **Save or share** for Save to Files, Mail, Print or AirDrop. This covers the binder, the library, the flip-through view, the approval queue (new **Open full screen** button under a PDF), back-scanning, form templates and the audit packs. On a computer with a mouse, these links still open a new tab or download as before.
 

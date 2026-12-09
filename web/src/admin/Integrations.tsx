@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { AeroCourses, type Course, type Plan, type Suggestion } from './AeroCourses';
 
-interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; syncMinutes?: number }
+interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; said?: Record<string, string>; syncMinutes?: number }
 interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number; tokens?: { kind: string; total: number; used: number; available: number }[] | null; tokens_at?: string | null }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
@@ -221,7 +221,8 @@ export function Integrations() {
               <div>AeroStudies address: <code>{setup.baseUrl}</code></div>
               <div>Return address registered with AeroStudies: <code>{setup.redirectUri}</code></div>
               {Object.keys(setup.found).length === 0 ? <div className="muted">No API calls answered yet since the server started.</div>
-                : Object.entries(setup.found).map(([k, v]) => <div key={k}>{k}: <code>{v}</code>{setup.shapes[k] && <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>Answer fields: {setup.shapes[k]}</div>}</div>)}
+                : Object.entries(setup.found).map(([k, v]) => <div key={k}>{k}: <code>{v}</code>{setup.said?.[k] && <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>AeroStudies said: {setup.said[k]}</div>}{setup.shapes[k] && <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>Answer fields: {setup.shapes[k]}</div>}</div>)}
+              {Object.entries(setup.said ?? {}).filter(([k]) => !setup.found[k]).map(([k, v]) => <div key={k}>{k}: <span className="tiny muted" style={{ overflowWrap: 'anywhere' }}>AeroStudies said: {v}</span></div>)}
             </div>
           </details>
           <div className="row between" style={{ borderTop: '1px solid var(--soft)', paddingTop: 12 }}>

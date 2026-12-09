@@ -617,6 +617,11 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     a = httpAdapter(cfg, r.f);
     got = await a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '73224' });
     expect(await a.signInLink({ accessToken: 'A' }, got.token)).toBe('https://ascent.aerostudies.com/main/auth/otp/one-time-41');
+    // AeroStudies' own words for each call are kept for Technical details, without anyone's e-mail.
+    expect(a.setup().said.assign).toBe('success');
+    const no = httpAdapter(cfg, recorder(() => json({ status: 'error', message: 'No training for ann@x.ca' }, 400)).f);
+    await expect(no.trainingProgress({ accessToken: 'A' }, got.token)).rejects.toThrow();
+    expect(no.setup().said.progress).toContain('No training for (e-mail)');
   });
 
   it('never takes a refusal for done: 200 with status "failed" is an error, and says what AeroStudies said', async () => {

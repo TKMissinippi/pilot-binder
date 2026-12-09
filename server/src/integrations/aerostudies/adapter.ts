@@ -43,7 +43,7 @@ export interface AeroCompletion {
 
 export interface AeroAdapter {
   /** What the server has been given (never the values themselves). */
-  setup(): { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; found: Record<string, string>; shapes: Record<string, string> };
+  setup(): { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; found: Record<string, string>; shapes: Record<string, string>; said: Record<string, string> };
   /** Asks for AeroStudies' callbacks too (sent to redirectUri); callbacks says whether AeroStudies took that. */
   register(o: { companyName: string; applicationName: string; redirectUri: string }): Promise<AeroClient & { callbacks?: boolean }>;
   authorizeUrl(client: AeroClient, redirectUri: string, state: string): string;
@@ -315,6 +315,10 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
   // The address that answered for each kind of call, and the field names it sent (never the values).
   const found: Record<string, string> = {};
   const shapes: Record<string, string> = {};
+  // AeroStudies' own words in its last answer to each kind of call (its status and message, or its refusal), with
+  // any e-mail address taken out: what to read when a call is accepted but nothing happens in Ascent.
+  const said: Record<string, string> = {};
+  const words = (v: string) => v.replace(/[^\s@<>"']+@[^\s@<>"']+/g, '(e-mail)').slice(0, 300);
   const join = (base: string, p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
   /** The course's own page in Ascent for this person, as AeroStudies names it: the one it named on assigning, else
    *  the one in its training link, its progress answer, or the person's training list. Null if it names none. */
@@ -368,10 +372,12 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
         const b = await call(url, body, t, WRITES.includes(kind) ? 'write' : 'read');
         found[kind] = url;
         shapes[kind] = describeShape(b).slice(0, 800);
+        said[kind] = words([b?.status, b?.message].filter((v) => typeof v === 'string' && v).join(': ') || 'no status or message');
         return b;
       } catch (e) {
         // Only a missing address moves on to the next one. "Not found" said by AeroStudies itself (no such person,
         // course not assigned) is its answer, and is passed on as it is.
+        if (e instanceof AeroError && e.answered) said[kind] = words(e.message);
         if (!(e instanceof AeroError) || e.expired || e.answered || ![404, 405].includes(e.status ?? 0) || found[kind]) throw e;
         tried.push(url);
       }
@@ -382,7 +388,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
   const pdfAt = async (d: any, ...names: string[]) => { const l = link(unwrap(d), ...names); return l ? fetchPdf(l, fetchFn) : null; };
 
   return {
-    setup: () => ({ apiIdSet: !!cfg.apiId, clientPreset: !!(cfg.clientId && cfg.clientSecret), baseUrl: cfg.baseUrl, found: { ...found }, shapes: { ...shapes } }),
+    setup: () => ({ apiIdSet: !!cfg.apiId, clientPreset: !!(cfg.clientId && cfg.clientSecret), baseUrl: cfg.baseUrl, found: { ...found }, shapes: { ...shapes }, said: { ...said } }),
     async register(o) {
       if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
       if (!cfg.apiId) throw new AeroError('The AeroStudies API Access ID has not been added to the server settings yet.');
