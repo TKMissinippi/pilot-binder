@@ -9,6 +9,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Start the course follows the plan.** A pilot who has never held the item (or lapsed past its rule) gets the first course. After that they get whatever comes after the course they last finished. Every course files against the one item.
 - **The Training Master sets the plans for you.** "Suggest links from the Training Master" now also reads the Auto Recurrent setup sheet and sets which course comes first and what follows each.
 - **Assign the next course automatically** (a new switch on the AeroStudies page, off until you turn it on). When something a pilot holds comes within the renewal window or has expired, the next course in its plan is assigned in AeroStudies by itself and shows in their app as started. Each assignment can use an AeroStudies token.
+### Fixed (Start the course, Taiyo, 9 December)
+- **Start the course answered "Not found" for every course.** The pilot app sent the request to a wrong address (/api twice), so it never reached the server. It now opens the AeroStudies course. A test checks that no app call repeats /api.
 
 ### Changed (initial and recurrent AeroStudies courses, Taiyo, 8 December)
 - **One licence or qualification, an initial course and a recurrent one.** Each course linked to an item now has "Used for": Initial and recurrent (the same course is reused to renew), Initial only, or Recurrent only. It's pre-set from the course's name ("Initial" or "Recurrent" in it), links made before this included, and you can change it.

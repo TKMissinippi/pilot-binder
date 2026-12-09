@@ -66,7 +66,7 @@ function CourseButton({ item }: { item: BinderItem }) {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!c.enrolled) return;
-    const back = () => { if (document.visibilityState === 'visible') void api.post('/api/my/courses/check').catch(() => {}); };
+    const back = () => { if (document.visibilityState === 'visible') void api.post('/my/courses/check').catch(() => {}); };
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
   }, [c.enrolled]);
@@ -75,7 +75,7 @@ function CourseButton({ item }: { item: BinderItem }) {
     // Opened before the wait, so a phone does not block it as a pop-up.
     const w = window.open('', '_blank');
     try {
-      const r = await api.post<{ url: string }>(`/api/my/courses/${item.itemId}/start`);
+      const r = await api.post<{ url: string }>(`/my/courses/${item.itemId}/start`);
       if (w) { w.opener = null; w.location.href = r.url; } else window.location.href = r.url;
     } catch (e) {
       w?.close();
