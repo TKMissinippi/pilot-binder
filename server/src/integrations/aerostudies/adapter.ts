@@ -222,7 +222,8 @@ function readHandle(token: string): { userId: number; trainingId: number } {
   return { userId, trainingId };
 }
 /** Ascent's own sign-in page: where a pilot goes if AeroStudies gives no one-time sign-in link. */
-export const signInPage = (baseUrl: string) => `${baseUrl}/main/auth/signin`;
+/** Ascent's page for one course, as a student sees it (https://ascent.aerostudies.com/student/learn/31033). */
+export const coursePage = (baseUrl: string, moduleId: number | string) => `${baseUrl}/student/learn/${moduleId}`;
 
 export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): AeroAdapter {
   // retry: 'read' for calls that change nothing in AeroStudies. Those are tried once more when AeroStudies is briefly
@@ -284,18 +285,23 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
   const found: Record<string, string> = {};
   const shapes: Record<string, string> = {};
   const join = (base: string, p: string) => `${base}${p.startsWith('/') ? p : `/${p}`}`;
-  /** A one-time sign-in link for the person (AeroStudies' Generate OTP): it signs them in to Ascent and opens their
-   *  training, where the course just assigned is listed. A made-up course address only showed "An error occurred",
-   *  so the binder uses the address AeroStudies gives. It works once and expires, so it is made fresh each time and
-   *  never stored. Without one, Ascent's sign-in page. */
-  async function loginLink(t: AeroTokens, userId: number): Promise<string> {
+  /** A one-time sign-in link for the person (AeroStudies' Generate OTP) that opens the course itself: the link's
+   *  redirect (a whole address, base64, as in AeroStudies' example) is set to Ascent's course page,
+   *  /student/learn/<module id> (the address Ascent shows with a course open). It works once and expires, so it is
+   *  made fresh each time and never stored. Without one, the course page itself (Ascent asks them to sign in). */
+  async function loginLink(t: AeroTokens, userId: number, moduleId: number): Promise<string> {
+    const course = coursePage(cfg.baseUrl, moduleId);
     try {
-      const d = unwrap(await api('otp', { userId }, t));
-      const link = pick(d, 'link', 'url', 'otpLink');
-      if (typeof link === 'string' && /^https:\/\//.test(link)) return link;
-      if (typeof link === 'string' && /^http:\/\/[^/]*aerostudies\.com\//.test(link)) return link.replace(/^http:/, 'https:');
+      const d = unwrap(await api('otp', { userId, redirect: course }, t));
+      let link = pick(d, 'link', 'url', 'otpLink');
+      if (typeof link === 'string' && /^http:\/\/[^/]*aerostudies\.com\//.test(link)) link = link.replace(/^http:/, 'https:');
+      if (typeof link === 'string' && /^https:\/\//.test(link)) {
+        const u = new URL(link);
+        u.searchParams.set('redirect', Buffer.from(course).toString('base64'));
+        return u.toString();
+      }
     } catch (e) { if (!(e instanceof AeroError) || e.expired) throw e; }
-    return signInPage(cfg.baseUrl);
+    return course;
   }
   const WRITES: (keyof Paths)[] = ['assign', 'withdraw'];
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
@@ -439,7 +445,8 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
     async signInLink(t, token) {
-      return loginLink(t, readHandle(token).userId);
+      const h = readHandle(token);
+      return loginLink(t, h.userId, h.trainingId);
     },
     async withdrawTraining(t, token) {
       // The documentation shows { userId, trainingId }, but AeroStudies answers 422 "The withdraws field is required."
