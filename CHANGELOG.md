@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (AeroStudies course plans, like Auto Recurrent, Taiyo, 8 December)
+- **The Courses section is now a list of items, each with its course plan**, instead of a long list of courses. A plan works the way Auto Recurrent does in AeroStudies: one course to start with, and after each course either "the same course again" or another course. So one CRM item can hold CRM-Initial, then CRM-1st year, then CRM-2nd year, then round again. This replaces the "Used for" setting; plans already set that way are carried over.
+- **Start the course follows the plan.** A pilot who has never held the item (or lapsed past its rule) gets the first course. After that they get whatever comes after the course they last finished. Every course files against the one item.
+- **The Training Master sets the plans for you.** "Suggest links from the Training Master" now also reads the Auto Recurrent setup sheet and sets which course comes first and what follows each.
+- **Assign the next course automatically** (a new switch on the AeroStudies page, off until you turn it on). When something a pilot holds comes within the renewal window or has expired, the next course in its plan is assigned in AeroStudies by itself and shows in their app as started. Each assignment can use an AeroStudies token.
 ### Fixed (Start the course, Taiyo, 9 December)
 - **Start the course answered "Not found" for every course.** The pilot app sent the request to a wrong address (/api twice), so it never reached the server. It now opens the AeroStudies course. A test checks that no app call repeats /api.
 

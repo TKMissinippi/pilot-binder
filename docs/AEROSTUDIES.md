@@ -85,25 +85,32 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    AeroStudies record.
 4. An admin can withdraw an open enrolment (`/training/withdraw`).
 
-## Initial and recurrent courses
+## Course plans (initial, recurrent and loops)
 
-One licence or qualification stays one training item. Each course linked to it has **Used for**: *Initial and
-recurrent* (the same course is reused to renew), *Initial only* or *Recurrent only*. A new link is pre-set from the
-course's name (the word "Initial", or "Recurrent"/"Refresher"); an admin can change it. It is set per item, so a
-course that counts for several items can differ between them.
+One licence or qualification stays one training item, and each item has a **course plan**, the way AeroStudies'
+Module Schedule > Auto Recurrent works: one course to **start with**, and after each course either **the same course
+again** or another one. Examples: Airborne Icing Initial, then Airborne Icing Recurrent, which repeats. CRM-Initial,
+then CRM-1st year, then CRM-2nd year, then CRM-Initial again. The Courses section lists items, each with its plan.
 
-- **Start the course** gives the pilot what they need. Initial: no approved record for the item, or its validity
-  ended the rule's lapse (24 months, TPM 2.8.4; the item's validity rule) or more ago. Recurrent: current, due, or
-  expired inside the lapse. Of the courses used for that need (or for both), the newest is given.
-- Someone renewing, where only an initial course is linked, gets the initial. Someone who needs the initial is never
-  given a recurrent-only course: the app says to ask the office, and the Courses table marks the item "no initial
-  course linked".
-- Either course is filed against the same item with the item's own expiry rule; the record's note says which it was.
-  A recurrent-only course finished by a pilot who needed the initial always waits in the approval queue with a
-  "CHECK" note, even when finished courses are filed as approved.
-- **Check an item** (under the Courses table) lists which course each pilot would get today, and why.
+- A new link is placed by the course's name: an "Initial" course comes first and is followed by the item's
+  "Recurrent"/"Refresher" one; a new version of a linked course ("MEL 2027") takes the older one's place. An admin
+  can change the first course ("Start here") and what follows each ("then").
+- **Suggest links from the Training Master** also reads the workbook's "Auto Recurrent setup" sheet ("Same Module
+  Again" / "Module: <name>") and the item's initial module, and sets the plan when the suggestions are accepted.
+- **Start the course**: a pilot with no approved record for the item, or whose item lapsed past its validity rule
+  (24 months, TPM 2.8.4), gets the first course, and is never given a later one. Anyone else gets the course after
+  the one they last finished (the binder remembers which course each AeroStudies record was). If that is not known
+  (a certificate entered by hand), the course after the first. The newest published version of a course is given.
+- Every course in the plan files against the same item with the item's own expiry rule. A later course finished by
+  a pilot who needed the first one always waits in the approval queue with a "CHECK" note.
+- **Assign the next course automatically** (switch, off by default): when an item a pilot holds comes within the
+  renewal window (Admin settings, 90 days) or has expired, the next course is assigned in AeroStudies by itself,
+  once per record, at most 25 a sync. A first course is always started by a person. A course AeroStudies' own Auto
+  Recurrent already assigned is used as it is, so the two can run side by side. Audit log: `aerostudies.auto_assigned`.
+- **Check an item** lists which course each pilot would get today, and why.
 
-Code: `links.ts` (`needFor`, `pickCourse`, `guessCountsAs`), column `lms_course_items.counts_as`.
+Code: `links.ts` (`planFor`, `firstCourse`, `courseAfter`, `nextCourse`, `needFor`, `masterPlan`), `enrolments.ts`
+(`autoAssign`), columns `lms_course_items.first` / `next_module_id`, table `lms_record_courses`.
 
 Code: `server/src/integrations/aerostudies/` (`adapter.ts` the calls to AeroStudies, `sync.ts` the sync and filing,
 `enrolments.ts` the enrolments, `routes.ts` the API, `schema.ts` its own tables), `web/src/admin/Integrations.tsx`
