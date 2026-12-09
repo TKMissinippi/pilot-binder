@@ -251,8 +251,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
           <option value="">Pick a form</option>{t.data.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         {tpl && <>
           {!kit && !imp && <div className="row small" style={{ gap: 8 }}>
-            <a className="btn small" data-testid="download-fillable" href={`/api/forms/templates/${tpl.id}/fillable?pilotId=${pilotId}${itemId ? `&itemId=${itemId}` : ''}`} download>Download to fill in with no signal</a>
-            <span className="muted">A PDF of this form for {b.data.name}, ready to fill in and sign in Adobe Acrobat Reader or the Files app. Import it here when you're back.</span>
+            <FillableDownload href={`/api/forms/templates/${tpl.id}/fillable?pilotId=${pilotId}${itemId ? `&itemId=${itemId}` : ''}`} name={`${tpl.name} - ${b.data.name}.pdf`} />
+            <span className="muted">A PDF of this form for {b.data.name}, ready to fill in and sign in Adobe Acrobat Reader or the Files app. On an iPad, choose Save to Files or Acrobat. Import it here when you're back.</span>
           </div>}
           <div className="split">
             {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
@@ -319,6 +319,39 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       </section>
     </>
   );
+}
+
+/** The form as a PDF to fill in with no signal. On an iPad or phone it opens the share sheet (Save to Files, Adobe
+ *  Acrobat, Markup): a plain download does not work in the app added to the home screen, and on an iPad Safari
+ *  shows the PDF where it cannot be filled in. Elsewhere it is an ordinary download. */
+function FillableDownload({ href, name }: { href: string; name: string }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const touch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1 && typeof navigator.canShare === 'function'
+    && navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] });
+  const share = async (f: File) => {
+    try { await navigator.share({ files: [f], title: f.name }); setFile(null); }
+    catch (e) {
+      if ((e as Error).name === 'AbortError') { setFile(null); return; }
+      setFile(f); // the iPad wants a second tap to open the share sheet
+    }
+  };
+  async function get() {
+    setBusy(true); setErr(null);
+    try {
+      const r = await fetch(href, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `The form could not be downloaded (${r.status}).`);
+      const f = new File([await r.blob()], name.replace(/[\\/:*?"<>|]+/g, ' '), { type: 'application/pdf' });
+      await share(f);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+  if (!touch) return <a className="btn small" data-testid="download-fillable" href={href} download>Download to fill in with no signal</a>;
+  return <>
+    {file ? <button type="button" className="btn small primary" onClick={() => void share(file)}>Save or open the PDF</button>
+      : <button type="button" className="btn small" data-testid="download-fillable" disabled={busy} onClick={() => void get()}>{busy ? 'Getting the form…' : 'Download to fill in with no signal'}</button>}
+    {err && <span role="alert" style={{ color: 'var(--bad)' }}>{err}</span>}
+  </>;
 }
 
 /** Import a form filled in outside PTR, on a PDF downloaded from here. */
