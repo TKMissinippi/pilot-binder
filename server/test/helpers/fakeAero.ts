@@ -16,13 +16,19 @@ export interface FakeAero extends AeroAdapter {
   unknown: Set<string>;
   finish(token: string, at?: string): void;
   noExam: boolean;
+  /** Module ids AeroStudies says are assigned already (the office did it). */
+  alreadyAssigned: Set<string>;
+  /** What AeroStudies shows for a course at the moment it is assigned (someone who took it before). */
+  before: Map<string, TrainingProgress>;
+  tokens: { kind: string; total: number; used: number; available: number }[] | null;
+  links: number;
 }
 
 export function fakeAero(): FakeAero {
   let n = 0;
   let valid = new Set<string>();
   const f: FakeAero = {
-    courses: [], completions: [], calls: [], failCertificates: 0, apiIdSet: true, assignments: new Map(), noExam: false, unknown: new Set(),
+    courses: [], completions: [], calls: [], failCertificates: 0, apiIdSet: true, assignments: new Map(), noExam: false, unknown: new Set(), alreadyAssigned: new Set(), before: new Map(), tokens: null, links: 0,
     setup: () => ({ apiIdSet: f.apiIdSet, clientPreset: false, baseUrl: 'https://ascent.example.test', found: {}, shapes: {} }),
     async register(o) {
       f.calls.push('register');
@@ -60,14 +66,16 @@ export function fakeAero(): FakeAero {
       if (f.failCertificates > 0) { f.failCertificates--; throw new AeroError('certificate service unavailable', 503); }
       return certificatePdf(c.name ?? c.lmsUserId, c.moduleName ?? c.moduleId, c.completedAt ?? '');
     },
+    async examReport(t, c) { check(t); f.calls.push(`exam ${c.key}`); return f.noExam ? null : certificatePdf('Exam report', c.moduleId, ''); },
+    async tokenInventory(t) { check(t); f.calls.push('tokens'); return f.tokens; },
     async assignTraining(t, o) {
       check(t);
-      const email = o.emails.find((e) => !f.unknown.has(e));
+      const email = o.userId ? `user:${o.userId}` : o.emails.find((e) => !f.unknown.has(e));
       if (!email) throw new AeroError(`Nobody in AeroStudies uses ${o.emails.join(' or ')}.`, 404);
       f.calls.push(`assign ${o.moduleId} ${email}`);
       const token = `x-${f.assignments.size + 1}`;
-      f.assignments.set(token, { email, moduleId: o.moduleId, progress: { complete: false, percent: 0, completedAt: null }, withdrawn: false });
-      return { token, link: `https://ascent.example.test/main/auth/signin?course=${o.moduleId}` };
+      f.assignments.set(token, { email, moduleId: o.moduleId, progress: f.before.get(o.moduleId) ?? { complete: false, percent: 0, completedAt: null }, withdrawn: false });
+      return { token, userId: o.userId ?? `u-${email}`, already: f.alreadyAssigned.has(o.moduleId) };
     },
     async trainingProgress(t, token) { check(t); f.calls.push(`progress ${token}`); return { ...one(token).progress }; },
     async trainingCertificate(t, token) {
@@ -77,7 +85,7 @@ export function fakeAero(): FakeAero {
       return certificatePdf(a.email, a.moduleId, a.progress.completedAt ?? '');
     },
     async trainingExamPdf(t, token) { check(t); f.calls.push(`exam ${token}`); return f.noExam ? null : certificatePdf('Exam report', one(token).moduleId, ''); },
-    async trainingLink(t, token) { check(t); return `https://ascent.example.test/main/auth/signin?course=${one(token).moduleId}`; },
+    async signInLink(t, token) { check(t); f.links++; f.calls.push(`otp ${token}`); return `https://ascent.example.test/main/auth/otp/${token}-${f.links}`; },
     async withdrawTraining(t, token) { check(t); f.calls.push(`withdraw ${token}`); one(token).withdrawn = true; },
     finish(token, at = new Date().toISOString()) { one(token).progress = { complete: true, percent: 100, completedAt: at }; },
     expire() { valid = new Set(); },

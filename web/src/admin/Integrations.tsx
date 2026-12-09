@@ -5,7 +5,7 @@ import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { AeroCourses, type Course, type Plan, type Suggestion } from './AeroCourses';
 
 interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; syncMinutes?: number }
-interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number }
+interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number; tokens?: { kind: string; total: number; used: number; available: number }[] | null; tokens_at?: string | null }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
 interface Enrolment { id: number; pilot_id: number; pilot: string; item_id: number; item: string; module_id: string; course: string | null; state: 'enrolled' | 'filed' | 'withdrawn' | 'failed'; percent: number; completed_at: string | null; note: string | null; record_id: number | null; created_at: string; checked_at: string | null }
@@ -114,6 +114,13 @@ export function Integrations() {
               <span className="tiny muted" style={{ display: 'block' }}>On: when something a pilot holds comes within the renewal window (Admin settings, 90 days) or has expired, the next course in its plan is assigned to them in AeroStudies by itself, once, and shows in their app as started. Each assignment can use an AeroStudies token. A first course is always started by a person. If AeroStudies' own Auto Recurrent has already assigned the course, that one is used.</span></span>
             <input type="checkbox" role="switch" checked={c.autoAssign} disabled={busy} onChange={(e) => act(() => api.patch('/integrations/aerostudies/settings', { autoAssign: e.target.checked }), 'Saved.')} />
           </label>
+          {c.tokens && c.tokens.length > 0 && (
+            <div className="small" style={{ borderTop: '1px solid var(--soft)', paddingTop: 10 }} data-testid="aero-tokens">
+              <b style={{ fontWeight: 500 }}>AeroStudies tokens left</b>{' '}
+              {c.tokens.filter((k) => k.total > 0).map((k) => `${k.kind}: ${k.available} of ${k.total}`).join(' · ') || 'none listed'}
+              <span className="tiny muted" style={{ display: 'block' }}>As AeroStudies last reported{c.tokens_at ? ` (${fmtTime(c.tokens_at)})` : ''}. Compare before and after an assignment to see what one uses.</span>
+            </div>
+          )}
           <div className="small" style={{ borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
             <b style={{ fontWeight: 500 }}>Instant updates from AeroStudies</b>{' '}
             {c.last_event_at
@@ -151,7 +158,7 @@ export function Integrations() {
       {c?.status === 'connected' && (
         <section className="card col">
           <h2>Enrolments</h2>
-          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate and exam report come into the approval queue by themselves. A course a pilot has already started is reused, never assigned twice. The pilot must already be in AeroStudies with the same e-mail.</div>
+          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate and exam report come into the approval queue by themselves. A course a pilot has already started is reused, never assigned twice. The pilot must already be in AeroStudies, with the same e-mail or matched to them under People.</div>
           {enrollable.length === 0 ? <div className="small muted">Match a course to a training item above first.</div> : (
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <select aria-label="Pilot to enrol" value={enrolPilot} onChange={(e) => setEnrolPilot(e.target.value)} style={{ minHeight: 38 }}>

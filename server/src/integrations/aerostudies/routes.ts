@@ -9,7 +9,7 @@ import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
-import { enrol, withdraw } from './enrolments.js';
+import { enrol, withdraw, signInLink } from './enrolments.js';
 import { NEWEST, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, courseAfter, firstCourse, needFor } from './links.js';
 import { fmt } from '../../rules/dates.js';
 
@@ -104,8 +104,11 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
       FROM lms_enrolments e JOIN pilots p ON p.id = e.pilot_id JOIN training_items i ON i.id = e.item_id
       LEFT JOIN lms_courses k ON k.connection_id = e.connection_id AND k.module_id = e.module_id
       WHERE e.connection_id = ? ORDER BY e.state = 'enrolled' DESC, e.updated_at DESC, e.id DESC LIMIT 300`).all(c.id);
-    const { client_enc: _c, tokens_enc: _t, state_hash: _s, state_user: _u, cursor: _k, ...connection } = c;
-    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve, autoAssign: !!(c as any).auto_assign }, courses, plans, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
+    const { client_enc: _c, tokens_enc: _t, state_hash: _s, state_user: _u, cursor: _k, tokens_json: _j, ...connection } = c;
+    // AeroStudies' tokens (licences) left, as it last said: counts only.
+    let tokens: unknown = null;
+    try { tokens = c.tokens_json ? JSON.parse(c.tokens_json) : null; } catch { /* shown as unknown */ }
+    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, tokens }, courses, plans, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
   });
 
   // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.
@@ -276,13 +279,14 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Enrol a pilot in an AeroStudies course (AeroStudies' Training API). Uses one AeroStudies token; a course already open is reused.
+  // Enrol a pilot in an AeroStudies course (AeroStudies' Training API). A course already open is reused. No sign-in
+  // link is made here: that link signs its holder in as the pilot, so only the pilot's own Start the course gets one.
   app.post(`${base}/enrolments`, { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
     const a = g.allow(req, 'settings.manage');
     const b = z.object({ pilotId: z.number().int().positive(), moduleId: z.string().min(1).max(100) }).parse(req.body);
     const r = await plain(() => enrol(deps(), { pilotId: b.pilotId, moduleId: b.moduleId, by: a.id }));
     g.log(req, r.reused ? 'aerostudies.enrolment_reused' : 'aerostudies.enrolled', 'integration', r.id, { pilotId: b.pilotId, moduleId: b.moduleId });
-    return { id: r.id, reused: r.reused, hasLink: !!r.link };
+    return { id: r.id, reused: r.reused };
   });
 
   app.delete(`${base}/enrolments/:id`, async (req) => {
@@ -301,9 +305,9 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
     if (!db.prepare("SELECT 1 FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'").get(pilotId, itemId)) throw new HttpError(400, 'That item is not one of your requirements.');
     const r = await plain(() => enrol(deps(), { pilotId, itemId, by: a.id }));
-    if (!r.link) throw new HttpError(502, 'AeroStudies did not send a link to the course. Try again in a minute, or ask the office.');
     g.log(req, r.reused ? 'aerostudies.course_reopened' : 'aerostudies.enrolled', 'integration', r.id, { pilotId, itemId });
-    return { url: r.link, course: r.course };
+    const url = await plain(() => signInLink(deps(), r.id, pilotId));
+    return { url, course: r.course };
   });
 
   // The pilot is back from AeroStudies: check now, so a finished course reaches the approval queue at once.

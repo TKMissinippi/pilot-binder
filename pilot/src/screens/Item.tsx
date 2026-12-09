@@ -57,8 +57,8 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
   );
 }
 
-/** Opens the AeroStudies course for this item. The binder assigns it the first time (one AeroStudies token) and goes
- *  back to the same course after that. When the pilot comes back to the app, the binder checks at once, so a finished
+/** Opens the AeroStudies course for this item. The binder assigns it the first time and goes back to the same course
+ *  after that, each time through a fresh one-time sign-in link from AeroStudies. When the pilot comes back to the app, the binder checks at once, so a finished
  *  course reaches the office's approval queue straight away. */
 function CourseButton({ item }: { item: BinderItem }) {
   const c = item.course!;

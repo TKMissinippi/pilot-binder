@@ -142,6 +142,19 @@ export const LMS_MIGRATIONS: string[] = [
   -- each assignment can use an AeroStudies token).
   ALTER TABLE lms_connections ADD COLUMN auto_assign INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- AeroStudies' tokens (licences) left, by kind, as it last said (/tokens/inventory), for the page.
+  ALTER TABLE lms_connections ADD COLUMN tokens_json TEXT;
+  ALTER TABLE lms_connections ADD COLUMN tokens_at TEXT;
+  -- What AeroStudies showed for the course at the moment the binder assigned it. A pilot who took the same course
+  -- before can still show as finished (the earlier time) until they finish it again: baseline_completed_at is that
+  -- earlier finish, so it is not filed again as if it were the new one. lms_user_id: who it was assigned to.
+  ALTER TABLE lms_enrolments ADD COLUMN baseline_completed_at TEXT;
+  ALTER TABLE lms_enrolments ADD COLUMN lms_user_id TEXT;
+  -- 0: AeroStudies (the office, or its Auto Recurrent) had assigned the course already, so withdrawing the enrolment in
+  -- the binder leaves it alone in AeroStudies.
+  ALTER TABLE lms_enrolments ADD COLUMN assigned_here INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {

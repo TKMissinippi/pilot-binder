@@ -4,6 +4,23 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (AeroStudies review against the API guide, Taiyo, 9 December)
+Every call the binder makes to AeroStudies was checked against AeroStudies' API guide (v4). What was wrong, and what changed:
+- **A refused request could be taken as done.** AeroStudies sometimes answers "failed" without an error code. The binder only looked at the code, so a course AeroStudies had refused to assign could show as "Started", and opening it gave an error in Ascent. Any refusal is now an error, shown with AeroStudies' own words.
+- **The one-time sign-in link is made only for the pilot.** It signs whoever holds it in to AeroStudies as that pilot. It was also being made when an admin enrolled a pilot and for every automatic assignment, where nobody used it. Now it is made only when the pilot presses Start or Continue.
+- **"Needs approval again" could come up by mistake.** If a check and a pilot pressing Start both renewed the connection at the same moment, AeroStudies refused the second one and the connection was marked as needing approval. Renewals now happen one at a time and share the result.
+- **Certificates from the list now come with the exam report**, the same as courses started from the binder (one PDF, certificate first). Before, the list filed first with the certificate alone, so the exam report was almost never attached.
+- **An earlier finish is never filed as the new one.** A pilot who took the same course before can still show as finished in AeroStudies until they finish it again. The binder now waits for the new finish. If AeroStudies won't assign a finished course again, the pilot is told to ask the office instead of seeing "Started".
+- **A hybrid course isn't filed until AeroStudies says it is complete.** 100% of the online part with the practical still to confirm no longer counts as finished.
+- **Pilots matched by hand under People can be enrolled.** Enrolling looked people up by e-mail only, so a pilot whose AeroStudies e-mail differs could not start a course. The match is used first now.
+- **A double tap on Start the course makes one assignment**, not two.
+- **Training rows are never put on the wrong person.** AeroStudies' list names people by e-mail only. Two AeroStudies accounts on one e-mail are now asked for one at a time, and a row that fits nobody is left out and mentioned on the page.
+- **Approving again keeps the day AeroStudies was first connected**, so courses finished while the approval had run out are not left out as "old".
+- **Withdrawing is safer.** A course the office (or AeroStudies' Auto Recurrent) assigned is left alone in AeroStudies when you withdraw it in the binder. If AeroStudies says there is nothing to withdraw, the binder's entry is closed anyway instead of being stuck.
+- **Busy or briefly down.** If AeroStudies says "too many requests" or is unreachable for a moment, the binder tries once more. It never repeats an assignment that may have gone through.
+- **Clearer errors.** "AeroStudies says there is no such thing" is no longer reported as a wrong address in the server settings.
+- **New: AeroStudies tokens left** are shown on the AeroStudies page (as AeroStudies reports them), so you can see what an assignment uses before turning on automatic assignment.
+
 ### Fixed (Start the course opens Ascent, Taiyo, 9 December)
 - **Ascent showed "An error occurred".** Start the course sent pilots to a course address the binder made up. It now uses the one-time sign-in link AeroStudies makes for that pilot, so they arrive signed in to Ascent, with the course in their training. The link works once, so a new one is made each time they press Start or Continue.
 
