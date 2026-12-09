@@ -7,6 +7,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (documents no longer trap you on an iPad, Taiyo, 9 December)
 - **Opening a document on an iPad or phone keeps you in the app.** In the app added to the home screen, pressing **View**, **Open**, **View form**, **Audit pack** or the pilots' **View your document** opened the PDF over the whole window with no way back, so the only way out was to close the app. Documents now open in a viewer inside the app with a big **‹ Close** button at the top (Esc on a keyboard), every page shown one under the other, and **Save or share** for Save to Files, Mail, Print or AirDrop. This covers the binder, the library, the flip-through view, the approval queue (new **Open full screen** button under a PDF), back-scanning, form templates and the audit packs. On a computer with a mouse, these links still open a new tab or download as before.
 
+### Fixed (Start the course showed "An error occurred", Taiyo, 9 December)
+- **Start the course opened an Ascent page that said "An error occurred", for every course.** The binder built the course's address from the course number in AeroStudies' course list, but Ascent's course page uses a different number of its own. The binder no longer makes that address up. It opens the course page AeroStudies itself gives for the pilot's course, and if AeroStudies gives none, the pilot lands signed in on their training in Ascent, where the course is listed.
+
 ### Fixed (downloading a form to fill in on an iPad, Taiyo, 9 December)
 - **The downloaded form couldn't be opened for filling on an iPad.** On an iPad (and in the app added to the home screen) the download either showed the PDF where it can't be filled in, or did nothing. On an iPad or phone, **Download to fill in with no signal** now opens the share sheet, so you can choose **Save to Files**, Adobe Acrobat or Markup and fill it in there. Computers still get an ordinary download.
 
