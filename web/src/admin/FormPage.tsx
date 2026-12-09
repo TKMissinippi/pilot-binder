@@ -9,6 +9,9 @@
 // On a phone the page is too small to type on, so tapping a box opens a large typing panel at the bottom of the
 // screen with Back and Next, and the page scrolls to keep that box in view. The page can be zoomed with the
 // buttons, or pinched as any web page.
+//
+// Full screen: the page fills the whole screen (and the browser goes full screen too where it can), so there is
+// more room to read and fill it in. Exit full screen, or Esc, brings back the page as it was.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
@@ -42,16 +45,34 @@ export function signedBoxes(fields: FormField[], step: number, data: Record<stri
   return Object.fromEntries(fields.filter((f) => f.type === 'signature' && f.place && (f.step ?? 0) === step).map((f) => [f.key, data[f.key] === true && !!sigs[whoOf(f)]]));
 }
 
-export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSigned, grades, focus, locked, toolbar, names }: {
+/** The browser's own full screen (hides its address bar and tabs), where it has one: not on an iPhone, which
+ *  keeps only the in-page full screen. */
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+const fsElement = () => document.fullscreenElement ?? (document as FsDoc).webkitFullscreenElement ?? null;
+function enterBrowserFull() {
+  const el = document.documentElement as FsEl;
+  try { void Promise.resolve(el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.()).catch(() => {}); } catch { /* not allowed here */ }
+}
+function leaveBrowserFull() {
+  if (!fsElement()) return;
+  const d = document as FsDoc;
+  try { void Promise.resolve(d.exitFullscreen ? d.exitFullscreen() : d.webkitExitFullscreen?.()).catch(() => {}); } catch { /* already out */ }
+}
+
+export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSigned, grades, focus, locked, toolbar, names, fullNotice }: {
   /** onPatch: one or more answers changed together (a radio button clears the others of its set). */
   url: string | ArrayBuffer; fields: FormField[]; step: number; data: Record<string, unknown>; onPatch: (patch: Record<string, unknown>) => void;
   /** onSigned: a signer's signature (null: taken away), and which signature boxes it was put in or taken out of. */
   errors: Map<string, string>; sigs: Partial<Record<Who, string | null>>; onSigned: (who: Who, png: string | null, boxes: Record<string, boolean>) => void;
   grades: string[]; focus: { key: string; n: number } | null; locked?: boolean; toolbar?: ReactNode; names: Record<Who, string>;
+  /** Shown under the toolbar in full screen only, where what is around the form (Validate's list) is hidden. */
+  fullNotice?: ReactNode;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [full, setFull] = useState(false);
   const [width, setWidth] = useState(0);
   const [sheet, setSheet] = useState<string | null>(null);
   const [signing, setSigning] = useState<{ key: string; who: Who; label: string; placed: boolean; w: number; h: number } | null>(null);
@@ -87,15 +108,38 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
     if (narrow && f && typed(f)) setSheet(f.key); else el.focus({ preventScroll: true });
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Full screen: the page behind stops scrolling; Esc, or leaving the browser's full screen, ends it; and it ends
+  // when the form closes (sent, or another form picked).
+  useEffect(() => {
+    if (!full) return;
+    const was = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !signing && !document.querySelector('.modal-back')) setFull(false); };
+    let wasBrowserFull = !!fsElement();
+    const fs = () => { const now = !!fsElement(); if (wasBrowserFull && !now) setFull(false); wasBrowserFull = now; };
+    window.addEventListener('keydown', esc);
+    document.addEventListener('fullscreenchange', fs); document.addEventListener('webkitfullscreenchange', fs);
+    return () => {
+      document.body.style.overflow = was;
+      window.removeEventListener('keydown', esc);
+      document.removeEventListener('fullscreenchange', fs); document.removeEventListener('webkitfullscreenchange', fs);
+    };
+  }, [full, signing]);
+  useEffect(() => () => leaveBrowserFull(), []);
+  const toggleFull = () => { if (full) { setFull(false); leaveBrowserFull(); } else { setFull(true); enterBrowserFull(); } };
+
   const pages = doc?.numPages ?? 0;
   return (
-    <div className="fp">
+    <div className={`fp${full ? ' fp-full' : ''}`} data-testid="form-page">
       <div className="fp-bar">
         <button type="button" className="btn small" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))}>−</button>
         <button type="button" className="btn small" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom((z) => Math.min(3, z + 0.5))}>+</button>
+        <button type="button" className="btn small" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>
+          <span aria-hidden="true">{full ? '⤡' : '⤢'} {full ? (narrow ? 'Exit' : 'Exit full screen') : 'Full screen'}</span></button>
         <span className="grow" />
         {toolbar}
       </div>
+      {full && fullNotice}
       {error && <div className="flash err" role="alert">{error}</div>}
       <div className="fp-scroll" ref={box}>
         {!doc && !error && <div className="muted small" style={{ padding: 20 }}>Opening the form…</div>}

@@ -142,3 +142,39 @@ test('on a phone, tapping a box opens a large typing panel with Back and Next', 
   await expect(page.getByLabel('Aircraft type', { exact: true })).toHaveValue('BE20');
   expect(errors).toEqual([]);
 });
+
+test('full screen: the form fills the screen, Validate\'s list shows on top, and Exit or Esc brings the page back', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  const pid = await pilotId(admin, 'Alex Gauthier');
+  const name = uniq('E2E Full screen form');
+  const up = await admin.upload('/forms/templates/upload', { name }, { name: 'full.pdf', mimeType: 'application/pdf', buffer: await officialPdf(name) });
+  const tpl = (await admin.get<any[]>('/forms/templates/manage')).find((t) => t.id === up.body.id);
+  for (const f of tpl.fields) if (f.pdfName === 'registration') Object.assign(f, { required: true });
+  await admin.put(`/forms/templates/${up.body.id}`, { name, fields: tpl.fields });
+  await admin.post(`/forms/templates/${up.body.id}/publish`);
+  const { page, errors } = await pageAs(browser, TC);
+  await page.setViewportSize({ width: 820, height: 1180 });   // an iPad standing up
+  await page.goto(`/pilots/${pid}/check`);
+  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await expect(page.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const form = page.getByTestId('form-page');
+  await expect(form).toHaveClass(/fp-full/);
+  const r = (await form.boundingBox())!;
+  expect(r.x).toBe(0); expect(r.y).toBe(0); expect(r.width).toBe(820); expect(r.height).toBe(1180);
+  // Still filled in right there, and Validate's list is shown inside the full screen.
+  await page.getByLabel('Aircraft type', { exact: true }).fill('BE20');
+  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await expect(form.getByRole('alert', { name: 'What to fix' })).toContainText('Registration is required');
+  await expect(page.getByLabel('Registration', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
+  await expect(form).not.toHaveClass(/fp-full/);
+  await expect(page.getByLabel('Aircraft type', { exact: true })).toHaveValue('BE20');
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect(form).toHaveClass(/fp-full/);
+  await page.keyboard.press('Escape');
+  await expect(form).not.toHaveClass(/fp-full/);
+  expect(errors).toEqual([]);
+});
