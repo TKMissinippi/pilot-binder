@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (Start the course, Taiyo, 9 December)
+- **Start the course answered "Not found" for every course.** The pilot app sent the request to a wrong address (/api twice), so it never reached the server. It now opens the AeroStudies course. A test checks that no app call repeats /api.
+
 ### Changed (initial and recurrent AeroStudies courses, Taiyo, 8 December)
 - **One licence or qualification, an initial course and a recurrent one.** Each course linked to an item now has "Used for": Initial and recurrent (the same course is reused to renew), Initial only, or Recurrent only. It's pre-set from the course's name ("Initial" or "Recurrent" in it), links made before this included, and you can change it.
 - **Start the course gives the right one.** A pilot who has never held the item, or whose item lapsed past its validity rule (24 months under TPM 2.8.4), gets the initial course. Everyone else (current, due, or expired inside the lapse) gets the recurrent. The newest course that fits is the one given.
