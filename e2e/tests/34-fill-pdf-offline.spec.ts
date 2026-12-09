@@ -92,3 +92,22 @@ test('download a form as a PDF, fill it in and sign it in another app, import it
   await expect(page.getByTestId('import-error')).toContainText('not downloaded from PTR');
   expect(errors).toEqual([]);
 });
+
+test('on an iPad the form opens the share sheet (Save to Files, Acrobat) instead of a download', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  const pid = await pilotId(admin, 'Alex Gauthier');
+  const form = (await admin.get<any>('/forms/templates')).templates[0];
+  const { page, errors } = await pageAs(browser, TC);
+  // What an iPad's Safari offers: touch and sharing files. The share sheet itself is the iPad's, so it is noted here.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 });
+    (navigator as any).canShare = (d: any) => !!d?.files;
+    (navigator as any).share = async (d: any) => { (window as any).shared = { name: d.files[0].name, type: d.files[0].type, size: d.files[0].size }; };
+  });
+  await page.goto(`/pilots/${pid}/check`);
+  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: form.name });
+  await page.getByTestId('download-fillable').click();
+  await expect.poll(() => page.evaluate(() => (window as any).shared)).toMatchObject({ type: 'application/pdf', name: expect.stringContaining('Alex Gauthier') });
+  expect((await page.evaluate(() => (window as any).shared)).size).toBeGreaterThan(1000);
+  expect(errors).toEqual([]);
+});
