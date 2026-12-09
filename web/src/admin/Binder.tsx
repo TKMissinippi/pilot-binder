@@ -51,7 +51,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {p.can.auditPack && <DocLink className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download title="Current records only">Audit pack (PDF)</DocLink>}
+          {p.can.auditPack && <DocLink className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download title="Current records, with the dates of earlier ones">Audit pack (PDF)</DocLink>}
           {canSign && p.status === 'active' && <button className="btn" onClick={() => navigate(`/pilots/${pilotId}/check`)}>Sign a check form</button>}
           {admin && p.status === 'active' && <button className="btn" onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
           {p.can.offboard && (p.status === 'active'
@@ -96,7 +96,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           await api.del(`/pilots/${pilotId}/items/${item.itemId}/not-applicable`);
           done(`${item.name} is required again for ${p.name}.`);
         }} />}
-      {/* Past records stay out of the standard audit pack; this quiet link makes the history pack when someone asks for it. */}
+      {/* The standard audit pack lists earlier records by date only; this quiet link makes the history pack (their documents, the Archive and the audit trail) when someone asks for it. */}
       {tab === 'binder' && p.can.auditPack && (
         <div className="tiny muted" style={{ textAlign: 'right', marginTop: 4 }}>
           <DocLink className="muted" href={`/api/pilots/${pilotId}/audit-pack.pdf?history=1`} download data-testid="history-pack" title="Every earlier version, items no longer required and the audit trail">Audit pack with past records</DocLink>

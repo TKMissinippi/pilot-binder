@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFString, type PDFRef } from 'pdf-lib';
 import { testApp } from './helpers/app.js';
 import { createRecord, decideRecord } from '../src/lib/records.js';
-import { buildAuditPack } from '../src/lib/auditpack.js';
+import { buildAuditPack, validity } from '../src/lib/auditpack.js';
 import { samplePdf } from '../src/demo/sampleDocs.js';
 import type { Actor } from '../src/security/permissions.js';
 
@@ -24,6 +25,26 @@ async function bookmarks(bytes: Uint8Array) {
   const root = pdf.catalog.lookup(PDFName.of('Outlines'), PDFDict);
   return { marks: walk(root.get(PDFName.of('First')) as PDFRef), pageCount: pages.length };
 }
+
+async function textOf(pdf: Uint8Array) {
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(pdf), verbosity: 0 } as any).promise;
+  const out: string[] = [];
+  for (let n = 1; n <= doc.numPages; n++) out.push((await (await doc.getPage(n)).getTextContent()).items.map((i: any) => i.str).join(' '));
+  await doc.loadingTask.destroy();
+  return out.join('\n');
+}
+
+describe('how long a record was valid', () => {
+  it('reads the span between completion and expiry', () => {
+    expect(validity('2024-03-01', '2025-03-01')).toBe('12 months');
+    expect(validity('2024-03-15', '2025-03-31')).toBe('12 months, to end of month');
+    expect(validity('2024-03-15', '2026-04-30')).toBe('25 months, to end of month');
+    expect(validity('2024-03-15', '2025-03-20')).toBe('12 months, 5 days');
+    expect(validity('2024-03-01', '2024-03-20')).toBe('19 days');
+    expect(validity('2024-03-01', null)).toBe('No expiry');
+    expect(validity(null, null)).toBe('—');
+  });
+});
 
 describe('audit pack follows the binder', () => {
   let t: Awaited<ReturnType<typeof testApp>>;
@@ -89,6 +110,22 @@ describe('audit pack follows the binder', () => {
     const full = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor, history: true }));
     const current = await bookmarks(await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor }));
     expect(current.pageCount).toBeLessThan(full.pageCount);
+  });
+
+  it('lists the dates and validity of every earlier record in the standard pack, without their documents', async () => {
+    const pack = await buildAuditPack(t.ctx, pid, { withDocuments: true, generatedBy: 'admin', actor });
+    const text = (await textOf(pack)).replace(/\s+/g, ' ');
+    expect(text).toContain('Earlier records (2), newest first');
+    // Newest first: 2023 (replaced by the 2024 record), then 2022 (replaced by 2023). Neither the record waiting for
+    // approval nor the current one is listed as earlier.
+    const at = text.indexOf('Earlier records (2)');
+    const t23 = text.indexOf('Mar 1, 2023', at); const t22 = text.indexOf('Mar 1, 2022', at);
+    expect(t23).toBeGreaterThan(at); expect(t22).toBeGreaterThan(t23);
+    expect(text.slice(at, at + 2000)).not.toContain('Mar 1, 2025');
+    // Items with one record have no trail; the earlier documents stay out.
+    expect(text.match(/Earlier records \(/g)).toHaveLength(1);
+    const { marks } = await bookmarks(pack);
+    expect(marks[2].kids.find((k) => k.title === 'PPC')!.kids).toHaveLength(1);
   });
 
   it('without the documents keeps the same order and leaves the documents out', async () => {

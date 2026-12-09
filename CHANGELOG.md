@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (training trail in the audit pack, Taiyo, 9 December)
+- **The audit pack now lists every earlier record of each item, by date**, so Transport Canada can follow the training trail. Under each item's current record, a small table shows each record it replaced, newest first: when it was completed, when it expired, how long it was valid, when it was replaced (and whether that was in time or after it lapsed), who approved it and how its date was set. The old documents themselves stay out, so the pack stays short; they are still in the binder and in the **Audit pack with past records**. The binder itself still shows only the current training.
+
 ### Added (office boxes filled in at approval, Taiyo, 9 December)
 - **The office can fill in its own boxes on a form while approving it**, such as "Record entered into training records: initials, dated". On a form template, set a box's **Filled in by** to **The office, at approval**. Boxes the PDF calls PTR, office use or training records are set that way by themselves. The examiner's tablet leaves these boxes empty and greyed out.
 - In the **Approval queue**, the form opens as the real page with those boxes highlighted, and today's date and the approver's initials are already in them. Change them if needed (it works on an iPad, in full screen too), then **Fill in and approve**. The filed form has them printed in their boxes, and its signing record says who filled them in and when. The copy that was sent is kept, and the audit log lists what was filled in.
