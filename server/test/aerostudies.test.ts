@@ -417,9 +417,51 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
     await admin.post('/api/integrations/aerostudies/sync');
     expect(aero.calls.filter((c: string) => c === 'assign refused').length).toBe(1);
     expect(t.db.prepare('SELECT assign_again, note FROM lms_enrolments').get()).toMatchObject({ assign_again: 2, note: expect.stringMatching(/has not assigned this course \(.*module id field is required/) });
+    // (the course is not on their training, so the press tries the assignment once more)
+    aero.trainingProgress = async () => { throw new AeroError('AeroStudies answered 404: Training not found.', 404, false, true); };
     const again = await ann.post(`/api/my/courses/${item}/start`);
     expect(again.status).toBe(400);
     expect(again.body.error).toMatch(/module id field is required/);
+  });
+
+  it('checks the course is really on the pilot\'s training before opening it, assigns it again if not, and never opens a page that would error', async () => {
+    const { t, aero, item } = await ready();
+    const ann = await t.login('ann@x.ca');
+    const { AeroError } = await import('../src/integrations/aerostudies/adapter.js');
+    const assigns = () => aero.calls.filter((c: string) => c.startsWith('assign ')).length;
+    expect((await ann.post(`/api/my/courses/${item}/start`)).body.url).not.toMatch(/\?list$/);
+    expect(assigns()).toBe(1);
+
+    // Taken away in Ascent (or never landed): AeroStudies no longer shows it. The pilot's next press assigns it again
+    // to the same person and opens the course.
+    const real = aero.trainingProgress;
+    let gone = 1;
+    aero.trainingProgress = async (tk, token) => { if (gone-- > 0) throw new AeroError('AeroStudies answered 404: Training not found.', 404, false, true); return real(tk, token); };
+    let r = await ann.post(`/api/my/courses/${item}/start`);
+    expect(r.status).toBe(200);
+    expect(r.body.url).not.toMatch(/\?list$/);
+    expect(assigns()).toBe(2);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM lms_enrolments').get()).toEqual({ n: 1 });
+
+    // AeroStudies takes the assignment but still cannot show the course: the pilot lands on their training list, not
+    // on the course page, and the enrolment says why.
+    aero.trainingProgress = async () => { throw new AeroError("AeroStudies' answer about this course's progress has none of the fields expected (it sent: {foo}).", 422, false, true); };
+    r = await ann.post(`/api/my/courses/${item}/start`);
+    expect(r.status).toBe(200);
+    expect(r.body.url).toMatch(/\?list$/);
+    expect((t.db.prepare('SELECT note FROM lms_enrolments').get() as any).note).toMatch(/does not show this course's progress \(.*none of the fields expected.*training list/);
+
+    // AeroStudies refuses the assignment: the pilot is told in its words, and gets no link.
+    aero.assignTraining = async () => { throw new AeroError('AeroStudies answered 200: The assignments field is required.', 422, false, true); };
+    r = await ann.post(`/api/my/courses/${item}/start`);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/assignments field is required/);
+
+    // Shown again: the note goes, and the course opens.
+    aero.trainingProgress = real;
+    r = await ann.post(`/api/my/courses/${item}/start`);
+    expect(r.body.url).not.toMatch(/\?list$/);
+    expect((t.db.prepare('SELECT note FROM lms_enrolments').get() as any).note).toBeNull();
   });
 
   it('makes one assignment when Start the course is pressed twice at once', async () => {
@@ -668,6 +710,37 @@ describe('AeroStudies over HTTPS (API v4)', () => {
     const down = recorder(() => json({ status: 'error', message: 'Server error' }, 500));
     await expect(httpAdapter(cfg, down.f).assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).rejects.toThrow(/Server error/);
     expect(down.seen).toHaveLength(1);
+  });
+
+  it('never reads an answer it cannot understand as assigned or as 0%', async () => {
+    // "success" that lists what was not assigned is a refusal, said in AeroStudies' words, and not tried again.
+    const half = recorder(() => json({ status: 'success', data: { assigned: [], failed: [{ moduleId: 501, reason: 'No tokens available' }] } }));
+    const a = httpAdapter(cfg, half.f);
+    await expect(a.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).rejects.toThrow(/did not assign the course: .*No tokens available/);
+    expect(half.seen).toHaveLength(1);
+    expect(a.setup().said.assign).toMatch(/^accepted, but: /);
+    // ... unless what it says is that the course is assigned already: then that assignment is followed.
+    const dup = httpAdapter(cfg, recorder(() => json({ status: 'success', data: { failed: ['User is already assigned to this module'] } })).f);
+    expect(await dup.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).toMatchObject({ already: true });
+    // An empty "failed" list is not a failure.
+    const ok = httpAdapter(cfg, recorder(() => json({ status: 'success', data: { assigned: [501], failed: [] } })).f);
+    expect(await ok.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' })).toMatchObject({ already: false });
+
+    // Progress: an answer with none of the progress fields is an error, not 0%.
+    expect(() => readProgress({ Module: { id: 501 } })).toThrow(/none of the fields expected \(it sent: \{Module: \{id\}\}\)/);
+    expect(() => readProgress(null)).toThrow(/none of the fields expected/);
+    expect(() => readProgress([])).toThrow(/none of the fields expected/);
+    // Both spellings AeroStudies uses are read (v4 camelCase, v5 snake_case), and a course not started yet is 0%.
+    expect(readProgress({ Progress: { isComplete: false, percentComplete: 0, dateCompleted: '0000-00-00 00:00:00' } })).toEqual({ complete: false, percent: 0, completedAt: null });
+    expect(readProgress({ progress: { is_complete: false, percentage_complete: 45, date_completed: null, date_assigned: '2024-12-01T08:00:00' } })).toEqual({ complete: false, percent: 45, completedAt: null });
+    expect(readProgress({ progress: { date_assigned: '2024-12-01T08:00:00' } })).toEqual({ complete: false, percent: 0, completedAt: null });
+
+    // The sign-in link without the course page: no redirect is asked for or added.
+    const otp = recorder((s) => s.url.endsWith('/users/generateOtp') ? json({ status: 'success', data: { link: 'https://ascent.aerostudies.com/main/auth/otp/abc' } }) : json({ status: 'success', data: null }));
+    const o = httpAdapter(cfg, otp.f);
+    const got = await o.assignTraining({ accessToken: 'A' }, { userId: '41', emails: [], moduleId: '501' });
+    expect(await o.signInLink({ accessToken: 'A' }, got.token, { course: false })).toBe('https://ascent.aerostudies.com/main/auth/otp/abc');
+    expect(otp.seen.at(-1)!.body).toEqual({ userId: 41 });
   });
 
   it('withdraws with the withdraws list AeroStudies asks for, trying the next shape only on a 422', async () => {

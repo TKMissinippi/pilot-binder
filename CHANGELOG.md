@@ -4,8 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
-### Fixed (Start the course: "The assignments field is required", Taiyo, 9 December)
+### Fixed (Start the course made solid, Taiyo, 9 December)
 - **Start the course was refused by AeroStudies** with "The assignments field is required." AeroStudies wants the course inside a list, which its guide doesn't show (the same as for withdrawing). The binder now sends that list.
+- **The binder checks with AeroStudies that the course is really on the pilot's training every time before opening it.** If it isn't (it never arrived, or someone removed it in Ascent), the binder assigns it again by itself and then opens it. If AeroStudies says no, the pilot sees AeroStudies' own words.
+- **No more "An error occurred" page.** If AeroStudies accepts the course but still can't show it, the pilot lands signed in on their training list in Ascent, and the enrolment on the AeroStudies training page says why.
+- **An unclear answer is never taken as good news.** An "accepted" reply that lists failures counts as a failure, and a progress reply the binder can't read is reported instead of being shown as 0%.
 
 ### Added (office boxes filled in at approval, Taiyo, 9 December)
 - **The office can fill in its own boxes on a form while approving it**, such as "Record entered into training records: initials, dated". On a form template, set a box's **Filled in by** to **The office, at approval**. Boxes the PDF calls PTR, office use or training records are set that way by themselves. The examiner's tablet leaves these boxes empty and greyed out.

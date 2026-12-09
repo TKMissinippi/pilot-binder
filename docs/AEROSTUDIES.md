@@ -51,6 +51,15 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   details. Without a link, the course page itself (Ascent asks them to sign in). The link signs its holder in as that
   pilot, so it is made only for the pilot's own Start/Continue: never for an admin's enrolment or an automatic
   assignment, and it is never shown on the admin page.
+- **Checked before it opens:** each time a pilot presses Start/Continue, the binder first asks AeroStudies for the
+  course's progress (`/training/progress`). If AeroStudies does not show the course on their training (it never
+  landed, or it was taken away in Ascent), the binder assigns it again to the same person and checks once more. A
+  refused assignment is shown to the pilot in AeroStudies' words. If the assignment is taken but the course still
+  cannot be shown, the pilot is sent to their training list in Ascent (the sign-in link with no course page) and the
+  enrolment's note says why: a pilot is never sent to a course page that would only say "An error occurred".
+- **Nothing unclear counts as done:** an accepted assignment that lists anything under `failed`, `errors`,
+  `rejected` or `skipped` is a refusal (unless it says the course is assigned already). A progress answer with none
+  of the progress fields is an error ("none of the fields expected", with the field names it did send), not 0%.
 - **Naming the course:** the guide names the course `trainingId` in the Training calls, but `/training/progress`
   answers `{ "moduleId": ["The module id field is required."] }` to that, with HTTP 200 and no status (seen on the
   beta, 9 December 2026). So every Training call sends the course as both `moduleId` and `trainingId`.
