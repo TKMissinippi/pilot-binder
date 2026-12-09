@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (one CRM certificate item, Taiyo, 8 December)
+- **CRM is one item now: "CRM certificate", 12 months.** It replaces "CRM certificate – initial syllabus" (36 months) and "CRM certificate – annual syllabus" (12 months). The hire checklist has one CRM line, and the AeroStudies courses run as one loop inside the item (CRM-Initial, CRM-1st year, CRM-2nd year, 12 months each), so the initial syllabus still comes round every third year.
+- **Existing binders are moved over once, at the next start.** The annual item is renamed and keeps its records. The initial-syllabus item is switched off; its records stay on it as history and are not moved, because their 36-month dates would be wrong on a 12-month item. A pilot whose only CRM record was on the initial-syllabus item will show CRM certificate as due. AeroStudies courses linked to the old item move to the one item.
+
 ### Changed (AeroStudies course plans, like Auto Recurrent, Taiyo, 8 December)
 - **The Courses section is now a list of items, each with its course plan**, instead of a long list of courses. A plan works the way Auto Recurrent does in AeroStudies: one course to start with, and after each course either "the same course again" or another course. So one CRM item can hold CRM-Initial, then CRM-1st year, then CRM-2nd year, then round again. This replaces the "Used for" setting; plans already set that way are carried over.
 - **Start the course follows the plan.** A pilot who has never held the item (or lapsed past its rule) gets the first course. After that they get whatever comes after the course they last finished. Every course files against the one item.

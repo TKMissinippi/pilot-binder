@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { openMemoryDb } from '../src/db/db.js';
 import { seedTags } from '../src/lib/tags.js';
-import { applyCatalogUpdates, AEROMED_PILOT_2026 } from '../src/lib/catalogUpdates.js';
+import { applyCatalogUpdates, AEROMED_PILOT_2026, CRM_CERTIFICATE, CRM_ANNUAL, CRM_INITIAL } from '../src/lib/catalogUpdates.js';
 import { setPilotTags } from '../src/lib/pilots.js';
 import { tagsForPositions } from '../src/lib/tags.js';
 import { syncAllPilots } from '../src/lib/assignment.js';
@@ -49,5 +49,29 @@ describe('catalog update: Medevac on any aircraft, Aeromedical licence – Pilot
     db.prepare("DELETE FROM item_any_tags WHERE item_id = (SELECT id FROM training_items WHERE name = 'G1 Critical Incident Reporting') AND tag_id = (SELECT id FROM tags WHERE name = 'C208B F/O')").run();
     applyCatalogUpdates(db);
     expect(db.prepare("SELECT COUNT(*) n FROM item_any_tags a JOIN training_items i ON i.id = a.item_id WHERE i.name = 'G1 Critical Incident Reporting'").get()).toEqual({ n: 7 });
+  });
+});
+
+describe('catalog update: one CRM certificate item', () => {
+  it('renames the annual item, switches the initial-syllabus item off and keeps its records where they are', () => {
+    const db = openMemoryDb();
+    seedTags(db);
+    const sec = (db.prepare("SELECT id FROM sections WHERE num = '23'").get() as { id: number }).id;
+    const item = (name: string, months: number) => {
+      const id = Number(db.prepare("INSERT INTO training_items (name, section_id, rule, months) VALUES (?, ?, 'recurrent', ?)").run(name, sec, months).lastInsertRowid);
+      db.prepare("INSERT INTO item_any_tags SELECT ?, id FROM tags WHERE name = 'C208B F/O'").run(id);
+      return id;
+    };
+    const initial = item(CRM_INITIAL, 36), annual = item(CRM_ANNUAL, 12);
+    const pid = Number(db.prepare("INSERT INTO pilots (name, folder) VALUES ('Plain Caravan', 'Plain Caravan')").run().lastInsertRowid);
+    setPilotTags(db, pid, tagsForPositions(db, ['C208B F/O'], []));
+    syncAllPilots(db, 'before');
+    expect(active(db, pid)).toEqual([CRM_ANNUAL, CRM_INITIAL].sort());
+    applyCatalogUpdates(db);
+    expect(db.prepare('SELECT name, months, active FROM training_items WHERE id = ?').get(annual)).toEqual({ name: CRM_CERTIFICATE, months: 12, active: 1 });
+    expect(db.prepare('SELECT name, active FROM training_items WHERE id = ?').get(initial)).toEqual({ name: CRM_INITIAL, active: 0 });
+    expect(active(db, pid)).toEqual([CRM_CERTIFICATE]);
+    applyCatalogUpdates(db); // once
+    expect(db.prepare('SELECT COUNT(*) n FROM training_items').get()).toEqual({ n: 2 });
   });
 });
