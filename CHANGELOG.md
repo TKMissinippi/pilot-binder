@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (office boxes filled in at approval, Taiyo, 9 December)
+- **The office can fill in its own boxes on a form while approving it**, such as "Record entered into training records: initials, dated". On a form template, set a box's **Filled in by** to **The office, at approval**. Boxes the PDF calls PTR, office use or training records are set that way by themselves. The examiner's tablet leaves these boxes empty and greyed out.
+- In the **Approval queue**, the form opens as the real page with those boxes highlighted, and today's date and the approver's initials are already in them. Change them if needed (it works on an iPad, in full screen too), then **Fill in and approve**. The filed form has them printed in their boxes, and its signing record says who filled them in and when. The copy that was sent is kept, and the audit log lists what was filled in.
+- A form with office boxes always waits in the approval queue, even after a countersignature. It can't be approved in a batch, because its boxes need filling in.
+
 ### Fixed (downloading a form to fill in on an iPad, Taiyo, 9 December)
 - **The downloaded form couldn't be opened for filling on an iPad.** On an iPad (and in the app added to the home screen) the download either showed the PDF where it can't be filled in, or did nothing. On an iPad or phone, **Download to fill in with no signal** now opens the share sheet, so you can choose **Save to Files**, Adobe Acrobat or Markup and fill it in there. Computers still get an ordinary download.
 

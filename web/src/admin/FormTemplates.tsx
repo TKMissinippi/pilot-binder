@@ -7,7 +7,7 @@ import { navigate } from '../router';
 import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
 import type { FormField, TagInfo, TrainingItem, Who, Workflow } from '../types';
-import { FORMATS, FORMAT_NAMES, checkAnswers, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
+import { FORMATS, FORMAT_NAMES, OFFICE_STEP, checkAnswers, isOffice, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 import { FormPage, signedBoxes, type Who as Signer } from './FormPage';
 import { checkPages, dismissalOf, SOFT_DPI, type PageSeen, type Review, type PageCheck } from '../../../server/src/lib/formCoverage';
 
@@ -29,6 +29,8 @@ export const defaultWorkflow = (): Workflow => ({ steps: [{ name: 'Examiner', wh
 
 const TYPES: [FormField['type'], string][] = [['text', 'Text'], ['textarea', 'Long text'], ['date', 'Date'], ['select', 'Choice'], ['grade', 'Grade 1 to 4'], ['checkbox', 'Tick box'], ['signature', 'Signature']];
 const BINDS: [NonNullable<FormField['bind']>, string][] = [['pilot.name', "Pilot's name"], ['pilot.licenceType', 'Licence type'], ['pilot.licenceNumber', 'Licence number'], ['pilot.base', 'Home base'], ['examiner.name', "Examiner's name"], ['today', "Today's date"]];
+/** What an office box can fill itself in with, when the approver opens it in the approval queue. */
+const OFFICE_BINDS: [NonNullable<FormField['bind']>, string][] = [['approver.initials', "Approver's initials"], ['approver.name', "Approver's name"], ['today', 'Date of approval']];
 
 export function FormTemplates({ path }: { path: string }) {
   const m = path.match(/^\/forms\/(\d+)/);
@@ -337,7 +339,7 @@ function Editor({ id }: { id: number }) {
           </div>
         ) : (
           <StepsEditor wf={draft.workflow} tags={tags.data ?? []} people={(people.data ?? []).filter((p) => p.role !== 'pilot' && p.status !== 'disabled')}
-            onChange={(workflow) => setDraft({ ...draft, workflow, fields: draft.fields.map((f) => ((f.step ?? 0) >= workflow.steps.length ? { ...f, step: workflow.steps.length - 1 } : f)) })} />
+            onChange={(workflow) => setDraft({ ...draft, workflow, fields: draft.fields.map((f) => (!isOffice(f) && (f.step ?? 0) >= workflow.steps.length ? { ...f, step: workflow.steps.length - 1 } : f)) })} />
         )}
       </section>
 
@@ -390,7 +392,7 @@ function Editor({ id }: { id: number }) {
                   <ul className="found-list">{found.fields.map((f) => (
                     <li key={f.key}><label className="check">
                       <input type="checkbox" checked={found.keep.has(f.key)} onChange={() => toggleFound(f.key)} />
-                      <span><b>{f.label}</b> <span className="small muted">{TYPES.find(([v]) => v === f.type)?.[1]}{f.bind ? `, ${BINDS.find(([v]) => v === f.bind)?.[1]?.toLowerCase()}` : ''}{f.signer ? `, signed by the ${f.signer === 'candidate' ? 'pilot' : 'examiner'}` : ''} · {found.pages > 1 ? `page ${f.place.page + 1}, ` : ''}{f.why}</span></span>
+                      <span><b>{f.label}</b> <span className="small muted">{TYPES.find(([v]) => v === f.type)?.[1]}{f.bind ? `, ${[...(isOffice(f) ? OFFICE_BINDS : BINDS)].find(([v]) => v === f.bind)?.[1]?.toLowerCase() ?? ''}` : ''}{isOffice(f) ? ', office use' : ''}{f.signer ? `, signed by the ${f.signer === 'candidate' ? 'pilot' : 'examiner'}` : ''} · {found.pages > 1 ? `page ${f.place.page + 1}, ` : ''}{f.why}</span></span>
                     </label></li>
                   ))}</ul>
                   <div className="row" style={{ gap: 8 }}>
@@ -482,6 +484,7 @@ const FieldRow = memo(function FieldRow({ f, i, last, selected, fromPdf, steps, 
   const onMove = (d: -1 | 1) => fns.move(f.key, d);
   const onRemove = () => fns.remove(f.key);
   const onPlace = fromPdf ? () => fns.place(f.key) : undefined;
+  const office = isOffice(f);
   return (
     <div id={`field-${f.key}`} className={`field-row ${selected ? 'on' : ''}`} onFocus={onSelect} onClick={onSelect} role="group" aria-label={`Field ${i + 1}: ${f.label}`}>
       <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
@@ -499,10 +502,17 @@ const FieldRow = memo(function FieldRow({ f, i, last, selected, fromPdf, steps, 
           <label className="field"><span>Signed by</span><select value={f.signer ?? 'examiner'} onChange={(e) => onChange({ signer: e.target.value as 'examiner' | 'candidate' })}><option value="examiner">{steps.length > 1 ? "The step's signer" : 'The examiner'}</option><option value="candidate">The pilot, in person</option></select></label>
         ) : ['text', 'date'].includes(f.type) && (
           <label className="field"><span>Fills itself in with</span><select value={f.bind ?? ''} onChange={(e) => onChange({ bind: (e.target.value || undefined) as FormField['bind'] })}>
-            <option value="">Nothing (typed in)</option>{BINDS.filter(([v]) => (f.type === 'date') === (v === 'today')).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+            <option value="">Nothing (typed in)</option>{(office ? OFFICE_BINDS : BINDS).filter(([v]) => (f.type === 'date') === (v === 'today')).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         )}
-        {steps.length > 1 && <label className="field"><span>Step</span><select value={f.step ?? 0} onChange={(e) => onChange({ step: Number(e.target.value) || undefined })}>
-          {steps.map((n, k) => <option key={k} value={k}>{k + 1}. {n}</option>)}</select></label>}
+        {/* Who fills it in: a sign-off step, or the office when it approves the form (not a signature box). */}
+        {(steps.length > 1 || f.type !== 'signature') && <label className="field"><span>Filled in by</span><select value={f.step ?? 0} data-testid="filled-in-by" onChange={(e) => {
+          const step = Number(e.target.value) || undefined;
+          const toOffice = step === OFFICE_STEP, fromOffice = office && step !== OFFICE_STEP;
+          // The approver's details are for office boxes only; an office date is the date of approval.
+          onChange({ step, ...(toOffice ? { bind: f.type === 'date' ? 'today' : /initials?/i.test(f.label) ? 'approver.initials' : undefined, ...(f.type === 'date' ? { notFuture: true } : {}) } : fromOffice ? { bind: f.bind === 'today' && f.type === 'date' ? 'today' : undefined } : {}) });
+        }}>
+          {steps.map((n, k) => <option key={k} value={k}>{steps.length > 1 ? `${k + 1}. ${n}` : n}</option>)}
+          {f.type !== 'signature' && <option value={OFFICE_STEP}>The office, at approval</option>}</select></label>}
         <span className="tiny muted grow">{f.pdfName ? `Field "${f.pdfName}" in the PDF${f.place ? `, page ${f.place.page + 1}` : ''}`
           : f.place ? `Drawn on the form, page ${f.place.page + 1}` : fromPdf ? 'Not on the form: printed on the signing record page' : ''}
           {onPlace && <> <button type="button" className="btn link small" disabled={drawing} onClick={(e) => { e.stopPropagation(); onPlace(); }}>{drawing ? 'Drawing…' : f.place ? 'Draw again' : 'Draw on the form'}</button>
@@ -514,6 +524,7 @@ const FieldRow = memo(function FieldRow({ f, i, last, selected, fromPdf, steps, 
           <button className="btn small danger" onClick={onRemove}>Remove</button>
         </div>
       </div>
+      {office && <div className="tiny muted" data-testid="office-note">Office use: left empty on the tablet. Whoever approves the form fills it in, in the approval queue{f.bind === 'today' ? ', with the date filled in for them' : f.bind === 'approver.initials' ? ', with their initials filled in for them' : f.bind === 'approver.name' ? ', with their name filled in for them' : ''}, and it is printed on the filed form. A form with office boxes always waits in the approval queue.</div>}
       {!f.copyOf && <FieldRules f={f} onChange={onChange} />}
       {f.copyOf && <div className="tiny muted">The PDF shows “{copyLabel}” again here: it shows the same answer and is not typed in.</div>}
     </div>

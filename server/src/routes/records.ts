@@ -11,6 +11,8 @@ import { hatFor, type Actor } from '../security/permissions.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
 import { suppliedByOf } from '../lib/binder.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
+import { officeForm, officePrefill, checkOffice, printForm, type OfficeForm } from '../lib/formOffice.js';
+import { nowIso } from '../db/db.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const RecordBody = z.object({
@@ -56,6 +58,28 @@ export async function recordRoutes(app: FastifyInstance) {
     return { r, c: { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } } };
   };
 
+  /** The form printed again with its office boxes filled in (checked against their rules). */
+  async function printOffice(of: OfficeForm, a: Actor, given: Record<string, string | boolean>) {
+    const values = checkOffice(of.office.map((f) => ({ ...f })), given);
+    const data = JSON.parse(of.sub.data) as Record<string, any>;
+    if (!data.completedOn || !data.result) throw new HttpError(409, 'This form was filed before it could have office boxes. Approve it without them.');
+    const answers = Object.fromEntries(of.fields.map((f) => [f.key, f.key in values ? values[f.key] : data[f.key]]).filter(([, v]) => v !== undefined)) as Record<string, string | boolean>;
+    const at = nowIso();
+    const pdf = await printForm(db, key, ctx.cfg.dataDir, { sub: of.sub, t: of.t, wf: of.wf, completedOn: data.completedOn, result: data.result, answers, office: { name: a.name, at } });
+    const labelled = Object.fromEntries(of.office.map((f) => [f.label, values[f.key] ?? '']));
+    return { pdf, values, labelled, at, documentId: null as number | null };
+  }
+  /** Files the form with its office boxes in place of the copy that was sent (kept, and named on the form). */
+  function fileOffice(of: OfficeForm, o: Awaited<ReturnType<typeof printOffice>>, r: { id: number; pilot_id: number; document_id: number | null }, by: number) {
+    const old = r.document_id != null ? db.prepare('SELECT section_id, filename FROM documents WHERE id = ?').get(r.document_id) as { section_id: number | null; filename: string } | undefined : undefined;
+    const data = JSON.parse(of.sub.data) as Record<string, any>;
+    const doc = ctx.docs.stage({ pilotId: r.pilot_id, sectionId: old?.section_id ?? null, filename: old?.filename ?? `${of.t.name} ${data.completedOn}.pdf`, data: o.pdf, uploadedBy: of.sub.created_by });
+    o.documentId = doc.id;
+    db.prepare('UPDATE records SET document_id = ? WHERE id = ?').run(doc.id, r.id);
+    db.prepare('UPDATE form_submissions SET document_id = ?, sent_document_id = COALESCE(sent_document_id, ?), data = ?, office = ? WHERE id = ?')
+      .run(doc.id, r.document_id, JSON.stringify({ ...data, documentId: doc.id }), JSON.stringify({ values: o.values, by, at: o.at }), of.sub.id);
+  }
+
   app.post('/records/:id/decide', async (req) => {
     const id = idParam(req);
     const { r, c } = recordCtx(id);
@@ -67,16 +91,33 @@ export async function recordRoutes(app: FastifyInstance) {
     if (ownEntry && !ctx.policy.can(req.actor!, 'record.approve', c)) throw new HttpError(403, 'You entered this record, so someone else must approve it.');
     const a = g.allow(req, 'record.approve', c);
     // fix: approving with the date on the document instead of the one entered (only when approving).
+    // office: the answers to the form's office boxes (lib/formOffice.ts), needed to approve a form that has them.
     const b = z.object({ approve: z.boolean(), note: z.string().max(1000).optional(),
-      fix: z.object({ completedOn: isoDate.nullable().optional(), documentExpiry: isoDate.nullable().optional() }).optional() }).parse(req.body);
+      fix: z.object({ completedOn: isoDate.nullable().optional(), documentExpiry: isoDate.nullable().optional() }).optional(),
+      office: z.record(z.string(), z.union([z.string().max(4000), z.boolean()])).optional() }).parse(req.body);
     if (b.fix && !b.approve) throw new HttpError(400, 'A date is corrected only when approving.');
     if (b.fix?.completedOn && b.fix.completedOn > today()) throw new HttpError(400, 'The completed date cannot be in the future.');
+    // A form with office boxes is printed again with them filled in, before anything is changed.
+    const of = b.approve ? officeForm(db, id) : null;
+    const office = of ? await printOffice(of, a, b.office ?? {}) : null;
     const out = db.transaction(() => {
+      if (office) {
+        // Printed from the form as it was when the approval started: nobody decided it in the meantime.
+        const now = db.prepare('SELECT status, document_id FROM records WHERE id = ?').get(id) as { status: string; document_id: number | null };
+        if (now.status !== 'pending') throw new HttpError(400, 'This record has already been decided.');
+        if (now.document_id !== r.document_id) throw new HttpError(409, 'The form changed a moment ago. Open the queue again.');
+        fileOffice(of!, office, r, a.id);
+      }
       const fixed = b.fix ? fixPendingDates(db, key, id, b.fix, a.name) : null;
       // The rules may have changed since it was sent (a validity rule, the item's length): approve with today's date.
       const refreshed = b.approve && !fixed?.changed.length ? refreshPendingExpiry(db, key, id) : null;
       return { ...decideRecord(db, id, a.id, b.approve, b.note, { ownEntry }), fixed, refreshed };
     })();
+    if (office) {
+      g.log(req, 'form.office_filled', 'form_submission', of!.sub.id, { pilotId: r.pilot_id, recordId: id, template: of!.t.name, version: of!.t.version, values: office.labelled, sentDocumentId: r.document_id, documentId: office.documentId });
+      await ctx.docs.flush(office.documentId!);
+      ctx.text?.kick();
+    }
     if (out.fixed?.changed.length) g.log(req, 'record.date_corrected', 'record', id, { pilotId: r.pilot_id, itemId: r.item_id, changed: out.fixed.changed, before: out.fixed.before, expiresOn: out.fixed.expiresOn });
     const expiresOn = out.fixed?.changed.length ? out.fixed.expiresOn : out.refreshed ? out.refreshed.to : r.expires_on;
     notices.recordDecided(id); // the sender (and the pilot) hear the result, with the reason when sent back
@@ -91,6 +132,7 @@ export async function recordRoutes(app: FastifyInstance) {
       try {
         const { r, c } = recordCtx(id);
         if (!req.actor || !ctx.policy.can(req.actor, 'record.approve', c)) { skipped.push({ id, why: req.actor?.pilotId != null && req.actor.pilotId === r.pilot_id ? 'it is about you' : r.entered_by === req.actor?.id ? 'you entered it' : 'not allowed' }); continue; }
+        if (officeForm(db, id)) { skipped.push({ id, why: 'it has office boxes to fill in' }); continue; }
         const ownEntry = r.entered_by === req.actor.id; // allowed above only where their access is set to
         const aboutSelf = req.actor.pilotId != null && req.actor.pilotId === r.pilot_id;
         const refreshed = db.transaction(() => { const x = refreshPendingExpiry(db, key, id); decideRecord(db, id, req.actor!.id, true, undefined, { ownEntry }); return x; })();
@@ -152,8 +194,12 @@ export async function recordRoutes(app: FastifyInstance) {
       const initialCourse = /TPM 2\.8\.4|requires the initial training course/.test(r.explanation ?? '');
       // A rule changed since it was sent: the date it will get when approved (refreshPendingExpiry).
       const n = expiryNow(db, key, { ...r, status: 'pending' });
+      const canApprove = ctx.policy.can(a, 'record.approve', c);
       const expiresNow = n && n.expiresOn !== r.expires_on ? n.expiresOn : undefined;
-      return { ...r, ...(expiresNow !== undefined ? { expires_now: expiresNow } : {}), initialCourse, read: seeDoc ? readFrom(r) : null, canApprove: ctx.policy.can(a, 'record.approve', c), canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, document_mime: seeDoc ? r.document_mime : null, text_state: seeDoc ? r.text_state : null };
+      // A form with office boxes: the boxes, where they sit on the form, and what is filled in for this approver.
+      const of = r.form_submission_id && canApprove ? officeForm(db, r.id) : null;
+      const office = of ? { fields: of.office, prefill: officePrefill(of.office, a.name), onPage: !!of.t.pdf_sha256 && r.document_mime === 'application/pdf' } : null;
+      return { ...r, ...(expiresNow !== undefined ? { expires_now: expiresNow } : {}), office, initialCourse, read: seeDoc ? readFrom(r) : null, canApprove, canSeeDocument: seeDoc, document_id: seeDoc ? r.document_id : null, document_mime: seeDoc ? r.document_mime : null, text_state: seeDoc ? r.text_state : null };
     });
   });
 }

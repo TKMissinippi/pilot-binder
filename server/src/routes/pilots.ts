@@ -205,7 +205,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     // Documents filed without a record (letters, older paperwork, a failed check not tied to an item): listed under
     // Other documents so nothing filed is out of sight. A failed check that is under its item is not repeated.
     const other = seeDocs ? (db.prepare(`SELECT d.id, d.filename, d.created_at, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
-      WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.created_at DESC, d.id DESC`).all(id) as { id: number; filename: string; created_at: string; section: string | null }[])
+      WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.created_at DESC, d.id DESC`).all(id) as { id: number; filename: string; created_at: string; section: string | null }[])
       .filter((d) => !onItem.has(d.id) && mayOpenDocument(db, ctx.policy, a, d.id))
       .map((d) => { const c = failedByDoc.get(d.id); return { id: d.id, filename: d.filename, filedAt: d.created_at, section: d.section, check: c ? { template: c.template, completedOn: c.completedOn, signedBy: c.signedBy, voided: !!c.voided } : null }; }) : [];
     const itemsOut = items.map((i) => ({ ...i, failedChecks: failed.filter((c) => c.itemId === i.itemId) }));
@@ -490,7 +490,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       FROM documents d JOIN pilots p ON p.id = d.pilot_id
       LEFT JOIN records r ON r.id = (SELECT id FROM records WHERE document_id = d.id ORDER BY id DESC LIMIT 1)
       LEFT JOIN training_items i ON i.id = r.item_id LEFT JOIN sections si ON si.id = i.section_id LEFT JOIN sections sd ON sd.id = d.section_id
-      WHERE d.id = ?`);
+      WHERE d.id = ? AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL)`);
     const results: any[] = [];
     for (const id of ids) {
       const r = one.get(id) as any;
@@ -593,7 +593,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     // Documents filed to a section without a record (letters, older paperwork). A training captain sees only the
     // ones they uploaded, the same rule as opening them.
     const loose = (db.prepare(`SELECT d.id, d.filename, d.mime, d.created_at, d.uploaded_by, t.pages, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
-      LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) ORDER BY d.id DESC`).all(id) as any[])
+      LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.id DESC`).all(id) as any[])
       .filter((d) => !failedIds.has(d.id) && ((a.role !== 'training_captain' && a.role !== 'pilot') || d.uploaded_by === a.id))
       .map((d) => ({ id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, uploadedAt: d.created_at, section: d.section }));
     const docCount = out.reduce((n, s) => n + s.items.reduce((m, i) => m + i.documents.length, 0), 0) + loose.length;

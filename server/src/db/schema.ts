@@ -552,4 +552,12 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_submissions ADD COLUMN filled_offline_at TEXT;
   CREATE UNIQUE INDEX form_submissions_client_id ON form_submissions(client_id) WHERE client_id IS NOT NULL;
   `,
+  // 31: office boxes filled in at approval (lib/formOffice.ts). The form is printed again with them and filed in
+  // place of the copy that was sent; sent_document_id keeps that copy (never deleted, left out of the binder's
+  // lists, opened under the form's rules). office: JSON of what was filled in, by whom and when.
+  `
+  ALTER TABLE form_submissions ADD COLUMN sent_document_id INTEGER REFERENCES documents(id);
+  ALTER TABLE form_submissions ADD COLUMN office TEXT;
+  CREATE INDEX form_submissions_sent_document ON form_submissions(sent_document_id) WHERE sent_document_id IS NOT NULL;
+  `,
 ];

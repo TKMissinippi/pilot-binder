@@ -26,7 +26,7 @@ const VERB: Record<string, string> = {
   'binder.layout_changed': 'changed the binder layout for every pilot', 'binder.layout_reset': 'put the binder layout back to the Training Master order for every pilot',
   'item_kind.created': 'added the kind of item', 'item_kind.updated': 'changed the kind of item', 'item_kind.deleted': 'deleted the kind of item',
   'validity_rule.created': 'made the validity rule', 'validity_rule.updated': 'changed the validity rule', 'validity_rule.deleted': 'deleted the validity rule',
-  'form.signed': 'signed a check form', 'form.step_signed': 'signed a step of a check form', 'form.failed': 'filed a failed check form', 'form.sent_back': 'sent back a check form', 'form.offline_kit': 'saved check forms on a device to fill in offline', 'form.fillable_pdf': 'downloaded a check form to fill in outside PTR',
+  'form.signed': 'signed a check form', 'form.office_filled': 'filled in the office boxes of a check form when approving it', 'form.step_signed': 'signed a step of a check form', 'form.failed': 'filed a failed check form', 'form.sent_back': 'sent back a check form', 'form.offline_kit': 'saved check forms on a device to fill in offline', 'form.fillable_pdf': 'downloaded a check form to fill in outside PTR',
   'form.viewed': 'opened a check form', 'form.outside_invited': 'invited an outside person to sign a check form', 'form.outside_invite_not_emailed': 'could not email a signing invitation', 'form.outside_code_sent': 'was emailed a signing code',
   'form.outside_code_wrong': 'entered a wrong signing code', 'form.outside_verified': 'confirmed their signing code',
   'form_template.created': 'created the check form', 'form_template.updated': 'changed the check form', 'form_template.published': 'published the check form',

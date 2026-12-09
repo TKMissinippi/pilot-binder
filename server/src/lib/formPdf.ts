@@ -15,7 +15,7 @@ import {
   type PDFField, type PDFFont,
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
-import { boxText, formatDate } from './formRules.js';
+import { boxText, formatDate, isOffice, OFFICE_STEP } from './formRules.js';
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
@@ -38,6 +38,19 @@ export const keyOf = (s: string, used: Set<string>) => {
   used.add(k);
   return k;
 };
+/** A box the office fills in when it files the form (its name or label says so), and what it fills itself in with. */
+export function officeOf(label: string, name = ''): ((f: FieldDef) => Partial<FieldDef>) | null {
+  const l = `${label} ${name}`.replace(/[_-]+/g, ' ');
+  if (!/\bptr\b|office use|for office|training records?|\bentered (in|into)\b|\bentered by\b|\bfiled by\b|\bdata ?entry\b/i.test(l)) return null;
+  return (f) => {
+    const initials = f.type === 'text' && /initials?/i.test(l);
+    return {
+      step: OFFICE_STEP, required: true,
+      bind: f.type === 'date' ? 'today' : initials ? 'approver.initials' : f.type === 'text' && /\bname\b|\bby\b/i.test(l) ? 'approver.name' : undefined,
+      ...(f.type === 'date' ? { notFuture: true } : {}), ...(initials ? { format: 'initials' as const } : {}),
+    };
+  };
+}
 /** What a field's name or tooltip says it holds: pilot details and today's date fill themselves in. */
 export function guessBind(label: string): FieldDef['bind'] {
   const l = label.toLowerCase();
@@ -177,6 +190,10 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
         const bind = def.type === 'text' ? guessBind(label) : undefined;
         if (bind) def.bind = bind;
         if (def.type === 'date' && /\bdate\b/i.test(label) && !/birth|expir|issue|valid|previous|prev\b|last/i.test(label)) def.bind = 'today';
+        // The office's own boxes ("Record entered into training records: initials, dated", "PTR initials"): left for
+        // whoever approves the form, who finds the date and their initials filled in.
+        const office = officeOf(label, name);
+        if (office && def.type !== 'signature') Object.assign(def, office(def));
       }
       found.push({ ...def, _order: [page, -Math.round(r.y + r.height), Math.round(r.x)] });
     }
@@ -210,6 +227,7 @@ export async function readFormPdf(data: Buffer): Promise<{ pages: PageSize[]; fi
   // fills itself in is the date of the check.
   let licence = false, name = false, date = false;
   for (const f of found) {
+    if (isOffice(f)) continue; // the office's date is the date of approval
     if (f.bind === 'pilot.licenceNumber') { if (licence) delete f.bind; licence = true; }
     if (f.bind === 'pilot.name') { if (name) delete f.bind; name = true; }
     if (f.bind === 'today') { if (date) delete f.bind; date = true; }
@@ -224,6 +242,8 @@ const round = (n: number) => Math.round(n * 10) / 10;
 export async function fillFormPdf(o: {
   original: Buffer; template: string; version: number; pilot: string; completedOn: string; result: 'pass' | 'fail';
   fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[]; brand?: Brand;
+  /** The office boxes, filled in at approval (lib/formOffice.ts): who filled them in and when. Without it they stay empty. */
+  office?: { name: string; at: string };
 }): Promise<Buffer> {
   const doc = await PDFDocument.load(o.original, { updateMetadata: false });
   doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('PTR');
@@ -248,6 +268,7 @@ export async function fillFormPdf(o: {
   // A box marked for the candidate takes the candidate's signature on that step; any other box, the step's signer.
   const sigOf = (f: FieldDef) => o.signers.find((s) => s.step === (f.step ?? 0) && !!s.candidate === (f.signer === 'candidate'));
   for (let f of o.fields) {
+    if (isOffice(f) && !o.office) continue; // left empty for the office
     if (f.type === 'signature') {
       // Signed box by box: a box the signer left unsigned stays empty. (A form signed before boxes were signed one
       // by one says nothing about its boxes, and has the signature in each.)
@@ -317,7 +338,7 @@ export async function fillFormPdf(o: {
       else drawInBox(pages[f.place.page], font, printable(f), f.place, f.type === 'textarea', boxText(o.fields, f));
       continue;
     }
-    unplaced.push(f);
+    if (!isOffice(f)) unplaced.push(f); // office answers are listed under Office use below
   }
   // Signature boxes in the PDF itself cannot be flattened by pdf-lib; they are removed, the drawn signature stays.
   // (Removed by hand: pdf-lib's removeField needs an appearance that an empty signature box usually lacks.)
@@ -340,7 +361,7 @@ export async function fillFormPdf(o: {
   form.flatten();
 
   // The signing record.
-  const page = doc.addPage([595.28, 841.89]);
+  let page = doc.addPage([595.28, 841.89]);
   let y = 800;
   const put = (t: string, size = 10, f: PDFFont = font, x = 42) => { page.drawText(clean(t), { x, y, size, font: f, maxWidth: 510 }); y -= size + 6; };
   if (o.brand) { drawBrand(page, await embedLogo(doc, o.brand), o.brand.name, bold); y -= 30; }
@@ -367,6 +388,19 @@ export async function fillFormPdf(o: {
     const k = Math.min(200 / img.width, 50 / img.height);
     page.drawImage(img, { x: 42, y: y - 50, width: img.width * k, height: img.height * k });
     y -= 62;
+  }
+  const office = o.office ? o.fields.filter(isOffice) : [];
+  if (o.office && office.length) {
+    // Always on the record: on a page of its own if the signatures filled this one.
+    if (y < 70 + 13 * (office.length + 1)) { page = doc.addPage([595.28, 841.89]); y = 800; }
+    y -= 4;
+    put(`Office use: filled in at approval by ${o.office.name}, ${localStamp(o.office.at)}`, 10, bold);
+    for (const f of office) {
+      if (y < 70) break;
+      page.drawText(clean(f.label).slice(0, 60), { x: 42, y, size: 9, font: bold, maxWidth: 190 });
+      page.drawText(clean(printable(f) || '—').slice(0, 120), { x: 240, y, size: 9, font, maxWidth: 310 });
+      y -= 13;
+    }
   }
   // Copied into a fresh file. Flattening deletes the fields but can leave pointers to them (in page annotation lists,
   // radio groups); those are cut first, or the copy would carry holes that PDF readers report as damage.

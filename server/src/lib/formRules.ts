@@ -28,6 +28,14 @@ export interface RuleField {
 }
 export interface Problem { key: string; message: string }
 
+// Office boxes ("Date entered in PTR", "Initials"): left empty on the tablet and filled in by whoever approves the
+// form in the approval queue. They are kept as one step past the last possible sign-off step (steps are 0 to 4), so
+// every screen that shows a step's boxes leaves them out, or shows them greyed out, without knowing about them.
+export const OFFICE_STEP = 5;
+export const isOffice = (f: { step?: number }) => f.step === OFFICE_STEP;
+/** Initials from a name: "Taiyo Kinemura" gives TK, "Mary-Jo O'Neil" gives MJO (at most 4 letters). */
+export const initialsOf = (name: string) => (name.match(/\p{L}+/gu) ?? []).map((w) => w[0].toUpperCase()).join('').slice(0, 4);
+
 export const FORMATS = {
   licence: { label: 'Licence number', re: '^(?=.*\\d)[A-Za-z0-9][A-Za-z0-9 -]{3,18}[A-Za-z0-9]$', hint: 'letters and numbers, e.g. ATPL-A 501234' },
   registration: { label: 'Aircraft registration', re: '^[Cc]-?[A-Za-z]{4}$', hint: 'C-XXXX, e.g. C-GMSA' },

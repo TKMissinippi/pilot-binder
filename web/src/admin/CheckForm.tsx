@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 import { FormPage, answerPatch, signedBoxes, type Who } from './FormPage';
-import { checkAnswers, formResult, hasOwnResult, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
+import { checkAnswers, formResult, hasOwnResult, isOffice, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 import { addToOutbox, type Kit } from '../offline/vault';
 import { ImportError, answersOf, holdImport, readFilled, signaturesOf, takeImport, DATE_FIELD, PASS_FIELD, FAIL_FIELD } from '../offline/importPdf';
 
@@ -15,7 +15,7 @@ export interface OfflineSource { kit: Kit; pdfs: Record<string, ArrayBuffer> }
 // The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question
 // (a choice, or Passed and Failed tick boxes). One copy of the code: server/src/lib/formRules.ts.
 export { resultField, resultOf };
-export const dateField = (fields: FormField[]) => fields.find((f) => f.type === 'date' && f.bind === 'today');
+export const dateField = (fields: FormField[]) => fields.find((f) => f.type === 'date' && f.bind === 'today' && !isOffice(f));
 
 // Which binder items a form most likely renews, from the words they share ("BE20 PPC" → "BE20 Recurrent Training
 // and PPC/PCC"). PPC and PCC are the same check; short filler words don't count.

@@ -33,7 +33,7 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   const step2 = steps.getByRole('group', { name: 'Step 2' });
   await expect(step2.getByRole('textbox')).toHaveValue('Chief Pilot countersign');
   await step2.getByLabel('Chief Pilot').check();
-  await admin.page.getByRole('group', { name: /Examiner comments/ }).getByLabel('Step').selectOption({ label: '2. Chief Pilot countersign' });
+  await admin.page.getByRole('group', { name: /Examiner comments/ }).getByLabel('Filled in by').selectOption({ label: '2. Chief Pilot countersign' });
   await admin.page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();

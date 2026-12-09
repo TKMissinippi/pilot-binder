@@ -16,7 +16,8 @@ describe('printing answers on an official form', () => {
       else if (f.type === 'date') data[f.key] = '2026-12-04';
       else if (f.type !== 'signature') data[f.key] = /_mark$/.test(f.pdfName!) ? 'S' : f.pdfName === 'ptr_initials' ? 'TK' : `Sample ${f.key.length}`;
     }
-    const out = await fillFormPdf({ original: blank, template: 'DEMO', version: 1, pilot: 'Pat Example', completedOn: '2026-12-04', result: 'pass', fields, data, signers: [] });
+    // The office boxes (PTR initials and date) are printed too: as they are once the form is approved.
+    const out = await fillFormPdf({ original: blank, template: 'DEMO', version: 1, pilot: 'Pat Example', completedOn: '2026-12-04', result: 'pass', fields, data, signers: [], office: { name: 'Taiyo Kinemura', at: '2026-12-05T15:00:00Z' } });
     const doc = await pdfjs.getDocument({ data: new Uint8Array(out), verbosity: 0 } as any).promise;
     const items = (await (await doc.getPage(1)).getTextContent()).items
       .map((i: any) => ({ s: (i.str as string).trim(), x: i.transform[4] as number, y: i.transform[5] as number, size: Math.hypot(i.transform[0], i.transform[1]), w: i.width as number }))

@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 import type { FormField } from '../types';
-import { FORMATS, boxText, formatDate, parseDate } from '../../../server/src/lib/formRules';
+import { FORMATS, boxText, formatDate, isOffice, parseDate } from '../../../server/src/lib/formRules';
 import { SignaturePad, type SignatureHandle } from './CheckForm';
 
 export type Who = 'examiner' | 'candidate';
@@ -221,8 +221,10 @@ function PageView({ doc, index, width, fields, all, step, data, onChange, errors
         if (bt.top && f.type !== 'checkbox' && f.type !== 'signature') style.height = `${((bt.size * 1.6) / vp1.h) * 100}%`;
         const err = errors.get(f.key);
         const later = (f.step ?? 0) !== step;
-        const cls = `fp-box${err ? ' err' : ''}${f.bind && !later ? ' bound' : ''}${later ? ' later' : ''}`;
-        const common = { 'data-key': f.key, 'aria-label': f.label, 'aria-invalid': err ? true : undefined, title: err ?? (later ? `${f.label}: filled in at a later step` : f.label + (hintOf(f) ? ` (${hintOf(f).replace(/^Format: /, '')})` : '')) } as const;
+        // An office box: greyed out while the form is filled in; in the approval queue, the approver's to fill in.
+        const office = isOffice(f);
+        const cls = `fp-box${err ? ' err' : ''}${f.bind && !later ? ' bound' : ''}${later ? ' later' : ''}${office ? ' office' : ''}`;
+        const common = { 'data-key': f.key, 'aria-label': f.label, 'aria-invalid': err ? true : undefined, title: err ?? (later ? `${f.label}: ${office ? 'office use, filled in when the form is approved' : 'filled in at a later step'}` : f.label + (hintOf(f) ? ` (${hintOf(f).replace(/^Format: /, '')})` : '')) } as const;
         if (f.type === 'signature') {
           const mine = later ? null : sigs[whoOf(f)];
           const png = mine && data[f.key] === true ? mine : null;

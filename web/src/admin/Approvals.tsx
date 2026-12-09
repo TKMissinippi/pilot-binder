@@ -2,12 +2,18 @@ import { useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
+import type { FormField } from '../types';
+import { OFFICE_STEP, checkAnswers } from '../../../server/src/lib/formRules';
+import { FormPage } from './FormPage';
+import { FieldInput } from './CheckForm';
 
 interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; item_description?: string | null; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null; initialCourse?: boolean;
   version: number; replaces_id: number | null; document_id: number | null; note: string | null; override_reason: string | null; created_at: string; entered_by: string; entered_by_id: number;
   form_submission_id: number | null; source: string | null; current_expires_on: string | null; expires_now?: string | null; canApprove: boolean; canSeeDocument: boolean; text_state: 'pending' | 'done' | 'no_text' | 'failed' | null; document_mime?: string | null;
   read: { item: { name: string; matches: boolean } | null; expiry: { date: string; line: string; differs: boolean } | null; issued: { date: string; line: string; differs: boolean } | null } | null;
+  /** A form with office boxes: filled in here before it is approved (the date and the approver's initials already). */
+  office?: { fields: FormField[]; prefill: Record<string, string>; onPage: boolean } | null;
 }
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
 
@@ -21,6 +27,8 @@ export function Approvals({ me }: { me: Me }) {
   // Declining a personal-details change: which one, and the reason being typed for it.
   const [decline, setDecline] = useState<{ id: number; note: string; err?: boolean } | null>(null);
   const [checked, setChecked] = useState<number[]>([]);
+  // The office boxes typed in, for the record they were typed for (like the note).
+  const [office, setOffice] = useState<{ id: number; data: Record<string, unknown>; tried?: boolean; focus?: { key: string; n: number } } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const { busy, err, run } = useAction();
   const detail = useRef<HTMLElement>(null);
@@ -40,6 +48,9 @@ export function Approvals({ me }: { me: Me }) {
   const setNote = (v: string) => setTyped({ id: sel?.id ?? null, note: v, fixDate, back, backErr: backErr && !v.trim() });
   const setFixDate = (v: string) => setTyped({ id: sel?.id ?? null, note, fixDate: v, back });
   const openBack = (text?: string) => setTyped({ id: sel?.id ?? null, note: text ?? note, fixDate, back: true });
+  const officeData: Record<string, unknown> = sel?.office ? (office?.id === sel.id ? office.data : sel.office.prefill) : {};
+  const officeProblems = sel?.office ? checkAnswers(sel.office.fields, officeData) : [];
+  const patchOffice = (p: Record<string, unknown>) => sel && setOffice({ id: sel.id, data: { ...officeData, ...p }, tried: office?.id === sel.id && office.tried });
 
   function pick(id: number) {
     setSelId(id);
@@ -56,13 +67,18 @@ export function Approvals({ me }: { me: Me }) {
       requestAnimationFrame(() => backBox.current?.querySelector('textarea')?.focus());
       return;
     }
+    // The office boxes must be right before it is approved: shown on the boxes themselves.
+    if (approve && r.office && officeProblems.length) {
+      setOffice({ id: r.id, data: officeData, tried: true, focus: { key: officeProblems[0].key, n: Date.now() } });
+      return;
+    }
     const sender = r.entered_by === r.pilot ? r.pilot : r.entered_by;
-    const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}) }));
+    const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}), ...(approve && r.office ? { office: officeData } : {}) }));
     if (ok) {
       setFlash(!approve ? `${r.item} sent back to ${sender} with your reason. They see it under Sent for approval.`
         : fix ? `${r.item} approved with the date corrected. New expiry ${fmt(ok.expiresOn)}. Filed in ${r.pilot}'s binder.`
-        : `${r.item} approved and filed in ${r.pilot}'s binder.`);
-      setTyped({ id: null, note: '', fixDate: '' }); setSelId(null); q.reload();
+        : `${r.item} approved and filed in ${r.pilot}'s binder.${r.office ? ' The office boxes are printed on the filed form.' : ''}`);
+      setTyped({ id: null, note: '', fixDate: '' }); setOffice(null); setSelId(null); q.reload();
     }
   }
   async function batch() {
@@ -124,7 +140,16 @@ export function Approvals({ me }: { me: Me }) {
               {sel.canApprove && sel.pilot_id === me.pilotId ? <div className="flash warn" data-testid="about-self">This record is about you{sel.entered_by_id === me.id ? ' and you sent it in' : ''}. Approving it yourself skips the second check, and the audit log and audit pack will say it was approved by the pilot it is about.</div>
                 : sel.canApprove && sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this record. Approving it yourself skips the second check, and the audit pack will say it was entered and approved by the same person.</div>}
               {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
-              {sel.document_id ? (sel.document_mime?.startsWith('image/')
+              {sel.office && sel.document_id && sel.office.onPage ? (
+                // The form as it was sent, with its office boxes to fill in right on the page.
+                <div className="col" data-testid="office-on-page" style={{ gap: 6 }}>
+                  <div className="small"><b>Office use:</b> fill in the highlighted boxes on the form, then approve. {sel.office.fields.some((f) => sel.office!.prefill[f.key]) && 'The date and your initials are filled in for you; change them if they are wrong.'}</div>
+                  <FormPage url={`/api/documents/${sel.document_id}`} fields={sel.office.fields} step={OFFICE_STEP} data={officeData} onPatch={patchOffice}
+                    errors={new Map(office?.id === sel.id && office.tried ? officeProblems.map((p) => [p.key, p.message]) : [])} sigs={{}} onSigned={() => {}} grades={[]}
+                    focus={office?.id === sel.id ? office.focus ?? null : null} locked={busy} names={{ examiner: me.name, candidate: sel.pilot }}
+                    toolbar={<a className="btn link small" href={`/api/documents/${sel.document_id}`} target="_blank" rel="noopener">Open the PDF</a>} />
+                </div>
+              ) : sel.document_id ? (sel.document_mime?.startsWith('image/')
                 // A photo in an iframe shows at full size (only its corner fits): fit it to the box as PDFs are.
                 ? <a className="doc-img" href={`/api/documents/${sel.document_id}`} target="_blank" rel="noopener" title="Open the photo full size"><img src={`/api/documents/${sel.document_id}`} alt="The uploaded photo" /></a>
                 : <iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" />) : (sel.canSeeDocument ? <div className="small warn-text">No document attached. Approving files this record with no proof in the binder.</div> : <div className="muted small">You cannot see this document.</div>)}
@@ -151,6 +176,21 @@ export function Approvals({ me }: { me: Me }) {
                     onUse={() => openBack(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
                 </div>
               )}
+              {sel.office && (() => {
+                // Office boxes the form has no place for (or a form made in the app): filled in here, as a list.
+                const list = sel.office.onPage && sel.document_id ? sel.office.fields.filter((f) => !f.place) : sel.office.fields;
+                const shown = office?.id === sel.id && office.tried ? officeProblems : [];
+                return (
+                  <div className="read-from" aria-label="Office use" data-testid="office-boxes">
+                    {list.length > 0 && <>
+                      <b className="small">Office use</b>
+                      {list.map((f) => <FieldInput key={f.key} f={f} grades={[]} value={officeData[f.key]} onChange={(v) => patchOffice({ [f.key]: v })} />)}
+                    </>}
+                    {shown.length > 0 && <div className="field-err" role="alert">{shown.map((p) => p.message).join(' ')}</div>}
+                    <div className="tiny muted">Printed on the filed form when you approve it, with your name and the time on its signing record. The copy that was sent is kept.</div>
+                  </div>
+                );
+              })()}
               {sel.initialCourse && <div className="small warn-text" role="alert" data-testid="initial-course">The last one ran out 24 months or more before this. The manual (TPM 2.8.4) calls for the initial course, not the recurrent one: check this record is for the initial training before approving.</div>}
               <HowWorkedOut text={sel.explanation} />
               {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
@@ -169,7 +209,7 @@ export function Approvals({ me }: { me: Me }) {
               {!back ? (
                 <>
                   <label className="field"><span>Note with the approval <span className="hint">optional; {senderOf(sel)} sees it with the result</span></span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
-                  <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>Approve and file</button><button className="btn danger" disabled={busy} onClick={() => openBack('')}>Send back…</button></div>
+                  <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>{sel.office ? 'Fill in and approve' : 'Approve and file'}</button><button className="btn danger" disabled={busy} onClick={() => openBack('')}>Send back…</button></div>
                 </>
               ) : (
                 <div className="back-box" ref={backBox} data-testid="back-box">

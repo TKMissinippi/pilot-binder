@@ -9,10 +9,12 @@ import nodeCrypto from 'node:crypto';
 
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
-import { checkAnswers, withImplicitRules, FORMAT_NAMES } from './formRules.js';
+import { checkAnswers, withImplicitRules, FORMAT_NAMES, isOffice } from './formRules.js';
+export { OFFICE_STEP, isOffice, initialsOf } from './formRules.js';
 export { resultField, resultOf, resultBoxes, formResult, hasOwnResult } from './formRules.js';
 
-export const BINDS = ['pilot.name', 'pilot.licenceType', 'pilot.licenceNumber', 'pilot.base', 'examiner.name', 'today'] as const;
+// approver.*: an office box, filled in at approval with the approver's name or initials (lib/formOffice.ts).
+export const BINDS = ['pilot.name', 'pilot.licenceType', 'pilot.licenceNumber', 'pilot.base', 'examiner.name', 'today', 'approver.name', 'approver.initials'] as const;
 export const FieldDef = z.object({
   key: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,39}$/), label: z.string().min(1).max(120),
   type: z.enum(['text', 'textarea', 'date', 'select', 'grade', 'checkbox', 'signature']),
@@ -29,8 +31,9 @@ export const FieldDef = z.object({
   bind: z.enum(BINDS).optional(),
   // Signature boxes: who signs there (the step's signer, or the candidate in person on that step).
   signer: z.enum(['examiner', 'candidate']).optional(),
-  // Which sign-off step fills this field (0 = the first; see formFlow.ts).
-  step: z.number().int().min(0).max(4).optional(),
+  // Which sign-off step fills this field (0 = the first; see formFlow.ts). OFFICE_STEP (5): an office box, filled in
+  // by whoever approves the form in the approval queue (lib/formOffice.ts).
+  step: z.number().int().min(0).max(5).optional(),
   // Rules checked by Validate on the tablet and again by the server (lib/formRules.ts).
   format: z.enum(FORMAT_NAMES as [typeof FORMAT_NAMES[number], ...typeof FORMAT_NAMES]).optional(),
   pattern: z.string().max(200).refine((p) => { try { new RegExp(p); return true; } catch { return false; } }, 'Not a valid pattern').optional(),
@@ -120,6 +123,8 @@ export const signerLabel = (s: Signer) => (s.candidate ? 'Pilot' : s.stepName);
 
 export async function renderFormPdf(o: {
   template: string; pilot: string; completedOn: string; result: 'pass' | 'fail'; fields: FieldDef[]; data: Record<string, string | boolean>; signers: Signer[]; brand?: Brand;
+  /** Office boxes filled in at approval: who and when. Without it they are left out. */
+  office?: { name: string; at: string };
 }) {
   const doc = await PDFDocument.create();
   doc.setTitle(`${o.template} – ${o.pilot}`); doc.setProducer('PTR');
@@ -138,7 +143,13 @@ export async function renderFormPdf(o: {
   if (o.brand) { drawBrand(page, await embedLogo(doc, o.brand), o.brand.name, bold); y -= 30; }
   page.drawText(clean(o.template), { x: 42, y, size: 18, font: bold }); y -= 26;
   line('Pilot', o.pilot); line('Date', fmt(o.completedOn)); line('Result', o.result.toUpperCase()); y -= 6;
-  for (const f of o.fields) line(f.label, typeof o.data[f.key] === 'boolean' ? (o.data[f.key] ? 'Yes' : 'No') : String(o.data[f.key] || '—'));
+  const answer = (f: FieldDef) => (typeof o.data[f.key] === 'boolean' ? (o.data[f.key] ? 'Yes' : 'No') : String(o.data[f.key] || '—'));
+  for (const f of o.fields) if (!isOffice(f)) line(f.label, answer(f));
+  const office = o.office ? o.fields.filter(isOffice) : [];
+  if (o.office && office.length) {
+    y -= 8; line('Office use', `Filled in at approval by ${o.office.name}, ${localStamp(o.office.at)}`);
+    for (const f of office) line(f.label, f.type === 'date' && o.data[f.key] ? fmt(String(o.data[f.key])) : answer(f));
+  }
   if (y < 200) { page = doc.addPage([595.28, 841.89]); y = 800; }
   y -= 16;
   // Signatures two to a row, each with its step, name and time.
@@ -188,6 +199,9 @@ export function checkFields(fields: FieldDef[], pages: number | null): string[] 
     if (f.type === 'select' && !f.options?.length) out.push(`${f.label}: add the choices.`);
     if (f.place && (pages == null || f.place.page >= pages)) out.push(`${f.label}: its place is on a page the form does not have.`);
     if (f.type === 'signature' && !f.signer) out.push(`${f.label}: say who signs here.`);
+    if (isOffice(f) && f.type === 'signature') out.push(`${f.label}: a signature box cannot be left for the office. Choose a sign-off step for it.`);
+    if (isOffice(f) && f.bind && !['today', 'approver.name', 'approver.initials'].includes(f.bind)) out.push(`${f.label}: an office box fills itself in only with the approval date or the approver's name or initials.`);
+    if (!isOffice(f) && (f.bind === 'approver.name' || f.bind === 'approver.initials')) out.push(`${f.label}: only an office box can fill itself in with the approver's name or initials.`);
   }
   // Rules that point at another box must point at one the form has.
   const has = (k?: string) => !k || keys.has(k);
@@ -220,4 +234,4 @@ export function publishTemplate(db: DB, id: number, by: number, note: string | n
 
 // ---------- What a filled form says about itself (auto-filing) ----------
 /** The form's own date of the check (the date field that fills itself with today's date), if it has one. */
-export const dateField = (fields: FieldDef[]) => fields.find((f) => f.type === 'date' && f.bind === 'today');
+export const dateField = (fields: FieldDef[]) => fields.find((f) => f.type === 'date' && f.bind === 'today' && !isOffice(f));
