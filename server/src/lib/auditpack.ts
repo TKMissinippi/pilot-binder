@@ -1,6 +1,7 @@
 // Audit pack PDF for one pilot, laid out like the binder so an inspector can find their way in it.
 //
-// Two kinds. The standard pack (the default) holds only what is current: each item's current record and its document.
+// Two kinds. The standard pack (the default) holds what is current: each item's current record and its document,
+// plus the training trail: the dates and validity of every earlier (superseded) record, without their documents.
 // The history pack (history: true) adds everything an inspector might ask for afterwards: every earlier version and
 // its document, records waiting for approval or sent back, checks not passed, the Archive and the full audit trail.
 // The history pack is laid out as follows:
@@ -132,6 +133,24 @@ interface RecRow {
 }
 interface Group { key: string; title: string; num: string; archive?: boolean; items: BinderItem[]; loose: { id: number; filename: string; created_at: string }[] }
 
+/** How long a record was valid, from its completion date to its expiry, in the words of the pack ("12 months, to end of month"). */
+export function validity(completed: string | null, expires: string | null): string {
+  if (!expires) return completed ? 'No expiry' : '—';
+  if (!completed || expires < completed) return '—';
+  const [y1, m1, d1] = completed.slice(0, 10).split('-').map(Number);
+  const [y2, m2, d2] = expires.slice(0, 10).split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y2, m2, 0)).getUTCDate();
+  let months = (y2 - y1) * 12 + (m2 - m1);
+  const eom = d2 === lastDay && d1 !== lastDay && months > 0;
+  if (!eom && d2 < d1) months -= 1;
+  if (months < 1) {
+    const days = Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+    return `${days} day${days === 1 ? '' : 's'}`;
+  }
+  const extra = eom ? '' : Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1 + months, d1)) / 86400000);
+  return `${months} month${months === 1 ? '' : 's'}${eom ? ', to end of month' : extra ? `, ${extra} day${extra === 1 ? '' : 's'}` : ''}`;
+}
+
 /** How one version is described: against the item's current record. */
 function versionLabel(r: RecRow, currentId: number | null, archived: boolean) {
   if (r.id === currentId) return archived ? 'Last on file' : 'Current';
@@ -178,6 +197,11 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     const cur = i.record && !i.record.viaAlternate ? i.record.id : null;
     if (!history) return list.filter((r) => r.id === cur);
     return [...list.filter((r) => r.id === cur), ...list.filter((r) => r.id !== cur && r.status === 'pending'), ...list.filter((r) => r.id !== cur && r.status !== 'pending')];
+  };
+  /** The standard pack's training trail: an item's earlier approved records (replaced by a newer one), newest first. */
+  const pastOf = (i: BinderItem) => {
+    const cur = i.record && !i.record.viaAlternate ? i.record.id : null;
+    return history ? [] : (recsOf.get(i.itemId) ?? []).filter((r) => r.id !== cur && (r.status === 'superseded' || r.status === 'approved'));
   };
   /** The documents that follow an item, in that order, each once. Sent-back records' documents are left out. */
   const docsOf = (i: BinderItem) => {
@@ -242,8 +266,9 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
   ] : [
     'It follows the pilot’s binder: each section in the company’s binder order, starting with a divider page that lists the section’s items.',
     `It shows what is current: under each item, its current record (who entered it, who approved it and how its expiry date was set)${o.withDocuments ? ', then its document' : ''}.${o.withDocuments ? ' Documents filed to a section without a training record follow its items.' : ''}`,
+    'For the training trail, each item also lists every earlier record it replaced, newest first: when it was completed, when it expired, how long it was valid, when it was replaced (and whether that was in time) and who approved it.',
     'Each document page is labelled at its foot with the section and the item. Every page is numbered, the contents page links to each item, and the PDF has bookmarks for every section, item and document.',
-    `Earlier versions, items no longer required and the audit trail are kept in the binder and are available on request as a history pack.${o.withDocuments ? '' : ' This copy was made without the documents themselves.'}`,
+    `The documents of earlier records, items no longer required and the audit trail are kept in the binder and are available on request as a history pack.${o.withDocuments ? '' : ' This copy was made without the documents themselves.'}`,
     'Expiry dates are calculated by the binder’s rules engine and checked by a second person before they count.',
   ]) w.text(`•  ${t}`, { size: 8.5, color: GREY, gap: 3, indent: 4 });
 
@@ -343,6 +368,26 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
                 ref ? { ref } : r.document_id && r.status !== 'rejected' ? 'not in this copy' : '—'],
               bold: label === 'Current' || label === 'Last on file',
             };
+          }), { size: 7 });
+      }
+      const past = pastOf(i);
+      if (past.length) {
+        // When each earlier record stopped counting: the completion date of the next newer one.
+        const all = (recsOf.get(i.itemId) ?? []).filter((r) => r.status !== 'pending' && r.status !== 'rejected');
+        const nextOf = (r: RecRow) => { const k = all.indexOf(r); return k > 0 ? all[k - 1] : null; };
+        w.text(`Earlier records (${past.length}), newest first: dates and validity only, for the training trail. Their documents are kept in the binder.`, { size: 8, color: GREY, gap: 2 });
+        /** Whether the newer record came before this one expired, or the item lapsed in between. */
+        const gap = (r: RecRow, next: RecRow | null) => {
+          if (!next?.completed_on || !r.expires_on) return '';
+          const days = Math.round((Date.parse(next.completed_on.slice(0, 10)) - Date.parse(r.expires_on.slice(0, 10))) / 86400000);
+          return days <= 0 ? ' (renewed in time)' : ` (lapsed ${days} day${days === 1 ? '' : 's'})`;
+        };
+        w.table([{ h: 'Completed', w: 0.9 }, { h: 'Expires', w: 0.9 }, { h: 'Validity', w: 1.3 }, { h: 'Replaced on', w: 1.3 }, { h: 'Approved', w: 1.5 }, { h: 'How the date was set', w: 3 }],
+          past.map((r): Row => {
+            const next = nextOf(r);
+            return [d(r.completed_on), d(r.expires_on), validity(r.completed_on, r.expires_on), next ? `${d(next.completed_on)}${gap(r, next)}` : '—',
+              r.decided ? `${r.decided} ${d(r.decided_at)}${selfNote(r.self_approved)}` : '—',
+              [r.explanation, r.override_reason ? `Override: ${r.override_reason}` : ''].filter(Boolean).join(' ')];
           }), { size: 7 });
       }
       const fails = failedOf.get(i.itemId) ?? [];

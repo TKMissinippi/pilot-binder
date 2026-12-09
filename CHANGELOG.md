@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (training trail in the audit pack, Taiyo, 9 December)
+- **The audit pack now lists every earlier record of each item, by date**, so Transport Canada can follow the training trail. Under each item's current record, a small table shows each record it replaced, newest first: when it was completed, when it expired, how long it was valid, when it was replaced (and whether that was in time or after it lapsed), who approved it and how its date was set. The old documents themselves stay out, so the pack stays short; they are still in the binder and in the **Audit pack with past records**. The binder itself still shows only the current training.
+
 ### Fixed (Start the course made solid, Taiyo, 9 December)
 - **Start the course was refused by AeroStudies** with "The assignments field is required." AeroStudies wants the course inside a list, which its guide doesn't show (the same as for withdrawing). The binder now sends that list.
 - **The binder checks with AeroStudies that the course is really on the pilot's training every time before opening it.** If it isn't (it never arrived, or someone removed it in Ascent), the binder assigns it again by itself and then opens it. If AeroStudies says no, the pilot sees AeroStudies' own words.
