@@ -575,3 +575,36 @@ select.set-input { width: 170px; }
 .back-box .field-err { color: var(--bad); font-size: 13px; font-weight: 600; }
 .field textarea.bad, .field input.bad { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad-bg); }
 @media (max-width: 640px) { .sent-tiles { gap: 8px; } .sent-tile { padding: 10px 10px; } .sent-tile b { font-size: 22px; } }
+
+/* Online courses: an AeroStudies course is a blue pill wherever it is named. */
+.course-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #E6EEFB; color: #173B8A; }
+.course-pill::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--accent); flex: none; }
+.course-plan { line-height: 1.9; }
+.course-bar { height: 8px; border-radius: 4px; background: #E6E9EE; overflow: hidden; width: 110px; flex: none; } .course-bar i { display: block; height: 100%; background: #12B76A; }
+.late-text { color: var(--bad); font-weight: 600; }
+.inline-input { min-height: 36px; border: 1px solid #C9CFD8; border-radius: 8px; padding: 0 10px; font-size: 15px; background: #fff; color: var(--ink); }
+table.list tr.section-row td { background: #F8F9FB; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.assign-step { border-top: 1px solid var(--soft); padding-top: 14px; display: flex; gap: 12px; }
+.assign-step > div { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.step-n { width: 26px; height: 26px; border-radius: 13px; background: var(--nav); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex: none; }
+.who-list { border: 1px solid var(--line); border-radius: 10px; max-height: 340px; overflow: auto; }
+.who-list label { display: grid; grid-template-columns: 24px minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; align-items: center; padding: 9px 12px; font-size: 14px; cursor: pointer; }
+.who-list label + label { border-top: 1px solid var(--soft); } .who-list input { width: 18px; height: 18px; } .who-list label.off { opacity: .6; cursor: default; }
+.check input[type=radio] { width: 20px; height: 20px; margin-top: 1px; flex: none; }
+@media (max-width: 640px) {
+  .who-list label { grid-template-columns: 24px minmax(0, 1fr); } .who-list label > :nth-child(n+3) { grid-column: 2; }
+  .assign-step { gap: 8px; }
+}
+.check.due-choice { align-items: center; } .check.due-choice input[type=radio] { margin-top: 0; }
+.narrow-label { display: none; }
+/* On a phone each row of the course tables becomes its own block, so nothing is off the side of the screen. */
+@media (max-width: 700px) {
+  table.stack-narrow thead { display: none; }
+  table.stack-narrow, table.stack-narrow tbody, table.stack-narrow tr, table.stack-narrow td { display: block; width: auto; }
+  table.stack-narrow tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  table.stack-narrow td { border: 0; padding: 3px 0; text-align: left !important; white-space: normal !important; }
+  table.stack-narrow td:empty { display: none; }
+  table.stack-narrow tr.section-row { padding: 0; border: 0; } table.stack-narrow tr.section-row td { padding: 8px 10px; }
+  .narrow-label { display: inline; color: var(--muted); }
+}
+.check.due-choice input[type=checkbox] { margin-top: 0; }

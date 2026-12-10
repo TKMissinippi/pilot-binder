@@ -36,7 +36,9 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
       onRead();
     }
     // An approval result opens what was sent in, in this app; a staff page (the approval queue) opens the office site.
-    if (n.link?.startsWith('/sent')) navigate(n.link);
+    // A course reminder opens the item the course is for.
+    if (n.link?.startsWith('/pilot/')) navigate(n.link.slice('/pilot'.length));
+    else if (n.link?.startsWith('/sent')) navigate(n.link);
     else if (n.link) location.assign(n.link);
   }
 

@@ -243,3 +243,10 @@ details.group[open] > summary::after { content: 'Hide ⌄'; }
 .grades button.on span { color: #DCE3EA; }
 .grades button:disabled { cursor: default; opacity: .45; }
 .grades button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+/* AeroStudies courses: the deadline card on an item, the progress bar and the small "Online course" tag. */
+.course-tag { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 11px; font-weight: 600; background: #E6EEFB; color: #173B8A; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+.course-bar { display: block; height: 6px; border-radius: 3px; background: #E6E9EE; overflow: hidden; margin-top: 6px; max-width: 220px; } .course-bar.wide { max-width: none; height: 8px; margin-top: 0; }
+.course-bar i { display: block; height: 100%; background: #12B76A; }
+.card.course-due { border-color: #B9CDF4; }
+.card.course-due p { margin: 0; }

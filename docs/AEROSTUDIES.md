@@ -139,6 +139,37 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    office, or its Auto Recurrent) is only closed in the binder and left assigned there. If AeroStudies answers that
    there is nothing to withdraw, the binder's entry is closed anyway.
 
+## Assigning courses with deadlines and reminders (Online courses)
+
+Admin page: **Online courses** (`/courses`, main menu, admins only).
+
+- **Assigned courses** lists every open enrolment (and those finished in the last 30 days): pilot, course, the item
+  it is for, deadline, progress, and late / due soon (14 days) / on time. The menu shows how many are late.
+- **Assign a course**: pick an item that has a course plan, tick pilots, set the deadline and reminders. Each pilot
+  is enrolled exactly as Start the course would enrol them (`enrol`, so the first or the next course by the plan, one
+  assignment per pilot, a course already open is reused). The deadline is each pilot's own expiry date (30 days from
+  today when there is none ahead), a number of days, or a date. A pilot AeroStudies refuses does not stop the rest:
+  the answer lists what happened for each. An open course that had no deadline (the pilot started it) is given one;
+  one that has a deadline is left as it is.
+- **Who can be ticked**: not a pilot who has the course open, whose certificate is waiting in the approval queue,
+  who needs the first course when none is set, or who is matched to nobody on the People list (not in AeroStudies).
+- **Reminders** (`courseReminders`, run with every sync tick, whether or not AeroStudies answers): the pilot is told
+  at once, then 14, 7 and 1 days before the deadline, and once late every 3 days; the chief pilots are told once
+  when it goes late. Each is a notice in the app (pushed to the phone) and an e-mail, with its own key so it goes
+  once. A reminder whose day was missed (server off) goes on the next day. All of it is per enrolment and can be
+  changed with **Change**, which also moves the deadline or withdraws the course. **Remind now** sends one more.
+- **Which qualifications have a course**: every active item with its plan in order, how many pilots need it and how
+  many have it assigned now.
+- The pilot app shows open courses first on Status ("Courses to do"), the deadline on the item, and an "Online
+  course" tag on items that have a course.
+- **Assign the next course automatically** uses the same path: the deadline is the item's expiry date, with the
+  default reminders.
+- Curriculum assignment is not used.
+
+Code: `assignments.ts` (`overview`, `candidates`, `assignMany`, `assignmentList`, `courseReminders`, `remindNow`,
+`updateAssignment`), columns `lms_enrolments.due_on` / `remind_days` / `late_every` / `by_office` /
+`reminders_sent` / `reminded_at`, `web/src/admin/Courses.tsx`. Tests: `server/test/courseassign.test.ts`.
+
 ## The guide and the live API (checked 9 December 2026)
 
 Every call the binder makes was checked against the v4 spec (`https://api.aerostudies.com/documentation/json/v4`,

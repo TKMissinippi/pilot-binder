@@ -75,7 +75,7 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/forms', 'Check form templates'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),

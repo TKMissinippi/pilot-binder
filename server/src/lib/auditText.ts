@@ -51,6 +51,7 @@ const VERB: Record<string, string> = {
   'audit.key_restored': 'put the stored audit key back from the running server', 'audit.key_replaced': 'replaced a lost audit key with a new one',
   'aerostudies.connected': 'connected AeroStudies', 'aerostudies.disconnected': 'disconnected AeroStudies', 'aerostudies.sync': 'brought in courses from AeroStudies',
   'aerostudies.filed': 'filed a course from AeroStudies', 'aerostudies.needs_approval': 'put an AeroStudies course in the approval queue', 'aerostudies.settings': 'changed the AeroStudies settings',
+  'aerostudies.assigned': 'assigned an AeroStudies course with a deadline', 'aerostudies.deadline_changed': 'changed the deadline or reminders of an AeroStudies course', 'aerostudies.reminded': 'reminded a pilot about an AeroStudies course',
 };
 
 const nameOf = (db: DB, sql: string, id: unknown): string | null => { try { return ((db.prepare(sql).get(id) as any)?.n as string) ?? null; } catch { return null; } };

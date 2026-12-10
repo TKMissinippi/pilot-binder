@@ -21,6 +21,7 @@ import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
 import { checkEnrolments, autoAssign, joinPdfs } from './enrolments.js';
+import { courseReminders } from './assignments.js';
 import { itemsToFile, planFor, firstCourse, baseName, needFor } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
@@ -427,6 +428,8 @@ function tellAdmins(db: DB, subject: string, body: string) {
 export function startAeroSync(getDeps: () => AeroDeps | null, minutes: number, log: { info: (o: any, m?: string) => void; error: (o: any, m?: string) => void }) {
   const tick = async () => {
     const d = getDeps();
+    // Course reminders go out whether or not AeroStudies answers today.
+    if (d) try { const n = courseReminders(d.db, d.publicUrl); if (n) log.info({ sent: n }, 'course reminders'); } catch (e) { log.error(e, 'course reminders failed'); }
     if (!d || currentConnection(d.db)?.status !== 'connected') return;
     try {
       const r = await syncNow(d);
