@@ -163,6 +163,18 @@ export const LMS_MIGRATIONS: string[] = [
   ALTER TABLE lms_enrolments ADD COLUMN assign_again INTEGER NOT NULL DEFAULT 0;
   UPDATE lms_enrolments SET assign_again = 1 WHERE state = 'enrolled' AND assigned_here = 1;
   `,
+  `
+  -- Courses the office assigns with a deadline (Online courses page). due_on: the day it must be finished by.
+  -- remind_days: how many days before the deadline the pilot is reminded, as JSON ([14,7,1]). late_every: once late,
+  -- the pilot is reminded every so many days and the chief pilot is told (NULL: no late reminders). by_office: 1 when
+  -- the office assigned it (0: the pilot started it themselves). reminders_sent / reminded_at: for the page.
+  ALTER TABLE lms_enrolments ADD COLUMN due_on TEXT;
+  ALTER TABLE lms_enrolments ADD COLUMN remind_days TEXT;
+  ALTER TABLE lms_enrolments ADD COLUMN late_every INTEGER;
+  ALTER TABLE lms_enrolments ADD COLUMN by_office INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lms_enrolments ADD COLUMN reminders_sent INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lms_enrolments ADD COLUMN reminded_at TEXT;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {

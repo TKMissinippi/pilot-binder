@@ -76,3 +76,11 @@ export function Progress({ p }: { p: { total: number; done: number; waiting: num
     </div>
   );
 }
+
+/** Days from today to a date (negative: past). */
+export const daysUntil = (d: string) => Math.round((Date.parse(`${d}T12:00:00`) - Date.parse(`${todayIso()}T12:00:00`)) / 86_400_000);
+/** "5 days left", "due today", "3 days late": how a course deadline is said everywhere. */
+export function dueText(d: string) {
+  const n = daysUntil(d);
+  return n === 0 ? 'due today' : n > 0 ? `${n} day${n === 1 ? '' : 's'} left` : `${-n} day${n === -1 ? '' : 's'} late`;
+}

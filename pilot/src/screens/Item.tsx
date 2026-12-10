@@ -3,7 +3,7 @@ import { api, type BinderItem, type MyBinder, type Sent } from '../api';
 import { ResultChip, sentLine } from './Sent';
 import { navigate } from '../router';
 import { DocLink } from '../../../web/src/DocViewer';
-import { Header, STATUS_LABEL, daysText, fmt, tone } from '../ui';
+import { Header, STATUS_LABEL, daysText, daysUntil, dueText, fmt, tone } from '../ui';
 
 const RULE_TEXT: Record<string, string> = {
   recurrent: 'Renewed on a fixed cycle from the date you complete it.',
@@ -28,6 +28,8 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
         {i.expiresOn && <div className="hero-next">Expires <b>{fmt(i.expiresOn)}</b> · {daysText(i.daysLeft)}</div>}
       </section>
       {i.description && <p className="item-description" data-testid="item-description">{i.description}</p>}
+      {/* The course comes before the facts: it is the thing to do. */}
+      {i.course && i.status !== 'na' && <CourseButton item={i} />}
       <dl className="facts">
         <div><dt>Section</dt><dd>{i.section}</dd></div>
         <div><dt>Last completed</dt><dd>{fmt(i.completedOn)}</dd></div>
@@ -48,7 +50,6 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
         </section>
       )}
       {i.documentId && <DocLink className="btn block" href={`/api/documents/${i.documentId}`} data-testid="view-doc">View your document</DocLink>}
-      {i.course && i.status !== 'na' && <CourseButton item={i} />}
       {i.by === 'office'
         ? <p className="muted small" data-testid="office-files">{i.completedOn
           ? 'Filed by the office or your training captain. You see its status and dates here; the record itself stays at the office.'
@@ -85,12 +86,14 @@ function CourseButton({ item }: { item: BinderItem }) {
   }
   if (c.blocked) return <section className="card" data-testid="course"><p className="muted small">{c.blocked}</p></section>;
   return (
-    <section className="card" data-testid="course">
-      <p><b>{c.name}</b> (AeroStudies)</p>
-      <p className="muted small">{c.enrolled
-        ? `Started${c.percent ? `, ${c.percent}% done` : ''}. When you finish, your certificate goes to the office for approval by itself.`
+    <section className={`card${c.dueOn ? ' course-due' : ''}`} data-testid="course">
+      <p><b>{c.name}</b><span className="course-tag">AeroStudies</span></p>
+      <p className="muted small">{c.byOffice ? `Assigned by the office${c.assignedOn ? ` on ${fmt(c.assignedOn)}` : ''}. ` : ''}{c.enrolled || c.byOffice
+        ? `Finishing this course renews ${item.name}. Your certificate goes to the office for approval by itself.`
         : 'Take this course in AeroStudies. When you finish, your certificate goes to the office for approval by itself.'}</p>
-      <button className="btn primary block big" disabled={busy} onClick={start}>{busy ? 'Opening…' : c.enrolled ? 'Continue the course' : 'Start the course'}</button>
+      {c.dueOn && <p className={daysUntil(c.dueOn) < 0 ? 'err-text' : undefined} data-testid="course-due">Do it by <b>{fmt(c.dueOn)}</b> · {dueText(c.dueOn)}</p>}
+      {c.enrolled && <><span className="course-bar wide" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span><p className="muted small">{c.percent > 0 ? `${c.percent}% done` : 'Not started'}</p></>}
+      <button className="btn primary block big" disabled={busy} onClick={start}>{busy ? 'Opening…' : c.enrolled && c.percent > 0 ? 'Continue the course' : 'Start the course'}</button>
       {err && <p className="flash err">{err}</p>}
     </section>
   );

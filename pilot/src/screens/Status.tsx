@@ -4,7 +4,7 @@ import { isIos, isStandalone } from '../push';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { SentRow, doneKeys, needsYou } from './Sent';
-import { Badge, Progress, STATUS_LABEL, daysText, fmt, fmtWhen, tone } from '../ui';
+import { Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
 
 // What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
 // pilot sends their licence, medical and outside certificates; checks, company training and flight training are
@@ -37,6 +37,8 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
   const next = items.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((a, b) => a.daysLeft! - b.daysLeft!)[0];
   const n = (f: (i: BinderItem) => boolean) => items.filter(f).length;
   const shown = new Set<number>();
+  // AeroStudies courses that are open: the ones with the nearest deadline first, then the ones with none.
+  const courses = items.filter((i) => i.course?.enrolled && i.status !== 'na').sort((a, b) => (a.course!.dueOn ?? '9999').localeCompare(b.course!.dueOn ?? '9999'));
   return (
     <div className="screen">
       <div className="brand"><img src="/pilot/missinippi-mark-128.png" alt="" /><span>Missinippi Airways · My Binder</span></div>
@@ -54,12 +56,38 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
           <span><b>{n((i) => i.status === 'missing' && !office(i))}</b> to send</span>
           <span><b>{n((i) => i.status === 'due30')}</b> due in 30 days</span>
           <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
+          {courses.length > 0 && <span><b>{courses.length}</b> course{courses.length === 1 ? '' : 's'} to do</span>}
         </div>
       </section>
       {back.length > 0 && (
         <button className="flash err as-button" data-testid="sent-back-alert" onClick={() => navigate(back.length === 1 ? `/sent/${back[0].key}` : '/sent')}>
           <span>{back.length === 1 ? <><b>{back[0].item}</b> was sent back.</> : <><b>{back.length} documents</b> were sent back.</>} <b>See why ›</b></span>
         </button>
+      )}
+      {courses.length > 0 && (
+        <section className="group" data-testid="courses-to-do">
+          <h2>Courses to do <span className="muted">({courses.length})</span></h2>
+          <p className="group-note">Take them in AeroStudies. Your certificate comes back here by itself.</p>
+          <ul className="list">
+            {courses.map((i) => {
+              const c = i.course!;
+              const left = c.dueOn ? daysUntil(c.dueOn) : null;
+              return (
+                <li key={i.itemId}>
+                  <button className={`list-row ${selected === i.itemId ? 'selected' : ''}`} onClick={() => navigate(`/item/${i.itemId}`)}>
+                    <span className="grow">
+                      <span className="row-title">{c.name}</span>
+                      <span className="row-sub">For {i.name}{c.dueOn && <> · due {fmt(c.dueOn)} · {dueText(c.dueOn)}</>}</span>
+                      {c.percent > 0 && <span className="course-bar" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span>}
+                    </span>
+                    <span className={`badge t-${left == null ? 'grey' : left < 0 ? 'bad' : left <= 14 ? 'warn' : 'grey'}`}>{left != null && left < 0 ? '✕ Late' : left != null && left <= 14 ? '! Due soon' : c.percent > 0 ? `${c.percent}% done` : 'Not started'}</span>
+                    <span className="chev" aria-hidden="true">›</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       {!offlineSince && <FormsToSign list={toSign} />}
       {binder.canUpload && !offlineSince && (
@@ -96,7 +124,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
                 <li key={i.itemId}>
                   <button className={`list-row ${selected === i.itemId ? 'selected' : ''}`} aria-current={selected === i.itemId ? 'true' : undefined} onClick={() => navigate(`/item/${i.itemId}`)}>
                     <span className="grow">
-                      <span className="row-title">{i.name}</span>
+                      <span className="row-title">{i.name}{i.course && !i.course.blocked && i.status !== 'na' && <span className="course-tag">Online course</span>}</span>
                       <span className="row-sub">
                         {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.newDueBy ? <>New, due by {fmt(i.newDueBy)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
                         {i.pending > 0 && <> · <span className="pending-dot">sent, waiting for approval</span></>}

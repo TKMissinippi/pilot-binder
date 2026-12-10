@@ -9,6 +9,7 @@ import { Approvals } from './Approvals';
 import { Currency } from './Currency';
 import { Training } from './Training';
 import { Integrations } from './Integrations';
+import { Courses } from './Courses';
 import { Tags } from './Tags';
 import { Requirements } from './Requirements';
 import { ValidityRules } from './ValidityRules';
@@ -45,6 +46,7 @@ const ALL: Screen[] = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
+  { path: '/courses', label: 'Online courses', roles: ADMIN },
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/offline', label: 'Offline forms', roles: ['admin', 'chief_pilot', 'training_captain'] },
@@ -95,6 +97,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   // What this person sent that was sent back and still needs them (Sent for approval).
   const [sentBack, setSentBack] = useState(0);
   const [sentTick, setSentTick] = useState(0);
+  // AeroStudies courses the office assigned that are past their deadline (admins).
+  const [lateCourses, setLateCourses] = useState(0);
   // On a phone the menu folds into one "Menu" button, so a page starts at the top of the screen.
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { setMenuOpen(false); }, [path]);
@@ -103,6 +107,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     api.get<{ canApprove: boolean }[]>('/approvals').then((r) => setWaiting(r.filter((x) => x.canApprove).length), () => {});
     api.get<{ toSign: unknown[] }>('/forms/inbox').then((r) => setToSign(r.toSign.length), () => {});
     api.get<{ entries: SentEntry[] }>('/my/sent').then((r) => setSentBack(r.entries.filter((e) => needsYou(e)).length), () => {});
+    if (me.roles.includes('admin')) api.get<{ late: number }>('/integrations/aerostudies/assignments/late').then((r) => setLateCourses(r.late), () => {});
   }, [path, me.role, sentTick]);
 
   const section = path === '/' ? '/' : '/' + path.split('/')[1];
@@ -120,6 +125,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/currency': page = <Currency />; break;
     case '/training': page = <Training />; break;
     case '/integrations': page = <Integrations />; break;
+    case '/courses': page = <Courses path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
     case '/tags': page = <Tags />; break;
     case '/requirements': page = <Requirements />; break;
     case '/binder-layout': page = <BinderLayout />; break;
@@ -159,7 +165,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         <div className="nav-items" id="main-menu">
           {nav.map((n) => (
             <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
+              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
             </button>
           ))}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>

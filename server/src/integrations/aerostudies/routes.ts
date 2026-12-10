@@ -10,8 +10,10 @@ import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adap
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw, signInLink } from './enrolments.js';
-import { NEWEST, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, courseAfter, firstCourse, needFor } from './links.js';
+import { NEWEST, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
+import { overview, candidates, assignMany, assignmentList, updateAssignment, remindNow, lateCount, planView, DEFAULT_REMIND, DEFAULT_LATE_EVERY, NO_EXPIRY_DAYS, SOON_DAYS } from './assignments.js';
 import { fmt } from '../../rules/dates.js';
+import { getSettings } from '../../lib/settings.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
 /** Tests swap in a stand-in here; the app always uses the real AeroStudies. */
@@ -81,15 +83,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     // The course plan of each item that has courses: which comes first, and what follows each (links.ts). In plan
     // order: the first course, then the ones it leads to, then any others. given: a pilot can be given it (false: a
     // newer version of it is, or nothing leads to it).
-    const plans = [...new Set(links.map((l) => l.item_id))].map((itemId) => {
-      const plan = planFor(db, c.id, itemId);
-      const first = firstCourse(plan);
-      const order: string[] = [];
-      for (let k = first; k && !order.includes(k.module_id); k = courseAfter(plan, k.module_id)) order.push(k.module_id);
-      const reach = new Set(order);
-      for (const l of plan) if (!order.includes(l.module_id)) order.push(l.module_id);
-      return { itemId, noFirst: !first, courses: order.map((m) => { const l = plan.find((x) => x.module_id === m)!; return { moduleId: l.module_id, name: l.name, active: !!l.active, createdOn: l.created_on, first: !!l.first, next: l.next_module_id, given: reach.has(l.module_id) }; }) };
-    });
+    const plans = [...new Set(links.map((l) => l.item_id))].map((itemId) => ({ itemId, ...planView(planFor(db, c.id, itemId)) }));
     const people = db.prepare(`SELECT pp.lms_user_id, pp.email, pp.name, pp.pilot_id, p.name AS pilot, pp.matched_by,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = pp.connection_id AND x.lms_user_id = pp.lms_user_id AND x.state = 'waiting_person') AS waiting
       FROM lms_people pp LEFT JOIN pilots p ON p.id = pp.pilot_id WHERE pp.connection_id = ? ORDER BY pp.name COLLATE NOCASE, pp.lms_user_id`).all(c.id);
@@ -287,6 +281,69 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const r = await plain(() => enrol(deps(), { pilotId: b.pilotId, moduleId: b.moduleId, by: a.id }));
     g.log(req, r.reused ? 'aerostudies.enrolment_reused' : 'aerostudies.enrolled', 'integration', r.id, { pilotId: b.pilotId, moduleId: b.moduleId });
     return { id: r.id, reused: r.reused };
+  });
+
+  // ---------- Online courses: what the office assigns, with deadlines and reminders ----------
+
+  // The whole page: what is assigned and where it stands, and every binder item with the course that renews it.
+  app.get(`${base}/assignments`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const c = currentConnection(db);
+    let tokens: { kind: string; total: number; used: number; available: number }[] | null = null;
+    try { tokens = c?.tokens_json ? JSON.parse(c.tokens_json) : null; } catch { /* shown as unknown */ }
+    return {
+      connected: c?.status === 'connected', status: c?.status ?? null, tokens,
+      assigned: c ? assignmentList(db, c.id) : [], items: overview(db, c?.id ?? null),
+      defaults: { remindDays: DEFAULT_REMIND, lateEvery: DEFAULT_LATE_EVERY, noExpiryDays: NO_EXPIRY_DAYS, soonDays: SOON_DAYS, renewalWindowDays: getSettings(db).renewalWindowDays || 90 },
+    };
+  });
+
+  // The number beside "Online courses" in the menu.
+  app.get(`${base}/assignments/late`, async (req) => {
+    g.allow(req, 'settings.manage');
+    return { late: lateCount(db) };
+  });
+
+  // Who can be given an item's course today, and which course each would get.
+  app.get(`${base}/assignments/candidates/:itemId`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    return { pilots: candidates(db, c.id, itemId) };
+  });
+
+  // Assigns an item's course to the pilots ticked, each with a deadline and reminders. The answer says what happened
+  // for each pilot: one AeroStudies refuses does not stop the rest.
+  app.post(`${base}/assignments`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const a = g.allow(req, 'settings.manage');
+    const b = z.object({
+      itemId: z.number().int().positive(), pilotIds: z.array(z.number().int().positive()).min(1).max(100),
+      due: z.discriminatedUnion('kind', [z.object({ kind: z.literal('expiry') }), z.object({ kind: z.literal('days'), days: z.number().int().min(1).max(730) }), z.object({ kind: z.literal('date'), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })]),
+      tellNow: z.boolean().default(true), remindDays: z.array(z.number().int().min(0).max(365)).max(10).default(DEFAULT_REMIND), lateEvery: z.number().int().min(1).max(60).nullable().default(DEFAULT_LATE_EVERY),
+    }).parse(req.body);
+    const results = await plain(() => assignMany(deps(), { ...b, by: a.id }));
+    for (const r of results) if (r.ok && !(r.already && !r.id)) g.log(req, 'aerostudies.assigned', 'integration', r.id, { pilotId: r.pilotId, itemId: b.itemId, course: r.course, dueOn: r.dueOn, already: !!r.already });
+    if (results.some((r) => r.ok && !r.already)) syncSoon(deps(), req.log); // the tokens left, and the first progress
+    return { results };
+  });
+
+  // A new deadline, or other reminders, for a course that is open.
+  app.patch(`${base}/enrolments/:id`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const id = z.coerce.number().int().positive().parse((req.params as any).id);
+    const b = z.object({ dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), remindDays: z.array(z.number().int().min(0).max(365)).max(10).optional(), lateEvery: z.number().int().min(1).max(60).nullable().optional() }).parse(req.body);
+    await plain(async () => updateAssignment(db, id, b));
+    g.log(req, 'aerostudies.deadline_changed', 'integration', id, b);
+    return { ok: true };
+  });
+
+  app.post(`${base}/enrolments/:id/remind`, { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    g.allow(req, 'settings.manage');
+    const id = z.coerce.number().int().positive().parse((req.params as any).id);
+    await plain(async () => remindNow(db, ctx.cfg.publicUrl, id));
+    g.log(req, 'aerostudies.reminded', 'integration', id);
+    return { ok: true };
   });
 
   app.delete(`${base}/enrolments/:id`, async (req) => {

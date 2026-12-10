@@ -21,6 +21,7 @@ import { AeroError, type AeroTokens } from './adapter.js';
 import { courseItems, itemsToFile, courseForPilot, planFor, needFor, NO_INITIAL } from './links.js';
 import { getSettings } from '../../lib/settings.js';
 import { today, daysBetween, fmt } from '../../rules/dates.js';
+import { assignMany, DEFAULT_REMIND, DEFAULT_LATE_EVERY } from './assignments.js';
 import { accessFor, currentConnection, fileAll, AeroSetupError, SYSTEM, MAX_CERT_TRIES, type AeroDeps, type ConnectionRow } from './sync.js';
 
 export interface EnrolmentRow {
@@ -271,7 +272,8 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
   return filed;
 }
 
-export interface PilotCourse { name: string; enrolled: boolean; percent: number; blocked?: string }
+/** dueOn: the office's deadline, if it set one. byOffice: the office assigned it. assignedOn: the day it was assigned or started. */
+export interface PilotCourse { name: string; enrolled: boolean; percent: number; blocked?: string; dueOn?: string | null; byOffice?: boolean; assignedOn?: string }
 
 /** For the pilot's own binder: which items have an AeroStudies course they can start (the initial or the recurrent
  *  one, by what they need), and how far they have got. blocked: they need the initial and none is linked. */
@@ -286,9 +288,12 @@ export function coursesFor(db: DB, pilotId: number): Map<number, PilotCourse> {
     if (got.course) out.set(item_id, { name: got.course.name, enrolled: false, percent: 0 });
     else if (got.linked) out.set(item_id, { name: '', enrolled: false, percent: 0, blocked: NO_INITIAL });
   }
-  const open = db.prepare(`SELECT e.item_id, e.percent, k.name FROM lms_enrolments e LEFT JOIN lms_courses k ON k.connection_id = e.connection_id AND k.module_id = e.module_id
-    WHERE e.connection_id = ? AND e.pilot_id = ? AND e.state = 'enrolled' ORDER BY e.id`).all(c.id, pilotId) as { item_id: number; percent: number; name: string | null }[];
-  for (const e of open) { const k = out.get(e.item_id); if (k) out.set(e.item_id, { name: e.name ?? k.name, enrolled: true, percent: e.percent }); }
+  const open = db.prepare(`SELECT e.item_id, e.percent, k.name, e.due_on, e.by_office, e.created_at FROM lms_enrolments e LEFT JOIN lms_courses k ON k.connection_id = e.connection_id AND k.module_id = e.module_id
+    WHERE e.connection_id = ? AND e.pilot_id = ? AND e.state = 'enrolled' ORDER BY e.id`).all(c.id, pilotId) as { item_id: number; percent: number; name: string | null; due_on: string | null; by_office: number; created_at: string }[];
+  for (const e of open) {
+    const k = out.get(e.item_id);
+    if (k) out.set(e.item_id, { name: e.name ?? k.name, enrolled: true, percent: e.percent, ...(e.due_on || e.by_office ? { dueOn: e.due_on, byOffice: !!e.by_office, assignedOn: today(new Date(e.created_at)) } : {}) });
+  }
   return out;
 }
 
@@ -319,14 +324,12 @@ export async function autoAssign(d: AeroDeps, c: ConnectionRow, max = 25): Promi
     // Once per record: not again after it was assigned (and perhaps withdrawn) since the record they hold was made.
     if (db.prepare('SELECT 1 FROM lms_enrolments WHERE connection_id = ? AND pilot_id = ? AND item_id = ? AND created_at > ?').get(c.id, r.pilot_id, r.item_id, r.completed_on ?? '')) continue;
     if (needFor(db, r.pilot_id, r.item_id).need !== 'recurrent' || !courseForPilot(db, c.id, r.item_id, r.pilot_id).course) continue;
-    try {
-      const got = await enrol(d, { pilotId: r.pilot_id, itemId: r.item_id, by: c.created_by });
-      audit(db, { actorLabel: SYSTEM, action: 'aerostudies.auto_assigned', entity: 'integration', entityId: got.id, detail: { pilotId: r.pilot_id, itemId: r.item_id, course: got.course, expiresOn: r.expires_on } });
+    // With the item's expiry as its deadline and the usual reminders, like a course the office assigns by hand.
+    const [got] = await assignMany(d, { itemId: r.item_id, pilotIds: [r.pilot_id], due: { kind: 'expiry' }, tellNow: true, remindDays: DEFAULT_REMIND, lateEvery: DEFAULT_LATE_EVERY, by: c.created_by });
+    if (got?.ok) {
+      audit(db, { actorLabel: SYSTEM, action: 'aerostudies.auto_assigned', entity: 'integration', entityId: got.id, detail: { pilotId: r.pilot_id, itemId: r.item_id, course: got.course, expiresOn: r.expires_on, dueOn: got.dueOn } });
       n++;
-    } catch (e) {
-      if (e instanceof AeroError && e.expired) throw e;
-      triedToday.set(key, day); // not in AeroStudies, no e-mail, AeroStudies down: again tomorrow
-    }
+    } else triedToday.set(key, day); // not in AeroStudies, no e-mail, AeroStudies down: again tomorrow
   }
   return n;
 }

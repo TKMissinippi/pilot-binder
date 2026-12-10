@@ -4,6 +4,16 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (assign AeroStudies courses with deadlines and reminders, Taiyo, 10 December)
+- **New "Online courses" page in the main menu (admins).** It lists every AeroStudies course that is open: the pilot, the course, the qualification it is for, the deadline, how far along they are, and whether it is late. The menu shows how many are late.
+- **Assign a course to one pilot or several in one go.** Pick the qualification, tick the pilots, and set the deadline: each pilot's own expiry date, a number of days, or a date. Each pilot gets the right course by themselves (the first course if they have never held it or it lapsed, otherwise the next one). Pilots who already have the course, or are not in AeroStudies, are shown and can't be ticked. If AeroStudies refuses one pilot, the others are still assigned and the page says who was not.
+- **Reminders.** The pilot is told when the course is assigned, then 14, 7 and 1 days before the deadline, and every 3 days once it is late. The chief pilot is told once when a course goes late. All of this can be changed per assignment. Reminders go to the app, the phone and e-mail, and stop when the course is finished or withdrawn.
+- **"Remind now" and "Change"** on each open course: send one more reminder, move the deadline, change the reminders, or withdraw the course.
+- **"Which qualifications have a course"** shows every binder item with the AeroStudies course that renews it as a blue pill (in order when there is an initial and a recurrent one), or "No AeroStudies course".
+- **Pilot phone app:** courses to do are at the top of the Status screen with the deadline and progress. The item shows the course, who assigned it and the date to do it by. Items that have an AeroStudies course carry an "Online course" tag. A course reminder opens the item.
+- **"Assign the next course automatically"** (if you turn it on) now sets the item's expiry date as the deadline and sends the same reminders.
+- Assigning whole curriculums is not part of this.
+
 ### Changed (AeroStudies notes, Taiyo, 9 December)
 - **The AeroStudies notes now list, call by call, what AeroStudies' guide says and what its live system really accepts**, checked against the full guide. No change to how the binder works.
 
