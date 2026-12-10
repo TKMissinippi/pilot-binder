@@ -87,6 +87,8 @@ export interface AeroTokenCount { kind: string; total: number; used: number; ava
 export class AeroError extends Error {
   /** answered: AeroStudies itself said no (its JSON error), as opposed to a wrong address or a server that is down. */
   constructor(message: string, public status?: number, public expired = false, public answered = false) { super(message); }
+  /** The fields AeroStudies said were missing or wrong, as it names them ("assignments.0.courseID"). */
+  fields: string[] = [];
 }
 
 export interface AeroConfig {
@@ -217,8 +219,32 @@ export function toIso(s: string): string | null {
 /** One person and one course, as the Training calls take them. AeroStudies' guide names the course "trainingId", but
  *  /training/progress answers "The module id field is required" to that (seen on the beta, 9 December), so the course
  *  is sent under both names: each call reads the one it knows. */
-type Course = { userId: number; trainingId: number; moduleId: number };
-const course = (userId: number | string, moduleId: number | string): Course => ({ userId: Number(userId), trainingId: Number(moduleId), moduleId: Number(moduleId) });
+type Course = { userId: number; trainingId: number; moduleId: number; courseID: number };
+const course = (userId: number | string, moduleId: number | string): Course => ({ userId: Number(userId), trainingId: Number(moduleId), moduleId: Number(moduleId), courseID: Number(moduleId) });
+
+/** The same request with the fields AeroStudies said were missing filled in, when they are ones the binder knows:
+ *  the person (any spelling of "user id") or the course ("course", "module" or "training" id), at the top or inside
+ *  a list ("assignments.0.courseID"). Null if there is nothing it can add. AeroStudies' guide and its real field
+ *  names differ from call to call, so its own answer is the best guide to what it wants. */
+export function fillMissing(body: Record<string, unknown>, fields: string[]): Record<string, unknown> | null {
+  const out = JSON.parse(JSON.stringify(body)) as Record<string, any>;
+  const norm = (k: string) => k.replace(/[^a-z]/gi, '').toLowerCase();
+  let changed = false;
+  for (const f of fields) {
+    const path = f.split('.');
+    const name = norm(path[path.length - 1]);
+    const value = /^(user|student)id$/.test(name) ? body.userId : /^(course|module|training)id$/.test(name) ? body.moduleId : undefined;
+    if (value == null) continue;
+    let at: any = out;
+    for (const seg of path.slice(0, -1)) at = at == null ? undefined : at[seg];
+    // a list of bare ids where AeroStudies wants objects: [501] becomes [{ courseID: 501 }]
+    if ((at == null || typeof at !== 'object') && path.length === 3 && Array.isArray(out[path[0]]) && /^\d+$/.test(path[1])) { at = out[path[0]][Number(path[1])] = {}; }
+    if (!at || typeof at !== 'object' || at[path[path.length - 1]] != null) continue;
+    at[path[path.length - 1]] = value;
+    changed = true;
+  }
+  return changed ? out : null;
+}
 /** The handle of one person's course: their AeroStudies user id and the module id, and the course's own page in
  *  Ascent when AeroStudies named it on assigning. */
 const handle = (userId: string, moduleId: string, learn?: string | null) => JSON.stringify({ u: userId, m: moduleId, ...(learn ? { l: learn } : {}) });
@@ -301,12 +327,16 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     // is required."] }), no status at all. /training/progress did this on the beta and it was read as "0%".
     const bag = !!body && typeof body === 'object' && !Array.isArray(body) && !('status' in body) && !('data' in body) && Object.keys(body).length > 0
       && Object.values(body).every((v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));
+    const fields = bag ? Object.keys(body) : [];
     if (bag) body = { status: 'failed', data: body };
     const refused = typeof body?.status === 'string' && /^(error|errors|fail|failed|failure)$/i.test(body.status);
     if (!res.ok || refused) {
       // What AeroStudies said, so the page can show it: its own message, or the start of the page it sent.
       const said = saidIn(body) || (body === null ? plainStart(text) : '');
-      throw new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said}` : refused ? `: ${String(body.status)}` : ''}`, bag ? 422 : res.ok ? 400 : res.status, false, body !== null && typeof body === 'object');
+      const err = new AeroError(`AeroStudies answered ${res.status} at ${url.replace(/\?.*$/, '')}${said ? `: ${said}` : refused ? `: ${String(body.status)}` : ''}`, bag ? 422 : res.ok ? 400 : res.status, false, body !== null && typeof body === 'object');
+      for (const b of [body?.errors, body?.data]) if (refused && b && typeof b === 'object' && !Array.isArray(b)) for (const k of Object.keys(b)) if (!fields.includes(k)) fields.push(k);
+      err.fields = fields;
+      throw err;
     }
     if (body === null) throw new AeroError(`AeroStudies sent an answer that is not JSON (${url.replace(/\?.*$/, '')}).`, 404);
     return body;
@@ -361,16 +391,17 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     }
     return null;
   };
-  /** Assigns one course to one person. The guide shows { userId, trainingId }, but AeroStudies answers "The
-   *  assignments field is required." to that (beta, 9 December 2026), as it wants a "withdraws" list for a withdrawal.
-   *  So the list is sent too: first with the course under each name it may be read by, then as bare course ids, and
-   *  the documented body last. Only a 422 (a field missing or the wrong shape: nothing was assigned) moves on to the
-   *  next; if none is taken, the answer that says most about the list is the one passed on. */
+  /** Assigns one course to one person. The guide shows { userId, trainingId }, but AeroStudies answered "The
+   *  assignments field is required." to that, and then "The assignments.0.courseID field is required." (beta, 9
+   *  December 2026). So what is sent is { userId, assignments: [{ courseID }] }, with the course under its other
+   *  names as well; and if AeroStudies names another missing field the binder knows, ask() fills it in. The
+   *  documented body is tried last. Only a 422 (a field missing or wrong: nothing was assigned) moves on; if nothing
+   *  is taken, the answer that says most about the list is the one passed on. */
   async function assign(c: Course, t: AeroTokens): Promise<any> {
     const refusals: AeroError[] = [];
-    for (const body of [{ ...c, assignments: [{ ...c, courseId: c.moduleId }] }, { ...c, assignments: [c.moduleId] }, c]) {
+    for (const body of [{ ...c, assignments: [{ ...c, courseId: c.moduleId }] }, c]) {
       try {
-        const b = await api('assign', body, t);
+        const b = await ask('assign', body, t);
         // "success" that lists what it did not assign is a refusal too (never repeated: part of it may have landed).
         const not = notDone(unwrap(b));
         if (not) { said.assign = words(`accepted, but: ${not}`); throw new AeroError(`AeroStudies accepted the request but did not assign the course: ${not}`, 400, false, true); }
@@ -402,6 +433,18 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       }
     }
     throw new AeroError(`AeroStudies has none of the addresses tried for ${kind}: ${tried.join(', ')}. Ask AeroStudies for the right one and set it in PB_AEROSTUDIES_PATHS (docs/AEROSTUDIES.md).`, 404);
+  }
+  /** api(), and when AeroStudies answers that a field it names is missing (422: nothing was done), once more with
+   *  that field filled in, three times at most. */
+  async function ask(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
+    let b = body;
+    for (let round = 0; ; round++) {
+      try { return await api(kind, b, t); } catch (e) {
+        const next = e instanceof AeroError && !e.expired && e.status === 422 && round < 3 ? fillMissing(b, e.fields) : null;
+        if (!next) throw e;
+        b = next;
+      }
+    }
   }
   const link = (d: any, ...names: string[]) => { const v = typeof d === 'string' ? d : pick(d, ...names); return v ? String(v) : null; };
   const pdfAt = async (d: any, ...names: string[]) => { const l = link(unwrap(d), ...names); return l ? fetchPdf(l, fetchFn) : null; };
@@ -485,10 +528,10 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       // Finished rows from the progress list carry the link already; otherwise AeroStudies makes one.
       const given = pick((c.raw as any)?.Progress, 'certificatePdfLink');
       if (given) return fetchPdf(String(given), fetchFn);
-      return pdfAt(await api('certificate', course(c.lmsUserId, c.moduleId), t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
+      return pdfAt(await ask('certificate', course(c.lmsUserId, c.moduleId), t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
     },
     async examReport(t, c) {
-      return pdfAt(await api('exam', course(c.lmsUserId, c.moduleId), t), 'examPdfLink', 'pdfLink', 'link', 'url');
+      return pdfAt(await ask('exam', course(c.lmsUserId, c.moduleId), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
     async tokenInventory(t) {
       try {
@@ -518,13 +561,13 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       return { token: handle(String(id), o.moduleId, learn), userId: String(id), already };
     },
     async trainingProgress(t, token) {
-      return readProgress(unwrap(await api('progress', readHandle(token), t)));
+      return readProgress(unwrap(await ask('progress', readHandle(token), t)));
     },
     async trainingCertificate(t, token) {
-      return pdfAt(await api('certificate', readHandle(token), t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
+      return pdfAt(await ask('certificate', readHandle(token), t), 'certificatePdfLink', 'pdfLink', 'link', 'url');
     },
     async trainingExamPdf(t, token) {
-      return pdfAt(await api('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
+      return pdfAt(await ask('exam', readHandle(token), t), 'examPdfLink', 'pdfLink', 'link', 'url');
     },
     async signInLink(t, token, o) {
       return loginLink(t, token, o?.course !== false);
@@ -536,7 +579,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       const h = readHandle(token);
       let last: unknown = null;
       for (const body of [{ ...h, withdraws: [h] }, { ...h, withdraws: [h.moduleId] }, h]) {
-        try { await api('withdraw', body, t); return; } catch (e) {
+        try { await ask('withdraw', body, t); return; } catch (e) {
           if (!(e instanceof AeroError) || e.expired || e.status !== 422) throw e;
           last = e;
         }
