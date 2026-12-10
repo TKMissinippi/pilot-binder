@@ -62,11 +62,15 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   of the progress fields is an error ("none of the fields expected", with the field names it did send), not 0%.
 - **Naming the course:** the guide names the course `trainingId` in the Training calls, but `/training/progress`
   answers `{ "moduleId": ["The module id field is required."] }` to that, with HTTP 200 and no status (seen on the
-  beta, 9 December 2026). So every Training call sends the course as both `moduleId` and `trainingId`.
-- **Assigning:** `/training/assign` answers "The assignments field is required." to the guide's
-  `{ userId, trainingId }` (beta, 9 December 2026), as `/training/withdraw` wants a `withdraws` list. So the binder
-  sends `assignments: [{ userId, moduleId, trainingId, courseId }]` as well, then `assignments: [<module id>]`, then
-  the documented body, moving on only when AeroStudies says a field is missing or wrong (nothing was assigned).
+  beta, 9 December 2026). So every Training call sends the course as `moduleId`, `trainingId` and `courseID`.
+- **Assigning:** `/training/assign` answered "The assignments field is required." to the guide's
+  `{ userId, trainingId }`, and then "The assignments.0.courseID field is required." (beta, 9 December 2026). So the
+  body is `{ userId, assignments: [{ courseID }] }`, and the binder sends the course under its other names too
+  (`moduleId`, `trainingId`, `courseId`). The documented body is tried last.
+- **A missing field is filled in:** AeroStudies reports every missing field at once, by name. When a Training call
+  is refused for a missing field that is the person or the course under yet another name (`user_id`,
+  `assignments.0.module_id`, `withdraws.0.courseID`...), the binder adds it and asks again, three times at most
+  (`fillMissing` in `adapter.ts`). Anything else is shown in AeroStudies' words.
 - **Refusals:** AeroStudies' errors are `{ status: "error", error, message, errors }`, and some come back as HTTP 200
   with `status: "failed"` and the reasons under `data`, or with nothing but the reasons by field and no status at all. Either is treated as a refusal whatever the HTTP code, and the
   page shows AeroStudies' own words. "Too many requests" (429; the limit is 600 a minute) is tried once more; a
