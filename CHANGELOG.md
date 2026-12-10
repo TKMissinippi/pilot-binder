@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (AeroStudies notes, Taiyo, 9 December)
+- **The AeroStudies notes now list, call by call, what AeroStudies' guide says and what its live system really accepts**, checked against the full guide. No change to how the binder works.
+
 ### Fixed (Start the course: "assignments.0.courseID field is required", Taiyo, 9 December)
 - **AeroStudies still refused Start the course**, now asking for the course under the name "courseID" inside the list. The binder sends it that way, in every call it makes about a course.
 - **The binder now works out a missing name by itself.** When AeroStudies refuses a call and names the field it wants, and that field is just the pilot or the course under another name, the binder adds it and asks again straight away instead of showing an error.
