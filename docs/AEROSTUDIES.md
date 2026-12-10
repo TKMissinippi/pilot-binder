@@ -139,6 +139,35 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    office, or its Auto Recurrent) is only closed in the binder and left assigned there. If AeroStudies answers that
    there is nothing to withdraw, the binder's entry is closed anyway.
 
+## The guide and the live API (checked 9 December 2026)
+
+Every call the binder makes was checked against the v4 spec (`https://api.aerostudies.com/documentation/json/v4`,
+88 calls; a copy is in the project files, `aerostudies/api-v4-spec-2026-12-09.json`, not in the repository because
+its examples carry people's names). The spec is the source of truth for the answers. For three requests the live
+system does not match it:
+
+| Call | The guide says to send | The live system wants (its own answers, beta) | The binder sends |
+|---|---|---|---|
+| `/training/assign` | `{ userId, trainingId }` | `assignments` (a list), each entry with `courseID` | `{ userId, moduleId, trainingId, courseID, assignments: [{ the same, courseId }] }` |
+| `/training/progress` | `{ trainingId, userId }` | `moduleId` | `{ userId, moduleId, trainingId, courseID }` |
+| `/training/withdraw` | `{ userId, trainingId }` | `withdraws` (a list) | the same, with `withdraws: [{ ... }]`, then `withdraws: [<id>]` |
+| `/training/generateCertificate`, `/training/generateExamDetailPdf` | `{ trainingId, userId }` | not yet seen | `{ userId, moduleId, trainingId, courseID }` |
+
+Matching the guide, and working on the beta: `/oauth/register`, `/oauth/token`, `/users/listAll` (no body),
+`/users/getByEmail { email }`, `/users/generateOtp { userId }` (answer: `data.link`, `data.expires`),
+`/modules/listModules` (no body; rows under `Course`, id `courseID`), `/training/progress/users { userIds,
+assignedFrom, page, per_page }`, `/tokens/inventory` (no body).
+
+Answers the binder reads: progress is `data.Progress { isComplete, percentComplete, dateCompleted ("0000-00-00
+00:00:00" when not done), dateAssigned, ... }` with `data.Module { id, name }` (`/training/completed` spells it
+`percentageComplete`); certificate `data.certificatePdfLink`; exam `data.examPdfLink`. `/training/listTraining` rows
+are `{ userID, courseID, trainingLink }`, and the link is `…/main/auth/signin?redirect=base64("/student/learn/<courseID>")`:
+that confirms the course page is `/student/learn/<module id>`. `/training/trainingLink` takes an Express `token`,
+which the Training calls never give, so it is not used.
+
+Not used, but there if needed: `/training/progress/user { userId }` (one person's courses), `/training/completed
+{ userId }`, `/training/update`, `/training/archive`, `/modules/practical/confirm`, groups, curriculum.
+
 ## Open questions for AeroStudies (Justin)
 
 The guide does not say, and the binder is written so that either answer is safe:

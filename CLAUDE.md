@@ -33,8 +33,10 @@ Overview: `README.md`. Design: `docs/DESIGN.md`. History: `CHANGELOG.md`.
 v4 API at api.aerostudies.com (approval starts there; ascent's /oauth answers 502). Training calls, not Express.
 Contact: Justin at AeroStudies. Details: `docs/AEROSTUDIES.md`.
 - Source of truth: the live docs, https://api.aerostudies.com/documentation (choose v4), spec at `/documentation/json/v4`.
-  Not the PDF guide, and not memory. The spec is too long to fetch whole from here: ask Taiyo for the JSON file.
-- The live API's field names differ from the guide. Found on the beta, 9 Dec 2026: `/training/progress` wants
+  Not the PDF guide, and not memory. Too long to fetch whole from here: a copy (9 Dec 2026) is in the project files,
+  `aerostudies/api-v4-spec-2026-12-09.json`. Guide versus live, call by call: `docs/AEROSTUDIES.md`.
+- The guide is wrong for some requests, so trust AeroStudies' own answers over it.
+- Found on the beta, 9 Dec 2026 (the guide says `{ userId, trainingId }` for all three): `/training/progress` wants
   `moduleId`; `/training/assign` wants `{ userId, assignments: [{ courseID }] }`; `/training/withdraw` wants `withdraws`.
 - AeroStudies can refuse with HTTP 200 and no status, only `{ field: [reason] }`. Never read that as done.
 - The build container can't reach AeroStudies or the beta. Only Taiyo pressing the button on the beta proves a call;
