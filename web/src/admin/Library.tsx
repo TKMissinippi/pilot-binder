@@ -5,6 +5,7 @@ import { navigate } from '../router';
 import type { PilotRow, SyncChange, TagInfo } from '../types';
 import { fmt, daysText, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, Flash, flashNext } from '../ui';
 import { TagPicker } from '../TagPicker';
+import { ItemCheck } from './Reports';
 
 // The library starts simple: a short list of pilots, most urgent first, with one line on what needs doing.
 // Quick filters cover the everyday questions; "More filters" holds the rest; any view can be saved.
@@ -37,7 +38,9 @@ export function Library({ me }: { me: Me }) {
   const [flash, setFlash] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ name: string; f: Filters }[]>(() => { try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; } });
   const [saving, setSaving] = useState<string | null>(null);
-  useEffect(() => writeUrl(f), [f]);
+  // Pilots: open a binder. Check items: pick items and see who is valid on them (Reports.tsx).
+  const [view, setView] = useState<'pilots' | 'items'>(() => (new URLSearchParams(location.search).get('view') === 'items' ? 'items' : 'pilots'));
+  useEffect(() => { if (view === 'pilots') writeUrl(f); else history.replaceState(null, '', '/library?view=items'); }, [f, view]);
   const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, ...patch }));
 
   const t = tags.data ?? [];
@@ -79,10 +82,15 @@ export function Library({ me }: { me: Me }) {
   return (
     <>
       <div className="row between">
-        <div><h1>Library</h1><div className="muted small">Open a pilot's binder. Most urgent first.</div></div>
-        {me.can.onboard && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard pilot</button>}
+        <div><h1>Library</h1><div className="muted small">{view === 'pilots' ? "Open a pilot's binder. Most urgent first." : 'Pick one or more items and see who is valid, who has expired and who has not done them.'}</div></div>
+        {me.can.onboard && view === 'pilots' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard pilot</button>}
+      </div>
+      <div className="chips no-print" role="group" aria-label="Library view" style={{ margin: '8px 0' }}>
+        <button className={`chip ${view === 'pilots' ? 'on' : ''}`} aria-pressed={view === 'pilots'} onClick={() => setView('pilots')}>Pilots</button>
+        <button className={`chip ${view === 'items' ? 'on' : ''}`} aria-pressed={view === 'items'} onClick={() => setView('items')}>Check items</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
+      {view === 'items' ? <ItemCheck /> : <>
 
       <section className="card filterbar">
         <div className="row">
@@ -144,6 +152,7 @@ export function Library({ me }: { me: Me }) {
           </>
         )}
       </section>
+      </>}
       {onboarding && tags.data && <Onboard tags={tags.data} onClose={() => setOnboarding(false)} onDone={(msg, id) => { setOnboarding(false); if (id) { flashNext(msg); navigate(`/pilots/${id}`); } else { setFlash(msg); pilots.reload(); } }} />}
     </>
   );
