@@ -9,6 +9,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Library, "Check items".** Pick one or more items (for example a PPC and CRM) and, if you like, the people. A table shows each person on each item: valid, valid but expiring within 30 days, expired, not done, or waiting for approval, with the date, and whether they are complete on all of them. Filter to "Not complete", print it or download a CSV.
 - A training captain sees only their fleet's pilots and items on both, never medicals or passports, as on the dashboard.
 
+### Fixed (exams came in with AeroStudies certificates, Taiyo, 11 December)
+- **A course pulled in from AeroStudies now brings only its certificate.** The binder used to fetch the exam report too and staple it behind the certificate in the same PDF. It no longer asks AeroStudies for the exam at all, whether the course came from the AeroStudies list or was started from the binder. Records already filed keep the PDF they have.
+
 ### Added (assign AeroStudies courses with deadlines and reminders, Taiyo, 10 December)
 - **New "Online courses" page in the main menu (admins).** It lists every AeroStudies course that is open: the pilot, the course, the qualification it is for, the deadline, how far along they are, and whether it is late. The menu shows how many are late.
 - **Assign a course to one pilot or several in one go.** Pick the qualification, tick the pilots, and set the deadline: each pilot's own expiry date, a number of days, or a date. Each pilot gets the right course by themselves (the first course if they have never held it or it lapsed, otherwise the next one). Pilots who already have the course, or are not in AeroStudies, are shown and can't be ticked. If AeroStudies refuses one pilot, the others are still assigned and the page says who was not.

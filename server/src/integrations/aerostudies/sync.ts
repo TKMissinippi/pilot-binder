@@ -20,7 +20,7 @@ import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
-import { checkEnrolments, autoAssign, joinPdfs } from './enrolments.js';
+import { checkEnrolments, autoAssign } from './enrolments.js';
 import { courseReminders } from './assignments.js';
 import { itemsToFile, planFor, firstCourse, baseName, needFor } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
@@ -335,12 +335,10 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, run: <T>(f: (t: AeroTo
     let certNote = '';
     const completion: AeroCompletion = fresh[r.ext_key] ?? { key: r.ext_key, lmsUserId: r.lms_user_id, moduleId: r.module_id, percent: 100, completedAt: r.completed_at, name: r.person, moduleName: r.course };
     try {
-      // The certificate, and the exam report if the course has one, as one PDF (certificate first): the same for a
-      // course AeroStudies or the office assigned as for one started from the binder. A failing exam report never
-      // holds up the certificate.
+      // The certificate only, never the exam report (Taiyo wants only the certificate in the binder): the same for a
+      // course AeroStudies or the office assigned as for one started from the binder.
       const cert = await run((t) => d.adapter.certificate(t, completion));
-      const exam = cert ? await run((t) => d.adapter.examReport(t, completion)).catch((e) => { if (e instanceof AeroError && e.expired) throw e; return null; }) : null;
-      pdf = await joinPdfs([cert, exam].filter((x): x is Buffer => !!x));
+      pdf = cert;
       if (!cert) certNote = ' AeroStudies has no certificate for it.';
     } catch (e) {
       if (e instanceof AeroError && e.expired) throw e;
