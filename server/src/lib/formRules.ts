@@ -14,15 +14,23 @@
 //   (PA, NPA or Circling), 'min1' = at least one. With when, the group counts only when that box is filled in.
 //
 // Dates are kept as YYYY-MM-DD. On the page they are typed the way the form prints them (dd/mm/yy), see parseDate.
+// A form that prints a date as three separate blanks ("____ - ____ - ____ (dd/mm/yr)") has a box for each: the
+// date's own box is its Day (datePart 'day'), and a Month box and a Year box show their part of the same answer
+// (partOf: the Day box). The answer is one date, kept on the Day box; until all three are typed it is kept as typed
+// so far ("07/12/"), and Validate asks for the rest.
 
 export type FieldType = 'text' | 'textarea' | 'date' | 'select' | 'grade' | 'checkbox' | 'signature';
 export type GroupPick = 'one' | 'max1' | 'min1';
 export type DateStyle = 'dd/mm/yy' | 'dd/mm/yyyy' | 'long';
+export type DatePart = 'day' | 'month' | 'year';
+export const DATE_PARTS: DatePart[] = ['day', 'month', 'year'];
 export interface RuleField {
   key: string; label: string; type: FieldType; required?: boolean; options?: string[];
   format?: FormatName; pattern?: string; patternHint?: string; notFuture?: boolean; after?: string;
   requiredIf?: { key: string; is?: string }; group?: { name: string; pick: GroupPick; when?: string };
   dateStyle?: DateStyle;
+  /** A date printed as three blanks: which one this box is, and (Month and Year) the Day box whose date it shows. */
+  datePart?: DatePart; partOf?: string;
   /** A radio button of the PDF: the choice it stands for ("Pass" of a Pass / Fail pair). */
   pdfOption?: string;
 }
@@ -74,6 +82,29 @@ export function formatDate(iso: string, style: DateStyle = 'long'): string {
   return style === 'dd/mm/yy' ? `${d}/${m}/${y.slice(2)}` : style === 'dd/mm/yyyy' ? `${d}/${m}/${y}` : `${MONTHS[+m - 1]} ${+d}, ${y}`;
 }
 
+/** One part of a date answer, as its own box shows it: from a full date, in the form's style (the year in two
+ *  digits unless the form prints dd/mm/yyyy); from a date still being typed box by box ("07/12/"), what was typed
+ *  in that box. */
+export function datePartText(v: unknown, part: DatePart, style?: DateStyle): string {
+  const s = String(v ?? '');
+  if (ISO.test(s)) return part === 'day' ? s.slice(8, 10) : part === 'month' ? s.slice(5, 7) : style === 'dd/mm/yyyy' || style === 'long' ? s.slice(0, 4) : s.slice(2, 4);
+  const bits = s.split('/');
+  return bits.length === 3 ? bits[DATE_PARTS.indexOf(part)].trim() : part === 'day' ? s : '';
+}
+/** The date answer once one of its boxes is typed in: a full date (YYYY-MM-DD) when the day, month and year make a
+ *  real one, otherwise what is typed so far, day/month/year, for Validate to point at. Empty when all three are. */
+export function withDatePart(v: unknown, part: DatePart, text: string, style?: DateStyle, today?: string): string {
+  const bits = DATE_PARTS.map((p) => datePartText(v, p, style));
+  bits[DATE_PARTS.indexOf(part)] = text.replace(/\D/g, '').slice(0, part === 'year' ? 4 : 2);
+  if (bits.every((b) => !b)) return '';
+  const typed = bits.join('/');
+  return bits.every(Boolean) ? parseDate(typed, today) ?? typed : typed;
+}
+/** The fillable box of a date's Month or Year in a form downloaded to fill in offline (its Day is the date's own). */
+export const partName = (dayKey: string, part: DatePart) => (part === 'day' ? dayKey : `${dayKey}__${part}`);
+/** The Day box a Month or Year box belongs to (a box that is not part of a date is its own). */
+export const dateOwner = <F extends RuleField>(fields: F[], f: F): F => (f.partOf ? fields.find((x) => x.key === f.partOf) ?? f : f);
+
 const filled = (v: unknown) => (typeof v === 'boolean' ? v : v != null && String(v).trim() !== '');
 const same = (a: unknown, b: string) => String(a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
 const regexOf = (f: RuleField): { re: RegExp; hint: string } | null => {
@@ -94,6 +125,7 @@ export function checkAnswers(fields: RuleField[], data: Record<string, unknown>,
   const push = (key: string, message: string) => out.push({ key, message });
   const seenGroups = new Set<string>();
   for (const f of fields) {
+    if (f.partOf) continue; // the Month or Year of a date: checked with its Day box
     const v = data[f.key];
     const has = filled(v);
     const needed = f.required || (!!f.requiredIf && byKey.has(f.requiredIf.key) &&
@@ -133,6 +165,11 @@ export function checkAnswers(fields: RuleField[], data: Record<string, unknown>,
     }
     const s = String(v).trim();
     if (f.type === 'date') {
+      if (f.datePart && !ISO.test(s)) {
+        const bits = DATE_PARTS.map((p) => datePartText(s, p));
+        push(f.key, bits.every(Boolean) ? `${f.label}: ${bits.join('/')} is not a real date` : `${f.label}: fill in the ${orList(DATE_PARTS.filter((_, i) => !bits[i])).replace(' or ', ' and ')}`);
+        continue;
+      }
       if (!ISO.test(s) || !parseDate(s, today)) { push(f.key, `${f.label}: use ${f.dateStyle && f.dateStyle !== 'long' ? f.dateStyle : 'a date'}${f.dateStyle && f.dateStyle !== 'long' ? `, e.g. ${formatDate(today, f.dateStyle)}` : ''}`); continue; }
       if (f.notFuture && s > today) { push(f.key, `${f.label} cannot be in the future. Check the year.`); continue; }
       const a = f.after ? byKey.get(f.after) : undefined;

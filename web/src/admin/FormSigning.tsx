@@ -139,7 +139,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
         </ol>
         {sub.template.fromPdf && <div className="small muted">Answers are printed onto the original form (version {sub.template.version}) when the last step is signed.</div>}
         {sub.steps.map((x, i) => {
-          const list = fields.filter((f) => f.type !== 'signature' && !f.copyOf && (f.step ?? 0) === i);
+          const list = fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === i);
           if (!list.length) return null;
           const editable = i === step && (sub.canSign || outsideHere);
           return (

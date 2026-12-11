@@ -52,11 +52,11 @@ export function officeForm(db: DB, recordId: number): OfficeForm | null {
   const t = db.prepare('SELECT * FROM form_template_versions WHERE template_id = ? AND version = ?').get(sub.template_id, sub.template_version) as VersionRow | undefined;
   if (!t) return null;
   const fields = JSON.parse(t.fields) as FieldDef[];
-  const office = fields.filter((f) => isOffice(f) && f.type !== 'signature' && !f.copyOf);
+  const office = fields.filter((f) => isOffice(f) && f.type !== 'signature' && !f.copyOf && !f.partOf);
   return office.length ? { sub, t, wf: workflowOf(t.workflow), fields, office } : null;
 }
 /** Whether a template version has office boxes (the form then waits in the approval queue for them). */
-export const hasOfficeBoxes = (fields: FieldDef[]) => fields.some((f) => isOffice(f) && f.type !== 'signature' && !f.copyOf);
+export const hasOfficeBoxes = (fields: FieldDef[]) => fields.some((f) => isOffice(f) && f.type !== 'signature' && !f.copyOf && !f.partOf);
 
 /** What the approver finds filled in for them: the date of approval, their name or initials. A date box with no
  *  setting takes today's date too, and a box called "initials" their initials: that is what these boxes are for. */

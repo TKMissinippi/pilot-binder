@@ -44,6 +44,10 @@ export const FieldDef = z.object({
   group: z.object({ name: z.string().min(1).max(40), pick: z.enum(['one', 'max1', 'min1']), when: z.string().max(40).optional() }).optional(),
   // How a date is printed on the form: the form's own style (dd/mm/yy), or written out (Dec 4, 2026).
   dateStyle: z.enum(['dd/mm/yy', 'dd/mm/yyyy', 'long']).optional(),
+  // A date the form prints as three blanks, day, month and year: which blank this box is. The Day box holds the
+  // date; a Month or Year box shows its part of it (partOf: the Day box). See formRules.ts.
+  datePart: z.enum(['day', 'month', 'year']).optional(),
+  partOf: z.string().max(40).optional(),
 });
 export type FieldDef = z.infer<typeof FieldDef>;
 
@@ -97,7 +101,7 @@ export const gradeOptions = GRADES;
 export function validateFormData(fields: FieldDef[], data: Record<string, unknown>, o: { today?: string } = {}) {
   const out: Record<string, string | boolean> = {};
   for (const f of fields) {
-    if (f.copyOf) continue; // shows another box's answer
+    if (f.copyOf || f.partOf) continue; // shows another box's answer (or its month or year)
     // Drawn, not typed. A signature box on the page says whether it was signed (true) or left empty (false).
     const v = data[f.key];
     if (f.type === 'signature') { if (typeof v === 'boolean') out[f.key] = v; continue; }
@@ -144,8 +148,8 @@ export async function renderFormPdf(o: {
   page.drawText(clean(o.template), { x: 42, y, size: 18, font: bold }); y -= 26;
   line('Pilot', o.pilot); line('Date', fmt(o.completedOn)); line('Result', o.result.toUpperCase()); y -= 6;
   const answer = (f: FieldDef) => (typeof o.data[f.key] === 'boolean' ? (o.data[f.key] ? 'Yes' : 'No') : String(o.data[f.key] || '—'));
-  for (const f of o.fields) if (!isOffice(f)) line(f.label, answer(f));
-  const office = o.office ? o.fields.filter(isOffice) : [];
+  for (const f of o.fields) if (!isOffice(f) && !f.partOf) line(f.label, answer(f));
+  const office = o.office ? o.fields.filter((f) => isOffice(f) && !f.partOf) : [];
   if (o.office && office.length) {
     y -= 8; line('Office use', `Filled in at approval by ${o.office.name}, ${localStamp(o.office.at)}`);
     for (const f of office) line(f.label, f.type === 'date' && o.data[f.key] ? fmt(String(o.data[f.key])) : answer(f));
