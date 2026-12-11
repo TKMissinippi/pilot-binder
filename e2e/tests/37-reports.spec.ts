@@ -1,0 +1,56 @@
+// Expiry reports (30/60/90 days, chosen sections and pilots) and the Library's item check (who is valid on the
+// chosen items). The numbers must agree with the binders.
+import { test, expect, ADMIN, pageAs } from '../lib';
+
+test('the expiry report checks the chosen sections and pilot, and agrees with the binder', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const opts = await api.get('/reports/options');
+  const all = await api.get('/reports/expiry?days=90');
+  const withRows = all.rows[0];
+  test.skip(!withRows, 'The demo data has nothing expiring in 90 days.');
+  // One pilot, one section: every row is theirs, in that section, and matches their binder.
+  const one = await api.get(`/reports/expiry?days=90&pilots=${withRows.pilotId}&sections=${withRows.sectionNum}`);
+  expect(one.rows.length).toBeGreaterThan(0);
+  expect(one.rows.every((r: any) => r.pilotId === withRows.pilotId && r.sectionNum === withRows.sectionNum)).toBe(true);
+  const binder = (await api.get(`/pilots/${withRows.pilotId}`)).sections.flatMap((s: any) => s.items);
+  for (const r of one.rows) expect(binder.find((i: any) => i.itemId === r.itemId).record.expiresOn).toBe(r.expiresOn);
+
+  await page.goto('/reports');
+  await expect(page.getByRole('heading', { name: 'Expiry reports', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '30 days' }).click();
+  await expect(page.getByRole('heading', { name: /Expiring in 31 to 60 days/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Pilots:/ }).click();
+  const pilot = opts.pilots.find((p: any) => p.id === withRows.pilotId);
+  await page.getByRole('searchbox', { name: 'Search pilots' }).fill(pilot.name);
+  await page.getByRole('checkbox', { name: pilot.name, exact: true }).check();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: `Pilots: ${pilot.name}` })).toBeVisible();
+  await page.getByRole('combobox', { name: 'List by' }).selectOption('pilot');
+  await expect(page.getByTestId('expiry-pilot')).toHaveCount((await api.get(`/reports/expiry?days=30&pilots=${pilot.id}`)).rows.length ? 1 : 0);
+  expect(errors).toEqual([]);
+});
+
+test('the library item check shows who is valid on the chosen items', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const opts = await api.get('/reports/options');
+  const all = await api.get('/reports/expiry?days=90');
+  const item = opts.items.find((i: any) => i.id === all.rows[0]?.itemId) ?? opts.items[0];
+  const check = await api.get(`/reports/items?items=${item.id}`);
+  for (const r of check.rows.slice(0, 5)) {
+    const b = (await api.get(`/pilots/${r.pilotId}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.itemId === item.id);
+    expect(r.cells[item.id].expiresOn ?? null).toBe(b?.record?.expiresOn ?? null);
+  }
+
+  await page.goto('/library');
+  await page.getByRole('button', { name: 'Check items' }).click();
+  await page.getByRole('button', { name: /^Items to check:/ }).click();
+  await page.getByRole('searchbox', { name: 'Search items' }).fill(item.name);
+  await page.getByRole('checkbox', { name: item.name, exact: true }).check();
+  await page.getByRole('button', { name: 'Done' }).click();
+  const table = page.getByTestId('item-check');
+  await expect(table).toBeVisible();
+  await expect(table.locator('tbody tr')).toHaveCount(Math.max(check.rows.length, 1));
+  const complete = check.rows.filter((r: any) => r.complete).length;
+  await expect(page.getByText(`${complete} of ${check.rows.length}`, { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
