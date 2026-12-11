@@ -10,7 +10,7 @@ import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adap
 import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw, signInLink } from './enrolments.js';
-import { NEWEST, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
+import { NEWEST, savePlan, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
 import { overview, candidates, assignMany, assignmentList, updateAssignment, remindNow, lateCount, planView, DEFAULT_REMIND, DEFAULT_LATE_EVERY, NO_EXPIRY_DAYS, SOON_DAYS } from './assignments.js';
 import { fmt } from '../../rules/dates.js';
 import { getSettings } from '../../lib/settings.js';
@@ -102,7 +102,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     // AeroStudies' tokens (licences) left, as it last said: counts only.
     let tokens: unknown = null;
     try { tokens = c.tokens_json ? JSON.parse(c.tokens_json) : null; } catch { /* shown as unknown */ }
-    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, tokens }, courses, plans, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
+    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, tokens }, renewalWindowDays: getSettings(db).renewalWindowDays || 90, courses, plans, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
   });
 
   // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.
@@ -173,7 +173,8 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (!db.prepare('SELECT 1 FROM lms_courses WHERE connection_id = ? AND module_id = ?').get(c.id, moduleId)) throw new HttpError(404, 'No such course');
     setCourseItems(db, c.id, moduleId, itemIds);
     g.log(req, 'aerostudies.course_matched', 'integration', c.id, { moduleId, itemIds });
-    return { ok: true };
+    // waiting: finished courses were waiting for this, so the page checks AeroStudies straight away to file them.
+    return { ok: true, waiting: itemIds.length > 0 && !!db.prepare("SELECT 1 FROM lms_completions WHERE connection_id = ? AND module_id = ? AND state = 'waiting_course' LIMIT 1").get(c.id, moduleId) };
   });
 
   // A course's place in an item's plan: whether it is the first course, and what comes after it (null: itself again).
@@ -186,6 +187,22 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (!setPlace(db, c.id, p.moduleId, p.itemId, b)) throw new HttpError(404, 'That course does not count for that item.');
     g.log(req, 'aerostudies.course_plan', 'integration', c.id, { moduleId: p.moduleId, itemId: p.itemId, ...b });
     return { ok: true };
+  });
+
+  // An item's whole course plan, saved in one go (the AeroStudies page's course editor). steps: first time, then each
+  // renewal. after: what follows the last step (null: the last step again). keep: older versions that still count.
+  app.put(`${base}/items/:itemId/plan`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
+    const id = z.string().min(1).max(100);
+    const b = z.object({ steps: z.array(id).max(20), after: id.nullable(), keep: z.array(id).max(50).default([]) }).parse(req.body);
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    if (!db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(itemId)) throw new HttpError(404, 'No such training item');
+    if (!savePlan(db, c.id, itemId, b)) throw new HttpError(400, 'That plan names a course AeroStudies does not have, or goes back to a course that is not in it.');
+    g.log(req, 'aerostudies.item_plan', 'integration', c.id, { itemId, ...b });
+    // The page checks AeroStudies straight away when something was waiting for this.
+    return { ok: true, waiting: !!db.prepare("SELECT 1 FROM lms_completions WHERE connection_id = ? AND state = 'waiting_course' LIMIT 1").get(c.id) };
   });
 
   // A check before pilots see it: for one item, which course each pilot who holds it would be given today, and why.
@@ -256,7 +273,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (!r.changes) throw new HttpError(404, 'No such person');
     if (b.pilotId == null) matchPeople(db, ctx.key, c.id);
     g.log(req, 'aerostudies.person_matched', 'integration', c.id, { lmsUserId, pilotId: b.pilotId });
-    return { ok: true };
+    return { ok: true, waiting: !!db.prepare("SELECT 1 FROM lms_completions x JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id WHERE x.connection_id = ? AND x.lms_user_id = ? AND x.state = 'waiting_person' AND pp.pilot_id IS NOT NULL LIMIT 1").get(c.id, lmsUserId) };
   });
 
   // Leave a finished course out of the binder (a test, a duplicate), or bring it back.

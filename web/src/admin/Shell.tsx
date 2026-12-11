@@ -127,7 +127,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/currency': page = <Currency />; break;
     case '/reports': page = <Reports />; break;
     case '/training': page = <Training />; break;
-    case '/integrations': page = <Integrations />; break;
+    case '/integrations': page = <Integrations path={path} />; break;
     case '/courses': page = <Courses path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
     case '/tags': page = <Tags />; break;
     case '/requirements': page = <Requirements />; break;

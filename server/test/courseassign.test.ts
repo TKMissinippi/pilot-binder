@@ -148,7 +148,8 @@ describe('Online courses: assigning with deadlines', () => {
     await admin.patch(`${A}/enrolments/${id}`, { lateEvery: 3 });
     expect((await admin.del(`${A}/enrolments/${id}`)).status).toBe(200);
     expect(courseReminders(t.db)).toBe(0);
-    expect((await admin.get(`${A}/assignments`)).body.assigned).toHaveLength(0);
+    // Still listed, as withdrawn, so nothing disappears from Online courses.
+    expect((await admin.get(`${A}/assignments`)).body.assigned).toMatchObject([{ id, status: 'withdrawn', nextReminder: null }]);
     expect((await admin.post(`${A}/enrolments/${id}/remind`)).status).toBe(400);
   });
 });

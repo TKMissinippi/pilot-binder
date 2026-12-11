@@ -311,3 +311,30 @@ export function masterPlan(db: DB, connectionId: number, rows: MasterRow[], chai
   }
   return out;
 }
+
+/** Sets an item's whole course plan in one go. steps: the courses in the order a pilot is given them (the first time,
+ *  then each renewal). after: what follows the last step (null: the last step again; otherwise one of the steps).
+ *  keep: other courses that still count for the item when someone finishes them (older versions), given to nobody.
+ *  Every other course stops counting for the item. An older version of a step follows the same plan as the step, so
+ *  a pilot who last finished it gets what comes after the step. */
+export function savePlan(db: DB, connectionId: number, itemId: number, plan: { steps: string[]; after: string | null; keep: string[] }): boolean {
+  const steps = [...new Set(plan.steps)];
+  const keep = [...new Set(plan.keep)].filter((m) => !steps.includes(m));
+  if (plan.after != null && !steps.includes(plan.after)) return false;
+  const known = db.prepare('SELECT name FROM lms_courses WHERE connection_id = ? AND module_id = ?');
+  const names = new Map<string, string>();
+  for (const m of [...steps, ...keep]) { const k = known.get(connectionId, m) as { name: string } | undefined; if (!k) return false; names.set(m, k.name); }
+  const nextOf = (i: number) => (i < steps.length - 1 ? steps[i + 1] : plan.after === steps[i] ? null : plan.after);
+  db.transaction(() => {
+    for (const l of planFor(db, connectionId, itemId)) if (!steps.includes(l.module_id) && !keep.includes(l.module_id)) db.prepare('DELETE FROM lms_course_items WHERE connection_id = ? AND module_id = ? AND item_id = ?').run(connectionId, l.module_id, itemId);
+    const put = db.prepare(`INSERT INTO lms_course_items (connection_id, module_id, item_id, first, next_module_id) VALUES (?,?,?,?,?)
+      ON CONFLICT (connection_id, module_id, item_id) DO UPDATE SET first = excluded.first, next_module_id = excluded.next_module_id`);
+    steps.forEach((m, i) => put.run(connectionId, m, itemId, i === 0 ? 1 : 0, nextOf(i)));
+    for (const m of keep) {
+      const b = baseName(names.get(m)!);
+      const i = b ? steps.findIndex((s) => baseName(names.get(s)!) === b) : -1;
+      put.run(connectionId, m, itemId, 0, i >= 0 ? nextOf(i) : null);
+    }
+  })();
+  return true;
+}

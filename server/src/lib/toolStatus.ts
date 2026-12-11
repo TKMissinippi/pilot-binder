@@ -88,6 +88,14 @@ function aerostudies(db: DB): ToolStatus {
   if (c.last_sync_ok === 0) return { text: 'Last sync failed', tone: 'bad', notes: [`The last AeroStudies sync failed${c.last_error ? `: ${c.last_error}` : ''}.`] };
   const waiting = n(db, "SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state IN ('waiting_course','waiting_person')", c.id);
   if (waiting) return { text: `${plural(waiting, 'completion')} to match`, tone: 'warn', notes: [`${plural(waiting, 'AeroStudies completion is', 'AeroStudies completions are')} waiting for a course or person to be matched.`] };
+  // The same things the page's Overview lists under Needs you.
+  const failed = n(db, "SELECT COUNT(*) n FROM lms_completions WHERE connection_id = ? AND state = 'failed'", c.id);
+  const noFirst = hasTable(db, 'lms_course_items') ? n(db, `SELECT COUNT(*) n FROM (SELECT l.item_id FROM lms_course_items l JOIN training_items i ON i.id = l.item_id AND i.active = 1
+    WHERE l.connection_id = ? GROUP BY l.item_id HAVING MAX(l.first) = 0)`, c.id) : 0;
+  if (failed || noFirst) {
+    const notes = [failed && `${plural(failed, 'AeroStudies certificate')} could not be filed yet.`, noFirst && `${plural(noFirst, 'binder item has', 'binder items have')} AeroStudies courses but no first-time course.`].filter(Boolean) as string[];
+    return { text: [failed && `${failed} not filed`, noFirst && `${noFirst} without a first course`].filter(Boolean).join(', '), tone: 'warn', notes };
+  }
   return { text: c.last_sync_at ? `Connected · synced ${day(c.last_sync_at)}` : 'Connected', tone: 'ok' };
 }
 

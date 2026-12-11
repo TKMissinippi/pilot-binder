@@ -114,8 +114,8 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 
 ## Enrolling pilots in courses (as Cirro does it)
 
-1. Once a course is matched to a training item (Courses table), the item shows **Start the course** in the pilot's
-   phone app. An admin can also enrol a pilot under **Enrolments** on the Integrations page.
+1. Once a course is matched to a training item (AeroStudies training > **Courses**), the item shows **Start the
+   course** in the pilot's phone app. An admin assigns a course on **Online courses** (Assign a course).
 2. The binder finds the pilot in AeroStudies: the person matched to them under **People** (an admin's own match
    first), else by e-mail (`/users/getByEmail`, their sign-in first, then their profile e-mail). It assigns the
    course (`/training/assign` with `userId` and the module id as `moduleId` and `trainingId`), and for the pilot's own press opens
@@ -214,12 +214,17 @@ The guide does not say, and the binder is written so that either answer is safe:
 One licence or qualification stays one training item, and each item has a **course plan**, the way AeroStudies'
 Module Schedule > Auto Recurrent works: one course to **start with**, and after each course either **the same course
 again** or another one. Examples: Airborne Icing Initial, then Airborne Icing Recurrent, which repeats. CRM-Initial,
-then CRM-1st year, then CRM-2nd year, then CRM-Initial again. The Courses section lists items, each with its plan.
+then CRM-1st year, then CRM-2nd year, then CRM-Initial again. The **Courses** section of AeroStudies training shows
+one card per item: "Every time X", "First time X → Renewals Y", or the longer chain. Items with no first-time course
+come first, with a one-press fix.
 
 - A new link is placed by the course's name: an "Initial" course comes first and is followed by the item's
-  "Recurrent"/"Refresher" one; a new version of a linked course ("MEL 2027") takes the older one's place. An admin
-  can change the first course ("Start here") and what follows each ("then").
-- **Suggest links from the Training Master** also reads the workbook's "Auto Recurrent setup" sheet ("Same Module
+  "Recurrent"/"Refresher" one; a new version of a linked course ("MEL 2027") takes the older one's place. **Change**
+  on a card opens the plan: First time, 1st renewal, 2nd renewal …, and **After that** (keep repeating the last, or
+  go back to an earlier one). **Save** sends the whole plan at once (`PUT /items/:itemId/plan { steps, after, keep }`,
+  one audit entry `aerostudies.item_plan`). `keep` is older versions that still count when finished; they follow
+  the plan of the step with the same name without its year.
+- **Read the Training Master** also reads the workbook's "Auto Recurrent setup" sheet ("Same Module
   Again" / "Module: <name>") and the item's initial module, and sets the plan when the suggestions are accepted.
 - **Start the course**: a pilot with no approved record for the item, or whose item lapsed past its validity rule
   (24 months, TPM 2.8.4), gets the first course, and is never given a later one. Anyone else gets the course after
@@ -231,7 +236,8 @@ then CRM-1st year, then CRM-2nd year, then CRM-Initial again. The Courses sectio
   renewal window (Admin settings, 90 days) or has expired, the next course is assigned in AeroStudies by itself,
   once per record, at most 25 a sync. A first course is always started by a person. A course AeroStudies' own Auto
   Recurrent already assigned is used as it is, so the two can run side by side. Audit log: `aerostudies.auto_assigned`.
-- **Check an item** lists which course each pilot would get today, and why.
+- **Who gets which course today**, inside the plan editor, lists which course each pilot would get, and why (as
+  saved).
 
 Code: `links.ts` (`planFor`, `firstCourse`, `courseAfter`, `nextCourse`, `needFor`, `masterPlan`), `enrolments.ts`
 (`autoAssign`), columns `lms_course_items.first` / `next_module_id`, table `lms_record_courses`.
@@ -263,7 +269,7 @@ The beta is made-up pilots, so use one short course and one person who already h
    as a Registrar.
 4. Match the short course to a training item, and under **People** match your own AeroStudies account to a demo
    pilot (or give a demo pilot your e-mail).
-5. Enrol that pilot under **Enrolments** (or press **Start the course** as that pilot in the phone app), finish the
+5. Assign the course to that pilot on **Online courses** (or press **Start the course** as that pilot in the phone app), finish the
    course in Ascent, then press **Sync now**: the certificate is in the **Approval queue**, marked
    "from AeroStudies".
 6. When done: **Disconnect AeroStudies**, and in Ascent revoke the client.

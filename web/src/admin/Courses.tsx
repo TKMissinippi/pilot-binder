@@ -5,7 +5,7 @@ import { fmt, Flash, Loading, Modal, todayIso, useAction, useLoad } from '../ui'
 
 interface Assigned {
   id: number; pilotId: number; pilot: string; itemId: number; item: string; course: string; percent: number; assignedOn: string; byOffice: boolean;
-  dueOn: string | null; daysLeft: number | null; status: 'finished' | 'nodate' | 'late' | 'soon' | 'ontime'; finishedOn: string | null; inQueue: boolean;
+  dueOn: string | null; daysLeft: number | null; status: 'finished' | 'nodate' | 'late' | 'soon' | 'ontime' | 'withdrawn' | 'failed'; finishedOn: string | null; inQueue: boolean;
   remindDays: number[]; lateEvery: number | null; remindersSent: number; remindedOn: string | null; nextReminder: string | null; note: string | null;
 }
 interface Item {
@@ -22,8 +22,9 @@ const plusDays = (n: number) => { const d = new Date(`${todayIso()}T12:00:00`); 
 /** "14, 7 and 1" as numbers, biggest first. */
 const readDays = (s: string) => [...new Set((s.match(/\d+/g) ?? []).map(Number).filter((n) => n <= 365))].sort((a, b) => b - a);
 const dueWords = (a: Assigned) => (a.daysLeft == null ? '' : a.daysLeft < 0 ? `${days(-a.daysLeft)} late` : a.daysLeft === 0 ? 'today' : `in ${days(a.daysLeft)}`);
-const STATUS: Record<Assigned['status'], [string, string]> = { late: ['Late', 'b-expired'], soon: ['Due soon', 'b-due30'], ontime: ['On time', 'b-on_file'], nodate: ['No deadline', 'b-on_file'], finished: ['Finished', 'b-current'] };
-type Filter = 'open' | 'late' | 'soon' | 'notstarted' | 'finished';
+const STATUS: Record<Assigned['status'], [string, string]> = { late: ['Late', 'b-expired'], soon: ['Due soon', 'b-due30'], ontime: ['On time', 'b-on_file'], nodate: ['No deadline', 'b-on_file'], finished: ['Finished', 'b-current'], withdrawn: ['Withdrawn', 'b-on_file'], failed: ['Could not file', 'b-expired'] };
+type Filter = 'open' | 'late' | 'soon' | 'notstarted' | 'finished' | 'stopped';
+const closed = (a: Assigned) => a.status === 'finished' || a.status === 'withdrawn' || a.status === 'failed';
 
 /** One AeroStudies course, as a blue pill: the same look wherever a course is named. */
 export const CoursePill = ({ name }: { name: string }) => <span className="course-pill">{name}</span>;
@@ -58,10 +59,11 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
   if (!d.data) return <Loading error={d.error} />;
   const { assigned, items, defaults, connected, tokens } = d.data;
   const reload = () => { d.reload(); onChange?.(); };
-  const open = assigned.filter((a) => a.status !== 'finished');
+  const open = assigned.filter((a) => !closed(a));
   const sets: Record<Filter, Assigned[]> = {
     open, late: open.filter((a) => a.status === 'late'), soon: open.filter((a) => a.status === 'soon'),
     notstarted: open.filter((a) => a.percent === 0), finished: assigned.filter((a) => a.status === 'finished'),
+    stopped: assigned.filter((a) => a.status === 'withdrawn' || a.status === 'failed'),
   };
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
@@ -79,7 +81,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       {!connected && <div className="flash warn"><span>{d.data.status === 'needs_reauth' ? 'AeroStudies needs to be approved again before courses can be assigned.' : 'AeroStudies is not connected yet, so courses cannot be assigned from here.'}</span><button className="btn small" onClick={() => navigate('/integrations')}>AeroStudies training</button></div>}
-      {connected && !linked.length && <div className="flash warn"><span>No binder item has an AeroStudies course yet. Link the courses first.</span><button className="btn small" onClick={() => navigate('/integrations')}>Link courses</button></div>}
+      {connected && !linked.length && <div className="flash warn"><span>No binder item has an AeroStudies course yet. Link the courses first.</span><button className="btn small" onClick={() => navigate('/integrations/courses')}>Link courses</button></div>}
       <div className="seg" style={{ alignSelf: 'flex-start' }} role="group" aria-label="View">
         <button aria-pressed={tab === 'assigned'} onClick={() => { setQ(''); navigate('/courses'); }}>Assigned courses</button>
         <button aria-pressed={tab === 'items'} onClick={() => { setQ(''); navigate('/courses/qualifications'); }}>Which qualifications have a course</button>
@@ -95,7 +97,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
         <section className="card col">
           <div className="row between">
             <div className="chips">
-              {([['open', 'All open'], ['late', 'Late'], ['soon', 'Due soon'], ['notstarted', 'Not started'], ['finished', 'Finished']] as [Filter, string][]).map(([k, label]) => (
+              {([['open', 'All open'], ['late', 'Late'], ['soon', 'Due soon'], ['notstarted', 'Not started'], ['finished', 'Finished'], ['stopped', 'Withdrawn or not filed']] as [Filter, string][]).map(([k, label]) => (
                 <button key={k} className={`chip${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} ({sets[k].length})</button>
               ))}
             </div>
@@ -109,17 +111,17 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
                   <tr key={a.id}>
                     <td><button className="btn link" style={{ fontWeight: 600, textAlign: 'left' }} onClick={() => navigate(`/pilots/${a.pilotId}`)}>{a.pilot}</button></td>
                     <td>{a.course}<div className="tiny muted">For: {a.item}</div></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{a.status === 'finished' ? <>{fmt(a.finishedOn)}<div className="tiny muted">finished</div></> : a.dueOn ? <>{fmt(a.dueOn)}<div className={a.status === 'late' ? 'tiny late-text' : 'tiny muted'}>{dueWords(a)}</div></> : <span className="muted small">None set</span>}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{closed(a) && a.status !== 'finished' ? <span className="muted small">—</span> : a.status === 'finished' ? <>{fmt(a.finishedOn)}<div className="tiny muted">finished</div></> : a.dueOn ? <>{fmt(a.dueOn)}<div className={a.status === 'late' ? 'tiny late-text' : 'tiny muted'}>{dueWords(a)}</div></> : <span className="muted small">None set</span>}</td>
                     <td><div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><div className="course-bar" role="img" aria-label={`${a.percent}% done`}><i style={{ width: `${a.percent}%` }} /></div><span className="small">{a.percent}%</span></div></td>
                     <td>
-                      <span className={`badge ${STATUS[a.status][1]}`}>{STATUS[a.status][0]}{a.status !== 'finished' && a.percent === 0 ? ', not started' : ''}</span>
+                      <span className={`badge ${STATUS[a.status][1]}`}>{STATUS[a.status][0]}{!closed(a) && a.percent === 0 ? ', not started' : ''}</span>
                       <div className="tiny muted" style={{ marginTop: 4 }}>
-                        {a.status === 'finished' ? (a.inQueue ? 'The certificate is in the approval queue.' : 'The certificate is in the binder.')
+                        {a.status === 'finished' ? (a.inQueue ? 'The certificate is in the approval queue.' : 'The certificate is in the binder.') : a.status === 'withdrawn' ? 'Withdrawn: the pilot no longer has this course.' : a.status === 'failed' ? 'Finished, but the certificate could not be filed. See What came in on the AeroStudies training page.'
                           : <>{a.remindersSent > 0 && <>Reminded {a.remindersSent === 1 ? 'once' : `${a.remindersSent} times`}, last {fmt(a.remindedOn)}. </>}{a.nextReminder ? `Next reminder ${fmt(a.nextReminder)}.` : a.dueOn ? '' : a.byOffice ? '' : 'The pilot started it themselves.'}</>}
-                        {a.note && a.status !== 'finished' && <div>{a.note}</div>}
+                        {a.note && a.status !== 'finished' && a.status !== 'withdrawn' && <div>{a.note}</div>}
                       </div>
                     </td>
-                    <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{a.status !== 'finished' && <><button className="btn small" disabled={busy} onClick={() => remind(a)}>Remind now</button>{' '}<button className="btn small" disabled={busy} onClick={() => setChange(a)}>Change</button></>}</td>
+                    <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{!closed(a) && <><button className="btn small" disabled={busy} onClick={() => remind(a)}>Remind now</button>{' '}<button className="btn small" disabled={busy} onClick={() => setChange(a)}>Change</button></>}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -152,7 +154,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
                   <td className="small">{i.courses.length > 0 && <span className="narrow-label">Assigned now: </span>}{!i.courses.length ? '' : !i.open ? 'None' : <>{i.open}{i.late > 0 && <> · <span className="late-text">{i.late} late</span></>}</>}</td>
                   <td style={{ textAlign: 'right' }}>{i.courses.length
                     ? <button className="btn small" disabled={!connected || !i.pilots} onClick={() => setAssign({ itemId: i.id })}>Assign</button>
-                    : <button className="btn small link" onClick={() => navigate('/integrations')}>Link a course</button>}</td>
+                    : <button className="btn small link" onClick={() => navigate(`/integrations/courses?item=${i.id}`)}>Link a course</button>}</td>
                 </FragmentRow>
               ))}</tbody>
             </table>
