@@ -88,6 +88,9 @@ export interface FormField {
   format?: import('../../server/src/lib/formRules').FormatName; pattern?: string; patternHint?: string; notFuture?: boolean; after?: string;
   requiredIf?: { key: string; is?: string }; group?: { name: string; pick: 'one' | 'max1' | 'min1'; when?: string };
   dateStyle?: 'dd/mm/yy' | 'dd/mm/yyyy' | 'long';
+  // A date the form prints as three blanks: this box is its day, month or year. The Day box holds the date; a Month
+  // or Year box shows its part of it (partOf: the Day box's key).
+  datePart?: 'day' | 'month' | 'year'; partOf?: string;
 }
 export interface FormTemplate { id: number; version: number; name: string; item_id: number | null; fields: FormField[]; fromPdf: boolean; steps?: string[] }
 /** Who a sign-off step (or the view list) names: roles, tags (as permission groups) and specific people. */

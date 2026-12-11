@@ -282,7 +282,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
           </> : <>
             {tpl.fromPdf && asList && <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setAsList(false)}>Fill in on the form instead</button>}
             {/* A box the PDF repeats elsewhere (copyOf) is filled in once, in its first place. */}
-            {tpl.fields.filter((f) => f.type !== 'signature' && !f.copyOf && (f.step ?? 0) === 0).map((f) => (
+            {tpl.fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === 0).map((f) => (
               <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
             ))}
           </>}

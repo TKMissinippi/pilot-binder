@@ -12,6 +12,16 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Before AeroStudies is connected, the page is a short checklist.**
 - **The Enrolments box is gone from this page.** Assigning and withdrawing courses is all on Online courses, which now also lists withdrawn courses and ones that could not be filed, under "Withdrawn or not filed", for 90 days.
 - Admin tools' AeroStudies line now also says when a certificate could not be filed or an item has no first-time course.
+### Added (dates printed as day, month and year blanks on check forms, Taiyo, 11 December)
+- **A form box can now be the Day, Month or Year of a date.** Some forms, like the Pilot Competency Check Report, print a date as three separate blanks ("____ ____ ____ (dd/mm/yr)"). In the form editor, set the box over the first blank to Date, Part of the date: Day, and the next two boxes to Month and Year. They join that date by themselves (pick another date under "Of the date" if a form has several).
+- **On the iPad each blank says Day, Month or Year until it is filled in** and takes figures only. Validate asks for the part still missing ("fill in the year") or says when the three do not make a real date, and outlines all three boxes. On a phone, tapping any of them opens the whole date in the typing panel.
+- **The filed PDF prints the day, the month and the year each in its own blank**, with the year in two figures unless the form prints dd/mm/yyyy. It is still one date for the binder: what renews the item, "Must be after" and "Not in the future" all work as before.
+- Forms downloaded to fill in offline get a box for each part too, and Import puts the date back together.
+
+### Changed (binders show only the latest training, Taiyo, 11 December)
+- **Flipping through a binder in the Library now shows only the latest training for each item.** Earlier versions were shown behind it marked "Older version"; they are now left out of the binder. Nothing is deleted: each earlier version is kept on file as superseded, and is still under **History** on the item (in the list view), in the audit pack's training trail, and in full in the **Audit pack with past records**. The page of each item says how many earlier versions are kept, for example "1 earlier version kept as history".
+- If the latest record was filed without a document, the binder now says so instead of showing an older document in its place.
+- A check signed as not passed stays in the binder until a newer pass replaces it, the same as the list view already did.
 
 ### Changed (separator sheets list what goes in each section, Taiyo, 11 December)
 - **Each section sheet printed for a person now lists what that person needs in that section**, with a box to tick for each item, in the binder's order. It goes by their own requirements: items marked not applicable for them, and items they no longer need, are left off. A section with nothing for them says so. The section number is a little smaller to make room; the QR code is the same, so sheets already printed still work.

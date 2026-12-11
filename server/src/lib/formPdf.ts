@@ -15,7 +15,7 @@ import {
   type PDFField, type PDFFont,
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
-import { boxText, formatDate, isOffice, OFFICE_STEP } from './formRules.js';
+import { boxText, dateOwner, datePartText, formatDate, isOffice, OFFICE_STEP } from './formRules.js';
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
@@ -252,7 +252,9 @@ export async function fillFormPdf(o: {
   const form = doc.getForm();
   const byName = new Map<string, PDFField>(form.getFields().map((f) => [f.getName(), f]));
   const pages = doc.getPages();
-  const printable = (f: FieldDef) => {
+  const printable = (f: FieldDef, whole = false) => {
+    // A date printed as three blanks: each box takes its own part (a box off the page, the whole date).
+    if (f.datePart && f.place && !whole) { const own = dateOwner(o.fields, f); return datePartText(o.data[own.key], f.datePart, own.dateStyle && own.dateStyle !== 'long' ? own.dateStyle : 'dd/mm/yy'); }
     const v = o.data[f.key];
     if (typeof v === 'boolean') return v ? 'Yes' : 'No';
     return f.type === 'date' && v ? (f.dateStyle ? formatDate(String(v), f.dateStyle) : fmt(String(v))) : String(v ?? '');
@@ -268,7 +270,7 @@ export async function fillFormPdf(o: {
   // A box marked for the candidate takes the candidate's signature on that step; any other box, the step's signer.
   const sigOf = (f: FieldDef) => o.signers.find((s) => s.step === (f.step ?? 0) && !!s.candidate === (f.signer === 'candidate'));
   for (let f of o.fields) {
-    if (isOffice(f) && !o.office) continue; // left empty for the office
+    if (isOffice(dateOwner(o.fields, f)) && !o.office) continue; // left empty for the office
     if (f.type === 'signature') {
       // Signed box by box: a box the signer left unsigned stays empty. (A form signed before boxes were signed one
       // by one says nothing about its boxes, and has the signature in each.)
@@ -286,7 +288,7 @@ export async function fillFormPdf(o: {
       if (Math.abs(r.x - f.place.x) > 0.5 || Math.abs(r.y - f.place.y) > 0.5 || Math.abs(r.width - f.place.w) > 0.5 || Math.abs(r.height - f.place.h) > 0.5)
         w0.setRectangle({ x: f.place.x, y: f.place.y, width: f.place.w, height: f.place.h });
     }
-    if (f.type === 'date' && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && f.place && pages[f.place.page]) {
+    if (f.type === 'date' && !f.datePart && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && f.place && pages[f.place.page]) {
       const sl = await slotsOf(f);
       const style = f.dateStyle ?? sl.style;
       if (sl.cuts && style && style !== 'long') {
@@ -338,7 +340,7 @@ export async function fillFormPdf(o: {
       else drawInBox(pages[f.place.page], font, printable(f), f.place, f.type === 'textarea', boxText(o.fields, f));
       continue;
     }
-    if (!isOffice(f)) unplaced.push(f); // office answers are listed under Office use below
+    if (!isOffice(f) && !f.partOf) unplaced.push(f); // office answers are listed under Office use below
   }
   // Signature boxes in the PDF itself cannot be flattened by pdf-lib; they are removed, the drawn signature stays.
   // (Removed by hand: pdf-lib's removeField needs an appearance that an empty signature box usually lacks.)
@@ -373,7 +375,7 @@ export async function fillFormPdf(o: {
     put('Answers not printed on the form above', 11, bold);
     for (const f of unplaced) {
       if (y < 200) break;
-      const v = printable(f) || '—';
+      const v = printable(f, true) || '—';
       page.drawText(clean(f.label).slice(0, 60), { x: 42, y, size: 9, font: bold, maxWidth: 190 });
       page.drawText(clean(v).slice(0, 300), { x: 240, y, size: 9, font, maxWidth: 310, lineHeight: 11 });
       y -= 14 * Math.max(1, Math.ceil(font.widthOfTextAtSize(clean(v).slice(0, 300), 9) / 310));
@@ -389,7 +391,7 @@ export async function fillFormPdf(o: {
     page.drawImage(img, { x: 42, y: y - 50, width: img.width * k, height: img.height * k });
     y -= 62;
   }
-  const office = o.office ? o.fields.filter(isOffice) : [];
+  const office = o.office ? o.fields.filter((f) => isOffice(f) && !f.partOf) : [];
   if (o.office && office.length) {
     // Always on the record: on a page of its own if the signatures filled this one.
     if (y < 70 + 13 * (office.length + 1)) { page = doc.addPage([595.28, 841.89]); y = 800; }
@@ -398,7 +400,7 @@ export async function fillFormPdf(o: {
     for (const f of office) {
       if (y < 70) break;
       page.drawText(clean(f.label).slice(0, 60), { x: 42, y, size: 9, font: bold, maxWidth: 190 });
-      page.drawText(clean(printable(f) || '—').slice(0, 120), { x: 240, y, size: 9, font, maxWidth: 310 });
+      page.drawText(clean(printable(f, true) || '—').slice(0, 120), { x: 240, y, size: 9, font, maxWidth: 310 });
       y -= 13;
     }
   }

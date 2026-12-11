@@ -5,7 +5,8 @@ import { api, type FormToSign } from '../api';
 import { navigate } from '../router';
 import { Header, Loading, errText, fmtWhen } from '../ui';
 
-interface Field { key: string; label: string; type: string; required?: boolean; options?: string[]; step?: number }
+// partOf: the Month or Year box of a date printed as three blanks; the date itself is asked once, in its Day box.
+interface Field { key: string; label: string; type: string; required?: boolean; options?: string[]; step?: number; partOf?: string }
 interface Sub {
   id: number; pilot: string; template: { name: string; version: number; fields: Field[]; fromPdf: boolean };
   steps: { name: string }[]; step: number | null; sentBack: string | null; data: Record<string, unknown>;
@@ -51,7 +52,7 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
   if (!sub) return <div className="screen"><Header title="Sign a form" back={() => navigate('/')} /><Loading error={error} onRetry={() => void load()} /></div>;
 
   const step = sub.step;
-  const fields = sub.template.fields.filter((f) => f.type !== 'signature');
+  const fields = sub.template.fields.filter((f) => f.type !== 'signature' && !f.partOf);
   async function act<T>(fn: () => Promise<T>) {
     setBusy(true); setMsg(null);
     try { return await fn(); } catch (e) { setMsg(errText(e)); return null; } finally { setBusy(false); }

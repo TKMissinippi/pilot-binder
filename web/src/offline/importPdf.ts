@@ -7,7 +7,7 @@
 // Nothing is filed here: the answers go into the usual form screen, where Validate checks them first.
 import type { FormField } from '../types';
 import { openPdf } from '../pdf';
-import { parseDate } from '../../../server/src/lib/formRules';
+import { parseDate, partName, withDatePart } from '../../../server/src/lib/formRules';
 
 export const META_FIELD = 'PTR_FORM', DATE_FIELD = 'PTR_DATE', PASS_FIELD = 'PTR_PASS', FAIL_FIELD = 'PTR_FAIL';
 interface Place { page: number; x: number; y: number; w: number; h: number }
@@ -71,6 +71,14 @@ export function answersOf(fields: FormField[], raw: Record<string, string | bool
     if (f.type === 'checkbox') { out[f.key] = v === true || (typeof v === 'string' && /^(yes|on|true|x|1)$/i.test(v.trim())); continue; }
     const s = String(v === true ? 'Yes' : v === false ? '' : v).trim();
     if (!s) continue;
+    // A date printed as three blanks comes back as three boxes: the day in this one, the month and year beside it.
+    const month = raw[partName(f.key, 'month')], year = raw[partName(f.key, 'year')];
+    if (f.type === 'date' && f.datePart === 'day' && (month !== undefined || year !== undefined)) {
+      let d = withDatePart('', 'day', s);
+      d = withDatePart(d, 'month', String(month ?? ''));
+      out[f.key] = withDatePart(d, 'year', String(year ?? '')) || s;
+      continue;
+    }
     if (f.type === 'date') { out[f.key] = parseDate(s) ?? s; continue; }
     if (f.type === 'select' && f.options) { out[f.key] = f.options.find((o) => o.toLowerCase() === s.toLowerCase()) ?? s; continue; }
     out[f.key] = s;
