@@ -26,6 +26,7 @@ import { shrink, grayPng } from './png.js';
 import { breathe } from './pace.js';
 import { offthread } from './offthread.js';
 import { SECTION_ORDER } from './sections.js';
+import { binderFor } from './binder.js';
 
 // jsqr is a CommonJS bundle; under Node's ESM loader its default export is the function itself.
 const jsQR = ((jsQRModule as any).default ?? jsQRModule) as (data: Uint8ClampedArray, w: number, h: number, o?: { inversionAttempts?: 'dontInvert' | 'onlyInvert' | 'attemptBoth' | 'invertFirst' }) => { data: string } | null;
@@ -116,7 +117,46 @@ function pilotSheet(doc: PDFDocument, f: Fonts, sep: Sep, name: string) {
   centred(page, f.bold, name, H - 232, 40);
   foot(page, f, sep, 236, ['Put this sheet on top of the binder\'s pages and scan it with them.', 'Every page after it is filed for this pilot until the next pilot sheet.']);
 }
-function sectionSheet(doc: PDFDocument, f: Fonts, sep: Sep, pilot: string, num: string, name: string) {
+// The list of what goes in a section, drawn between the section's name and the QR code: one line per item with a box
+// to tick, in one column, or two when they don't fit. A list longer than two columns ends with "and N more".
+const LIST_TOP = H - 300, LIST_BOTTOM = 372;
+function itemList(page: PDFPage, f: Fonts, items: string[], x0: number, width: number) {
+  if (!items.length) {
+    const t = 'Nothing is required in this section for this person.';
+    page.drawText(t, { x: x0, y: LIST_TOP - 18, size: 12, font: f.reg, color: GREY });
+    return;
+  }
+  page.drawText('Put in this section:', { x: x0, y: LIST_TOP, size: 13, font: f.bold, color: BLACK });
+  const room = LIST_TOP - 10 - LIST_BOTTOM;
+  // The largest size at which the list fits in one column, then in two; never smaller than 9 pt.
+  let size = 12, cols = 1, per = 0;
+  const lineH = (sz: number) => Math.round(sz * 1.45);
+  for (;;) {
+    per = Math.floor(room / lineH(size)) + 1;
+    if (items.length <= per * cols) break;
+    if (size > 10) { size -= 1; continue; }
+    if (cols === 1) { cols = 2; size = 11; continue; }
+    if (size > 9) { size -= 1; continue; }
+    break;
+  }
+  const gap = 16, colW = (width - gap * (cols - 1)) / cols, box = size * 0.72;
+  const shown = items.length > per * cols ? items.slice(0, per * cols - 1) : items;
+  const lines = items.length > shown.length ? [...shown, `and ${items.length - shown.length} more: see the binder in PTR`] : shown;
+  lines.forEach((name, i) => {
+    const col = Math.floor(i / per), row = i % per;
+    const x = x0 + col * (colW + gap), y = LIST_TOP - 22 - row * lineH(size);
+    const more = i >= shown.length;
+    if (!more) page.drawRectangle({ x, y: y - 0.5, width: box, height: box, borderColor: BLACK, borderWidth: 0.9 });
+    const tx = more ? x : x + box + 6, maxW = colW - (tx - x);
+    let t = safe(f.reg, name);
+    if (f.reg.widthOfTextAtSize(t, size) > maxW) {
+      while (t.length > 1 && f.reg.widthOfTextAtSize(`${t}...`, size) > maxW) t = t.slice(0, -1);
+      t = `${t.trimEnd()}...`;
+    }
+    page.drawText(t, { x: tx, y, size, font: f.reg, color: more ? GREY : BLACK });
+  });
+}
+function sectionSheet(doc: PDFDocument, f: Fonts, sep: Sep, pilot: string, num: string, name: string, items?: string[]) {
   const page = doc.addPage([W, H]);
   // The tab: down the right edge, its number turned to read from the side.
   const tabW = 46, tabX = W - 18 - tabW;
@@ -131,6 +171,20 @@ function sectionSheet(doc: PDFDocument, f: Fonts, sep: Sep, pilot: string, num: 
     while (sz > 10 && font.widthOfTextAtSize(t, sz) > tabX - 60) sz -= 1;
     page.drawText(t, { x: cx - font.widthOfTextAtSize(t, sz) / 2, y, size: sz, font, color });
   };
+  if (items) {
+    // With the person's list: the same sheet, the number a little smaller to make room for what to put in it.
+    spaced(page, f.bold, 'SECTION', cx, H - 76, 34, 9);
+    mid(f.bold, num, H - 190, 110);
+    page.drawLine({ start: { x: 70, y: H - 210 }, end: { x: tabX - 40, y: H - 210 }, thickness: 3, color: BLACK });
+    mid(f.bold, name, H - 246, 30);
+    mid(f.reg, pilot, H - 270, 16, GREY);
+    itemList(page, f, items, 48, tabX - 48 - 24);
+    drawQr(page, sepCode(sep), cx - QR_SIDE / 2, 104, QR_SIDE);
+    mid(f.mono, sepCode(sep), 80, 16);
+    ['Put this sheet in front of this section\'s pages. Pages after it are filed in this section.', 'This sheet is left out of the filed documents.']
+      .forEach((line, i) => mid(f.reg, line, 60 - i * 14, 10, GREY));
+    return;
+  }
   spaced(page, f.bold, 'SECTION', cx, H - 92, 40, 10);
   mid(f.bold, num, H - 280, 170);
   page.drawLine({ start: { x: 70, y: H - 310 }, end: { x: tabX - 40, y: H - 310 }, thickness: 3, color: BLACK });
@@ -171,7 +225,7 @@ function breakSheet(doc: PDFDocument, f: Fonts, sep: Sep) {
   foot(page, f, sep, 150, ['Put this sheet between two documents in the same section.']);
 }
 
-export type SheetSpec = { kind: 'pilot'; sep: Sep; pilot: string } | { kind: 'section'; sep: Sep; pilot: string; num: string; name: string } | { kind: 'break'; sep: Sep };
+export type SheetSpec = { kind: 'pilot'; sep: Sep; pilot: string } | { kind: 'section'; sep: Sep; pilot: string; num: string; name: string; items?: string[] } | { kind: 'break'; sep: Sep };
 /** Draws separator sheets from plain details (no database): used by separatorSheets and to make the test scans. */
 export async function drawSheets(specs: SheetSpec[]): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -180,7 +234,7 @@ export async function drawSheets(specs: SheetSpec[]): Promise<Buffer> {
   const f = { bold: await doc.embedFont(StandardFonts.HelveticaBold), reg: await doc.embedFont(StandardFonts.Helvetica), mono: await doc.embedFont(StandardFonts.CourierBold) };
   for (const s of specs) {
     if (s.kind === 'pilot') pilotSheet(doc, f, s.sep, s.pilot);
-    else if (s.kind === 'section') sectionSheet(doc, f, s.sep, s.pilot, s.num, s.name);
+    else if (s.kind === 'section') sectionSheet(doc, f, s.sep, s.pilot, s.num, s.name, s.items);
     else breakSheet(doc, f, s.sep);
   }
   if (doc.getPageCount() === 0) throw new Error('No sheets asked for');
@@ -196,7 +250,15 @@ export async function separatorSheets(db: DB, o: { pilotId?: number; sectionIds?
     specs.push({ kind: 'pilot', sep: { kind: 'pilot', pilotId: p.id }, pilot: p.name });
     const all = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
     const ids = o.sectionIds === 'all' ? null : new Set(o.sectionIds ?? []);
-    for (const s of ids ? all.filter((x) => ids.has(x.id)) : all) specs.push({ kind: 'section', sep: { kind: 'section', pilotId: p.id, sectionId: s.id }, pilot: p.name, num: s.num, name: s.name });
+    // What this person needs in each section, in the binder's order: the items they are required to hold, less any
+    // marked not applicable for them. Items no longer required (kept as history) are not listed.
+    const needs = new Map<string, string[]>();
+    for (const i of binderFor(db, p.id)) {
+      if (i.assignment !== 'active' || i.status === 'na') continue;
+      const k = `${i.sectionNum}`;
+      needs.set(k, [...(needs.get(k) ?? []), i.name]);
+    }
+    for (const s of ids ? all.filter((x) => ids.has(x.id)) : all) specs.push({ kind: 'section', sep: { kind: 'section', pilotId: p.id, sectionId: s.id }, pilot: p.name, num: s.num, name: s.name, items: needs.get(s.num) ?? [] });
   }
   for (let i = 0; i < (o.breaks ?? 0); i++) specs.push({ kind: 'break', sep: { kind: 'break' } });
   return drawSheets(specs);

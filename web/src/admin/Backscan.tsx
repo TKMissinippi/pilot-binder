@@ -120,7 +120,7 @@ function BatchList() {
       <div className="row" style={{ alignItems: 'stretch', gap: 20, flexWrap: 'wrap' }}>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
           <h2>1. Print separator sheets</h2>
-          <p className="small muted" style={{ margin: 0 }}>A pilot sheet goes on top of the binder, a section sheet in front of each section, and a break sheet between two documents in the same section.</p>
+          <p className="small muted" style={{ margin: 0 }}>A pilot sheet goes on top of the binder, a section sheet in front of each section (listing what that pilot needs in it), and a break sheet between two documents in the same section.</p>
           <label className="field"><span>Pilot</span>
             <select value={sheetPilot} onChange={(e) => setSheetPilot(e.target.value)} aria-label="Pilot for the sheets">
               <option value="">Break sheets only</option>

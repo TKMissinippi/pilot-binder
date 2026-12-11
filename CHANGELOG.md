@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (separator sheets list what goes in each section, Taiyo, 11 December)
+- **Each section sheet printed for a person now lists what that person needs in that section**, with a box to tick for each item, in the binder's order. It goes by their own requirements: items marked not applicable for them, and items they no longer need, are left off. A section with nothing for them says so. The section number is a little smaller to make room; the QR code is the same, so sheets already printed still work.
+
 ### Added (30/60/90-day expiry reports and the item check, Taiyo, 11 December)
 - **New "Expiry reports" page in the main menu** (admins, chief pilot, training captains, auditors). Choose 30, 60 or 90 days, tick which binder sections to check and which pilots (one, several, or everyone). It lists what has already expired, then what runs out within 30, 31 to 60 and 61 to 90 days, by date or pilot by pilot. It can also list what is assigned but not done. Print it or download a CSV.
 - **Library, "Check items".** Pick one or more items (for example a PPC and CRM) and, if you like, the people. A table shows each person on each item: valid, valid but expiring within 30 days, expired, not done, or waiting for approval, with the date, and whether they are complete on all of them. Filter to "Not complete", print it or download a CSV.
