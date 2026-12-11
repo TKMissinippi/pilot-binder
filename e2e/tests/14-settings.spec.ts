@@ -75,13 +75,13 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/forms', 'Check form templates'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/reports', 'Expiry reports'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
-    'chief@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency'],
-    'tc.be20@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency'],
-    'auditor@demo.local': ['/', '/library', '/currency'],
+    'chief@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports'],
+    'tc.be20@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports'],
+    'auditor@demo.local': ['/', '/library', '/currency', '/reports'],
   };
   for (const [email, paths] of Object.entries(access)) {
     const { page, errors } = await pageAs(browser, email);
@@ -105,7 +105,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, /^Online courses/, /^Forms to sign/, /^Sent for approval/, 'Offline forms', /^Notifications/, 'Crew currency', 'Reminders', 'Admin tools', 'Sign out']);
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, /^Online courses/, /^Forms to sign/, /^Sent for approval/, 'Offline forms', /^Notifications/, 'Crew currency', 'Expiry reports', 'Reminders', 'Admin tools', 'Sign out']);
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Licences, certificates and training'], ['Training', 'Binder layout'],
