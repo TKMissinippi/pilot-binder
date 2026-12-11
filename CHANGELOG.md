@@ -10,6 +10,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **The filed PDF prints the day, the month and the year each in its own blank**, with the year in two figures unless the form prints dd/mm/yyyy. It is still one date for the binder: what renews the item, "Must be after" and "Not in the future" all work as before.
 - Forms downloaded to fill in offline get a box for each part too, and Import puts the date back together.
 
+### Changed (binders show only the latest training, Taiyo, 11 December)
+- **Flipping through a binder in the Library now shows only the latest training for each item.** Earlier versions were shown behind it marked "Older version"; they are now left out of the binder. Nothing is deleted: each earlier version is kept on file as superseded, and is still under **History** on the item (in the list view), in the audit pack's training trail, and in full in the **Audit pack with past records**. The page of each item says how many earlier versions are kept, for example "1 earlier version kept as history".
+- If the latest record was filed without a document, the binder now says so instead of showing an older document in its place.
+- A check signed as not passed stays in the binder until a newer pass replaces it, the same as the list view already did.
+
 ### Changed (separator sheets list what goes in each section, Taiyo, 11 December)
 - **Each section sheet printed for a person now lists what that person needs in that section**, with a box to tick for each item, in the binder's order. It goes by their own requirements: items marked not applicable for them, and items they no longer need, are left off. A section with nothing for them says so. The section number is a little smaller to make room; the QR code is the same, so sheets already printed still work.
 

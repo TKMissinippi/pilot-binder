@@ -1,5 +1,6 @@
 // The flip-through view: a pilot's binder laid out like the paper one. A cover, a divider for each section with
-// its items and their dates, then each item's documents (the current version first, older ones behind it), and
+// its items and their dates, then each item's current document (earlier versions stay on file as history, out of the
+// book: they are under History on the item and in the audit pack with past records), and
 // a "not on file" page where there is nothing. PDFs are drawn in the browser with pdf.js, a page at a time, and
 // only the documents near the page being read are fetched. Turn pages with the arrow keys, a swipe, the page
 // edges or the buttons; the tabs down the right jump to a section.
@@ -11,7 +12,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 
 interface BookDoc { id: number; filename: string; mime: string; pages: number | null; version?: number; completedOn?: string | null; expiresOn?: string | null; current?: boolean; paper?: boolean; uploadedAt?: string; section?: string | null; failed?: boolean; voided?: boolean; template?: string }
-interface BookItem { itemId: number; name: string; why: string; essential: boolean; status: Status; daysLeft: number | null; pending: number; completedOn: string | null; expiresOn: string | null; version: number | null; documents: BookDoc[] }
+interface BookItem { itemId: number; name: string; why: string; essential: boolean; status: Status; daysLeft: number | null; pending: number; completedOn: string | null; expiresOn: string | null; version: number | null; earlier?: number; documents: BookDoc[] }
 interface BookSection { key: string; num: string; name: string; items: BookItem[] }
 export interface Book {
   id: number; name: string; status: 'active' | 'offboarded'; licenceType: string; onboardedAt: string | null; offboardedAt: string | null;
@@ -218,7 +219,13 @@ function caption(s: Extract<Sheet, { kind: 'page' }>) {
     d.completedOn ? `done ${fmt(d.completedOn)}` : '',
     d.expiresOn ? `expires ${fmt(d.expiresOn)}` : 'no expiry',
     d.paper ? 'from the paper binder' : '',
+    d.current ? earlierText(s.item.earlier) : '',
   ].filter(Boolean).join(' · ');
+}
+
+/** "2 earlier versions kept as history": they are on file but not in the binder. */
+function earlierText(n?: number) {
+  return n ? `${n} earlier ${n === 1 ? 'version' : 'versions'} kept as history` : '';
 }
 
 /** One PDF page drawn to fit the paper, sharp on high-density screens; redrawn when the paper changes size. */
@@ -332,6 +339,7 @@ function Missing({ item, sec, name }: { item: BookItem; sec: BookSection; name: 
             ? <>Recorded as done {fmt(item.completedOn)}{item.expiresOn ? `, expires ${fmt(item.expiresOn)} (${daysText(item.daysLeft)})` : ''}, but no document was filed with it.</>
             : <>Nothing has been recorded for {item.name} yet.</>}</div>
           {item.pending > 0 && <div className="small">{item.pending} waiting for approval.</div>}
+          {!!item.earlier && <div className="small muted">{earlierText(item.earlier)} (History, in the list view).</div>}
         </div>
       </div>
       <footer className="leaf-foot tiny muted"><span>{name}</span><span>{sec.num} {sec.name}</span></footer>

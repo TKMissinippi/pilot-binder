@@ -34,21 +34,34 @@ describe('the binder as a book (flip-through view)', () => {
     return { p, ppc, med, crm, admin, ppcOld, ppcNew, medDoc, loose };
   }
 
-  it('lays out cover, sections, current and older documents and missing items, and logs the opening', async () => {
+  it('lays out cover, sections, the latest document of each item and missing items, and logs the opening', async () => {
     const s = await setup();
     const b = await s.admin.get(`/api/pilots/${s.p.pid}/book`);
     expect(b.status).toBe(200);
-    expect(b.body).toMatchObject({ name: 'Pat Example', fleets: ['BE20'], documents: 4 });
+    expect(b.body).toMatchObject({ name: 'Pat Example', fleets: ['BE20'], documents: 3 });
     expect(b.body.counts.missing).toBe(1);
     const items = Object.fromEntries(b.body.sections.flatMap((x: any) => x.items).map((i: any) => [i.name, i]));
-    expect(items['BE20 PPC'].documents.map((d: any) => [d.id, d.current, d.version])).toEqual([[s.ppcNew, true, 2], [s.ppcOld, false, 1]]);
+    // Only the latest PPC is in the binder; the earlier one is kept on file as history, counted but not shown.
+    expect(items['BE20 PPC'].documents.map((d: any) => [d.id, d.current, d.version])).toEqual([[s.ppcNew, true, 2]]);
+    expect(items['BE20 PPC'].earlier).toBe(1);
+    expect(t.db.prepare('SELECT status FROM records WHERE document_id = ?').pluck().get(s.ppcOld)).toBe('superseded');
+    expect((await s.admin.get(`/api/pilots/${s.p.pid}/items/${s.ppc}/history`)).body.map((h: any) => h.documentId ?? h.document_id)).toContain(s.ppcOld);
     expect(items['Medical certificate'].documents.map((d: any) => d.id)).toEqual([s.medDoc]);
     expect(items['CRM']).toMatchObject({ status: 'missing', documents: [] });
     expect(b.body.other.map((d: any) => d.id)).toEqual([s.loose]);
     const log = t.db.prepare("SELECT actor_id, entity_id, detail FROM audit_log WHERE action = 'binder.flipped'").all() as any[];
     expect(log).toHaveLength(1);
     expect(log[0].entity_id).toBe(String(s.p.pid));
-    expect(JSON.parse(log[0].detail)).toEqual({ documents: 4 });
+    expect(JSON.parse(log[0].detail)).toEqual({ documents: 3 });
+  });
+
+  it('does not show an older document when the latest record was filed without one', async () => {
+    const s = await setup();
+    const r = await s.admin.post('/api/records', { pilotId: s.p.pid, itemId: s.ppc, completedOn: '2026-12-01' });
+    expect((await (await t.login('admin2@x.ca')).post(`/api/records/${r.body.id}/decide`, { approve: true })).status).toBe(200);
+    const b = await s.admin.get(`/api/pilots/${s.p.pid}/book`);
+    const ppc = b.body.sections.flatMap((x: any) => x.items).find((i: any) => i.name === 'BE20 PPC');
+    expect(ppc).toMatchObject({ completedOn: '2026-12-01', documents: [], earlier: 2 });
   });
 
   it('shows each person only what they may open: captains their fleet without medicals, pilots their own personal documents only', async () => {

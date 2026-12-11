@@ -130,3 +130,39 @@ test('a training captain flips through their fleet only, without medical items',
   await expect(page.getByRole('article', { name: 'Cover' })).toContainText('Not recorded'); // no personal details for captains
   expect(errors).toEqual([]);
 });
+
+test('only the latest training is in the book; the earlier version is kept as history', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const pid = await pilotId(api, 'Alex Gauthier');
+  const before = await api.get(`/pilots/${pid}/book`);
+  const item = before.sections.flatMap((s: any) => s.items.map((i: any) => ({ ...i, sec: s }))).find((i: any) => i.sec.num && /Dangerous|CRM|Recurrent/i.test(i.name))
+    ?? before.sections[0].items[0];
+  const chief = await signIn(CHIEF);
+  const file = async (completedOn: string, name: string) => {
+    const up = await api.upload(`/pilots/${pid}/documents`, { itemId: String(item.itemId) }, { name, mimeType: 'application/pdf', buffer: await twoPages() });
+    const rec = await api.post('/records', { pilotId: pid, itemId: item.itemId, completedOn, documentId: up.body.id, documentExpiry: item.rule === 'document' ? today(300) : null });
+    await chief.post(`/records/${rec.id}/decide`, { approve: true });
+    return up.body.id as number;
+  };
+  const oldDoc = await file(today(-200), 'earlier certificate.pdf');
+  const newDoc = await file(today(-2), 'latest certificate.pdf');
+
+  const book = await api.get(`/pilots/${pid}/book`);
+  const got = book.sections.flatMap((s: any) => s.items).find((i: any) => i.itemId === item.itemId);
+  expect(got.documents.map((d: any) => d.id)).toEqual([newDoc]);
+  expect(got.earlier).toBeGreaterThanOrEqual(1);
+  // Still on file: History lists the earlier record with its document.
+  const hist = await api.get<any[]>(`/pilots/${pid}/items/${item.itemId}/history`);
+  expect(hist.map((h) => h.document_id)).toContain(oldDoc);
+
+  await page.goto(`/pilots/${pid}`);
+  await page.getByRole('button', { name: 'Flip through' }).click();
+  const tabs = page.getByRole('navigation', { name: 'Sections' });
+  await tabs.getByRole('button', { name: new RegExp(`^${item.sec.num}`) }).click();
+  await page.getByRole('article', { name: new RegExp(`^Section ${item.sec.num}`) }).getByRole('button', { name: item.name, exact: true }).click();
+  const p1 = page.getByRole('article', { name: `${item.name}, page 1 of 2` });
+  await expect(p1).toContainText(/earlier versions? kept as history/);
+  await expect(page.getByText('Older version')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

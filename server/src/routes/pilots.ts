@@ -542,8 +542,8 @@ export async function pilotRoutes(app: FastifyInstance) {
   ).get(actorId, String(pilotId), new Date(Date.now() - BOOK_HOURS * 3600_000).toISOString());
 
   // Everything the flip-through view needs to lay out the binder: a cover, a divider per section, and for each
-  // item its current document then its older ones (or a "not on file" page). Only for people who may open this
-  // pilot's documents; each document is still checked when its pages are fetched.
+  // item its current document only (or a "not on file" page); earlier versions stay on file as history, out of the
+  // book. Only for people who may open this pilot's documents; each document is still checked when its pages are fetched.
   app.get('/pilots/:id/book', async (req) => {
     const id = idParam(req);
     const a = g.allow(req, 'document.view', { pilotId: id });
@@ -576,14 +576,24 @@ export async function pilotRoutes(app: FastifyInstance) {
     }
     // pages: known once the text reader has been through the document (null until then; the view counts them itself).
     const asDoc = (r: any, current: boolean) => ({ id: r.id, filename: r.filename, mime: r.mime, pages: r.pages ?? null, version: r.version, completedOn: r.completed_on, expiresOn: r.expires_on, current, paper: r.source === 'paper' });
+    // Earlier records of each item (superseded, or approved but replaced), with or without a document.
+    const earlierOf = new Map<number, number>();
+    const currentIds = new Set(items.map((i) => i.record?.id));
+    for (const r of db.prepare(`SELECT item_id, id FROM records WHERE pilot_id = ? AND status IN ('approved','superseded')`).all(id) as { item_id: number; id: number }[])
+      if (!currentIds.has(r.id)) earlierOf.set(r.item_id, (earlierOf.get(r.item_id) ?? 0) + 1);
     const bookItem = (i: BinderItem) => {
       const docs = docOk(i.itemId) ? (byItem.get(i.itemId) ?? []) : [];
       const curId = i.record?.documentId ?? null;
+      const done = i.record?.completedOn ?? null;
       return {
         itemId: i.itemId, name: i.name, why: i.why, essential: i.essential, status: i.status, daysLeft: i.daysLeft, pending: i.pending,
-        completedOn: i.record?.completedOn ?? null, expiresOn: i.record?.expiresOn ?? null, version: i.record?.version ?? null,
-        // The current version's document first, then the older ones, newest first.
-        documents: [...docs.filter((d) => d.id === curId).map((d) => asDoc(d, true)), ...docs.filter((d) => d.id !== curId).map((d) => asDoc(d, false)), ...(docOk(i.itemId) ? failedDocs.get(i.itemId) ?? [] : [])],
+        completedOn: done, expiresOn: i.record?.expiresOn ?? null, version: i.record?.version ?? null,
+        // Only the latest training is in the binder. Earlier versions are kept on file as history (History on the
+        // item, the audit pack's training trail and the audit pack with past records), counted here but not shown.
+        earlier: earlierOf.get(i.itemId) ?? 0,
+        // A check not passed stays in the binder until a newer pass replaces it, the same as the list view.
+        documents: [...docs.filter((d) => d.id === curId).map((d) => asDoc(d, true)),
+          ...(docOk(i.itemId) ? (failedDocs.get(i.itemId) ?? []).filter((c) => !done || !c.completedOn || c.completedOn >= done) : [])],
       };
     };
     const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
