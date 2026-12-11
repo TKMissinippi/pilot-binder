@@ -23,6 +23,7 @@ import { trainingSetupRoutes } from './routes/trainingSetup.js';
 import { pilotRoutes } from './routes/pilots.js';
 import { recordRoutes } from './routes/records.js';
 import { overviewRoutes } from './routes/overview.js';
+import { reportRoutes } from './routes/reports.js';
 import { formRoutes } from './routes/forms.js';
 import { importRoutes } from './routes/import.js';
 import { meRoutes } from './routes/me.js';
@@ -177,6 +178,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(pilotRoutes, { prefix: '/api' });
   await app.register(recordRoutes, { prefix: '/api' });
   await app.register(overviewRoutes, { prefix: '/api' });
+  await app.register(reportRoutes, { prefix: '/api' });
   await app.register(formRoutes, { prefix: '/api' });
   await app.register(importRoutes, { prefix: '/api' });
   await app.register(backscanRoutes, { prefix: '/api' });

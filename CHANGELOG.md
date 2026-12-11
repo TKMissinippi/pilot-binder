@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (30/60/90-day expiry reports and the item check, Taiyo, 11 December)
+- **New "Expiry reports" page in the main menu** (admins, chief pilot, training captains, auditors). Choose 30, 60 or 90 days, tick which binder sections to check and which pilots (one, several, or everyone). It lists what has already expired, then what runs out within 30, 31 to 60 and 61 to 90 days, by date or pilot by pilot. It can also list what is assigned but not done. Print it or download a CSV.
+- **Library, "Check items".** Pick one or more items (for example a PPC and CRM) and, if you like, the people. A table shows each person on each item: valid, valid but expiring within 30 days, expired, not done, or waiting for approval, with the date, and whether they are complete on all of them. Filter to "Not complete", print it or download a CSV.
+- A training captain sees only their fleet's pilots and items on both, never medicals or passports, as on the dashboard.
+
 ### Added (assign AeroStudies courses with deadlines and reminders, Taiyo, 10 December)
 - **New "Online courses" page in the main menu (admins).** It lists every AeroStudies course that is open: the pilot, the course, the qualification it is for, the deadline, how far along they are, and whether it is late. The menu shows how many are late.
 - **Assign a course to one pilot or several in one go.** Pick the qualification, tick the pilots, and set the deadline: each pilot's own expiry date, a number of days, or a date. Each pilot gets the right course by themselves (the first course if they have never held it or it lapsed, otherwise the next one). Pilots who already have the course, or are not in AeroStudies, are shown and can't be ticked. If AeroStudies refuses one pilot, the others are still assigned and the page says who was not.

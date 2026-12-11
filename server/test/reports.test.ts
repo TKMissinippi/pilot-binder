@@ -1,0 +1,106 @@
+// Reports page: the 30/60/90-day expiry report (chosen sections and pilots) and the item check (who is valid for
+// the chosen items). Both on a fixed date so the bands never drift.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { testApp } from './helpers/app.js';
+import { bandOf } from '../src/lib/reports.js';
+
+type T = Awaited<ReturnType<typeof testApp>>;
+let t: T;
+beforeEach(async () => { t = await testApp(); });
+afterEach(async () => { await t.close(); });
+
+const ON = '2027-01-01';
+function setup() {
+  const admin = t.addUser('a@x.ca', 'admin');
+  const med = t.addItem('Medical certificate', { section: '03', rule: 'document', any: ['BE20', 'C208B'], personal: true });
+  const ppc = t.addItem('BE20 PPC', { section: '15', months: 12, any: ['BE20'] });
+  const cpr = t.addItem('CPR / First Aid', { section: '02', months: 36, any: ['BE20', 'C208B'] });
+  const ann = t.addPilot('Ann Able', ['BE20']);
+  const bob = t.addPilot('Bob Baker', ['BE20']);
+  const cat = t.addPilot('Cat Cole', ['C208B']);
+  const assign = (pid: number, item: number) => t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(pid, item);
+  const rec = (pid: number, item: number, expires: string) => t.db.prepare("INSERT INTO records (pilot_id, item_id, completed_on, expires_on, status, version, entered_by, created_at) VALUES (?, ?, '2026-01-01', ?, 'approved', 1, ?, 'x')").run(pid, item, expires, admin);
+  for (const p of [ann, bob]) { assign(p.pid, med); assign(p.pid, ppc); assign(p.pid, cpr); }
+  assign(cat.pid, med); assign(cat.pid, cpr);
+  rec(ann.pid, med, '2027-01-20');   // 19 days: 0-30
+  rec(ann.pid, ppc, '2027-02-20');   // 50 days: 31-60
+  rec(ann.pid, cpr, '2027-03-20');   // 78 days: 61-90
+  rec(bob.pid, ppc, '2026-12-15');   // expired
+  rec(bob.pid, cpr, '2028-01-01');   // well beyond 90 days
+  rec(cat.pid, cpr, '2027-01-10');   // 9 days
+  return { med, ppc, cpr, ann, bob, cat };
+}
+
+describe('30/60/90-day expiry report', () => {
+  it('puts each item in its band', () => {
+    expect([bandOf(-3), bandOf(0), bandOf(1), bandOf(30), bandOf(31), bandOf(60), bandOf(61), bandOf(90), bandOf(91)])
+      .toEqual(['expired', 'expired', 'd30', 'd30', 'd60', 'd60', 'd90', 'd90', 'later']);
+  });
+
+  it('lists what expires within the window, for all pilots and sections by default', async () => {
+    const s = setup();
+    const admin = await t.login('a@x.ca');
+    const r = await admin.get(`/api/reports/expiry?on=${ON}&days=90`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.rows.map((x: any) => `${x.pilot}|${x.item}|${x.band}`)).toEqual([
+      'Bob Baker|BE20 PPC|expired', 'Cat Cole|CPR / First Aid|d30', 'Ann Able|Medical certificate|d30', 'Ann Able|BE20 PPC|d60', 'Ann Able|CPR / First Aid|d90',
+    ]);
+    expect(r.body.totals).toMatchObject({ expired: 1, d30: 2, d60: 1, d90: 1 });
+    expect(r.body.missing).toEqual([]);
+    // 30 days only, without what has already expired.
+    const r30 = await admin.get(`/api/reports/expiry?on=${ON}&days=30&expired=0`);
+    expect(r30.body.rows.map((x: any) => x.item)).toEqual(['CPR / First Aid', 'Medical certificate']);
+    void s;
+  });
+
+  it('checks only the chosen sections and pilots, and can add what is not done', async () => {
+    const s = setup();
+    const admin = await t.login('a@x.ca');
+    const r = await admin.get(`/api/reports/expiry?on=${ON}&days=90&sections=02,03&pilots=${s.ann.pid},${s.cat.pid}&missing=1`);
+    expect(r.body.rows.map((x: any) => `${x.pilot}|${x.item}`)).toEqual(['Cat Cole|CPR / First Aid', 'Ann Able|Medical certificate', 'Ann Able|CPR / First Aid']);
+    expect(r.body.pilots.map((p: any) => p.name)).toEqual(['Ann Able', 'Cat Cole']);
+    expect(r.body.missing.map((x: any) => `${x.pilot}|${x.item}`)).toEqual(['Cat Cole|Medical certificate']);
+  });
+
+  it('keeps medicals and other fleets from a training captain, and is refused to pilots', async () => {
+    const s = setup();
+    t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const tc = await t.login('tc@x.ca');
+    const r = await tc.get(`/api/reports/expiry?on=${ON}&days=90`);
+    expect(r.status).toBe(200);
+    expect(r.body.rows.some((x: any) => x.item === 'Medical certificate')).toBe(false);
+    expect(r.body.rows.some((x: any) => x.pilot === 'Cat Cole')).toBe(false);
+    const opts = (await tc.get('/api/reports/options')).body;
+    expect(opts.items.map((i: any) => i.name)).not.toContain('Medical certificate');
+    const pilot = await t.login(s.ann.email);
+    for (const u of ['/api/reports/options', '/api/reports/expiry', `/api/reports/items?items=${s.ppc}`]) expect((await pilot.get(u)).status, u).toBe(403);
+  });
+});
+
+describe('item check', () => {
+  it('shows, for the chosen items, who is valid, expired or not done', async () => {
+    const s = setup();
+    const admin = await t.login('a@x.ca');
+    const r = await admin.get(`/api/reports/items?on=${ON}&items=${s.ppc},${s.med}`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.items.map((i: any) => i.name)).toEqual(['Medical certificate', 'BE20 PPC']);
+    const by = Object.fromEntries(r.body.rows.map((x: any) => [x.pilot, x]));
+    expect(by['Ann Able'].cells[s.med].standing).toBe('expiring');
+    expect(by['Ann Able'].cells[s.ppc]).toMatchObject({ standing: 'valid', expiresOn: '2027-02-20' });
+    expect(by['Ann Able']).toMatchObject({ required: 2, valid: 2, complete: true });
+    expect(by['Bob Baker'].cells[s.ppc].standing).toBe('expired');
+    expect(by['Bob Baker'].cells[s.med].standing).toBe('missing');
+    expect(by['Bob Baker'].complete).toBe(false);
+    expect(by['Cat Cole'].cells[s.ppc].standing).toBe('not_required');
+    expect(r.body.byItem[s.ppc]).toMatchObject({ valid: 1, expired: 1 });
+  });
+
+  it('leaves out people who need none of the items, unless everyone is asked for', async () => {
+    const s = setup();
+    const admin = await t.login('a@x.ca');
+    expect((await admin.get(`/api/reports/items?on=${ON}&items=${s.ppc}`)).body.rows.map((x: any) => x.pilot)).toEqual(['Ann Able', 'Bob Baker']);
+    expect((await admin.get(`/api/reports/items?on=${ON}&items=${s.ppc}&everyone=1`)).body.rows.map((x: any) => x.pilot)).toEqual(['Ann Able', 'Bob Baker', 'Cat Cole']);
+    expect((await admin.get(`/api/reports/items?on=${ON}&items=${s.ppc}&pilots=${s.bob.pid}`)).body.rows.map((x: any) => x.pilot)).toEqual(['Bob Baker']);
+    expect((await admin.get('/api/reports/items')).status).toBe(400);
+  });
+});
