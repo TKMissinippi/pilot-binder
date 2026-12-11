@@ -493,7 +493,7 @@ const FieldRow = memo(function FieldRow({ f, i, last, selected, fromPdf, steps, 
         <label className="field" style={{ flex: '1 1 130px' }}><span>Kind</span>
           <select value={f.type} disabled={!!f.pdfName && f.type === 'signature'} onChange={(e) => {
             const type = e.target.value as FormField['type'];
-            onChange({ type, ...(type === 'signature' ? { signer: f.signer ?? 'examiner', bind: undefined } : { signer: undefined }), ...(type === 'select' && !f.options?.length ? { options: ['Yes', 'No'] } : {}) });
+            onChange({ type, ...(type !== 'date' ? { datePart: undefined, partOf: undefined } : {}), ...(type === 'signature' ? { signer: f.signer ?? 'examiner', bind: undefined } : { signer: undefined }), ...(type === 'select' && !f.options?.length ? { options: ['Yes', 'No'] } : {}) });
           }}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="check small" style={{ paddingBottom: 12 }}><input type="checkbox" checked={!!f.required} onChange={(e) => onChange({ required: e.target.checked })} /> Required</label>
       </div>
@@ -501,12 +501,13 @@ const FieldRow = memo(function FieldRow({ f, i, last, selected, fromPdf, steps, 
         {f.type === 'select' && <label className="field grow"><span>Choices <span className="hint">separated by commas</span></span><input value={(f.options ?? []).join(', ')} onChange={(e) => onChange({ options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20) })} /></label>}
         {f.type === 'signature' ? (
           <label className="field"><span>Signed by</span><select value={f.signer ?? 'examiner'} onChange={(e) => onChange({ signer: e.target.value as 'examiner' | 'candidate' })}><option value="examiner">{steps.length > 1 ? "The step's signer" : 'The examiner'}</option><option value="candidate">The pilot, in person</option></select></label>
-        ) : ['text', 'date'].includes(f.type) && (
+        ) : ['text', 'date'].includes(f.type) && !f.partOf && (
           <label className="field"><span>Fills itself in with</span><select value={f.bind ?? ''} onChange={(e) => onChange({ bind: (e.target.value || undefined) as FormField['bind'] })}>
             <option value="">Nothing (typed in)</option>{(office ? OFFICE_BINDS : BINDS).filter(([v]) => (f.type === 'date') === (v === 'today')).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         )}
         {/* Who fills it in: a sign-off step, or the office when it approves the form (not a signature box). */}
-        {(steps.length > 1 || f.type !== 'signature') && <label className="field"><span>Filled in by</span><select value={f.step ?? 0} data-testid="filled-in-by" onChange={(e) => {
+        {f.type === 'date' && <DatePartPick f={f} onChange={onChange} />}
+        {(steps.length > 1 || f.type !== 'signature') && !f.partOf && <label className="field"><span>Filled in by</span><select value={f.step ?? 0} data-testid="filled-in-by" onChange={(e) => {
           const step = Number(e.target.value) || undefined;
           const toOffice = step === OFFICE_STEP, fromOffice = office && step !== OFFICE_STEP;
           // The approver's details are for office boxes only; an office date is the date of approval.
@@ -526,11 +527,44 @@ const FieldRow = memo(function FieldRow({ f, i, last, selected, fromPdf, steps, 
         </div>
       </div>
       {office && <div className="tiny muted" data-testid="office-note">Office use: left empty on the tablet. Whoever approves the form fills it in, in the approval queue{f.bind === 'today' ? ', with the date filled in for them' : f.bind === 'approver.initials' ? ', with their initials filled in for them' : f.bind === 'approver.name' ? ', with their name filled in for them' : ''}, and it is printed on the filed form. A form with office boxes always waits in the approval queue.</div>}
-      {!f.copyOf && <FieldRules f={f} onChange={onChange} />}
+      {!f.copyOf && !f.partOf && <FieldRules f={f} onChange={onChange} />}
       {f.copyOf && <div className="tiny muted">The PDF shows “{copyLabel}” again here: it shows the same answer and is not typed in.</div>}
     </div>
   );
 });
+
+const PART_WORDS = { day: 'Day', month: 'Month', year: 'Year' } as const;
+/** A date the form prints as three blanks ("__ - __ - __ (dd/mm/yr)"): a box over each, the Day, the Month and the
+ *  Year. The Day box is the date itself (its label, rules and what fills it in); a Month or Year box goes with the
+ *  nearest Day box, and can be moved to another. Reads every field only for date boxes, which are few. */
+function DatePartPick({ f, onChange }: { f: FormField; onChange: (p: Partial<FormField>) => void }) {
+  const all = useContext(AllFields);
+  const days = all.filter((x) => x.key !== f.key && x.type === 'date' && x.datePart === 'day' && !x.partOf);
+  const nearest = () => {
+    const p = f.place;
+    if (!p) return days[0];
+    const d = (x: FormField) => (!x.place ? 1e6 : x.place.page !== p.page ? 1e5 : Math.abs(x.place.y - p.y) * 4 + Math.abs(x.place.x - p.x) + (x.place.x > p.x ? 500 : 0));
+    return [...days].sort((a, b) => d(a) - d(b))[0];
+  };
+  const owner = f.partOf ? all.find((x) => x.key === f.partOf) : undefined;
+  return <>
+    <label className="field"><span>Part of the date</span><select aria-label="Part of the date" value={f.datePart ?? ''} onChange={(e) => {
+      const part = (e.target.value || undefined) as FormField['datePart'];
+      if (!part) return onChange({ datePart: undefined, partOf: undefined });
+      if (part === 'day') return onChange({ datePart: 'day', partOf: undefined, dateStyle: f.dateStyle ?? 'dd/mm/yy' });
+      const day = owner && part !== f.datePart ? owner : nearest();
+      // It shows its part of the Day box's date: nothing of its own to type, check or fill in.
+      onChange({ datePart: part, partOf: day?.key, step: day?.step, required: false, bind: undefined, requiredIf: undefined, notFuture: undefined, after: undefined });
+    }}><option value="">The whole date</option>{(['day', 'month', 'year'] as const).map((p) => <option key={p} value={p}>{PART_WORDS[p]}</option>)}</select></label>
+    {f.partOf != null && days.length > 1 && <label className="field"><span>Of the date</span><select aria-label="Of the date" value={f.partOf} onChange={(e) => {
+      const day = days.find((x) => x.key === e.target.value); if (day) onChange({ partOf: day.key, step: day.step });
+    }}>{days.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>}
+    {f.datePart && f.datePart !== 'day' && <div className="tiny muted" style={{ flexBasis: '100%' }} data-testid="date-part-note">
+      {owner ? `Shows the ${f.datePart} of “${owner.label}”. The examiner types it in this box; it is checked and filed with that date.`
+        : 'Mark the box over the day as Day first, then pick this part again: it then goes with that date.'}</div>}
+    {f.datePart === 'day' && <div className="tiny muted" style={{ flexBasis: '100%' }}>This box is the date and takes its day. Mark the boxes over its month and year as Month and Year.</div>}
+  </>;
+}
 
 /** What Validate checks on a box, beyond "required" (server/src/lib/formRules.ts runs the same rules). */
 // The rules are drawn only while they are open: each lists every other field of the form, which for a long form is
@@ -892,7 +926,7 @@ export function changesOf(before: FormField[], after: FormField[]): string[] {
   const now = new Map(after.map((f) => [f.key, f]));
   for (const f of after) if (!old.has(f.key)) out.push(`Added “${f.label}”`);
   for (const f of before) if (!now.has(f.key)) out.push(`Removed “${f.label}”`);
-  const rules = (f: FormField) => JSON.stringify([f.type, !!f.required, f.format, f.pattern, f.patternHint, f.notFuture, f.after, f.requiredIf, f.group, f.dateStyle, f.bind, f.signer, f.step ?? 0, f.options]);
+  const rules = (f: FormField) => JSON.stringify([f.type, !!f.required, f.format, f.pattern, f.patternHint, f.notFuture, f.after, f.requiredIf, f.group, f.dateStyle, f.bind, f.signer, f.step ?? 0, f.options, f.datePart, f.partOf]);
   for (const f of after) {
     const o = old.get(f.key); if (!o) continue;
     if (o.label !== f.label) out.push(`Renamed “${o.label}” to “${f.label}”`);

@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 import type { FormField } from '../types';
-import { FORMATS, boxText, formatDate, isOffice, parseDate } from '../../../server/src/lib/formRules';
+import { FORMATS, boxText, dateOwner, datePartText, formatDate, isOffice, parseDate, withDatePart, type DatePart } from '../../../server/src/lib/formRules';
 import { SignaturePad, type SignatureHandle } from './CheckForm';
 
 export type Who = 'examiner' | 'candidate';
@@ -97,7 +97,7 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
     return () => ro.disconnect();
   }, []);
   // Boxes typed in, in the order the form lists them: what Next walks through on a phone.
-  const order = useMemo(() => fields.filter((f) => f.place && typed(f) && !f.copyOf && (f.step ?? 0) === step).map((f) => f.key), [fields, step]);
+  const order = useMemo(() => fields.filter((f) => f.place && typed(f) && !f.copyOf && !f.partOf && (f.step ?? 0) === step).map((f) => f.key), [fields, step]);
   // Validate asked to show a box: scroll to it, and focus it (on a phone, open it in the typing panel).
   useEffect(() => {
     if (!focus) return;
@@ -219,18 +219,26 @@ function PageView({ doc, index, width, fields, all, step, data, onChange, errors
         style.fontSize = `${bt.size * k}px`;
         if (bt.center) style.textAlign = 'center';
         if (bt.top && f.type !== 'checkbox' && f.type !== 'signature') style.height = `${((bt.size * 1.6) / vp1.h) * 100}%`;
-        const err = errors.get(f.key);
-        const later = (f.step ?? 0) !== step;
+        // The Month or Year of a date printed as three blanks goes with its Day box: same step, same outline.
+        const own = dateOwner(all, f);
+        const err = errors.get(own.key);
+        const later = (own.step ?? 0) !== step;
         // An office box: greyed out while the form is filled in; in the approval queue, the approver's to fill in.
-        const office = isOffice(f);
-        const cls = `fp-box${err ? ' err' : ''}${f.bind && !later ? ' bound' : ''}${later ? ' later' : ''}${office ? ' office' : ''}`;
-        const common = { 'data-key': f.key, 'aria-label': f.label, 'aria-invalid': err ? true : undefined, title: err ?? (later ? `${f.label}: ${office ? 'office use, filled in when the form is approved' : 'filled in at a later step'}` : f.label + (hintOf(f) ? ` (${hintOf(f).replace(/^Format: /, '')})` : '')) } as const;
+        const office = isOffice(own);
+        const cls = `fp-box${err ? ' err' : ''}${own.bind && !later ? ' bound' : ''}${later ? ' later' : ''}${office ? ' office' : ''}`;
+        const label = f.datePart && own !== f ? `${own.label}: ${PART_WORD[f.datePart]}` : f.datePart ? `${f.label}: ${PART_WORD[f.datePart]}` : f.label;
+        const hint = f.datePart ? `the ${f.datePart} in figures` : hintOf(f).replace(/^Format: /, '');
+        const common = { 'data-key': f.key, 'aria-label': label, 'aria-invalid': err ? true : undefined, title: err ?? (later ? `${label}: ${office ? 'office use, filled in when the form is approved' : 'filled in at a later step'}` : label + (hint ? ` (${hint})` : '')) } as const;
         if (f.type === 'signature') {
           const mine = later ? null : sigs[whoOf(f)];
           const png = mine && data[f.key] === true ? mine : null;
           return <button key={f.key} type="button" {...common} className={`${cls} fp-sig${png ? ' signed' : ''}`} style={style} disabled={later || locked} onClick={() => onSign(f)}>
             {png ? <img src={png} alt={`${f.label}, signed`} /> : later ? '' : mine ? 'Tap to put your signature here' : 'Tap to sign'}</button>;
         }
+        // A date printed as three blanks: the day, the month or the year, each typed in its own box. On a phone a tap
+        // opens the whole date in the typing panel.
+        if (f.datePart && own.type === 'date') return <DatePartBox key={f.key} common={common} cls={cls} style={style} part={f.datePart} own={own} value={data[own.key]}
+          disabled={later || locked} phone={narrow && !later && !locked} onOpen={() => onOpen(own.key)} onChange={(v) => onChange(own.key, v)} />;
         // The same field shown again elsewhere on the form: it shows what was typed in the first.
         if (f.copyOf) return <input key={f.key} {...common} className={`${cls} later`} style={style} disabled readOnly value={(() => { const o = all.find((x) => x.key === f.copyOf); const v = data[f.copyOf!]; return o?.type === 'date' ? dateText(o, v) : typeof v === 'boolean' ? (v ? 'X' : '') : String(v ?? ''); })()} />;
         if (f.type === 'checkbox') return <input key={f.key} type="checkbox" {...common} className={`${cls} fp-check`} style={style} disabled={later || locked} checked={data[f.key] === true} onChange={(e) => onChange(f.key, e.target.checked)} />;
@@ -247,6 +255,24 @@ function PageView({ doc, index, width, fields, all, step, data, onChange, errors
       })}
     </div>
   );
+}
+
+const PART_WORD: Record<DatePart, string> = { day: 'Day', month: 'Month', year: 'Year' };
+/** One blank of a date printed as day, month and year: says Day, Month or Year until it is filled in, and takes
+ *  figures only. What is typed is kept as typed while the box is in use (a full date is shown in the form's style
+ *  once the box is left). */
+function DatePartBox({ common, cls, style, part, own, value, disabled, phone, onOpen, onChange }: {
+  common: Record<string, unknown>; cls: string; style: React.CSSProperties; part: DatePart; own: FormField; value: unknown;
+  disabled: boolean; phone: boolean; onOpen: () => void; onChange: (v: string) => void;
+}) {
+  const ds = own.dateStyle && own.dateStyle !== 'long' ? own.dateStyle : 'dd/mm/yy';
+  const shown = datePartText(value, part, ds);
+  const [typing, setTyping] = useState<string | null>(null);
+  const open = phone ? { readOnly: true, onClick: onOpen, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } } : {};
+  return <input {...common} {...open} data-part={part} className={cls} style={style} disabled={disabled} autoComplete="off" inputMode="numeric"
+    maxLength={part === 'year' ? 4 : 2} placeholder={disabled ? undefined : PART_WORD[part]} value={phone ? shown : typing ?? shown}
+    onFocus={() => setTyping(shown)} onBlur={() => setTyping(null)}
+    onChange={(e) => { const t = e.target.value.replace(/\D/g, ''); setTyping(t); onChange(withDatePart(value, part, t, ds)); }} />;
 }
 
 /** The signing window, opened from a signature box on the page: a large pad, apart from the form, so there is room

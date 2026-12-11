@@ -14,7 +14,7 @@ import {
   type PDFField, type PDFFont, type PDFPage,
 } from 'pdf-lib';
 import type { FieldDef } from './forms.js';
-import { boxText } from './formRules.js';
+import { boxText, partName } from './formRules.js';
 import { dropDangling } from './formPdf.js';
 
 export const META_FIELD = 'PTR_FORM';
@@ -76,14 +76,15 @@ export async function fillablePdf(o: {
   const onPage = (f: FieldDef) => !!f.place && !!pages[f.place.page] && !!o.original;
   const made = new Map<string, PDFField>();
   const tip = (fld: PDFField, f: FieldDef) => {
-    const hint = f.type === 'date' ? ` (date as ${DATE_HINT[f.dateStyle ?? 'dd/mm/yy']})` : f.type === 'signature' ? ' (sign here)' : '';
+    const hint = f.datePart ? ` (the ${f.datePart}, in figures)` : f.type === 'date' ? ` (date as ${DATE_HINT[f.dateStyle ?? 'dd/mm/yy']})` : f.type === 'signature' ? ' (sign here)' : '';
     fld.acroField.dict.set(PDFName.of('TU'), PDFString.of(clean(`${f.label}${f.required ? ' *' : ''}${hint}`).slice(0, 200)));
   };
   /** A fillable box for one answer, at r on page pg (a repeat of a box adds another place to the same field). */
   function put(f: FieldDef, pg: PDFPage, pageNo: number, r: { x: number; y: number; w: number; h: number }) {
     if (f.type === 'signature') { places[f.key] = { page: pageNo, ...r }; sigs[f.key] = f.signer === 'candidate' ? 'candidate' : 'examiner'; return; }
-    const key = f.copyOf ?? f.key;
-    const base = mine.find((x) => x.key === key) ?? f;
+    // A date printed as three blanks: a box for each (web/src/offline/importPdf.ts puts the date back together).
+    const key = f.partOf ? partName(f.partOf, f.datePart ?? 'day') : f.copyOf ?? f.key;
+    const base = f.partOf ? f : mine.find((x) => x.key === key) ?? f;
     const opts = { x: r.x, y: r.y, width: Math.max(4, r.w), height: Math.max(4, r.h), font, borderWidth: 0, backgroundColor: rgb(0.91, 0.95, 1) };
     let fld = made.get(key);
     const v = o.values[key];
@@ -121,7 +122,7 @@ export async function fillablePdf(o: {
 
   // The rest on extra pages: questions with no place on the page (or every question of a form made in the app),
   // and the date and result when the form has no question of its own for them.
-  const rest = mine.filter((f) => !onPage(f) && !f.copyOf);
+  const rest = mine.filter((f) => !onPage(f) && !f.copyOf && !f.partOf);
   const extra: { label: string; field: FieldDef }[] = [
     ...(o.ownDate ? [] : [{ label: 'Date of the check', field: { key: DATE_FIELD, label: 'Date of the check', type: 'date', required: true, dateStyle: 'dd/mm/yyyy' } as FieldDef }]),
     ...rest.filter((f) => f.type !== 'signature').map((f) => ({ label: f.label, field: f })),

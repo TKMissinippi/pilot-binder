@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (dates printed as day, month and year blanks on check forms, Taiyo, 11 December)
+- **A form box can now be the Day, Month or Year of a date.** Some forms, like the Pilot Competency Check Report, print a date as three separate blanks ("____ ____ ____ (dd/mm/yr)"). In the form editor, set the box over the first blank to Date, Part of the date: Day, and the next two boxes to Month and Year. They join that date by themselves (pick another date under "Of the date" if a form has several).
+- **On the iPad each blank says Day, Month or Year until it is filled in** and takes figures only. Validate asks for the part still missing ("fill in the year") or says when the three do not make a real date, and outlines all three boxes. On a phone, tapping any of them opens the whole date in the typing panel.
+- **The filed PDF prints the day, the month and the year each in its own blank**, with the year in two figures unless the form prints dd/mm/yyyy. It is still one date for the binder: what renews the item, "Must be after" and "Not in the future" all work as before.
+- Forms downloaded to fill in offline get a box for each part too, and Import puts the date back together.
+
 ### Added (assign AeroStudies courses with deadlines and reminders, Taiyo, 10 December)
 - **New "Online courses" page in the main menu (admins).** It lists every AeroStudies course that is open: the pilot, the course, the qualification it is for, the deadline, how far along they are, and whether it is late. The menu shows how many are late.
 - **Assign a course to one pilot or several in one go.** Pick the qualification, tick the pilots, and set the deadline: each pilot's own expiry date, a number of days, or a date. Each pilot gets the right course by themselves (the first course if they have never held it or it lapsed, otherwise the next one). Pilots who already have the course, or are not in AeroStudies, are shown and can't be ticked. If AeroStudies refuses one pilot, the others are still assigned and the page says who was not.

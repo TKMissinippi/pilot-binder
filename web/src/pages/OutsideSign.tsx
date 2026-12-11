@@ -100,7 +100,7 @@ export function OutsideSign() {
     </ol>
     {f.fromPdf && <div className="small muted">Answers are printed onto the original form when the last step is signed.</div>}
     {f.steps.slice(0, f.step + 1).map((x, i) => {
-      const list = f.fields.filter((y) => !y.copyOf && (y.step ?? 0) === i);
+      const list = f.fields.filter((y) => !y.copyOf && !y.partOf && (y.step ?? 0) === i);
       if (!list.length) return null;
       const mine = i === f.step;
       return (
