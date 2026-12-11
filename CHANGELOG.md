@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (separator sheets list what goes in each section, Taiyo, 11 December)
+- **Each section sheet printed for a person now lists what that person needs in that section**, with a box to tick for each item, in the binder's order. It goes by their own requirements: items marked not applicable for them, and items they no longer need, are left off. A section with nothing for them says so. The section number is a little smaller to make room; the QR code is the same, so sheets already printed still work.
+
 ### Added (assign AeroStudies courses with deadlines and reminders, Taiyo, 10 December)
 - **New "Online courses" page in the main menu (admins).** It lists every AeroStudies course that is open: the pilot, the course, the qualification it is for, the deadline, how far along they are, and whether it is late. The menu shows how many are late.
 - **Assign a course to one pilot or several in one go.** Pick the qualification, tick the pilots, and set the deadline: each pilot's own expiry date, a number of days, or a date. Each pilot gets the right course by themselves (the first course if they have never held it or it lapsed, otherwise the next one). Pilots who already have the course, or are not in AeroStudies, are shown and can't be ticked. If AeroStudies refuses one pilot, the others are still assigned and the page says who was not.
