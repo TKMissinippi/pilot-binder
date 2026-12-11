@@ -45,8 +45,11 @@ export function planView(links: PlanLink[]) {
   const order: string[] = [];
   for (let k = first; k && !order.includes(k.module_id); k = courseAfter(links, k.module_id)) order.push(k.module_id);
   const reach = new Set(order);
+  // What follows the last course a pilot is given: itself again (null), or an earlier course (CRM: back to 1st Year).
+  const last = order.at(-1);
+  const back = last ? courseAfter(links, last)?.module_id ?? null : null;
   for (const l of links) if (!order.includes(l.module_id)) order.push(l.module_id);
-  return { noFirst: !first, courses: order.map((m) => { const l = links.find((x) => x.module_id === m)!; return { moduleId: l.module_id, name: l.name, active: !!l.active, createdOn: l.created_on, first: !!l.first, next: l.next_module_id, given: reach.has(l.module_id) }; }) };
+  return { noFirst: !first, after: back === last ? null : back, courses: order.map((m) => { const l = links.find((x) => x.module_id === m)!; return { moduleId: l.module_id, name: l.name, active: !!l.active, createdOn: l.created_on, first: !!l.first, next: l.next_module_id, given: reach.has(l.module_id) }; }) };
 }
 
 /** Every active binder item with the AeroStudies courses that renew it (none: no course), how many pilots need it
@@ -248,23 +251,25 @@ export function updateAssignment(db: DB, id: number, o: { dueOn?: ISODate | null
 /** What is assigned: every open course, and the ones finished in the last 30 days, with where each stands. */
 export function assignmentList(db: DB, connectionId: number, on: ISODate = today()) {
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  // Withdrawn ones, and ones that could not be filed, stay in the list for 90 days.
+  const since90 = new Date(Date.now() - 90 * 86_400_000).toISOString();
   const rows = db.prepare(`SELECT e.id, e.pilot_id, p.name AS pilot, e.item_id, i.name AS item, e.module_id, k.name AS course, e.state, e.percent, e.completed_at, e.note, e.record_id,
     e.created_at, e.due_on, e.remind_days, e.late_every, e.reminders_sent, e.reminded_at, e.by_office, r.status AS record_status
     FROM lms_enrolments e JOIN pilots p ON p.id = e.pilot_id JOIN training_items i ON i.id = e.item_id
     LEFT JOIN lms_courses k ON k.connection_id = e.connection_id AND k.module_id = e.module_id LEFT JOIN records r ON r.id = e.record_id
-    WHERE e.connection_id = ? AND p.status = 'active' AND (e.state = 'enrolled' OR (e.state = 'filed' AND e.updated_at >= ?))`).all(connectionId, since) as any[];
+    WHERE e.connection_id = ? AND p.status = 'active' AND (e.state = 'enrolled' OR (e.state = 'filed' AND e.updated_at >= ?) OR (e.state IN ('withdrawn','failed') AND e.updated_at >= ?))`).all(connectionId, since, since90) as any[];
   return rows.map((e) => {
     const open = e.state === 'enrolled';
     const left = open && e.due_on ? daysBetween(on, e.due_on) : null;
     return {
       id: e.id as number, pilotId: e.pilot_id as number, pilot: e.pilot as string, itemId: e.item_id as number, item: e.item as string, course: (e.course ?? e.module_id) as string,
-      percent: open ? (e.percent as number) : 100, assignedOn: today(new Date(e.created_at)), byOffice: !!e.by_office, dueOn: e.due_on as string | null, daysLeft: left,
-      status: (!open ? 'finished' : left == null ? 'nodate' : left < 0 ? 'late' : left <= SOON_DAYS ? 'soon' : 'ontime') as 'finished' | 'nodate' | 'late' | 'soon' | 'ontime',
-      finishedOn: !open && e.completed_at ? today(new Date(e.completed_at)) : null, inQueue: !open && e.record_status === 'pending',
+      percent: open || e.state === 'withdrawn' ? (e.percent as number) : 100, assignedOn: today(new Date(e.created_at)), byOffice: !!e.by_office, dueOn: e.due_on as string | null, daysLeft: left,
+      status: (e.state === 'withdrawn' || e.state === 'failed' ? e.state : !open ? 'finished' : left == null ? 'nodate' : left < 0 ? 'late' : left <= SOON_DAYS ? 'soon' : 'ontime') as 'finished' | 'nodate' | 'late' | 'soon' | 'ontime' | 'withdrawn' | 'failed',
+      finishedOn: e.state === 'filed' && e.completed_at ? today(new Date(e.completed_at)) : null, inQueue: !open && e.record_status === 'pending',
       remindDays: remindDays(e), lateEvery: e.late_every as number | null, remindersSent: e.reminders_sent as number, remindedOn: e.reminded_at ? today(new Date(e.reminded_at)) : null,
       nextReminder: open ? nextReminder(e, on) : null, note: e.note as string | null,
     };
-  }).sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished') || (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999) || a.pilot.localeCompare(b.pilot));
+  }).sort((a, b) => Number(a.status === 'finished' || a.status === 'withdrawn' || a.status === 'failed') - Number(b.status === 'finished' || b.status === 'withdrawn' || b.status === 'failed') || (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999) || a.pilot.localeCompare(b.pilot));
 }
 
 /** How many open courses are late: the count beside "Online courses" in the menu. */

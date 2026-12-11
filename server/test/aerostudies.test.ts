@@ -892,7 +892,7 @@ describe('AeroStudies course links', () => {
     expect((await ann.post(`/api/my/courses/${item}/start`)).status).toBe(200);
     expect([...aero.assignments.values()][0].moduleId).toBe('650');
     const page = (await admin.get('/api/integrations/aerostudies')).body;
-    expect(page.plans).toEqual([{ itemId: item, noFirst: false, courses: [
+    expect(page.plans).toEqual([{ itemId: item, noFirst: false, after: null, courses: [
       { moduleId: '650', name: 'Dangerous Goods 2026', active: true, createdOn: '2026-01-10', first: true, next: null, given: true },
       { moduleId: '700', name: 'Dangerous Goods 2025', active: true, createdOn: '2025-01-10', first: true, next: null, given: false },
     ] }]);
@@ -949,6 +949,32 @@ describe('AeroStudies course links', () => {
     // Taking the recurrent course out: the initial one repeats itself.
     await admin.put('/api/integrations/aerostudies/courses/802', { itemIds: [] });
     expect(plan()).toEqual({ 801: [1, null] });
+  });
+
+  it('saves an item\'s whole plan in one go: steps, what comes after, and older versions that still count', async () => {
+    const { t, aero, admin, item } = await setupLoop();
+    aero.courses.push({ id: '904', name: 'CRM-2nd year 2027', createdOn: '2027-01-01' }, { id: '905', name: 'Something else', createdOn: '2026-01-01' });
+    await admin.post('/api/integrations/aerostudies/sync');
+    const plan = () => Object.fromEntries((t.db.prepare('SELECT module_id, first, next_module_id FROM lms_course_items WHERE item_id = ? ORDER BY module_id').all(item) as any[]).map((r) => [r.module_id, [r.first, r.next_module_id]]));
+    const save = (body: unknown) => admin.put(`/api/integrations/aerostudies/items/${item}/plan`, body);
+    // Initial, then 1st year, then back to 1st year: the 2nd year course stops counting.
+    expect((await save({ steps: ['901', '902'], after: null, keep: [] })).status).toBe(200);
+    expect(plan()).toEqual({ 901: [1, '902'], 902: [0, null] });
+    expect((await admin.get('/api/integrations/aerostudies')).body.plans[0]).toMatchObject({ noFirst: false, after: null });
+    // The three-course loop, with last year's 2nd year course kept: it follows the same plan as the new one.
+    expect((await save({ steps: ['901', '902', '904'], after: '902', keep: ['903'] })).status).toBe(200);
+    expect(plan()).toEqual({ 901: [1, '902'], 902: [0, '904'], 903: [0, '902'], 904: [0, '902'] });
+    const p = (await admin.get('/api/integrations/aerostudies')).body.plans[0];
+    expect(p.after).toBe('902');
+    expect(p.courses.filter((k: any) => k.given).map((k: any) => k.moduleId)).toEqual(['901', '902', '904']);
+    // Going back to a course that is not a step, or naming a course AeroStudies does not have, changes nothing.
+    expect((await save({ steps: ['901'], after: '905', keep: [] })).status).toBe(400);
+    expect((await save({ steps: ['901', 'nope'], after: null, keep: [] })).status).toBe(400);
+    expect(plan()).toEqual({ 901: [1, '902'], 902: [0, '904'], 903: [0, '902'], 904: [0, '902'] });
+    // Every course off the item.
+    expect((await save({ steps: [], after: null, keep: [] })).status).toBe(200);
+    expect(plan()).toEqual({});
+    expect((await (await t.login('chief@x.ca')).put(`/api/integrations/aerostudies/items/${item}/plan`, { steps: [], after: null })).status).toBe(403);
   });
 
   it('follows a loop of courses like AeroStudies\' Auto Recurrent: CRM-Initial, 1st year, 2nd year, and round again', async () => {

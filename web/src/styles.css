@@ -608,3 +608,34 @@ table.list tr.section-row td { background: #F8F9FB; font-weight: 600; font-size:
   .narrow-label { display: inline; color: var(--muted); }
 }
 .check.due-choice input[type=checkbox] { margin-top: 0; }
+
+/* AeroStudies training: sections like Admin settings, a "Needs you" list, and one card per binder item's course plan. */
+.aero-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.aero-status { flex-wrap: wrap; justify-content: flex-end; }
+.set-panel.wide { max-width: none; }
+.need-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--soft); }
+.need-row b { font-weight: 600; font-size: 15px; }
+.need-row.none { grid-template-columns: 10px minmax(0, 1fr); }
+.dot.ok { background: var(--ok); }
+.suggest-box { border-color: #B9CDF3; background: #F7FAFF; }
+.plan-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; background: #fff; }
+.plan-card.open { border-color: var(--accent); box-shadow: 0 0 0 2px #D1E0FA; }
+.plan-card.warn { border-color: #F5C36B; background: #FFFCF5; }
+.plan-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; line-height: 1.9; }
+.plan-lab { font-size: 12px; font-weight: 600; color: var(--muted); }
+.plan-arrow { color: #9AA6B5; font-size: 18px; }
+.plan-steps { display: grid; grid-template-columns: 150px minmax(0, 1fr) 32px; gap: 10px 12px; align-items: center; }
+.plan-steps select, .pick { min-height: 44px; padding: 8px 12px; border: 1px solid #C9CFD8; border-radius: 8px; background: #fff; color: var(--ink); font-size: 15px; max-width: 100%; min-width: 0; }
+.plan-steps .what { display: flex; flex-direction: column; } .plan-steps .what b { font-weight: 600; }
+.sec-h { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin-top: 8px; }
+.setup-step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; padding: 16px 20px; border-top: 1px solid var(--soft); }
+.setup-num { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: var(--grey-bg); color: #3A4250; }
+.setup-num.done { background: var(--ok-bg); color: var(--ok); } .setup-num.now { background: var(--accent); color: #fff; }
+.setup-step.later { opacity: .55; }
+.aero .set-nav button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 640px) {
+  .plan-steps { grid-template-columns: minmax(0, 1fr) 32px; } .plan-steps .what { grid-column: 1 / -1; }
+  .need-row { grid-template-columns: 10px minmax(0, 1fr); padding: 14px 16px; } .need-row .btn { grid-column: 2; justify-self: start; }
+  .settings.aero.in-section .set-title { display: flex; flex-direction: column; gap: 6px; } .settings.aero.in-section .set-title .aero-status { justify-content: flex-start; }
+  .setup-step { padding: 14px 16px; }
+}

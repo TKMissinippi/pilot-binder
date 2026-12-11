@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (AeroStudies training page made easier to find your way around, Taiyo, 11 December)
+- **The AeroStudies training page is now split into sections, like Admin settings**: Overview, Courses, People, Automatic actions, What came in and Connection. Each section in the list says in red or amber when it needs you.
+- **Overview lists only what needs you**, such as a person in AeroStudies not matched to a pilot, a finished course with no binder item, an item with no first-time course, a new course version or a certificate that could not be filed. Each one has a button that goes straight to the fix. Below it are four numbers and the automatic actions in one sentence.
+- **Courses shows one card per binder item**: "Every time X" or "First time X → Renewals Y". Change opens the whole plan (first time, each renewal, what happens after) with Save and Cancel, so a plan is never half saved. It also shows who gets which course today. Items missing a first-time course come first, with a one-press fix.
+- **Matching a person or a course that finished courses were waiting for now files them straight away**, without pressing Sync now.
+- **Before AeroStudies is connected, the page is a short checklist.**
+- **The Enrolments box is gone from this page.** Assigning and withdrawing courses is all on Online courses, which now also lists withdrawn courses and ones that could not be filed, under "Withdrawn or not filed", for 90 days.
+- Admin tools' AeroStudies line now also says when a certificate could not be filed or an item has no first-time course.
 ### Added (dates printed as day, month and year blanks on check forms, Taiyo, 11 December)
 - **A form box can now be the Day, Month or Year of a date.** Some forms, like the Pilot Competency Check Report, print a date as three separate blanks ("____ ____ ____ (dd/mm/yr)"). In the form editor, set the box over the first blank to Date, Part of the date: Day, and the next two boxes to Month and Year. They join that date by themselves (pick another date under "Of the date" if a form has several).
 - **On the iPad each blank says Day, Month or Year until it is filled in** and takes figures only. Validate asks for the part still missing ("fill in the year") or says when the three do not make a real date, and outlines all three boxes. On a phone, tapping any of them opens the whole date in the typing panel.
