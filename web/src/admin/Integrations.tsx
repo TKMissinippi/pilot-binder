@@ -158,7 +158,7 @@ export function Integrations() {
       {c?.status === 'connected' && (
         <section className="card col">
           <h2>Enrolments</h2>
-          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate and exam report come into the approval queue by themselves. A course a pilot has already started is reused, never assigned twice. The pilot must already be in AeroStudies, with the same e-mail or matched to them under People.</div>
+          <div className="small muted">Pilots can start a course themselves from the item in their phone app, for any course matched to a training item above. You can also enrol a pilot here. When they finish, the certificate comes into the approval queue by itself. A course a pilot has already started is reused, never assigned twice. The pilot must already be in AeroStudies, with the same e-mail or matched to them under People.</div>
           {enrollable.length === 0 ? <div className="small muted">Match a course to a training item above first.</div> : (
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <select aria-label="Pilot to enrol" value={enrolPilot} onChange={(e) => setEnrolPilot(e.target.value)} style={{ minHeight: 38 }}>

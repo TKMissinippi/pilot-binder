@@ -85,8 +85,8 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 - **Finished training:** every 2 minutes (`PB_AEROSTUDIES_SYNC_MINUTES`), on **Sync now**, and at once when
   AeroStudies calls back, the server reads the matched people's training assigned in the last year
   (`/training/progress/users`, 50 people and 100 rows at a time). A finished row carries its certificate link;
-  otherwise `/training/generateCertificate` makes one. The exam report (`/training/generateExamDetailPdf`) is joined
-  to it when the course has one. Finished means AeroStudies' `isComplete`: a hybrid course at 100% online with its
+  otherwise `/training/generateCertificate` makes one. Only the certificate is filed: the exam report
+  (`/training/generateExamDetailPdf`) is not fetched (Taiyo, 11 December 2026). Finished means AeroStudies' `isComplete`: a hybrid course at 100% online with its
   practical still to confirm is not finished. The rows name people by e-mail only, so two AeroStudies accounts on
   one e-mail (or with none) are asked for one at a time; a row that fits nobody asked about is left out and the page
   says how many. The list reaches back one year by assignment date (AeroStudies' limit), so a course assigned more
@@ -128,9 +128,8 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
    new one. If AeroStudies said "already assigned" and still shows it finished, nothing is started and the pilot is
    told to ask the office.
 4. Every sync checks each open enrolment (`/training/progress`), and at once when the pilot comes back to the app.
-   When the course is finished, the certificate (`/training/generateCertificate`) and the exam report
-   (`/training/generateExamDetailPdf`) are joined into one PDF, certificate first, and filed like any other
-   AeroStudies record.
+   When the course is finished, the certificate (`/training/generateCertificate`), and only the certificate, is
+   filed like any other AeroStudies record. The exam report is not fetched.
    **Assigned again:** enrolments that were open on 9 December 2026 (when an assignment AeroStudies had not taken
    could be read as done) are assigned again by the next sync, to the same person. "Already assigned" is taken as
    done. If AeroStudies refuses, the enrolment's note says what it answered, and it is tried again when the pilot
@@ -265,7 +264,7 @@ The beta is made-up pilots, so use one short course and one person who already h
 4. Match the short course to a training item, and under **People** match your own AeroStudies account to a demo
    pilot (or give a demo pilot your e-mail).
 5. Enrol that pilot under **Enrolments** (or press **Start the course** as that pilot in the phone app), finish the
-   course in Ascent, then press **Sync now**: the certificate and exam report are in the **Approval queue**, marked
+   course in Ascent, then press **Sync now**: the certificate is in the **Approval queue**, marked
    "from AeroStudies".
 6. When done: **Disconnect AeroStudies**, and in Ascent revoke the client.
 

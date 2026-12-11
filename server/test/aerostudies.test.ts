@@ -287,7 +287,7 @@ describe('AeroStudies connection', () => {
     expect(aero.calls.filter((x) => x === 'refresh')).toHaveLength(1);
   });
 
-  it('attaches the exam report to a certificate from the list too, and shows the tokens AeroStudies has left', async () => {
+  it('files only the certificate from the list (no exam report), and shows the tokens AeroStudies has left', async () => {
     const { t, aero, pilot, item, admin } = await setup();
     aero.courses = [{ id: '501', name: 'Dangerous Goods Recurrent' }];
     aero.tokens = [{ kind: 'Student', total: 130, used: 24, available: 106 }, { kind: 'Module', total: 50, used: 2, available: 48 }];
@@ -297,7 +297,8 @@ describe('AeroStudies connection', () => {
     expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
     const rec = t.db.prepare('SELECT document_id FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item) as any;
     const { PDFDocument } = await import('pdf-lib');
-    expect((await PDFDocument.load((await t.ctx.docs.read(rec.document_id))!.data)).getPageCount()).toBe(2); // certificate + exam report
+    expect((await PDFDocument.load((await t.ctx.docs.read(rec.document_id))!.data)).getPageCount()).toBe(1); // the certificate alone
+    expect(aero.calls.some((x) => x.startsWith('exam'))).toBe(false); // the exam report is never asked for
     const page = (await admin.get('/api/integrations/aerostudies')).body;
     expect(page.connection.tokens).toEqual(aero.tokens);
     expect(JSON.stringify(page)).not.toContain('tokens_json');
@@ -330,7 +331,7 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
     return s;
   }
 
-  it('lets a pilot start the course from their binder, and puts the certificate and exam report in the approval queue when it is finished', async () => {
+  it('lets a pilot start the course from their binder, and puts only the certificate in the approval queue when it is finished', async () => {
     const { t, aero, pilot, item, admin } = await ready();
     const ann = await t.login('ann@x.ca');
     const before = (await ann.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item);
@@ -360,7 +361,8 @@ describe('AeroStudies enrolments (Training API, as Cirro does it)', () => {
     expect(rec).toMatchObject({ status: 'pending', source: 'aerostudies', entered_by: pilot.uid, completed_on: '2026-12-08' });
     const pdf = await t.ctx.docs.read(rec.document_id);
     const { PDFDocument } = await import('pdf-lib');
-    expect((await PDFDocument.load(pdf!.data)).getPageCount()).toBe(2); // certificate + exam report
+    expect((await PDFDocument.load(pdf!.data)).getPageCount()).toBe(1); // the certificate alone, no exam report
+    expect(aero.calls.some((x) => x.startsWith('exam'))).toBe(false);
     const page = (await admin.get('/api/integrations/aerostudies')).body;
     expect(page.enrolments[0]).toMatchObject({ pilot: 'Ann Able', course: 'Dangerous Goods Recurrent', state: 'filed', percent: 100, record_id: rec.id });
     expect((await ann.get('/api/my/binder')).body.items.find((i: any) => i.itemId === item).course.enrolled).toBe(false);
