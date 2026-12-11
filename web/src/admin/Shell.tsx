@@ -7,6 +7,7 @@ import { Library } from './Library';
 import { BinderPage } from './Binder';
 import { Approvals } from './Approvals';
 import { Currency } from './Currency';
+import { Reports } from './Reports';
 import { Training } from './Training';
 import { Integrations } from './Integrations';
 import { Courses } from './Courses';
@@ -52,6 +53,7 @@ const ALL: Screen[] = [
   { path: '/offline', label: 'Offline forms', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/notices', label: 'Notifications', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
+  { path: '/reports', label: 'Expiry reports', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
   { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access', blurb: 'What each kind of access can do: who approves what, who enters records, who onboards pilots.' },
@@ -123,6 +125,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/approvals': page = <Approvals me={me} />; break;
     case '/notices': page = <Notices onRead={() => void countUnread()} />; break;
     case '/currency': page = <Currency />; break;
+    case '/reports': page = <Reports />; break;
     case '/training': page = <Training />; break;
     case '/integrations': page = <Integrations />; break;
     case '/courses': page = <Courses path={path} onChange={() => setSentTick((n) => n + 1)} />; break;

@@ -6,11 +6,10 @@
 //      only when the pilot themself presses the button, and never for an admin or an automatic assignment, because
 //      whoever holds it is signed in as that pilot;
 //   3. each sync (every few minutes, at once when AeroStudies calls back, or when the pilot comes back to the app)
-//      asks how far each open enrolment has got; when it is finished, the binder fetches the certificate and the exam
-//      report, and files the record exactly as a finished course from the list is filed: in the approval queue,
+//      asks how far each open enrolment has got; when it is finished, the binder fetches the certificate (only the
+//      certificate: never the exam report), and files the record exactly as a finished course from the list is filed: in the approval queue,
 //      entered in the pilot's name, unless an admin has switched AeroStudies to file straight away.
 // A course already open for the pilot is reused, never assigned twice (an assignment can use an AeroStudies token).
-import { PDFDocument } from 'pdf-lib';
 import type { DB } from '../../db/db.js';
 import { nowIso } from '../../db/db.js';
 import { encryptJson, decryptJson } from '../../security/crypto.js';
@@ -195,20 +194,6 @@ export async function withdraw(d: AeroDeps, id: number) {
   db.prepare("UPDATE lms_enrolments SET state = 'withdrawn', note = ?, updated_at = ? WHERE id = ?").run(note, nowIso(), id);
 }
 
-/** The certificate and the exam report as one PDF (the certificate first). */
-export async function joinPdfs(parts: Buffer[]): Promise<Buffer | null> {
-  if (!parts.length) return null;
-  if (parts.length === 1) return parts[0];
-  try {
-    const out = await PDFDocument.create();
-    for (const p of parts) {
-      const src = await PDFDocument.load(p, { ignoreEncryption: true });
-      for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page);
-    }
-    return Buffer.from(await out.save());
-  } catch { return parts[0]; } // an exam report that will not open never holds up the certificate
-}
-
 /** Checks every open enrolment and files the finished ones. Returns how many were filed. */
 export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f: (t: AeroTokens) => Promise<T>) => Promise<T>): Promise<number> {
   const { db, key, docs } = d;
@@ -238,13 +223,12 @@ export async function checkEnrolments(d: AeroDeps, c: ConnectionRow, run: <T>(f:
     if (!progress.complete) { if (e.note && /^AeroStudies (could not say|still shows)/.test(e.note)) note.run(null, nowIso(), nowIso(), e.id); continue; }
     if (e.pilot_status !== 'active') { note.run('Finished, but this pilot is offboarded, so it was not filed.', nowIso(), nowIso(), e.id); continue; }
 
-    // The certificate (and the exam report, if the course has one). After a few failed tries it is filed without.
+    // The certificate only (Taiyo wants no exams in the binder). After a few failed tries it is filed without.
     let pdf: Buffer | null = null;
     let certNote = '';
     try {
       const cert = await run((t) => d.adapter.trainingCertificate(t, token));
-      const exam = await run((t) => d.adapter.trainingExamPdf(t, token)).catch((err) => { if (err instanceof AeroError && err.expired) throw err; return null; });
-      pdf = await joinPdfs([cert, exam].filter((x): x is Buffer => !!x));
+      pdf = cert;
       if (!cert) certNote = ' AeroStudies has no certificate for it.';
     } catch (err) {
       if (err instanceof AeroError && err.expired) throw err;

@@ -10,6 +10,7 @@ import { parseSep, sepCode, separatorSheets, readPage, startBackscanWorker, prop
 import { grayPng } from '../src/lib/png.js';
 import { pdfActiveContent } from '../src/lib/scan.js';
 import { testApp } from './helpers/app.js';
+import { applySync } from '../src/lib/assignment.js';
 import { purgeFinished, KEEP_DAYS } from '../src/lib/backscanFile.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -79,6 +80,32 @@ describe('separator codes', () => {
       await eachPdfPage(pdf, async (pg) => { found.push(await readPage(pg)); });
       expect(found.map((r) => r.kind)).toEqual(['pilot', 'section', 'section', 'break', 'break']);
       expect(found[2].sep).toEqual({ kind: 'section', pilotId: p.pid, sectionId: sections[1] });
+    } finally { await t.close(); }
+  });
+
+  it("lists on each section sheet what that person needs in the section, and leaves out what isn't theirs", async () => {
+    const t = await testApp();
+    try {
+      const med = t.addItem('Category 1 medical', { section: '03', rule: 'medical', any: ['BE20 Captain'] });
+      const visa = t.addItem('US visa', { section: '03', rule: 'document', any: ['BE20 Captain'] });
+      t.addItem('C550 type rating', { section: '03', rule: 'initial', any: ['C550 Garmin Captain'] });
+      const p = t.addPilot('Morgan Testpilot', ['BE20 Captain']);
+      applySync(t.db, p.pid, 'test');
+      t.db.prepare("UPDATE assignments SET na_reason = 'Canadian flying only', na_at = '2026-12-11' WHERE pilot_id = ? AND item_id = ?").run(p.pid, visa);
+      const s03 = (t.db.prepare("SELECT id FROM sections WHERE num = '03'").get() as { id: number }).id;
+      const empty = (t.db.prepare("SELECT s.id FROM sections s WHERE NOT EXISTS (SELECT 1 FROM training_items i JOIN assignments a ON a.item_id = i.id AND a.pilot_id = ? WHERE i.section_id = s.id) ORDER BY s.num").get(p.pid) as { id: number }).id;
+      const pdf = await separatorSheets(t.db, { pilotId: p.pid, sectionIds: [s03, empty] });
+      const pages: string[] = [];
+      const found: ReadPage[] = [];
+      await eachPdfPage(pdf, async (pg) => { pages.push(pg.textWords.map((w) => w.t).join(' ')); found.push(await readPage(pg)); });
+      expect(found.map((r) => r.kind)).toEqual(['pilot', 'section', 'section']);
+      const page = (id: number) => pages[found.findIndex((r) => r.sep?.kind === 'section' && r.sep.sectionId === id)];
+      expect(page(s03)).toContain('Put in this section');
+      expect(page(s03)).toContain('Category 1 medical');
+      expect(med).toBeGreaterThan(0);
+      expect(page(s03)).not.toContain('US visa');        // marked not applicable for this person
+      expect(page(s03)).not.toContain('C550');           // someone else's item
+      expect(page(empty)).toContain('Nothing is required in this section');
     } finally { await t.close(); }
   });
 });
