@@ -12,6 +12,7 @@ import { openPdf } from '../pdf';
 import { CheckForm } from '../admin/CheckForm';
 import { flushOutbox, type Sent } from './outbox';
 import { ImportError, holdImport, readFilled } from './importPdf';
+import { appStored } from './stored';
 import {
   KIT_DAYS, PIN_RE, dropKit, isUnlocked, lock, meta, onVaultChange, outboxCount, pdfData, readKit, readOutbox, removeFromOutbox, saveKit, unlock,
   type Kit, type Meta, type OutboxEntry,
@@ -177,6 +178,9 @@ function Download({ me, hasPin, unlocked }: { me: Me; hasPin: boolean; unlocked:
   const [step, setStep] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const { busy, err, run } = useAction();
+  // Is the app itself stored on this iPad (so it opens with no signal)? Checked for a while: the first visit stores it.
+  const [stored, setStored] = useState<boolean | null>(null);
+  useEffect(() => { let live = true; void appStored(30_000).then((ok) => { if (live) setStored(ok); }); return () => { live = false; }; }, []);
   const chosenForms = forms ?? new Set(t.data?.templates.map((x) => x.id) ?? []);
   const list = useMemo(() => (p.data ?? []).filter((x) => x.user_id !== me.id && x.name.toLowerCase().includes(q.trim().toLowerCase())), [p.data, q, me.id]);
   if (!t.data || !p.data) return <Loading error={t.error ?? p.error} />;
@@ -184,7 +188,6 @@ function Download({ me, hasPin, unlocked }: { me: Me; hasPin: boolean; unlocked:
   const needPin = !(hasPin && unlocked);
   const pinOk = hasPin ? needPin ? pin.length >= 6 : true : PIN_RE.test(pin) && pin === pin2;
   const toggle = (s: Set<number>, id: number) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
-  const noWorker = typeof navigator !== 'undefined' && !navigator.serviceWorker?.controller;
 
   async function save() {
     setDone(null);
@@ -214,13 +217,18 @@ function Download({ me, hasPin, unlocked }: { me: Me; hasPin: boolean; unlocked:
       return true;
     });
     setStep(null); setPin(''); setPin2('');
-    if (ok) setDone(`Saved. With no signal, open the binder on this iPad as usual and it shows these forms, unlocked with your PIN.`);
+    if (!ok) return;
+    const ready = await appStored(10_000);
+    setStored(ready);
+    setDone(ready ? 'Saved, and this iPad is ready. With no signal, open the binder on this iPad as usual and it shows these forms, unlocked with your PIN.'
+      : 'The forms are saved, but the app itself is not stored on this iPad yet, so it may not open with no signal. Before you leave, follow the note above.');
   }
 
   return (
     <section className="card col" aria-label="Save forms on this iPad">
       <b>{hasPin ? 'Save again (replaces what is saved)' : 'Save forms on this iPad'}</b>
-      {noWorker && <div className="flash err small">This browser can't open the binder with no signal yet. Reload this page once while you have signal, then save.</div>}
+      {stored === false && <div className="flash err small" role="alert" data-testid="app-not-stored">The app itself is not stored on this iPad yet, so it would not open with no signal. Stay on this page with signal for a minute, then reload it. If this note is still here, use the PDF way above.</div>}
+      {stored && <span className="small muted" data-testid="app-stored">This iPad is ready: the app is stored on it and opens with no signal. If you open PTR from its Home Screen icon, save the forms from there too: the icon and Safari each keep their own.</span>}
       <fieldset className="col" style={{ border: 0, padding: 0, margin: 0, gap: 6 }}>
         <legend className="small"><b>Forms</b></legend>
         {t.data.templates.map((x) => <label key={x.id} className="check"><input type="checkbox" checked={chosenForms.has(x.id)} onChange={() => setForms(toggle(chosenForms, x.id))} />{x.name} <span className="muted small">version {x.version}</span></label>)}

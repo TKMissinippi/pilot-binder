@@ -113,10 +113,11 @@ export async function signIn(email: string, password = PW, ip = freshIp(), base 
 }
 
 /** A browser page already signed in as this user (cookie copied from an API sign-in). */
-export async function pageAs(browser: Browser, email: string, password = PW): Promise<{ page: Page; api: Api; errors: string[] }> {
+export async function pageAs(browser: Browser, email: string, password = PW, opts: { serviceWorkers?: 'allow' | 'block' } = {}): Promise<{ page: Page; api: Api; errors: string[] }> {
   const api = await signIn(email, password);
   const storageState = await api.ctx.storageState();
-  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', timezoneId: TZ, viewport: { width: 1400, height: 900 }, storageState, extraHTTPHeaders: { 'x-forwarded-for': api.ip } });
+  // Service workers are off unless a test asks: only the no-signal test needs the app stored in the browser.
+  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: opts.serviceWorkers ?? 'block', timezoneId: TZ, viewport: { width: 1400, height: 900 }, storageState, extraHTTPHeaders: { 'x-forwarded-for': api.ip } });
   open.push(ctx);
   const page = await ctx.newPage();
   return { page, api, errors: watchErrors(page) };

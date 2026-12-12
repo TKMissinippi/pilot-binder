@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, STATE } from '../lib';
+import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, watchErrors, STATE } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 const ddmmyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
@@ -35,7 +35,10 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   await admin.post(`/forms/templates/${up.body.id}/publish`);
 
   // At the office: save this form and Alex on the iPad, with a PIN.
-  const { page, errors } = await pageAs(browser, TC);
+  // The very first visit on this iPad, straight to Offline forms: that alone must store the app.
+  const first = await pageAs(browser, TC, undefined, { serviceWorkers: 'allow' });
+  let page = first.page;
+  const ctx = page.context();
   await page.setViewportSize({ width: 1180, height: 820 });   // an iPad on its side
   await page.goto('/offline');
   await expect(page.getByRole('heading', { name: 'Offline forms' })).toBeVisible();
@@ -49,11 +52,16 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   await page.getByLabel('Offline PIN again').fill('246810');
   await shot(page, '1-save-on-this-ipad');
   await page.getByRole('button', { name: 'Save 1 form for 1 pilot' }).click();
-  await expect(page.getByTestId('kit-saved')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('kit-saved')).toContainText('this iPad is ready', { timeout: 40_000 });
+  await expect(page.getByTestId('app-stored')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Saved on this iPad' })).toContainText('1 form for 1 pilot');
 
-  // No signal: nothing reaches the office.
-  await page.route('**/api/**', (r) => r.abort('internetdisconnected'));
+  // No signal at all: the app is closed, the network is off (not one file can be fetched), and the app is opened again.
+  await page.close();
+  await ctx.setOffline(true);
+  page = await ctx.newPage();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const errors = watchErrors(page);
   await page.goto('/');
   await expect(page.getByTestId('offline-bar')).toContainText('No connection to the office');
   await page.getByLabel('Offline PIN').fill('111111');
@@ -91,8 +99,8 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   const before = (await chief.get<any[]>('/approvals')).filter((r) => r.pilot_id === pid && r.item_id === item.itemId && r.form_submission_id);
 
   // The signal is back: the binder opens as usual and the form sends itself.
-  await page.unroute('**/api/**');
-  await page.getByRole('button', { name: 'Try again' }).click();
+  // Nothing to press: the app notices the signal by itself.
+  await ctx.setOffline(false);
   await expect(page.getByTestId('outbox-sent')).toContainText(`${name} for Alex Gauthier`, { timeout: 20_000 });
   await expect(page.getByTestId('outbox-sent')).toContainText('Waiting in the approval queue');
   await shot(page, '6-sent-when-back-online');
