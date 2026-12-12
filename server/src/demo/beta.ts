@@ -59,7 +59,7 @@ function m365Admin(ctx: AppContext) {
 export async function resetBeta(ctx: AppContext, by: string) {
   const { db, cfg } = ctx;
   // The guards that refuse deletes (the audit log, records, documents) are lifted for the wipe and put back after it.
-  const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('audit_log', 'records', 'documents')").all() as { name: string; sql: string }[];
+  const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('audit_log', 'records', 'documents', 'reading_assignments', 'reading_views')").all() as { name: string; sql: string }[];
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_version', 'sections')").all() as { name: string }[]).map((t) => t.name);
   // The phone notification key survives a reset: with a new key, every phone that had notifications on could not
   // be reached again until someone switched them off and on (the app re-registers phones by itself on opening).

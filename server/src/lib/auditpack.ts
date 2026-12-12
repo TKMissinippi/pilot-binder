@@ -54,7 +54,7 @@ const GREY: [number, number, number] = [0.35, 0.35, 0.4];
 type Cell = string | { ref: string };
 type Row = Cell[] | { cells: Cell[]; bold?: boolean; shade?: boolean };
 
-class Writer {
+export class Writer {
   page!: PDFPage; index = -1; y = 0;
   /** Page numbers to write once every page exists: where, and which target. */
   refs: { index: number; x: number; y: number; size: number; bold: boolean; ref: string }[] = [];

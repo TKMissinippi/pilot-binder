@@ -1,0 +1,501 @@
+// Required reading (lib/reading.ts): the office publishes documents and manuals and sees who has read and signed
+// them; everyone reads what they are asked to, page by page, and signs. The PDF itself is never sent to anyone:
+// pages go out one at a time as pictures, marked not to be stored, and every page viewed is logged.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { guard, HttpError, idParam, contentDisposition } from './util.js';
+import { nowIso } from '../db/db.js';
+import { today, fmt, daysBetween } from '../rules/dates.js';
+import { requireActor } from '../app.js';
+import { sniffMime } from '../lib/documents.js';
+import { safeName } from '../storage/types.js';
+import { decodeSignature } from '../lib/forms.js';
+import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
+import { offthread } from '../lib/offthread.js';
+import { Writer } from '../lib/auditpack.js';
+import {
+  AUDIENCE_ROLES, MAX_READING_BYTES, QUICK_SECONDS_PER_PAGE, PageCache, accessTo, currentRevision, inAudience, loadFile, myReading,
+  pageCount, parseAudience, people, progressOf, readingNotices, saveFile, stateOf, statementFor, sync,
+  type AssignmentRow, type DocRow, type RevRow,
+} from '../lib/reading.js';
+
+const Audience = z.object({
+  kind: z.enum(['everyone', 'roles', 'tags']),
+  roles: z.array(z.enum(AUDIENCE_ROLES as [string, ...string[]])).max(10).default([]),
+  tags: z.array(z.number().int().positive()).max(200).default([]),
+}).refine((a) => a.kind !== 'roles' || a.roles.length > 0, 'Choose at least one role.')
+  .refine((a) => a.kind !== 'tags' || a.tags.length > 0, 'Choose at least one tag.');
+const Settings = z.object({
+  title: z.string().trim().min(1).max(160),
+  kind: z.enum(['sign', 'reference']),
+  audience: Audience,
+  dueDays: z.number().int().min(1).max(365).default(14),
+  remindBefore: z.array(z.number().int().min(0).max(90)).max(6).default([7, 2]),
+  remindEvery: z.number().int().min(1).max(60).nullable().default(3),
+  tellChief: z.boolean().default(true),
+  notCurrent: z.boolean().default(false),
+});
+const Revision = z.object({ file: z.string().regex(/^[0-9a-f]{64}$/), rev: z.string().trim().min(1).max(40), note: z.string().trim().max(1000).nullable().default(null), resign: z.boolean().default(true) });
+
+/** What kind of screen a request came from, for the reading log ("opened on iPhone"). */
+export function deviceOf(ua: string | undefined): string {
+  const u = ua ?? '';
+  if (/iPad/.test(u) || (/Macintosh/.test(u) && /Mobile/.test(u))) return 'iPad';
+  if (/iPhone|iPod/.test(u)) return 'iPhone';
+  if (/Android/.test(u)) return /Mobile/.test(u) ? 'Android phone' : 'Android tablet';
+  return 'Computer';
+}
+
+export async function readingRoutes(app: FastifyInstance) {
+  const { db, key } = app.ctx;
+  const g = guard(app.ctx);
+  const cache = new PageCache();
+  const publicUrl = app.ctx.cfg.publicUrl;
+
+  const docOr404 = (id: number) => {
+    const d = db.prepare('SELECT * FROM reading_docs WHERE id = ?').get(id) as DocRow | undefined;
+    if (!d) throw new HttpError(404, 'No such document.');
+    return d;
+  };
+  const revOr404 = (id: number) => {
+    const r = db.prepare('SELECT * FROM reading_revisions WHERE id = ?').get(id) as RevRow | undefined;
+    if (!r) throw new HttpError(404, 'No such document.');
+    return r;
+  };
+  const draftOf = (docId: number) => db.prepare('SELECT * FROM reading_revisions WHERE doc_id = ? AND published_at IS NULL ORDER BY id DESC LIMIT 1').get(docId) as RevRow | undefined;
+  const fileOr400 = (sha: string) => {
+    const f = db.prepare('SELECT pages, filename, size FROM reading_files WHERE sha256 = ?').get(sha) as { pages: number; filename: string; size: number } | undefined;
+    if (!f) throw new HttpError(400, 'Upload the PDF again: that file was not found.');
+    return f;
+  };
+  const settingsView = (d: DocRow) => ({
+    id: d.id, title: d.title, kind: d.kind, audience: parseAudience(d.audience), dueDays: d.due_days, remindBefore: JSON.parse(d.remind_before) as number[],
+    remindEvery: d.remind_every, tellChief: !!d.tell_chief, notCurrent: !!d.not_current, status: d.status,
+  });
+  const revView = (r: RevRow | undefined) => r ? { id: r.id, rev: r.rev, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, filename: (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(r.file_sha256) as { filename: string } | undefined)?.filename ?? null } : null;
+
+  /** Brings assignments in step and tells the people newly asked. Run before anything is listed. */
+  function syncNow() {
+    const newly = sync(db);
+    if (newly.length) readingNotices(db, { newly, publicUrl });
+    return newly;
+  }
+
+  // ---------------- the office ----------------
+
+  /** Everyone a document would go to, for the "31 people today" line before publishing. */
+  app.post('/reading/audience', async (req) => {
+    g.allow(req, 'reading.manage');
+    const a = Audience.parse(req.body);
+    const list = people(db).filter((p) => inAudience(p, { kind: a.kind, roles: a.roles as any, tags: a.tags }));
+    return { count: list.length, names: list.map((p) => p.name) };
+  });
+
+  app.post('/reading/upload', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const a = g.allow(req, 'reading.manage');
+    const file = await req.file({ limits: { fileSize: MAX_READING_BYTES } });
+    if (!file) throw new HttpError(400, 'No file was sent.');
+    const data = await file.toBuffer().catch((e) => {
+      if ((e as any).code === 'FST_REQ_FILE_TOO_LARGE') throw new HttpError(413, 'Documents must be 40 MB or smaller.');
+      throw e;
+    });
+    if (file.file.truncated) throw new HttpError(413, 'Documents must be 40 MB or smaller.');
+    if (sniffMime(data) !== 'application/pdf') throw new HttpError(400, 'Upload the document as a PDF.');
+    const scan = await app.ctx.scanner.scan(data).catch((e) => {
+      g.log(req, 'security.scan_failed', 'upload', undefined, { filename: file.filename, error: (e as Error).message.slice(0, 300) });
+      throw new HttpError(503, 'The file could not be checked for viruses right now. Try again in a few minutes.');
+    });
+    if (!scan.clean) {
+      g.log(req, 'security.malware_blocked', 'upload', undefined, { filename: file.filename, size: data.length, engine: scan.engine, threat: scan.threat });
+      throw new HttpError(400, 'The virus scan flagged this file, so it was not accepted.');
+    }
+    let pages: number;
+    try { pages = await pageCount(data); } catch { throw new HttpError(400, 'This PDF could not be opened. If it has a password, save a copy without one and upload that.'); }
+    if (!pages) throw new HttpError(400, 'This PDF has no pages.');
+    const filename = safeName(file.filename || 'document.pdf');
+    const sha = db.transaction(() => {
+      const s = saveFile(db, key, { pdf: data, pages, filename, by: a.id });
+      g.log(req, 'reading.file_uploaded', 'reading_file', s.slice(0, 16), { filename, pages, size: data.length });
+      return s;
+    })();
+    return { file: sha, pages, filename, size: data.length };
+  });
+
+  app.get('/reading', async (req) => {
+    g.allow(req, 'reading.view');
+    syncNow();
+    const onDate = today();
+    const docs = db.prepare("SELECT * FROM reading_docs ORDER BY CASE status WHEN 'draft' THEN 1 WHEN 'published' THEN 0 ELSE 2 END, updated_at DESC").all() as DocRow[];
+    const all = people(db);
+    const list = docs.map((d) => {
+      const cur = currentRevision(db, d.id);
+      const draft = draftOf(d.id);
+      const as = db.prepare('SELECT * FROM reading_assignments WHERE doc_id = ? AND (withdrawn_at IS NULL OR signed_at IS NOT NULL)').all(d.id) as AssignmentRow[];
+      const open = as.filter((x) => !x.signed_at);
+      const signedUsers = new Set(as.filter((x) => x.signed_at).map((x) => x.user_id));
+      const outstanding = new Set(open.map((x) => x.user_id));
+      for (const u of outstanding) signedUsers.delete(u);
+      const reading = open.filter((x) => progressOf(db, x.user_id, x.revision_id).seen.length > 0 && x.due_on >= onDate).length;
+      const overdue = open.filter((x) => x.due_on < onDate).length;
+      const nextDue = open.map((x) => x.due_on).sort()[0] ?? null;
+      const opened = d.kind === 'reference' && cur ? (db.prepare('SELECT COUNT(DISTINCT user_id) n FROM reading_views WHERE revision_id = ?').get(cur.id) as { n: number }).n : null;
+      const audienceCount = d.kind === 'reference' ? all.filter((p) => inAudience(p, parseAudience(d.audience))).length : null;
+      return {
+        ...settingsView(d), current: revView(cur), draft: revView(draft), publishedAt: cur?.published_at ?? null,
+        signed: signedUsers.size, total: signedUsers.size + outstanding.size, reading, overdue, nextDue, opened, audienceCount,
+      };
+    });
+    const pub = list.filter((d) => d.status === 'published');
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    return {
+      docs: list,
+      totals: {
+        overdue: pub.reduce((n, d) => n + d.overdue, 0),
+        onTime: pub.filter((d) => d.kind === 'sign').reduce((n, d) => n + (d.total - d.signed - d.overdue), 0),
+        signed30: (db.prepare("SELECT COUNT(*) n FROM reading_assignments WHERE signed_at >= ?").get(since) as { n: number }).n,
+        manuals: pub.filter((d) => d.kind === 'reference').length,
+      },
+    };
+  });
+
+  app.post('/reading', async (req) => {
+    const a = g.allow(req, 'reading.manage');
+    const b = Settings.extend({ revision: Revision, publish: z.boolean().default(false) }).parse(req.body);
+    const f = fileOr400(b.revision.file);
+    const at = nowIso();
+    const id = Number(db.prepare(`INSERT INTO reading_docs (title, kind, audience, due_days, remind_before, remind_every, tell_chief, not_current, status, created_by, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?, 'draft', ?,?,?)`).run(b.title, b.kind, JSON.stringify(b.audience), b.dueDays, JSON.stringify(b.remindBefore), b.remindEvery, b.tellChief ? 1 : 0, b.notCurrent ? 1 : 0, a.id, at, at).lastInsertRowid);
+    const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at) VALUES (?,?,?,?,?,1,?)').run(id, b.revision.rev, b.revision.note, b.revision.file, f.pages, at).lastInsertRowid);
+    g.log(req, 'reading.created', 'reading_doc', id, { title: b.title, kind: b.kind, audience: b.audience, dueDays: b.dueDays, notCurrent: b.notCurrent, rev: b.revision.rev, pages: f.pages, file: f.filename });
+    if (b.publish) return publish(req, id, revId);
+    return { id, status: 'draft' };
+  });
+
+  /** Publishes a document's draft revision: from now on it is the one people read (and, with resign, sign). */
+  function publish(req: FastifyRequest, docId: number, revId: number) {
+    const a = requireActor(req);
+    const d = docOr404(docId);
+    const r = revOr404(revId);
+    if (r.doc_id !== docId || r.published_at) throw new HttpError(409, 'That revision is already published.');
+    const at = nowIso();
+    const first = !currentRevision(db, docId);
+    db.prepare('UPDATE reading_revisions SET published_at = ?, published_by = ?, resign = ? WHERE id = ?').run(at, a.id, first ? 1 : r.resign, revId);
+    db.prepare("UPDATE reading_docs SET status = 'published', updated_at = ? WHERE id = ?").run(at, docId);
+    const newly = sync(db);
+    const mine = newly.filter((n) => n.docId === docId);
+    readingNotices(db, { newly, publicUrl });
+    g.log(req, 'reading.published', 'reading_doc', docId, { title: d.title, rev: r.rev, pages: r.pages, signAgain: first ? true : !!r.resign, asked: mine[0]?.userIds.length ?? 0, kind: d.kind });
+    return { id: docId, status: 'published', asked: mine[0]?.userIds.length ?? 0 };
+  }
+
+  app.patch('/reading/:id', async (req) => {
+    g.allow(req, 'reading.manage');
+    const id = idParam(req);
+    const d = docOr404(id);
+    const b = Settings.parse(req.body);
+    db.prepare('UPDATE reading_docs SET title = ?, kind = ?, audience = ?, due_days = ?, remind_before = ?, remind_every = ?, tell_chief = ?, not_current = ?, updated_at = ? WHERE id = ?')
+      .run(b.title, b.kind, JSON.stringify(b.audience), b.dueDays, JSON.stringify(b.remindBefore), b.remindEvery, b.tellChief ? 1 : 0, b.notCurrent ? 1 : 0, nowIso(), id);
+    const before = settingsView(d);
+    g.log(req, 'reading.changed', 'reading_doc', id, { title: b.title, changes: Object.entries(b).filter(([k, v]) => JSON.stringify((before as any)[k]) !== JSON.stringify(v)).map(([k, v]) => ({ field: k, from: (before as any)[k], to: v })) });
+    if (d.status === 'published') syncNow();
+    return { ok: true };
+  });
+
+  /** A new revision: kept as a draft, or published at once. */
+  app.post('/reading/:id/revision', async (req) => {
+    g.allow(req, 'reading.manage');
+    const id = idParam(req);
+    const d = docOr404(id);
+    const b = Revision.extend({ publish: z.boolean().default(false) }).parse(req.body);
+    const f = fileOr400(b.file);
+    const old = draftOf(id);
+    if (old) db.prepare('DELETE FROM reading_revisions WHERE id = ? AND published_at IS NULL').run(old.id);
+    const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at) VALUES (?,?,?,?,?,?,?)').run(id, b.rev, b.note, b.file, f.pages, b.resign ? 1 : 0, nowIso()).lastInsertRowid);
+    g.log(req, 'reading.revision_added', 'reading_doc', id, { title: d.title, rev: b.rev, pages: f.pages, file: f.filename, signAgain: b.resign, note: b.note });
+    if (b.publish) return publish(req, id, revId);
+    return { id, revisionId: revId, status: d.status };
+  });
+
+  app.post('/reading/:id/publish', async (req) => {
+    g.allow(req, 'reading.manage');
+    const id = idParam(req);
+    const draft = draftOf(id);
+    if (!draft) throw new HttpError(409, 'There is nothing new to publish.');
+    return publish(req, id, draft.id);
+  });
+
+  app.post('/reading/:id/archive', async (req) => {
+    g.allow(req, 'reading.manage');
+    const id = idParam(req);
+    const d = docOr404(id);
+    const b = z.object({ archived: z.boolean() }).parse(req.body);
+    const status = b.archived ? 'archived' : currentRevision(db, id) ? 'published' : 'draft';
+    db.prepare('UPDATE reading_docs SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
+    g.log(req, b.archived ? 'reading.archived' : 'reading.restored', 'reading_doc', id, { title: d.title });
+    sync(db);
+    return { ok: true, status };
+  });
+
+  /** Ask the people still outstanding again, now. */
+  app.post('/reading/:id/remind', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
+    g.allow(req, 'reading.manage');
+    const id = idParam(req);
+    const d = docOr404(id);
+    syncNow();
+    const open = db.prepare(`SELECT a.id, a.user_id, a.due_on, r.rev, u.email, u.status FROM reading_assignments a JOIN reading_revisions r ON r.id = a.revision_id JOIN users u ON u.id = a.user_id
+      WHERE a.doc_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL`).all(id) as { id: number; user_id: number; due_on: string; rev: string; email: string; status: string }[];
+    const at = nowIso();
+    const ins = db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status, link) VALUES (?,?,?,?,?,?,?,?,?)`);
+    const base = publicUrl?.replace(/\/$/, '');
+    const onDate = today();
+    for (const o of open) {
+      const late = o.due_on < onDate;
+      const subject = late ? `Overdue: ${d.title}` : `Reminder: ${d.title}`;
+      const body = `Please read and sign ${d.title} (${o.rev}). ${late ? `It was due ${fmt(o.due_on)}.` : `It is due ${fmt(o.due_on)}.`}\nOpen it from Required reading in the app.`;
+      ins.run(o.user_id, o.email, 'app', subject, body, `notice|app|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'delivered', '/my-reading');
+      ins.run(o.user_id, o.email, 'email', subject, base ? `${body}\n\nOpen it: ${base}/my-reading` : body, `notice|email|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'queued', '/my-reading');
+      db.prepare('UPDATE reading_assignments SET reminded_at = ? WHERE id = ?').run(at, o.id);
+    }
+    g.log(req, 'reading.reminded', 'reading_doc', id, { title: d.title, people: open.length });
+    return { reminded: open.length };
+  });
+
+  /** One person's line on a document's trail. */
+  function personRow(a: AssignmentRow, rev: RevRow, name: string, onDate: string) {
+    const p = progressOf(db, a.user_id, a.revision_id);
+    const state = stateOf(a, p.seen.length > 0, onDate);
+    return {
+      userId: a.user_id, name, assignedAt: a.assigned_at, dueOn: a.due_on, firstOpened: p.firstOpened, pagesSeen: p.seen.length, pages: rev.pages,
+      seconds: p.seconds, signedAt: a.signed_at, rev: rev.rev, state,
+      quick: !!a.signed_at && p.seconds < rev.pages * QUICK_SECONDS_PER_PAGE,
+      daysLate: !a.signed_at && a.due_on < onDate ? daysBetween(a.due_on, onDate) : a.signed_at && a.signed_at.slice(0, 10) > a.due_on ? daysBetween(a.due_on, a.signed_at.slice(0, 10)) : 0,
+    };
+  }
+
+  app.get('/reading/:id', async (req) => {
+    g.allow(req, 'reading.view');
+    const id = idParam(req);
+    syncNow();
+    const d = docOr404(id);
+    const onDate = today();
+    const revs = db.prepare('SELECT * FROM reading_revisions WHERE doc_id = ? ORDER BY id DESC').all(id) as RevRow[];
+    const revById = new Map(revs.map((r) => [r.id, r]));
+    const names = new Map((db.prepare('SELECT id, name FROM users').all() as { id: number; name: string }[]).map((u) => [u.id, u.name]));
+    const as = db.prepare('SELECT * FROM reading_assignments WHERE doc_id = ? ORDER BY id DESC').all(id) as AssignmentRow[];
+    // One line per person: what is asked of them now, or else their latest signature.
+    const byUser = new Map<number, AssignmentRow>();
+    for (const a of as) {
+      if (a.withdrawn_at && !a.signed_at) continue;
+      const cur = byUser.get(a.user_id);
+      if (!cur || (!a.signed_at && cur.signed_at)) byUser.set(a.user_id, a);
+    }
+    const rows = [...byUser.values()].map((a) => personRow(a, revById.get(a.revision_id)!, names.get(a.user_id) ?? '?', onDate)).sort((x, y) => x.name.localeCompare(y.name));
+    const cur = currentRevision(db, id);
+    const views = d.kind === 'reference' && cur ? db.prepare(`SELECT v.user_id, COUNT(DISTINCT v.page) AS pages, SUM(v.seconds) AS seconds, MIN(v.at) AS first, MAX(v.at) AS last
+      FROM reading_views v WHERE v.revision_id = ? GROUP BY v.user_id`).all(cur.id).map((v: any) => ({ userId: v.user_id, name: names.get(v.user_id) ?? '?', pagesSeen: v.pages, seconds: v.seconds, firstOpened: v.first, lastAt: v.last })) : [];
+    return {
+      ...settingsView(d), current: revView(cur), draft: revView(draftOf(id)),
+      revisions: revs.filter((r) => r.published_at).map((r) => ({ ...revView(r)!, signed: as.filter((a) => a.revision_id === r.id && a.signed_at).length })),
+      people: rows, readers: views,
+    };
+  });
+
+  /** Everything one person did with a document, in order: given it, reminded, each page opened, signed. */
+  app.get('/reading/:id/people/:userId', async (req) => {
+    g.allow(req, 'reading.view');
+    const id = idParam(req);
+    const userId = Number((req.params as { userId: string }).userId);
+    if (!Number.isInteger(userId) || userId <= 0) throw new HttpError(400, 'Bad id');
+    const d = docOr404(id);
+    const user = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(userId) as { id: number; name: string; email: string } | undefined;
+    if (!user) throw new HttpError(404, 'No such person.');
+    const revs = new Map((db.prepare('SELECT * FROM reading_revisions WHERE doc_id = ?').all(id) as RevRow[]).map((r) => [r.id, r]));
+    const as = db.prepare('SELECT * FROM reading_assignments WHERE doc_id = ? AND user_id = ? ORDER BY id').all(id, userId) as AssignmentRow[];
+    const events: { at: string; kind: string; text: string; rev?: string; page?: number; seconds?: number; device?: string | null }[] = [];
+    for (const a of as) {
+      const r = revs.get(a.revision_id)!;
+      events.push({ at: a.assigned_at, kind: 'assigned', text: `Asked to read and sign ${r.rev}, due ${fmt(a.due_on)}`, rev: r.rev });
+      for (const n of db.prepare("SELECT created_at, subject FROM notifications WHERE user_id = ? AND channel = 'app' AND (dedupe_key LIKE ? OR dedupe_key LIKE ?) ORDER BY created_at")
+        .all(userId, `notice|app|reading:remind:${a.id}:%`, `notice|app|reading:nudge:${a.id}:%`) as { created_at: string; subject: string }[])
+        events.push({ at: n.created_at, kind: 'reminder', text: `Reminder sent: ${n.subject}` });
+      if (a.signed_at) events.push({ at: a.signed_at, kind: 'signed', text: a.statement ?? 'Signed', rev: r.rev });
+      if (a.withdrawn_at && !a.signed_at) events.push({ at: a.withdrawn_at, kind: 'withdrawn', text: 'No longer asked of them' });
+    }
+    for (const v of db.prepare(`SELECT v.page, v.at, v.seconds, v.device, r.rev FROM reading_views v JOIN reading_revisions r ON r.id = v.revision_id WHERE r.doc_id = ? AND v.user_id = ? ORDER BY v.id`).all(id, userId) as { page: number; at: string; seconds: number; device: string | null; rev: string }[])
+      events.push({ at: v.at, kind: 'page', text: `Page ${v.page}`, page: v.page, seconds: v.seconds, device: v.device, rev: v.rev });
+    events.sort((a, b) => a.at.localeCompare(b.at));
+    const last = as.filter((a) => !a.withdrawn_at || a.signed_at).at(-1);
+    const signed = [...as].reverse().find((a) => a.signed_at);
+    return {
+      doc: { id: d.id, title: d.title }, person: { id: user.id, name: user.name },
+      summary: last ? personRow(last, revs.get(last.revision_id)!, user.name, today()) : null,
+      signature: signed ? { at: signed.signed_at, statement: signed.statement, sha256: signed.signature_sha256, rev: revs.get(signed.revision_id)!.rev, png: signatureOf(signed.id) } : null,
+      events,
+    };
+  });
+  const signatureOf = (assignmentId: number) => {
+    const r = db.prepare('SELECT signature_enc FROM reading_assignments WHERE id = ?').get(assignmentId) as { signature_enc: string | null };
+    if (!r?.signature_enc) return null;
+    return `data:image/png;base64,${decryptBuffer(key, Buffer.from(r.signature_enc, 'base64')).toString('base64')}`;
+  };
+
+  /** The trail as a PDF for an inspector: the document, its revisions, and every person's line. */
+  app.get('/reading/:id/export', async (req, reply) => {
+    const a = g.allow(req, 'reading.view');
+    const id = idParam(req);
+    syncNow();
+    const d = docOr404(id);
+    const onDate = today();
+    const revs = db.prepare('SELECT * FROM reading_revisions WHERE doc_id = ? AND published_at IS NOT NULL ORDER BY id').all(id) as RevRow[];
+    const revById = new Map(revs.map((r) => [r.id, r]));
+    const names = new Map((db.prepare('SELECT id, name FROM users').all() as { id: number; name: string }[]).map((u) => [u.id, u.name]));
+    const as = db.prepare('SELECT * FROM reading_assignments WHERE doc_id = ? ORDER BY id').all(id) as AssignmentRow[];
+    const doc = await PDFDocument.create();
+    doc.setTitle(`Required reading: ${d.title}`);
+    const w = new Writer(doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold), `Required reading: ${d.title} · made ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by ${a.name}`);
+    w.text(`Required reading: ${d.title}`, { size: 16, bold: true, gap: 6 });
+    const aud = parseAudience(d.audience);
+    const tagNames = aud.kind === 'tags' ? (db.prepare(`SELECT name FROM tags WHERE id IN (${aud.tags.map(() => '?').join(',') || 'NULL'})`).all(...aud.tags) as { name: string }[]).map((t) => t.name) : [];
+    w.text(`${d.kind === 'sign' ? 'Must be read and signed' : 'Reference only, no sign-off'}. For: ${aud.kind === 'everyone' ? 'everyone' : aud.kind === 'roles' ? aud.roles.join(', ') : tagNames.join(', ')}. Due ${d.due_days} days after a person gets it.${d.not_current ? ' Overdue counts as not current.' : ''}`, { color: [0.35, 0.35, 0.4], gap: 4 });
+    w.text('Pages were shown one at a time, view only, with the reader\'s name and the time on each page. Signing was possible only after every page had been seen. Signatures cannot be changed or deleted.', { color: [0.35, 0.35, 0.4], gap: 10 });
+    w.bar('Revisions');
+    w.table([{ h: 'Revision', w: 60 }, { h: 'Published', w: 90 }, { h: 'Pages', w: 40 }, { h: 'Everyone signed again', w: 80 }, { h: 'What changed', w: 220 }],
+      revs.map((r) => [r.rev, r.published_at ? fmt(r.published_at.slice(0, 10)) : '—', String(r.pages), r.resign ? 'Yes' : 'No', r.note ?? '']));
+    w.bar('People', `${as.filter((x) => x.signed_at).length} signature(s)`);
+    const rows = as.filter((x) => x.signed_at || !x.withdrawn_at).map((x) => personRow(x, revById.get(x.revision_id)!, names.get(x.user_id) ?? '?', onDate))
+      .sort((p, q) => p.name.localeCompare(q.name) || (p.signedAt ?? '').localeCompare(q.signedAt ?? ''));
+    const STATE: Record<string, string> = { signed: 'Signed', reading: 'Reading', not_opened: 'Not opened', overdue: 'Overdue', withdrawn: 'No longer asked' };
+    const mins = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
+    w.table([{ h: 'Name', w: 90 }, { h: 'Rev', w: 40 }, { h: 'Given', w: 60 }, { h: 'Due', w: 60 }, { h: 'Pages seen', w: 50 }, { h: 'Time reading', w: 50 }, { h: 'Signed', w: 90 }, { h: 'Status', w: 60 }],
+      rows.map((p) => [p.name, p.rev, fmt(p.assignedAt.slice(0, 10)), fmt(p.dueOn), `${p.pagesSeen} of ${p.pages}`, mins(p.seconds), p.signedAt ? `${p.signedAt.slice(0, 16).replace('T', ' ')} UTC` : '—', `${STATE[p.state]}${p.quick ? ' (quick read)' : ''}${p.daysLate ? `, ${p.daysLate} day(s) late` : ''}`]));
+    g.log(req, 'reading.exported', 'reading_doc', id, { title: d.title, people: rows.length });
+    const bytes = Buffer.from(await doc.save());
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store')
+      .header('content-disposition', contentDisposition('attachment', `Required reading - ${d.title} - ${onDate}.pdf`)).send(bytes);
+  });
+
+  /** A person's required reading, for their binder in the office app. */
+  app.get('/pilots/:id/reading', async (req) => {
+    g.allow(req, 'reading.view');
+    const pilotId = idParam(req);
+    const p = db.prepare('SELECT user_id FROM pilots WHERE id = ?').get(pilotId) as { user_id: number | null } | undefined;
+    if (!p) throw new HttpError(404, 'No such pilot.');
+    syncNow();
+    if (p.user_id == null) return { toSign: [], signed: [], library: [], notCurrent: [] };
+    const mine = myReading(db, p.user_id);
+    const blockers = db.prepare(`SELECT d.title FROM reading_assignments a JOIN reading_docs d ON d.id = a.doc_id WHERE a.user_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL
+      AND a.due_on < ? AND d.status = 'published' AND d.not_current = 1`).all(p.user_id, today()) as { title: string }[];
+    const signed = mine.signed.map((s) => {
+      const a = db.prepare('SELECT a.due_on, a.signed_at FROM reading_assignments a WHERE a.user_id = ? AND a.revision_id = ? AND a.signed_at IS NOT NULL').get(p.user_id, s.revisionId) as { due_on: string; signed_at: string };
+      const pr = progressOf(db, p.user_id!, s.revisionId);
+      return { ...s, seconds: pr.seconds, pagesSeen: pr.seen.length, dueOn: a.due_on, daysLate: a.signed_at.slice(0, 10) > a.due_on ? daysBetween(a.due_on, a.signed_at.slice(0, 10)) : 0 };
+    });
+    return { userId: p.user_id, toSign: mine.toSign, signed, library: mine.library, notCurrent: blockers.map((b) => b.title) };
+  });
+
+  // ---------------- the reader ----------------
+
+  app.get('/my/reading', async (req) => {
+    const a = requireActor(req);
+    syncNow();
+    return myReading(db, a.id);
+  });
+
+  const revParam = (req: FastifyRequest) => idParam(req);
+  const mayManage = (req: FastifyRequest) => app.ctx.policy.can(requireActor(req), 'reading.view');
+
+  app.get('/reading/rev/:id', async (req) => {
+    const a = requireActor(req);
+    const revId = revParam(req);
+    const mode = accessTo(db, a.id, revId, mayManage(req));
+    if (!mode) throw new HttpError(404, 'No such document.');
+    const r = revOr404(revId);
+    const d = docOr404(r.doc_id);
+    const p = progressOf(db, a.id, revId);
+    const as = mode === 'sign' ? db.prepare('SELECT due_on FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(a.id, revId) as { due_on: string } : null;
+    return {
+      revisionId: r.id, docId: d.id, title: d.title, rev: r.rev, note: r.note, pages: r.pages, mode, kind: d.kind, seen: p.seen, seconds: p.seconds,
+      dueOn: as?.due_on ?? null, statement: statementFor(a.name, d.title, r.rev), reader: a.name, preview: mode === 'read' && d.kind === 'sign' && !db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NOT NULL').get(a.id, revId),
+    };
+  });
+
+  app.get('/reading/rev/:id/page/:n', { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const a = requireActor(req);
+    const revId = revParam(req);
+    const n = Number((req.params as { n: string }).n);
+    if (!accessTo(db, a.id, revId, mayManage(req))) throw new HttpError(404, 'No such document.');
+    const r = revOr404(revId);
+    if (!Number.isInteger(n) || n < 1 || n > r.pages) throw new HttpError(404, 'No such page.');
+    const k = `${r.file_sha256}:${n}`;
+    let png = cache.get(k);
+    if (!png) {
+      const pdf = loadFile(db, key, r.file_sha256);
+      png = Buffer.from((await offthread('readingPage', pdf, n)).png);
+      cache.set(k, png);
+    }
+    // Not to be kept by the browser or anything in between: the page is drawn again when it is next opened.
+    return reply.header('content-type', 'image/png').header('cache-control', 'no-store, private').header('x-robots-tag', 'noindex').send(png);
+  });
+
+  /** A page was on screen for this long. Sent as the reader leaves each page (and on closing). */
+  app.post('/reading/rev/:id/view', { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req) => {
+    const a = requireActor(req);
+    const revId = revParam(req);
+    const b = z.object({ page: z.number().int().min(1), seconds: z.number().int().min(0).max(3600) }).parse(req.body);
+    if (!accessTo(db, a.id, revId, mayManage(req))) throw new HttpError(404, 'No such document.');
+    const r = revOr404(revId);
+    if (b.page > r.pages) throw new HttpError(400, 'No such page.');
+    db.prepare('INSERT INTO reading_views (revision_id, user_id, page, at, seconds, device) VALUES (?,?,?,?,?,?)').run(revId, a.id, b.page, nowIso(), b.seconds, deviceOf(req.headers['user-agent']));
+    const p = progressOf(db, a.id, revId);
+    return { seen: p.seen };
+  });
+
+  app.post('/reading/rev/:id/sign', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const a = requireActor(req);
+    const revId = revParam(req);
+    const b = z.object({ signature: z.string().max(450_000) }).parse(req.body);
+    if (accessTo(db, a.id, revId, false) !== 'sign') throw new HttpError(409, 'There is nothing to sign here: it may already be signed.');
+    const r = revOr404(revId);
+    const d = docOr404(r.doc_id);
+    const p = progressOf(db, a.id, revId);
+    const missing = Array.from({ length: r.pages }, (_, i) => i + 1).filter((n) => !p.seen.includes(n));
+    if (missing.length) throw new HttpError(409, `Read every page first: ${missing.length} page${missing.length === 1 ? '' : 's'} still to go (${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}).`);
+    const png = decodeSignature(b.signature);
+    const statement = statementFor(a.name, d.title, r.rev);
+    const at = nowIso();
+    const asg = db.prepare('SELECT id, due_on FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(a.id, revId) as { id: number; due_on: string };
+    db.prepare('UPDATE reading_assignments SET signed_at = ?, statement = ?, signature_enc = ?, signature_sha256 = ?, signed_ip = ?, signed_device = ? WHERE id = ?')
+      .run(at, statement, encryptBuffer(key, png).toString('base64'), sha256(png), req.ip, deviceOf(req.headers['user-agent']), asg.id);
+    // The "to read" notices are done with once it is signed.
+    db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND channel = 'app' AND read_at IS NULL AND (dedupe_key LIKE ? OR dedupe_key LIKE ? OR dedupe_key LIKE ?)")
+      .run(at, a.id, `notice|app|reading:new:${asg.id}:%`, `notice|app|reading:remind:${asg.id}:%`, `notice|app|reading:nudge:${asg.id}:%`);
+    db.prepare("UPDATE notifications SET status = 'not_needed' WHERE user_id = ? AND channel = 'email' AND status = 'queued' AND (dedupe_key LIKE ? OR dedupe_key LIKE ?)")
+      .run(a.id, `notice|email|reading:remind:${asg.id}:%`, `notice|email|reading:nudge:${asg.id}:%`);
+    g.log(req, 'reading.signed', 'reading_doc', d.id, { title: d.title, rev: r.rev, pages: r.pages, seconds: p.seconds, statement, late: asg.due_on < today(), signature: sha256(png).slice(0, 16) });
+    const next = myReading(db, a.id).toSign[0] ?? null;
+    return { signedAt: at, statement, next };
+  });
+
+  // Daily: reminders before the due date and after it is missed, and the chief pilot told about anyone overdue.
+  let timer: NodeJS.Timeout | null = null;
+  app.addHook('onReady', async () => {
+    if (process.env.NODE_ENV === 'test' || process.env.VITEST) return;
+    const run = () => {
+      try {
+        const mark = (db.prepare("SELECT value FROM settings WHERE key = 'job.readingReminders'").get() as { value: string } | undefined)?.value;
+        const day = today();
+        const hour = Number(new Intl.DateTimeFormat('en-CA', { timeZone: app.ctx.cfg.timezone, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+        const newly = sync(db);
+        if (newly.length) readingNotices(db, { newly, publicUrl });
+        if (mark === day || hour < 7) return;
+        db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('job.readingReminders', ?)").run(day);
+        const r = readingNotices(db, { publicUrl, remind: true });
+        if (r.sent) app.log.info(r, 'reading reminders');
+      } catch (e) { app.log.error(e, 'reading reminders failed'); }
+    };
+    timer = setInterval(run, 10 * 60_000);
+    timer.unref();
+  });
+  app.addHook('onClose', async () => { if (timer) clearInterval(timer); });
+}
