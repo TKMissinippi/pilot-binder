@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (the secrets check would have flagged the training forms, 12 December)
+- The automatic check for passwords and keys committed by mistake read the names of the boxes on the training forms (such as "misc_escape_manoeuvre_vmc_gpws_ses_2") as keys. It now lets those names through, and still catches real keys. Nothing changes in the app.
+
 ### Changed (the pilot phone app opens with less to download, Taiyo, 12 December)
 - **The pilot app's main file is less than half its old size** (312 kB, down from 732 kB; about 84 kB as it travels). The part that turns scanned pages into a PDF is now fetched on its own when the scan screen opens, instead of every time the app first loads.
 - Scanning and sending work exactly as before.
