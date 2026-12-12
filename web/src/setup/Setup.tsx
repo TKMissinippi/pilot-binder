@@ -3,7 +3,7 @@
 // tick means it works. See server/src/setup/routes.ts for the API.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../api';
-import { errText, Loading, useAction } from '../ui';
+import { errText, Loading, useAction, BrandLockup } from '../ui';
 
 interface Probe { ok: boolean; detail: string; warn?: boolean }
 interface Cred { appId: string; spId?: string; useSecret?: boolean; ok?: boolean; detail?: string }
@@ -50,7 +50,7 @@ export function Setup() {
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  return <div className="setup-page"><div className="setup-narrow"><div className="setup-brand"><img src="/missinippi-logo.png" alt="" /><b>PTR setup</b></div>{children}</div></div>;
+  return <div className="setup-page"><div className="setup-narrow"><div className="setup-brand"><div className="setup-logo"><BrandLockup /></div><b>Setup</b></div>{children}</div></div>;
 }
 
 function Unlock({ onDone }: { onDone: () => void }) {
@@ -96,7 +96,7 @@ function Wizard({ lastStartError, onFinished }: { lastStartError: string | null;
     <div className="setup-page">
       <div className="setup-shell">
         <nav className="setup-steps" aria-label="Setup steps">
-          <div className="setup-brand"><img src="/missinippi-logo.png" alt="" /><b>PTR setup</b></div>
+          <div className="setup-brand"><div className="setup-logo"><BrandLockup /></div><b>Setup</b></div>
           {STEPS.map(([id, label], i) => (
             <button key={id} className={step === id ? 'on' : ''} aria-current={step === id ? 'step' : undefined} onClick={() => setStep(id)}>
               <span className={`setup-dot ${done[id] === true ? 'ok' : done[id] === 'warn' ? 'warn' : ''}`}>{done[id] === true ? '✓' : done[id] === 'warn' ? '!' : i + 1}</span>{label}
