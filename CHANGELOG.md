@@ -7,6 +7,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
 - **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
 
+### Changed (the app's files download smaller, Taiyo, 12 December)
+- **PTR's own files now travel compressed, so the app opens and updates faster, most of all on a phone or a slow connection.** A device used to download about 5 MB each time a new version came out; it is now about 1.5 MB. The pilot phone app's first download drops from about 2.5 MB to under 0.7 MB.
+- Nothing looks or works differently: the browser unpacks each file to exactly what it got before. A browser that does not ask for compressed files gets them as before.
+- For IT: the build writes a `.br` copy beside each built file (`scripts/precompress.mjs`) and the server sends it to browsers that accept Brotli. Answers from the API, documents and pictures are not compressed.
+
 ### Changed (emails now carry the Missinippi logo and a photo, Taiyo, 12 December)
 - **Every email PTR sends now looks like it comes from Missinippi Airways**: the Missinippi logo with "PTR, Flight Operations" set under it, a photo of the tail under the northern lights (picked by Taiyo), the subject as a heading, and a short footer. This covers reminders and the daily summary, approval notices, sent-back notices, new accounts, password resets, signing invitations, codes and the nightly check.
 - **Easier to read**: lists of items become a tidy list, "Overdue" stands out in red, a reason for sending something back is set apart in a box, and links become a button with the address underneath to copy.
