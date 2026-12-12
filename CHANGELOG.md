@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (PTR and AeroStudies kept in step: accounts and licence dates entered once, Taiyo, 12 December)
+- **A new "Keep in step" section on AeroStudies training** shows what is different between PTR and AeroStudies, as a preview. Nothing is sent to AeroStudies until you tick the changes and press Apply. Each change is checked again with AeroStudies at the moment you press it.
+- **Accounts:** a pilot with no AeroStudies account gets one, made from their PTR name and sign-in e-mail. PTR looks the e-mail up first, so an account already in AeroStudies is linked, never made twice. An offboarded pilot's account is suspended, and the suspension comes off if they are reinstated. Nobody is ever archived or deleted in AeroStudies. A new sign-in e-mail (the coming @missinippiair.ca addresses) or name can be put on their AeroStudies account too, but only when you tick it, because the e-mail is how they sign in there.
+- **Licences, medicals and passports:** you choose which AeroStudies document each PTR item is (PTR suggests one, or makes it in AeroStudies in one press). The issue and expiry dates of the approved record are then put on the pilot's document in AeroStudies. The file stays in PTR: AeroStudies' connection takes no files.
+- **When the two disagree, PTR wins.** A later date found in AeroStudies is never copied over a binder: it goes into the approval queue once, marked from AeroStudies, with no file. Approved, it becomes the binder's record. Sent back, PTR's own dates are put on AeroStudies' document instead.
+- **A change AeroStudies says yes to but does not keep is shown as not made**, in plain words: PTR reads the pilot's documents again after each one.
+- **"Keep in step by itself"** (Automatic actions, off to start) makes the changes the preview ticks for you every 15 minutes, 25 at a time. It never changes anyone's e-mail or name by itself.
+- AeroStudies' guide does not show what to send for its document calls, so PTR learns the field names from AeroStudies' own answers, as it does for courses. The first Apply on the beta is what proves it.
+
 ### Fixed (offline forms would not open with no signal, Taiyo, 11 December)
 - **With no signal the app opened as a blank page, so the forms saved on the iPad could not be reached.** The iPad kept the page but not the app's own files behind it, unless each screen had happened to be opened since the last update. Now the first visit with signal stores the whole app on the iPad, and each new version is stored whole before it replaces the old one.
 - **Offline forms now says whether this iPad is ready.** Under "Save forms on this iPad" it reads "This iPad is ready" once the app is stored. If it is not, a red note says so and what to do, both there and after saving, instead of "Saved" with no warning.

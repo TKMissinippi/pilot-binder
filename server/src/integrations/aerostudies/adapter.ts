@@ -21,9 +21,11 @@
 //   600 requests a minute at most (429 beyond that).
 // Callbacks (when the client has them on) POST { Action: { type, method }, Data } to the callback address.
 //
-// Assigning a course (a pilot pressing Start the course, an admin enrolling them, or the automatic next course when
-// that is switched on) and withdrawing one are the only things it changes in AeroStudies. It never creates people in
-// AeroStudies or requests tokens.
+// What it changes in AeroStudies: assigning a course (a pilot pressing Start the course, an admin enrolling them, or the
+// automatic next course when that is switched on) and withdrawing one; and, from "Keep in step" (keepInStep.ts), only
+// what an admin ticked in its preview (or the automatic changes, when that switch is on): creating a pilot's account,
+// suspending or unsuspending it, changing its e-mail or name, and putting licence, medical and passport dates in its
+// Documents. It never archives or deletes anyone, and never requests tokens.
 
 export interface AeroTokens { accessToken: string; refreshToken?: string | null; expiresAt?: string | null }
 export interface AeroClient { clientId: string; clientSecret: string }
@@ -78,9 +80,44 @@ export interface AeroAdapter {
   signInLink(t: AeroTokens, token: string, o?: { course?: boolean }): Promise<string>;
   /** Takes the course away from the person. */
   withdrawTraining(t: AeroTokens, token: string): Promise<void>;
+  /** Accounts and Documents (Keep in step). */
+  directory: AeroDirectory;
 }
 
 export interface TrainingProgress { complete: boolean; percent: number; completedAt: string | null }
+
+/** One person's account, as /users/get gives it (names apart, for /users/update, which needs the last name). */
+export interface AeroAccount { id: string; email: string | null; firstName: string | null; lastName: string | null }
+/** A document type in AeroStudies' Documents (Licences and Endorsements): "Medical Certificate - Class 1". */
+export interface AeroDocType { id: string; name: string }
+/** One document on one person (LicenseAndEndorsement). assignmentId is AeroStudies' own id for it (its "courseID"). */
+export interface AeroDocument {
+  assignmentId: string; documentId: string; name: string | null;
+  issued: string | null;   // YYYY-MM-DD
+  expires: string | null;  // YYYY-MM-DD
+  active: boolean;
+}
+/** The dates the binder puts on a document. */
+export interface AeroDocDates { issued: string | null; expires: string | null; note?: string | null }
+
+/** Accounts and Documents, for Keep in step. Separate from AeroAdapter so the training calls stay as they were. */
+export interface AeroDirectory {
+  /** The person AeroStudies has for this e-mail, or null. */
+  findPerson(t: AeroTokens, email: string): Promise<AeroPerson | null>;
+  getPerson(t: AeroTokens, id: string): Promise<AeroAccount>;
+  /** Creates the account and returns its AeroStudies id. */
+  createPerson(t: AeroTokens, p: { email: string; firstName: string; lastName: string }): Promise<string>;
+  /** Changes the e-mail, the name, or takes a suspension off (suspended: false). Everything else is sent as it is. */
+  updatePerson(t: AeroTokens, id: string, change: { email?: string; firstName?: string; lastName?: string; suspended?: boolean }): Promise<void>;
+  suspendPerson(t: AeroTokens, id: string, reason: string): Promise<void>;
+  listDocTypes(t: AeroTokens): Promise<AeroDocType[]>;
+  createDocType(t: AeroTokens, name: string): Promise<AeroDocType>;
+  /** The documents on one person. */
+  listDocuments(t: AeroTokens, userId: string): Promise<AeroDocument[]>;
+  /** Puts a document on a person; returns AeroStudies' id for it. */
+  assignDocument(t: AeroTokens, userId: string, documentId: string, d: AeroDocDates): Promise<string>;
+  updateDocument(t: AeroTokens, userId: string, documentId: string, assignmentId: string, d: AeroDocDates): Promise<void>;
+}
 
 export interface AeroTokenCount { kind: string; total: number; used: number; available: number }
 
@@ -106,6 +143,8 @@ export interface AeroConfig {
 export interface Paths {
   listModules: string[]; listUsers: string[]; userByEmail: string[]; progressUsers: string[];
   assign: string[]; progress: string[]; certificate: string[]; exam: string[]; withdraw: string[]; otp: string[]; tokens: string[];
+  getUser: string[]; createUser: string[]; updateUser: string[]; suspendUser: string[];
+  listDocTypes: string[]; createDocType: string[]; listDocuments: string[]; assignDocument: string[]; updateDocument: string[];
 }
 export const DEFAULT_PATHS: Paths = {
   listModules: ['/modules/listModules'],
@@ -119,6 +158,15 @@ export const DEFAULT_PATHS: Paths = {
   withdraw: ['/training/withdraw'],
   otp: ['/users/generateOtp'],
   tokens: ['/tokens/inventory'],
+  getUser: ['/users/get'],
+  createUser: ['/users/create'],
+  updateUser: ['/users/update'],
+  suspendUser: ['/users/suspend'],
+  listDocTypes: ['/document/listDocuments'],
+  createDocType: ['/document/create'],
+  listDocuments: ['/document/listAssigned'],
+  assignDocument: ['/document/assign'],
+  updateDocument: ['/document/updateAssignment'],
 };
 
 const env = (n: string) => { const v = process.env[n]; return v === undefined || v.trim() === '' ? undefined : v.trim(); };
@@ -413,7 +461,7 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
     }
     throw refusals.find((e) => /assignments\.\d/.test(e.message)) ?? refusals[refusals.length - 1];
   }
-  const WRITES: (keyof Paths)[] = ['assign', 'withdraw'];
+  const WRITES: (keyof Paths)[] = ['assign', 'withdraw', 'createUser', 'updateUser', 'suspendUser', 'createDocType', 'assignDocument', 'updateDocument'];
   async function api(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens): Promise<any> {
     const tried: string[] = [];
     const urls = found[kind] ? [found[kind]] : cfg.apiUrls.flatMap((b) => cfg.paths[kind].map((p) => join(b, p)));
@@ -446,10 +494,29 @@ export function httpAdapter(cfg: AeroConfig, fetchFn: typeof fetch = fetch): Aer
       }
     }
   }
+  /** ask() for the Accounts and Documents calls, whose request bodies the guide does not show: when AeroStudies names a
+   *  missing field that is one of the values given (under any spelling), it is filled in and asked again. */
+  async function askFor(kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens, values: Record<string, unknown>): Promise<any> {
+    let b = body;
+    for (let round = 0; ; round++) {
+      try {
+        const out = await api(kind, b, t);
+        const not = notDone(unwrap(out));
+        if (not && WRITES.includes(kind)) { said[kind] = words(`accepted, but: ${not}`); throw new AeroError(`AeroStudies accepted the request but did not do it: ${not}`, 400, false, true); }
+        return out;
+      } catch (e) {
+        const next = e instanceof AeroError && !e.expired && e.status === 422 && round < 3 ? fillKnown(b, e.fields, values) : null;
+        if (!next) throw e;
+        b = next;
+      }
+    }
+  }
+  const directory = directoryCalls(askFor);
   const link = (d: any, ...names: string[]) => { const v = typeof d === 'string' ? d : pick(d, ...names); return v ? String(v) : null; };
   const pdfAt = async (d: any, ...names: string[]) => { const l = link(unwrap(d), ...names); return l ? fetchPdf(l, fetchFn) : null; };
 
   return {
+    directory,
     setup: () => ({ apiIdSet: !!cfg.apiId, clientPreset: !!(cfg.clientId && cfg.clientSecret), baseUrl: cfg.baseUrl, found: { ...found }, shapes: { ...shapes }, said: { ...said } }),
     async register(o) {
       if (cfg.clientId && cfg.clientSecret) return { clientId: cfg.clientId, clientSecret: cfg.clientSecret };
@@ -635,4 +702,156 @@ export async function fetchPdf(link: string, fetchFn: typeof fetch = fetch): Pro
   if (buf.length > 25 * 1024 * 1024) throw new AeroError('The certificate is larger than 25 MB.');
   if (buf.subarray(0, 4).toString('latin1') !== '%PDF') throw new AeroError('The certificate link did not return a PDF.');
   return buf;
+}
+
+// ---------- Accounts and Documents (Keep in step) ----------
+// The guide shows the request for the Users calls (with two shapes: flat, and nested under User / UserProfile as its
+// examples and errors are) and none at all for the Document calls; their answers show the field names
+// (LicenseAndEndorsement { courseID, userID, documentID, date_issued, date_expiry, expiration_date, ... }). So each
+// request is sent in both shapes, with the field names the answers use, and any missing field AeroStudies names that
+// the binder knows is filled in (fillKnown). Nothing is read as done unless AeroStudies' answer says so: a document
+// put on a person is checked by reading the person's documents again (keepInStep.ts).
+
+/** The same request with the fields AeroStudies said were missing filled in from values (keyed by the field's name in
+ *  lower case, letters only: "userid", "dateexpiry"), at the top or inside an object or a list
+ *  ("LicenseAndEndorsement.userID", "assignments.0.documentID"). Null if there is nothing it can add. */
+export function fillKnown(body: Record<string, unknown>, fields: string[], values: Record<string, unknown>): Record<string, unknown> | null {
+  const out = JSON.parse(JSON.stringify(body)) as Record<string, any>;
+  const norm = (k: string) => k.replace(/[^a-z]/gi, '').toLowerCase();
+  let changed = false;
+  for (const f of fields) {
+    const path = f.split('.');
+    const last = path[path.length - 1];
+    const value = values[norm(last)];
+    if (value == null) continue;
+    let at: any = out;
+    for (let i = 0; i < path.length - 1; i++) {
+      const seg = path[i];
+      if (at[seg] == null || typeof at[seg] !== 'object') at[seg] = /^\d+$/.test(path[i + 1] ?? '') ? [] : {};
+      at = at[seg];
+    }
+    if (at[last] != null && at[last] !== '') continue;
+    at[last] = value;
+    changed = true;
+  }
+  return changed ? out : null;
+}
+
+type AskFor = (kind: keyof Paths, body: Record<string, unknown>, t: AeroTokens, values: Record<string, unknown>) => Promise<any>;
+const dayOf = (v: unknown): string | null => { const s = v == null ? '' : String(v); return /^\d{4}-\d{2}-\d{2}/.test(s) && !s.startsWith('0000') ? s.slice(0, 10) : null; };
+const noNulls = <T extends Record<string, unknown>>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as T;
+
+export function readAccount(b: any): AeroAccount {
+  const d = unwrap(b);
+  const u = d?.User ?? d?.user ?? d;
+  const prof = d?.UserProfile ?? d?.userProfile ?? d;
+  const id = pick(u, 'userID', 'userId', 'id') ?? pick(d, 'userID', 'userId', 'id');
+  if (id == null) throw new AeroError(`AeroStudies' answer about this person has no user id (it sent: ${describeShape(d).slice(0, 200)}).`, 422, false, true);
+  const s = (v: unknown) => (v == null || v === '' ? null : String(v).trim());
+  return { id: String(id), email: s(pick(u, 'email')), firstName: s(pick(prof, 'first_name', 'firstName')), lastName: s(pick(prof, 'last_name', 'lastName')) };
+}
+
+export function readDocument(r: any): AeroDocument | null {
+  const l = r?.LicenseAndEndorsement ?? r?.licenseAndEndorsement ?? r;
+  const n = r?.DocumentName ?? r?.documentName ?? {};
+  const assignmentId = pick(l, 'courseID', 'courseId', 'assignmentId', 'id');
+  const documentId = pick(l, 'documentID', 'documentId') ?? pick(n, 'documentID', 'documentId', 'id');
+  if (assignmentId == null || documentId == null) return null;
+  const active = pick(l, 'active');
+  return {
+    assignmentId: String(assignmentId), documentId: String(documentId), name: pick(n, 'document_name', 'name') ?? null,
+    issued: dayOf(pick(l, 'date_issued', 'dateIssued', 'issued')), expires: dayOf(pick(l, 'date_expiry', 'expiration_date', 'dateExpiry', 'expiryDate', 'expires_on')),
+    active: active === undefined ? true : !isNo(active),
+  };
+}
+
+export function readDocTypes(b: any): AeroDocType[] {
+  const d = unwrap(b);
+  const one = (x: any): AeroDocType | null => {
+    const s = x?.DocumentName ?? x;
+    const id = pick(s, 'documentID', 'documentId', 'id'), name = pick(s, 'document_name', 'name');
+    return id == null || !name ? null : { id: String(id), name: String(name) };
+  };
+  // The guide's answer: { "4": "Medical Certificate - Class 1", "468": "Passport" }.
+  if (d && typeof d === 'object' && !Array.isArray(d)) {
+    const plain = Object.entries(d).filter(([k, v]) => /^\d+$/.test(k) && typeof v === 'string');
+    if (plain.length) return plain.map(([id, name]) => ({ id, name: String(name) }));
+  }
+  return asList(b).map(one).filter((x): x is AeroDocType => !!x);
+}
+
+function directoryCalls(askFor: AskFor): AeroDirectory {
+  const person = (u: number, a: AeroAccount, change: { email?: string; firstName?: string; lastName?: string; suspended?: boolean }) => {
+    const email = change.email ?? a.email, first = change.firstName ?? a.firstName, last = change.lastName ?? a.lastName;
+    const susp = change.suspended === undefined ? {} : { suspend: change.suspended };
+    return noNulls({ userId: u, email, firstName: first, lastName: last, ...susp, User: noNulls({ userID: u, email, ...susp }), UserProfile: noNulls({ first_name: first, last_name: last }) });
+  };
+  const docBody = (userId: string, documentId: string, d: AeroDocDates, assignmentId?: string) => {
+    const u = Number(userId), doc = Number(documentId), a = assignmentId != null ? Number(assignmentId) : null;
+    const l = noNulls({ courseID: a, userID: u, documentID: doc, date_issued: d.issued, date_expiry: d.expires, expiration_date: d.expires, expires: d.expires ? 1 : 0, notes: d.note ?? null });
+    return {
+      body: noNulls({ userId: u, documentId: doc, documentID: doc, id: a, assignmentId: a, courseID: a, dateIssued: d.issued, expiryDate: d.expires, date_issued: d.issued, date_expiry: d.expires, expiration_date: d.expires, expires: l.expires, notes: d.note ?? null, LicenseAndEndorsement: l }),
+      values: noNulls({ userid: u, studentid: u, documentid: doc, courseid: a, assignmentid: a, id: a, dateissued: d.issued, issuedate: d.issued, issued: d.issued, dateexpiry: d.expires, expirydate: d.expires, expirationdate: d.expires, expiry: d.expires, notes: d.note ?? null }),
+    };
+  };
+  const dir: AeroDirectory = {
+    async findPerson(t, email) {
+      let b: any;
+      try { b = await askFor('userByEmail', { email }, t, { email }); } catch (e) {
+        if (e instanceof AeroError && !e.expired && [400, 404, 422].includes(e.status ?? 0)) return null;
+        throw e;
+      }
+      const d = unwrap(b);
+      const row = Array.isArray(d) ? d[0] : d;
+      if (!row) return null;
+      let a: AeroAccount;
+      try { a = readAccount(row); } catch { return null; }
+      // Only the person with that very e-mail: never someone else AeroStudies sends back.
+      if (a.email && a.email.toLowerCase() !== email.trim().toLowerCase()) return null;
+      return { id: a.id, email: a.email ?? email, name: [a.firstName, a.lastName].filter(Boolean).join(' ') || null };
+    },
+    async getPerson(t, id) {
+      return readAccount(await askFor('getUser', { userId: Number(id) }, t, { userid: Number(id) }));
+    },
+    async createPerson(t, p) {
+      const body = { email: p.email, firstName: p.firstName, lastName: p.lastName, User: { email: p.email, username: p.email }, UserProfile: { first_name: p.firstName, last_name: p.lastName } };
+      const b = await askFor('createUser', body, t, { email: p.email, username: p.email, firstname: p.firstName, lastname: p.lastName });
+      try { return readAccount(b).id; } catch {
+        throw new AeroError(`AeroStudies accepted the new account for ${p.email} but sent no user id back. Check People in Ascent before trying again.`, 400, false, true);
+      }
+    },
+    async updatePerson(t, id, change) {
+      // /users/update wants the whole person (it refuses without the last name), so it starts from AeroStudies' own.
+      const now = await dir.getPerson(t, id);
+      const body = person(Number(id), now, change);
+      await askFor('updateUser', body, t, noNulls({ userid: Number(id), email: body.email, firstname: body.firstName, lastname: body.lastName, suspend: change.suspended }));
+    },
+    async suspendPerson(t, id, reason) {
+      await askFor('suspendUser', { userId: Number(id), suspendReason: reason }, t, { userid: Number(id), suspendreason: reason });
+    },
+    async listDocTypes(t) {
+      return readDocTypes(await askFor('listDocTypes', {}, t, {}));
+    },
+    async createDocType(t, name) {
+      const b = await askFor('createDocType', { name, document_name: name, DocumentName: { document_name: name } }, t, { name, documentname: name });
+      const made = readDocTypes({ data: [unwrap(b)] })[0];
+      if (!made) throw new AeroError(`AeroStudies accepted the new document type "${name}" but sent no id back. Check Documents in Ascent before trying again.`, 400, false, true);
+      return made;
+    },
+    async listDocuments(t, userId) {
+      const b = await askFor('listDocuments', { userId: Number(userId) }, t, { userid: Number(userId), studentid: Number(userId) });
+      return asList(b).map(readDocument).filter((x): x is AeroDocument => !!x);
+    },
+    async assignDocument(t, userId, documentId, d) {
+      const { body, values } = docBody(userId, documentId, d);
+      const doc = readDocument(unwrap(await askFor('assignDocument', body, t, values)));
+      if (!doc) throw new AeroError('AeroStudies accepted the document but sent no id for it back.', 400, false, true);
+      return doc.assignmentId;
+    },
+    async updateDocument(t, userId, documentId, assignmentId, d) {
+      const { body, values } = docBody(userId, documentId, d, assignmentId);
+      await askFor('updateDocument', body, t, values);
+    },
+  };
+  return dir;
 }
