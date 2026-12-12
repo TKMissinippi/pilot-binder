@@ -3,7 +3,7 @@
 // each part in its own box, which says Day, Month or Year until it is filled in; Validate asks for a missing part.
 // How the parts are printed on the filed form is checked in server/test/formdateparts.test.ts.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { test, expect, ADMIN, TC, pageAs, pilotId, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, uniq, showBoxList } from '../lib';
 
 async function flatPdf(title: string) {
   const pdf = await PDFDocument.create();
@@ -23,6 +23,7 @@ test('a date printed as day, month and year blanks: mark the boxes, then fill ea
   test.setTimeout(120_000);
   const name = uniq('E2E date parts');
   const admin = await pageAs(browser, ADMIN);
+  await showBoxList(admin.page);
   const pid = await pilotId(admin.api, 'Alex Gauthier');
   const up = await admin.api.upload('/forms/templates/upload', { name }, { name: 'dates.pdf', mimeType: 'application/pdf', buffer: await flatPdf(name) });
   expect(up.status).toBe(200);
