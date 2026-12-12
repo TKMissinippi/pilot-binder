@@ -163,9 +163,6 @@ export function binderFor(db: DB, pilotId: number, onDate = today(), cat: Binder
 }
 
 /** "Required because of BE20 Captain + Medevac" for each item, from the pilot's tags. */
-export function whyFor(db: DB, pilotId: number, cat: BinderCatalog = loadCatalog(db)) {
-  return whyFrom(cat, pilotEffectiveTags(db, pilotId, cat.graph));
-}
 function whyFrom(cat: BinderCatalog, effective: Set<number>) {
   const tags = new Map([...effective].map((id) => [id, cat.graph.tags.get(id)!.name]));
   return (itemId: number) => {
