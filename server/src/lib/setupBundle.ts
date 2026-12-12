@@ -141,9 +141,11 @@ export interface ImportResult {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Takes a bundle in. With dryRun, works out what would change and changes nothing. */
-export function importBundle(db: DB, key: Buffer, raw: unknown, o: { by: number | null; dryRun?: boolean } = { by: null }): ImportResult {
+export function importBundle(db: DB, key: Buffer, raw: unknown, o: { by: number | null; dryRun?: boolean; keepAll?: boolean } = { by: null }): ImportResult {
   const b = BundleSchema.parse(raw);
-  const fresh = !(db.prepare('SELECT 1 FROM pilots LIMIT 1').get());
+  // keepAll: never switch anything off, even on a fresh install (the move from the beta, lib/moveBundle.ts: the
+  // install already has what it shipped with, such as the training forms, and the beta's file may not).
+  const fresh = !o.keepAll && !(db.prepare('SELECT 1 FROM pilots LIMIT 1').get());
   const res: ImportResult = { added: {}, changed: {}, switchedOff: {}, skipped: [], fresh };
   const add = (k: string) => { res.added[k] = (res.added[k] ?? 0) + 1; };
   const chg = (k: string) => { res.changed[k] = (res.changed[k] ?? 0) + 1; };

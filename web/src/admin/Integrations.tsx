@@ -212,7 +212,7 @@ function SetupSteps({ setup, c, busy, act, run }: { setup: Setup; c: Connection 
           : <div className="small col" style={{ gap: 4 }}>
               <span>In Ascent, go to Utilities, then API Management. Turn on "Enable API access" and copy the API Access ID.</span>
               <span>Then give it to IT to add to the server's secret settings. Don't paste it here or in an email.</span>
-              <details className="how"><summary>For IT</summary><span className="tiny muted">Set <code>PB_AEROSTUDIES_API_ID</code> in the server's environment, then restart the service.</span></details>
+              <details className="how"><summary>For IT</summary><span className="tiny muted">On the Windows server, in PowerShell as administrator, in <code>D:\PilotBinder\app\deploy\windows</code>: <code>.\pb.cmd aerostudies-key</code>, paste the ID (it stays hidden), press Enter. It is kept encrypted and PTR restarts by itself. Elsewhere, set <code>PB_AEROSTUDIES_API_ID</code> in the server's environment and restart.</span></details>
             </div>}
       </Step>
       <Step n={2} s={state(registered, hasId && !registered)} title="Register the binder with AeroStudies">

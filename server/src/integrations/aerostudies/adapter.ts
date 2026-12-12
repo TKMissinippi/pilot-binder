@@ -24,6 +24,7 @@
 // Assigning a course (a pilot pressing Start the course, an admin enrolling them, or the automatic next course when
 // that is switched on) and withdrawing one are the only things it changes in AeroStudies. It never creates people in
 // AeroStudies or requests tokens.
+import { settingOrSecret } from '../../config.js';
 
 export interface AeroTokens { accessToken: string; refreshToken?: string | null; expiresAt?: string | null }
 export interface AeroClient { clientId: string; clientSecret: string }
@@ -138,7 +139,7 @@ export function loadAeroConfig(): AeroConfig {
   const minutes = Number(env('PB_AEROSTUDIES_SYNC_MINUTES') ?? 2);
   const apiUrl = env('PB_AEROSTUDIES_API_URL')?.replace(/\/+$/, '');
   return {
-    apiId: env('PB_AEROSTUDIES_API_ID'),
+    apiId: env('PB_AEROSTUDIES_API_ID') ?? settingOrSecret('PB_AEROSTUDIES_API_ID')?.trim(), // secrets.pbe on the Windows server (pb.cmd aerostudies-key)
     clientId: env('PB_AEROSTUDIES_CLIENT_ID'),
     clientSecret: env('PB_AEROSTUDIES_CLIENT_SECRET'),
     baseUrl,

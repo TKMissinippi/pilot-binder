@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (moving the beta's real people and AeroStudies setup to the real server, Taiyo, 12 December)
+- **Admin tools > Training setup > Move to the real server.** On the beta, tick the people to bring (the real ones are ticked, the demo pilots are not) and download one file. On the real server, import it: you see what it brings in before anything is saved. It carries the training setup, each person's access and binder (profile, tags, records and their documents), and the AeroStudies course links and switches. The AeroStudies part is put in place by itself once the server is connected to AeroStudies. Steps: docs/MOVE-TO-SERVER.md.
+- No passwords, sign-ins or keys are in the file. People sign in again on the new server, with Microsoft or an invite.
+- **The AeroStudies API Access ID can now be given to the Windows server with one command**, `.\pb.cmd aerostudies-key`, which asks for it with the typing hidden and keeps it encrypted with the server's other secrets.
+
 ### Changed (the pilot phone app opens with less to download, Taiyo, 12 December)
 - **The pilot app's main file is less than half its old size** (312 kB, down from 732 kB; about 84 kB as it travels). The part that turns scanned pages into a PDF is now fetched on its own when the scan screen opens, instead of every time the app first loads.
 - Scanning and sending work exactly as before.

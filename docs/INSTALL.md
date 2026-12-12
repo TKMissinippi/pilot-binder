@@ -141,7 +141,7 @@ Use the `.cmd` files (`install.cmd`, `pb.cmd`), not the `.ps1` files behind them
 
 ## Admin commands on the server
 
-In PowerShell or a Command Prompt opened as administrator, in `<install folder>\app\deploy\windows` (`C:\PilotBinder\…` or `D:\PilotBinder\…`): `.\pb.cmd update [--now]`, `update-key`, `update-source`, `backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`. See [OPERATIONS.md](OPERATIONS.md).
+In PowerShell or a Command Prompt opened as administrator, in `<install folder>\app\deploy\windows` (`C:\PilotBinder\…` or `D:\PilotBinder\…`): `.\pb.cmd update [--now]`, `update-key`, `update-source`, `backup`, `verify-backup`, `restore --list`, `check-storage --write-test`, `create-admin --email … --name …`, `setup-code`, `reconfigure`, `aerostudies-key` (stores the AeroStudies API Access ID, typing hidden). See [OPERATIONS.md](OPERATIONS.md).
 
 ## Reference: doing the Microsoft 365 part by hand
 

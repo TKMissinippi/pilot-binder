@@ -1,9 +1,9 @@
 // Admin tools > Training setup: carry everything configured about training from one install to another (the beta to
 // the real binder). Export downloads one file; Import shows what the file would add or change, and takes it in only
 // when the admin says so. People, records and documents are never in the file.
-import { useState } from 'react';
-import { api } from '../api';
-import { Flash, fmtTime, useAction } from '../ui';
+import { useEffect, useState } from 'react';
+import { api, ApiError } from '../api';
+import { Flash, fmtTime, useAction, ROLE_LABEL } from '../ui';
 
 interface Summary { exportedAt: string; source: string | null; items: number; tags: number; validityRules: number; kinds: number; forms: number; reminders: number; sections: number; essential: number }
 interface Result { added: Record<string, number>; changed: Record<string, number>; switchedOff: Record<string, number>; skipped: string[]; fresh: boolean }
@@ -39,7 +39,7 @@ export function TrainingSetup() {
     <div className="col" style={{ gap: 16 }}>
       <div>
         <h1>Training setup</h1>
-        <div className="muted small">Carry your licences, certificates and training, validity rules, tags, binder layout, check forms, reminders and access levels from one PTR to another, for example from the beta to the real binder. Pilots, staff accounts, records and documents are never in the file.</div>
+        <div className="muted small">Carry your licences, certificates and training, validity rules, tags, binder layout, check forms, reminders and access levels from one PTR to another, for example from the beta to the real binder. Pilots, staff accounts, records and documents are never in this file (to bring people over, use Move to the real server below).</div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {act.err && <div className="flash err" role="alert">{act.err}</div>}
