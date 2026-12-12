@@ -687,3 +687,13 @@ details.fold-plain[open] > summary { margin-bottom: 8px; }
 .step-result .dot { flex: none; position: relative; top: 1px; }
 .step-bad { color: #B42318; }
 .step-notes { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+/* The picked box, said as a sentence beside it on the form. */
+.box-say { position: absolute; z-index: 6; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(15, 34, 51, .18); padding: 12px 14px; cursor: auto; max-height: 70vh; overflow: auto; }
+.box-say .say { font-size: 14px; line-height: 2; }
+.say-name { flex: 1 1 auto; min-width: 0; font: inherit; font-weight: 600; font-size: 15px; border: 1px solid #C9CFD8; border-radius: 8px; padding: 6px 10px; }
+.say-pick { font: inherit; color: var(--link); background: transparent; border: 0; border-bottom: 1px dashed var(--link); border-radius: 0; padding: 0 2px; cursor: pointer; max-width: 100%; }
+.say-pick:disabled { color: var(--ink); border-bottom-color: transparent; cursor: default; }
+.form-edit.list-folded { flex-direction: column; align-items: stretch; }
+.form-edit.list-folded .form-edit-pdf { order: -1; position: static; }
+.say-pick { field-sizing: content; }
+details.fold > summary .btn { white-space: nowrap; }

@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (a calmer check form editor, step 2 of 3, Taiyo, 12 December)
+- **Click a box on the form and it says what it is, right beside it**, as a sentence: "It is a line of text, filled in by the Examiner. It must be filled in. It is typed in." Each blue underlined word is a choice you can change there. The rarer checks (formats, "needed when", tick-one groups) are under **More checks**.
+- **The long list of box cards is folded away** on a form made from a PDF, and the form gets the full width. **Show every box as a list** brings the cards back (PTR remembers your choice), and **Show in the list** jumps to one box's card.
+- Forms made in the app, with no PDF, still show the list as before.
+
 ### Changed (a calmer check form editor, step 1 of 3, Taiyo, 12 December)
 - **The form's page is quieter.** Boxes on the form are thin light outlines instead of blue and orange dashed fills. Only the box you click turns blue, with its name on it.
 - **Boxes move only when you mean them to.** Clicking a box now just picks it. To drag, resize, draw, copy, paste or repeat boxes, press **Move or add boxes**, then **Done moving**. Ctrl+C and Ctrl+V still work at any time.

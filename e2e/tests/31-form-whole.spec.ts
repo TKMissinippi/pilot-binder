@@ -5,7 +5,7 @@
 // "Whole page" keep each box exactly on its place on the page; Copy and Paste and Repeat make new boxes from old
 // ones. A training captain then fills it on the page, down to page 6, signs one box in the signing window, puts the
 // same signature in a second box with one tap, and the filed form is accepted with only those two boxes signed.
-import { test, expect, ADMIN, TC, pageAs, pilotId, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, uniq, showBoxList } from '../lib';
 import { bigFormPdf } from '../../server/test/helpers/bigform';
 import type { Page } from '@playwright/test';
 
@@ -22,6 +22,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   test.setTimeout(150_000);
   const name = uniq('E2E whole form');
   const admin = await pageAs(browser, ADMIN);
+  await showBoxList(admin.page);
   const page = admin.page;
   const pid = await pilotId(admin.api, 'Alex Gauthier');
   const b = await admin.api.get(`/pilots/${pid}`);
