@@ -12,6 +12,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **A change AeroStudies says yes to but does not keep is shown as not made**, in plain words: PTR reads the pilot's documents again after each one.
 - **"Sync by itself"** (Automatic actions, off to start) makes the changes the preview ticks for you every 15 minutes, 25 at a time. It never changes anyone's e-mail or name by itself.
 - AeroStudies' guide does not show what to send for its document calls, so PTR learns the field names from AeroStudies' own answers, as it does for courses. The first Apply on the beta is what proves it.
+### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
+- **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
+
 ### Changed (tidying under the hood, Taiyo, 12 December)
 - **A few pages ask the database far fewer questions.** The Licences, certificates and training list, a binder page and a tag change each read every item's tags one item at a time (several hundred small reads); they now read them all at once. Pages were already quick, so this is headroom as the pilot list grows. Nothing looks or works differently.
 - Removed one package the server no longer used and three small pieces of code nothing called.
