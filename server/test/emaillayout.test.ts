@@ -54,6 +54,9 @@ describe('the branded email layout', () => {
     expect(r.html).toContain('src="cid:ptr-photo"');
     expect(r.html).not.toMatch(/src="https?:/);
     expect(r.html).toContain('<!--[if mso]>'); // fixed width in Outlook for Windows
+    expect(r.html).toContain('PTR Flight Operations'); // drawn into the built-in logo
+    const custom = renderEmail('s', 't', emailBrand('Acme Air', { data: Buffer.from('x'), png: true }));
+    expect(custom.html).toContain('>PTR</div>'); // set beside an uploaded logo instead
     const plain = renderEmail('s', 't', { name: 'Acme Air', logo: null, photo: null });
     expect(plain.images).toEqual([]);
     expect(plain.html).toContain('Acme Air');

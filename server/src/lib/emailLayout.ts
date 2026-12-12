@@ -19,6 +19,8 @@ export interface EmailBrand {
   name: string;
   /** The logo uploaded at setup, or the built-in one. */
   logo: { data: Buffer; png: boolean } | null;
+  /** True for the built-in logo, which has "PTR, Flight Operations" drawn under the company name. */
+  logoHasPtr?: boolean;
   /** The photo under the logo; leave out for none. */
   photo?: { data: Buffer; jpeg: boolean } | null;
 }
@@ -39,7 +41,7 @@ function builtIn() {
  *  email-sized built-in logo; and the built-in photo. */
 export function emailBrand(name: string, customLogo?: { data: Buffer; png: boolean } | null): EmailBrand {
   const b = builtIn();
-  return { name, logo: customLogo ?? (b.logo ? { data: b.logo, png: true } : null), photo: b.photo ? { data: b.photo, jpeg: true } : null };
+  return { name, logo: customLogo ?? (b.logo ? { data: b.logo, png: true } : null), logoHasPtr: !customLogo && !!b.logo, photo: b.photo ? { data: b.photo, jpeg: true } : null };
 }
 
 const C = { ink: '#121A24', muted: '#5B6573', line: '#E1E5EB', bg: '#F4F5F7', navy: '#1B2A72', accent: '#E0562B', soft: '#FFF4EF', red: '#B42318' };
@@ -144,15 +146,18 @@ export function renderEmail(subject: string, text: string, brand: EmailBrand): R
   if (photo) images.push(photo);
   const name = esc(brand.name);
   const preheader = esc(withoutSignature(text).replace(/\s+/g, ' ').replace(/^(Hello|Hi) [^,]*, ?/, '').slice(0, 110));
-  // The company logo, then "PTR, Flight Operations" beside it, as on the sign-in page.
+  // The built-in logo already has "PTR, Flight Operations" under Missinippi Airways; a logo uploaded at setup gets
+  // it beside the logo instead.
   const mark = `<td valign="middle" style="padding:0 0 0 16px;border-left:1px solid ${C.line};font-family:${FONT};">`
     + `<div style="font-size:26px;line-height:28px;font-weight:bold;letter-spacing:1px;color:${C.navy};">PTR</div>`
     + `<div style="font-size:12px;line-height:16px;color:${C.muted};">Flight Operations</div></td>`;
-  const head = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
-    + (logo
-      ? `<td valign="middle" style="padding:0 16px 0 0;"><img src="cid:${logo.cid}" width="180" alt="${name}" style="display:block;width:180px;max-width:180px;height:auto;border:0;outline:none;text-decoration:none;"></td>`
-      : `<td valign="middle" style="padding:0 16px 0 0;font-family:${FONT};font-size:20px;font-weight:bold;color:${C.navy};">${name}</td>`)
-    + `${mark}</tr></table>`;
+  const head = logo && brand.logoHasPtr
+    ? `<img src="cid:${logo.cid}" width="240" alt="${name}, PTR Flight Operations" style="display:block;width:240px;max-width:240px;height:auto;border:0;outline:none;text-decoration:none;">`
+    : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
+      + (logo
+        ? `<td valign="middle" style="padding:0 16px 0 0;"><img src="cid:${logo.cid}" width="180" alt="${name}" style="display:block;width:180px;max-width:180px;height:auto;border:0;outline:none;text-decoration:none;"></td>`
+        : `<td valign="middle" style="padding:0 16px 0 0;font-family:${FONT};font-size:20px;font-weight:bold;color:${C.navy};">${name}</td>`)
+      + `${mark}</tr></table>`;
   const html = `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
