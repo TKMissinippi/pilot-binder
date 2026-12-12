@@ -7,6 +7,7 @@ import { openDb } from '../db/db.js';
 import { seedDefaults } from '../bootstrap.js';
 import { seedDemo } from '../lib/demo.js';
 import { addSampleDocuments } from '../demo/sampleDocs.js';
+import { addSampleReading } from '../demo/sampleReading.js';
 import { makeDocuments } from '../lib/documents.js';
 import { makeStore } from '../storage/index.js';
 
@@ -21,6 +22,8 @@ if (!process.argv.includes('--no-documents')) {
   const docs = makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store: makeStore(cfg) });
   const d = await addSampleDocuments({ db, key: cfg.masterKey, docs });
   await docs.flushPending(1000);
+  const rd = await addSampleReading(db, cfg.masterKey);
+  if (rd.documents) console.log(`${rd.documents} sample Required reading documents added.`);
   console.log(`${d.documents} sample documents added (marked SAMPLE). The server reads their text in the background after it starts.`);
 }
 console.log(`Demo data ready: ${r.pilots} pilots. Sign in as admin@demo.local, chief@demo.local, tc.be20@demo.local, auditor@demo.local or pilot1..9@demo.local with password ${r.password}`);

@@ -58,9 +58,9 @@ export function App() {
   if (offline && me === undefined) return <OfflineApp retrying={retrying} onRetry={loadMe} />;
   if (me === undefined) return <div className="center-page"><div className="auth-card"><Loading error={error} /></div></div>;
   // A link from a notice (a result, the queue, a form to sign) opens that page after signing in.
-  if (me === null) return <SignIn onSignedIn={() => { loadMe(); navigate(/^\/(sent|approvals|signing)(\/|$)/.test(path) ? path : '/'); }} />;
+  if (me === null) return <SignIn onSignedIn={() => { loadMe(); navigate(/^\/(sent|approvals|signing|reading|my-reading)(\/|$)/.test(path) ? path : '/'); }} />;
   // Pilots use the phone app, a separate build served at /pilot/ (same session cookie).
-  if (me.role === 'pilot') { location.replace(/^\/sent(\/|$)/.test(path) ? `/pilot${path}` : '/pilot/'); // a result link (/sent/r12) opens the same result there
+  if (me.role === 'pilot') { location.replace(/^\/(sent|my-reading)(\/|$)/.test(path) ? `/pilot${path}` : '/pilot/'); // a result link (/sent/r12) opens the same result there
     return <div className="center-page"><div className="auth-card"><Loading>Opening your binder…</Loading></div></div>; }
   return <AdminShell me={me} onSignOut={() => void signOut(true)} />;
 }
