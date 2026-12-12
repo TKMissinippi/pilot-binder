@@ -125,7 +125,6 @@ async function scanPdf(files: BatchFiles, id: number, sha: string): Promise<PDFD
   t.unref();
   return doc;
 }
-export const forgetScan = () => { cached = null; };
 
 /** The pages of one document, copied out of the scan into a PDF of their own. */
 export async function partPdf(db: DB, files: BatchFiles, batchId: number, pages: number[]): Promise<Buffer> {

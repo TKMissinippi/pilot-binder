@@ -12,16 +12,29 @@ import { today } from '../rules/dates.js';
 
 export interface SyncChange { itemId: number; itemName: string; change: 'assigned' | 'restored' | 'archived'; }
 
+/** The "any" and "all" tags of every item, read in two queries instead of two per item (each list in tag order,
+ *  as the per-item reads gave it). */
+export function itemTagIds(db: DB) {
+  const read = (table: 'item_any_tags' | 'item_all_tags') => {
+    const m = new Map<number, number[]>();
+    for (const r of db.prepare(`SELECT item_id, tag_id FROM ${table} ORDER BY item_id, tag_id`).all() as { item_id: number; tag_id: number }[]) {
+      const a = m.get(r.item_id); if (a) a.push(r.tag_id); else m.set(r.item_id, [r.tag_id]);
+    }
+    return m;
+  };
+  const any = read('item_any_tags'), all = read('item_all_tags');
+  return { any: (itemId: number) => any.get(itemId) ?? [], all: (itemId: number) => all.get(itemId) ?? [] };
+}
+
 export function requiredItemIds(db: DB, pilotId: number, tagIdsOverride?: number[]): Set<number> {
   // Effective tags: what the pilot was given plus the positions those combine into (lib/tags.ts).
   const tagIds = effectiveTags(loadTagGraph(db), tagIdsOverride ?? directTagIds(db, pilotId));
   const items = db.prepare('SELECT id FROM training_items WHERE active = 1').all() as { id: number }[];
-  const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
-  const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
+  const tags = itemTagIds(db);
   const out = new Set<number>();
   for (const { id } of items) {
-    const any = (anyQ.all(id) as { tag_id: number }[]).map((r) => r.tag_id);
-    const all = (allQ.all(id) as { tag_id: number }[]).map((r) => r.tag_id);
+    const any = tags.any(id);
+    const all = tags.all(id);
     if (any.length + all.length === 0) continue;
     if ((any.length === 0 || any.some((t) => tagIds.has(t))) && all.every((t) => tagIds.has(t))) out.add(id);
   }
@@ -38,15 +51,14 @@ export function waitingItems(db: DB, pilotId: number, tagIdsOverride?: number[])
   const held = effectiveTags(g, tagIdsOverride ?? directTagIds(db, pilotId));
   const need = requiredItemIds(db, pilotId, tagIdsOverride);
   const items = db.prepare('SELECT id, name FROM training_items WHERE active = 1').all() as { id: number; name: string }[];
-  const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
-  const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
+  const tags = itemTagIds(db);
   const name = (id: number) => g.tags.get(id)?.name ?? '?';
   const out: WaitingItem[] = [];
   for (const it of items) {
     if (need.has(it.id)) continue;
-    const all = (allQ.all(it.id) as { tag_id: number }[]).map((r) => r.tag_id);
+    const all = tags.all(it.id);
     if (!all.some((t) => held.has(t))) continue;
-    const any = (anyQ.all(it.id) as { tag_id: number }[]).map((r) => r.tag_id);
+    const any = tags.any(it.id);
     const parts: string[] = [];
     if (any.length && !any.some((t) => held.has(t))) parts.push(any.map(name).join(' or '));
     for (const t of all) if (!held.has(t)) parts.push(name(t));
