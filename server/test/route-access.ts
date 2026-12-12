@@ -131,6 +131,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'PUT /api/reminders/:id',
     'DELETE /api/reminders/:id',
     'GET /api/reminders/emails',
+    'GET /api/reminders/emails/:id/view',
     'POST /api/reminders/run',
     'GET /api/reminders/preview',
     'GET /api/reminders/people',

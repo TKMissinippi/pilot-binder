@@ -88,6 +88,16 @@ describe('email', () => {
     expect(people.every((p: any) => p.alreadySent > 0 && p.email === null)).toBe(true);
     expect(t.mailer.sent.length).toBe(run.emailed);
     expect((await c.get('/api/reminders/emails')).status).toBe(403);
+    // "See it as the email": the logo, the photo and the layout, with the pictures in the page.
+    const view = await a.get(`/api/reminders/emails/${pilotMail.id}/view`);
+    expect(view.status).toBe(200);
+    expect(view.raw.headers['content-type']).toContain('text/html');
+    const page = view.raw.body;
+    expect(page).toContain('Wing inspection');
+    expect(page).toContain('data:image/png;base64,');
+    expect(page).not.toContain('cid:');
+    expect((await c.get(`/api/reminders/emails/${pilotMail.id}/view`)).status).toBe(403);
+    expect((await a.get('/api/reminders/emails/999999/view')).status).toBe(404);
   });
 
   it('never says an invite was emailed when it was not', async () => {

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { PDFDocument, PDFFont, PDFImage, PDFPage } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { timeZone } from '../rules/dates.js';
+import { emailBrand, type EmailBrand } from './emailLayout.js';
 
 export interface Brand { name: string; logo: { data: Buffer; png: boolean } | null }
 
@@ -25,6 +26,13 @@ export function brandFor(db: DB, dataDir?: string): Brand {
   let logo: Brand['logo'] = null;
   try { if (file) logo = { data: fs.readFileSync(file), png: file.endsWith('.png') }; } catch { logo = null; }
   return { name, logo };
+}
+
+/** The brand on emails: the company name, the logo uploaded at setup or the email-sized built-in one, and the photo. */
+export function brandForEmail(db: DB, dataDir?: string): EmailBrand {
+  const b = brandFor(db, dataDir);
+  const custom = dataDir && ['logo.png', 'logo.jpg'].some((f) => fs.existsSync(path.join(dataDir, 'branding', f)));
+  return emailBrand(b.name, custom ? b.logo : null);
 }
 
 export async function embedLogo(doc: PDFDocument, b: Brand): Promise<PDFImage | null> {

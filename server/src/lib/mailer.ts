@@ -7,6 +7,7 @@
 import nodemailer from 'nodemailer';
 import type { Config, GraphCredentials } from '../config.js';
 import { appTokenSource } from '../security/oauth.js';
+import { renderEmail, type EmailBrand } from './emailLayout.js';
 
 /** demo: the hosted beta's outbox. Messages are kept and shown in the email log, never delivered.
  *  held: the beta with real email (PB_BETA_ALLOW_EMAIL): true for an address that stays in the outbox (the made-up demo
@@ -31,8 +32,26 @@ export function betaMailer(real: Mailer): Mailer & { sent: { to: string; subject
   };
 }
 
-export function makeMailer(cfg: Config): Mailer {
-  if (cfg.graphMail) return graphMailer(cfg.graphMail.from, cfg.graphMail.graph);
+/** Where the logo and company name for the HTML part come from. Without it, emails go out as plain text only. */
+export type BrandSource = () => EmailBrand;
+
+/** The HTML part for one email, or none. A failure here never stops the email: it goes out as plain text. */
+function richPart(brand: BrandSource | undefined, subject: string, text: string) {
+  if (!brand) return null;
+  try { return renderEmail(subject, text, brand()); } catch { return null; }
+}
+
+/** One SMTP email: plain text and HTML as alternatives, the pictures attached inline (cid:) so nothing is fetched. */
+export function smtpMessage(from: string, to: string, subject: string, text: string, brand?: BrandSource) {
+  const rich = richPart(brand, subject, text);
+  return {
+    from, to, subject, text,
+    ...(rich ? { html: rich.html, attachments: rich.images.map((i) => ({ filename: i.filename, content: i.content, contentType: i.contentType, cid: i.cid, contentDisposition: 'inline' as const })) } : {}),
+  };
+}
+
+export function makeMailer(cfg: Config, brand?: BrandSource): Mailer {
+  if (cfg.graphMail) return graphMailer(cfg.graphMail.from, cfg.graphMail.graph, brand);
   if (!cfg.smtp) return { enabled: false, async send() { throw new Error('Email is not configured (PB_MAIL_FROM_GRAPH or PB_SMTP_HOST).'); } };
   const t = nodemailer.createTransport({
     host: cfg.smtp.host, port: cfg.smtp.port, secure: cfg.smtp.secure, requireTLS: !cfg.smtp.secure,
@@ -40,7 +59,7 @@ export function makeMailer(cfg: Config): Mailer {
   });
   return {
     enabled: true,
-    async send(to, subject, text) { await t.sendMail({ from: cfg.smtp!.from, to, subject, text }); },
+    async send(to, subject, text) { await t.sendMail(smtpMessage(cfg.smtp!.from, to, subject, text, brand)); },
   };
 }
 
@@ -56,14 +75,23 @@ export function memoryMailer(): Mailer & { sent: { to: string; subject: string; 
 }
 
 /** Sends as one mailbox with Graph's sendMail. Failures throw with Graph's reason; reminders retry them hourly. */
-export function graphMailer(from: string, graph: GraphCredentials): Mailer {
+export function graphMailer(from: string, graph: GraphCredentials, brand?: BrandSource): Mailer {
   const token = appTokenSource(graph, 'https://graph.microsoft.com/.default');
   const url = `${graph.graphBase.replace(/\/$/, '')}/users/${encodeURIComponent(from)}/sendMail`;
   return {
     enabled: true,
     async send(to, subject, text) {
+      // With a brand: the HTML part, its pictures attached inline (Exchange adds the plain-text alternative).
+      const rich = richPart(brand, subject, text);
       const body = JSON.stringify({
-        message: { subject, body: { contentType: 'Text', content: text }, toRecipients: [{ emailAddress: { address: to } }] },
+        message: {
+          subject, toRecipients: [{ emailAddress: { address: to } }],
+          body: rich ? { contentType: 'HTML', content: rich.html } : { contentType: 'Text', content: text },
+          ...(rich?.images.length ? { attachments: rich.images.map((i) => ({
+            '@odata.type': '#microsoft.graph.fileAttachment', name: i.filename, contentType: i.contentType,
+            contentBytes: i.content.toString('base64'), contentId: i.cid, isInline: true,
+          })) } : {}),
+        },
         saveToSentItems: false,
       });
       for (let attempt = 0; ; attempt++) {

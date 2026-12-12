@@ -22,6 +22,8 @@ import { requirementsView, reviewChanges, saveChanges, RequirementsError } from 
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
 import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
+import { brandForEmail } from '../lib/branding.js';
+import { emailPreviewHtml } from '../lib/emailLayout.js';
 import { FLEETS, SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
 import { accessOf, setAccess, fleetChoices, type Access } from '../security/access.js';
 import { makeActor, primaryRole, ROLE_RANK } from '../security/permissions.js';
@@ -805,6 +807,15 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/reminders/emails', async (req) => {
     g.allow(req, 'reminders.manage');
     return { demo: !!ctx.mailer.demo, configured: ctx.mailer.enabled, emails: emailLog(db) };
+  });
+  // One email from the log as people see it in Outlook: the logo, the photo and the layout (pictures inlined here).
+  app.get('/reminders/emails/:id/view', async (req, reply) => {
+    g.allow(req, 'reminders.manage');
+    const n = db.prepare("SELECT subject, body FROM notifications WHERE id = ? AND channel = 'email'").get(idParam(req)) as { subject: string; body: string } | undefined;
+    if (!n) throw new HttpError(404, 'No such email.');
+    reply.header('content-security-policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox");
+    reply.header('cache-control', 'no-store');
+    return reply.type('text/html; charset=utf-8').send(emailPreviewHtml(n.subject, n.body, brandForEmail(db, cfg.dataDir)));
   });
   // The same job the server runs each morning at the reminder hour. Safe to press again: nobody gets a notice twice.
   app.post('/reminders/run', async (req) => {

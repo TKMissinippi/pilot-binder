@@ -126,7 +126,8 @@ function EmailLogCard({ log, error }: { log: EmailLog | null; error: string | nu
                   <td className="small">{e.subject}{e.rule && <div className="tiny muted">{e.rule}</div>}</td>
                   <td><span className={`badge ${cls}`}>{label}</span>{e.error && <div className="tiny muted">{e.error}{e.attempts > 1 ? ` (${e.attempts} tries)` : ''}</div>}</td>
                 </tr>,
-                open === e.id && <tr key={`${e.id}-body`}><td colSpan={4}><pre className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{e.body}</pre></td></tr>,
+                open === e.id && <tr key={`${e.id}-body`}><td colSpan={4}><pre className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{e.body}</pre>
+                  <a className="btn small" style={{ marginTop: 8 }} href={`/api/reminders/emails/${e.id}/view`} target="_blank" rel="noopener">See it as the email</a></td></tr>,
               ];
             })}</tbody>
           </table>
