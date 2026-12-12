@@ -49,8 +49,9 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   await expect(admin.page.getByText(/has no fillable fields/)).toBeVisible();
   await expect(admin.page.getByRole('img', { name: 'Blank form, page 1' })).toBeVisible();
 
-  // Draw the aircraft box beside its label.
-  await admin.page.getByRole('button', { name: 'Draw a new field' }).click();
+  // Boxes are drawn and moved in moving mode. Draw the aircraft box beside its label.
+  await admin.page.getByRole('button', { name: 'Move or add boxes' }).click();
+  await admin.page.getByRole('button', { name: 'Draw a new box' }).click();
   await expect(admin.page.getByText('Drag on the form')).toBeVisible();
   await dragOn(admin.page, [0.30, 0.215], [0.62, 0.240]);
   const f1 = admin.page.getByRole('group', { name: /^Field 1:/ });
@@ -58,7 +59,7 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   await f1.getByLabel('Label').fill('Aircraft');
   await f1.getByRole('checkbox', { name: 'Required' }).check();
   // Draw the signature box, then make it the examiner's signature.
-  await admin.page.getByRole('button', { name: 'Draw a new field' }).click();
+  await admin.page.getByRole('button', { name: 'Draw a new box' }).click();
   await dragOn(admin.page, [0.30, 0.64], [0.62, 0.72]);
   const f2 = admin.page.getByRole('group', { name: /^Field 2:/ });
   await f2.getByLabel('Label').fill('Examiner signature');

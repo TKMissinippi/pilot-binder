@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (a calmer check form editor, step 1 of 3, Taiyo, 12 December)
+- **The form's page is quieter.** Boxes on the form are thin light outlines instead of blue and orange dashed fills. Only the box you click turns blue, with its name on it.
+- **Boxes move only when you mean them to.** Clicking a box now just picks it. To drag, resize, draw, copy, paste or repeat boxes, press **Move or add boxes**, then **Done moving**. Ctrl+C and Ctrl+V still work at any time.
+- **Fewer buttons at the top.** Try it out moves up beside Save and Publish. Upload a new edition, Retire and Delete draft are under **More**.
+- **Who signs and who sees it is one line** ("Signed by Examiner (Admin, Chief Pilot or Training Captain). Seen by Admin and Training Captain."). Press **Change who signs** to open the steps.
+- **The page-by-page check stays out of the way once every page is ready.** It shows one line, with "Show each page" to open the list. A page that needs you is shown in amber, not red.
+- Nothing about what a form saves, checks or files has changed.
+
 ### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
 - **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
 

@@ -114,6 +114,8 @@ function Editor({ id }: { id: number }) {
   const [sel, setSel] = useState<string | null>(null);
   // Drawing a box on the form: for an existing field (its key) or a new one ('new').
   const [drawFor, setDrawFor] = useState<string | null>(null);
+  // Boxes move only in moving mode: otherwise a click on the form just picks a box, so nothing shifts by accident.
+  const [moving, setMoving] = useState(false);
   const [flash, setFlash] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search);
     if (!q.has('new')) return null;
@@ -181,7 +183,7 @@ function Editor({ id }: { id: number }) {
   });
   rowAct.current = {
     select: (k) => setSel(k), change: setField, move,
-    place: (k) => { setSel(k); setDrawFor(k); },
+    place: (k) => { setSel(k); setDrawFor(k); setMoving(true); },
     remove: (k) => setDraft((d) => d && { ...d, fields: d.fields.filter((x) => x.key !== k) }),
   };
   const labelOf = new Map(draft.fields.map((f) => [f.key, f.label]));
@@ -301,6 +303,21 @@ function Editor({ id }: { id: number }) {
     if (r) { setFlash(`New edition read: ${r.fields.length} fields on ${r.pdf?.pages.length ?? 1} page${r.pdf?.pages.length === 1 ? '' : 's'}. Names and settings you gave fields that are still there were kept. Go through the page-by-page check, then publish.`); t.reload(); }
   }
   const itemsList = items.data?.filter((i) => i.active) ?? [];
+  const pageChecks = <ol className="page-checks">{checks.map((c) => (
+            <li key={c.page} className={c.state === 'ok' ? 'done' : 'todo'} data-state={c.state} aria-label={`Page ${c.page + 1}`}>
+              <b>Page {c.page + 1}</b>
+              <span className={c.state === 'ok' ? 'small muted' : 'badge b-due30'}>{c.state === 'ok' ? 'Ready' : c.state === 'open' ? `${c.open.length} not set up` : c.state === 'empty' ? 'No boxes' : 'Not read'}</span>
+              <span className="small say">{c.say}</span>
+              <button className="btn small" onClick={() => { setGoto({ page: c.page, n: Date.now() }); setListPage(c.page); }}>Show page</button>
+              {c.state === 'open' && <>
+                <button className="btn small primary" onClick={() => reviewOpen(c)}>Review the {c.open.length} box{c.open.length === 1 ? '' : 'es'}</button>
+                <button className="btn small" title="Headings, shaded bands and other boxes nobody writes in" onClick={() => { setFound(null); setReview(c.page, (r) => ({ ...r, dismissed: [...(r.dismissed ?? []), ...c.open.map((b) => dismissalOf(b.place))] })); }}>{c.open.length === 1 ? 'It is not an answer box' : 'They are not answer boxes'}</button>
+              </>}
+              {c.state === 'empty' && <button className="btn small" onClick={() => setReview(c.page, (r) => ({ ...r, ok: true }))}>Nothing to fill in on this page</button>}
+              {c.state === 'unread' && <button className="btn small" onClick={() => setReview(c.page, (r) => ({ ...r, ok: true }))}>I checked this page by eye</button>}
+              {c.state === 'ok' && (c.confirmed || !!draft.review.pages?.[String(c.page)]?.dismissed?.length) && <button className="btn link small" onClick={() => setReview(c.page, () => ({}))}>Undo my decision</button>}
+            </li>
+  ))}</ol>;
   return (
     <>
       <button className="btn link" onClick={() => navigate('/forms')}>‹ All check forms</button>
@@ -310,14 +327,21 @@ function Editor({ id }: { id: number }) {
         <div className="row between">
           <div className="col" style={{ gap: 4 }}>
             <h1>{tpl.name}</h1>
-            <div className="small muted">{statusText(tpl)}{tpl.pdf ? ` · made from ${tpl.pdf.filename}` : ' · made in the app'}</div>
+            <div className="small muted">{statusText(tpl)}{tpl.pdf ? ` · made from ${tpl.pdf.filename}` : ' · made in the app'}{tpl.pdf && checks.length > 0 && !todo.length ? ` · ${checks.length === 1 ? 'The page is' : `All ${checks.length} pages`} ready` : ''}</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
+            {tpl.pdf && <button className="btn" disabled={!draft.fields.some((f) => f.place)} onClick={() => setTrying(true)}>Try it out</button>}
             <button className="btn" disabled={busy || !dirty} onClick={save}>Save changes</button>
             {tpl.status !== 'retired' && <button className="btn primary" disabled={busy || dirty || todo.length > 0 || (!!tpl.version && !tpl.changed)} title={dirty ? 'Save first' : todo.length ? `Settle ${pageList(todo.map((c) => c.page))} in the page-by-page check first` : undefined} onClick={() => (tpl.version ? setPublishing(true) : void publish())}>{tpl.version ? `Publish version ${tpl.version + 1}` : 'Publish'}</button>}
-            {tpl.status === 'retired' ? <button className="btn" disabled={busy} onClick={() => act('restore')}>Bring back</button>
-              : tpl.version ? <button className="btn danger" disabled={busy} onClick={() => act('retire')}>Retire</button>
-              : <button className="btn danger" disabled={busy} onClick={remove}>Delete draft</button>}
+            <details className="more-menu">
+              <summary className="btn" role="button" aria-label="More">More ▾</summary>
+              <div className="more-menu-list" role="menu">
+                {tpl.pdf && <label className="btn" role="menuitem" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>}
+                {tpl.status === 'retired' ? <button className="btn" role="menuitem" disabled={busy} onClick={() => act('restore')}>Bring back</button>
+                  : tpl.version ? <button className="btn danger" role="menuitem" disabled={busy} onClick={() => act('retire')}>Retire</button>
+                  : <button className="btn danger" role="menuitem" disabled={busy} onClick={remove}>Delete draft</button>}
+              </div>
+            </details>
           </div>
         </div>
         {dirty && <div className="small" role="status">Unsaved changes.</div>}
@@ -332,7 +356,13 @@ function Editor({ id }: { id: number }) {
       </section>
 
       <section className="card col" aria-label="Sign-off steps">
-        <h2>Sign-off steps and who sees it</h2>
+        <details className="fold" open={!draft.workflow || undefined}>
+        <summary>
+          <span className="col grow" style={{ gap: 2 }}><h2>Who signs it and who sees it</h2>
+            {draft.workflow && <span className="small muted">{workflowSays(draft.workflow, tags.data ?? [], people.data ?? [])}</span>}</span>
+          <span className="btn small fold-open">Change who signs</span><span className="btn small fold-close">Close</span>
+        </summary>
+        <div className="col" style={{ marginTop: 12 }}>
         {!draft.workflow ? (
           <div className="row between">
             <span className="small">One step: any examiner fills and signs it, and the pilot may sign on the same tablet. Completed forms are seen by whoever sees the pilot's documents. (This form was set up before sign-off steps.)</span>
@@ -342,31 +372,19 @@ function Editor({ id }: { id: number }) {
           <StepsEditor wf={draft.workflow} tags={tags.data ?? []} people={(people.data ?? []).filter((p) => p.role !== 'pilot' && p.status !== 'disabled')}
             onChange={(workflow) => setDraft({ ...draft, workflow, fields: draft.fields.map((f) => (!isOffice(f) && (f.step ?? 0) >= workflow.steps.length ? { ...f, step: workflow.steps.length - 1 } : f)) })} />
         )}
+        </div>
+        </details>
       </section>
 
       {tpl.pdf && (
         <section className="card col" aria-label="Page-by-page check">
           <div className="row between">
             <h2>Page-by-page check</h2>
-            <span className={`badge ${todo.length ? 'b-expired' : 'b-current'}`} role="status">{todo.length ? `${todo.length} of ${checks.length} page${checks.length === 1 ? '' : 's'} not ready` : `All ${checks.length} page${checks.length === 1 ? '' : 's'} ready`}</span>
+            <span className={todo.length ? 'badge b-due30' : 'small muted'} role="status">{todo.length ? `${todo.length} of ${checks.length} page${checks.length === 1 ? '' : 's'} not ready` : `All ${checks.length} page${checks.length === 1 ? '' : 's'} ready`}</span>
           </div>
-          <p className="small muted" style={{ margin: 0 }}>Every page of the PDF is read twice: its fillable fields, and the boxes, lines and tick boxes the page itself shows. A box seen on the page that is not set up is listed here, so nothing is left out without you knowing. The form can be published only when every page is ready.</p>
+          {todo.length > 0 && <p className="small muted" style={{ margin: 0 }}>Every page of the PDF is read twice: its fillable fields, and the boxes, lines and tick boxes the page itself shows. A box seen on the page that is not set up is listed here, so nothing is left out without you knowing. The form can be published only when every page is ready.</p>}
           {tpl.soft && <div className="flash warn" role="note">The pages of this PDF ({pageList(tpl.soft.pages)}) are pictures at about {tpl.soft.dpi} dots per inch, so the form looks soft on screen and in the filed copy (sharp is {SOFT_DPI} or more). The app shows them as sharp as the file allows. For a crisp form, save it as a PDF straight from the original document (Word: Save as PDF), not from a scan or a picture, and upload it as a new edition.</div>}
-          <ol className="page-checks">{checks.map((c) => (
-            <li key={c.page} className={c.state === 'ok' ? 'done' : 'todo'} data-state={c.state} aria-label={`Page ${c.page + 1}`}>
-              <b>Page {c.page + 1}</b>
-              <span className={`badge ${c.state === 'ok' ? 'b-current' : 'b-expired'}`}>{c.state === 'ok' ? 'Ready' : c.state === 'open' ? `${c.open.length} not set up` : c.state === 'empty' ? 'No boxes' : 'Not read'}</span>
-              <span className="small say">{c.say}</span>
-              <button className="btn small" onClick={() => { setGoto({ page: c.page, n: Date.now() }); setListPage(c.page); }}>Show page</button>
-              {c.state === 'open' && <>
-                <button className="btn small primary" onClick={() => reviewOpen(c)}>Review the {c.open.length} box{c.open.length === 1 ? '' : 'es'}</button>
-                <button className="btn small" title="Headings, shaded bands and other boxes nobody writes in" onClick={() => { setFound(null); setReview(c.page, (r) => ({ ...r, dismissed: [...(r.dismissed ?? []), ...c.open.map((b) => dismissalOf(b.place))] })); }}>{c.open.length === 1 ? 'It is not an answer box' : 'They are not answer boxes'}</button>
-              </>}
-              {c.state === 'empty' && <button className="btn small" onClick={() => setReview(c.page, (r) => ({ ...r, ok: true }))}>Nothing to fill in on this page</button>}
-              {c.state === 'unread' && <button className="btn small" onClick={() => setReview(c.page, (r) => ({ ...r, ok: true }))}>I checked this page by eye</button>}
-              {c.state === 'ok' && (c.confirmed || !!draft.review.pages?.[String(c.page)]?.dismissed?.length) && <button className="btn link small" onClick={() => setReview(c.page, () => ({}))}>Undo my decision</button>}
-            </li>
-          ))}</ol>
+          {todo.length > 0 ? pageChecks : <details className="fold-plain"><summary className="small">Show each page</summary>{pageChecks}</details>}
         </section>
       )}
       <div className="form-edit">
@@ -414,25 +432,32 @@ function Editor({ id }: { id: number }) {
         {tpl.pdf && (
           <section className="card col form-edit-pdf">
             <div className="row between"><h2>The form</h2>
-              <button className="btn small" disabled={!draft.fields.some((f) => f.place)} onClick={() => setTrying(true)}>Try it out</button>
-              <label className="btn small" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>
+              {!moving && <button className="btn small" onClick={() => setMoving(true)}>Move or add boxes</button>}
             </div>
-            <div className="row" style={{ gap: 8 }}>
-              {drawFor ? <>
-                <span className="small" role="status"><b>Drag on the form</b> to draw the box for {drawFor === 'new' ? 'a new field' : `“${draft.fields.find((f) => f.key === drawFor)?.label}”`}, or click to put a one-line box there.</span>
-                <button className="btn small" onClick={() => setDrawFor(null)}>Cancel</button>
-              </> : <>
-                <button className="btn small" onClick={() => setDrawFor('new')}>Draw a new field</button>
-                <button className="btn small" disabled={finding || busy} onClick={() => void find()}>{finding ? 'Looking…' : 'Find the answer boxes'}</button>
-              </>}
-            </div>
-            <div className="row" style={{ gap: 6 }} role="toolbar" aria-label="Copy and repeat boxes">
-              <button className="btn small" disabled={!selField?.place} title="Ctrl+C" onClick={() => { setClip(selField); setFlash(`Copied “${selField!.label}”.`); }}>Copy box</button>
-              <button className="btn small" disabled={!clip?.place} title="Ctrl+V: a new box with the same kind, rules and size" onClick={paste}>Paste</button>
-              <button className="btn small" disabled={!clip || !selField || clip.key === selField.key} title="Ctrl+Shift+V: gives the selected box the kind and rules of the copied one; its name and place stay" onClick={pasteSettings}>Paste settings only</button>
-              <button className="btn small" disabled={!selField?.place} aria-expanded={!!repeat} onClick={() => setRepeat(repeat ? null : { n: 4, dir: 'across', gap: 0 })}>Repeat…</button>
-              <span className="tiny muted grow">{selField ? <>Selected: <b>{selField.label}</b></> : 'Click a box to select it.'}{clip ? <> · Copied: {clip.label}</> : null}</span>
-            </div>
+            {moving && (
+              <div className="move-bar col" role="toolbar" aria-label="Moving boxes">
+                <div className="row between" style={{ gap: 8 }}>
+                  <b className="small">Moving boxes</b>
+                  <button className="btn small primary" onClick={() => { setMoving(false); setDrawFor(null); setRepeat(null); }}>Done moving</button>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  {drawFor ? <>
+                    <span className="small" role="status"><b>Drag on the form</b> to draw the box for {drawFor === 'new' ? 'a new field' : `“${draft.fields.find((f) => f.key === drawFor)?.label}”`}, or click to put a one-line box there.</span>
+                    <button className="btn small" onClick={() => setDrawFor(null)}>Cancel</button>
+                  </> : <>
+                    <button className="btn small" onClick={() => setDrawFor('new')}>Draw a new box</button>
+                    <button className="btn small" disabled={finding || busy} onClick={() => void find()}>{finding ? 'Looking…' : 'Find the answer boxes'}</button>
+                  </>}
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="btn small" disabled={!selField?.place} title="Ctrl+C" onClick={() => { setClip(selField); setFlash(`Copied “${selField!.label}”.`); }}>Copy box</button>
+                  <button className="btn small" disabled={!clip?.place} title="Ctrl+V: a new box with the same kind, rules and size" onClick={paste}>Paste</button>
+                  <button className="btn small" disabled={!clip || !selField || clip.key === selField.key} title="Ctrl+Shift+V: gives the selected box the kind and rules of the copied one; its name and place stay" onClick={pasteSettings}>Paste settings only</button>
+                  <button className="btn small" disabled={!selField?.place} aria-expanded={!!repeat} onClick={() => setRepeat(repeat ? null : { n: 4, dir: 'across', gap: 0 })}>Repeat…</button>
+                </div>
+                <span className="tiny">{selField ? <>Picked: <b>{selField.label}</b>. Drag it, drag its corner to resize it, or use the arrow keys.</> : 'Click a box to pick it, then drag it.'}{clip ? <> · Copied: {clip.label}</> : null}</span>
+              </div>
+            )}
             {repeat && selField?.place && (
               <div className="row found" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }} role="group" aria-label="Repeat the selected box">
                 <label className="field" style={{ width: 90 }}><span>More boxes</span><input type="number" min={1} max={60} value={repeat.n} onChange={(e) => setRepeat({ ...repeat, n: Math.max(1, Math.min(60, Number(e.target.value) || 1)) })} /></label>
@@ -443,12 +468,12 @@ function Editor({ id }: { id: number }) {
                 <span className="tiny muted" style={{ flexBasis: '100%' }}>Each new box is the same size, kind and rules as “{selField.label}”, evenly spaced, and named in step (Session 1, Session 2, …).</span>
               </div>
             )}
-            <FormPreview id={id} stamp={tpl.updatedAt ?? ''} pages={tpl.pdf.pages} fields={draft.fields} sel={sel} drawFor={drawFor} onDrawn={drawn} onCancelDraw={() => setDrawFor(null)}
+            <FormPreview id={id} moving={moving} stamp={tpl.updatedAt ?? ''} pages={tpl.pdf.pages} fields={draft.fields} sel={sel} drawFor={drawFor} onDrawn={drawn} onCancelDraw={() => setDrawFor(null)}
               found={found ? found.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, place: f.place, keep: found.keep.has(f.key) })) : []} onToggleFound={toggleFound}
               onPlace={(k, place) => setField(k, { place })}
               goto={goto} onPageShown={(pg) => { setViewPage(pg); if (listPage !== 'all' && shownPage !== 'all') setListPage(pg); }}
               onSelect={(k, scroll = true) => { setSel(k); if (scroll) setTimeout(() => document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); }} />
-            <div className="tiny muted">Zoom with − and +, Ctrl and the mouse wheel, or a pinch; “Whole page” shows all of it, and you can scroll around when zoomed in. Boxes show where each answer is printed; click one to find its field. Every box can be dragged, resized from its corner, or moved with the arrow keys (Shift: 10 points, Alt: resize). Use “Try it out” to fill it in as an examiner would before you publish.</div>
+            <div className="tiny muted">{moving ? 'Zoom with − and +, Ctrl and the mouse wheel, or a pinch. Shift with an arrow key moves 10 points; Alt with an arrow key resizes.' : 'Click a box to see its settings. To move a box, press “Move or add boxes”.'}</div>
           </section>
         )}
       </div>
@@ -636,15 +661,16 @@ interface BoxActions {
   move: (e: React.PointerEvent) => void; end: () => void;
 }
 /** One field's box on the form in the editor: dragged to move, resized from its corner. */
-const PreviewBox = memo(function PreviewBox({ f, on, scale, pageH, act }: { f: FormField; on: boolean; scale: number; pageH: number; act: BoxActions }) {
+const PreviewBox = memo(function PreviewBox({ f, on, scale, pageH, act, moving }: { f: FormField; on: boolean; scale: number; pageH: number; act: BoxActions; moving: boolean }) {
+  const canMove = moving && movable(f);
   return (
-    <button type="button" className={`form-box ${f.type} ${on ? 'on' : ''} ${movable(f) ? 'movable' : ''}`}
-      title={movable(f) ? `${f.label}: drag to move, drag the corner to resize` : `${f.label}: a fillable field in the PDF, so its place comes from the PDF`}
+    <button type="button" className={`form-box ${f.type} ${on ? 'on' : ''} ${canMove ? 'movable' : ''}`}
+      title={canMove ? `${f.label}: drag to move, drag the corner to resize` : f.label}
       aria-label={`Place of ${f.label}`} style={boxAt(f.place!, scale, pageH)}
       onClick={() => act.click(f)} onKeyDown={(e) => act.key(e, f)}
       onPointerDown={(e) => act.start(e, f, 'move')} onPointerMove={act.move} onPointerUp={act.end} onPointerCancel={act.end}>
-      {movable(f) && on && <span className="form-box-label">{f.label}</span>}
-      {movable(f) && <span className="form-box-handle" aria-hidden="true" onPointerDown={(e) => act.start(e, f, 'size')} onPointerMove={act.move} onPointerUp={act.end} onPointerCancel={act.end} />}
+      {on && <span className="form-box-label">{f.label}</span>}
+      {canMove && <span className="form-box-handle" aria-hidden="true" onPointerDown={(e) => act.start(e, f, 'size')} onPointerMove={act.move} onPointerUp={act.end} onPointerCancel={act.end} />}
     </button>
   );
 });
@@ -655,8 +681,8 @@ const movable = (_f: FormField) => true;
 
 /** The blank form drawn with pdf.js, with a box over each field's place. Boxes the app prints into can be dragged,
  *  resized from their corner (or moved with the arrow keys; Shift for bigger steps, Alt to resize), and new ones drawn. */
-function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace, found, onToggleFound, goto, onPageShown }: {
-  goto?: { page: number; n: number } | null; onPageShown?: (page: number) => void;
+function FormPreview({ moving = false, id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace, found, onToggleFound, goto, onPageShown }: {
+  goto?: { page: number; n: number } | null; onPageShown?: (page: number) => void; moving?: boolean;
   id: number; stamp: string; pages: { w: number; h: number }[]; fields: FormField[]; sel: string | null; onSelect: (k: string, scroll?: boolean) => void;
   drawFor: string | null; onDrawn: (p: Place) => void; onCancelDraw: () => void; onPlace: (key: string, p: Place) => void;
   found: { key: string; label: string; type: FormField['type']; place: Place; keep: boolean }[]; onToggleFound: (key: string) => void;
@@ -772,7 +798,7 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn
   // Screen to PDF points (PDF y runs up from the bottom of the page).
   const pt = (e: React.PointerEvent) => { const b = box.current!.getBoundingClientRect(); return { x: (e.clientX - b.left) / scale, y: size.h - (e.clientY - b.top) / scale }; };
   const startDrag = (e: React.PointerEvent, f: FormField, mode: 'move' | 'size') => {
-    if (!movable(f) || drawFor) return;
+    if (!moving || !movable(f) || drawFor) return;
     // With a finger, only the selected box moves: a swipe that starts on any other box scrolls the form (on a page
     // covered in boxes there is little else to start a swipe on), and a tap selects it.
     if (e.pointerType !== 'mouse' && sel !== f.key) return;
@@ -795,7 +821,7 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn
   const endDrag = () => { drag.current = null; };
   const keyMove = (e: React.KeyboardEvent, f: FormField) => {
     const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-    const d = dirs[e.key]; if (!d || !movable(f)) return;
+    const d = dirs[e.key]; if (!d || !moving || !movable(f)) return;
     e.preventDefault();
     const k = e.shiftKey ? 10 : 1; const o = f.place!;
     onPlace(f.key, fit(e.altKey ? { ...o, w: o.w + d[0] * k, h: o.h - d[1] * k, y: o.y + d[1] * k } : { ...o, x: o.x + d[0] * k, y: o.y + d[1] * k }));
@@ -831,7 +857,7 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn
       <div ref={scroller} className="form-preview-scroll" style={{ maxHeight: viewH() + 2 }} onPointerDown={panDown} onPointerMove={panMove} onPointerUp={panUp} onPointerCancel={panUp}>
       <div ref={box} className="form-preview" style={{ width: size && scale ? size.w * scale : '100%', height: size && scale ? size.h * scale : 400 }}>
         <canvas ref={canvas} aria-label={`Blank form, page ${page + 1}`} role="img" />
-        {scale > 0 && onPage.map((f) => <PreviewBox key={f.key} f={f} on={sel === f.key} scale={scale} pageH={size.h} act={boxFns} />)}
+        {scale > 0 && onPage.map((f) => <PreviewBox key={f.key} f={f} on={sel === f.key} scale={scale} pageH={size.h} act={boxFns} moving={moving} />)}
         {scale > 0 && found.filter((f) => f.place.page === page).map((f) => (
           <button key={`found-${f.key}`} type="button" className={`form-box found-box ${f.type} ${f.keep ? 'keep' : 'drop'}`} aria-pressed={f.keep}
             title={`${f.label}: ${f.keep ? 'will be added (click to leave out)' : 'left out (click to add)'}`} aria-label={`Found: ${f.label}`} style={at(f.place)}
@@ -846,6 +872,22 @@ function FormPreview({ id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn
       </div>
     </div>
   );
+}
+
+/** "Admin, Chief Pilot or Training Captain": who a step or the view list names, in words. */
+function whoSays(who: Who, roles: [string, string][], tags: TagInfo[], people: Person[], or: 'or' | 'and'): string {
+  const names = [
+    ...roles.filter(([r]) => who.roles.includes(r)).map(([, l]) => l),
+    ...who.tags.map((id) => `people tagged ${tags.find((x) => x.id === id)?.name ?? id}`),
+    ...who.users.map((id) => people.find((x) => x.id === id)?.name ?? `person ${id}`),
+  ];
+  return names.length <= 1 ? names[0] ?? 'nobody yet' : `${names.slice(0, -1).join(', ')} ${or} ${names[names.length - 1]}`;
+}
+/** The sign-off steps and who sees the form, as one line: shown while the steps are folded away. */
+export function workflowSays(wf: Workflow, tags: TagInfo[], people: Person[]): string {
+  const steps = wf.steps.map((st) => `${st.name} (${st.who.candidate ? 'the pilot, in their app' : st.who.outside ? 'an outside person' : whoSays(st.who, SIGN_ROLES, tags, people, 'or')})`);
+  const seen = whoSays({ ...wf.view, roles: ['admin', ...wf.view.roles.filter((r) => r !== 'admin')] }, [['admin', 'Admin'], ...VIEW_ROLES], tags, people, 'and');
+  return `Signed by ${steps.join(', then ')}. Seen by ${seen}.`;
 }
 
 /** The form's steps in order, who signs each, who sees completed forms, and the safety rules. */

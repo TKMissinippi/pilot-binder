@@ -74,7 +74,8 @@ test('a flat PDF form: the app finds its answer boxes, the admin keeps the right
   expect(saved.find((f) => f.label === 'Landing – Pass')).toMatchObject({ type: 'checkbox', place: { x: 260, y: 550, w: 40, h: 20 } });
   expect(saved.every((f) => !('why' in f))).toBe(true);
 
-  // Looking again offers only the two left out.
+  // Looking again offers only the two left out (in moving mode, with drawing and copying boxes).
+  await admin.page.getByRole('button', { name: 'Move or add boxes' }).click();
   await admin.page.getByRole('button', { name: 'Find the answer boxes' }).click();
   const again = admin.page.getByRole('region', { name: 'Answer boxes found on the form' });
   await expect(again.getByText('2 answer boxes found')).toBeVisible({ timeout: 30_000 });
