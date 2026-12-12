@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Sent } from './api';
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
 import { navigate, usePath } from './router';
-import { Loading, errText } from './ui';
+import { Loading, errText, BrandLockup } from './ui';
 import { syncPush } from './push';
 import { StatusScreen } from './screens/Status';
 import { ItemScreen } from './screens/Item';
@@ -73,7 +73,7 @@ function App() {
   const split = useMedia('(min-width: 1000px)');
 
   if (!me || !binder) {
-    return <div className="boot"><img className="boot-logo" src="/pilot/missinippi-logo-600.png" alt="Missinippi Airways" />{error ? <Loading error={error} onRetry={() => void load()} /> : <Loading />}</div>;
+    return <div className="boot"><BrandLockup className="boot-logo" />{error ? <Loading error={error} onRetry={() => void load()} /> : <Loading />}</div>;
   }
 
   const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/me') ? 'me' : 'status';
@@ -112,7 +112,7 @@ function App() {
   return (
     <div className="app">
       <nav className="tabs" aria-label="Main">
-        <img className="rail-logo" src="/pilot/missinippi-mark-128.png" alt="" />
+        <img className="rail-logo" src="/pilot/missinippi-mark-128.png" alt="" /><b className="rail-ptr" aria-hidden="true">PTR</b>
         <Tab on={tab === 'status'} to="/" icon="status" label="Status" />
         <Tab on={tab === 'scan'} to="/scan" icon="scan" label="Scan" />
         <Tab on={tab === 'alerts'} to="/alerts" icon="alerts" label="Reminders" badge={me.unread} />

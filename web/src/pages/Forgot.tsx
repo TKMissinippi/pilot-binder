@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { useAction, useLoad } from '../ui';
+import { useAction, useLoad, BrandLockup } from '../ui';
 
 type Cfg = { local: boolean; microsoft: boolean; forgot: 'email' | 'beta' | 'off'; microsoftReset: string };
 
@@ -22,7 +22,7 @@ export function Forgot() {
   return (
     <div className="center-page">
       <div className="auth-card">
-        <div className="col" style={{ alignItems: 'center', gap: 6 }}><img src="/missinippi-logo.png" alt="Missinippi Airways" style={{ width: '100%', maxWidth: 300, height: 'auto' }} /></div>
+        <BrandLockup style={{ maxWidth: 320, margin: '0 auto 4px' }} />
         <h1 style={{ fontSize: 22 }}>Reset your password</h1>
         {err && <div className="flash err" role="alert">{err}</div>}
         {off && <p className="small" style={{ margin: 0 }}>Ask Flight Ops to send you a reset link.</p>}

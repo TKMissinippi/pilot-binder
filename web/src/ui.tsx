@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
 import { ApiError, type Status } from './api';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -119,3 +119,14 @@ export const FIELD_LABEL: Record<string, string> = {
   phone: 'mobile phone', email: 'personal email', address: 'home address', emergencyName: 'emergency contact', emergencyPhone: 'emergency phone', passportNumber: 'passport number', name: 'name',
 };
 export const fieldLabel = (k: string) => FIELD_LABEL[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase();
+
+/** The Missinippi Airways logo with "PTR, Flight Operations" set under the name, as on emails. Built from the logo and
+ *  live text (not one picture), so PTR stays sharp and readable at any size; very small, only PTR shows. */
+export function BrandLockup({ className, style }: { className?: string; style?: CSSProperties }) {
+  return (
+    <div className={`lockup${className ? ` ${className}` : ''}`} style={style} role="img" aria-label="Missinippi Airways, PTR Flight Operations">
+      <img src="/missinippi-logo.png" alt="" />
+      <div className="lockup-ptr" aria-hidden="true"><b>PTR</b><span>Flight Operations</span></div>
+    </div>
+  );
+}

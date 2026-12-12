@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { useAction, useLoad } from '../ui';
+import { useAction, useLoad, BrandLockup } from '../ui';
 import { navigate } from '../router';
 import { MicrosoftLine } from './Forgot';
 
@@ -57,7 +57,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="center-page">
       <div className="auth-card">
-        <div className="col" style={{ alignItems: 'center', gap: 6 }}><img src="/missinippi-logo.png" alt="Missinippi Airways" style={{ width: '100%', maxWidth: 300, height: 'auto' }} /><h1 style={{ fontSize: 20 }}>PTR</h1><div className="muted small">Flight Operations</div></div>
+        <BrandLockup style={{ maxWidth: 320, margin: '0 auto 4px' }} /><h1 className="sr">Sign in to PTR</h1>
         {err && <div className="flash err" role="alert">{err}</div>}
 
         {step === 'password' && (
