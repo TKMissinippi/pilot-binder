@@ -656,3 +656,13 @@ table.list tr.section-row td { background: #F8F9FB; font-weight: 600; font-size:
   .settings.aero.in-section .set-title { display: flex; flex-direction: column; gap: 6px; } .settings.aero.in-section .set-title .aero-status { justify-content: flex-start; }
   .setup-step { padding: 14px 16px; }
 }
+
+/* AeroStudies > Keep in step */
+.step-group { font-size: 15px; font-weight: 600; margin: 10px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.step-table tr.on td { background: var(--info-bg, #eef4ff); }
+.step-table td:first-child input { width: 18px; height: 18px; }
+.step-results.has-bad { border-left: 4px solid #D92D20; }
+.step-result { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.step-result .dot { flex: none; position: relative; top: 1px; }
+.step-bad { color: #B42318; }
+.step-notes { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }

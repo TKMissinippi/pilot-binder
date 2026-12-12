@@ -22,6 +22,7 @@ import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
 import { checkEnrolments, autoAssign } from './enrolments.js';
 import { courseReminders } from './assignments.js';
+import { autoKeepInStep } from './keepInStep.js';
 import { itemsToFile, planFor, firstCourse, baseName, needFor } from './links.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
@@ -33,6 +34,7 @@ export interface ConnectionRow {
   created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; cursor: string | null;
   last_event_at: string | null; last_event_shape: string | null; events_count: number;
   auto_assign?: number; tokens_json?: string | null; tokens_at?: string | null;
+  keep_in_step?: number; step_at?: string | null; step_note?: string | null;
 }
 
 export class AeroSetupError extends Error { statusCode = 400; }
@@ -242,6 +244,11 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     // Courses the binder enrolled people in, checked one by one.
     filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
     const assigned = await autoAssign(d, currentConnection(db)!);
+    // Keep in step by itself (off unless an admin switched it on): accounts and licence dates, every 15 minutes.
+    await autoKeepInStep(d).catch((e) => {
+      if (e instanceof AeroError && e.expired) throw e;
+      db.prepare('UPDATE lms_connections SET step_note = ? WHERE id = ?').run(`Sync with AeroStudies did not run: ${(e as Error).message}`.slice(0, 1000), c.id);
+    });
     // AeroStudies' tokens left, for the page: after anything was assigned, and otherwise every half hour.
     const seenTokens = (currentConnection(db) ?? c).tokens_at;
     if (assigned || !seenTokens || Date.parse(seenTokens) < Date.now() - 30 * 60_000) {
