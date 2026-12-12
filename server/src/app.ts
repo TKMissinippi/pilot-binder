@@ -197,8 +197,11 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   const pilotDir = opts.pilotDir ?? path.resolve(here, '../../pilot/dist');
   const hasWeb = fs.existsSync(path.join(webDir, 'index.html'));
   const hasPilot = fs.existsSync(path.join(pilotDir, 'index.html'));
-  if (hasWeb) await app.register(fstatic, { root: webDir, wildcard: false, index: ['index.html'] });
-  if (hasPilot) await app.register(fstatic, { root: pilotDir, prefix: '/pilot/', wildcard: false, index: ['index.html'], decorateReply: !hasWeb });
+  // The build leaves a compressed copy (.br) beside each text file (scripts/precompress.mjs). A browser that asks
+  // for it gets the small copy and unpacks it to the same file; any other gets the file as before.
+  const compressed = { preCompressed: true, globIgnore: ['**/*.br'] };
+  if (hasWeb) await app.register(fstatic, { root: webDir, wildcard: false, index: ['index.html'], ...compressed });
+  if (hasPilot) await app.register(fstatic, { root: pilotDir, prefix: '/pilot/', wildcard: false, index: ['index.html'], decorateReply: !hasWeb, ...compressed });
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(404).send({ error: 'Not found' });
     if (hasPilot && (req.url === '/pilot' || req.url.startsWith('/pilot/'))) return reply.sendFile('index.html', pilotDir);

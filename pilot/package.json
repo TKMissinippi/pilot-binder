@@ -6,7 +6,7 @@
   "description": "The pilots' phone app (installable web app), served by the server at /pilot/",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p . && vite build",
+    "build": "tsc --noEmit -p . && vite build && node ../scripts/precompress.mjs dist",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "e2e": "vite build && tsx e2e/run.ts"
