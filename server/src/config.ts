@@ -74,6 +74,8 @@ function env(name: string): string | undefined {
   const v = process.env[name] ?? secrets[name];
   return v === undefined || v === '' ? undefined : v;
 }
+/** A setting from the environment, or else from secrets.pbe (read by the last loadConfig). */
+export const settingOrSecret = (name: string) => env(name);
 function required(name: string): string {
   const v = env(name);
   if (!v) throw new Error(`${name} must be set.`);

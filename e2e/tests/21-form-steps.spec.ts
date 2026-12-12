@@ -29,6 +29,7 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'two step.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
   const steps = admin.page.getByRole('region', { name: 'Sign-off steps' });
+  await steps.getByText('Change who signs').click();
   await steps.getByRole('button', { name: 'Add a step' }).click();
   const step2 = steps.getByRole('group', { name: 'Step 2' });
   await expect(step2.getByRole('textbox')).toHaveValue('Chief Pilot countersign');
