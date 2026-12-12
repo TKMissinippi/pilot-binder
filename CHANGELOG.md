@@ -12,6 +12,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **A change AeroStudies says yes to but does not keep is shown as not made**, in plain words: PTR reads the pilot's documents again after each one.
 - **"Sync by itself"** (Automatic actions, off to start) makes the changes the preview ticks for you every 15 minutes, 25 at a time. It never changes anyone's e-mail or name by itself.
 - AeroStudies' guide does not show what to send for its document calls, so PTR learns the field names from AeroStudies' own answers, as it does for courses. The first Apply on the beta is what proves it.
+### Changed (the app's files download smaller, Taiyo, 12 December)
+- **PTR's own files now travel compressed, so the app opens and updates faster, most of all on a phone or a slow connection.** A device used to download about 5 MB each time a new version came out; it is now about 1.5 MB. The pilot phone app's first download drops from about 2.5 MB to under 0.7 MB.
+- Nothing looks or works differently: the browser unpacks each file to exactly what it got before. A browser that does not ask for compressed files gets them as before.
+- For IT: the build writes a `.br` copy beside each built file (`scripts/precompress.mjs`) and the server sends it to browsers that accept Brotli. Answers from the API, documents and pictures are not compressed.
 
 ### Changed (emails now carry the Missinippi logo and a photo, Taiyo, 12 December)
 - **Every email PTR sends now looks like it comes from Missinippi Airways**: the Missinippi logo with "PTR, Flight Operations" set under it, a photo of the tail under the northern lights (picked by Taiyo), the subject as a heading, and a short footer. This covers reminders and the daily summary, approval notices, sent-back notices, new accounts, password resets, signing invitations, codes and the nightly check.
