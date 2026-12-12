@@ -4,6 +4,22 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+## 0.2.0 (12 December 2026)
+
+The first full release for the real server: everything built and tried on the beta so far. In short:
+
+- **Moving to the real server**: Admin tools > Training setup > Move to the real server carries the real people (their access, binders, records and documents) and the AeroStudies settings from the beta in one file. No passwords or keys travel. Steps: docs/MOVE-TO-SERVER.md.
+- **The 12 pilot training forms (11.7 to 11.19)** come with a new install, ready to fill in on an iPad or phone, and print correctly on the filed PDF.
+- **AeroStudies**: online courses (start, assign, remind, file the certificate), the redesigned Online courses page and AeroStudies settings, and Sync with AeroStudies (accounts and licence, medical and passport dates entered once). The API Access ID goes in with `.\pb.cmd aerostudies-key`.
+- **Required reading**: pilots read and sign documents, with a trail for audits.
+- **Branded emails** with the Missinippi logo, the **PTR logo** across the app and on the phone's home screen.
+- **Offline forms** that open and save on an iPad with no signal, and send when the signal comes back.
+- **Expiry reports**, Library Check items, binder section separator sheets for back-scanning, PCC forms with split day-month-year dates, and a calmer check form editor.
+- **Faster**: the app's files travel compressed, and the phone app opens with less to download.
+- Every change, with details: the section below.
+
+## Before 0.2.0 (everything in this release, in detail)
+
 ### Added (Required reading: pilots read and sign documents, with a trail, Taiyo, 12 December)
 - **A new "Required reading" page** lets the chief pilot or an admin upload a PDF (a bulletin, an SOP change, a manual), choose who must read it (by role or tag), set how many days they have (14 to start) and publish it. Pilots are told in the app and by e-mail, and reminded before and after the due date.
 - **Pilots read it in the app, page by page.** The sign button stays locked until every page has been on screen. Then they sign with their finger under "I, (name), have read and understood (title) (rev) and will follow it." Reference manuals can be opened any time with nothing to sign. The new Library tab on the phone holds both.
