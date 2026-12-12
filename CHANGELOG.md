@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (emails now carry the Missinippi logo and a photo, Taiyo, 12 December)
+- **Every email PTR sends now looks like it comes from Missinippi Airways**: the Missinippi logo with "PTR, Flight Operations" set under it, a photo of the tail under the northern lights (picked by Taiyo), the subject as a heading, and a short footer. This covers reminders and the daily summary, approval notices, sent-back notices, new accounts, password resets, signing invitations, codes and the nightly check.
+- **Easier to read**: lists of items become a tidy list, "Overdue" stands out in red, a reason for sending something back is set apart in a box, and links become a button with the address underneath to copy.
+- **Works in Outlook and Microsoft 365**: the pictures travel inside the email, so Outlook shows them without asking to download pictures. The plain-text wording is unchanged and still goes out for mail apps that do not show pictures.
+- If a company logo was uploaded in setup, emails use that logo.
+- **Reminders, Email log has "See it as the email"**, so you can check what people get, also on the beta.
 ### Fixed (offline forms would not open with no signal, Taiyo, 11 December)
 - **With no signal the app opened as a blank page, so the forms saved on the iPad could not be reached.** The iPad kept the page but not the app's own files behind it, unless each screen had happened to be opened since the last update. Now the first visit with signal stores the whole app on the iPad, and each new version is stored whole before it replaces the old one.
 - **Offline forms now says whether this iPad is ready.** Under "Save forms on this iPad" it reads "This iPad is ready" once the app is stored. If it is not, a red note says so and what to do, both there and after saving, instead of "Saved" with no warning.
