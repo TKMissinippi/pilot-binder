@@ -15,7 +15,7 @@ import {
 } from 'pdf-lib';
 import type { FieldDef } from './forms.js';
 import { boxText, partName } from './formRules.js';
-import { dropDangling } from './formPdf.js';
+import { dropDangling, plainAppearances } from './formPdf.js';
 
 export const META_FIELD = 'PTR_FORM';
 /** Boxes a form without its own date or result question gets on the extra page, so those come back too. */
@@ -44,6 +44,7 @@ export async function fillablePdf(o: {
   if (o.original) {
     const src = await PDFDocument.load(o.original, { updateMetadata: false });
     const form = src.getForm();
+    plainAppearances(form);
     const pages = src.getPages();
     for (const f of form.getFields()) {
       if (!(f instanceof PDFSignature)) continue;

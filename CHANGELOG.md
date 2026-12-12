@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (answers missing from the filed training forms, found adding the training forms, 12 December)
+- **On some fillable PDFs, every answer was left off the filed form and listed on the signing record page instead.** Some PDF editors save each box's font in a coded way (for example the new 11.x pilot training forms). PTR could not read it, so it could not write in the boxes. It now reads those boxes properly, and the answers are printed on the form where they belong. The offline form for the iPad had the same problem and is fixed too. Nothing changes for forms that already worked.
+
 ### Added (PTR and AeroStudies synced: accounts and licence dates entered once, Taiyo, 12 December)
 - **A new "Sync with AeroStudies" section on AeroStudies training** shows what is different between PTR and AeroStudies, as a preview. Nothing is sent to AeroStudies until you tick the changes and press Apply. Each change is checked again with AeroStudies at the moment you press it.
 - **Accounts:** a pilot with no AeroStudies account gets one, made from their PTR name and sign-in e-mail. PTR looks the e-mail up first, so an account already in AeroStudies is linked, never made twice. An offboarded pilot's account is suspended, and the suspension comes off if they are reinstated. Nobody is ever archived or deleted in AeroStudies. A new sign-in e-mail (the coming @missinippiair.ca addresses) or name can be put on their AeroStudies account too, but only when you tick it, because the e-mail is how they sign in there.
