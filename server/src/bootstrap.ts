@@ -18,6 +18,7 @@ import { makeScanner } from './lib/scan.js';
 import { makeBatchFiles } from './lib/backscan.js';
 import path from 'node:path';
 import { setTimeZone } from './rules/dates.js';
+import { brandForEmail } from './lib/branding.js';
 import type { DocumentStore } from './storage/types.js';
 
 /** Tags every install needs, plus default reminder rules and check forms. Safe to run on every start. */
@@ -36,13 +37,14 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
   seedDefaults(db);
   afterRestore(db, cfg.dataDir); // the first start after a full restore (does nothing otherwise)
   const store = over.store ?? makeStore(cfg);
+  const brand = () => brandForEmail(db, cfg.dataDir); // read per email, so a logo uploaded later is used
   return {
     cfg, db, key: cfg.masterKey,
     docs: makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store }),
     batches: makeBatchFiles(cfg.dataDir, cfg.masterKey),
     policy: makePolicy(db),
     // The beta sends no real email, unless PB_BETA_ALLOW_EMAIL is on: then real people's invites go out for real.
-    mailer: over.mailer ?? (cfg.beta ? (cfg.beta.email ? betaMailer(makeMailer(cfg)) : demoOutbox()) : makeMailer(cfg)),
+    mailer: over.mailer ?? (cfg.beta ? (cfg.beta.email ? betaMailer(makeMailer(cfg, brand)) : demoOutbox()) : makeMailer(cfg, brand)),
     scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),
     entra: cfg.entra && cfg.authModes.includes('entra') ? makeEntra(cfg.entra, cfg.masterKey, { selectAccount: cfg.authModes.includes('local') }) : undefined,
   };

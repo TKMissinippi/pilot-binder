@@ -31,6 +31,7 @@ import {
 import { sendTestEmail, getMailTest } from './mailtest.js';
 import { makeScanner } from '../lib/scan.js';
 import { VERSION } from '../version.js';
+import { brandForEmail } from '../lib/branding.js';
 
 export interface SetupDeps {
   configDir: string;
@@ -512,9 +513,10 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     const { to } = z.object({ to: z.string().trim().email() }).parse(req.body);
     const mail = answers().mail;
     const m = m365();
+    const brand = () => brandForEmail(db, deps.dataDir);
     let mailer;
-    if (mail?.mode === 'graph' && mail.from && m.storage && m.tenantId) mailer = graphMailer(mail.from, creds(m.tenantId, m.storage, 'PB_GRAPH_CLIENT_SECRET'));
-    else if (mail?.mode === 'smtp' && mail.smtpHost) mailer = makeMailer({ smtp: { host: mail.smtpHost, port: mail.smtpPort ?? 587, secure: !!mail.smtpSecure, user: mail.smtpUser, pass: readSecrets(key, secretsPath()).PB_SMTP_PASS, from: mail.smtpFrom || mail.smtpUser || 'PTR <no-reply@localhost>' } } as Config);
+    if (mail?.mode === 'graph' && mail.from && m.storage && m.tenantId) mailer = graphMailer(mail.from, creds(m.tenantId, m.storage, 'PB_GRAPH_CLIENT_SECRET'), brand);
+    else if (mail?.mode === 'smtp' && mail.smtpHost) mailer = makeMailer({ smtp: { host: mail.smtpHost, port: mail.smtpPort ?? 587, secure: !!mail.smtpSecure, user: mail.smtpUser, pass: readSecrets(key, secretsPath()).PB_SMTP_PASS, from: mail.smtpFrom || mail.smtpUser || 'PTR <no-reply@localhost>' } } as Config, brand);
     else throw bad('Save the email settings first.');
     const t = await sendTestEmail(db, mailer, to, getCompany(db) ?? 'PTR');
     return t;
