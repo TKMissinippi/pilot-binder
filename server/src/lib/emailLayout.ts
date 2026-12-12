@@ -144,9 +144,15 @@ export function renderEmail(subject: string, text: string, brand: EmailBrand): R
   if (photo) images.push(photo);
   const name = esc(brand.name);
   const preheader = esc(withoutSignature(text).replace(/\s+/g, ' ').replace(/^(Hello|Hi) [^,]*, ?/, '').slice(0, 110));
-  const head = logo
-    ? `<img src="cid:${logo.cid}" width="200" alt="${name}" style="display:block;width:200px;max-width:200px;height:auto;border:0;outline:none;text-decoration:none;">`
-    : `<span style="font-family:${FONT};font-size:20px;font-weight:bold;color:${C.navy};">${name}</span>`;
+  // The company logo, then "PTR, Flight Operations" beside it, as on the sign-in page.
+  const mark = `<td valign="middle" style="padding:0 0 0 16px;border-left:1px solid ${C.line};font-family:${FONT};">`
+    + `<div style="font-size:26px;line-height:28px;font-weight:bold;letter-spacing:1px;color:${C.navy};">PTR</div>`
+    + `<div style="font-size:12px;line-height:16px;color:${C.muted};">Flight Operations</div></td>`;
+  const head = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
+    + (logo
+      ? `<td valign="middle" style="padding:0 16px 0 0;"><img src="cid:${logo.cid}" width="180" alt="${name}" style="display:block;width:180px;max-width:180px;height:auto;border:0;outline:none;text-decoration:none;"></td>`
+      : `<td valign="middle" style="padding:0 16px 0 0;font-family:${FONT};font-size:20px;font-weight:bold;color:${C.navy};">${name}</td>`)
+    + `${mark}</tr></table>`;
   const html = `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -179,7 +185,7 @@ ${blocksOf(text).map(blockHtml).join('\n')}
 </table>
 </td></tr>
 <tr><td class="pad" bgcolor="#F9FAFB" style="padding:16px 32px;background:#F9FAFB;border-top:1px solid ${C.line};font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">
-<b style="color:${C.ink};">${name}</b> &middot; PTR, pilot training records<br>
+<b style="color:${C.ink};">${name}</b> &middot; PTR, Flight Operations<br>
 This email was sent automatically by PTR. For questions, contact Flight Ops.
 </td></tr>
 </table>
