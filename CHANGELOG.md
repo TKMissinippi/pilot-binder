@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (the secrets check would have flagged the training forms, 12 December)
+- The automatic check for passwords and keys committed by mistake read the names of the boxes on the training forms (such as "misc_escape_manoeuvre_vmc_gpws_ses_2") as keys. It now lets those names through, and still catches real keys. Nothing changes in the app.
+
 ### Fixed (answers missing from the filed training forms, found adding the training forms, 12 December)
 - **On some fillable PDFs, every answer was left off the filed form and listed on the signing record page instead.** Some PDF editors save each box's font in a coded way (for example the new 11.x pilot training forms). PTR could not read it, so it could not write in the boxes. It now reads those boxes properly, and the answers are printed on the form where they belong. The offline form for the iPad had the same problem and is fixed too. Nothing changes for forms that already worked.
 
