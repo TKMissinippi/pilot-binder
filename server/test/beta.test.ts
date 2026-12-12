@@ -126,6 +126,19 @@ describe('hosted beta', () => {
     expect(r.body).toContain('admin@demo.local');
   });
 
+  it('lets a phone fetch the home-screen icons and manifests without the code', async () => {
+    const { app } = await beta();
+    for (const base of ['', '/pilot']) {
+      for (const f of ['/manifest.webmanifest', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/favicon.ico']) {
+        const r = await app.inject({ method: 'GET', url: base + f });
+        expect(r.headers.location, base + f).toBeUndefined();
+        expect(r.statusCode, base + f).not.toBe(401);
+      }
+    }
+    // Anything else in the app folders still needs the code.
+    expect((await app.inject({ method: 'GET', url: '/pilot/sw.js' })).statusCode).toBe(302);
+  });
+
   it('an invite link opened without the code keeps its token through the code step', async () => {
     const { app } = await beta();
     // /welcome#token: the server only sees /welcome, and sends the visitor to the access page.
