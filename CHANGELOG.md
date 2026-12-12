@@ -7,6 +7,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
 - **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
 
+### Changed (the pilot phone app opens with less to download, Taiyo, 12 December)
+- **The pilot app's main file is less than half its old size** (312 kB, down from 732 kB; about 84 kB as it travels). The part that turns scanned pages into a PDF is now fetched on its own when the scan screen opens, instead of every time the app first loads.
+- Scanning and sending work exactly as before.
+
 ### Changed (the app's files download smaller, Taiyo, 12 December)
 - **PTR's own files now travel compressed, so the app opens and updates faster, most of all on a phone or a slow connection.** A device used to download about 5 MB each time a new version came out; it is now about 1.5 MB. The pilot phone app's first download drops from about 2.5 MB to under 0.7 MB.
 - Nothing looks or works differently: the browser unpacks each file to exactly what it got before. A browser that does not ask for compressed files gets them as before.

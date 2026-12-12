@@ -1,5 +1,4 @@
 // Browser side of the scanner: decoding photos, running the page finder, straightening and making the PDF.
-import { PDFDocument } from 'pdf-lib';
 import { enhance, insetQuad, outputSize, warp, type Quad } from './geometry';
 import { detectDocument, refineQuad } from './detect';
 
@@ -104,8 +103,14 @@ export async function makePage(p: Photo, q: Quad, clean: boolean): Promise<Page>
   return { id: Math.random().toString(36).slice(2), blob, url: URL.createObjectURL(blob), w, h };
 }
 
+// The PDF maker is more than half of the app's size and only the scanner's last step needs it, so it is fetched
+// apart from the rest: when the scan screen opens (warmPdfMaker), ready well before Send.
+const pdfLib = () => import('pdf-lib');
+export const warmPdfMaker = () => { void pdfLib().catch(() => { /* fetched again when the PDF is made */ }); };
+
 /** All pages, in order, as one PDF. Each page keeps its shape, with the long side at 11 inches. */
 export async function pagesToPdf(pages: Page[]): Promise<Blob> {
+  const { PDFDocument } = await pdfLib();
   const pdf = await PDFDocument.create();
   pdf.setProducer('PTR scanner'); pdf.setCreator('PTR');
   for (const pg of pages) {
