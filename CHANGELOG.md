@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
+- **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
+
 ### Changed (Online courses made easier to read, Taiyo, 12 December)
 - **The four number boxes on Online courses are now the filters.** The second row of filter buttons is gone. "Withdrawn or not filed" is a link under the list.
 - **Each row starts with one coloured label that says how long**: "6 days late", "5 days left", "No deadline" or "Finished", with the date under it. Then the pilot, the course, the item it renews, how far along they are, and Remind now and Change.
