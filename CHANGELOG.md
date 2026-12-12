@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (moving the beta's real people and AeroStudies setup to the real server, Taiyo, 12 December)
+- **Admin tools > Training setup > Move to the real server.** On the beta, tick the people to bring (the real ones are ticked, the demo pilots are not) and download one file. On the real server, import it: you see what it brings in before anything is saved. It carries the training setup, each person's access and binder (profile, tags, records and their documents), and the AeroStudies course links and switches. The AeroStudies part is put in place by itself once the server is connected to AeroStudies. Steps: docs/MOVE-TO-SERVER.md.
+- No passwords, sign-ins or keys are in the file. People sign in again on the new server, with Microsoft or an invite.
+- **The AeroStudies API Access ID can now be given to the Windows server with one command**, `.\pb.cmd aerostudies-key`, which asks for it with the typing hidden and keeps it encrypted with the server's other secrets.
+- **A new install now comes with the 12 pilot training forms (11.7 to 11.19)** ready to fill in, beside the ones it had.
+
 ### Changed (the PTR logo on the app itself, Taiyo, 12 December)
 - **The sign-in page, the admin menu, setup and the pilot app now show the Missinippi Airways logo with "PTR, Flight Operations" set under it**, the same as on emails. PTR is real text, so it stays sharp at any size; where the logo is small (the phone menu bar, the pilot app's header) only PTR shows under the name.
 - On the iPad, the pilot app's side bar shows PTR under the loon mark.
@@ -21,6 +27,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **A change AeroStudies says yes to but does not keep is shown as not made**, in plain words: PTR reads the pilot's documents again after each one.
 - **"Sync by itself"** (Automatic actions, off to start) makes the changes the preview ticks for you every 15 minutes, 25 at a time. It never changes anyone's e-mail or name by itself.
 - AeroStudies' guide does not show what to send for its document calls, so PTR learns the field names from AeroStudies' own answers, as it does for courses. The first Apply on the beta is what proves it.
+
 ### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
 - **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
 

@@ -26,6 +26,7 @@
 // what an admin ticked in its preview (or the automatic changes, when that switch is on): creating a pilot's account,
 // suspending or unsuspending it, changing its e-mail or name, and putting licence, medical and passport dates in its
 // Documents. It never archives or deletes anyone, and never requests tokens.
+import { settingOrSecret } from '../../config.js';
 
 export interface AeroTokens { accessToken: string; refreshToken?: string | null; expiresAt?: string | null }
 export interface AeroClient { clientId: string; clientSecret: string }
@@ -186,7 +187,7 @@ export function loadAeroConfig(): AeroConfig {
   const minutes = Number(env('PB_AEROSTUDIES_SYNC_MINUTES') ?? 2);
   const apiUrl = env('PB_AEROSTUDIES_API_URL')?.replace(/\/+$/, '');
   return {
-    apiId: env('PB_AEROSTUDIES_API_ID'),
+    apiId: env('PB_AEROSTUDIES_API_ID') ?? settingOrSecret('PB_AEROSTUDIES_API_ID')?.trim(), // secrets.pbe on the Windows server (pb.cmd aerostudies-key)
     clientId: env('PB_AEROSTUDIES_CLIENT_ID'),
     clientSecret: env('PB_AEROSTUDIES_CLIENT_SECRET'),
     baseUrl,

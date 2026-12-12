@@ -124,6 +124,10 @@ describe('the training setup file', () => {
     expect(count(prod, 'SELECT COUNT(*) n FROM training_items WHERE active = 1')).toBe(b.items.length);
     expect(count(prod, 'SELECT COUNT(*) n FROM training_items WHERE essential = 1')).toBe(b.items.filter((i) => i.essential).length);
     expect(count(prod, 'SELECT COUNT(*) n FROM users') + count(prod, 'SELECT COUNT(*) n FROM pilots') + count(prod, 'SELECT COUNT(*) n FROM records')).toBe(0);
+    // The 12 pilot training forms (11.7 to 11.19) come with it, ready to fill in.
+    const forms = (prod.prepare("SELECT name FROM form_templates WHERE status = 'published' AND name LIKE '11.%'").all() as { name: string }[]).map((f) => f.name);
+    expect(forms).toHaveLength(12);
+    expect(forms).toEqual(expect.arrayContaining(['11.16 Pilot Competency Check Report', '11.13 De-Icing Training Checklist']));
   });
 });
 
