@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (Online courses made easier to read, Taiyo, 12 December)
+- **The four number boxes on Online courses are now the filters.** The second row of filter buttons is gone. "Withdrawn or not filed" is a link under the list.
+- **Each row starts with one coloured label that says how long**: "6 days late", "5 days left", "No deadline" or "Finished", with the date under it. Then the pilot, the course, the item it renews, how far along they are, and Remind now and Change.
+- **The second tab is now "Courses you can assign"** and lists only the items that have an AeroStudies course, with who needs it and who is doing it now. Items with no course are one line with a button to AeroStudies training, where courses are linked.
+- **Assign a course asks "Which course?"** instead of "Which qualification?". The reminders are one sentence with the usual choices already made ("told now, reminded 14, 7 and 1 days before, then every 3 days if it goes late"), with Change reminders to open the choices.
+- **In the pilot app, a course's label says how long** ("3 days late", "5 days left") instead of "Late" or "Due soon". On the course itself the deadline and the Start button come first, then one line on what happens next.
+- Nothing about how courses are assigned, when they are due or who is reminded has changed.
 ### Changed (AeroStudies training page made easier to find your way around, Taiyo, 11 December)
 - **The AeroStudies training page is now split into sections, like Admin settings**: Overview, Courses, People, Automatic actions, What came in and Connection. Each section in the list says in red or amber when it needs you.
 - **Overview lists only what needs you**, such as a person in AeroStudies not matched to a pilot, a finished course with no binder item, an item with no first-time course, a new course version or a certificate that could not be filed. Each one has a button that goes straight to the fix. Below it are four numbers and the automatic actions in one sentence.

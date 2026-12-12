@@ -21,9 +21,7 @@ const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 const plusDays = (n: number) => { const d = new Date(`${todayIso()}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** "14, 7 and 1" as numbers, biggest first. */
 const readDays = (s: string) => [...new Set((s.match(/\d+/g) ?? []).map(Number).filter((n) => n <= 365))].sort((a, b) => b - a);
-const dueWords = (a: Assigned) => (a.daysLeft == null ? '' : a.daysLeft < 0 ? `${days(-a.daysLeft)} late` : a.daysLeft === 0 ? 'today' : `in ${days(a.daysLeft)}`);
-const STATUS: Record<Assigned['status'], [string, string]> = { late: ['Late', 'b-expired'], soon: ['Due soon', 'b-due30'], ontime: ['On time', 'b-on_file'], nodate: ['No deadline', 'b-on_file'], finished: ['Finished', 'b-current'], withdrawn: ['Withdrawn', 'b-on_file'], failed: ['Could not file', 'b-expired'] };
-type Filter = 'open' | 'late' | 'soon' | 'notstarted' | 'finished' | 'stopped';
+type Filter = 'open' | 'late' | 'soon' | 'finished' | 'stopped';
 const closed = (a: Assigned) => a.status === 'finished' || a.status === 'withdrawn' || a.status === 'failed';
 
 /** One AeroStudies course, as a blue pill: the same look wherever a course is named. */
@@ -44,15 +42,23 @@ function CoursePlan({ i }: { i: Item }) {
   );
 }
 
-/** Online courses: the AeroStudies courses the office has assigned, their deadlines and progress, and which binder
- *  items have a course at all. */
+/** When a course is due, as one coloured label: "6 days late", "5 days left", "Finished". */
+function DueBadge({ a }: { a: Assigned }) {
+  if (a.status === 'finished') return <span className="badge b-current">Finished</span>;
+  if (a.status === 'withdrawn') return <span className="badge b-on_file">Withdrawn</span>;
+  if (a.status === 'failed') return <span className="badge b-expired">Could not file</span>;
+  if (a.daysLeft == null) return <span className="badge b-on_file">No deadline</span>;
+  const text = a.daysLeft < 0 ? `${days(-a.daysLeft)} late` : a.daysLeft === 0 ? 'Due today' : `${days(a.daysLeft)} left`;
+  return <span className={`badge ${a.status === 'late' ? 'b-expired' : a.status === 'soon' ? 'b-due30' : 'b-on_file'}`}>{text}</span>;
+}
+
+/** Online courses: who has an AeroStudies course to do and when it is due, and the courses that can be assigned. */
 export function Courses({ path, onChange }: { path: string; onChange?: () => void }) {
   const d = useLoad(() => api.get<Data>('/integrations/aerostudies/assignments'));
   const tab = path.startsWith('/courses/qualifications') ? 'items' : 'assigned';
   const [flash, setFlash] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('open');
   const [q, setQ] = useState('');
-  const [which, setWhich] = useState<'all' | 'with' | 'without'>('all');
   const [assign, setAssign] = useState<{ itemId: number | null } | null>(null);
   const [change, setChange] = useState<Assigned | null>(null);
   const { busy, err, run } = useAction();
@@ -62,20 +68,24 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
   const open = assigned.filter((a) => !closed(a));
   const sets: Record<Filter, Assigned[]> = {
     open, late: open.filter((a) => a.status === 'late'), soon: open.filter((a) => a.status === 'soon'),
-    notstarted: open.filter((a) => a.percent === 0), finished: assigned.filter((a) => a.status === 'finished'),
+    finished: assigned.filter((a) => a.status === 'finished'),
     stopped: assigned.filter((a) => a.status === 'withdrawn' || a.status === 'failed'),
   };
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
   const rows = sets[filter].filter((a) => has(`${a.pilot} ${a.course} ${a.item}`));
   const linked = items.filter((i) => i.courses.length > 0);
-  const shownItems = (which === 'with' ? linked : which === 'without' ? items.filter((i) => !i.courses.length) : items).filter((i) => has(`${i.name} ${i.section} ${i.courses.map((k) => k.name).join(' ')}`));
+  const shownItems = linked.filter((i) => has(`${i.name} ${i.section} ${i.courses.map((k) => k.name).join(' ')}`));
   const remind = async (a: Assigned) => { const r = await run(() => api.post(`/integrations/aerostudies/enrolments/${a.id}/remind`)); if (r !== undefined) { setFlash(`${a.pilot} was reminded about ${a.course}.`); reload(); } };
+  const TITLE: Record<Filter, string> = { open: 'Everyone with a course to do', late: 'Late', soon: `Due in the next ${defaults.soonDays} days`, finished: 'Finished in the last 30 days', stopped: 'Withdrawn or not filed' };
+  const tile = (k: Filter, label: string, color?: string) => (
+    <button className={`kpi${filter === k ? ' sel' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}><b style={{ color: sets[k].length ? color : undefined }}>{sets[k].length}</b><span className="small">{label}</span></button>
+  );
 
   return (
     <>
       <div className="row between">
-        <div><h1>Online courses</h1><div className="muted small">AeroStudies courses you have assigned: who has what, when it is due, and how far along they are.</div></div>
+        <div><h1>Online courses</h1><div className="muted small">Who has an AeroStudies course to do, and when it is due.</div></div>
         <button className="btn primary" disabled={!connected || !linked.length} onClick={() => setAssign({ itemId: null })}>Assign a course</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
@@ -83,81 +93,81 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
       {!connected && <div className="flash warn"><span>{d.data.status === 'needs_reauth' ? 'AeroStudies needs to be approved again before courses can be assigned.' : 'AeroStudies is not connected yet, so courses cannot be assigned from here.'}</span><button className="btn small" onClick={() => navigate('/integrations')}>AeroStudies training</button></div>}
       {connected && !linked.length && <div className="flash warn"><span>No binder item has an AeroStudies course yet. Link the courses first.</span><button className="btn small" onClick={() => navigate('/integrations/courses')}>Link courses</button></div>}
       <div className="seg" style={{ alignSelf: 'flex-start' }} role="group" aria-label="View">
-        <button aria-pressed={tab === 'assigned'} onClick={() => { setQ(''); navigate('/courses'); }}>Assigned courses</button>
-        <button aria-pressed={tab === 'items'} onClick={() => { setQ(''); navigate('/courses/qualifications'); }}>Which qualifications have a course</button>
+        <button aria-pressed={tab === 'assigned'} onClick={() => { setQ(''); navigate('/courses'); }}>Who has a course</button>
+        <button aria-pressed={tab === 'items'} onClick={() => { setQ(''); navigate('/courses/qualifications'); }}>Courses you can assign ({linked.length})</button>
       </div>
 
       {tab === 'assigned' && <>
-        <div className="kpis">
-          <button className={`kpi${filter === 'late' ? ' sel' : ''}`} onClick={() => setFilter('late')}><b style={{ color: sets.late.length ? 'var(--bad)' : undefined }}>{sets.late.length}</b><span className="small">Late</span></button>
-          <button className={`kpi${filter === 'soon' ? ' sel' : ''}`} onClick={() => setFilter('soon')}><b style={{ color: sets.soon.length ? 'var(--warn)' : undefined }}>{sets.soon.length}</b><span className="small">Due in the next {defaults.soonDays} days</span></button>
-          <button className={`kpi${filter === 'open' ? ' sel' : ''}`} onClick={() => setFilter('open')}><b>{open.length}</b><span className="small">Open in all</span></button>
-          <button className={`kpi${filter === 'finished' ? ' sel' : ''}`} onClick={() => setFilter('finished')}><b style={{ color: sets.finished.length ? 'var(--ok)' : undefined }}>{sets.finished.length}</b><span className="small">Finished in the last 30 days</span></button>
+        <div className="kpis" role="group" aria-label="Show">
+          {tile('late', 'Late', 'var(--bad)')}
+          {tile('soon', `Due in the next ${defaults.soonDays} days`, 'var(--warn)')}
+          {tile('open', 'To do in all')}
+          {tile('finished', 'Finished in the last 30 days', 'var(--ok)')}
         </div>
         <section className="card col">
           <div className="row between">
-            <div className="chips">
-              {([['open', 'All open'], ['late', 'Late'], ['soon', 'Due soon'], ['notstarted', 'Not started'], ['finished', 'Finished'], ['stopped', 'Withdrawn or not filed']] as [Filter, string][]).map(([k, label]) => (
-                <button key={k} className={`chip${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} ({sets[k].length})</button>
-              ))}
-            </div>
+            <h2 style={{ margin: 0 }}>{TITLE[filter]} <span className="muted">({sets[filter].length})</span></h2>
             <input type="search" className="inline-input" aria-label="Search pilot or course" placeholder="Search pilot or course" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
           </div>
-          {rows.length === 0 ? <div className="small muted">{assigned.length === 0 ? 'Nothing is assigned yet. Press Assign a course to give a course to one pilot or several, with a deadline.' : 'Nothing here.'}</div> : (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="list stack-narrow" data-testid="assigned-courses">
-                <thead><tr><th>Pilot</th><th>Course</th><th>Due by</th><th>Progress</th><th>Status</th><th /></tr></thead>
-                <tbody>{rows.map((a) => (
-                  <tr key={a.id}>
-                    <td><button className="btn link" style={{ fontWeight: 600, textAlign: 'left' }} onClick={() => navigate(`/pilots/${a.pilotId}`)}>{a.pilot}</button></td>
-                    <td>{a.course}<div className="tiny muted">For: {a.item}</div></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{closed(a) && a.status !== 'finished' ? <span className="muted small">—</span> : a.status === 'finished' ? <>{fmt(a.finishedOn)}<div className="tiny muted">finished</div></> : a.dueOn ? <>{fmt(a.dueOn)}<div className={a.status === 'late' ? 'tiny late-text' : 'tiny muted'}>{dueWords(a)}</div></> : <span className="muted small">None set</span>}</td>
-                    <td><div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><div className="course-bar" role="img" aria-label={`${a.percent}% done`}><i style={{ width: `${a.percent}%` }} /></div><span className="small">{a.percent}%</span></div></td>
-                    <td>
-                      <span className={`badge ${STATUS[a.status][1]}`}>{STATUS[a.status][0]}{!closed(a) && a.percent === 0 ? ', not started' : ''}</span>
-                      <div className="tiny muted" style={{ marginTop: 4 }}>
-                        {a.status === 'finished' ? (a.inQueue ? 'The certificate is in the approval queue.' : 'The certificate is in the binder.') : a.status === 'withdrawn' ? 'Withdrawn: the pilot no longer has this course.' : a.status === 'failed' ? 'Finished, but the certificate could not be filed. See What came in on the AeroStudies training page.'
-                          : <>{a.remindersSent > 0 && <>Reminded {a.remindersSent === 1 ? 'once' : `${a.remindersSent} times`}, last {fmt(a.remindedOn)}. </>}{a.nextReminder ? `Next reminder ${fmt(a.nextReminder)}.` : a.dueOn ? '' : a.byOffice ? '' : 'The pilot started it themselves.'}</>}
-                        {a.note && a.status !== 'finished' && a.status !== 'withdrawn' && <div>{a.note}</div>}
-                      </div>
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{!closed(a) && <><button className="btn small" disabled={busy} onClick={() => remind(a)}>Remind now</button>{' '}<button className="btn small" disabled={busy} onClick={() => setChange(a)}>Change</button></>}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
+          {rows.length === 0 ? <div className="small muted">{assigned.length === 0 ? 'Nothing is assigned yet. Press Assign a course to give a course to one pilot or several, with a deadline.' : filter === 'late' && !words.length ? 'Nobody is late.' : 'Nothing here.'}</div> : (
+            <ul className="course-rows" data-testid="assigned-courses">
+              {rows.map((a) => (
+                <li key={a.id}>
+                  <div className="cr-when">
+                    <DueBadge a={a} />
+                    <span className="tiny muted">{a.status === 'finished' ? fmt(a.finishedOn) : !closed(a) && a.dueOn ? `by ${fmt(a.dueOn)}` : ''}</span>
+                  </div>
+                  <div className="cr-what">
+                    <button className="btn link" style={{ fontWeight: 600, textAlign: 'left' }} onClick={() => navigate(`/pilots/${a.pilotId}`)}>{a.pilot}</button>
+                    <div>{a.course}{a.item !== a.course && <span className="small muted"> · renews {a.item}</span>}</div>
+                    <div className="tiny muted">
+                      {a.status === 'finished' ? (a.inQueue ? 'The certificate is waiting in the approval queue.' : 'The certificate is in the binder.') : a.status === 'withdrawn' ? 'The pilot no longer has this course.' : a.status === 'failed' ? 'Finished, but the certificate could not be filed. See What came in on the AeroStudies training page.'
+                        : <>{a.remindersSent > 0 ? `Reminded ${a.remindersSent === 1 ? 'once' : `${a.remindersSent} times`}. ` : ''}{a.nextReminder ? `Next reminder ${fmt(a.nextReminder)}.` : !a.dueOn && !a.byOffice ? 'The pilot started it themselves.' : ''}</>}
+                      {a.note && a.status !== 'finished' && a.status !== 'withdrawn' && <div>{a.note}</div>}
+                    </div>
+                  </div>
+                  <div className="cr-done">
+                    {a.percent > 0 ? <><div className="course-bar" role="img" aria-label={`${a.percent}% done`}><i style={{ width: `${a.percent}%` }} /></div><span className="small">{a.percent}% done</span></>
+                      : !closed(a) && <span className="small muted">Not started</span>}
+                  </div>
+                  <div className="cr-act">{!closed(a) && <><button className="btn small" disabled={busy} onClick={() => remind(a)}>Remind now</button><button className="btn small" disabled={busy} onClick={() => setChange(a)}>Change</button></>}</div>
+                </li>
+              ))}
+            </ul>
           )}
-          <div className="tiny muted">Change moves the deadline, changes the reminders or withdraws the course. A finished course goes to the approval queue by itself.</div>
+          <div className="row between tiny muted">
+            <span>{filter === 'finished' || filter === 'stopped' ? '' : 'Change moves the deadline, changes the reminders or withdraws the course.'}</span>
+            {filter === 'stopped' ? <button className="btn link tiny" onClick={() => setFilter('open')}>Back to courses to do</button>
+              : sets.stopped.length > 0 && <button className="btn link tiny" onClick={() => setFilter('stopped')}>{sets.stopped.length} withdrawn or not filed</button>}
+          </div>
         </section>
       </>}
 
       {tab === 'items' && (
         <section className="card col">
           <div className="row between">
-            <div className="chips">
-              {([['all', `All (${items.length})`], ['with', `Has an AeroStudies course (${linked.length})`], ['without', `No course (${items.length - linked.length})`]] as ['all' | 'with' | 'without', string][]).map(([k, label]) => (
-                <button key={k} className={`chip${which === k ? ' on' : ''}`} aria-pressed={which === k} onClick={() => setWhich(k)}>{label}</button>
-              ))}
-            </div>
-            <input type="search" className="inline-input" aria-label="Search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
+            <div className="small muted">Finishing a course files the certificate against its binder item by itself.</div>
+            {linked.length > 6 && <input type="search" className="inline-input" aria-label="Search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />}
           </div>
-          <div className="small muted">Every licence, certificate and training item in the binder, and the AeroStudies course that renews it. A blue pill is an AeroStudies course. Finishing the course files the certificate against that item.</div>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="list stack-narrow" data-testid="course-map">
-              <thead><tr><th>Qualification</th><th>Renewed</th><th>AeroStudies course</th><th>Pilots</th><th>Assigned now</th><th /></tr></thead>
-              <tbody>{shownItems.map((i, n) => (
-                <FragmentRow key={i.id} head={n === 0 || shownItems[n - 1].section !== i.section ? i.section : null}>
-                  <td><b style={{ fontWeight: 600 }}>{i.name}</b></td>
-                  <td className="small">{i.renewed}</td>
-                  <td><CoursePlan i={i} /></td>
-                  <td><span className="narrow-label">Pilots who need it: </span>{i.pilots}</td>
-                  <td className="small">{i.courses.length > 0 && <span className="narrow-label">Assigned now: </span>}{!i.courses.length ? '' : !i.open ? 'None' : <>{i.open}{i.late > 0 && <> · <span className="late-text">{i.late} late</span></>}</>}</td>
-                  <td style={{ textAlign: 'right' }}>{i.courses.length
-                    ? <button className="btn small" disabled={!connected || !i.pilots} onClick={() => setAssign({ itemId: i.id })}>Assign</button>
-                    : <button className="btn small link" onClick={() => navigate(`/integrations/courses?item=${i.id}`)}>Link a course</button>}</td>
-                </FragmentRow>
-              ))}</tbody>
-            </table>
+          {shownItems.length === 0 ? <div className="small muted">{linked.length ? 'Nothing matches.' : 'No binder item has an AeroStudies course yet.'}</div> : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="list stack-narrow" data-testid="course-map">
+                <thead><tr><th>Course</th><th>Renews</th><th>Pilots who need it</th><th>Doing it now</th><th /></tr></thead>
+                <tbody>{shownItems.map((i) => (
+                  <tr key={i.id}>
+                    <td><CoursePlan i={i} /></td>
+                    <td><b style={{ fontWeight: 600 }}>{i.name}</b><div className="tiny muted">{i.renewed}</div></td>
+                    <td><span className="narrow-label">Pilots who need it: </span>{i.pilots}</td>
+                    <td><span className="narrow-label">Doing it now: </span>{!i.open ? <span className="muted">Nobody</span> : <>{i.open}{i.late > 0 && <> · <span className="late-text">{i.late} late</span></>}</>}</td>
+                    <td style={{ textAlign: 'right' }}><button className="btn small" disabled={!connected || !i.pilots} onClick={() => setAssign({ itemId: i.id })}>Assign</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          <div className="row between small muted" style={{ borderTop: '1px solid var(--soft)', paddingTop: 12 }}>
+            <span>{items.length - linked.length} other binder items have no online course.</span>
+            <button className="btn small" onClick={() => navigate('/integrations/courses')}>Link a course to an item</button>
           </div>
         </section>
       )}
@@ -169,9 +179,13 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
   );
 }
 
-/** A table row with its section's heading above it when the section starts. */
-function FragmentRow({ head, children }: { head: string | null; children: React.ReactNode }) {
-  return <>{head && <tr className="section-row"><td colSpan={6}>{head}</td></tr>}<tr>{children}</tr></>;
+/** A course as it reads in a list: its name, and the binder item it renews when the two are not the same words. */
+const courseLabel = (i: Item) => { const names = i.courses.map((k) => k.name).join(', then '); return names.toLowerCase().includes(i.name.toLowerCase()) && i.courses.length === 1 ? names : `${i.name}: ${names}`; };
+const andList = (xs: number[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** The reminder choices as one sentence. */
+function remindSummary(o: { tellNow: boolean; days: number[]; lateEvery: number | null }) {
+  const parts = [o.tellNow && 'told now', o.days.length > 0 && `reminded ${andList(o.days)} ${o.days.length === 1 && o.days[0] === 1 ? 'day' : 'days'} before`, o.lateEvery != null && `then every ${days(o.lateEvery)} if it goes late (the chief pilot is told too)`].filter(Boolean) as string[];
+  return parts.length ? `The pilot is ${parts.join(', ')}.` : 'None.';
 }
 
 /** The deadline and reminder choices, shared by Assign and Change. */
@@ -203,6 +217,7 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
   const [lateOn, setLateOn] = useState(true);
   const [late, setLate] = useState(String(defaults.lateEvery));
   const [failed, setFailed] = useState<Result[] | null>(null);
+  const [editRemind, setEditRemind] = useState(false);
   const { busy, err, run } = useAction();
   const it = items.find((i) => i.id === item);
   const win = defaults.renewalWindowDays;
@@ -230,7 +245,7 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
   const dueOf = (p: Candidate) => (kind === 'expiry' ? p.dueIfExpiry : kind === 'days' ? plusDays(Number(inDays) || 0) : onDate);
   const n = ticked.size;
   const dueOk = kind === 'expiry' || (kind === 'days' ? Number(inDays) >= 1 : onDate >= todayIso());
-  const left = tokens?.filter((k) => k.total > 0).map((k) => `${k.kind}: ${k.available} left`).join(', ');
+  const left = tokens?.filter((k) => k.total > 0).map((k) => `${k.available} ${k.kind} left`).join(', ');
 
   const go = async () => {
     const r = await run(() => api.post<{ results: Result[] }>('/integrations/aerostudies/assignments', {
@@ -252,13 +267,13 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
       <div className="assign-step" style={{ borderTop: 0, paddingTop: 0 }}>
         <span className="step-n">1</span>
         <div>
-          <b>Which qualification?</b>
-          <select aria-label="Qualification" value={item ?? ''} onChange={(e) => setItem(e.target.value ? Number(e.target.value) : null)} style={{ minHeight: 44, fontSize: 16, padding: '0 10px', borderRadius: 8, border: '1px solid #C9CFD8' }}>
-            <option value="">Choose a qualification</option>
-            {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+          <b>Which course?</b>
+          <select aria-label="Course" value={item ?? ''} onChange={(e) => setItem(e.target.value ? Number(e.target.value) : null)} style={{ minHeight: 44, fontSize: 16, padding: '0 10px', borderRadius: 8, border: '1px solid #C9CFD8' }}>
+            <option value="">Choose a course</option>
+            {items.map((i) => <option key={i.id} value={i.id}>{courseLabel(i)}</option>)}
           </select>
-          {it && <div className="small">Its AeroStudies course{it.courses.length === 1 ? '' : 's'}: <CoursePlan i={it} />
-            {it.courses.length > 1 && <div className="tiny muted" style={{ marginTop: 4 }}>Each pilot gets the right one by themselves: the first course if they have never held it or it lapsed, otherwise the next one.</div>}</div>}
+          {it && it.courses.length > 1 && <div className="small"><CoursePlan i={it} />
+            <div className="tiny muted" style={{ marginTop: 4 }}>Each pilot gets the right one by themselves: the first course if they have never held it or it lapsed, otherwise the next one.</div></div>}
         </div>
       </div>
       {it && <div className="assign-step">
@@ -267,9 +282,9 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
           <b>Who?</b>
           {!who ? <div className="small muted">Loading…</div> : who.length === 0 ? <div className="small muted">No pilot has this on their requirements.</div> : <>
             <div className="chips">
-              <button className={`chip${allOn(groups.expiring) ? ' on' : ''}`} disabled={!groups.expiring.length} aria-pressed={allOn(groups.expiring)} onClick={() => toggle(groups.expiring)}>Expired or expiring in the next {win} days ({groups.expiring.length})</button>
+              <button className={`chip${allOn(groups.expiring) ? ' on' : ''}`} disabled={!groups.expiring.length} aria-pressed={allOn(groups.expiring)} onClick={() => toggle(groups.expiring)}>Expired or expiring soon ({groups.expiring.length})</button>
               <button className={`chip${allOn(groups.never) ? ' on' : ''}`} disabled={!groups.never.length} aria-pressed={allOn(groups.never)} onClick={() => toggle(groups.never)}>Never done it ({groups.never.length})</button>
-              <button className={`chip${allOn(groups.all) ? ' on' : ''}`} disabled={!groups.all.length} aria-pressed={allOn(groups.all)} onClick={() => toggle(groups.all)}>Everyone who can be assigned ({groups.all.length})</button>
+              <button className={`chip${allOn(groups.all) ? ' on' : ''}`} disabled={!groups.all.length} aria-pressed={allOn(groups.all)} onClick={() => toggle(groups.all)}>Everyone ({groups.all.length})</button>
             </div>
             <div className="who-list" data-testid="assign-who">
               {who.map((p) => (
@@ -291,18 +306,19 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
       {it && who && who.length > 0 && <div className="assign-step">
         <span className="step-n">3</span>
         <div>
-          <b>Due when, and who gets reminded?</b>
-          <label className="check due-choice"><input type="radio" name="due" checked={kind === 'expiry'} onChange={() => setKind('expiry')} /><span>Before it expires <span className="muted small">(each pilot's own expiry date; {defaults.noExpiryDays} days from today for someone who has never done it or has expired)</span></span></label>
+          <b>Due when?</b>
+          <label className="check due-choice"><input type="radio" name="due" checked={kind === 'expiry'} onChange={() => setKind('expiry')} /><span>Before theirs expires <span className="muted small">({defaults.noExpiryDays} days from today for anyone expired or new to it)</span></span></label>
           <label className="check due-choice"><input type="radio" name="due" checked={kind === 'days'} onChange={() => setKind('days')} /><span>In <input className="inline-input" aria-label="Days from today" inputMode="numeric" value={inDays} onFocus={() => setKind('days')} onChange={(e) => setInDays(e.target.value)} style={{ width: 56 }} /> days</span></label>
           <label className="check due-choice"><input type="radio" name="due" checked={kind === 'date'} onChange={() => setKind('date')} /><span>On a date <input className="inline-input" type="date" aria-label="Deadline" min={todayIso()} style={{ width: 170 }} value={onDate} onFocus={() => setKind('date')} onChange={(e) => setOnDate(e.target.value)} /></span></label>
           <div style={{ borderTop: '1px solid var(--soft)', paddingTop: 10 }}>
-            <RemindFields tellNow={tellNow} setTellNow={setTellNow} before={before} setBefore={setBefore} remindOn={remindOn} setRemindOn={setRemindOn} late={late} setLate={setLate} lateOn={lateOn} setLateOn={setLateOn} />
+            {!editRemind ? <div className="small" data-testid="remind-summary"><b>Reminders:</b> {remindSummary({ tellNow, days: remindOn ? readDays(before) : [], lateEvery: lateOn ? Math.max(1, Number(late) || defaults.lateEvery) : null })} <button className="btn link small" onClick={() => setEditRemind(true)}>Change reminders</button></div>
+              : <RemindFields tellNow={tellNow} setTellNow={setTellNow} before={before} setBefore={setBefore} remindOn={remindOn} setRemindOn={setRemindOn} late={late} setLate={setLate} lateOn={lateOn} setLateOn={setLateOn} />}
           </div>
         </div>
       </div>}
       <div className="row between" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-        <div className="small">{n > 0 ? <><b>{n} pilot{n === 1 ? '' : 's'}, {n} course{n === 1 ? '' : 's'}.</b> <span className="muted">Each assignment can use an AeroStudies token{left ? ` (${left})` : ''}.</span></> : <span className="muted">Tick who gets the course.</span>}</div>
-        <div className="row"><button className="btn" onClick={onClose}>{failed ? 'Close' : 'Cancel'}</button><button className="btn primary" disabled={busy || !n || !dueOk || item == null} onClick={go}>{busy ? 'Assigning…' : failed ? `Try ${n} again` : `Assign ${n || ''} course${n === 1 ? '' : 's'}`}</button></div>
+        <div className="small">{n > 0 ? <><b>{n} pilot{n === 1 ? '' : 's'} will get this course.</b>{left && <span className="muted"> AeroStudies tokens: {left}.</span>}</> : <span className="muted">Tick who gets the course.</span>}</div>
+        <div className="row"><button className="btn" onClick={onClose}>{failed ? 'Close' : 'Cancel'}</button><button className="btn primary" disabled={busy || !n || !dueOk || item == null} onClick={go}>{busy ? 'Assigning…' : failed ? `Try ${n} again` : n ? `Assign to ${n} pilot${n === 1 ? '' : 's'}` : 'Assign'}</button></div>
       </div>
     </Modal>
   );

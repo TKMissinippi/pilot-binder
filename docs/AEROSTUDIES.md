@@ -142,8 +142,9 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 
 Admin page: **Online courses** (`/courses`, main menu, admins only).
 
-- **Assigned courses** lists every open enrolment (and those finished in the last 30 days): pilot, course, the item
-  it is for, deadline, progress, and late / due soon (14 days) / on time. The menu shows how many are late.
+- **Who has a course** lists every open enrolment (and those finished in the last 30 days). The four number boxes
+  (late, due in the next 14 days, to do in all, finished) are the filters. Each row starts with how long is left
+  ("6 days late", "5 days left"), then pilot, course, the item it renews and progress. The menu shows how many are late.
 - **Assign a course**: pick an item that has a course plan, tick pilots, set the deadline and reminders. Each pilot
   is enrolled exactly as Start the course would enrol them (`enrol`, so the first or the next course by the plan, one
   assignment per pilot, a course already open is reused). The deadline is each pilot's own expiry date (30 days from
@@ -157,8 +158,8 @@ Admin page: **Online courses** (`/courses`, main menu, admins only).
   when it goes late. Each is a notice in the app (pushed to the phone) and an e-mail, with its own key so it goes
   once. A reminder whose day was missed (server off) goes on the next day. All of it is per enrolment and can be
   changed with **Change**, which also moves the deadline or withdraws the course. **Remind now** sends one more.
-- **Which qualifications have a course**: every active item with its plan in order, how many pilots need it and how
-  many have it assigned now.
+- **Courses you can assign**: every active item that has a course plan, in order, how many pilots need it and how
+  many are doing it now. Items with no course are counted in one line that leads to AeroStudies training > Courses.
 - The pilot app shows open courses first on Status ("Courses to do"), the deadline on the item, and an "Online
   course" tag on items that have a course.
 - **Assign the next course automatically** uses the same path: the deadline is the item's expiry date, with the
