@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (tidying under the hood, Taiyo, 12 December)
+- **A few pages ask the database far fewer questions.** The Licences, certificates and training list, a binder page and a tag change each read every item's tags one item at a time (several hundred small reads); they now read them all at once. Pages were already quick, so this is headroom as the pilot list grows. Nothing looks or works differently.
+- Removed one package the server no longer used and three small pieces of code nothing called.
+
 ### Changed (the pilot phone app opens with less to download, Taiyo, 12 December)
 - **The pilot app's main file is less than half its old size** (312 kB, down from 732 kB; about 84 kB as it travels). The part that turns scanned pages into a PDF is now fetched on its own when the scan screen opens, instead of every time the app first loads.
 - Scanning and sending work exactly as before.
