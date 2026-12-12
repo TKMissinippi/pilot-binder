@@ -167,3 +167,9 @@ export function adminsNeedSomeoneElse() {
   test.beforeEach(() => set('no'));
   test.afterEach(() => set('yes'));
 }
+
+/** Opens the check form editor with its list of every box showing (on a PDF form it is folded away until asked for:
+ *  the page is the editor). For tests that set boxes up through their cards. */
+export async function showBoxList(page: Page) {
+  await page.addInitScript(() => localStorage.setItem('pb.formBoxList', 'open'));
+}

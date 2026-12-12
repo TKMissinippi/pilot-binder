@@ -2,7 +2,7 @@
 // training records. Initials ... Dated ..."). The training captain's tablet leaves them out; the admin who approves
 // the form fills them in right on the page in the approval queue (an iPad here), with the date and their initials
 // already in, and the filed form has them printed in their boxes.
-import { test, expect, ADMIN, TC, pageAs, pilotId, signIn, today, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, signIn, today, uniq, showBoxList } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 const shot = (n: string) => (process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/${n}.png` : test.info().outputPath(`${n}.png`));
@@ -30,6 +30,7 @@ test('the admin fills in the office boxes on the form in the approval queue, the
 
   // In the form editor, the box says who fills it in.
   const ed = await pageAs(browser, ADMIN);
+  await showBoxList(ed.page);
   await ed.page.setViewportSize({ width: 1180, height: 820 });
   await ed.page.goto(`/forms/${up.body.id}`);
   const row = ed.page.getByRole('group', { name: /Entered in PTR: initials/ });

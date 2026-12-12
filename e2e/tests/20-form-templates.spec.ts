@@ -4,7 +4,7 @@
 // what gets filed, with the new expiry worked out from the item's rules and shown before signing. Signing locks
 // the form (flattened, a signing record page added), files it in the binder and enters the record for approval.
 import { PDFDocument } from 'pdf-lib';
-import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, signIn, today, fmt, uniq } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, signIn, today, fmt, uniq, showBoxList } from '../lib';
 import { fillablePdf } from '../../server/test/helpers/fillable';
 import type { Page } from '@playwright/test';
 
@@ -22,6 +22,7 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
   test.setTimeout(120_000);
   const name = uniq('E2E PPC form');
   const admin = await pageAs(browser, ADMIN);
+  await showBoxList(admin.page);
   const pid = await pilotId(admin.api, 'Alex Gauthier');
   const b = await admin.api.get(`/pilots/${pid}`);
   const item = b.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'recurrent' && i.assignment === 'active')!;

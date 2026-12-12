@@ -3,7 +3,7 @@
 // an examiner fills it for a pilot and it files itself. The printing inside the boxes is checked in
 // server/test/formdrawn.test.ts.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { test, expect, ADMIN, TC, pageAs, pilotId, today, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, today, uniq, showBoxList } from '../lib';
 import type { Page } from '@playwright/test';
 
 async function flatPdf(title: string) {
@@ -39,6 +39,7 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   test.setTimeout(120_000);
   const name = uniq('E2E flat form');
   const admin = await pageAs(browser, ADMIN);
+  await showBoxList(admin.page);
   const pid = await pilotId(admin.api, 'Alex Gauthier');
   const b = await admin.api.get(`/pilots/${pid}`);
   const item = b.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'recurrent' && i.assignment === 'active')!;
