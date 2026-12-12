@@ -12,6 +12,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Overdue reading makes a pilot not current**, the same way an expired licence does, and the chief pilot is told once. This can be switched off per document.
 - **Harder to copy:** pages are shown as pictures, never as a file to download. Each page carries the reader's name and the time across it, printing and saving are blocked, and the page goes blank when the app is not in front. No app can fully stop a phone screenshot or a photo of the screen, so the name on every page is what makes a copy traceable.
 
+### Changed (the PTR logo on the app itself, Taiyo, 12 December)
+- **The sign-in page, the admin menu, setup and the pilot app now show the Missinippi Airways logo with "PTR, Flight Operations" set under it**, the same as on emails. PTR is real text, so it stays sharp at any size; where the logo is small (the phone menu bar, the pilot app's header) only PTR shows under the name.
+- On the iPad, the pilot app's side bar shows PTR under the loon mark.
 ### Fixed (the secrets check would have flagged the training forms, 12 December)
 - The automatic check for passwords and keys committed by mistake read the names of the boxes on the training forms (such as "misc_escape_manoeuvre_vmc_gpws_ses_2") as keys. It now lets those names through, and still catches real keys. Nothing changes in the app.
 

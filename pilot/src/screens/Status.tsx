@@ -5,7 +5,7 @@ import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
 import { SentRow, doneKeys, needsYou } from './Sent';
-import { Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
+import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
 
 // What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
 // pilot sends their licence, medical and outside certificates; checks, company training and flight training are
@@ -42,7 +42,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
   const courses = items.filter((i) => i.course?.enrolled && i.status !== 'na').sort((a, b) => (a.course!.dueOn ?? '9999').localeCompare(b.course!.dueOn ?? '9999'));
   return (
     <div className="screen">
-      <div className="brand"><img src="/pilot/missinippi-mark-128.png" alt="" /><span>Missinippi Airways · My Binder</span></div>
+      <div className="brand"><BrandLockup className="brand-logo" /><span>My Binder</span></div>
       {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
       {hasDraft && !offlineSince && (
         <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
