@@ -10,9 +10,9 @@
 // on that page too, so nothing entered is ever lost.
 import crypto from 'node:crypto';
 import {
-  PDFDocument, PDFName, PDFRef, PDFDict, PDFArray, PDFStream, StandardFonts, rgb,
+  PDFDocument, PDFName, PDFRef, PDFDict, PDFArray, PDFStream, PDFString, PDFHexString, StandardFonts, rgb,
   PDFTextField, PDFCheckBox, TextAlignment, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFSignature,
-  type PDFField, type PDFFont,
+  type PDFField, type PDFFont, type PDFForm,
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
 import { boxText, dateOwner, datePartText, formatDate, isOffice, OFFICE_STEP } from './formRules.js';
@@ -69,6 +69,21 @@ export const signerOf = (label: string): 'examiner' | 'candidate' => (/candidate
  *  buttons) and an XFA copy of the form. None of that is needed here, so it is taken out before the form is kept:
  *  every action, the XFA copy, attached files and script name trees. Whatever is left must pass the same active
  *  content check as any upload, or the form is refused. */
+/** A box's text settings ("DA") written with escapes, such as \057Helvetica for /Helvetica, as some PDF editors save
+ *  them: pdf-lib reads them as written, finds no font in them and refuses to fill the box, so every answer ended up on
+ *  the signing record page instead of the form. Rewritten as plain text, the same settings, before filling. */
+export function plainAppearances(form: PDFForm) {
+  const DA = PDFName.of('DA');
+  const fix = (d: PDFDict) => {
+    const v = d.get(DA);
+    if (!(v instanceof PDFString || v instanceof PDFHexString)) return;
+    const text = v.decodeText();
+    if (text !== (v instanceof PDFString ? v.asString() : '')) d.set(DA, PDFString.of(text.replace(/[\\()]/g, (c) => '\\' + c)));
+  };
+  fix(form.acroForm.dict);
+  for (const f of form.getFields()) { fix(f.acroField.dict); for (const w of f.acroField.getWidgets()) fix(w.dict); }
+}
+
 export async function sanitizeFormPdf(data: Buffer): Promise<{ pdf: Buffer; removed: string[] }> {
   try { return await sanitize(data); }
   catch (e) { if (e instanceof FormPdfError) throw e; throw new FormPdfError('This file could not be read as a PDF form. Save it again as a PDF and upload that.'); }
@@ -250,6 +265,7 @@ export async function fillFormPdf(o: {
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const form = doc.getForm();
+  plainAppearances(form);
   const byName = new Map<string, PDFField>(form.getFields().map((f) => [f.getName(), f]));
   const pages = doc.getPages();
   const printable = (f: FieldDef, whole = false) => {

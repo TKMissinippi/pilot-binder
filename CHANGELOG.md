@@ -8,6 +8,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Admin tools > Training setup > Move to the real server.** On the beta, tick the people to bring (the real ones are ticked, the demo pilots are not) and download one file. On the real server, import it: you see what it brings in before anything is saved. It carries the training setup, each person's access and binder (profile, tags, records and their documents), and the AeroStudies course links and switches. The AeroStudies part is put in place by itself once the server is connected to AeroStudies. Steps: docs/MOVE-TO-SERVER.md.
 - No passwords, sign-ins or keys are in the file. People sign in again on the new server, with Microsoft or an invite.
 - **The AeroStudies API Access ID can now be given to the Windows server with one command**, `.\pb.cmd aerostudies-key`, which asks for it with the typing hidden and keeps it encrypted with the server's other secrets.
+- **A new install now comes with the 12 pilot training forms (11.7 to 11.19)** ready to fill in, beside the ones it had.
+
+### Fixed (the secrets check would have flagged the training forms, 12 December)
+- The automatic check for passwords and keys committed by mistake read the names of the boxes on the training forms (such as "misc_escape_manoeuvre_vmc_gpws_ses_2") as keys. It now lets those names through, and still catches real keys. Nothing changes in the app.
+
+### Fixed (answers missing from the filed training forms, found adding the training forms, 12 December)
+- **On some fillable PDFs, every answer was left off the filed form and listed on the signing record page instead.** Some PDF editors save each box's font in a coded way (for example the new 11.x pilot training forms). PTR could not read it, so it could not write in the boxes. It now reads those boxes properly, and the answers are printed on the form where they belong. The offline form for the iPad had the same problem and is fixed too. Nothing changes for forms that already worked.
 
 ### Added (PTR and AeroStudies synced: accounts and licence dates entered once, Taiyo, 12 December)
 - **A new "Sync with AeroStudies" section on AeroStudies training** shows what is different between PTR and AeroStudies, as a preview. Nothing is sent to AeroStudies until you tick the changes and press Apply. Each change is checked again with AeroStudies at the moment you press it.
