@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
 import { ApiError, type Status } from './api';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -83,4 +83,15 @@ export const daysUntil = (d: string) => Math.round((Date.parse(`${d}T12:00:00`) 
 export function dueText(d: string) {
   const n = daysUntil(d);
   return n === 0 ? 'due today' : n > 0 ? `${n} day${n === 1 ? '' : 's'} left` : `${-n} day${n === -1 ? '' : 's'} late`;
+}
+
+/** The Missinippi Airways logo with "PTR, Flight Operations" set under the name, as on emails. Built from the logo and
+ *  live text (not one picture), so PTR stays sharp and readable at any size; very small, only PTR shows. */
+export function BrandLockup({ className, style }: { className?: string; style?: CSSProperties }) {
+  return (
+    <div className={`lockup${className ? ` ${className}` : ''}`} style={style} role="img" aria-label="Missinippi Airways, PTR Flight Operations">
+      <img src="/pilot/missinippi-logo-600.png" alt="" />
+      <div className="lockup-ptr" aria-hidden="true"><b>PTR</b><span>Flight Operations</span></div>
+    </div>
+  );
 }

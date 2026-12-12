@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (the PTR logo on the app itself, Taiyo, 12 December)
+- **The sign-in page, the admin menu, setup and the pilot app now show the Missinippi Airways logo with "PTR, Flight Operations" set under it**, the same as on emails. PTR is real text, so it stays sharp at any size; where the logo is small (the phone menu bar, the pilot app's header) only PTR shows under the name.
+- On the iPad, the pilot app's side bar shows PTR under the loon mark.
 ### Changed (the pilot phone app opens with less to download, Taiyo, 12 December)
 - **The pilot app's main file is less than half its old size** (312 kB, down from 732 kB; about 84 kB as it travels). The part that turns scanned pages into a PDF is now fetched on its own when the scan screen opens, instead of every time the app first loads.
 - Scanning and sending work exactly as before.
