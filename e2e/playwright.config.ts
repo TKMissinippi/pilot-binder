@@ -22,7 +22,8 @@ export default defineConfig({
     timezoneId: 'America/Winnipeg', // the server's time zone: see TZ in lib.ts
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    launchOptions: { executablePath: process.env.PB_E2E_CHROME || undefined },
+    // The flag lets the browser register a service worker from the tests' self-signed certificate (33-offline-forms).
+    launchOptions: { executablePath: process.env.PB_E2E_CHROME || undefined, args: ['--ignore-certificate-errors'] },
   },
   webServer: {
     command: 'node serve.mjs',
