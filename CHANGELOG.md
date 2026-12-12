@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (a calmer check form editor, step 1 of 3, Taiyo, 12 December)
+- **The form's page is quieter.** Boxes on the form are thin light outlines instead of blue and orange dashed fills. Only the box you click turns blue, with its name on it.
+- **Boxes move only when you mean them to.** Clicking a box now just picks it. To drag, resize, draw, copy, paste or repeat boxes, press **Move or add boxes**, then **Done moving**. Ctrl+C and Ctrl+V still work at any time.
+- **Fewer buttons at the top.** Try it out moves up beside Save and Publish. Upload a new edition, Retire and Delete draft are under **More**.
+- **Who signs and who sees it is one line** ("Signed by Examiner (Admin, Chief Pilot or Training Captain). Seen by Admin and Training Captain."). Press **Change who signs** to open the steps.
+- **The page-by-page check stays out of the way once every page is ready.** It shows one line, with "Show each page" to open the list. A page that needs you is shown in amber, not red.
+- Nothing about what a form saves, checks or files has changed.
+
 ### Added (moving the beta's real people and AeroStudies setup to the real server, Taiyo, 12 December)
 - **Admin tools > Training setup > Move to the real server.** On the beta, tick the people to bring (the real ones are ticked, the demo pilots are not) and download one file. On the real server, import it: you see what it brings in before anything is saved. It carries the training setup, each person's access and binder (profile, tags, records and their documents), and the AeroStudies course links and switches. The AeroStudies part is put in place by itself once the server is connected to AeroStudies. Steps: docs/MOVE-TO-SERVER.md.
 - No passwords, sign-ins or keys are in the file. People sign in again on the new server, with Microsoft or an invite.

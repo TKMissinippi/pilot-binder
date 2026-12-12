@@ -20,7 +20,12 @@ test('move a box on a form in use, try it out, publish version 2 with a note', a
   await page.goto(`/forms/${up.body.id}`);
   // The PDF's own box moves like any other: 30 points to the right with the keyboard.
   const box = page.getByRole('button', { name: 'Place of Registration' });
+  // Outside moving mode the arrow keys leave the box where it is.
+  const at = await box.boundingBox();
   await box.click();
+  await box.press('Shift+ArrowRight');
+  expect((await box.boundingBox())!.x).toBeCloseTo(at!.x, 0);
+  await page.getByRole('button', { name: 'Move or add boxes' }).click();
   for (let i = 0; i < 3; i++) await box.press('Shift+ArrowRight');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText(/^Saved\./)).toBeVisible();

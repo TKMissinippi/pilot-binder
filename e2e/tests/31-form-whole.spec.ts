@@ -87,6 +87,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   // Repeat: three more boxes like this one, one under another.
   const count = async () => Number(/\d+/.exec(await page.getByRole('heading', { name: /^Fields \(\d+\)$/ }).innerText())![0]);
   await page.getByRole('button', { name: `Place of ${cell.label}`, exact: true }).click();
+  await page.getByRole('button', { name: 'Move or add boxes' }).click();
   await page.getByRole('button', { name: 'Repeat…' }).click();
   const rep = page.getByRole('group', { name: 'Repeat the selected box' });
   await rep.getByLabel('More boxes').fill('3');

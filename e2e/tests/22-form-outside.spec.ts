@@ -35,6 +35,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'outside.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
   const steps = admin.page.getByRole('region', { name: 'Sign-off steps' });
+  await steps.getByText('Change who signs').click();
   await steps.getByRole('button', { name: 'Add a step' }).click();
   const s2 = steps.getByRole('group', { name: 'Step 2' });
   await s2.getByRole('textbox').fill('Pilot acknowledgement');
