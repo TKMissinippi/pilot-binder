@@ -10,6 +10,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Works in Outlook and Microsoft 365**: the pictures travel inside the email, so Outlook shows them without asking to download pictures. The plain-text wording is unchanged and still goes out for mail apps that do not show pictures.
 - If a company logo was uploaded in setup, emails use that logo.
 - **Reminders, Email log has "See it as the email"**, so you can check what people get, also on the beta.
+### Fixed (offline forms would not open with no signal, Taiyo, 11 December)
+- **With no signal the app opened as a blank page, so the forms saved on the iPad could not be reached.** The iPad kept the page but not the app's own files behind it, unless each screen had happened to be opened since the last update. Now the first visit with signal stores the whole app on the iPad, and each new version is stored whole before it replaces the old one.
+- **Offline forms now says whether this iPad is ready.** Under "Save forms on this iPad" it reads "This iPad is ready" once the app is stored. If it is not, a red note says so and what to do, both there and after saving, instead of "Saved" with no warning.
+- When the signal comes back the waiting forms send by themselves, as before. The automated test for this now switches the whole network off and opens the app from closed; before, it only blocked the office's answers, which is why it never caught this.
+
 ### Changed (Online courses made easier to read, Taiyo, 12 December)
 - **The four number boxes on Online courses are now the filters.** The second row of filter buttons is gone. "Withdrawn or not filed" is a link under the list.
 - **Each row starts with one coloured label that says how long**: "6 days late", "5 days left", "No deadline" or "Finished", with the date under it. Then the pilot, the course, the item it renews, how far along they are, and Remind now and Change.
