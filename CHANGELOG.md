@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Changed (emails now carry the Missinippi logo and a photo, Taiyo, 12 December)
+- **Every email PTR sends now looks like it comes from Missinippi Airways**: the logo at the top, a photo of a King Air on the ramp (picked from Taiyo's photos), the subject as a heading, and a short footer. This covers reminders and the daily summary, approval notices, sent-back notices, new accounts, password resets, signing invitations, codes and the nightly check.
+- **Easier to read**: lists of items become a tidy list, "Overdue" stands out in red, a reason for sending something back is set apart in a box, and links become a button with the address underneath to copy.
+- **Works in Outlook and Microsoft 365**: the pictures travel inside the email, so Outlook shows them without asking to download pictures. The plain-text wording is unchanged and still goes out for mail apps that do not show pictures.
+- If a company logo was uploaded in setup, emails use that logo.
+- **Reminders, Email log has "See it as the email"**, so you can check what people get, also on the beta.
 ### Changed (AeroStudies training page made easier to find your way around, Taiyo, 11 December)
 - **The AeroStudies training page is now split into sections, like Admin settings**: Overview, Courses, People, Automatic actions, What came in and Connection. Each section in the list says in red or amber when it needs you.
 - **Overview lists only what needs you**, such as a person in AeroStudies not matched to a pilot, a finished course with no binder item, an item with no first-time course, a new course version or a certificate that could not be filed. Each one has a button that goes straight to the fix. Below it are four numbers and the automatic actions in one sentence.
