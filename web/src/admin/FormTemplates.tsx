@@ -116,6 +116,8 @@ function Editor({ id }: { id: number }) {
   const [drawFor, setDrawFor] = useState<string | null>(null);
   // Boxes move only in moving mode: otherwise a click on the form just picks a box, so nothing shifts by accident.
   const [moving, setMoving] = useState(false);
+  // The box whose whole column a change goes to ("All 30 in this column"); any other box changes on its own.
+  const [allFor, setAllFor] = useState<string | null>(null);
   // On a form made from a PDF the page is the editor: the list of every box, one card each, is folded away until asked for.
   const [listOpen, setListOpenRaw] = useState(() => localStorage.getItem('pb.formBoxList') === 'open');
   const setListOpen = (o: boolean) => { setListOpenRaw(o); try { localStorage.setItem('pb.formBoxList', o ? 'open' : 'closed'); } catch { /* private mode */ } };
@@ -285,6 +287,24 @@ function Editor({ id }: { id: number }) {
     else if (k === 'v' && clip) { e.preventDefault(); if (e.shiftKey) pasteSettings(); else paste(); }
     else if (k === 'd' && selField?.place) { e.preventDefault(); const used = new Set(draft!.fields.map((f) => f.key)); const f = copyOfBox(selField, below(selField.place, selField.place), freshName(selField.label), used); setDraft({ ...draft!, fields: [...draft!.fields, f] }); setSel(f.key); }
   };
+  // The picked box's column: boxes lined up under it, of the same kind and size (the Mark boxes of rows 1 to 30).
+  const column = selField ? columnOf(draft.fields, selField) : [];
+  const toColumn = !!selField && allFor === selField.key && column.length >= 3;
+  /** A change made once for the whole column. What names another box ("needed when the Mark is U") names the box on
+   *  each one's own row; a tick-one group stays on the picked box, since every row has a group of its own. */
+  const changeColumn = (p: Partial<FormField>) => setDraft((d) => {
+    if (!d || !selField) return d;
+    const keys = new Set(column.map((f) => f.key));
+    return { ...d, fields: d.fields.map((f) => {
+      if (!keys.has(f.key)) return f;
+      if (f.key === selField.key) return { ...f, ...p };
+      const { group: _g, label: _l, place: _p, ...rest } = p;
+      const q: Partial<FormField> = { ...rest };
+      if (p.requiredIf) q.requiredIf = { ...p.requiredIf, key: onRowOf(d.fields, p.requiredIf.key, f) };
+      if (p.after) q.after = onRowOf(d.fields, p.after, f);
+      return { ...f, ...q };
+    }) };
+  });
   const shownPage = listPage ?? (tpl.pdf && tpl.pdf.pages.length > 1 && draft.fields.length > 60 ? 0 : 'all');
   async function save() {
     const r = await run(() => api.put<Tpl>(`/forms/templates/${id}`, draft));
@@ -483,7 +503,9 @@ function Editor({ id }: { id: number }) {
               onPlace={(k, place) => setField(k, { place })}
               goto={goto} onPageShown={(pg) => { setViewPage(pg); if (listPage !== 'all' && shownPage !== 'all') setListPage(pg); }}
               onSelect={(k, scroll = true) => { setSel(k); if (scroll && listOpen) setTimeout(() => document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); }}
-              picked={selField?.place && !moving && !drawFor ? <BoxSay f={selField} steps={steps} onChange={(p) => setField(selField.key, p)}
+              also={toColumn ? column.map((f) => f.key) : undefined}
+              picked={selField?.place && !moving && !drawFor ? <BoxSay f={selField} steps={steps} onChange={(p) => (toColumn ? changeColumn(p) : setField(selField.key, p))}
+                onRename={(label) => setField(selField.key, { label })} column={column.length >= 3 ? column.length : 0} toColumn={toColumn} onScope={(all) => setAllFor(all ? selField.key : null)}
                 onClose={() => setSel(null)} onRemove={() => { rowAct.current.remove(selField.key); setSel(null); }}
                 onShowInList={() => { setListOpen(true); setListPage('all'); setTimeout(() => document.getElementById(`field-${selField.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} /> : null} />
             <div className="tiny muted">{moving ? 'Zoom with − and +, Ctrl and the mouse wheel, or a pinch. Shift with an arrow key moves 10 points; Alt with an arrow key resizes.' : 'Click a box to see its settings. To move a box, press “Move or add boxes”.'}</div>
@@ -520,12 +542,28 @@ function stepPatch(f: FormField, step: number | undefined): Partial<FormField> {
   return { step, ...(toOffice ? { bind: f.type === 'date' ? 'today' : /initials?/i.test(f.label) ? 'approver.initials' : undefined, ...(f.type === 'date' ? { notFuture: true } : {}) } : fromOffice ? { bind: f.bind === 'today' && f.type === 'date' ? 'today' : undefined } : {}) };
 }
 
+/** The boxes lined up with this one on its page: same kind, same left edge and width (a table's column). */
+function columnOf(fields: FormField[], f: FormField): FormField[] {
+  const p = f.place;
+  if (!p || f.copyOf || f.partOf) return [];
+  return fields.filter((x) => x.place && x.place.page === p.page && x.type === f.type && !x.copyOf && !x.partOf
+    && Math.abs(x.place.x - p.x) < 3 && Math.abs(x.place.w - p.w) < 3 && Math.abs(x.place.h - p.h) < Math.max(3, p.h * 0.5));
+}
+/** The box in `key`'s column that sits on the same row as `target` (row 7's Mark for row 7's Comments). */
+function onRowOf(fields: FormField[], key: string, target: FormField): string {
+  const ref = fields.find((x) => x.key === key);
+  const col = ref ? columnOf(fields, ref) : [];
+  if (col.length < 2 || !target.place) return key;
+  const t = target.place, mid = (q: NonNullable<FormField['place']>) => q.y + q.h / 2;
+  return [...col].sort((a, b) => Math.abs(mid(a.place!) - mid(t)) - Math.abs(mid(b.place!) - mid(t)))[0].key;
+}
 /** A box's kind as said in a sentence ("It is a line of text"). */
 const SAY_KIND: [FormField['type'], string][] = [['text', 'a line of text'], ['textarea', 'a longer text'], ['date', 'a date'], ['select', 'a choice from a list'], ['grade', 'a grade, 1 to 4'], ['checkbox', 'a tick box'], ['signature', 'a signature']];
 /** The box picked on the form, said as a sentence beside it: the few things most boxes need, each a word to change.
  *  The rarer checks are one click further, and every box's full card is still in the list. */
-function BoxSay({ f, steps, onChange, onClose, onRemove, onShowInList }: {
-  f: FormField; steps: string[]; onChange: (p: Partial<FormField>) => void; onClose: () => void; onRemove: () => void; onShowInList: () => void;
+function BoxSay({ f, steps, onChange, onRename, column, toColumn, onScope, onClose, onRemove, onShowInList }: {
+  f: FormField; steps: string[]; onChange: (p: Partial<FormField>) => void; onRename: (label: string) => void; column: number; toColumn: boolean; onScope: (all: boolean) => void;
+  onClose: () => void; onRemove: () => void; onShowInList: () => void;
 }) {
   const all = useContext(AllFields);
   const office = isOffice(f);
@@ -540,9 +578,14 @@ function BoxSay({ f, steps, onChange, onClose, onRemove, onShowInList }: {
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="row between" style={{ gap: 8, flexWrap: 'nowrap' }}>
-        <input className="say-name" aria-label="Name of the box" value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
+        <input className="say-name" aria-label="Name of the box" value={f.label} onChange={(e) => onRename(e.target.value)} />
         <button type="button" className="btn link small" onClick={onClose}>Close</button>
       </div>
+      {column > 0 && <div className="say-scope" role="group" aria-label="Change which boxes">
+        <span className="small">One of {column} boxes in this column. Change</span>
+        <div className="seg"><button type="button" aria-pressed={!toColumn} onClick={() => onScope(false)}>Only this box</button><button type="button" aria-pressed={toColumn} onClick={() => onScope(true)}>All {column}</button></div>
+        {toColumn && <span className="tiny muted" style={{ flexBasis: '100%' }}>Each change below goes to all {column}, shown in blue on the form. Names stay as they are, and “needed when” points at the box on each one's own row.</span>}
+      </div>}
       {f.copyOf ? <p className="small" style={{ margin: 0 }}>It shows the answer of “{all.find((x) => x.key === f.copyOf)?.label ?? f.copyOf}” again, so nothing is typed here.</p>
       : f.partOf ? <p className="small" style={{ margin: 0 }}>It is the {f.datePart} of “{owner?.label ?? 'a date'}”, typed in this box and checked with that date.</p>
       : <p className="say" style={{ margin: 0 }}>
@@ -722,10 +765,10 @@ interface BoxActions {
   move: (e: React.PointerEvent) => void; end: () => void;
 }
 /** One field's box on the form in the editor: dragged to move, resized from its corner. */
-const PreviewBox = memo(function PreviewBox({ f, on, scale, pageH, act, moving }: { f: FormField; on: boolean; scale: number; pageH: number; act: BoxActions; moving: boolean }) {
+const PreviewBox = memo(function PreviewBox({ f, on, also, scale, pageH, act, moving }: { f: FormField; on: boolean; also?: boolean; scale: number; pageH: number; act: BoxActions; moving: boolean }) {
   const canMove = moving && movable(f);
   return (
-    <button type="button" className={`form-box ${f.type} ${on ? 'on' : ''} ${canMove ? 'movable' : ''}`}
+    <button type="button" className={`form-box ${f.type} ${on ? 'on' : ''} ${also && !on ? 'also' : ''} ${canMove ? 'movable' : ''}`}
       title={canMove ? `${f.label}: drag to move, drag the corner to resize` : f.label}
       aria-label={`Place of ${f.label}`} style={boxAt(f.place!, scale, pageH)}
       onClick={() => act.click(f)} onKeyDown={(e) => act.key(e, f)}
@@ -742,13 +785,14 @@ const movable = (_f: FormField) => true;
 
 /** The blank form drawn with pdf.js, with a box over each field's place. Boxes the app prints into can be dragged,
  *  resized from their corner (or moved with the arrow keys; Shift for bigger steps, Alt to resize), and new ones drawn. */
-function FormPreview({ moving = false, picked, id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace, found, onToggleFound, goto, onPageShown }: {
-  goto?: { page: number; n: number } | null; onPageShown?: (page: number) => void; moving?: boolean; picked?: React.ReactNode;
+function FormPreview({ moving = false, picked, also, id, stamp, pages, fields, sel, onSelect, drawFor, onDrawn, onCancelDraw, onPlace, found, onToggleFound, goto, onPageShown }: {
+  goto?: { page: number; n: number } | null; onPageShown?: (page: number) => void; moving?: boolean; picked?: React.ReactNode; also?: string[];
   id: number; stamp: string; pages: { w: number; h: number }[]; fields: FormField[]; sel: string | null; onSelect: (k: string, scroll?: boolean) => void;
   drawFor: string | null; onDrawn: (p: Place) => void; onCancelDraw: () => void; onPlace: (key: string, p: Place) => void;
   found: { key: string; label: string; type: FormField['type']; place: Place; keep: boolean }[]; onToggleFound: (key: string) => void;
 }) {
   const [temp, setTemp] = useState<Place | null>(null);
+  const alsoSet = useMemo(() => (also ? new Set(also) : null), [also]);
   const drag = useRef<{ key: string; mode: 'move' | 'size'; sx: number; sy: number; orig: Place } | null>(null);
   const dragged = useRef(false);   // a drag just ended: its click does not also jump the list to the field
   // The boxes get the same handlers every render, so dragging one box redraws that box alone, not every box on the page.
@@ -918,14 +962,17 @@ function FormPreview({ moving = false, picked, id, stamp, pages, fields, sel, on
       <div ref={scroller} className="form-preview-scroll" style={{ maxHeight: viewH() + 2 }} onPointerDown={panDown} onPointerMove={panMove} onPointerUp={panUp} onPointerCancel={panUp}>
       <div ref={box} className="form-preview" style={{ width: size && scale ? size.w * scale : '100%', height: size && scale ? size.h * scale : 400 }}>
         <canvas ref={canvas} aria-label={`Blank form, page ${page + 1}`} role="img" />
-        {scale > 0 && onPage.map((f) => <PreviewBox key={f.key} f={f} on={sel === f.key} scale={scale} pageH={size.h} act={boxFns} moving={moving} />)}
+        {scale > 0 && onPage.map((f) => <PreviewBox key={f.key} f={f} on={sel === f.key} scale={scale} pageH={size.h} act={boxFns} moving={moving} also={alsoSet?.has(f.key)} />)}
         {scale > 0 && picked && (() => {
           const f = fields.find((x) => x.key === sel);
           if (!f?.place || f.place.page !== page) return null;
           const b = at(f.place), W = size.w * scale, H = size.h * scale, w = Math.min(380, W - 16);
+          // Beside the page when there is room (it then covers no box); otherwise under or over the box.
+          const room = (width - W) / 2 - 20, side = room >= 240;
           const below = b.top + b.height + 10 < H * 0.55;
-          return <div className="box-say" role="dialog" aria-label="The picked box" onPointerDown={(e) => e.stopPropagation()}
-            style={{ left: Math.max(8, Math.min(b.left, W - w - 8)), width: w, ...(below ? { top: b.top + b.height + 10 } : { bottom: H - b.top + 10 }) }}>{picked}</div>;
+          const style: React.CSSProperties = side ? { left: W + 12, width: Math.min(380, room), top: Math.max(0, Math.min(b.top - 24, H - 420)) }
+            : { left: Math.max(8, Math.min(b.left, W - w - 8)), width: w, ...(below ? { top: b.top + b.height + 10 } : { bottom: H - b.top + 10 }) };
+          return <div className={`box-say${side ? ' beside' : ''}`} role="dialog" aria-label="The picked box" onPointerDown={(e) => e.stopPropagation()} style={style}>{picked}</div>;
         })()}
         {scale > 0 && found.filter((f) => f.place.page === page).map((f) => (
           <button key={`found-${f.key}`} type="button" className={`form-box found-box ${f.type} ${f.keep ? 'keep' : 'drop'}`} aria-pressed={f.keep}

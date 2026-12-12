@@ -697,3 +697,5 @@ details.fold-plain[open] > summary { margin-bottom: 8px; }
 .form-edit.list-folded .form-edit-pdf { order: -1; position: static; }
 .say-pick { field-sizing: content; }
 details.fold > summary .btn { white-space: nowrap; }
+.form-box.also { border-color: var(--accent); background: rgba(36, 87, 197, .12); }
+.say-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--soft); border-radius: 8px; padding: 8px 10px; }
