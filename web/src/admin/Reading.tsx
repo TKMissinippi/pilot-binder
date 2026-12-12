@@ -193,7 +193,7 @@ function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
               <h2><span className="step-n">1</span> The document</h2>
               <label className="rd-drop">
                 <input type="file" accept="application/pdf,.pdf" onChange={(e) => void pick(e.target.files?.[0])} style={{ display: 'none' }} />
-                {file ? <span><b>{file.filename}</b> <span className="muted small">· {file.pages} pages · {(file.size / 1048576).toFixed(1)} MB{revision && d?.current?.filename ? ` · replaces "${d.current.filename}"` : ''}</span></span>
+                {file ? <span><b>{file.filename}</b> <span className="muted small">· {file.pages} pages · {file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB`}{revision && d?.current?.filename ? ` · replaces "${d.current.filename}"` : ''}</span></span>
                   : <span>{up.busy ? 'Checking the file…' : <><b>Choose the PDF</b> <span className="muted small">(up to 40 MB)</span></>}</span>}
                 <span className="btn small">{file ? 'Choose another PDF' : 'Choose file'}</span>
               </label>
@@ -379,7 +379,7 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
         <h2>Revisions</h2>
         {!d.revisions.length ? <div className="muted">Not published yet.</div> : (
           <table className="list"><thead><tr><th>Revision</th><th>Published</th><th>Pages</th><th>Everyone signed again</th><th>Signatures</th><th>What changed</th></tr></thead>
-            <tbody>{d.revisions.map((r) => <tr key={r.id}><td><b>{r.rev}</b></td><td className="small">{r.publishedAt ? fmt(r.publishedAt.slice(0, 10)) : '—'}</td><td className="small">{r.pages}</td><td className="small">{d.kind === 'reference' ? '—' : r.resign ? 'Yes' : 'No, signatures kept'}</td><td className="small">{d.kind === 'reference' ? '—' : r.signed}</td><td className="small">{r.note ?? ''}</td></tr>)}</tbody>
+            <tbody>{d.revisions.map((r) => <tr key={r.id}><td><b>{r.rev}</b></td><td className="small">{r.publishedAt ? fmt(r.publishedAt.slice(0, 10)) : '—'}</td><td className="small">{r.pages}</td><td className="small">{d.kind === 'reference' || r.id === d.revisions[d.revisions.length - 1].id ? '—' : r.resign ? 'Yes' : 'No, signatures kept'}</td><td className="small">{d.kind === 'reference' ? '—' : r.signed}</td><td className="small">{r.note ?? ''}</td></tr>)}</tbody>
           </table>
         )}
         {canManage && (
@@ -413,7 +413,7 @@ function PersonTimeline({ docId, userId, onClose }: { docId: number; userId: num
               <div className="col" style={{ gap: 6 }}>
                 <span className={`badge ${STATE_CLASS[t.data.summary.state]}`} style={{ alignSelf: 'flex-start' }}>{STATE_LABEL[t.data.summary.state]}</span>
                 <div className="small">Got it {fmt(t.data.summary.assignedAt.slice(0, 10))}, due {fmt(t.data.summary.dueOn)}</div>
-                <div className="small">{t.data.summary.pagesSeen} of {t.data.summary.pages} pages seen · {minutes(t.data.summary.seconds)} reading{t.data.summary.quick ? ' · quick read' : ''}</div>
+                <div className="small">{t.data.summary.pagesSeen} of {t.data.summary.pages} pages seen{t.data.summary.seconds ? ` · ${minutes(t.data.summary.seconds)} reading` : ''}{t.data.summary.quick ? ' · quick read' : ''}</div>
               </div>
             )}
             {t.data.signature ? (

@@ -681,9 +681,9 @@ table.list tr.section-row td { background: #F8F9FB; font-weight: 600; font-size:
 .rd-choice.on .rd-radio { border-color: var(--accent); box-shadow: inset 0 0 0 4px #fff; background: var(--accent); }
 .rd-warnbox { background: #FFFAEB; border: 1px solid #FEC84B; border-radius: 10px; padding: 12px 14px; }
 .rd-tl { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; }
-.rd-events { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow: auto; }
+.rd-events { list-style: none; margin: 0 0 0 6px; padding: 0 0 0 16px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .rd-events li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; font-size: 14px; position: relative; }
-.rd-events li::before { content: ''; position: absolute; left: -21px; top: 5px; width: 10px; height: 10px; border-radius: 5px; background: #98A2B3; }
+.rd-events li::before { content: ''; position: absolute; left: -23px; top: 5px; width: 10px; height: 10px; border-radius: 5px; background: #98A2B3; }
 .rd-events li.k-signed::before { background: var(--ok); } .rd-events li.k-assigned::before { background: var(--accent); } .rd-events li.k-reminder::before { background: var(--warn); }
 .rd-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fff; cursor: pointer; font-size: 14px; color: var(--ink); }
 .rd-item:disabled { cursor: default; opacity: .7; }

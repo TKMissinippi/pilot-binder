@@ -21,7 +21,11 @@ const errText = (e: unknown) => (e as Error)?.message ?? String(e);
 /** A faint diagonal "Name · date time", repeated, as a picture laid over the page. */
 function watermark(text: string) {
   const esc = text.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]!));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="260"><g transform="rotate(-28 210 130)" font-family="Helvetica, Arial, sans-serif" font-size="17" fill="rgba(15,34,51,0.16)" font-weight="600"><text x="10" y="90">${esc}</text><text x="-200" y="220">${esc}</text><text x="220" y="220">${esc}</text></g></svg>`;
+  // One line per tile, in the middle and wide enough that it is never cut at the tile's edge; rows are staggered.
+  const w = Math.max(360, Math.round(text.length * 9.5) + 60), h = Math.round(w * 0.62);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h * 2}"><g font-family="Helvetica, Arial, sans-serif" font-size="17" fill="rgba(15,34,51,0.16)" font-weight="600" text-anchor="middle">`
+    + `<text x="${w / 2}" y="${h / 2}" transform="rotate(-28 ${w / 2} ${h / 2})">${esc}</text>`
+    + `<text x="0" y="${h * 1.5}" transform="rotate(-28 0 ${h * 1.5})">${esc}</text><text x="${w}" y="${h * 1.5}" transform="rotate(-28 ${w} ${h * 1.5})">${esc}</text></g></svg>`;
   return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
 }
 
