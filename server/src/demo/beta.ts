@@ -28,7 +28,10 @@ export const BETA_LOGINS = [
 ];
 
 const GATE_COOKIE = (secure: boolean) => (secure ? '__Host-pb_beta' : 'pb_beta');
-const OPEN = ['/healthz', '/beta/access', '/missinippi-logo.png', '/favicon.ico', '/robots.txt'];
+// The home-screen icons and the app manifests are open too: a phone fetches them without the access-code cookie when
+// the app is added to its home screen, and a refused icon showed a plain letter "P" (for PTR) instead of the logo.
+const APP_ICONS = ['/manifest.webmanifest', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/favicon.ico'];
+const OPEN = ['/healthz', '/beta/access', '/missinippi-logo.png', '/robots.txt', ...APP_ICONS, ...APP_ICONS.map((f) => `/pilot${f}`)];
 
 // ---------- demo data ----------
 

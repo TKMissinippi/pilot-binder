@@ -7,12 +7,13 @@ import { guard, HttpError } from '../../routes/util.js';
 import { nowIso } from '../../db/db.js';
 import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
-import { currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
+import { accessFor, currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw, signInLink } from './enrolments.js';
 import { NEWEST, savePlan, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
 import { overview, candidates, assignMany, assignmentList, updateAssignment, remindNow, lateCount, planView, DEFAULT_REMIND, DEFAULT_LATE_EVERY, NO_EXPIRY_DAYS, SOON_DAYS } from './assignments.js';
 import { fmt } from '../../rules/dates.js';
+import { preview as stepPreview, apply as stepApply, rememberTypes, DOC_KINDS } from './keepInStep.js';
 import { getSettings } from '../../lib/settings.js';
 
 const adapters = new WeakMap<AppContext, AeroAdapter>();
@@ -102,7 +103,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     // AeroStudies' tokens (licences) left, as it last said: counts only.
     let tokens: unknown = null;
     try { tokens = c.tokens_json ? JSON.parse(c.tokens_json) : null; } catch { /* shown as unknown */ }
-    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, tokens }, renewalWindowDays: getSettings(db).renewalWindowDays || 90, courses, plans, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
+    return { setup: { ...setup, syncMinutes: loadAeroConfig().syncMinutes }, connection: { ...connection, autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, keepInStep: !!c.keep_in_step, tokens }, renewalWindowDays: getSettings(db).renewalWindowDays || 90, courses, plans, suggestions: versionSuggestions(db, c.id), people, completions, enrolments, items, pilots };
   });
 
   // Step 2: the server registers itself with AeroStudies, with the API Access ID from its own secret settings.
@@ -151,13 +152,81 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
 
   app.patch(`${base}/settings`, async (req) => {
     g.allow(req, 'settings.manage');
-    const b = z.object({ autoApprove: z.boolean().optional(), autoAssign: z.boolean().optional() }).parse(req.body);
+    const b = z.object({ autoApprove: z.boolean().optional(), autoAssign: z.boolean().optional(), keepInStep: z.boolean().optional() }).parse(req.body);
     const c = currentConnection(db);
     if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
     if (b.autoApprove !== undefined) db.prepare('UPDATE lms_connections SET auto_approve = ? WHERE id = ?').run(b.autoApprove ? 1 : 0, c.id);
     if (b.autoAssign !== undefined) db.prepare('UPDATE lms_connections SET auto_assign = ? WHERE id = ?').run(b.autoAssign ? 1 : 0, c.id);
+    if (b.keepInStep !== undefined) db.prepare('UPDATE lms_connections SET keep_in_step = ?, step_at = NULL WHERE id = ?').run(b.keepInStep ? 1 : 0, c.id);
     g.log(req, 'aerostudies.settings', 'integration', c.id, b);
     return { ok: true };
+  });
+
+  // ---- Keep in step (keepInStep.ts): pilots' accounts and their licence, medical and passport dates ----
+  const connected = () => {
+    const c = currentConnection(db);
+    if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
+    if (c.status !== 'connected') throw new HttpError(400, 'AeroStudies needs to be approved first.');
+    return c;
+  };
+  // The preview: what would change, read from AeroStudies now. Nothing is written to AeroStudies.
+  app.get(`${base}/step`, { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    g.allow(req, 'settings.manage');
+    const c = connected();
+    const p = await plain(() => stepPreview(deps(), c));
+    return { ...p, changes: p.changes.map(({ p: _internal, ...x }) => x), keepInStep: !!c.keep_in_step, stepAt: c.step_at ?? null, stepNote: c.step_note ?? null };
+  });
+
+  // Makes the ticked changes, each worked out again from what AeroStudies shows now.
+  app.post(`${base}/step/apply`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const a = g.allow(req, 'settings.manage');
+    const b = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(500) }).parse(req.body);
+    const c = connected();
+    const r = await plain(() => stepApply(deps(), c, b.ids, a));
+    return r;
+  });
+
+  // Which AeroStudies document type a binder item is (null: not kept in step).
+  app.put(`${base}/step/items/:itemId`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
+    const b = z.object({ documentId: z.string().min(1).max(100).nullable() }).parse(req.body);
+    const c = connected();
+    if (!db.prepare(`SELECT 1 FROM training_items i JOIN item_kinds k ON k.id = i.kind_id WHERE i.id = ? AND k.key IN (${DOC_KINDS.map(() => '?').join(',')})`).get(itemId, ...DOC_KINDS)) throw new HttpError(404, 'Only licences, medicals and identity documents are synced.');
+    const known = () => !!db.prepare('SELECT 1 FROM lms_doc_types WHERE connection_id = ? AND document_id = ?').get(c.id, b.documentId);
+    if (b.documentId && !known()) {
+      // Not seen yet: AeroStudies' list as it is now.
+      const d = deps();
+      const types = await plain(async () => d.adapter.directory.listDocTypes(await accessFor(d, c)));
+      rememberTypes(db, c.id, types);
+      if (!known()) throw new HttpError(404, 'AeroStudies has no such document type. Reload the page.');
+    }
+    if (b.documentId) db.prepare('INSERT INTO lms_item_docs (connection_id, item_id, document_id) VALUES (?,?,?) ON CONFLICT(connection_id, item_id) DO UPDATE SET document_id = excluded.document_id').run(c.id, itemId, b.documentId);
+    else db.prepare('DELETE FROM lms_item_docs WHERE connection_id = ? AND item_id = ?').run(c.id, itemId);
+    g.log(req, 'aerostudies.doc_type', 'integration', c.id, { itemId, documentId: b.documentId });
+    return { ok: true };
+  });
+
+  // Makes a document type in AeroStudies named as the item, and links the item to it.
+  app.post(`${base}/step/items/:itemId/create`, async (req) => {
+    g.allow(req, 'settings.manage');
+    const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
+    const c = connected();
+    const item = db.prepare(`SELECT i.name FROM training_items i JOIN item_kinds k ON k.id = i.kind_id WHERE i.id = ? AND k.key IN (${DOC_KINDS.map(() => '?').join(',')})`).get(itemId, ...DOC_KINDS) as { name: string } | undefined;
+    if (!item) throw new HttpError(404, 'Only licences, medicals and identity documents are synced.');
+    const d = deps();
+    const made = await plain(async () => {
+      const t = await accessFor(d, c);
+      // Not made twice: one of the same name is used.
+      const there = (await d.adapter.directory.listDocTypes(t)).find((x) => x.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+      return there ?? d.adapter.directory.createDocType(t, item.name);
+    });
+    db.transaction(() => {
+      db.prepare('INSERT INTO lms_doc_types (connection_id, document_id, name, seen_at) VALUES (?,?,?,?) ON CONFLICT(connection_id, document_id) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at').run(c.id, made.id, made.name, nowIso());
+      db.prepare('INSERT INTO lms_item_docs (connection_id, item_id, document_id) VALUES (?,?,?) ON CONFLICT(connection_id, item_id) DO UPDATE SET document_id = excluded.document_id').run(c.id, itemId, made.id);
+    })();
+    g.log(req, 'aerostudies.doc_type', 'integration', c.id, { itemId, documentId: made.id, created: true });
+    return { ok: true, documentId: made.id, name: made.name };
   });
 
   // Which binder training items a course counts for (none: not used). Its finished courses waiting for this are
