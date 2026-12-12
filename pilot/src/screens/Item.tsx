@@ -87,13 +87,12 @@ function CourseButton({ item }: { item: BinderItem }) {
   if (c.blocked) return <section className="card" data-testid="course"><p className="muted small">{c.blocked}</p></section>;
   return (
     <section className={`card${c.dueOn ? ' course-due' : ''}`} data-testid="course">
-      <p><b>{c.name}</b><span className="course-tag">AeroStudies</span></p>
-      <p className="muted small">{c.byOffice ? `Assigned by the office${c.assignedOn ? ` on ${fmt(c.assignedOn)}` : ''}. ` : ''}{c.enrolled || c.byOffice
-        ? `Finishing this course renews ${item.name}. Your certificate goes to the office for approval by itself.`
-        : 'Take this course in AeroStudies. When you finish, your certificate goes to the office for approval by itself.'}</p>
+      <p className="muted small" style={{ margin: 0 }}>Online course{c.byOffice ? ' from the office' : ''}</p>
+      <p style={{ margin: 0 }}><b>{c.name}</b></p>
       {c.dueOn && <p className={daysUntil(c.dueOn) < 0 ? 'err-text' : undefined} data-testid="course-due">Do it by <b>{fmt(c.dueOn)}</b> · {dueText(c.dueOn)}</p>}
-      {c.enrolled && <><span className="course-bar wide" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span><p className="muted small">{c.percent > 0 ? `${c.percent}% done` : 'Not started'}</p></>}
+      {c.enrolled && c.percent > 0 && <><span className="course-bar wide" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span><p className="muted small">{c.percent}% done</p></>}
       <button className="btn primary block big" disabled={busy} onClick={start}>{busy ? 'Opening…' : c.enrolled && c.percent > 0 ? 'Continue the course' : 'Start the course'}</button>
+      <p className="muted small">It opens in AeroStudies. When you finish, your certificate goes to the office by itself: nothing to scan.</p>
       {err && <p className="flash err">{err}</p>}
     </section>
   );

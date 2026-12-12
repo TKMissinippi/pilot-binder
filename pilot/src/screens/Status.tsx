@@ -67,7 +67,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
       {courses.length > 0 && (
         <section className="group" data-testid="courses-to-do">
           <h2>Courses to do <span className="muted">({courses.length})</span></h2>
-          <p className="group-note">Take them in AeroStudies. Your certificate comes back here by itself.</p>
+          <p className="group-note">Tap one to open it. When you finish, your certificate comes back here by itself.</p>
           <ul className="list">
             {courses.map((i) => {
               const c = i.course!;
@@ -77,10 +77,10 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
                   <button className={`list-row ${selected === i.itemId ? 'selected' : ''}`} onClick={() => navigate(`/item/${i.itemId}`)}>
                     <span className="grow">
                       <span className="row-title">{c.name}</span>
-                      <span className="row-sub">For {i.name}{c.dueOn && <> · due {fmt(c.dueOn)} · {dueText(c.dueOn)}</>}</span>
+                      <span className="row-sub">{c.dueOn ? `Do it by ${fmt(c.dueOn)}` : 'No deadline'} · {c.percent > 0 ? `${c.percent}% done` : 'not started'}</span>
                       {c.percent > 0 && <span className="course-bar" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span>}
                     </span>
-                    <span className={`badge t-${left == null ? 'grey' : left < 0 ? 'bad' : left <= 14 ? 'warn' : 'grey'}`}>{left != null && left < 0 ? '✕ Late' : left != null && left <= 14 ? '! Due soon' : c.percent > 0 ? `${c.percent}% done` : 'Not started'}</span>
+                    {left != null && <span className={`badge t-${left < 0 ? 'bad' : left <= 14 ? 'warn' : 'grey'}`}>{dueText(c.dueOn!).replace(/^d/, 'D')}</span>}
                     <span className="chev" aria-hidden="true">›</span>
                   </button>
                 </li>
