@@ -4,6 +4,22 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+## 0.2.0 (12 December 2026)
+
+The first full release for the real server: everything built and tried on the beta so far. In short:
+
+- **Moving to the real server**: Admin tools > Training setup > Move to the real server carries the real people (their access, binders, records and documents) and the AeroStudies settings from the beta in one file. No passwords or keys travel. Steps: docs/MOVE-TO-SERVER.md.
+- **The 12 pilot training forms (11.7 to 11.19)** come with a new install, ready to fill in on an iPad or phone, and print correctly on the filed PDF.
+- **AeroStudies**: online courses (start, assign, remind, file the certificate), the redesigned Online courses page and AeroStudies settings, and Sync with AeroStudies (accounts and licence, medical and passport dates entered once). The API Access ID goes in with `.\pb.cmd aerostudies-key`.
+- **Required reading**: pilots read and sign documents, with a trail for audits.
+- **Branded emails** with the Missinippi logo, the **PTR logo** across the app and on the phone's home screen.
+- **Offline forms** that open and save on an iPad with no signal, and send when the signal comes back.
+- **Expiry reports**, Library Check items, binder section separator sheets for back-scanning, PCC forms with split day-month-year dates, and a calmer check form editor (click a box to see what it is, set a whole column at once).
+- **Faster**: the app's files travel compressed, and the phone app opens with less to download.
+- Every change, with details: the section below.
+
+## Before 0.2.0 (everything in this release, in detail)
+
 ### Changed (a calmer check form editor, step 3 of 3: a whole column at once, Taiyo, 12 December)
 - **Set up a column of boxes once instead of box by box.** Click one box of a table's column (the Mark boxes of rows 1 to 30, say). Beside it, choose **All 30**: the boxes light up in blue, and each change you make goes to all of them.
 - **"Needed when" follows each row.** Set "Comments are needed when the Mark is U" on one Comments box with All 30, and row 7's Comments are needed when row 7's Mark is U, row 12's when row 12's is, and so on.
