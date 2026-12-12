@@ -4,6 +4,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (answers missing from the filed training forms, found adding the training forms, 12 December)
+- **On some fillable PDFs, every answer was left off the filed form and listed on the signing record page instead.** Some PDF editors save each box's font in a coded way (for example the new 11.x pilot training forms). PTR could not read it, so it could not write in the boxes. It now reads those boxes properly, and the answers are printed on the form where they belong. The offline form for the iPad had the same problem and is fixed too. Nothing changes for forms that already worked.
+
 ### Changed (emails now carry the Missinippi logo and a photo, Taiyo, 12 December)
 - **Every email PTR sends now looks like it comes from Missinippi Airways**: the Missinippi logo with "PTR, Flight Operations" set under it, a photo of the tail under the northern lights (picked by Taiyo), the subject as a heading, and a short footer. This covers reminders and the daily summary, approval notices, sent-back notices, new accounts, password resets, signing invitations, codes and the nightly check.
 - **Easier to read**: lists of items become a tidy list, "Overdue" stands out in red, a reason for sending something back is set apart in a box, and links become a button with the address underneath to copy.
