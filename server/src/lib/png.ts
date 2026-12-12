@@ -19,13 +19,6 @@ export function shrink(gray: Uint8Array, w: number, h: number, maxW: number, max
   return { gray: out, w: W, h: H };
 }
 
-/** The share of dark pixels (below 128), 0 to 1. */
-export function inkShare(gray: Uint8Array): number {
-  let dark = 0;
-  for (let i = 0; i < gray.length; i++) if (gray[i] < 128) dark++;
-  return gray.length ? dark / gray.length : 0;
-}
-
 const CRC = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
 function crc32(b: Buffer) { let c = -1; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; }
 function chunk(type: string, data: Buffer) {
