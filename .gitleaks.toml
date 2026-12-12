@@ -1,0 +1,14 @@
+# gitleaks settings for the secrets check (.github/workflows/security.yml, which finds this file by itself).
+# The default rules, plus one narrow exception. The check forms in the training setup shipped with the installer
+# (deploy/training-setup.json) name each box in a "key" field, such as "key": "misc_escape_manoeuvre_vmc_gpws_ses_2",
+# and the generic-api-key rule reads those names as keys. Only that shape is let through: a "key" whose value is
+# lower-case letters, digits and underscores with at least one underscore. A real key (mixed case, or with other
+# characters) is still caught, in that file and everywhere else. (A [[allowlists]] block limited to the one file
+# was tried first: gitleaks 8.28 then let the whole file through, real-looking keys included.)
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Check-form box names (snake_case) in a \"key\" field: not secrets"
+regexTarget = "match"
+regexes = ['''^key":\s*"[a-z][a-z0-9_]*_[a-z0-9_]*"$''']

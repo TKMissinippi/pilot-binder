@@ -7,6 +7,27 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Changed (the PTR logo on the app itself, Taiyo, 12 December)
 - **The sign-in page, the admin menu, setup and the pilot app now show the Missinippi Airways logo with "PTR, Flight Operations" set under it**, the same as on emails. PTR is real text, so it stays sharp at any size; where the logo is small (the phone menu bar, the pilot app's header) only PTR shows under the name.
 - On the iPad, the pilot app's side bar shows PTR under the loon mark.
+### Fixed (the secrets check would have flagged the training forms, 12 December)
+- The automatic check for passwords and keys committed by mistake read the names of the boxes on the training forms (such as "misc_escape_manoeuvre_vmc_gpws_ses_2") as keys. It now lets those names through, and still catches real keys. Nothing changes in the app.
+
+### Fixed (answers missing from the filed training forms, found adding the training forms, 12 December)
+- **On some fillable PDFs, every answer was left off the filed form and listed on the signing record page instead.** Some PDF editors save each box's font in a coded way (for example the new 11.x pilot training forms). PTR could not read it, so it could not write in the boxes. It now reads those boxes properly, and the answers are printed on the form where they belong. The offline form for the iPad had the same problem and is fixed too. Nothing changes for forms that already worked.
+
+### Added (PTR and AeroStudies synced: accounts and licence dates entered once, Taiyo, 12 December)
+- **A new "Sync with AeroStudies" section on AeroStudies training** shows what is different between PTR and AeroStudies, as a preview. Nothing is sent to AeroStudies until you tick the changes and press Apply. Each change is checked again with AeroStudies at the moment you press it.
+- **Accounts:** a pilot with no AeroStudies account gets one, made from their PTR name and sign-in e-mail. PTR looks the e-mail up first, so an account already in AeroStudies is linked, never made twice. An offboarded pilot's account is suspended, and the suspension comes off if they are reinstated. Nobody is ever archived or deleted in AeroStudies. A new sign-in e-mail (the coming @missinippiair.ca addresses) or name can be put on their AeroStudies account too, but only when you tick it, because the e-mail is how they sign in there.
+- **Licences, medicals and passports:** you choose which AeroStudies document each PTR item is (PTR suggests one, or makes it in AeroStudies in one press). The issue and expiry dates of the approved record are then put on the pilot's document in AeroStudies. The file stays in PTR: AeroStudies' connection takes no files.
+- **When the two disagree, PTR wins.** A later date found in AeroStudies is never copied over a binder: it goes into the approval queue once, marked from AeroStudies, with no file. Approved, it becomes the binder's record. Sent back, PTR's own dates are put on AeroStudies' document instead.
+- **A change AeroStudies says yes to but does not keep is shown as not made**, in plain words: PTR reads the pilot's documents again after each one.
+- **"Sync by itself"** (Automatic actions, off to start) makes the changes the preview ticks for you every 15 minutes, 25 at a time. It never changes anyone's e-mail or name by itself.
+- AeroStudies' guide does not show what to send for its document calls, so PTR learns the field names from AeroStudies' own answers, as it does for courses. The first Apply on the beta is what proves it.
+### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
+- **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
+
+### Changed (tidying under the hood, Taiyo, 12 December)
+- **A few pages ask the database far fewer questions.** The Licences, certificates and training list, a binder page and a tag change each read every item's tags one item at a time (several hundred small reads); they now read them all at once. Pages were already quick, so this is headroom as the pilot list grows. Nothing looks or works differently.
+- Removed one package the server no longer used and three small pieces of code nothing called.
+
 ### Changed (the pilot phone app opens with less to download, Taiyo, 12 December)
 - **The pilot app's main file is less than half its old size** (312 kB, down from 732 kB; about 84 kB as it travels). The part that turns scanned pages into a PDF is now fetched on its own when the scan screen opens, instead of every time the app first loads.
 - Scanning and sending work exactly as before.

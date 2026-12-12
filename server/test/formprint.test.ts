@@ -65,3 +65,31 @@ describe('a fillable box moved in the app', () => {
     expect(hit.transform[5]).toBeLessThan(reg.place!.y);
   });
 });
+
+describe('a form whose boxes write their text settings with escapes', () => {
+  // Some PDF editors save a box's font as \057Helvetica (an escaped "/"). The December 2026 training forms are made
+  // that way: before this was handled, no answer could be put in its box and every one went to the signing record.
+  it('prints the answers in their boxes, not on the signing record', async () => {
+    const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+    const form = doc.getForm();
+    const add = (name: string, y: number) => {
+      const t = form.createTextField(name);
+      t.addToPage(page, { x: 100, y, width: 200, height: 20 });
+      t.acroField.dict.set(PDFName.of('DA'), PDFString.of('0 0 0 rg\\012\\057Helvetica 9 Tf'));
+    };
+    add('pilots_name', 700); add('aircraft_type', 650);
+    const blank = Buffer.from(await doc.save());
+    const { fields } = await readFormPdf(blank);
+    const data = Object.fromEntries(fields.map((f) => [f.key, f.pdfName === 'aircraft_type' ? 'C208B' : 'Pat Example']));
+    const out = await fillFormPdf({ original: blank, template: 'DEMO', version: 1, pilot: 'Pat Example', completedOn: '2026-12-04', result: 'pass', fields, data, signers: [] });
+    const read = await pdfjs.getDocument({ data: new Uint8Array(out), verbosity: 0 } as any).promise;
+    const text = async (n: number) => (await (await read.getPage(n)).getTextContent()).items.map((i: any) => i.str).join(' ');
+    const [form1, record] = [await text(1), await text(2)];
+    await read.loadingTask.destroy();
+    expect(form1).toContain('C208B');
+    expect(form1).toContain('Pat Example');
+    expect(record).not.toContain('Answers not printed on the form above');
+  });
+});

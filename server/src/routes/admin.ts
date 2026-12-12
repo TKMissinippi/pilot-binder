@@ -15,7 +15,7 @@ import { auditIntegrity } from '../lib/auditCheck.js';
 import { lostSealRange, signOffLostSeals } from '../security/audit.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
-import { syncAllPilots, previewSync } from '../lib/assignment.js';
+import { syncAllPilots, previewSync, itemTagIds } from '../lib/assignment.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags, positionsOf } from '../lib/tags.js';
 import { recalcMedicals } from '../lib/records.js';
 import { requirementsView, reviewChanges, saveChanges, RequirementsError } from '../lib/requirements.js';
@@ -469,15 +469,13 @@ export async function adminRoutes(app: FastifyInstance) {
     const items = db.prepare(`SELECT i.*, s.num AS section_num, s.name AS section_name, k.name AS kind_name, v.name AS validity_rule_name,
       (SELECT COUNT(*) FROM assignments a WHERE a.item_id = i.id AND a.status = 'active') AS assigned
       FROM training_items i JOIN sections s ON s.id = i.section_id LEFT JOIN item_kinds k ON k.id = i.kind_id LEFT JOIN validity_rules v ON v.id = i.validity_rule_id ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as any[];
-    const anyQ = db.prepare('SELECT tag_id FROM item_any_tags WHERE item_id = ?');
-    const allQ = db.prepare('SELECT tag_id FROM item_all_tags WHERE item_id = ?');
-    const altQ = db.prepare('SELECT alt_item_id FROM item_alternates WHERE item_id = ?');
+    const tags = itemTagIds(db);
     const cat = loadCatalog(db);
     return items.map((i) => ({
       ...i, strict: !!i.strict, essential: !!i.essential, personal: !!i.personal, active: !!i.active, ruleLabel: i.validity_rule_name ?? ruleLabel(i.rule, i.months, !!i.strict),
       suppliedBy: i.supplied_by ?? null, suppliedByAuto: cat.office.has(i.id) ? 'office' : defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.section_num }),
-      anyTags: (anyQ.all(i.id) as any[]).map((r) => r.tag_id), allTags: (allQ.all(i.id) as any[]).map((r) => r.tag_id),
-      alternates: (altQ.all(i.id) as any[]).map((r) => r.alt_item_id),
+      anyTags: tags.any(i.id), allTags: tags.all(i.id),
+      alternates: (cat.alts.get(i.id) ?? []).map((r) => r.alt_item_id),
     }));
   });
 

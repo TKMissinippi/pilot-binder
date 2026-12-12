@@ -175,6 +175,64 @@ export const LMS_MIGRATIONS: string[] = [
   ALTER TABLE lms_enrolments ADD COLUMN reminders_sent INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE lms_enrolments ADD COLUMN reminded_at TEXT;
   `,
+  `
+  -- Keep in step (keepInStep.ts): pilots' accounts and their licence, medical and passport dates, from the binder to
+  -- AeroStudies, only as an admin ticks them in a preview (or by themselves once keep_in_step is switched on).
+  -- lms_accounts: the AeroStudies account the binder created or linked for a pilot. It outlives lms_people's match,
+  -- which ends when a pilot is offboarded, so the account can still be suspended (and unsuspended on reinstating).
+  -- created_here / suspended_here: what the binder itself did, so it only ever undoes its own suspension.
+  CREATE TABLE IF NOT EXISTS lms_accounts (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    lms_user_id TEXT NOT NULL,
+    created_here INTEGER NOT NULL DEFAULT 0,
+    suspended_here INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (connection_id, pilot_id)
+  );
+  -- AeroStudies' document types (Documents: "Medical Certificate - Class 1"), and which one each binder item is.
+  CREATE TABLE IF NOT EXISTS lms_doc_types (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    document_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (connection_id, document_id)
+  );
+  CREATE TABLE IF NOT EXISTS lms_item_docs (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    document_id TEXT NOT NULL,
+    PRIMARY KEY (connection_id, item_id)
+  );
+  -- The dates last put on a pilot's document in AeroStudies, and from which binder record.
+  CREATE TABLE IF NOT EXISTS lms_doc_sent (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    lms_user_id TEXT NOT NULL,
+    assignment_id TEXT NOT NULL,
+    record_id INTEGER REFERENCES records(id),
+    issued TEXT, expires TEXT,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (connection_id, pilot_id, item_id)
+  );
+  -- Newer dates found in AeroStudies and put in the binder's approval queue, so each is put there once. If an approver
+  -- sends one back, the binder's own dates win and are put on AeroStudies' document instead.
+  CREATE TABLE IF NOT EXISTS lms_doc_in (
+    connection_id INTEGER NOT NULL REFERENCES lms_connections(id),
+    assignment_id TEXT NOT NULL,
+    issued TEXT, expires TEXT,
+    pilot_id INTEGER NOT NULL REFERENCES pilots(id),
+    item_id INTEGER NOT NULL REFERENCES training_items(id),
+    record_id INTEGER NOT NULL REFERENCES records(id),
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS lms_doc_in_once ON lms_doc_in(connection_id, assignment_id, COALESCE(issued, ''), COALESCE(expires, ''));
+  -- 1: the changes the preview ticks by itself are made at every check, without a person pressing Apply.
+  ALTER TABLE lms_connections ADD COLUMN keep_in_step INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lms_connections ADD COLUMN step_at TEXT;
+  ALTER TABLE lms_connections ADD COLUMN step_note TEXT;
+  `,
 ];
 
 export function ensureLmsSchema(db: DB) {
