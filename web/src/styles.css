@@ -597,6 +597,23 @@ table.list tr.section-row td { background: #F8F9FB; font-weight: 600; font-size:
 }
 .check.due-choice { align-items: center; } .check.due-choice input[type=radio] { margin-top: 0; }
 .narrow-label { display: none; }
+/* Online courses: one row per pilot and course. When it is due comes first, then who and what, how far, and what to do. */
+.course-rows { list-style: none; margin: 0; padding: 0; }
+.course-rows li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 190px auto; gap: 4px 16px; align-items: center; padding: 12px 4px; border-top: 1px solid var(--soft); }
+.course-rows .cr-when { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.course-rows .cr-done { display: flex; align-items: center; gap: 8px; }
+.course-rows .cr-act { display: flex; gap: 6px; justify-content: flex-end; min-width: 170px; }
+@media (max-width: 900px) {
+  .course-rows li { grid-template-columns: 110px minmax(0, 1fr) auto; }
+  .course-rows .cr-done { grid-column: 2; grid-row: 2; }
+  .course-rows .cr-act { grid-column: 3; grid-row: 1 / span 2; flex-direction: column; min-width: 0; }
+}
+@media (max-width: 560px) {
+  .course-rows li { grid-template-columns: minmax(0, 1fr); }
+  .course-rows .cr-when { flex-direction: row; align-items: center; gap: 8px; }
+  .course-rows .cr-done, .course-rows .cr-act { grid-column: 1; grid-row: auto; }
+  .course-rows .cr-act { flex-direction: row; justify-content: flex-start; }
+}
 /* On a phone each row of the course tables becomes its own block, so nothing is off the side of the screen. */
 @media (max-width: 700px) {
   table.stack-narrow thead { display: none; }
