@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import { Header, errText, fmt, todayIso } from '../ui';
 import { Camera } from '../scan/Camera';
 import { Crop } from '../scan/Crop';
-import { pagesToPdf, photoFromFile, type Page, type Photo } from '../scan/image';
+import { pagesToPdf, photoFromFile, warmPdfMaker, type Page, type Photo } from '../scan/image';
 import { clearDraft, loadDraft, saveDraft } from '../store';
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -37,6 +37,7 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
   const takePhoto = useRef<HTMLInputElement>(null);
   const pickPdf = useRef<HTMLInputElement>(null);
 
+  useEffect(warmPdfMaker, []);
   // Free the page images when leaving the screen.
   const pagesRef = useRef(pages); pagesRef.current = pages;
   useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
