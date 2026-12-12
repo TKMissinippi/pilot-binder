@@ -170,6 +170,42 @@ Code: `assignments.ts` (`overview`, `candidates`, `assignMany`, `assignmentList`
 `updateAssignment`), columns `lms_enrolments.due_on` / `remind_days` / `late_every` / `by_office` /
 `reminders_sent` / `reminded_at`, `web/src/admin/Courses.tsx`. Tests: `server/test/courseassign.test.ts`.
 
+## Sync with AeroStudies: accounts and licence dates (12 December 2026)
+
+Admin page: AeroStudies training > **Sync with AeroStudies** (`/integrations/step`). Code: `keepInStep.ts` (`preview`, `apply`,
+`autoKeepInStep`), the `directory` calls in `adapter.ts`, tables `lms_accounts`, `lms_doc_types`, `lms_item_docs`,
+`lms_doc_sent`, `lms_doc_in`, column `lms_connections.keep_in_step`. Tests: `server/test/keepinstep.test.ts`,
+`e2e/tests/40-keep-in-step.spec.ts`.
+
+- **Preview first.** `GET /step` works out every change from the binder and from what AeroStudies shows now
+  (`/document/listDocuments`, and `/document/listAssigned` for each pilot with an account). Nothing is written.
+  `POST /step/apply { ids }` works the preview out again and makes only the ticked changes still needed. One apply at
+  a time. Each change is in the audit log.
+- **Accounts.** Active pilot with no account (none made or linked here, none matched on People): `/users/getByEmail`
+  first, and if that finds the person they are linked; otherwise `/users/create`. Needs an e-mail (sign-in, else
+  profile), one not shared with another pilot, and a first and last name. Offboarded pilot: `/users/suspend` (never
+  `/users/archive` or `/users/delete`). Reinstated pilot whose suspension PTR made: `/users/update` with `suspend:
+  false`. Sign-in e-mail or name different from AeroStudies: `/users/update`, offered unticked, never made by itself.
+  `/users/update` refuses without the last name, so PTR reads the person (`/users/get`) and sends them whole.
+- **Documents.** Items of kind licence, medical or identity, each linked by an admin to an AeroStudies document type
+  (`/document/create` makes one; one of the same name is reused). For each active pilot with an account: the approved
+  record (issue = completed date, expiry = the binder's expiry) against AeroStudies' active document of that type.
+  - none there: `/document/assign`; different, and AeroStudies' issue date is not later: `/document/updateAssignment`
+    (PTR wins);
+  - AeroStudies' issue date later, or PTR has none: a pending record (source `aerostudies`, in the pilot's name, no
+    file), once per AeroStudies document and dates (`lms_doc_in`). Sent back by an approver: PTR's dates go on
+    AeroStudies' document.
+  - After a write, PTR reads the person's documents again; if those dates are not there, it is reported as not made.
+- **Request bodies (not in the guide).** Users calls go flat and nested (`User`, `UserProfile`), as the guide's
+  examples and errors show. Document calls go with the names the answers use: `{ userId, documentId, date_issued,
+  date_expiry, expiration_date, expires, notes, LicenseAndEndorsement: { userID, documentID, ... } }`, with the
+  assignment as `courseID` / `id` for an update. A field AeroStudies says is missing is filled in if PTR knows it
+  (`fillKnown`), three times at most. Not yet proven on the live system: check Technical details after the first Apply.
+- **By itself** (`keep_in_step`, off by default): the ticked-by-default changes, from the sync, every 15 minutes, 25 at
+  a time.
+- Not done yet: licence and passport numbers (personal, so not sent without Taiyo's say), offline training
+  (`/offlineTraining`), competencies, and groups for tags.
+
 ## The guide and the live API (checked 9 December 2026)
 
 Every call the binder makes was checked against the v4 spec (`https://api.aerostudies.com/documentation/json/v4`,

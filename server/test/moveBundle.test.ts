@@ -31,6 +31,10 @@ async function beta() {
   t.db.prepare("INSERT INTO lms_course_items (connection_id, module_id, item_id, first) VALUES (?, '501', ?, 1)").run(conn, item);
   t.db.prepare("INSERT INTO lms_people (connection_id, lms_user_id, email, name, pilot_id, matched_by, seen_at) VALUES (?, 'u77', 'cheryl.other@gmail.com', 'Cheryl', ?, 'manual', ?)").run(conn, cheryl.pid, nowIso());
   t.db.prepare("INSERT INTO lms_record_courses (record_id, module_id) VALUES (?, '501')").run(rec.id);
+  t.db.prepare('UPDATE lms_connections SET keep_in_step = 1 WHERE id = ?').run(conn);
+  t.db.prepare("INSERT INTO lms_doc_types (connection_id, document_id, name, seen_at) VALUES (?, 'd9', 'Medical Certificate - Class 1', ?)").run(conn, nowIso());
+  t.db.prepare("INSERT INTO lms_item_docs (connection_id, item_id, document_id) VALUES (?, ?, 'd9')").run(conn, item);
+  t.db.prepare("INSERT INTO lms_accounts (connection_id, pilot_id, lms_user_id, created_here, updated_at) VALUES (?, ?, 'u77', 1, ?)").run(conn, cheryl.pid, nowIso());
   return { t, cheryl, admin: await t.login('admin@demo.local') };
 }
 
@@ -47,7 +51,8 @@ describe('Move to the real server', () => {
     expect(text).not.toMatch(/demo\.local|Demo Pilot|password|client_enc|tokens/i);
     const file = JSON.parse(text);
     expect(file.people).toHaveLength(1);
-    expect(file.aerostudies).toEqual(expect.objectContaining({ autoApprove: true, autoAssign: true, links: [expect.objectContaining({ moduleId: '501', item: 'Annual CRM', first: true })], matches: [{ lmsUserId: 'u77', email: 'cheryl@missinippiair.ca' }] }));
+    expect(file.aerostudies).toEqual(expect.objectContaining({ autoApprove: true, autoAssign: true, links: [expect.objectContaining({ moduleId: '501', item: 'Annual CRM', first: true })], matches: [{ lmsUserId: 'u77', email: 'cheryl@missinippiair.ca' }],
+      keepInStep: true, itemDocs: [{ item: 'Annual CRM', documentId: 'd9', name: 'Medical Certificate - Class 1' }], accounts: [{ lmsUserId: 'u77', email: 'cheryl@missinippiair.ca', createdHere: true }] }));
   });
 
   it('brings the people, their binder and documents into a new install, once', async () => {
@@ -106,7 +111,7 @@ describe('Move to the real server', () => {
     const adminId = prod.addUser('taiyo@x.ca', 'admin');
     const admin = await prod.login('taiyo@x.ca');
     const im = await admin.post('/api/training-setup/move-import', file);
-    expect(im.body.result.aerostudies).toEqual({ links: 1, matches: 1, waits: true });
+    expect(im.body.result.aerostudies).toEqual({ links: 1, matches: 1, documents: 1, waits: true, syncByItselfWasOn: true });
     expect(carriedAero(prod.db)).not.toBeNull();
     expect(applyCarriedAero(prod.db, null)).toBeNull(); // not connected yet
 
@@ -118,6 +123,9 @@ describe('Move to the real server', () => {
     expect(prod.db.prepare('SELECT auto_approve, auto_assign FROM lms_connections WHERE id = ?').get(conn)).toEqual({ auto_approve: 1, auto_assign: 1 });
     expect(prod.db.prepare('SELECT module_id, first FROM lms_course_items WHERE connection_id = ?').all(conn)).toEqual([{ module_id: '501', first: 1 }]);
     expect(n(prod, "SELECT COUNT(*) n FROM lms_people WHERE lms_user_id = 'u77' AND matched_by = 'manual' AND pilot_id IS NOT NULL")).toBe(1);
+    expect(prod.db.prepare('SELECT document_id FROM lms_item_docs WHERE connection_id = ?').all(conn)).toEqual([{ document_id: 'd9' }]);
+    expect(prod.db.prepare('SELECT lms_user_id, created_here FROM lms_accounts WHERE connection_id = ?').all(conn)).toEqual([{ lms_user_id: 'u77', created_here: 1 }]);
+    expect(prod.db.prepare('SELECT keep_in_step FROM lms_connections WHERE id = ?').get(conn)).toEqual({ keep_in_step: 0 }); // left for an admin
     expect(carriedAero(prod.db)).toBeNull(); // once
   });
 

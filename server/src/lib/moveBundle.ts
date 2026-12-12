@@ -47,6 +47,11 @@ const AeroSchema = z.object({
   autoApprove: z.boolean(), autoAssign: z.boolean(),
   links: z.array(z.object({ moduleId: z.string().min(1), course: nul(z.string()), item: z.string().min(1), first: z.boolean().default(false), next: nul(z.string()) })).default([]),
   matches: z.array(z.object({ lmsUserId: z.string().min(1), email: z.string() })).default([]),
+  // Sync with AeroStudies (keepInStep.ts): which AeroStudies document each item is, the accounts linked to pilots,
+  // and the "Sync by itself" switch.
+  keepInStep: z.boolean().default(false),
+  itemDocs: z.array(z.object({ item: z.string().min(1), documentId: z.string().min(1), name: nul(z.string()) })).default([]),
+  accounts: z.array(z.object({ lmsUserId: z.string().min(1), email: z.string(), createdHere: z.boolean().default(false) })).default([]),
 });
 export const MoveSchema = z.object({
   format: z.literal(MOVE_FORMAT), version: z.literal(1), exportedAt: z.string(), source: z.string().optional(),
@@ -118,13 +123,19 @@ function exportAero(db: DB): z.input<typeof AeroSchema> | null {
     .map((l) => ({ moduleId: l.module_id, course: l.course, item: l.item, first: !!l.first, next: l.next_module_id }));
   const matches = (db.prepare(`SELECT pp.lms_user_id, u.email FROM lms_people pp JOIN pilots p ON p.id = pp.pilot_id JOIN users u ON u.id = p.user_id
       WHERE pp.connection_id = ? AND pp.matched_by = 'manual'`).all(c.id) as { lms_user_id: string; email: string }[]).map((m) => ({ lmsUserId: m.lms_user_id, email: m.email }));
-  return { autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, links, matches };
+  const hasTable = (t: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  const itemDocs = hasTable('lms_item_docs') ? (db.prepare(`SELECT i.name AS item, d.document_id, t.name FROM lms_item_docs d JOIN training_items i ON i.id = d.item_id
+      LEFT JOIN lms_doc_types t ON t.connection_id = d.connection_id AND t.document_id = d.document_id WHERE d.connection_id = ? ORDER BY i.name`).all(c.id) as { item: string; document_id: string; name: string | null }[])
+    .map((d) => ({ item: d.item, documentId: d.document_id, name: d.name })) : [];
+  const accounts = hasTable('lms_accounts') ? (db.prepare(`SELECT a.lms_user_id, u.email, a.created_here FROM lms_accounts a JOIN pilots p ON p.id = a.pilot_id JOIN users u ON u.id = p.user_id
+      WHERE a.connection_id = ?`).all(c.id) as { lms_user_id: string; email: string; created_here: number }[]).map((a) => ({ lmsUserId: a.lms_user_id, email: a.email, createdHere: !!a.created_here })) : [];
+  return { autoApprove: !!c.auto_approve, autoAssign: !!c.auto_assign, keepInStep: !!(c as { keep_in_step?: number }).keep_in_step, links, matches, itemDocs, accounts };
 }
 
 // ---------- import ----------
 
 export interface PersonResult { name: string; email: string; account: 'added' | 'kept'; binder: 'added' | 'kept' | 'none'; records: number; documents: number }
-export interface MoveResult { training: ImportResult; people: PersonResult[]; aerostudies: { links: number; matches: number; waits: boolean } | null; skipped: string[] }
+export interface MoveResult { training: ImportResult; people: PersonResult[]; aerostudies: { links: number; matches: number; documents: number; waits: boolean; syncByItselfWasOn: boolean } | null; skipped: string[] }
 
 /** Counts, for the preview screen and the audit log. */
 export function moveSummary(raw: unknown) {
@@ -151,7 +162,7 @@ export function importMove(db: DB, key: Buffer, docs: Pick<Documents, 'stage'>, 
       const carried: CarriedAero = { ...m.aerostudies, at: nowIso() };
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('aerostudies.carried', ?)").run(JSON.stringify(carried));
       const now = applyCarriedAero(db, null);
-      aero = { links: m.aerostudies.links.length, matches: m.aerostudies.matches.length, waits: !now };
+      aero = { links: m.aerostudies.links.length, matches: m.aerostudies.matches.length, documents: m.aerostudies.itemDocs.length, waits: !now, syncByItselfWasOn: m.aerostudies.keepInStep };
       if (now) skipped.push(...now.skipped);
     }
     out = { training: t, people, aerostudies: aero, skipped: [...t.skipped, ...skipped] };
@@ -233,6 +244,7 @@ export const carriedAero = (db: DB): CarriedAero | null => {
  *  AeroStudies account no longer lists, or an item this server does not have, is left out and said. */
 export function applyCarriedAero(db: DB, connectionId: number | null): { links: number; matches: number; skipped: string[] } | null {
   const c = carriedAero(db);
+  ensureLmsSchema(db);
   if (!c) return null;
   const conn = (connectionId != null
     ? db.prepare('SELECT id, status FROM lms_connections WHERE id = ?').get(connectionId)
@@ -255,6 +267,16 @@ export function applyCarriedAero(db: DB, connectionId: number | null): { links: 
     if (!pilot) continue;
     if (db.prepare("UPDATE lms_people SET pilot_id = ?, matched_by = 'manual' WHERE connection_id = ? AND lms_user_id = ? AND pilot_id IS NULL").run(pilot.id, conn.id, x.lmsUserId).changes) matches++;
   }
+  for (const x of c.itemDocs ?? []) {
+    const item = db.prepare('SELECT id FROM training_items WHERE name = ?').get(x.item) as { id: number } | undefined;
+    if (!item) { skipped.push(`AeroStudies document ${x.name ?? x.documentId}: "${x.item}" is not a training item here.`); continue; }
+    db.prepare('INSERT INTO lms_item_docs (connection_id, item_id, document_id) VALUES (?,?,?) ON CONFLICT (connection_id, item_id) DO NOTHING').run(conn.id, item.id, x.documentId);
+  }
+  for (const x of c.accounts ?? []) {
+    const pilot = db.prepare('SELECT p.id FROM pilots p JOIN users u ON u.id = p.user_id WHERE u.email = ?').get(x.email) as { id: number } | undefined;
+    if (pilot) db.prepare('INSERT INTO lms_accounts (connection_id, pilot_id, lms_user_id, created_here, updated_at) VALUES (?,?,?,?,?) ON CONFLICT (connection_id, pilot_id) DO NOTHING').run(conn.id, pilot.id, x.lmsUserId, +x.createdHere, nowIso());
+  }
+  // "Sync by itself" stays off until an admin has seen the first preview on this server: it is carried, not switched on.
   db.prepare('UPDATE lms_connections SET auto_approve = ?, auto_assign = ? WHERE id = ?').run(+c.autoApprove, +c.autoAssign, conn.id);
   db.prepare('DELETE FROM settings WHERE key = ?').run(CARRIED_KEY);
   audit(db, { actorLabel: 'system', action: 'aerostudies.carried_applied', entity: 'integration', entityId: String(conn.id), detail: { links, matches, skipped } });

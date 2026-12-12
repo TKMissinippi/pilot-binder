@@ -4,9 +4,10 @@ import { navigate, usePath } from '../router';
 import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { AeroCourses, type AeroItem, type Course, type Plan, type Suggestion } from './AeroCourses';
 import { CoursePill } from './Courses';
+import { KeepInStep } from './KeepInStep';
 
 interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; said?: Record<string, string>; syncMinutes?: number }
-interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number; tokens?: { kind: string; total: number; used: number; available: number }[] | null; tokens_at?: string | null }
+interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; keepInStep?: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number; tokens?: { kind: string; total: number; used: number; available: number }[] | null; tokens_at?: string | null }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
 interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
 interface Data { setup: Setup; connection: Connection | null; courses: Course[]; plans?: Plan[]; suggestions?: Suggestion[]; people: Person[]; completions: Completion[]; items: AeroItem[]; pilots: { id: number; name: string }[]; renewalWindowDays?: number }
@@ -22,6 +23,7 @@ const SECTIONS = [
   { id: 'overview', label: 'Overview', about: 'What is working and what needs you' },
   { id: 'courses', label: 'Courses', about: 'Which course renews which binder item' },
   { id: 'people', label: 'People', about: 'Who is who in AeroStudies' },
+  { id: 'step', label: 'Sync with AeroStudies', about: 'Accounts and licence dates, entered once' },
   { id: 'automatic', label: 'Automatic actions', about: 'What the binder does by itself' },
   { id: 'history', label: 'What came in', about: 'Finished courses and what happened' },
   { id: 'connection', label: 'Connection', about: 'Status, tokens, technical details, disconnect' },
@@ -123,12 +125,13 @@ export function Integrations({ path }: { path: string }) {
             );
           })}
         </nav>
-        <div className={`set-panel col${section.id === 'courses' || section.id === 'history' ? ' wide' : ''}`} style={{ gap: 20 }}>
+        <div className={`set-panel col${section.id === 'courses' || section.id === 'history' || section.id === 'step' ? ' wide' : ''}`} style={{ gap: 20 }}>
           {section.id === 'overview' && (!c || c.status === 'registered'
             ? <SetupSteps setup={setup} c={c} busy={busy} act={act} run={run} />
             : <Overview data={data} needs={needs} go={go} />)}
           {section.id === 'courses' && c && <AeroCourses courses={courses} plans={plans} suggestions={suggestions} items={data.items} busy={busy} run={run} query={query} done={(m, w) => { setFlash(m); if (w && c.status === 'connected') void fileWaiting(); else d.reload(); }} />}
           {section.id === 'people' && c && <People people={people} pilots={data.pilots} busy={busy} act={act} q0={query.get('q') ?? ''} />}
+          {section.id === 'step' && c && (c.status === 'connected' ? <KeepInStep /> : <section className="card col"><div className="small muted">Approve AeroStudies again first (Connection).</div></section>)}
           {section.id === 'automatic' && c && <Automatic c={c} busy={busy} act={act} renewalWindowDays={data.renewalWindowDays} />}
           {section.id === 'history' && c && <History completions={completions} busy={busy} act={act} />}
           {section.id === 'connection' && <ConnectionPanel setup={setup} c={c} busy={busy} act={act} run={run} sync={sync} />}
@@ -184,6 +187,7 @@ function Overview({ data, needs, go }: { data: Data; needs: { tone: Tone; title:
       {c && (
         <section className="card col">
           <h2>Automatic actions</h2>
+          <div className="small">Accounts and licence dates are {c.keepInStep ? <b>synced by themselves</b> : <b>sent when you press Apply</b>} on <button className="btn link small" onClick={() => go('/integrations/step')}>Sync with AeroStudies</button>.</div>
           <div className="small">Finished courses {c.autoApprove ? <b>go straight into the binder</b> : <b>wait in the approval queue</b>}{c.autoApprove ? '.' : ' until someone checks them.'} Renewal courses are {c.autoAssign ? <><b>assigned automatically</b> {data.renewalWindowDays ?? 90} days before expiry.</> : <><b>assigned by a person</b>, on Online courses or by the pilot.</>}</div>
           <div><button className="btn link" onClick={() => go('/integrations/automatic')}>Change automatic actions</button></div>
         </section>
@@ -230,7 +234,7 @@ function SetupSteps({ setup, c, busy, act, run }: { setup: Setup; c: Connection 
       <Step n={5} s="later" title="Match anyone whose e-mail is different in AeroStudies">
         <span className="small muted">In People. Everyone else is matched by e-mail.</span>
       </Step>
-      <div className="tiny muted" style={{ padding: '12px 20px 4px' }}>The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or the office assigns one, and a course already started is reused. It never creates people in AeroStudies.</div>
+      <div className="tiny muted" style={{ padding: '12px 20px 4px' }}>The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or the office assigns one, and a course already started is reused. It changes people's accounts and documents in AeroStudies only from Sync with AeroStudies, after you have seen what will change.</div>
     </section>
   );
 }
@@ -277,7 +281,7 @@ function People({ people, pilots, busy, act, q0 }: { people: Person[]; pilots: {
 }
 
 function Automatic({ c, busy, act, renewalWindowDays }: { c: Connection; busy: boolean; act: Act; renewalWindowDays?: number }) {
-  const save = (body: { autoApprove?: boolean; autoAssign?: boolean }) => act(() => api.patch('/integrations/aerostudies/settings', body), 'Saved.');
+  const save = (body: { autoApprove?: boolean; autoAssign?: boolean; keepInStep?: boolean }) => act(() => api.patch('/integrations/aerostudies/settings', body), 'Saved.');
   return (
     <>
       <section className="card set-card" aria-label="When a pilot finishes a course">
@@ -293,6 +297,13 @@ function Automatic({ c, busy, act, renewalWindowDays }: { c: Connection; busy: b
           <button className="btn small" onClick={() => navigate('/settings/training')}>{renewalWindowDays ?? 90} days</button></div>
         <div className="set-row" style={{ cursor: 'default' }}><span className="set-text"><b>Deadlines and reminders</b><span className="small muted">Set for each course you assign, on Online courses.</span></span>
           <button className="btn small" onClick={() => navigate('/courses')}>Online courses</button></div>
+      </section>
+      <section className="card set-card" aria-label="Syncing PTR and AeroStudies">
+        <h2>Syncing PTR and AeroStudies</h2>
+        <label className="set-row"><span className="set-text"><b>Sync by itself</b><span className="small muted">Off (the usual): changes are made only when you press Apply on Sync with AeroStudies, after seeing what will change. On: every 15 minutes PTR makes the changes the preview ticks for you. It creates accounts for new pilots, suspends offboarded pilots, and puts licence and medical dates in AeroStudies. It never changes anyone's e-mail or name by itself, and never archives or deletes anyone.</span></span>
+          <input type="checkbox" role="switch" className="switch" aria-label="Sync by itself" checked={!!c.keepInStep} disabled={busy} onChange={(e) => save({ keepInStep: e.target.checked })} /></label>
+        <div className="set-row" style={{ cursor: 'default' }}><span className="set-text"><b>See what would change</b><span className="small muted">The preview, and which AeroStudies document each licence, medical and passport is.</span></span>
+          <button className="btn small" onClick={() => navigate('/integrations/step')}>Sync with AeroStudies</button></div>
       </section>
     </>
   );
