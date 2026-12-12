@@ -560,4 +560,65 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE form_submissions ADD COLUMN office TEXT;
   CREATE INDEX form_submissions_sent_document ON form_submissions(sent_document_id) WHERE sent_document_id IS NOT NULL;
   `,
+  // 32: Required reading (lib/reading.ts). Documents and manuals people must open, read page by page and sign for,
+  // or keep to read any time (reference). The PDF is kept encrypted in the database, never sent to a reader: pages
+  // are drawn on the server and shown one at a time. Every page viewed is logged; a signature, once given, is frozen.
+  `
+  CREATE TABLE reading_files (
+    sha256 TEXT PRIMARY KEY, data_enc TEXT NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL,
+    filename TEXT NOT NULL, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL
+  );
+  CREATE TABLE reading_docs (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'sign' CHECK (kind IN ('sign','reference')),
+    audience TEXT NOT NULL,                -- JSON {kind: everyone|roles|tags, roles: [], tags: [tag ids]}
+    due_days INTEGER NOT NULL DEFAULT 14,  -- days after a person gets it
+    remind_before TEXT NOT NULL DEFAULT '[7,2]',  -- JSON days before the due date
+    remind_every INTEGER,                  -- days between reminders once overdue (null: none)
+    tell_chief INTEGER NOT NULL DEFAULT 1, -- tell chief pilots and admins when someone goes overdue
+    not_current INTEGER NOT NULL DEFAULT 0, -- overdue makes the person not current
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE TABLE reading_revisions (
+    id INTEGER PRIMARY KEY,
+    doc_id INTEGER NOT NULL REFERENCES reading_docs(id),
+    rev TEXT NOT NULL,                     -- "Rev 12", as the office writes it
+    note TEXT,                             -- what changed, shown to readers first
+    file_sha256 TEXT NOT NULL REFERENCES reading_files(sha256),
+    pages INTEGER NOT NULL,
+    resign INTEGER NOT NULL DEFAULT 1,     -- everyone signs again (0: signatures on the last revision stay good)
+    published_by INTEGER REFERENCES users(id), published_at TEXT,  -- null: the draft being prepared
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX reading_revisions_doc ON reading_revisions(doc_id);
+  CREATE TABLE reading_assignments (
+    id INTEGER PRIMARY KEY,
+    doc_id INTEGER NOT NULL REFERENCES reading_docs(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    revision_id INTEGER NOT NULL REFERENCES reading_revisions(id),
+    assigned_at TEXT NOT NULL, due_on TEXT NOT NULL,
+    signed_at TEXT, statement TEXT, signature_enc TEXT, signature_sha256 TEXT, signed_ip TEXT, signed_device TEXT,
+    withdrawn_at TEXT,                     -- no longer asked of them (left the audience, document archived)
+    reminded_at TEXT, overdue_told_at TEXT
+  );
+  CREATE INDEX reading_assignments_user ON reading_assignments(user_id);
+  CREATE INDEX reading_assignments_doc ON reading_assignments(doc_id);
+  CREATE TRIGGER reading_signed_frozen BEFORE UPDATE ON reading_assignments WHEN OLD.signed_at IS NOT NULL AND (
+       NEW.signed_at IS NOT OLD.signed_at OR NEW.statement IS NOT OLD.statement
+    OR NEW.signature_sha256 IS NOT OLD.signature_sha256 OR NEW.revision_id IS NOT OLD.revision_id OR NEW.user_id IS NOT OLD.user_id
+    OR NEW.doc_id IS NOT OLD.doc_id OR NEW.assigned_at IS NOT OLD.assigned_at
+  ) BEGIN SELECT RAISE(ABORT, 'a signature is never changed'); END;  -- signature_enc may be re-encrypted (scripts/rekey.ts); its checksum may not change
+  CREATE TRIGGER reading_signed_no_delete BEFORE DELETE ON reading_assignments WHEN OLD.signed_at IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'a signature is never deleted'); END;
+  CREATE TABLE reading_views (
+    id INTEGER PRIMARY KEY,
+    revision_id INTEGER NOT NULL REFERENCES reading_revisions(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    page INTEGER NOT NULL, at TEXT NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, device TEXT
+  );
+  CREATE INDEX reading_views_user ON reading_views(user_id, revision_id);
+  CREATE TRIGGER reading_views_no_delete BEFORE DELETE ON reading_views BEGIN SELECT RAISE(ABORT, 'the reading log is never deleted'); END;
+  `,
 ];

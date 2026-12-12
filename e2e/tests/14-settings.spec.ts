@@ -105,7 +105,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, /^Online courses/, /^Forms to sign/, /^Sent for approval/, 'Offline forms', /^Notifications/, 'Crew currency', 'Expiry reports', 'Reminders', 'Admin tools', 'Sign out']);
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, /^Online courses/, /^Required reading/, /^Forms to sign/, /^Sent for approval/, 'Offline forms', /^Notifications/, 'Crew currency', 'Expiry reports', 'Reminders', 'Admin tools', 'Sign out']);
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Licences, certificates and training'], ['Training', 'Binder layout'],

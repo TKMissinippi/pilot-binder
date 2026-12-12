@@ -37,7 +37,9 @@ export type Action =
   | 'record.view' | 'record.create' | 'record.approve' | 'record.override' | 'record.markNa'
   | 'document.view' | 'document.upload'
   | 'dashboard.view' | 'currency.view' | 'auditpack.export' | 'audit.view'
-  | 'form.fill' | 'form.sign' | 'form.approve';
+  | 'form.fill' | 'form.sign' | 'form.approve'
+  // Required reading (lib/reading.ts): publish documents and manuals, and see who has read and signed them.
+  | 'reading.manage' | 'reading.view';
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
 
@@ -134,7 +136,7 @@ export function makePolicy(db: DB) {
         }
       case 'auditor':
         // Read-only binders and documents for an inspection; no personal profile details, no changes.
-        return ['pilots.list', 'pilot.view', 'record.view', 'document.view', 'dashboard.view', 'currency.view', 'auditpack.export'].includes(action);
+        return ['pilots.list', 'pilot.view', 'record.view', 'document.view', 'dashboard.view', 'currency.view', 'auditpack.export', 'reading.view'].includes(action);
       case 'pilot':
         if (!own(a, ctx.pilotId)) return false;
         // Currency only (Admin settings): the status and dates of each item (pilot.view, for My Binder), their own
