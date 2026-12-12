@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Fixed (offline forms would not open with no signal, Taiyo, 11 December)
+- **With no signal the app opened as a blank page, so the forms saved on the iPad could not be reached.** The iPad kept the page but not the app's own files behind it, unless each screen had happened to be opened since the last update. Now the first visit with signal stores the whole app on the iPad, and each new version is stored whole before it replaces the old one.
+- **Offline forms now says whether this iPad is ready.** Under "Save forms on this iPad" it reads "This iPad is ready" once the app is stored. If it is not, a red note says so and what to do, both there and after saving, instead of "Saved" with no warning.
+- When the signal comes back the waiting forms send by themselves, as before. The automated test for this now switches the whole network off and opens the app from closed; before, it only blocked the office's answers, which is why it never caught this.
+
 ### Changed (AeroStudies training page made easier to find your way around, Taiyo, 11 December)
 - **The AeroStudies training page is now split into sections, like Admin settings**: Overview, Courses, People, Automatic actions, What came in and Connection. Each section in the list says in red or amber when it needs you.
 - **Overview lists only what needs you**, such as a person in AeroStudies not matched to a pilot, a finished course with no binder item, an item with no first-time course, a new course version or a certificate that could not be filed. Each one has a button that goes straight to the fix. Below it are four numbers and the automatic actions in one sentence.
