@@ -7,6 +7,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ### Fixed (answers missing from the filed training forms, found adding the training forms, 12 December)
 - **On some fillable PDFs, every answer was left off the filed form and listed on the signing record page instead.** Some PDF editors save each box's font in a coded way (for example the new 11.x pilot training forms). PTR could not read it, so it could not write in the boxes. It now reads those boxes properly, and the answers are printed on the form where they belong. The offline form for the iPad had the same problem and is fixed too. Nothing changes for forms that already worked.
 
+### Changed (the app's files download smaller, Taiyo, 12 December)
+- **PTR's own files now travel compressed, so the app opens and updates faster, most of all on a phone or a slow connection.** A device used to download about 5 MB each time a new version came out; it is now about 1.5 MB. The pilot phone app's first download drops from about 2.5 MB to under 0.7 MB.
+- Nothing looks or works differently: the browser unpacks each file to exactly what it got before. A browser that does not ask for compressed files gets them as before.
+- For IT: the build writes a `.br` copy beside each built file (`scripts/precompress.mjs`) and the server sends it to browsers that accept Brotli. Answers from the API, documents and pictures are not compressed.
+
 ### Changed (emails now carry the Missinippi logo and a photo, Taiyo, 12 December)
 - **Every email PTR sends now looks like it comes from Missinippi Airways**: the Missinippi logo with "PTR, Flight Operations" set under it, a photo of the tail under the northern lights (picked by Taiyo), the subject as a heading, and a short footer. This covers reminders and the daily summary, approval notices, sent-back notices, new accounts, password resets, signing invitations, codes and the nightly check.
 - **Easier to read**: lists of items become a tidy list, "Overdue" stands out in red, a reason for sending something back is set apart in a box, and links become a button with the address underneath to copy.
