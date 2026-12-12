@@ -247,7 +247,7 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     // Keep in step by itself (off unless an admin switched it on): accounts and licence dates, every 15 minutes.
     await autoKeepInStep(d).catch((e) => {
       if (e instanceof AeroError && e.expired) throw e;
-      db.prepare('UPDATE lms_connections SET step_note = ? WHERE id = ?').run(`Keep in step did not run: ${(e as Error).message}`.slice(0, 1000), c.id);
+      db.prepare('UPDATE lms_connections SET step_note = ? WHERE id = ?').run(`Sync with AeroStudies did not run: ${(e as Error).message}`.slice(0, 1000), c.id);
     });
     // AeroStudies' tokens left, for the page: after anything was assigned, and otherwise every half hour.
     const seenTokens = (currentConnection(db) ?? c).tokens_at;

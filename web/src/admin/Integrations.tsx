@@ -23,7 +23,7 @@ const SECTIONS = [
   { id: 'overview', label: 'Overview', about: 'What is working and what needs you' },
   { id: 'courses', label: 'Courses', about: 'Which course renews which binder item' },
   { id: 'people', label: 'People', about: 'Who is who in AeroStudies' },
-  { id: 'step', label: 'Keep in step', about: 'Accounts and licence dates, entered once' },
+  { id: 'step', label: 'Sync with AeroStudies', about: 'Accounts and licence dates, entered once' },
   { id: 'automatic', label: 'Automatic actions', about: 'What the binder does by itself' },
   { id: 'history', label: 'What came in', about: 'Finished courses and what happened' },
   { id: 'connection', label: 'Connection', about: 'Status, tokens, technical details, disconnect' },
@@ -187,7 +187,7 @@ function Overview({ data, needs, go }: { data: Data; needs: { tone: Tone; title:
       {c && (
         <section className="card col">
           <h2>Automatic actions</h2>
-          <div className="small">Accounts and licence dates are {c.keepInStep ? <b>kept in step by themselves</b> : <b>sent when you press Apply</b>} on <button className="btn link small" onClick={() => go('/integrations/step')}>Keep in step</button>.</div>
+          <div className="small">Accounts and licence dates are {c.keepInStep ? <b>synced by themselves</b> : <b>sent when you press Apply</b>} on <button className="btn link small" onClick={() => go('/integrations/step')}>Sync with AeroStudies</button>.</div>
           <div className="small">Finished courses {c.autoApprove ? <b>go straight into the binder</b> : <b>wait in the approval queue</b>}{c.autoApprove ? '.' : ' until someone checks them.'} Renewal courses are {c.autoAssign ? <><b>assigned automatically</b> {data.renewalWindowDays ?? 90} days before expiry.</> : <><b>assigned by a person</b>, on Online courses or by the pilot.</>}</div>
           <div><button className="btn link" onClick={() => go('/integrations/automatic')}>Change automatic actions</button></div>
         </section>
@@ -234,7 +234,7 @@ function SetupSteps({ setup, c, busy, act, run }: { setup: Setup; c: Connection 
       <Step n={5} s="later" title="Match anyone whose e-mail is different in AeroStudies">
         <span className="small muted">In People. Everyone else is matched by e-mail.</span>
       </Step>
-      <div className="tiny muted" style={{ padding: '12px 20px 4px' }}>The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or the office assigns one, and a course already started is reused. It changes people's accounts and documents in AeroStudies only from Keep in step, after you have seen what will change.</div>
+      <div className="tiny muted" style={{ padding: '12px 20px 4px' }}>The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or the office assigns one, and a course already started is reused. It changes people's accounts and documents in AeroStudies only from Sync with AeroStudies, after you have seen what will change.</div>
     </section>
   );
 }
@@ -298,12 +298,12 @@ function Automatic({ c, busy, act, renewalWindowDays }: { c: Connection; busy: b
         <div className="set-row" style={{ cursor: 'default' }}><span className="set-text"><b>Deadlines and reminders</b><span className="small muted">Set for each course you assign, on Online courses.</span></span>
           <button className="btn small" onClick={() => navigate('/courses')}>Online courses</button></div>
       </section>
-      <section className="card set-card" aria-label="Keeping PTR and AeroStudies in step">
-        <h2>Keeping PTR and AeroStudies in step</h2>
-        <label className="set-row"><span className="set-text"><b>Keep in step by itself</b><span className="small muted">Off (the usual): changes are made only when you press Apply on Keep in step, after seeing what will change. On: every 15 minutes PTR makes the changes the preview ticks for you. It creates accounts for new pilots, suspends offboarded pilots, and puts licence and medical dates in AeroStudies. It never changes anyone's e-mail or name by itself, and never archives or deletes anyone.</span></span>
-          <input type="checkbox" role="switch" className="switch" aria-label="Keep in step by itself" checked={!!c.keepInStep} disabled={busy} onChange={(e) => save({ keepInStep: e.target.checked })} /></label>
+      <section className="card set-card" aria-label="Syncing PTR and AeroStudies">
+        <h2>Syncing PTR and AeroStudies</h2>
+        <label className="set-row"><span className="set-text"><b>Sync by itself</b><span className="small muted">Off (the usual): changes are made only when you press Apply on Sync with AeroStudies, after seeing what will change. On: every 15 minutes PTR makes the changes the preview ticks for you. It creates accounts for new pilots, suspends offboarded pilots, and puts licence and medical dates in AeroStudies. It never changes anyone's e-mail or name by itself, and never archives or deletes anyone.</span></span>
+          <input type="checkbox" role="switch" className="switch" aria-label="Sync by itself" checked={!!c.keepInStep} disabled={busy} onChange={(e) => save({ keepInStep: e.target.checked })} /></label>
         <div className="set-row" style={{ cursor: 'default' }}><span className="set-text"><b>See what would change</b><span className="small muted">The preview, and which AeroStudies document each licence, medical and passport is.</span></span>
-          <button className="btn small" onClick={() => navigate('/integrations/step')}>Keep in step</button></div>
+          <button className="btn small" onClick={() => navigate('/integrations/step')}>Sync with AeroStudies</button></div>
       </section>
     </>
   );

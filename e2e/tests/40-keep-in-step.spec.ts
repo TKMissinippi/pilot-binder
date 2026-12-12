@@ -93,9 +93,9 @@ test('Keep in step: a preview first, only the ticked changes are sent, and each 
 
   // The switch, on Automatic actions.
   await page.goto('/integrations/automatic');
-  await expect(page.getByRole('switch', { name: 'Keep in step by itself' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Sync by itself' })).not.toBeChecked();
   await page.screenshot({ path: shot('4-automatic-keep-in-step'), fullPage: true });
-  await page.getByRole('switch', { name: 'Keep in step by itself' }).click();
+  await page.getByRole('switch', { name: 'Sync by itself' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/settings', body: { keepInStep: true } });
   expect(errors).toEqual([]);
 });

@@ -109,7 +109,7 @@ export function KeepInStep() {
                 <td>
                   <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                     <select className="pick" aria-label={`AeroStudies document for ${i.name}`} value={i.documentId ?? ''} disabled={busy} onChange={(e) => linkItem(i.id, e.target.value || null)}>
-                      <option value="">Not kept in step</option>
+                      <option value="">Not synced</option>
                       {data.docTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                     </select>
                     {!i.documentId && i.suggested && <button className="btn small" disabled={busy} onClick={() => linkItem(i.id, i.suggested!.id)}>Use “{i.suggested.name}”</button>}
@@ -120,11 +120,11 @@ export function KeepInStep() {
             ))}</tbody>
           </table>
         )}
-        {unlinked.length > 0 && data.items.length > unlinked.length && <div className="tiny muted">{plural(unlinked.length, 'item is', 'items are')} not kept in step.</div>}
+        {unlinked.length > 0 && data.items.length > unlinked.length && <div className="tiny muted">{plural(unlinked.length, 'item is', 'items are')} not synced.</div>}
       </section>
 
       <section className="card col">
-        <div className="small">{data.keepInStep ? <><b>Keep in step by itself is on.</b> Every 15 minutes PTR makes the changes this preview ticks for you, and never the ones marked "Your choice".</> : <><b>Keep in step by itself is off.</b> Changes are made only when you press Apply.</>}{data.stepNote && <span className="muted"> Last time: {data.stepNote}</span>}</div>
+        <div className="small">{data.keepInStep ? <><b>Sync by itself is on.</b> Every 15 minutes PTR makes the changes this preview ticks for you, and never the ones marked "Your choice".</> : <><b>Sync by itself is off.</b> Changes are made only when you press Apply.</>}{data.stepNote && <span className="muted"> Last time: {data.stepNote}</span>}</div>
         <div><button className="btn link" onClick={() => navigate('/integrations/automatic')}>Change automatic actions</button></div>
       </section>
     </>

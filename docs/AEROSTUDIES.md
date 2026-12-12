@@ -170,9 +170,9 @@ Code: `assignments.ts` (`overview`, `candidates`, `assignMany`, `assignmentList`
 `updateAssignment`), columns `lms_enrolments.due_on` / `remind_days` / `late_every` / `by_office` /
 `reminders_sent` / `reminded_at`, `web/src/admin/Courses.tsx`. Tests: `server/test/courseassign.test.ts`.
 
-## Keep in step: accounts and licence dates (12 December 2026)
+## Sync with AeroStudies: accounts and licence dates (12 December 2026)
 
-Admin page: AeroStudies training > **Keep in step** (`/integrations/step`). Code: `keepInStep.ts` (`preview`, `apply`,
+Admin page: AeroStudies training > **Sync with AeroStudies** (`/integrations/step`). Code: `keepInStep.ts` (`preview`, `apply`,
 `autoKeepInStep`), the `directory` calls in `adapter.ts`, tables `lms_accounts`, `lms_doc_types`, `lms_item_docs`,
 `lms_doc_sent`, `lms_doc_in`, column `lms_connections.keep_in_step`. Tests: `server/test/keepinstep.test.ts`,
 `e2e/tests/40-keep-in-step.spec.ts`.

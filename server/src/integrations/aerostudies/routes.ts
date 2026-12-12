@@ -192,7 +192,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
     const b = z.object({ documentId: z.string().min(1).max(100).nullable() }).parse(req.body);
     const c = connected();
-    if (!db.prepare(`SELECT 1 FROM training_items i JOIN item_kinds k ON k.id = i.kind_id WHERE i.id = ? AND k.key IN (${DOC_KINDS.map(() => '?').join(',')})`).get(itemId, ...DOC_KINDS)) throw new HttpError(404, 'Only licences, medicals and identity documents are kept in step.');
+    if (!db.prepare(`SELECT 1 FROM training_items i JOIN item_kinds k ON k.id = i.kind_id WHERE i.id = ? AND k.key IN (${DOC_KINDS.map(() => '?').join(',')})`).get(itemId, ...DOC_KINDS)) throw new HttpError(404, 'Only licences, medicals and identity documents are synced.');
     const known = () => !!db.prepare('SELECT 1 FROM lms_doc_types WHERE connection_id = ? AND document_id = ?').get(c.id, b.documentId);
     if (b.documentId && !known()) {
       // Not seen yet: AeroStudies' list as it is now.
@@ -213,7 +213,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const itemId = z.coerce.number().int().positive().parse((req.params as any).itemId);
     const c = connected();
     const item = db.prepare(`SELECT i.name FROM training_items i JOIN item_kinds k ON k.id = i.kind_id WHERE i.id = ? AND k.key IN (${DOC_KINDS.map(() => '?').join(',')})`).get(itemId, ...DOC_KINDS) as { name: string } | undefined;
-    if (!item) throw new HttpError(404, 'Only licences, medicals and identity documents are kept in step.');
+    if (!item) throw new HttpError(404, 'Only licences, medicals and identity documents are synced.');
     const d = deps();
     const made = await plain(async () => {
       const t = await accessFor(d, c);
