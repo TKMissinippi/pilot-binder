@@ -2,7 +2,7 @@
 // a training captain fills and signs step 1; the Chief Pilot sends it back with a reason; the captain fixes and signs
 // again; the Chief Pilot adds comments, sees the new expiry and countersigns, which files the form and approves the
 // record. Completed forms are then seen only by the people the form allows (Admin and Training Captains here).
-import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, today, fmt, uniq } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, today, fmt, uniq, showBoxList } from '../lib';
 import { fillablePdf } from '../../server/test/helpers/fillable';
 import type { Page } from '@playwright/test';
 
@@ -20,6 +20,7 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   test.setTimeout(150_000);
   const name = uniq('E2E two-step PPC');
   const admin = await pageAs(browser, ADMIN);
+  await showBoxList(admin.page);
   const pid = await pilotId(admin.api, 'Alex Gauthier');
   const b = await admin.api.get(`/pilots/${pid}`);
   const item = b.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'recurrent' && i.assignment === 'active')!;

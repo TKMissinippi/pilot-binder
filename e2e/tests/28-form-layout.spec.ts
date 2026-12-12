@@ -1,5 +1,5 @@
 // Staff change a form in use without a developer: move one of the PDF's own fillable boxes, try the form out as an
-// examiner would (Validate, nothing saved), then publish a new version, which must say what changed. The changes
+// examiner would (Validate, nothing saved), after reading and renaming it in the sentence shown beside it, then publish a new version, which must say what changed. The changes
 // are listed before publishing, and the note is kept with the version for audits. Where the answer is printed in
 // the filed PDF after a move is checked in server/test/formprint.test.ts.
 import { test, expect, ADMIN, pageAs, signIn, uniq } from '../lib';
@@ -25,6 +25,16 @@ test('move a box on a form in use, try it out, publish version 2 with a note', a
   await box.click();
   await box.press('Shift+ArrowRight');
   expect((await box.boundingBox())!.x).toBeCloseTo(at!.x, 0);
+  // Clicking a box says what it is, beside it, as a sentence with words to change; the list of cards stays folded.
+  await expect(page.getByRole('button', { name: 'Show every box as a list' })).toBeVisible();
+  const say = page.getByRole('dialog', { name: 'The picked box' });
+  await expect(say.getByLabel('What goes in it')).toHaveValue('text');
+  await expect(say.getByLabel('Filled in by').locator('option:checked')).toHaveText('the Examiner');
+  await expect(say.getByLabel('Must it be filled in')).toHaveValue('yes');
+  await say.getByLabel('Name of the box').fill('Aircraft registration');
+  await say.getByRole('button', { name: 'Show in the list' }).click();
+  await expect(page.getByRole('group', { name: /: Aircraft registration$/ }).getByLabel('Label')).toHaveValue('Aircraft registration');
+  await say.getByLabel('Name of the box').fill('Registration');
   await page.getByRole('button', { name: 'Move or add boxes' }).click();
   for (let i = 0; i < 3; i++) await box.press('Shift+ArrowRight');
   await page.getByRole('button', { name: 'Save changes' }).click();

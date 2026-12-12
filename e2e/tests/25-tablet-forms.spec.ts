@@ -3,7 +3,7 @@
 // full width, above the list of fields, and drawing a box for a field down the list brings the form back into view.
 // On a laptop the form stays beside the list. Made-up data only.
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { test, expect, ADMIN, TC, pageAs, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, uniq, showBoxList } from '../lib';
 
 const PORTRAIT = { width: 810, height: 1080 };
 const LANDSCAPE = { width: 1080, height: 810 };
@@ -53,6 +53,7 @@ test('the form editor on an iPad puts the form first; on a laptop it sits beside
   test.setTimeout(90_000);
   const name = uniq('E2E tablet form');
   const admin = await pageAs(browser, ADMIN);
+  await showBoxList(admin.page);
   const page = admin.page;
   await page.setViewportSize(PORTRAIT);
   await page.goto('/forms');

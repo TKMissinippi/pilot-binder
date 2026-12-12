@@ -14,11 +14,22 @@ The first full release for the real server: everything built and tried on the be
 - **Required reading**: pilots read and sign documents, with a trail for audits.
 - **Branded emails** with the Missinippi logo, the **PTR logo** across the app and on the phone's home screen.
 - **Offline forms** that open and save on an iPad with no signal, and send when the signal comes back.
-- **Expiry reports**, Library Check items, binder section separator sheets for back-scanning, PCC forms with split day-month-year dates, and a calmer check form editor.
+- **Expiry reports**, Library Check items, binder section separator sheets for back-scanning, PCC forms with split day-month-year dates, and a calmer check form editor (click a box to see what it is, set a whole column at once).
 - **Faster**: the app's files travel compressed, and the phone app opens with less to download.
 - Every change, with details: the section below.
 
 ## Before 0.2.0 (everything in this release, in detail)
+
+### Changed (a calmer check form editor, step 3 of 3: a whole column at once, Taiyo, 12 December)
+- **Set up a column of boxes once instead of box by box.** Click one box of a table's column (the Mark boxes of rows 1 to 30, say). Beside it, choose **All 30**: the boxes light up in blue, and each change you make goes to all of them.
+- **"Needed when" follows each row.** Set "Comments are needed when the Mark is U" on one Comments box with All 30, and row 7's Comments are needed when row 7's Mark is U, row 12's when row 12's is, and so on.
+- Names stay each box's own. Tick-one groups are still set box by box, since every row has its own.
+- **On a wide screen the sentence sits beside the page**, so it no longer covers the boxes around the one you clicked.
+
+### Changed (a calmer check form editor, step 2 of 3, Taiyo, 12 December)
+- **Click a box on the form and it says what it is, right beside it**, as a sentence: "It is a line of text, filled in by the Examiner. It must be filled in. It is typed in." Each blue underlined word is a choice you can change there. The rarer checks (formats, "needed when", tick-one groups) are under **More checks**.
+- **The long list of box cards is folded away** on a form made from a PDF, and the form gets the full width. **Show every box as a list** brings the cards back (PTR remembers your choice), and **Show in the list** jumps to one box's card.
+- Forms made in the app, with no PDF, still show the list as before.
 
 ### Added (Required reading: pilots read and sign documents, with a trail, Taiyo, 12 December)
 - **A new "Required reading" page** lets the chief pilot or an admin upload a PDF (a bulletin, an SOP change, a manual), choose who must read it (by role or tag), set how many days they have (14 to start) and publish it. Pilots are told in the app and by e-mail, and reminded before and after the due date.
