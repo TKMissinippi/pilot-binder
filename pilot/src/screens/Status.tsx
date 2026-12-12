@@ -3,6 +3,7 @@ import type { BinderItem, FormToSign, MyBinder, Sent, Status } from '../api';
 import { isIos, isStandalone } from '../push';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
+import { ToRead, type MyReading } from './Reading';
 import { SentRow, doneKeys, needsYou } from './Sent';
 import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
 
@@ -25,7 +26,7 @@ const HEADLINE: Partial<Record<Status, string>> = {
   pending: 'Waiting for approval', due60: 'All current, renewals coming up', due90: 'All current', current: 'All current', on_file: 'All current', confirm: 'All current',
 };
 
-export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+export function StatusScreen({ binder, name, sent, toSign = [], reading = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
   // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
@@ -48,7 +49,8 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
       )}
       <section className={`hero t-${tone(binder.overall)}`} style={{ marginTop: 0 }} aria-label="Overall status">
         <div className="hero-hi">Hi {name.split(' ')[0]}</div>
-        <div className="hero-title" data-testid="overall">{HEADLINE[binder.overall] ?? STATUS_LABEL[binder.overall]}</div>
+        <div className="hero-title" data-testid="overall">{binder.readingOverdue?.length && !items.some((i) => i.status === 'expired') ? 'A document is overdue' : HEADLINE[binder.overall] ?? STATUS_LABEL[binder.overall]}</div>
+        {binder.readingOverdue?.length ? <div className="hero-next">Read and sign <b>{binder.readingOverdue.join(', ')}</b> to be current again.</div> : null}
         {next && <div className="hero-next">Next: <b>{next.name}</b> on {fmt(next.expiresOn)} ({daysText(next.daysLeft).toLowerCase()})</div>}
         {binder.progress && binder.progress.done < binder.progress.total && <Progress p={binder.progress} />}
         <div className="hero-counts">
@@ -64,6 +66,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], hasDraft, offlin
           <span>{back.length === 1 ? <><b>{back[0].item}</b> was sent back.</> : <><b>{back.length} documents</b> were sent back.</>} <b>See why ›</b></span>
         </button>
       )}
+      {!offlineSince && <ToRead list={reading} />}
       {courses.length > 0 && (
         <section className="group" data-testid="courses-to-do">
           <h2>Courses to do <span className="muted">({courses.length})</span></h2>

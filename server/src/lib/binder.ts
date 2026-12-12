@@ -1,4 +1,5 @@
 // Reads a pilot's binder: every assigned item, its current approved record and its status.
+import { overdueBlockers } from './reading.js';
 import type { DB } from '../db/db.js';
 import { statusFor, type RuleKind, type Status } from '../rules/engine.js';
 import { today, daysBetween } from '../rules/dates.js';
@@ -189,16 +190,19 @@ export function currency(db: DB, onDate = today(), sees?: (itemId: number) => bo
   const cat = loadCatalog(db);
   const g = cat.graph;
   const binders = bindersFor(db, pilots.map((p) => p.id), onDate, cat);
+  const readingLate = overdueBlockers(db, undefined, onDate); // Required reading overdue that counts against being current
   return pilots.map((p) => {
     const items = binders.get(p.id)!;
-    const blockers = items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing'));
+    const late = readingLate.get(p.id) ?? [];
+    const blockers = [...items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing')).map((i) => ({ itemId: i.itemId as number | null, name: i.name, status: i.status as string })),
+      ...late.map((r) => ({ itemId: null, name: `Required reading: ${r.title}`, status: 'overdue' }))];
     const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
     const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && (!sees || sees(i.itemId)) && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)
       .sort((a, b) => (a.daysLeft! - b.daysLeft!))[0];
     return {
       pilotId: p.id, name: p.name, positions: positions.map((x) => x.name),
       fleets: [...new Set(positions.map((x) => x.fleet))].map((fleet) => ({ fleet, legal: blockers.length === 0 })),
-      blockers: blockers.map((b) => (!sees || sees(b.itemId) ? { item: b.name, status: b.status } : { item: 'An item you can\'t see', status: 'hidden' })),
+      blockers: blockers.map((b) => (!sees || b.itemId == null || sees(b.itemId) ? { item: b.name, status: b.status } : { item: 'An item you can\'t see', status: 'hidden' })),
       nextLapse: nextLapse ? { item: nextLapse.name, on: nextLapse.record!.expiresOn, daysLeft: nextLapse.daysLeft } : null,
     };
   });

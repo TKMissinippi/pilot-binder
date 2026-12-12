@@ -80,7 +80,7 @@ export interface BinderItem {
 export interface Progress { total: number; done: number; waiting: number; todo: number; expired: number; na: number }
 /** A record for an item the pilot no longer needs (an aircraft or seat they left): kept on file, read-only. */
 export interface KeptItem { itemId: number; name: string; section: string; expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; since: string | null }
-export interface MyBinder { overall: Status; items: BinderItem[]; kept?: KeptItem[]; canUpload: boolean; progress?: Progress; currencyOnly?: boolean }
+export interface MyBinder { overall: Status; items: BinderItem[]; kept?: KeptItem[]; canUpload: boolean; progress?: Progress; currencyOnly?: boolean; /** Required reading overdue that makes them not current. */ readingOverdue?: string[] }
 export interface Profile {
   name: string; dob?: string; phone?: string; email?: string; address?: string; emergencyName?: string; emergencyPhone?: string;
   licenceNumber?: string; passportNumber?: string; base?: string; licenceType: string; singlePilotPax: boolean; pendingFields: string[];

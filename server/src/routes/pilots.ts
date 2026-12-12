@@ -1,5 +1,6 @@
 // Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
 // and the pilot's own phone screens (/my/...).
+import { overdueBlockers, withReading } from '../lib/reading.js';
 import { accountReadyEmail } from '../lib/invites.js';
 import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -86,6 +87,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const tagQ = { all: (pid: number) => directTagIds(db, pid).map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })) };
     const shown = rows.filter((p) => !vis || vis.has(p.id));
     const binders = bindersFor(db, shown.map((p) => p.id), undefined, cat);
+    const readingLate = overdueBlockers(db); // Required reading overdue on a document that counts against being current
     const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     return shown.map((p) => {
       const eff = pilotEffectiveTags(db, p.id, graph);
@@ -93,7 +95,8 @@ export async function pilotRoutes(app: FastifyInstance) {
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
-        ...p, tags: tagQ.all(p.id), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: overallStatus(items),
+        ...p, tags: tagQ.all(p.id), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: withReading(overallStatus(items), readingLate.get(p.id)),
+        readingOverdue: (readingLate.get(p.id) ?? []).map((r) => r.title),
         // Sections with something to act on, for the library's section filter.
         attention: [...new Set(active.filter((i) => ['expired', 'missing', 'due30', 'pending'].includes(i.status) || i.pending > 0).map((i) => `${i.sectionNum} ${i.sectionName}`))],
         progress: progressOf(active),
@@ -211,7 +214,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const itemsOut = items.map((i) => ({ ...i, failedChecks: failed.filter((c) => c.itemId === i.itemId) }));
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
-      tags, overall: overallStatus(items), progress: progressOf(items), other,
+      tags, overall: withReading(overallStatus(items), overdueBlockers(db, [id]).get(id)), readingOverdue: (overdueBlockers(db, [id]).get(id) ?? []).map((r) => r.title), progress: progressOf(items), other,
       sections: sections.map((s) => { const own = itemsOut.filter((i) => i.sectionNum === s.num); return { ...s, items: own, progress: progressOf(own) }; }).filter((s) => s.items.length),
       canMarkNa: p.status === 'active' && ctx.policy.can(a, 'record.markNa', { pilotId: id }),
       // What the binder's buttons offer this person; each is checked again when used.
@@ -634,7 +637,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const courses = coursesFor(db, a.pilotId!); // AeroStudies courses the pilot can take from here
     return {
       kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: docOf(i) })),
-      overall: overallStatus(items), progress: progressOf(items),
+      overall: withReading(overallStatus(items), overdueBlockers(db, [a.pilotId!]).get(a.pilotId!)), readingOverdue: (overdueBlockers(db, [a.pilotId!]).get(a.pilotId!) ?? []).map((r) => r.title), progress: progressOf(items),
       // pos: the item's place in the company's binder layout (the list below is sorted by date instead).
       items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: docOf(i),
         by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null, course: courses.get(i.itemId) ?? null }))

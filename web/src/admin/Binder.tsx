@@ -1,3 +1,4 @@
+import { BinderReadingSection } from './Reading';
 import { DocLink } from '../DocViewer';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Me } from '../api';
@@ -12,7 +13,7 @@ import type { Page } from '../../../pilot/src/scan/image';
 // The phone app's scanner, loaded only when someone opens the camera (it brings the page finder and the PDF maker).
 const ScanCapture = lazy(() => import('../../../pilot/src/scan/ScanCapture').then((m) => ({ default: m.ScanCapture })));
 
-type Tab = 'binder' | 'profile' | 'forms';
+type Tab = 'binder' | 'profile' | 'forms' | 'reading';
 
 export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`), [pilotId]);
@@ -27,6 +28,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const reinstate = useAction();
   const admin = me.role === 'admin';
   const isAdmin = me.roles.includes('admin');
+  const canReading = me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'auditor');
 
   if (!b.data) return <Loading error={b.error} />;
   const p = b.data;
@@ -78,7 +80,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
 
       <div className="row between">
       <div className="chips" role="tablist">
-        {([['binder', 'Binder'], ['profile', 'Personal details'], ['forms', 'Check forms']] as [Tab, string][]).filter(([k]) => k !== 'profile' || p.can.profile)
+        {([['binder', 'Binder'], ['profile', 'Personal details'], ['forms', 'Check forms'], ['reading', 'Required reading']] as [Tab, string][]).filter(([k]) => (k !== 'profile' || p.can.profile) && (k !== 'reading' || canReading))
           .map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'binder' && p.canSeeDocuments && (
@@ -103,6 +105,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
         </div>
       )}
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
+      {tab === 'reading' && <BinderReadingSection pilotId={pilotId} />}
       {tab === 'forms' && <Forms pilotId={pilotId} isAdmin={isAdmin} active={p.status === 'active'} />}
 
       {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} canOverride={p.can.override} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}

@@ -33,6 +33,7 @@ import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 import { Notices } from './Notices';
+import { ReadingPage, MyReading } from './Reading';
 import { Sent, needsYou, type SentEntry } from './Sent';
 import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
 
@@ -48,6 +49,9 @@ const ALL: Screen[] = [
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/courses', label: 'Online courses', roles: ADMIN },
+  { path: '/reading', label: 'Required reading', roles: ['admin', 'chief_pilot', 'auditor'] },
+  // Shown in the menu only while something is asked of them, or they have manuals to read (see `mine` below).
+  { path: '/my-reading', label: 'My reading', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/offline', label: 'Offline forms', roles: ['admin', 'chief_pilot', 'training_captain'] },
@@ -84,7 +88,10 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const path = usePath().split('?')[0];
   const screens = ALL.filter((n) => n.roles.includes(me.role));
   const tools = screens.filter((n) => n.group);
-  const nav = [...screens.filter((n) => !n.group), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
+  // My reading: what this person must read and sign, and manuals; Required reading: overdue signatures (office).
+  const [mine, setMine] = useState<{ toSign: number; any: boolean }>({ toSign: 0, any: false });
+  const [readingLate, setReadingLate] = useState(0);
+  const nav = [...screens.filter((n) => !n.group && (n.path !== '/my-reading' || mine.any || path.startsWith('/my-reading'))), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
   const [unread, setUnread] = useState(0);
@@ -110,6 +117,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     api.get<{ toSign: unknown[] }>('/forms/inbox').then((r) => setToSign(r.toSign.length), () => {});
     api.get<{ entries: SentEntry[] }>('/my/sent').then((r) => setSentBack(r.entries.filter((e) => needsYou(e)).length), () => {});
     if (me.roles.includes('admin')) api.get<{ late: number }>('/integrations/aerostudies/assignments/late').then((r) => setLateCourses(r.late), () => {});
+    api.get<{ toSign: unknown[]; library: unknown[]; signed: unknown[] }>('/my/reading').then((r) => setMine({ toSign: r.toSign.length, any: r.toSign.length + r.library.length + r.signed.length > 0 }), () => {});
+    if (me.roles.some((r) => r === 'admin' || r === 'chief_pilot')) api.get<{ totals: { overdue: number } }>('/reading').then((r) => setReadingLate(r.totals.overdue), () => {});
   }, [path, me.role, sentTick]);
 
   const section = path === '/' ? '/' : '/' + path.split('/')[1];
@@ -123,6 +132,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   else switch (active) {
     case '/library': page = <Library me={me} />; break;
     case '/approvals': page = <Approvals me={me} />; break;
+    case '/reading': page = <ReadingPage me={me} path={path} />; break;
+    case '/my-reading': page = <MyReading />; break;
     case '/notices': page = <Notices onRead={() => void countUnread()} />; break;
     case '/currency': page = <Currency />; break;
     case '/reports': page = <Reports />; break;
@@ -168,7 +179,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         <div className="nav-items" id="main-menu">
           {nav.map((n) => (
             <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
+              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/reading' && readingLate > 0 && <span className="count back" title="Overdue signatures">{readingLate} late</span>}{n.path === '/my-reading' && mine.toSign > 0 && <span className="count">{mine.toSign}</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
             </button>
           ))}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>

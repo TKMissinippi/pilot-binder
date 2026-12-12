@@ -514,7 +514,7 @@ async function tabsFit(p: Page, where: string) {
     };
   })()`) as { vh: number; nav: Box; tabs: { label: string; icon: Box; text: Box; svg: boolean }[] };
   assert.ok(r.nav.bottom <= r.vh + 0.5, `${where}: bar ends inside the drawn screen (${r.nav.bottom} > ${r.vh})`);
-  assert.equal(r.tabs.length, 4, `${where}: four tabs`);
+  assert.equal(r.tabs.length, 5, `${where}: five tabs`);
   for (const t of r.tabs) {
     assert.ok(t.svg, `${where}: ${t.label} icon is drawn, not a text symbol that iOS turns into an emoji`);
     for (const [what, b] of [['icon', t.icon], ['label', t.text]] as const) {

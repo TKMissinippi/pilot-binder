@@ -15,6 +15,7 @@ import type { AppContext } from '../context.js';
 import { seedDefaults } from '../bootstrap.js';
 import { seedDemo, DEMO_PASSWORD } from '../lib/demo.js';
 import { addSampleDocuments } from './sampleDocs.js';
+import { addSampleReading } from './sampleReading.js';
 import { getSession, actorFor } from '../security/auth.js';
 import { audit } from '../security/audit.js';
 import { localNow } from '../jobs/scheduler.js';
@@ -59,7 +60,7 @@ function m365Admin(ctx: AppContext) {
 export async function resetBeta(ctx: AppContext, by: string) {
   const { db, cfg } = ctx;
   // The guards that refuse deletes (the audit log, records, documents) are lifted for the wipe and put back after it.
-  const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('audit_log', 'records', 'documents')").all() as { name: string; sql: string }[];
+  const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('audit_log', 'records', 'documents', 'reading_assignments', 'reading_views')").all() as { name: string; sql: string }[];
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_version', 'sections')").all() as { name: string }[]).map((t) => t.name);
   // The phone notification key survives a reset: with a new key, every phone that had notifications on could not
   // be reached again until someone switched them off and on (the app re-registers phones by itself on opening).
@@ -98,6 +99,7 @@ async function seed(ctx: AppContext) {
   seedDefaults(ctx.db);
   await seedDemo(ctx.db, ctx.key);
   await addSampleDocuments(ctx);
+  await addSampleReading(ctx.db, ctx.key);
   await ctx.docs.flushPending(1000);
   m365Admin(ctx);
   // The scheduler catches up on any daily job with no record of today's run, so a fresh or reset demo would send

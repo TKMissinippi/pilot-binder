@@ -8,6 +8,7 @@ import { renderFormPdf } from './forms.js';
 import { detectPages } from './formDetect.js';
 import { readScanPages, joinScans } from './backscan.js';
 import { revive } from './offthread.js';
+import { readingPage } from './reading.js';
 
 export const JOBS = {
   readText: (data: Buffer, mime: string) => readText(data, mime),
@@ -17,13 +18,14 @@ export const JOBS = {
   renderFormPdf: async (o: Parameters<typeof renderFormPdf>[0]) => Buffer.from(await renderFormPdf(o)),
   joinScans: (fronts: Buffer, backs: Buffer) => joinScans(fronts, backs),
   readScanPages: (data: Buffer, o: Parameters<typeof readScanPages>[1], onPage: Parameters<typeof readScanPages>[2]) => readScanPages(data, o, onPage),
+  readingPage: (pdf: Buffer, n: number) => readingPage(pdf, n),
 };
 
 // Reading jobs open a whole PDF with pdf.js and decode its pages; they run one at a time, in the order they came, so
 // the memory they need does not add up when several come at once (a back-scan, a form and an upload together).
 // A back-scan is read in short runs of pages (lib/backscan.ts), so a long one does not hold the others up for long.
 // The quick jobs (text layer, filling a form) do not wait for them.
-const READING = new Set<keyof typeof JOBS>(['readText', 'detectPages', 'readScanPages']);
+const READING = new Set<keyof typeof JOBS>(['readText', 'detectPages', 'readScanPages', 'readingPage']);
 let reading: Promise<unknown> = Promise.resolve();
 function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   const run = reading.then(fn);

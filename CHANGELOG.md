@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+### Added (Required reading: pilots read and sign documents, with a trail, Taiyo, 12 December)
+- **A new "Required reading" page** lets the chief pilot or an admin upload a PDF (a bulletin, an SOP change, a manual), choose who must read it (by role or tag), set how many days they have (14 to start) and publish it. Pilots are told in the app and by e-mail, and reminded before and after the due date.
+- **Pilots read it in the app, page by page.** The sign button stays locked until every page has been on screen. Then they sign with their finger under "I, (name), have read and understood (title) (rev) and will follow it." Reference manuals can be opened any time with nothing to sign. The new Library tab on the phone holds both.
+- **The trail for the office:** who has signed, who is reading, who has not opened it and who is late, with each person's page-by-page timeline, their signature, the time, the device, and a "Quick read" flag when pages went by in under 5 seconds on average. One press sends a reminder, and the whole trail exports as a PDF for an audit. A signed record cannot be changed or deleted.
+- **A new revision** can ask everyone to read and sign again, or not (for a typo fix).
+- **Overdue reading makes a pilot not current**, the same way an expired licence does, and the chief pilot is told once. This can be switched off per document.
+- **Harder to copy:** pages are shown as pictures, never as a file to download. Each page carries the reader's name and the time across it, printing and saving are blocked, and the page goes blank when the app is not in front. No app can fully stop a phone screenshot or a photo of the screen, so the name on every page is what makes a copy traceable.
+
 ### Changed (a calmer check form editor, step 1 of 3, Taiyo, 12 December)
 - **The form's page is quieter.** Boxes on the form are thin light outlines instead of blue and orange dashed fills. Only the box you click turns blue, with its name on it.
 - **Boxes move only when you mean them to.** Clicking a box now just picks it. To drag, resize, draw, copy, paste or repeat boxes, press **Move or add boxes**, then **Done moving**. Ctrl+C and Ctrl+V still work at any time.
