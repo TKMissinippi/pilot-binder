@@ -12,6 +12,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **The page-by-page check stays out of the way once every page is ready.** It shows one line, with "Show each page" to open the list. A page that needs you is shown in amber, not red.
 - Nothing about what a form saves, checks or files has changed.
 
+
+### Added (PTR and AeroStudies synced: accounts and licence dates entered once, Taiyo, 12 December)
+- **A new "Sync with AeroStudies" section on AeroStudies training** shows what is different between PTR and AeroStudies, as a preview. Nothing is sent to AeroStudies until you tick the changes and press Apply. Each change is checked again with AeroStudies at the moment you press it.
+- **Accounts:** a pilot with no AeroStudies account gets one, made from their PTR name and sign-in e-mail. PTR looks the e-mail up first, so an account already in AeroStudies is linked, never made twice. An offboarded pilot's account is suspended, and the suspension comes off if they are reinstated. Nobody is ever archived or deleted in AeroStudies. A new sign-in e-mail (the coming @missinippiair.ca addresses) or name can be put on their AeroStudies account too, but only when you tick it, because the e-mail is how they sign in there.
+- **Licences, medicals and passports:** you choose which AeroStudies document each PTR item is (PTR suggests one, or makes it in AeroStudies in one press). The issue and expiry dates of the approved record are then put on the pilot's document in AeroStudies. The file stays in PTR: AeroStudies' connection takes no files.
+- **When the two disagree, PTR wins.** A later date found in AeroStudies is never copied over a binder: it goes into the approval queue once, marked from AeroStudies, with no file. Approved, it becomes the binder's record. Sent back, PTR's own dates are put on AeroStudies' document instead.
+- **A change AeroStudies says yes to but does not keep is shown as not made**, in plain words: PTR reads the pilot's documents again after each one.
+- **"Sync by itself"** (Automatic actions, off to start) makes the changes the preview ticks for you every 15 minutes, 25 at a time. It never changes anyone's e-mail or name by itself.
+- AeroStudies' guide does not show what to send for its document calls, so PTR learns the field names from AeroStudies' own answers, as it does for courses. The first Apply on the beta is what proves it.
 ### Fixed (Home-screen icon on the beta, Taiyo, 12 December)
 - **PTR added to a phone or iPad home screen now shows the Missinippi logo** instead of a plain letter "P". The beta's access-code page was answering the phone's request for the icon. The icons and app details are now open, for both the office app and the pilot app. Remove the app from the home screen and add it again to see the new icon.
 
