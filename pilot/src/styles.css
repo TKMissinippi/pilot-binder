@@ -40,8 +40,8 @@ h2 { font-size: 16px; margin: 0; }
 .boot { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; background: #fff; }
 .boot-logo { width: min(300px, 80vw); height: auto; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 12px 0 0; }
-.brand img { height: 36px; width: auto; }
-.brand span { font-weight: 700; color: var(--nav); }
+.brand .brand-logo { width: 190px; flex: none; }
+.brand > span { font-weight: 700; color: var(--nav); }
 .loading { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 16px 0; }
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -163,7 +163,7 @@ h2 { font-size: 16px; margin: 0; }
 .done p { margin: 0; }
 
 /* ---------- Tablet (iPad mini and up): side navigation, wider pages, larger targets ---------- */
-.rail-logo { display: none; }
+.rail-logo, .rail-ptr { display: none; }
 .list-row.selected { background: #EEF4FF; box-shadow: inset 4px 0 0 var(--accent); }
 @media (min-width: 700px) {
   :root { font-size: 17px; }
@@ -174,7 +174,8 @@ h2 { font-size: 16px; margin: 0; }
   .tabs a { flex: none; min-height: 72px; font-size: 13px; border-radius: 12px; margin: 0 8px; }
   .tabs a.on { background: #EEF4FF; }
   .tab-icon { width: 28px; height: 28px; }
-  .rail-logo { display: block; width: 64px; height: auto; margin: 0 auto 12px; }
+  .rail-logo { display: block; width: 64px; height: auto; margin: 0 auto 4px; }
+  .rail-ptr { display: block; text-align: center; margin: 0 auto 12px; padding-top: 4px; width: 56px; border-top: 2px solid #E0562B; font-size: 15px; font-weight: 800; letter-spacing: 0.04em; color: #1A2675; }
   .brand { display: none; }
   .screen { max-width: 760px; padding: 0 28px 32px; gap: 20px; }
   .screen:not(:has(> .top)) { padding-top: 24px; }
@@ -250,3 +251,12 @@ details.group[open] > summary::after { content: 'Hide ⌄'; }
 .course-bar i { display: block; height: 100%; background: #12B76A; }
 .card.course-due { border-color: #B9CDF4; }
 .card.course-due p { margin: 0; }
+
+/* The logo with "PTR, Flight Operations" under the name (BrandLockup in ui.tsx). Sizes follow the logo's width
+   (cqw), with a floor so PTR stays readable when the logo is small. Matches the email header. */
+.lockup { container-type: inline-size; display: block; width: 100%; }
+.lockup img { width: 100%; height: auto; display: block; }
+.lockup-ptr { margin: -7cqw 0 0 44.1%; border-top: max(1px, 0.3cqw) solid #E0562B; padding-top: 1.4cqw; display: flex; align-items: baseline; gap: 2.4cqw; line-height: 1; white-space: nowrap; }
+.lockup-ptr b { font-size: clamp(12px, 5.6cqw, 46px); font-weight: 800; letter-spacing: 0.02em; color: #1A2675; }
+.lockup-ptr span { font-size: clamp(8px, 2.45cqw, 20px); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #5B6573; }
+@container (max-width: 279px) { .lockup-ptr span { display: none; } }

@@ -102,8 +102,8 @@ iframe.doc { width: 100%; height: 70vh; border: 1px solid var(--line); border-ra
 .nav .brand { flex-direction: column; align-items: stretch; gap: 8px; }
 .brand-card { background: #fff; border-radius: 10px; padding: 8px 10px; }
 .brand-card img { width: 100%; height: auto; display: block; }
-.nav .brand b { padding: 0 4px; font-size: 15px; }
-@media (max-width: 860px) { .nav .brand { flex-direction: row; align-items: center; } .brand-card { width: 150px; } }
+.nav .brand > b { padding: 0 4px; font-size: 15px; }
+@media (max-width: 860px) { .nav .brand { flex-direction: row; align-items: center; } .brand-card { width: 170px; } }
 
 /* Search inside documents (Library) */
 .doc-hit { padding: 10px 8px; border-top: 1px solid #EEF0F3; }
@@ -286,7 +286,7 @@ input[type=file] { max-width: 100%; }
 .flash.warn { background: var(--warn-bg); color: var(--warn); }
 .setup-page { min-height: 100vh; background: var(--bg); }
 .setup-narrow { max-width: 560px; margin: 0 auto; padding: 48px 16px; display: flex; flex-direction: column; gap: 16px; }
-.setup-brand { display: flex; align-items: center; gap: 12px; } .setup-brand img { height: 40px; width: auto; background: #fff; border-radius: 8px; padding: 4px 8px; } .setup-brand b { font-size: 16px; }
+.setup-brand { display: flex; align-items: center; gap: 12px; } .setup-brand .setup-logo { width: 190px; flex: none; background: #fff; border-radius: 8px; padding: 6px 10px; } .setup-brand > b { font-size: 16px; }
 .setup-shell { display: flex; min-height: 100vh; }
 .setup-steps { width: 270px; flex: none; background: var(--nav); color: var(--nav-ink); padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; overflow: auto; }
 .setup-steps .setup-brand { padding: 0 8px 18px; }
@@ -345,8 +345,8 @@ details.how .steps, details.how > div { margin-top: 4px; }
 @media (max-width: 640px) {
   .nav { padding: 8px 10px; gap: 2px; }
   .nav .brand { padding: 0; gap: 10px; }
-  .nav .brand b { display: none; }
-  .brand-card { width: 120px; padding: 5px 8px; }
+  .nav .brand > b { display: none; }
+  .brand-card { width: 150px; padding: 5px 8px; }
   .nav .menu-btn { display: inline-flex; margin-left: auto; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid #2E4A63; background: #1E3A55; font-weight: 600; }
   .nav-items { display: none; }
   .nav.open .nav-items { display: flex; flex-direction: column; gap: 2px; width: 100%; padding-top: 8px; }
@@ -670,6 +670,14 @@ details.fold .fold-close { display: none; }
 details.fold[open] .fold-close { display: inline-flex; } details.fold[open] .fold-open { display: none; }
 details.fold-plain > summary { cursor: pointer; color: var(--link); }
 details.fold-plain[open] > summary { margin-bottom: 8px; }
+/* The logo with "PTR, Flight Operations" under the name (BrandLockup in ui.tsx). Sizes follow the logo's width
+   (cqw), with a floor so PTR stays readable when the logo is small. Matches the email header. */
+.lockup { container-type: inline-size; display: block; width: 100%; }
+.lockup img { width: 100%; height: auto; display: block; }
+.lockup-ptr { margin: -7cqw 0 0 44.1%; border-top: max(1px, 0.3cqw) solid #E0562B; padding-top: 1.4cqw; display: flex; align-items: baseline; gap: 2.4cqw; line-height: 1; white-space: nowrap; }
+.lockup-ptr b { font-size: clamp(12px, 5.6cqw, 46px); font-weight: 800; letter-spacing: 0.02em; color: #1A2675; }
+.lockup-ptr span { font-size: clamp(8px, 2.45cqw, 20px); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #5B6573; }
+@container (max-width: 279px) { .lockup-ptr span { display: none; } }
 /* AeroStudies > Keep in step */
 .step-group { font-size: 15px; font-weight: 600; margin: 10px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .step-table tr.on td { background: var(--info-bg, #eef4ff); }

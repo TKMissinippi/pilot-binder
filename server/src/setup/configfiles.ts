@@ -19,7 +19,8 @@ export const SECRETS_FILE = 'secrets.pbe';
 export const SETUP_FILE = 'setup.json';
 
 /** The values that are secrets: kept in secrets.pbe, never in pilot-binder.env, never sent to a browser. */
-export const SECRET_KEYS = ['PB_GRAPH_CLIENT_SECRET', 'PB_ENTRA_CLIENT_SECRET', 'PB_SMTP_PASS', 'PB_TLS_PFX_PASSPHRASE'] as const;
+// PB_AEROSTUDIES_API_ID: AeroStudies' API Access ID, stored by `pb.cmd aerostudies-key` (scripts/aerostudies-key.ts).
+export const SECRET_KEYS = ['PB_GRAPH_CLIENT_SECRET', 'PB_ENTRA_CLIENT_SECRET', 'PB_SMTP_PASS', 'PB_TLS_PFX_PASSPHRASE', 'PB_AEROSTUDIES_API_ID'] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 export const isSecretKey = (k: string): k is SecretKey => (SECRET_KEYS as readonly string[]).includes(k);
 

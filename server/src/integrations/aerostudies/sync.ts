@@ -24,6 +24,7 @@ import { checkEnrolments, autoAssign } from './enrolments.js';
 import { courseReminders } from './assignments.js';
 import { autoKeepInStep } from './keepInStep.js';
 import { itemsToFile, planFor, firstCourse, baseName, needFor } from './links.js';
+import { applyCarriedAero } from '../../lib/moveBundle.js';
 import { AeroError, describeShape, type AeroAdapter, type AeroClient, type AeroCompletion, type AeroPerson, type AeroTokens } from './adapter.js';
 
 export interface AeroDeps { db: DB; key: Buffer; docs: Documents; adapter: AeroAdapter; publicUrl: string }
@@ -229,6 +230,7 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     });
     if (everyone) recordPeople(db, c.id, everyone);
     matchPeople(db, d.key, c.id);
+    applyCarriedAero(db, c.id); // the choices brought over from the beta, once (lib/moveBundle.ts)
     const people = (db.prepare('SELECT lms_user_id AS id, email, name FROM lms_people WHERE connection_id = ? AND pilot_id IS NOT NULL').all(c.id) as { id: string; email: string | null; name: string | null }[]);
     // If AeroStudies has no list of finished courses at any address tried, the enrolments below still work (they are
     // checked one by one), so the sync carries on and the page says what was missing.
