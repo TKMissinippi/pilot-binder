@@ -576,6 +576,8 @@ describe('every entry of the legend, and the rest check', () => {
     expect(says(await month('2027-07'), 'Edge Case')).toContain(line);
     expect(restToCheck(s.db, '2027-06-23')).toBeGreaterThan(before);
     expect(restToCheck(s.db, '2027-09-01')).toBe(0);                    // nothing from then on
+    expect(restToCheck(s.db, '2027-05-01')).toBe(0);                    // the first one starts in June, past the two weeks it looks ahead
+    expect(restToCheck(s.db, '2027-06-23')).toBe(3);                    // Sky Sked's long stretch (to the 24th), and Edge Case's two
     const o = await a.get('/api/dashboard');
     expect(o.body.rotations).toMatchObject({ rest: expect.any(Number), days: 14 });
   });

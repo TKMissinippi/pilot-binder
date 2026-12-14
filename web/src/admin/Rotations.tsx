@@ -3,13 +3,18 @@
 // the day before the rotation starts at 00:00, and a flight home leaves after its last day; anything not booked is
 // flagged. Suggested flights come from Google Flights (server: lib/flightSearch.ts); booking is done with the travel
 // agency as before. Admins only (server: lib/rotations.ts, routes/rotations.ts).
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
-type Kind = 'duty' | 'extends' | 'other';
-interface Code { code: string; label: string; kind: Kind; color: string | null }
-interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null }
+type Kind = 'duty' | 'extends' | 'off' | 'other';
+type RuleSet = 'medevac' | 'sked';
+interface Code { code: string; label: string; kind: Kind; color: string | null; rules: RuleSet | null }
+interface RestRule { days: number; window: number }
+interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule> }
+/** Server: lib/rotationRest.ts. gap: too few days off around a rotation. window: too long without the days off in a row. */
+interface Finding { personId: number; name: string; rule: RuleSet; kind: 'gap' | 'window'; from: string; to: string; day: string; says: string; ref: string }
+interface Rest { findings: Finding[]; protected: { personId: number; day: string; rule: RuleSet; conflict: boolean }[]; notes: string[] }
 interface Leg { flight: string; from: string; to: string; date: string; departs: string | null; arrives: string | null }
 interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: string; status: 'booked' | 'not_needed'; legs: Leg[]; confirmation: string | null; note: string | null; updatedAt: string; updatedBy: string | null }
 type State = 'booked' | 'late' | 'not_needed' | 'missing' | 'unknown' | 'not_ours';
@@ -20,7 +25,7 @@ interface Data {
   month: string; months: string[]; today: string; first: string; last: string;
   sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
   settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
-  rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[];
+  rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[]; rest: Rest;
 }
 interface Task { r: Rotation; kind: 'in' | 'home'; c: Check }
 
@@ -37,6 +42,19 @@ const googleFlights = (from: string, to: string, date: string) => `https://www.g
 /** Black or white text, whichever reads on the code's colour. */
 const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#121A24' : '#fff'; };
 
+const RULE: Record<RuleSet, { name: string; ref: string }> = { medevac: { name: 'Medevac', ref: 'CARs 700.119' }, sked: { name: 'Sked / charter', ref: 'CARs 700.29' } };
+/** The codes in the order of the key: rotations by their rules, then what joins a rotation, days off, the rest. */
+function codeGroups(codes: Code[]): { title: string; codes: Code[] }[] {
+  const all = codes.filter((c) => c.code);
+  return [
+    { title: 'Medevac rotations', codes: all.filter((c) => c.kind === 'duty' && c.rules !== 'sked') },
+    { title: 'Sked and charter rotations', codes: all.filter((c) => c.kind === 'duty' && c.rules === 'sked') },
+    { title: 'Standby, extra days, training', codes: all.filter((c) => c.kind === 'extends') },
+    { title: 'Days off', codes: all.filter((c) => c.kind === 'off') },
+    { title: 'Other work', codes: all.filter((c) => c.kind === 'other') },
+  ].filter((g) => g.codes.length);
+}
+
 const BADGE: Record<State, { text: string; cls: string }> = {
   missing: { text: 'Needs booking', cls: 'b-missing' },
   late: { text: 'Check', cls: 'b-due30' },
@@ -49,7 +67,8 @@ const BADGE: Record<State, { text: string; cls: string }> = {
 export function Rotations() {
   const [month, setMonth] = useState<string | null>(null);
   const d = useLoad(() => api.get<Data>(`/rotations${month ? `?month=${month}` : ''}`), [month]);
-  const [view, setView] = useState<'flights' | 'schedule'>('flights');
+  const [view, setView] = useState<'flights' | 'schedule' | 'rest'>('flights');
+  const [focus, setFocus] = useState<{ personId: number; day: string } | null>(null);
   const [filter, setFilter] = useState<'todo' | 'booked' | 'all'>('todo');
   const [open, setOpen] = useState<Task | null>(null);
   const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | 'flyin' | 'addperson' | null>(null);
@@ -82,7 +101,7 @@ export function Rotations() {
     <>
       <div className="row between">
         <div className="row" style={{ gap: 8 }}><h1>Rotations</h1><Help label="About rotations">
-          Import each month's pilots' schedule. Every rotation of the people you fly in (Crew travel) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard.
+          Import each month's pilots' schedule. Every rotation of the people you fly in (Crew travel) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard. Rest check looks at the days off around each rotation: {data.settings.rest.medevac.days} for medevac, {data.settings.rest.sked.days} for sked and charter.
         </Help></div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
@@ -110,6 +129,7 @@ export function Rotations() {
             <div className="seg" role="group" aria-label="View">
               <button aria-pressed={view === 'flights'} onClick={() => setView('flights')}>Flights</button>
               <button aria-pressed={view === 'schedule'} onClick={() => setView('schedule')}>Schedule</button>
+              <button aria-pressed={view === 'rest'} onClick={() => setView('rest')} data-testid="rot-rest-tab">Rest check{data.rest.findings.length > 0 && <b className="rot-count">{data.rest.findings.length}</b>}</button>
             </div>
             {data.sheet && <span className="small muted rot-src">From {data.sheet.file ?? 'the schedule'}, {new Date(data.sheet.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}</span>}
           </div>
@@ -159,15 +179,19 @@ export function Rotations() {
                 </section>
               )}
             </>
+          ) : view === 'rest' ? (
+            <RestCheck data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
           ) : (
             <>
-              {data.sheet && <div className="row" style={{ gap: 8 }}><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button><span className="small muted">Tap a day to change it, or fill several days at once.</span></div>}
-              <Grid data={data} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
+              {data.sheet && <div className="row" style={{ gap: 8 }}><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button><span className="small muted">Tap a day to change it, or fill several days at once.</span>
+                {data.rest.findings.length > 0 && <button className="btn small danger" style={{ marginLeft: 'auto' }} onClick={() => setView('rest')}>{data.rest.findings.length} rest {data.rest.findings.length === 1 ? 'problem' : 'problems'}</button>}</div>}
+              <Grid data={data} focus={focus} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
             </>
           )}
         </>
       )}
-      {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done} />}
+      {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done}
+        onDay={() => { const person = data.people.find((p) => p.id === open.r.personId); const day = open.c.needBy; if (person && day >= data.first && day <= data.last) { setOpen(null); setView('schedule'); setDayOpen({ person, day, code: data.days.find((x) => x.personId === person.id && x.day === day)?.code ?? null }); } }} />}
       {modal === 'import' && <ImportForm onClose={() => setModal(null)} onDone={(msg, mo) => { setMonth(mo); done(msg); }} />}
       {modal === 'itinerary' && <ItineraryForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'flyin' && <FlyInForm data={data} onClose={() => setModal(null)} onSaved={done} />}
@@ -184,8 +208,40 @@ function CodeChips({ codes, all }: { codes: string[]; all: Code[] }) {
   return <span className="rot-codes">{(main.length ? main : codes).map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EEF0F3', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
 }
 
-/** The month as the spreadsheet shows it, with a plane on each travel day: green booked, red to book. */
-function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void }) {
+/** What the rest check found in the month: tap one to see it on the schedule. */
+function RestCheck({ data, onShow }: { data: Data; onShow: (f: Finding) => void }) {
+  const { medevac, sked } = data.settings.rest;
+  const { findings, notes } = data.rest;
+  return (
+    <>
+      <section className="card col" style={{ gap: 8 }} data-testid="rot-rest">
+        <b>{findings.length ? `${findings.length} to look at in ${monthName(data.month)}` : `Nothing to look at in ${monthName(data.month)}: every rotation has its days off.`}</b>
+        <span className="small muted">
+          Medevac ({RULE.medevac.ref}): {medevac.days} protected days off before and after each rotation, and no more than {medevac.window - medevac.days} days without {medevac.days} days off in a row.
+          {' '}Sked and charter ({RULE.sked.ref}): {sked.days} days before and after, and no more than {sked.window - sked.days} days without {sked.days} off in a row. Change these in Settings.
+        </span>
+        <span className="small muted">This checks days off only. Flight time, the length of each duty day and the rest after it are counted in hours, which a day-by-day schedule doesn't show: check those where the flying is logged.</span>
+        {notes.map((n) => <span key={n} className="small muted">{n}</span>)}
+      </section>
+      {findings.length > 0 && (
+        <section className="card rot-list">
+          {findings.map((f, i) => (
+            <button key={i} className="rot-row" onClick={() => onShow(f)} data-testid="rot-finding">
+              <span className="rot-dir rot-warn" aria-hidden="true">!</span>
+              <span className="grow"><b>{f.name}</b><span className="small muted rot-says">{f.says}</span></span>
+              <span className={`badge ${f.kind === 'window' ? 'b-missing' : 'b-due30'}`}>{RULE[f.rule].name}</span>
+              <span className="chev" aria-hidden="true">›</span>
+            </button>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}
+
+/** The month as the spreadsheet shows it, with a plane on each travel day: green booked, red to book. The days off
+ *  before and after each rotation are hatched grey; work on one of them is outlined red. */
+function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { personId: number; day: string } | null; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void }) {
   const days: string[] = [];
   for (let x = data.first; x <= data.last; x = addDays(x, 1)) days.push(x);
   const code = new Map(data.days.map((x) => [`${x.personId}|${x.day}`, x.code]));
@@ -194,6 +250,9 @@ function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Per
   const travel = new Map<string, Task>();
   for (const r of data.rotations) if (r.booksFlights) for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) if (c.state !== 'not_ours' && c.state !== 'unknown') travel.set(`${r.personId}|${c.needBy}`, { r, kind, c });
   const groups = data.sheet?.groups ?? [];
+  const prot = new Map(data.rest.protected.map((x) => [`${x.personId}|${x.day}`, x]));
+  const flagged = new Set(data.rest.findings.map((f) => f.personId));
+  useEffect(() => { if (focus) document.querySelector('.rot-grid td.focus')?.scrollIntoView({ block: 'center', inline: 'center' }); }, [focus, data.month]);
   return (
     <section className="card rot-grid-card">
       <div className="rot-grid-wrap">
@@ -208,19 +267,23 @@ function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Per
                 const p = people.get(id);
                 if (!p) return null;
                 return (
-                  <tr key={`${g.name}-${id}`}>
-                    <th className="rot-name"><button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}{p.homeAirport && <span className="rot-base" title={`Flies from ${p.homeAirport}`}>{p.homeAirport}</span>}</th>
+                  <tr key={`${g.name}-${id}`} className={focus?.personId === id ? 'focus' : undefined}>
+                    <th className="rot-name">{flagged.has(id) && <span className="rot-flag" title="Rest check: see the days outlined in red" aria-label="Rest problem">!</span>}<button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}{p.homeAirport && <span className="rot-base" title={`Flies from ${p.homeAirport}`}>{p.homeAirport}</span>}</th>
                     {days.map((x) => {
                       const c = code.get(`${id}|${x}`) ?? null;
                       const k = c ? codes.get(c) : undefined;
                       const t = travel.get(`${id}|${x}`);
+                      const pr = prot.get(`${id}|${x}`);
+                      // A day off (or nothing) with a flight on it shows the flight; work with a flight keeps its code.
+                      const off = !c || k?.kind === 'off';
                       return (
-                        <td key={x} className={x === data.today ? 'today' : ''}>
-                          <button className="rot-cell" style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}
-                            onClick={() => (t && !c ? onTask(t) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}`}>
-                            {c ?? ''}{t && (c
-                              ? <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>
-                              : <span className={`rot-travel ${t.c.state}`} aria-hidden="true">✈<br />{t.kind === 'in' ? 'In' : 'Home'}</span>)}
+                        <td key={x} className={[x === data.today ? 'today' : '', pr?.conflict ? 'conflict' : '', focus?.personId === id && focus.day === x ? 'focus' : ''].filter(Boolean).join(' ') || undefined}>
+                          <button className={`rot-cell${pr && !pr.conflict && !c ? ' rot-prot' : ''}`} style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}
+                            title={pr ? (pr.conflict ? `Work on a protected day off (${RULE[pr.rule].name.toLowerCase()}: ${data.settings.rest[pr.rule].days} days before and after a rotation)` : 'Protected day off') : undefined}
+                            onClick={() => (t && off ? onTask(t) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${pr ? (pr.conflict ? ', on a protected day off' : ', protected day off') : ''}`}>
+                            {t && off ? '' : c ?? ''}{t && (off
+                              ? <span className={`rot-travel ${t.c.state}`} aria-hidden="true">✈<br />{t.kind === 'in' ? 'In' : 'Home'}</span>
+                              : <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>)}
                           </button>
                         </td>
                       );
@@ -232,15 +295,21 @@ function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Per
           </tbody>
         </table>
       </div>
-      <div className="rot-key small">
-        {data.settings.codes.filter((c) => data.days.some((x) => x.code === c.code)).map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}
-        <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel late key">✈</span> Check</span>
+      <div className="rot-key small" data-testid="rot-key">
+        {codeGroups(data.settings.codes).map((g) => (
+          <div key={g.title} className="rot-key-row"><b>{g.title}</b>{g.codes.map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}</div>
+        ))}
+        <div className="rot-key-row"><b>Marks</b>
+          <span><span className="rot-code rot-prot">&nbsp;&nbsp;&nbsp;</span> Protected day off ({data.settings.rest.medevac.days} around a medevac rotation, {data.settings.rest.sked.days} around sked)</span>
+          <span><span className="rot-code rot-conflict-key">!</span> Work on a protected day</span>
+          <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel late key">✈</span> Check</span>
+        </div>
       </div>
     </section>
   );
 }
 
-function BookingForm({ data, task, onClose, onSaved }: { data: Data; task: Task; onClose: () => void; onSaved: (m: string) => void }) {
+function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Data; task: Task; onClose: () => void; onSaved: (m: string) => void; onDay: () => void }) {
   const { r, kind, c } = task;
   const s = data.settings;
   const existing = c.booking;
@@ -318,6 +387,7 @@ function BookingForm({ data, task, onClose, onSaved }: { data: Data; task: Task;
         <div className="row">
           <button className="btn primary" disabled={busy} onClick={save} data-testid="rot-save">Save</button>
           <button className="btn" onClick={onClose}>Cancel</button>
+          {day >= data.first && day <= data.last && <button className="btn" onClick={onDay} data-testid="rot-edit-day">{kind === 'home' ? 'Add extra days (EXT) or change this day' : 'Change this day on the schedule'}</button>}
           {existing && <button className="btn danger" style={{ marginLeft: 'auto' }} disabled={busy} onClick={remove}>Remove</button>}
         </div>
         {existing?.updatedBy && <span className="tiny muted">Last saved by {existing.updatedBy}, {new Date(existing.updatedAt).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
@@ -406,6 +476,8 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
   const [key, setKey] = useState('');
   const { busy, err, run } = useAction();
   const setCode = (i: number, p: Partial<Code>) => setS({ ...s, codes: s.codes.map((c, j) => (j === i ? { ...c, ...p } : c)) });
+  const setRest = (r: RuleSet, p: Partial<RestRule>) => setS({ ...s, rest: { ...s.rest, [r]: { ...s.rest[r], ...p } } });
+  const pick = (from: number, to: number, now: number) => [...new Set([...Array.from({ length: to - from + 1 }, (_, i) => from + i), now])].sort((a, b) => a - b);
   async function save() {
     if (key && !(await run(() => api.put('/rotations/search-key', { key })))) return;
     if (await run(() => api.put('/rotations/settings', s))) onSaved('Settings saved.');
@@ -419,8 +491,18 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
           <label className="field" style={{ width: 150 }}><span>Land by, the day before</span><input type="time" value={s.arriveBy} onChange={(e) => setS({ ...s, arriveBy: e.target.value })} /></label>
           <label className="field" style={{ width: 170 }}><span>Dashboard looks ahead</span><select value={s.lookAheadDays} onChange={(e) => setS({ ...s, lookAheadDays: Number(e.target.value) })}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
         </div>
+        <h3>Days off (rest check)</h3>
+        <span className="small muted">The protected days off before and after each rotation (the grey days on the schedule), and how often that many days off in a row are due. Medevac and sked/charter fall under different CARs rules.</span>
+        {(['medevac', 'sked'] as RuleSet[]).map((r) => (
+          <div key={r} className="row rot-rest-rule" data-testid={`rot-rest-${r}`}>
+            <b>{RULE[r].name}</b>
+            <label className="field"><span>Protected days off</span><select value={s.rest[r].days} onChange={(e) => setRest(r, { days: Number(e.target.value) })} aria-label={`${RULE[r].name}: protected days off`}>{pick(1, 7, s.rest[r].days).map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
+            <label className="field"><span>Due in every</span><select value={s.rest[r].window} onChange={(e) => setRest(r, { window: Number(e.target.value) })} aria-label={`${RULE[r].name}: due in every`}>{pick(10, 30, s.rest[r].window).map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
+            <span className="small muted grow">{r === 'medevac' ? 'CARs 700.119(1)(b): 3 days off in a row in every 17 days.' : 'CARs 700.29(1)(d): 120 hours off in a row, with 5 nights, in every 504 hours (21 days).'} At most {s.rest[r].window - s.rest[r].days} days of work between them.</span>
+          </div>
+        ))}
         <h3>Duty codes</h3>
-        <span className="small muted">Rotation, standby, training and extra days in a row make one rotation, with a flight in the day before the first. Other codes (vacation, travel) are not part of one.</span>
+        <span className="small muted">Rotation, standby, training and extra days in a row make one rotation, with a flight in the day before the first. Each rotation code is medevac or sked, for the rest check. A day off counts as rest; every other code counts as work.</span>
         <div className="rot-codes-edit">
           {s.codes.map((c, i) => (
             <div key={i} className="rot-code-row">
@@ -428,12 +510,15 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
               <input value={c.code} onChange={(e) => setCode(i, { code: e.target.value })} aria-label="Code" style={{ width: 80 }} />
               <input value={c.label} onChange={(e) => setCode(i, { label: e.target.value })} aria-label={`What ${c.code} means`} className="grow" />
               <div className="seg" role="group" aria-label={`What ${c.code} is`}>
-                {(['duty', 'extends', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Standby / training' : 'Other'}</button>)}
+                {(['duty', 'extends', 'off', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k, rules: k === 'duty' ? c.rules ?? 'medevac' : null })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Standby / training' : k === 'off' ? 'Day off' : 'Other'}</button>)}
               </div>
+              {c.kind === 'duty' && <div className="seg" role="group" aria-label={`Rules for ${c.code}`}>
+                {(['medevac', 'sked'] as RuleSet[]).map((r) => <button key={r} aria-pressed={(c.rules ?? 'medevac') === r} onClick={() => setCode(i, { rules: r })}>{r === 'medevac' ? 'Medevac' : 'Sked'}</button>)}
+              </div>}
               <button className="btn small" aria-label={`Remove ${c.code}`} onClick={() => setS({ ...s, codes: s.codes.filter((_, j) => j !== i) })}>✕</button>
             </div>
           ))}
-          <div><button className="btn small" onClick={() => setS({ ...s, codes: [...s.codes, { code: '', label: '', kind: 'other', color: null }] })}>+ Add a code</button></div>
+          <div><button className="btn small" onClick={() => setS({ ...s, codes: [...s.codes, { code: '', label: '', kind: 'other', color: null, rules: null }] })}>+ Add a code</button></div>
         </div>
         <h3>Suggested flights</h3>
         <span className="small muted">Uses Google Flights through SerpApi (search only). Make a free account at serpapi.com (250 searches a month), then paste its API key here. {data.searchReady ? 'A key is saved.' : 'No key yet: Find flights still opens Google Flights.'}</span>
@@ -480,10 +565,11 @@ function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; pe
       onSaved(`${person.name}, ${dayText(day)}${to !== day ? ` to ${dayText(to)}` : ''}: ${c ?? 'cleared'}.`);
   };
   const chip = (c: Code): ReactNode => (
-    <button key={c.code} className={`chip ${c.code === code ? 'on' : ''}`} disabled={busy} onClick={() => set(c.code)} title={c.label}>
-      <span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span>
+    <button key={c.code} className={`chip ${c.code === code ? 'on' : ''}`} disabled={busy} onClick={() => set(c.code)} title={c.label} aria-label={c.label ? `${c.code}: ${c.label}` : c.code}>
+      <span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span>{c.label && <span className="small">{c.label}</span>}
     </button>
   );
+  const pr = data.rest.protected.find((x) => x.personId === person.id && x.day === day);
   return (
     <Modal title={`${person.name}, ${dayText(day)}`} onClose={onClose}>
       <div className="col">
@@ -491,7 +577,10 @@ function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; pe
         <label className="field" style={{ width: 200 }}><span>Until</span><select value={to} onChange={(e) => setTo(e.target.value)} data-testid="rot-day-to">
           {ends.map((x) => <option key={x} value={x}>{x === day ? 'Just this day' : dayText(x)}</option>)}</select></label>
         <span className="small muted">Tap a code. Re-importing the month's spreadsheet replaces changes made here.</span>
-        <div className="chips">{data.settings.codes.filter((c) => c.code).map(chip)}</div>
+        {pr && <div className="flash warn" style={{ padding: '8px 12px' }}>{pr.conflict ? 'This is work on a protected day off' : 'This is a protected day off'}: {RULE[pr.rule].name.toLowerCase()} rotations get {data.settings.rest[pr.rule].days} days off before and after ({RULE[pr.rule].ref}).</div>}
+        {codeGroups(data.settings.codes).map((g) => (
+          <div key={g.title} className="col" style={{ gap: 4 }}><span className="tiny muted rot-chip-head">{g.title}</span><div className="chips">{g.codes.map(chip)}</div></div>
+        ))}
         <div className="row">{(code || to !== day) && <button className="btn" disabled={busy} onClick={() => set(null)}>{to !== day ? 'Clear these days' : 'Clear the day'}</button>}<button className="btn" onClick={onClose}>Cancel</button></div>
       </div>
     </Modal>

@@ -144,7 +144,9 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
   };
 }
 
-/** For the dashboard: rest problems on the schedule from today on. */
+/** For the dashboard: rest problems on the schedule from today to the end of its look-ahead (as for the flights). */
 export function restToCheck(db: DB, on: string): number {
-  return auditRest(db, undefined, getRotationSettings(db), on).findings.length;
+  const s = getRotationSettings(db);
+  const until = addDays(on, s.lookAheadDays);
+  return auditRest(db, undefined, s, on).findings.filter((f) => f.from <= until).length;
 }
