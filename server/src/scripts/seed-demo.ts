@@ -8,6 +8,7 @@ import { seedDefaults } from '../bootstrap.js';
 import { seedDemo } from '../lib/demo.js';
 import { addSampleDocuments } from '../demo/sampleDocs.js';
 import { addSampleReading } from '../demo/sampleReading.js';
+import { addSampleCalendar } from '../demo/sampleCalendar.js';
 import { makeDocuments } from '../lib/documents.js';
 import { makeStore } from '../storage/index.js';
 
@@ -18,6 +19,7 @@ seedDefaults(db);
 const real = (db.prepare("SELECT COUNT(*) n FROM pilots").get() as { n: number }).n;
 if (real && !process.argv.includes('--force')) { console.error('There are already pilots in this database. Use --force only on a throwaway copy.'); process.exit(1); }
 const r = await seedDemo(db, cfg.masterKey);
+addSampleCalendar(db); // a few training bookings on the calendar
 if (!process.argv.includes('--no-documents')) {
   const docs = makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store: makeStore(cfg) });
   const d = await addSampleDocuments({ db, key: cfg.masterKey, docs });

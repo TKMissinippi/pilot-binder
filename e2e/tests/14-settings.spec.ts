@@ -105,7 +105,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, 'Reports', /^Online courses/, /^Document library/, 'Admin tools', 'Sign out']);
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', 'Calendar', /^Approval queue/, 'Reports', /^Online courses/, /^Document library/, 'Admin tools', 'Sign out']);
   // Forms to sign, Sent for approval, Notifications and Offline forms are tabs of the Approval queue;
   // Expiry reports, Crew currency and Check items are tabs of Reports.
   await nav.getByRole('button', { name: /^Approval queue/ }).click();
