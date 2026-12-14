@@ -26,7 +26,7 @@ test('master key copies: checked by fingerprint, confirmed on the settings page,
   expect(wrong.out).toMatch(/DIFFERENT/);
 
   const { page, api, errors } = await pageAs(browser, ADMIN);
-  expect((await api.get('/dashboard')).keyCopies).toMatch(/Nobody has confirmed/);
+  expect((await api.get('/dashboard')).keyCopies).toMatch(/Master key copies not confirmed/);
   await page.goto('/settings/backups');
   await expect(page.getByText(fp)).toBeVisible();
   await page.getByLabel('Where the copies are').fill('Vault entry "PTR master key"; sealed envelope in the safe');

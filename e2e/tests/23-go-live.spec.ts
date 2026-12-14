@@ -38,7 +38,7 @@ test('the go-live checklist says what is missing and records what was done outsi
   await camera.getByRole('button', { name: 'Undo' }).click();
   await expect(camera).toContainText('Not tried yet.');
   // The scope document for the outside security test downloads with this install's address in it.
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /scope document/ }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download scope' }).click()]);
   const text = fs.readFileSync((await dl.path())!, 'utf8');
   expect(text).toMatch(/penetration test scope/);
   expect(text).not.toContain('{{');

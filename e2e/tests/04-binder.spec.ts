@@ -42,7 +42,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const rec = page.getByRole('dialog', { name: `Add record: ${item.name}` });
   await rec.getByLabel('Date completed').fill('2026-03-15');
   await expect(rec.getByText(/New expiry: /)).toBeVisible();
-  await rec.getByLabel(/Certificate or document/).setInputFiles({ name: 'cert.pdf', mimeType: 'application/pdf', buffer: tinyPdf('Recurrent cert') });
+  await rec.getByLabel('Document', { exact: true }).setInputFiles({ name: 'cert.pdf', mimeType: 'application/pdf', buffer: tinyPdf('Recurrent cert') });
   await rec.getByRole('button', { name: 'Save for approval' }).click();
   await expect(page.getByText(`${item.name} saved. Someone else must approve it before it counts.`)).toBeVisible();
   await expect(row).toContainText('1 waiting for approval');
@@ -78,7 +78,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const tags = page.getByRole('dialog', { name: 'Edit tags' });
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
   await expect(tags.getByRole('heading', { name: /^New for .+ \([1-9]\d*\)/ })).toBeVisible();
-  await expect(tags.getByTestId('stays')).toContainText(`Stays required (${planned})`);
+  await expect(tags.getByTestId('stays')).toContainText(`Stays: ${planned}`);
   await tags.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toBeVisible();
   const withMedevac = (await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active').length;

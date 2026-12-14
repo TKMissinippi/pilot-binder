@@ -104,7 +104,7 @@ export function Approvals({ me }: { me: Me }) {
           <table className="list"><thead><tr><th>Pilot</th><th>Field</th><th>From</th><th>To</th><th /></tr></thead>
             <tbody>{pc.data!.map((c) => (
               <tr key={c.id}><td>{c.pilot}</td><td>{label(c.field)}</td><td>{show(c.from)}</td><td><b>{show(c.to)}</b></td>
-                <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve</button>{decline?.id !== c.id && <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>}
+                <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve change</button>{decline?.id !== c.id && <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>}
                   {decline?.id === c.id && (
                     <div className="back-box" data-testid="decline-box" style={{ flex: '1 1 260px' }}>
                       <label className="field"><span>Why is it declined? <span className="hint">needed</span></span>

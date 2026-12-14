@@ -34,7 +34,7 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   for (const [src, n] of [[sheets, 0], [scan, 0], [sheets, s01], [scan, 0]] as const) binder.addPage((await binder.copyPages(src, [n]))[0]);
   const pdf = Buffer.from(await binder.save());
 
-  await page.getByLabel(/^Scan/).setInputFiles({ name: 'casey binder.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.getByLabel(/^Scan PDF/).setInputFiles({ name: 'casey binder.pdf', mimeType: 'application/pdf', buffer: pdf });
   await expect(page.getByText(/casey binder\.pdf uploaded/)).toBeVisible();
   const row = page.getByRole('table', { name: 'Scans' }).getByRole('row', { name: /casey binder\.pdf/ });
   // Read in the background: the list refreshes by itself.
@@ -99,7 +99,7 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   await expect(mine).toContainText('Medical certificate');
   const chief = await pageAs(browser, CHIEF);
   await go(chief.page, '/approvals');
-  await chief.page.getByRole('button', { name: /Casey Nakamura · Medical certificate/ }).filter({ hasText: 'from the paper binder' }).first().click();
+  await chief.page.getByRole('button', { name: /Casey Nakamura · Medical certificate/ }).filter({ hasText: 'paper binder' }).first().click();
   await expect(chief.page.getByText(/From the paper binder \(back-scan/)).toBeVisible();
   await chief.page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(chief.page.getByRole('status')).toContainText('approved');
@@ -150,7 +150,7 @@ test('the item and date chosen for a document stay with its pages when the split
   const binder = await PDFDocument.create();
   for (const [src, n] of [[sheets, 0], [scan, 0], [sheets, s01], [scan, 0], [sheets, brk], [scan, 0]] as const) binder.addPage((await binder.copyPages(src, [n]))[0]);
   await go(page, '/backscan');
-  await page.getByLabel(/^Scan/).setInputFiles({ name: 'three docs.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await binder.save()) });
+  await page.getByLabel(/^Scan PDF/).setInputFiles({ name: 'three docs.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await binder.save()) });
   const row = page.getByRole('table', { name: 'Scans' }).getByRole('row', { name: /three docs\.pdf/ });
   await expect(row).toContainText('3 documents to check and file', { timeout: 90_000 });
   await row.getByRole('button', { name: 'Open' }).click();
@@ -186,7 +186,7 @@ test('with no pilot sheet, what is read from the page is filled in for checking,
   ['MEDICAL CERTIFICATE', 'Name / Nom: NAKAMURA, Casey', 'Date of examination 2026-03-14', 'Date of expiry 2027-03-31']
     .forEach((t, i) => pg.drawText(t, { x: 60, y: 720 - i * 28, size: i ? 13 : 20, font }));
   await go(page, '/backscan');
-  await page.getByLabel(/^Scan/).setInputFiles({ name: 'no sheets.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  await page.getByLabel(/^Scan PDF/).setInputFiles({ name: 'no sheets.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
   const row = page.getByRole('table', { name: 'Scans' }).getByRole('row', { name: /no sheets\.pdf/ });
   await expect(row).toContainText('1 document to check and file', { timeout: 90_000 });
   await row.getByRole('button', { name: 'Open' }).click();
