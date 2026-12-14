@@ -16,7 +16,7 @@ const VERB: Record<string, string> = {
   'pilot.onboarded': 'onboarded', 'pilot.offboarded': 'offboarded', 'pilot.archive_move_failed': 'could not move to the archive the folders of', 'pilot.reinstated': 'reinstated', 'pilot.tags_changed': 'changed the tags of', 'tag.requirements_changed': 'changed what tags require', 'pilot.synced': 'synced the training of',
   'profile.updated': 'changed the personal details of', 'profile.change_approved': 'approved a personal details change for', 'profile.change_declined': 'declined a personal details change for',
   'item.marked_not_applicable': 'marked an item not applicable for', 'item.not_applicable_removed': 'made an item required again for',
-  'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'backscan.sheets_printed': 'printed separator sheets for',
+  'binder.flipped': 'looked through the binder of', 'auditpack.exported': 'downloaded the audit pack of', 'report.exported': 'downloaded an expiry report', 'backscan.sheets_printed': 'printed separator sheets for',
   'person.deleted': 'permanently deleted the account of', 'person.erased': 'permanently deleted the personal details and files of',
   'person.delete_not_confirmed': 'tried to permanently delete, with the wrong password or code,',
   'user.invited': 'invited', 'user.updated': 'changed the account of', 'user.unlocked': 'unlocked', 'user.password_reset_issued': 'issued a password reset link for',
@@ -99,6 +99,7 @@ export function auditSentence(db: DB, r: AuditRow): string {
     : r.action === 'validity_rule.updated' && d?.before ? ` (used by ${d.items} ${d.items === 1 ? 'item' : 'items'} and ${d.records} approved ${d.records === 1 ? 'record' : 'records'}; approved records keep their dates${d.queued ? `, ${d.queued} recalculated ${d.queued === 1 ? 'date' : 'dates'} queued for approval` : ''})`
     : r.action === 'system.restored' && d ? ` (everyone signed out, ${d.linksCancelled} unused ${d.linksCancelled === 1 ? 'link' : 'links'} cancelled${d.afterBackup ? `, ${d.afterBackup.entries} later ${d.afterBackup.entries === 1 ? 'entry' : 'entries'} undone; the replaced data is kept on the server` : ''})`
     : r.action === 'auditpack.exported' && d?.history ? ' (with history)'
+    : r.action === 'report.exported' && d?.days ? ` (next ${d.days} days, ${d.sections?.length ? `sections ${d.sections.join(', ')}` : 'all sections'}, ${d.pilots ? `${d.pilots} ${d.pilots === 1 ? 'pilot' : 'pilots'}` : 'all pilots'})`
     : r.action === 'pilot.tags_changed' && d?.reason ? `${String(d.reason).replace(/^Tags changed/, '')}${d.stay != null ? ` (${d.stay} items stay, ${d.added} new, ${d.archived} no longer required and kept on file)` : ''}` : '';
   // Field-by-field edits (routes/util.ts changesBetween): the old value and the new.
   const fields = Array.isArray(d?.changes) && d.changes.length && d.changes.every((c: any) => typeof c?.field === 'string')

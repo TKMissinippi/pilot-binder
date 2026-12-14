@@ -17,16 +17,26 @@ test('the expiry report checks the chosen sections and pilot, and agrees with th
 
   await page.goto('/reports');
   await expect(page.getByRole('heading', { name: 'Expiry reports', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '30 days' }).click();
-  await expect(page.getByRole('heading', { name: /Expiring in 31 to 60 days/ })).toHaveCount(0);
-  await page.getByRole('button', { name: /^Pilots:/ }).click();
+  // 30 days only: the 60 and 90 day circles are no longer ticked.
+  await page.getByRole('button', { name: '30 days', exact: true }).click();
+  await expect(page.getByRole('button', { name: '60 days', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  // Just this pilot: untick Everyone, tick them.
   const pilot = opts.pilots.find((p: any) => p.id === withRows.pilotId);
-  await page.getByRole('searchbox', { name: 'Search pilots' }).fill(pilot.name);
-  await page.getByRole('checkbox', { name: pilot.name, exact: true }).check();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('button', { name: `Pilots: ${pilot.name}` })).toBeVisible();
-  await page.getByRole('combobox', { name: 'List by' }).selectOption('pilot');
-  await expect(page.getByTestId('expiry-pilot')).toHaveCount((await api.get(`/reports/expiry?days=30&pilots=${pilot.id}`)).rows.length ? 1 : 0);
+  const people = page.getByRole('group', { name: 'Pilots' });
+  await people.getByRole('button', { name: 'Everyone' }).click();
+  await people.getByRole('button', { name: new RegExp(pilot.name) }).click();
+  await page.getByRole('button', { name: 'By pilot' }).click();
+  const n30 = (await api.get(`/reports/expiry?days=30&pilots=${pilot.id}`)).rows.length;
+  await expect(page.getByTestId('plan-pilot')).toHaveCount(n30 ? 1 : 0);
+  // The report downloads as a PDF for the same choices.
+  const href = await page.getByTestId('report-pdf').getAttribute('href').catch(() => null);
+  if (n30) {
+    expect(href).toContain(`pilots=${pilot.id}`);
+    expect(href).toContain('days=30');
+    const res = await page.request.get(href!);
+    expect(res.headers()['content-type']).toContain('application/pdf');
+    expect((await res.body()).subarray(0, 4).toString()).toBe('%PDF');
+  }
   expect(errors).toEqual([]);
 });
 
