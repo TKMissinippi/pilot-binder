@@ -52,8 +52,9 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   await page.getByLabel('Offline PIN again').fill('246810');
   await shot(page, '1-save-on-this-ipad');
   await page.getByRole('button', { name: 'Save 1 form for 1 pilot' }).click();
-  await expect(page.getByTestId('kit-saved')).toContainText('this iPad is ready', { timeout: 40_000 });
-  await expect(page.getByTestId('app-stored')).toBeVisible();
+  await expect(page.getByTestId('kit-saved')).toContainText('Saved', { timeout: 40_000 });
+  await expect(page.getByTestId('app-stored')).toHaveText('iPad ready');
+  await shot(page, '1b-saved');
   await expect(page.getByRole('region', { name: 'Saved on this iPad' })).toContainText('1 form for 1 pilot');
 
   // No signal at all: the app is closed, the network is off (not one file can be fetched), and the app is opened again.
@@ -63,7 +64,7 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   await page.setViewportSize({ width: 1180, height: 820 });
   const errors = watchErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('offline-bar')).toContainText('No connection to the office');
+  await expect(page.getByTestId('offline-bar')).toContainText('No signal');
   await page.getByLabel('Offline PIN').fill('111111');
   await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page.getByRole('alert')).toContainText('That is not the offline PIN. 9 tries left.');

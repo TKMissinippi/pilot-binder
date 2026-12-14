@@ -45,13 +45,13 @@ function PinUnlock({ m, what }: { m: Meta; what: string }) {
     else setErr(r.wiped ? `Too many wrong PINs: the saved forms and pilots were removed from this iPad.${m.kit ? '' : ' Forms waiting to send are kept.'}` : `That is not the offline PIN. ${r.left} ${r.left === 1 ? 'try' : 'tries'} left.`);
   }
   return (
-    <form className="card col" onSubmit={go} style={{ maxWidth: 420 }}>
-      <b>Offline PIN for {m.userName}</b>
-      <span className="small muted">{what}</span>
-      <label className="field"><span>PIN</span>
-        <input type="password" inputMode="numeric" autoComplete="off" pattern="\d*" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label="Offline PIN" autoFocus /></label>
+    <form className="card col off-pin" onSubmit={go}>
+      <b>{what}</b>
+      <div className="row">
+        <input type="password" inputMode="numeric" autoComplete="off" pattern="\d*" placeholder={`PIN for ${m.userName}`} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label="Offline PIN" autoFocus />
+        <button className="btn primary" disabled={busy || pin.length < 6}>{busy ? 'Checking…' : 'Unlock'}</button>
+      </div>
       {err && <div className="flash err" role="alert">{err}</div>}
-      <div className="row"><button className="btn primary" disabled={busy || pin.length < 6}>{busy ? 'Checking…' : 'Unlock'}</button></div>
     </form>
   );
 }
@@ -64,19 +64,17 @@ function OutboxList({ online }: { online: boolean }) {
   if (!list?.length) return null;
   return (
     <section className="card col" aria-label="Waiting to send">
-      <b>Waiting to send ({list.length})</b>
-      <span className="small muted">{online ? 'Each one is filed as it reaches the office.' : 'Signed and locked on this iPad. They send themselves when there is signal and you are signed in.'}</span>
-      <ul className="col" style={{ gap: 8, margin: 0, padding: 0, listStyle: 'none' }}>
+      <div className="off-head"><b>Waiting to send</b><span className="badge b-due30">{list.length}</span><span className="small muted">{online ? 'Sending…' : 'Sends when you have signal'}</span></div>
+      <ul className="off-rows">
         {list.map((e) => (
-          <li key={e.body.clientId} className="col" style={{ gap: 4, borderTop: '1px solid var(--line, #E3E7EC)', paddingTop: 8 }} data-testid="outbox-row">
-            <span><b>{e.form}</b> for {e.pilot}</span>
-            <span className="small muted">Signed {fmtTime(e.body.filledAt)}</span>
+          <li key={e.body.clientId} data-testid="outbox-row">
+            <span>{e.form} · {e.pilot} <span className="small muted">· signed {fmtTime(e.body.filledAt)}</span></span>
             {e.error && <span className="small" style={{ color: 'var(--bad)' }} role="alert">The office did not take it: {e.error}</span>}
             {e.error && (drop === e.body.clientId
-              ? <span className="row small">Remove it? The signed answers are lost: fill in a new form or use paper.
+              ? <span className="row small">Remove it? The signed answers are lost.
                   <button className="btn small" onClick={() => { void removeFromOutbox(e.body.clientId); setDrop(null); }}>Remove</button>
                   <button className="btn link small" onClick={() => setDrop(null)}>Keep it</button></span>
-              : <button className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setDrop(e.body.clientId)}>Remove from this iPad…</button>)}
+              : <button className="btn link small" onClick={() => setDrop(e.body.clientId)}>Remove…</button>)}
           </li>
         ))}
       </ul>
@@ -88,7 +86,7 @@ function SentList({ sent }: { sent: Sent[] }) {
   if (!sent.length) return null;
   return (
     <div className="flash ok" role="status" data-testid="outbox-sent" style={{ display: 'block' }}>
-      <b>{sent.length === 1 ? '1 check form' : `${sent.length} check forms`} filled offline {sent.length === 1 ? 'was' : 'were'} sent.</b>
+      <b>{sent.length === 1 ? '1 form' : `${sent.length} forms`} sent.</b>
       <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{sent.map((s, i) => <li key={i}>{s.form} for {s.pilot}: {s.text}</li>)}</ul>
     </div>
   );
@@ -101,27 +99,41 @@ export function OfflineForms({ me }: { me: Me }) {
   const [sendErr, setSendErr] = useState<string | null>(null);
   const send = async () => { setSendErr(null); const r = await flushOutbox(); setSent((s) => [...s, ...r.sent]); if (r.stopped) setSendErr(r.stopped); };
   useEffect(() => { if (v?.unlocked && v.count.mine) void send(); }, [v?.unlocked, v?.count.mine]);
+  // Is the app itself stored on this iPad (so it opens with no signal)? Checked for a while: the first visit stores it.
+  const [stored, setStored] = useState<boolean | null>(null);
+  useEffect(() => { let live = true; void appStored(30_000).then((ok) => { if (live) setStored(ok); }); return () => { live = false; }; }, []);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
   if (!v) return <Loading />;
   const mine = v.meta?.userId === me.id ? v.meta : null;
   const other = v.meta && v.meta.userId !== me.id ? v.meta : null;
+  const kit = mine?.kit;
+  const blocked = !!(other && v.count.total);
   return (
-    <>
-      <h1>Offline forms</h1>
-      <p className="muted" style={{ maxWidth: 720 }}>Going somewhere with no signal, like a hangar or an outstation? Save the check forms and pilots you'll need on this iPad first.
-        You can then fill in and sign those forms with no connection. Each signed form waits on the iPad and sends itself to the office when there's signal again, then goes to the approval queue as usual.</p>
-      <PdfWay />
+    <div className="off col">
+      <div className="off-title">
+        <h1>Offline forms</h1>
+        <span className={`badge ${stored ? 'b-ok' : stored === false ? 'b-expired' : 'b-grey'}`} data-testid={stored ? 'app-stored' : stored === false ? 'app-not-stored' : 'app-checking'}>{stored ? 'iPad ready' : stored === false ? 'iPad not ready' : 'Checking…'}</span>
+      </div>
+      {stored === false && <div className="flash err small" role="alert">Stay on this page with signal for a minute, then reload. Still not ready? Use a PDF, below.</div>}
       <SentList sent={sent} />
+      {saved && <div className="flash ok" role="status" data-testid="kit-saved">Saved.{stored ? ' With no signal, open PTR and enter your PIN.' : ''}</div>}
       {sendErr && v.count.mine > 0 && <div className="flash err">{sendErr}</div>}
-      {mine && v.count.mine > 0 && !v.unlocked && <PinUnlock m={mine} what={`${v.count.mine === 1 ? '1 check form' : `${v.count.mine} check forms`} you filled in offline ${v.count.mine === 1 ? 'is' : 'are'} waiting to send. Enter your offline PIN to send ${v.count.mine === 1 ? 'it' : 'them'}.`} />}
+      {mine && v.count.mine > 0 && !v.unlocked && <PinUnlock m={mine} what={`${v.count.mine === 1 ? '1 form' : `${v.count.mine} forms`} waiting to send`} />}
       {mine && v.unlocked && <OutboxList online />}
-      {other && <div className="flash err">This iPad holds offline forms for {other.userName}{v.count.total ? `, with ${v.count.total} signed ${v.count.total === 1 ? 'form' : 'forms'} still waiting to send. ${other.userName} must sign in here to send ${v.count.total === 1 ? 'it' : 'them'} before you can save yours.` : '. Saving yours replaces them.'}</div>}
-      {mine?.kit && <section className="card col" aria-label="Saved on this iPad">
-        <b>Saved on this iPad</b>
-        <span>{mine.kit.forms === 1 ? '1 form' : `${mine.kit.forms} forms`} for {mine.kit.pilots === 1 ? '1 pilot' : `${mine.kit.pilots} pilots`} (saved {fmtTime(mine.kit.issuedAt)}). They're removed on {fmt(mine.kit.expiresAt.slice(0, 10))}, or when you press Sign out.</span>
-        <div className="row"><button className="btn" onClick={() => { void dropKit(); }}>Remove from this iPad</button></div>
+      {other && <div className="flash err">{other.userName} has forms on this iPad{v.count.total ? `, ${v.count.total} not sent yet. ${other.userName} must sign in here and send first.` : '. Saving yours replaces them.'}</div>}
+      {kit && <section className="card off-saved" aria-label="Saved on this iPad">
+        <div><b>Saved on this iPad</b><div className="small muted">{kit.forms === 1 ? '1 form' : `${kit.forms} forms`} for {kit.pilots === 1 ? '1 pilot' : `${kit.pilots} pilots`} · until {fmt(kit.expiresAt.slice(0, 10))}</div></div>
+        <div className="row">
+          {!editing && <button className="btn small" onClick={() => { setEditing(true); setSaved(false); }}>Change</button>}
+          <button className="btn small" onClick={() => { setSaved(false); void dropKit(); }}>Remove</button>
+        </div>
       </section>}
-      {!(other && v.count.total) && <Download me={me} hasPin={!!mine} unlocked={v.unlocked} />}
-    </>
+      {!blocked && (!kit || editing) && <Download me={me} hasPin={!!mine} unlocked={v.unlocked} replacing={!!kit}
+        onCancel={kit ? () => setEditing(false) : undefined}
+        onSaved={async () => { const ready = await appStored(10_000); setStored(ready); setEditing(false); setSaved(true); }} />}
+      <PdfWay />
+    </div>
   );
 }
 
@@ -136,17 +148,22 @@ function PdfWay() {
     finally { setBusy(false); }
   }
   return (
-    <section className="card col" aria-label="Fill in a PDF instead">
-      <b>Or fill in a PDF, with any app</b>
-      <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
-        <li>With signal: open the pilot's binder, <b>Check form</b>, pick the form and press <b>Download to fill in with no signal</b>. The pilot's details are already filled in.</li>
-        <li>Anywhere: fill it in and sign it in Adobe Acrobat Reader or the Files app, and save it.</li>
-        <li>Back with signal: import it here or on the pilot's check form page. The answers and signatures are read back in and checked before anything is filed.</li>
-      </ol>
+    <section className="card col off-pdf" aria-label="Fill in a PDF instead">
+      <div className="off-saved">
+        <div><b>Or use a PDF</b><div className="small muted">Fill it in with Acrobat or Files, then import it.</div></div>
+        <label className="btn small">{busy ? 'Reading…' : 'Import PDF'}
+          <input type="file" accept="application/pdf,.pdf" aria-label="Import a filled-in PDF" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} disabled={busy}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void go(f); }} /></label>
+      </div>
       {err && <div className="flash err" role="alert">{err}</div>}
-      <label className="btn small" style={{ alignSelf: 'flex-start' }}>{busy ? 'Reading…' : 'Import a filled-in PDF'}
-        <input type="file" accept="application/pdf,.pdf" aria-label="Import a filled-in PDF" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} disabled={busy}
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void go(f); }} /></label>
+      <details className="small">
+        <summary>How</summary>
+        <ol>
+          <li>With signal: pilot's binder, <b>Check form</b>, <b>Download to fill in with no signal</b>.</li>
+          <li>Fill in and sign in Acrobat or Files. Save.</li>
+          <li>With signal again: <b>Import PDF</b>.</li>
+        </ol>
+      </details>
     </section>
   );
 }
@@ -168,7 +185,7 @@ async function warm(data: ArrayBuffer) {
   await doc.loadingTask.destroy();
 }
 
-function Download({ me, hasPin, unlocked }: { me: Me; hasPin: boolean; unlocked: boolean }) {
+function Download({ me, hasPin, unlocked, replacing, onSaved, onCancel }: { me: Me; hasPin: boolean; unlocked: boolean; replacing: boolean; onSaved: () => Promise<void>; onCancel?: () => void }) {
   const t = useLoad(() => api.get<{ grades: string[]; templates: FormTemplate[] }>('/forms/templates'));
   const p = useLoad(() => api.get<PilotRow[]>('/pilots?status=active'));
   const [forms, setForms] = useState<Set<number> | null>(null);
@@ -176,21 +193,16 @@ function Download({ me, hasPin, unlocked }: { me: Me; hasPin: boolean; unlocked:
   const [q, setQ] = useState('');
   const [pin, setPin] = useState(''); const [pin2, setPin2] = useState('');
   const [step, setStep] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
   const { busy, err, run } = useAction();
-  // Is the app itself stored on this iPad (so it opens with no signal)? Checked for a while: the first visit stores it.
-  const [stored, setStored] = useState<boolean | null>(null);
-  useEffect(() => { let live = true; void appStored(30_000).then((ok) => { if (live) setStored(ok); }); return () => { live = false; }; }, []);
   const chosenForms = forms ?? new Set(t.data?.templates.map((x) => x.id) ?? []);
   const list = useMemo(() => (p.data ?? []).filter((x) => x.user_id !== me.id && x.name.toLowerCase().includes(q.trim().toLowerCase())), [p.data, q, me.id]);
   if (!t.data || !p.data) return <Loading error={t.error ?? p.error} />;
-  if (!t.data.templates.length) return <div className="card muted">There are no check forms you can start. Forms are published under Admin tools, Check form templates.</div>;
+  if (!t.data.templates.length) return <div className="card muted">No check forms yet. They are published under Admin tools, Check form templates.</div>;
   const needPin = !(hasPin && unlocked);
   const pinOk = hasPin ? needPin ? pin.length >= 6 : true : PIN_RE.test(pin) && pin === pin2;
   const toggle = (s: Set<number>, id: number) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
 
   async function save() {
-    setDone(null);
     const ok = await run(async () => {
       const templateIds = [...chosenForms], pilotIds = [...pilots];
       setStep('Getting the forms…');
@@ -217,43 +229,39 @@ function Download({ me, hasPin, unlocked }: { me: Me; hasPin: boolean; unlocked:
       return true;
     });
     setStep(null); setPin(''); setPin2('');
-    if (!ok) return;
-    const ready = await appStored(10_000);
-    setStored(ready);
-    setDone(ready ? 'Saved, and this iPad is ready. With no signal, open the binder on this iPad as usual and it shows these forms, unlocked with your PIN.'
-      : 'The forms are saved, but the app itself is not stored on this iPad yet, so it may not open with no signal. Before you leave, follow the note above.');
+    if (ok) await onSaved();
   }
 
   return (
     <section className="card col" aria-label="Save forms on this iPad">
-      <b>{hasPin ? 'Save again (replaces what is saved)' : 'Save forms on this iPad'}</b>
-      {stored === false && <div className="flash err small" role="alert" data-testid="app-not-stored">The app itself is not stored on this iPad yet, so it would not open with no signal. Stay on this page with signal for a minute, then reload it. If this note is still here, use the PDF way above.</div>}
-      {stored && <span className="small muted" data-testid="app-stored">This iPad is ready: the app is stored on it and opens with no signal. If you open PTR from its Home Screen icon, save the forms from there too: the icon and Safari each keep their own.</span>}
-      <fieldset className="col" style={{ border: 0, padding: 0, margin: 0, gap: 6 }}>
-        <legend className="small"><b>Forms</b></legend>
-        {t.data.templates.map((x) => <label key={x.id} className="check"><input type="checkbox" checked={chosenForms.has(x.id)} onChange={() => setForms(toggle(chosenForms, x.id))} />{x.name} <span className="muted small">version {x.version}</span></label>)}
+      <b>{replacing ? 'Change what is saved' : 'Save forms on this iPad'}</b>
+      <fieldset className="off-set">
+        <legend>Forms</legend>
+        <div className="off-picks">
+          {t.data.templates.map((x) => <label key={x.id} className="off-pick"><input type="checkbox" checked={chosenForms.has(x.id)} onChange={() => setForms(toggle(chosenForms, x.id))} />{x.name}</label>)}
+        </div>
       </fieldset>
-      <fieldset className="col" style={{ border: 0, padding: 0, margin: 0, gap: 6 }}>
-        <legend className="small"><b>Pilots</b> {pilots.size > 0 && <span className="muted">({pilots.size} chosen)</span>}</legend>
-        <input type="search" placeholder="Find a pilot" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a pilot" style={{ maxWidth: 320 }} />
-        <div className="col" style={{ gap: 4, maxHeight: 280, overflow: 'auto' }}>
-          {list.map((x) => <label key={x.id} className="check"><input type="checkbox" checked={pilots.has(x.id)} onChange={() => setPilots(toggle(pilots, x.id))} />{x.name}</label>)}
+      <fieldset className="off-set">
+        <legend>Pilots{pilots.size > 0 && ` (${pilots.size})`}</legend>
+        <input type="search" placeholder="Find a pilot" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a pilot" />
+        <div className="off-picks scroll">
+          {list.map((x) => <label key={x.id} className="off-pick"><input type="checkbox" checked={pilots.has(x.id)} onChange={() => setPilots(toggle(pilots, x.id))} />{x.name}</label>)}
           {!list.length && <span className="small muted">No pilot found.</span>}
         </div>
       </fieldset>
-      {needPin && <div className="split">
-        <label className="field"><span>{hasPin ? 'Your offline PIN' : 'Choose an offline PIN (6 digits or more)'}</span>
-          <input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label="Offline PIN" /></label>
-        {!hasPin && <label className="field"><span>The PIN again</span>
-          <input type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} aria-label="Offline PIN again" />
-          {pin2.length >= pin.length && pin2 !== pin && <span className="small" style={{ color: 'var(--bad)' }}>The two PINs are not the same.</span>}</label>}
-      </div>}
-      <span className="small muted">The PIN locks what's saved here, and the forms you sign, so nobody else can open them on this iPad. It's only for this iPad and isn't your password.
-        After {KIT_DAYS} days, or when you press Sign out, the saved forms and pilots are removed. Signed forms waiting to send are never removed on their own.</span>
+      {needPin && <fieldset className="off-set">
+        <legend>{hasPin ? 'Your PIN' : 'PIN (6 digits or more)'}</legend>
+        <div className="row">
+          <input type="password" inputMode="numeric" autoComplete="new-password" placeholder="PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} aria-label="Offline PIN" />
+          {!hasPin && <input type="password" inputMode="numeric" autoComplete="new-password" placeholder="PIN again" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} aria-label="Offline PIN again" />}
+        </div>
+        {!hasPin && pin2.length >= pin.length && pin2 !== pin && <span className="small" style={{ color: 'var(--bad)' }}>The PINs don't match.</span>}
+        <span className="small muted">Locks the forms on this iPad. Removed after {KIT_DAYS} days or on Sign out.</span>
+      </fieldset>}
       {err && <div className="flash err" role="alert">{err}</div>}
-      {done && <div className="flash ok" role="status" data-testid="kit-saved">{done}</div>}
       <div className="row">
         <button className="btn primary" disabled={busy || !chosenForms.size || !pilots.size || !pinOk} onClick={save}>{busy ? step ?? 'Saving…' : `Save ${chosenForms.size === 1 ? '1 form' : `${chosenForms.size} forms`} for ${pilots.size === 1 ? '1 pilot' : `${pilots.size} pilots`}`}</button>
+        {onCancel && <button className="btn link" disabled={busy} onClick={onCancel}>Cancel</button>}
       </div>
     </section>
   );
@@ -271,7 +279,7 @@ export function OutboxBanner({ me }: { me: Me }) {
     <>
       <SentList sent={sent} />
       {v && v.count.mine > 0 && !v.unlocked && <div className="flash err" data-testid="outbox-banner">
-        {v.count.mine === 1 ? '1 check form' : `${v.count.mine} check forms`} you filled in offline {v.count.mine === 1 ? 'is' : 'are'} still on this iPad. <button className="btn link" onClick={() => navigate('/offline')}>Send {v.count.mine === 1 ? 'it' : 'them'} now</button>
+        {v.count.mine === 1 ? '1 offline form' : `${v.count.mine} offline forms`} not sent yet. <button className="btn link" onClick={() => navigate('/offline')}>Send now</button>
       </div>}
     </>
   );
@@ -310,22 +318,21 @@ export function OfflineApp({ retrying, onRetry }: { retrying: boolean; onRetry: 
   const m = v?.meta;
   const pilotMatch = path.match(/^\/offline\/pilots\/(\d+)$/);
   return (
-    <div className="offline-app col" style={{ maxWidth: 1100, margin: '0 auto', padding: 16, gap: 12 }}>
-      <div className="flash err row" role="status" style={{ justifyContent: 'space-between', alignItems: 'center' }} data-testid="offline-bar">
-        <span><b>No connection to the office.</b> {m?.kit ? 'You can fill in and sign the forms saved on this iPad.' : ''} Signed forms send themselves when the connection is back.</span>
+    <div className="offline-app off col" style={{ maxWidth: 760, margin: '0 auto', padding: 16 }}>
+      <div className="flash warn off-bar" role="status" data-testid="offline-bar">
+        <span><b>No signal.</b> Forms send when it's back.</span>
         <button className="btn small" disabled={retrying} onClick={onRetry}>{retrying ? 'Trying…' : 'Try again'}</button>
       </div>
-      {!v ? <Loading /> : !m ? <div className="card">Nothing is saved on this iPad for use with no signal.</div>
-        : !v.unlocked ? <PinUnlock m={m} what={m.kit ? `${m.kit.forms === 1 ? '1 form' : `${m.kit.forms} forms`} for ${m.kit.pilots === 1 ? '1 pilot' : `${m.kit.pilots} pilots`}, saved until ${fmt(m.kit.expiresAt.slice(0, 10))}.` : 'The saved forms were removed. Signed forms are still waiting to send.'} />
+      {!v ? <Loading /> : !m ? <div className="card">Nothing is saved on this iPad.</div>
+        : !v.unlocked ? <PinUnlock m={m} what={m.kit ? `${m.kit.forms === 1 ? '1 form' : `${m.kit.forms} forms`} for ${m.kit.pilots === 1 ? '1 pilot' : `${m.kit.pilots} pilots`}` : 'Signed forms waiting to send'} />
         : pilotMatch && kit ? <CheckForm me={kit.kit.me} pilotId={Number(pilotMatch[1])} offline={kit} />
         : <>
           <OutboxList online={false} />
           {m.kit && !kit && <Loading />}
           {kit && <section className="card col" aria-label="Pilots">
-            <b>Fill in a check form</b>
-            <span className="small muted">Forms saved: {kit.kit.templates.map((x) => x.name).join(', ')}.</span>
-            <ul className="col" style={{ gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
-              {kit.kit.pilots.map((p) => <li key={p.id}><button className="btn" style={{ width: '100%', justifyContent: 'space-between' }} onClick={() => navigate(`/offline/pilots/${p.id}`)}><span>{p.name}</span><span aria-hidden="true">›</span></button></li>)}
+            <div className="off-head"><b>Pick a pilot</b><span className="small muted">{kit.kit.templates.map((x) => x.name).join(', ')}</span></div>
+            <ul className="off-rows">
+              {kit.kit.pilots.map((p) => <li key={p.id}><button className="off-go" onClick={() => navigate(`/offline/pilots/${p.id}`)}><span>{p.name}</span><span aria-hidden="true">›</span></button></li>)}
             </ul>
           </section>}
           <div className="row"><button className="btn link" onClick={() => lock()}>Lock</button></div>
