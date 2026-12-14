@@ -237,24 +237,6 @@ describe('rotations', () => {
   });
 });
 
-describe('sample rotations for the demo', () => {
-  it('shows every state: booked, lands late, to book, and first officers left out', async () => {
-    const { addSampleRotations } = await import('../src/demo/sampleRotations.js');
-    const s = await testApp();
-    try {
-      s.addUser('admin@x.ca', 'admin');
-      expect(addSampleRotations(s.db, '2027-03-10')).toEqual({ months: 2 });
-      expect(addSampleRotations(s.db, '2027-03-10')).toEqual({ months: 0 }); // only once
-      const r = loadRotations(s.db).rotations;
-      const states = (n: string) => r.filter((x) => x.name === n && x.start.startsWith('2027-03')).map((x) => [x.flyIn.state, x.flyHome.state]);
-      expect(states('Avery Tremblay')).toEqual([['booked', 'booked']]);
-      expect(states('Alex Gauthier')).toEqual([['late', 'missing']]);
-      expect(states('Pat Okonkwo')).toEqual([['unknown', 'booked'], ['missing', 'missing']]); // the month before isn't imported
-      expect(states('Jordan Beaulieu')).toEqual([['not_ours', 'not_ours']]);
-    } finally { await s.close(); }
-  });
-});
-
 describe('reading an itinerary', () => {
   it('reads a typical agency email: passenger, reference, each flight', async () => {
     const { parseItinerary } = await import('../src/lib/itinerary.js');

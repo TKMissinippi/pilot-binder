@@ -16,7 +16,6 @@ import { seedDefaults } from '../bootstrap.js';
 import { seedDemo, DEMO_PASSWORD } from '../lib/demo.js';
 import { addSampleDocuments } from './sampleDocs.js';
 import { addSampleReading } from './sampleReading.js';
-import { addSampleRotations } from './sampleRotations.js';
 import { addSampleCalendar } from './sampleCalendar.js';
 import { getSession, actorFor } from '../security/auth.js';
 import { audit } from '../security/audit.js';
@@ -102,7 +101,6 @@ async function seed(ctx: AppContext) {
   await seedDemo(ctx.db, ctx.key);
   await addSampleDocuments(ctx);
   await addSampleReading(ctx.db, ctx.key);
-  addSampleRotations(ctx.db);
   addSampleCalendar(ctx.db);
   await ctx.docs.flushPending(1000);
   m365Admin(ctx);
