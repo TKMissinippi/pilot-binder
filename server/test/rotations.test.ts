@@ -15,7 +15,9 @@ let pilot: Awaited<ReturnType<T['login']>>;
 
 /** A workbook laid out like the office's: a title, weekday letters, a row of dates, bold group rows, a name and a
  *  code per day, and the key under the grid. rows: [name, {day: code}] or a group name. */
-async function sheet(year: number, month: number, rows: (string | [string, Record<number, string>])[], o: { dayNumbers?: boolean } = {}) {
+/** A cell colour with nothing typed in it is written as '#RRGGBB' (or '#theme1'), as the office marks days off. */
+const fillOf = (c: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: c.startsWith('#theme') ? { theme: Number(c.slice(6)) } : { argb: `FF${c.slice(1)}` } } as ExcelJS.Fill);
+async function sheet(year: number, month: number, rows: (string | [string, Record<number, string>])[], o: { dayNumbers?: boolean; noKey?: boolean; offFill?: string } = {}) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Sheet1');
   const n = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -29,12 +31,20 @@ async function sheet(year: number, month: number, rows: (string | [string, Recor
   let r = 5;
   for (const row of rows) {
     if (typeof row === 'string') { ws.getCell(r, 1).value = row; ws.getCell(r, 1).font = { bold: true }; }
-    else { ws.getCell(r, 1).value = row[0]; for (const [d, c] of Object.entries(row[1])) ws.getCell(r, Number(d) + 1).value = /^\d+$/.test(c) ? Number(c) : c; }
+    else {
+      ws.getCell(r, 1).value = row[0];
+      for (const [d, c] of Object.entries(row[1])) { if (c.startsWith('#')) ws.getCell(r, Number(d) + 1).fill = fillOf(c); else ws.getCell(r, Number(d) + 1).value = /^\d+$/.test(c) ? Number(c) : c; }
+    }
     r++;
   }
   r += 2;
+  if (o.noKey) return Buffer.from(await wb.xlsx.writeBuffer());
   ws.getCell(r, 5).value = 'YTH'; ws.getCell(r, 6).value = '   - Thompson Medevacs';
   ws.getCell(r + 1, 5).value = 'JR3'; ws.getCell(r + 1, 6).value = '   - The Pas Medevacs';
+  // Three entries of the key are a colour with no code.
+  ws.getCell(r, 12).fill = fillOf(o.offFill ?? '#808080'); ws.getCell(r, 13).value = '- Protected days off';
+  ws.getCell(r + 1, 12).fill = fillOf('#theme1'); ws.getCell(r + 1, 13).value = '- Unavailable';
+  ws.getCell(r + 2, 12).fill = fillOf('#CC3399'); ws.getCell(r + 2, 13).value = '- Line Indoc';
   ws.getCell(r + 3, 1).value = 'Draft notes'; ws.getCell(r + 3, 1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -439,5 +449,147 @@ describe('reading a Melon PDF itinerary', () => {
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(r.body.proposals.map((x: any) => [x.name, x.kind, x.day, x.confirmation])).toEqual([['Sam Fictional', 'in', '2026-12-06', 'MELONX'], ['Sam Fictional', 'home', '2026-12-18', 'MELONX']]);
     } finally { await s.close(); }
+  });
+});
+
+describe('every entry of the legend, and the rest check', () => {
+  let s: T; let a: Awaited<ReturnType<T['login']>>;
+  const imp = async (buf: Buffer) => { const p = await a.upload('/api/rotations/import/preview', buf, 's.xlsx'); expect(p.status, JSON.stringify(p.body)).toBe(200); const r = await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} }); expect(r.status, JSON.stringify(r.body)).toBe(200); return p.body; };
+  const month = async (m: string) => (await a.get(`/api/rotations?month=${m}`)).body;
+  const codesOf = (b: any, name: string) => { const id = b.people.find((p: any) => p.name === name).id; return Object.fromEntries(b.days.filter((d: any) => d.personId === id).map((d: any) => [Number(d.day.slice(8)), d.code])); };
+  const says = (b: any, name: string) => b.rest.findings.filter((f: any) => f.name === name).map((f: any) => f.says);
+  beforeAll(async () => { s = await testApp(); s.addUser('admin@x.ca', 'admin'); a = await s.login('admin@x.ca'); });
+  afterAll(async () => { await s.close(); });
+
+  it('settings saved before get the new codes, days off as their own kind, and medevac or sked on each duty code', async () => {
+    const { getRotationSettings, DEFAULT_CODES } = await import('../src/lib/rotations.js');
+    const old = DEFAULT_CODES.filter((c) => !['OFF', 'UNAV', 'INDOC', 'TVL'].includes(c.code))
+      .map(({ rules: _r, ...c }) => ({ ...c, kind: c.kind === 'off' ? 'other' : c.kind, color: c.code === 'GND' ? null : c.color }));
+    s.db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?)").run(JSON.stringify({ codes: [...old, { code: 'HELI', label: 'Our own', kind: 'duty', color: null }], arriveBy: '13:00', v: 2 }));
+    const now = getRotationSettings(s.db);
+    const by = (c: string) => now.codes.find((x) => x.code === c);
+    expect(now).toMatchObject({ v: 3, arriveBy: '13:00', rest: { medevac: { days: 3, window: 17 }, sked: { days: 5, window: 21 } } });
+    expect(by('OFF')).toMatchObject({ kind: 'off', label: 'Protected days off' });
+    expect(by('UNAV')).toMatchObject({ kind: 'off' });
+    expect(by('INDOC')).toMatchObject({ kind: 'other' });
+    expect(by('TVL')).toBeTruthy();                                    // a code of the legend that had been lost
+    expect(by('VAC')!.kind).toBe('off');
+    expect(by('NFFD')!.kind).toBe('off');
+    expect(by('GND')!.color).toBe('#C5E0B3');
+    expect([by('YTH')!.rules, by('550')!.rules, by('Sched')!.rules, by('HELI')!.rules, by('EXT')!.rules]).toEqual(['medevac', 'medevac', 'sked', 'medevac', null]);
+    // Saved again, the office's own choices stay: nothing is put back a second time.
+    const r = await a.put('/api/rotations/settings', { ...now, codes: now.codes.filter((c) => c.code !== 'INDOC').map((c) => (c.code === 'HELI' ? { ...c, rules: 'sked' } : c)) });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = getRotationSettings(s.db);
+    expect(after.codes.some((c) => c.code === 'INDOC')).toBe(false);
+    expect(after.codes.find((c) => c.code === 'HELI')!.rules).toBe('sked');
+    s.db.prepare("DELETE FROM settings WHERE key = 'rotations'").run();
+  });
+
+  it('reads the days that are only a colour: protected days off, unavailable, line indoc', async () => {
+    // The key says protected days are A6A6A6 on this sheet, so 808080 with nothing typed means nothing here.
+    const p = await imp(await sheet(2027, 4, ['CAPTAINS (B-200 MEDEVAC)',
+      ['Pat Colours', { 1: '#A6A6A6', 2: '#A6A6A6', 3: '#A6A6A6', ...run(4, 16, 'YTH'), 17: '#A6A6A6', 20: '#theme1', 21: '#CC3399', 22: '#FFFFFF', 23: '#808080', 24: '#123456' }],
+      ['Alex Away', Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, '#theme1']))],
+    ], { offFill: '#A6A6A6' }));
+    expect(p.newCodes).toEqual([]);
+    expect(p.warnings).toEqual([]);
+    const b = await month('2027-04');
+    expect(codesOf(b, 'Pat Colours')).toEqual({ 1: 'OFF', 2: 'OFF', 3: 'OFF', ...run(4, 16, 'YTH'), 17: 'OFF', 20: 'UNAV', 21: 'INDOC' });
+    expect(Object.values(codesOf(b, 'Alex Away'))).toEqual(Array(30).fill('UNAV'));   // a row of colour only is still a person
+    expect(b.rotations.filter((r: any) => r.name === 'Pat Colours').map((r: any) => [r.start, r.end])).toEqual([['2027-04-04', '2027-04-16']]);
+    // Every code of the legend can be put on a day by hand.
+    const pat = b.people.find((x: any) => x.name === 'Pat Colours');
+    for (const code of ['OFF', 'UNAV', 'INDOC', 'STBY', 'EXT', 'TRN', 'GND', 'NFFD', 'CRW', 'VAC', 'TVL', 'YWG', 'YWG2', 'YTH2', 'JR3-2', 'Sched', '550'])
+      expect((await a.put('/api/rotations/days', { personId: pat.id, day: '2027-04-28', code })).status, code).toBe(200);
+    await a.put('/api/rotations/days', { personId: pat.id, day: '2027-04-28', code: null });
+  });
+
+  it('a sheet with no key still reads the office\'s usual colours', async () => {
+    await imp(await sheet(2027, 3, ['CAPTAINS (B-200 MEDEVAC)', ['Pat Colours', { 1: '#808080', 2: '#theme1', 3: '#CC3399', ...run(4, 10, 'JR3') }]], { noKey: true }));
+    expect(codesOf(await month('2027-03'), 'Pat Colours')).toEqual({ 1: 'OFF', 2: 'UNAV', 3: 'INDOC', ...run(4, 10, 'JR3') });
+  });
+
+  it('extra days (EXT) put after a rotation extend it: the flight home moves', async () => {
+    let b = await month('2027-04');
+    const pat = b.people.find((x: any) => x.name === 'Pat Colours');
+    await a.patch(`/api/rotations/people/${pat.id}`, { booksFlights: true, homeAirport: 'YYZ' });
+    expect((await month('2027-04')).rotations.find((r: any) => r.name === 'Pat Colours').flyHome).toMatchObject({ needBy: '2027-04-17', state: 'missing' });
+    // Two extra days over the protected day off the sheet had on the 17th.
+    expect((await a.put('/api/rotations/days', { personId: pat.id, day: '2027-04-17', to: '2027-04-18', code: 'ext' })).body).toMatchObject({ ok: true, days: 2 });
+    b = await month('2027-04');
+    expect(b.rotations.find((r: any) => r.name === 'Pat Colours')).toMatchObject({ start: '2027-04-04', end: '2027-04-18', codes: ['YTH', 'EXT'] });
+    expect(b.rotations.find((r: any) => r.name === 'Pat Colours').flyHome).toMatchObject({ needBy: '2027-04-19', state: 'missing' });
+    // The protected days move with it: the three days after the 18th, and UNAV on the 20th is a day off, not a conflict.
+    const prot = b.rest.protected.filter((x: any) => x.personId === pat.id).map((x: any) => [Number(x.day.slice(8)), x.conflict]).sort((x: any, y: any) => x[0] - y[0]);
+    expect(prot).toEqual([[1, false], [2, false], [3, false], [19, false], [20, false], [21, true]]);      // line indoc on the 21st is work
+    expect(says(b, 'Pat Colours')).toEqual(['18 days from Sun Apr 4 to Wed Apr 21 without 3 days off in a row (medevac allows 14: 3 days off in every 17, CARs 700.119(1)(b))', 'Only 2 days off after the rotation ending Sun Apr 18: INDOC on Wed Apr 21 (medevac needs 3, CARs 700.119)']);
+  });
+
+  it('checks the days off: 3 around a medevac rotation, 5 around a sked one', async () => {
+    await imp(await sheet(2027, 6, [
+      'CAPTAINS (B-200 MEDEVAC)',
+      ['Morgan Short', { ...run(3, 12, 'YTH'), ...run(14, 20, 'YTH') }],
+      ['Pat Rested', { 1: '#808080', 2: '#808080', 3: '#808080', ...run(4, 16, 'YTH'), 17: '#808080', 18: '#808080', 19: 'VAC', 20: 'NFFD', ...run(21, 24, 'STBY') }],
+      ['Dana Deskwork', { ...run(1, 8, 'JR3'), 10: 'CRW' }],
+      ['Edge Case', run(25, 29, 'YTH')],
+      'CAPTAINS (SKED/CHARTER)',
+      ['Sky Sked', { ...run(1, 10, 'Sched'), ...run(15, 24, 'Sched') }],
+      ['Sam Standby', { ...run(1, 5, 'STBY'), ...run(10, 12, 'STBY') }],
+    ]));
+    const b = await month('2027-06');
+    expect(says(b, 'Morgan Short')).toEqual([
+      '18 days from Thu Jun 3 to Sun Jun 20 without 3 days off in a row (medevac allows 14: 3 days off in every 17, CARs 700.119(1)(b))',
+      'Only 1 day off between the rotation ending Sat Jun 12 and the one starting Mon Jun 14 (medevac needs 3, CARs 700.119)',
+    ]);
+    expect(says(b, 'Sky Sked')).toEqual([
+      '24 days from Tue Jun 1 to Thu Jun 24 without 5 days off in a row (sked allows 16: 5 days off in every 21, CARs 700.29(1)(d))',
+      'Only 4 days off between the rotation ending Thu Jun 10 and the one starting Tue Jun 15 (sked needs 5, CARs 700.29)',
+    ]);
+    // Standby alone has no duty code to say which rules: the sked group's people get the sked rules.
+    expect(says(b, 'Sam Standby')).toEqual(['Only 4 days off between the rotation ending Sat Jun 5 and the one starting Thu Jun 10 (sked needs 5, CARs 700.29)']);
+    // A 13-day rotation with its 3 days off each side is fine. Vacation and not fit for duty are days off too.
+    expect(says(b, 'Pat Rested')).toEqual([]);
+    // Company work two days after a rotation is not a day off.
+    expect(says(b, 'Dana Deskwork')).toEqual(['Only 1 day off after the rotation ending Tue Jun 8: CRW on Thu Jun 10 (medevac needs 3, CARs 700.119)']);
+    expect(b.rest.findings.find((f: any) => f.name === 'Morgan Short' && f.kind === 'window')).toMatchObject({ from: '2027-06-03', to: '2027-06-20', day: '2027-06-17' });
+    expect(b.rest.findings.find((f: any) => f.name === 'Morgan Short' && f.kind === 'gap')).toMatchObject({ rule: 'medevac', from: '2027-06-12', to: '2027-06-14', day: '2027-06-14' });
+    // The protected days are worked out whether or not the sheet marked them; the ones with work on them are conflicts.
+    const morgan = b.people.find((p: any) => p.name === 'Morgan Short').id;
+    const prot = (id: number) => b.rest.protected.filter((x: any) => x.personId === id).sort((x: any, y: any) => x.day.localeCompare(y.day)).map((x: any) => `${Number(x.day.slice(8))}${x.conflict ? '!' : ''}`).join(' ');
+    expect(prot(morgan)).toBe('1 2 11! 12! 13 14! 15! 21 22 23');
+    expect(prot(b.people.find((p: any) => p.name === 'Sky Sked').id)).toBe('10! 11 12 13 14 15! 25 26 27 28 29');
+    expect(b.rest.protected.find((x: any) => x.personId === morgan)).toMatchObject({ rule: 'medevac' });
+    // The months either side aren't imported: said, not flagged.
+    expect(says(b, 'Edge Case')).toEqual([]);
+    expect(b.rest.notes).toEqual(["May 2027 isn't imported yet, so days off running into it can't be checked.", "July 2027 isn't imported yet, so days off running into it can't be checked."]);
+  });
+
+  it('looks across the months once the next one is imported, and counts for the dashboard', async () => {
+    const { restToCheck } = await import('../src/lib/rotationRest.js');
+    const before = restToCheck(s.db, '2027-06-23');
+    await imp(await sheet(2027, 7, ['CAPTAINS (B-200 MEDEVAC)', ['Edge Case', run(1, 10, 'YTH')]]));
+    const line = 'Only 1 day off between the rotation ending Tue Jun 29 and the one starting Thu Jul 1 (medevac needs 3, CARs 700.119)';
+    const june = await month('2027-06');
+    expect(says(june, 'Edge Case')).toContain(line);
+    expect(june.rest.notes).toEqual(["May 2027 isn't imported yet, so days off running into it can't be checked."]);
+    expect(says(await month('2027-07'), 'Edge Case')).toContain(line);
+    expect(restToCheck(s.db, '2027-06-23')).toBeGreaterThan(before);
+    expect(restToCheck(s.db, '2027-09-01')).toBe(0);                    // nothing from then on
+    const o = await a.get('/api/dashboard');
+    expect(o.body.rotations).toMatchObject({ rest: expect.any(Number), days: 14 });
+  });
+
+  it('the days off needed are settings, per rule set', async () => {
+    const b = await month('2027-06');
+    const r = await a.put('/api/rotations/settings', { ...b.settings, rest: { medevac: { days: 1, window: 17 }, sked: { days: 4, window: 21 } } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = await month('2027-06');
+    expect(says(after, 'Morgan Short')).toEqual([]);
+    expect(says(after, 'Sky Sked')).toEqual([]);
+    expect((await a.put('/api/rotations/settings', { ...b.settings, rest: { medevac: { days: 20, window: 17 }, sked: b.settings.rest.sked } })).status).toBe(400);
+    // A duty code moved to the sked rules takes its rotations with it.
+    await a.put('/api/rotations/settings', { ...b.settings, codes: b.settings.codes.map((c: any) => (c.code === 'JR3' ? { ...c, rules: 'sked' } : c)) });
+    expect(says(await month('2027-06'), 'Dana Deskwork')).toEqual(['Only 1 day off after the rotation ending Tue Jun 8: CRW on Thu Jun 10 (sked needs 5, CARs 700.29)']);
   });
 });

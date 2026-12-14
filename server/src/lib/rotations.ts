@@ -17,14 +17,26 @@ import { parse, iso } from '../rules/dates.js';
 
 // ---------- duty codes and settings ----------
 
-/** duty: a day of a rotation. extends: standby and extra days, a rotation too, on their own or joined to one. other: its own thing. */
+/** The two sets of CARs fatigue rules: medevac (Part VII Division IV) and sked/charter (Division III). */
+export const RULE_SETS = ['medevac', 'sked'] as const;
+export type RuleSet = typeof RULE_SETS[number];
+
+/** duty: a day of a rotation. extends: standby and extra days, a rotation too, on their own or joined to one.
+ *  off: a day free from duty (protected days off, vacation, unavailable). other: its own thing, and not a day off.
+ *  rules: for a duty code, the fatigue rules its rotations fall under. */
 export const CodeSchema = z.object({
   code: z.string().trim().min(1).max(12),
   label: z.string().trim().max(60).default(''),
-  kind: z.enum(['duty', 'extends', 'other']),
+  kind: z.enum(['duty', 'extends', 'off', 'other']),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().default(null),
+  rules: z.enum(RULE_SETS).nullable().default(null),
 });
 export type DutyCode = z.infer<typeof CodeSchema>;
+
+/** days: protected days off before and after a rotation, and the days off in a row needed in every `window` days. */
+const RestRule = z.object({ days: z.number().int().min(1).max(14), window: z.number().int().min(7).max(45) })
+  .refine((r) => r.days < r.window, { message: 'The days off have to fit in the window.' });
+export const DEFAULT_REST = { medevac: { days: 3, window: 17 }, sked: { days: 5, window: 21 } };
 
 export const RotationSettingsSchema = z.object({
   codes: z.array(CodeSchema).max(80),
@@ -33,33 +45,44 @@ export const RotationSettingsSchema = z.object({
   lookAheadDays: z.number().int().min(3).max(60).default(14),
   /** The schedule's groups whose people the office flies in (new people in them start ticked). null: medevac captains. */
   flyGroups: z.array(z.string().trim().max(120)).max(40).nullable().default(null),
-  /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in. */
+  /** Days off per rule set (lib/rotationRest.ts). Medevac: CARs 700.119(1)(b). Sked/charter: CARs 700.29(1)(d). */
+  rest: z.object({ medevac: RestRule.default(DEFAULT_REST.medevac), sked: RestRule.default(DEFAULT_REST.sked) }).default(DEFAULT_REST),
+  /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in.
+   *  3: days off are their own kind, the legend's colour-only entries have codes, duty codes have a rule set. */
   v: z.number().int().default(1),
 });
 export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
 
-// The legend of the December 2026 schedule.
+// The legend of the December 2026 schedule. Three of its entries are a cell colour with no code in the spreadsheet
+// (protected days off, unavailable, line indoc): they get a code here so they can be imported and picked.
 export const DEFAULT_CODES: DutyCode[] = [
-  { code: 'YTH', label: 'Thompson medevacs', kind: 'duty', color: '#00B050' },
-  { code: 'YTH2', label: 'Thompson 2nd medevacs', kind: 'duty', color: '#92D050' },
-  { code: 'JR3', label: 'The Pas medevacs', kind: 'duty', color: '#FFFF00' },
-  { code: 'JR3-2', label: 'The Pas 2nd crew', kind: 'duty', color: '#FF9933' },
-  { code: 'YNE', label: 'Norway House medevacs', kind: 'duty', color: '#FF0000' },
-  { code: 'YWG', label: 'Winnipeg extra medevac crew', kind: 'duty', color: '#8EA9DB' },
-  { code: 'YWG2', label: 'Winnipeg spare medevac crew', kind: 'duty', color: '#7030A0' },
-  { code: '550', label: 'Citation', kind: 'duty', color: '#FF6600' },
-  { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000' },
-  { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00' },
-  { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2' },
-  { code: 'TRN', label: 'Training', kind: 'extends', color: '#00B0F0' },
-  { code: 'PPC', label: 'Pilot proficiency check', kind: 'extends', color: '#00B0F0' },
-  { code: 'GS', label: 'Ground school', kind: 'extends', color: '#00B0F0' },
-  { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: null },
-  { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080' },
-  { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF' },
-  { code: 'NFFD', label: 'Not fit for duty', kind: 'other', color: null },
-  { code: 'VAC', label: 'Vacation / time off', kind: 'other', color: '#D9E2F3' },
+  { code: 'YTH', label: 'Thompson medevacs', kind: 'duty', color: '#00B050', rules: 'medevac' },
+  { code: 'YTH2', label: 'Thompson 2nd medevacs', kind: 'duty', color: '#92D050', rules: 'medevac' },
+  { code: 'JR3', label: 'The Pas medevacs', kind: 'duty', color: '#FFFF00', rules: 'medevac' },
+  { code: 'JR3-2', label: 'The Pas 2nd crew', kind: 'duty', color: '#FF9933', rules: 'medevac' },
+  { code: 'YNE', label: 'Norway House medevacs', kind: 'duty', color: '#FF0000', rules: 'medevac' },
+  { code: 'YWG', label: 'Winnipeg extra medevac crew', kind: 'duty', color: '#8EA9DB', rules: 'medevac' },
+  { code: 'YWG2', label: 'Winnipeg spare medevac crew', kind: 'duty', color: '#7030A0', rules: 'medevac' },
+  { code: '550', label: 'Citation', kind: 'duty', color: '#FF6600', rules: 'medevac' },
+  { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000', rules: 'sked' },
+  { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00', rules: null },
+  { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2', rules: null },
+  { code: 'TRN', label: 'Training', kind: 'extends', color: '#00B0F0', rules: null },
+  { code: 'PPC', label: 'Pilot proficiency check', kind: 'extends', color: '#00B0F0', rules: null },
+  { code: 'GS', label: 'Ground school', kind: 'extends', color: '#00B0F0', rules: null },
+  { code: 'OFF', label: 'Protected days off', kind: 'off', color: '#808080', rules: null },
+  { code: 'VAC', label: 'Vacation / time off', kind: 'off', color: '#D9E2F3', rules: null },
+  { code: 'UNAV', label: 'Unavailable', kind: 'off', color: '#000000', rules: null },
+  { code: 'NFFD', label: 'Not fit for duty', kind: 'off', color: '#F4B083', rules: null },
+  { code: 'INDOC', label: 'Line indoc', kind: 'other', color: '#CC3399', rules: null },
+  { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: '#C5E0B3', rules: null },
+  { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080', rules: null },
+  { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF', rules: null },
 ];
+const SETTINGS_V = 3;
+
+/** A duty code always has a rule set (medevac unless said otherwise); nothing else has one. */
+const withRules = (codes: DutyCode[]): DutyCode[] => codes.map((c) => ({ ...c, rules: c.kind === 'duty' ? c.rules ?? 'medevac' : null }));
 
 export function getRotationSettings(db: DB): RotationSettings {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'rotations'").get() as { value: string } | undefined;
@@ -68,12 +91,24 @@ export function getRotationSettings(db: DB): RotationSettings {
   // Settings saved before version 2 had training as "other": training is done in Winnipeg, so it needs a flight in
   // the day before like a rotation (Taiyo, 14 Dec: ground school on the 27th, the flight was asked for on the 28th).
   if (s.v < 2) s.codes = s.codes.map((c) => (['TRN', 'PPC', 'GS'].includes(c.code.toUpperCase()) && c.kind === 'other' ? { ...c, kind: 'extends' } : c));
-  return { ...s, v: 2 };
+  // Before version 3 (Taiyo, 14 Dec: "you're not adding in all the legends"): the legend's colour-only entries had no
+  // code, days off were "other", and medevac and sked were not told apart. Every code of the legend is put back once.
+  if (s.v < 3) {
+    const def = new Map(DEFAULT_CODES.map((c) => [c.code.toUpperCase(), c]));
+    s.codes = s.codes.map((c) => {
+      const d = def.get(c.code.toUpperCase());
+      if (!d) return c;
+      return { ...c, kind: d.kind === 'off' && c.kind === 'other' ? 'off' : c.kind, color: c.color ?? d.color, rules: c.rules ?? (c.kind === 'duty' ? d.rules : null) };
+    });
+    const have = new Set(s.codes.map((c) => c.code.toUpperCase()));
+    s.codes.push(...DEFAULT_CODES.filter((c) => !have.has(c.code.toUpperCase())));
+  }
+  return { ...s, codes: withRules(s.codes), v: SETTINGS_V };
 }
 export function saveRotationSettings(db: DB, s: RotationSettings) {
-  const next = { ...RotationSettingsSchema.parse(s), v: 2 };
+  const next = { ...RotationSettingsSchema.parse(s), v: SETTINGS_V };
   const seen = new Set<string>();
-  next.codes = next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  next.codes = withRules(next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }));
   db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
   return next;
 }
@@ -110,6 +145,24 @@ function cellDate(v: ExcelJS.CellValue): string | null {
   if (v && typeof v === 'object' && 'result' in v) return cellDate((v as ExcelJS.CellFormulaValue).result as ExcelJS.CellValue);
   return null;
 }
+
+/** A cell's fill, to tell the legend's colours apart: "808080", or "theme1" for a theme colour. White and no fill: ''. */
+function fillKey(c: ExcelJS.Cell): string {
+  const f = c.fill;
+  if (!f || f.type !== 'pattern' || f.pattern === 'none' || !f.fgColor) return '';
+  const g = f.fgColor as { argb?: string; theme?: number; tint?: number; indexed?: number };
+  const k = g.argb ? g.argb.slice(-6).toUpperCase() : g.theme != null ? `theme${g.theme}${g.tint ? `:${g.tint.toFixed(2)}` : ''}` : g.indexed != null ? `indexed${g.indexed}` : '';
+  return k === 'FFFFFF' || k === 'theme0' ? '' : k;
+}
+
+// The legend entries that are a colour with no code, by what the legend calls them, and the fills the office's
+// sheet uses for them when a sheet has no legend to read them from.
+const COLOUR_ONLY: { code: string; label: RegExp; fills: string[] }[] = [
+  { code: 'OFF', label: /protected/i, fills: ['808080'] },
+  { code: 'UNAV', label: /unavailable/i, fills: ['000000', 'theme1'] },
+  { code: 'INDOC', label: /indoc/i, fills: ['CC3399'] },
+];
+const labelKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 /** Reads the first sheet that has a row of dates (or of day numbers 1, 2, 3 ... under a title naming the month). */
 export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<ParsedSchedule> {
@@ -152,18 +205,22 @@ export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<Par
 
     const warnings: string[] = []; const groups: string[] = [];
     const people = new Map<string, SheetPerson>();
-    let group: string | null = null;
+    // Days with a fill colour and nothing typed: what they are is known once the key under the grid is read.
+    const filled = new Map<string, Record<string, string>>();
+    let group: string | null = null; let keyRow = 0;
     for (let r = header + 1; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
       const name = cleanName(cellText(row.getCell(nameCol).value));
-      const days: Record<string, string> = {};
+      const days: Record<string, string> = {}; const fills: Record<string, string> = {};
       for (const [i, d] of cols) {
-        const raw = cleanName(cellText(row.getCell(i).value));
+        const cell = row.getCell(i);
+        const raw = cleanName(cellText(cell.value));
         if (raw) days[d] = canon.get(raw.toUpperCase()) ?? raw.toUpperCase();
+        else { const f = fillKey(cell); if (f) fills[d] = f; }
       }
       const any = Object.keys(days).length > 0;
       // The key under the grid (codes with no name beside them) ends the list of people.
-      if (!name) { if (any) break; continue; }
+      if (!name) { if (any) { keyRow = r; break; } continue; }
       if (!any && row.getCell(nameCol).font?.bold) { group = name; if (!groups.includes(name)) groups.push(name); continue; }
       const key = nameKey(name);
       const p = people.get(key) ?? { name, group, days: {} };
@@ -172,6 +229,28 @@ export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<Par
         else p.days[d] = c;
       }
       people.set(key, p);
+      filled.set(key, { ...filled.get(key), ...fills });
+    }
+    // The key: a code, then "- what it means". An entry with no code is a colour only (protected days off,
+    // unavailable, line indoc): its colour is on the cell where the code would be, or on the words themselves.
+    const byFill = new Map<string, string>(); const inKey = new Set<string>();
+    for (let r = keyRow; keyRow && r <= ws.rowCount; r++) {
+      ws.getRow(r).eachCell((c, i) => {
+        const t = cleanName(cellText(c.value));
+        if (!t.startsWith('-') || i < 2 || cleanName(cellText(ws.getRow(r).getCell(i - 1).value))) return;
+        const label = t.replace(/^-\s*/, '');
+        const fill = fillKey(ws.getRow(r).getCell(i - 1)) || fillKey(c);
+        if (!label || !fill) return;
+        const code = codes.find((x) => x.label && labelKey(x.label) === labelKey(label))?.code ?? COLOUR_ONLY.find((x) => x.label.test(label))?.code;
+        if (!code) { warnings.push(`The key has a colour for "${label}" with no code. Add a code called "${label}" in Settings, then import again to read those days.`); return; }
+        byFill.set(fill, canon.get(code.toUpperCase()) ?? code);
+        inKey.add(code.toUpperCase());
+      });
+    }
+    for (const x of COLOUR_ONLY) if (!inKey.has(x.code)) for (const f of x.fills) if (!byFill.has(f)) byFill.set(f, canon.get(x.code) ?? x.code);
+    for (const [key, fills] of filled) {
+      const p = people.get(key)!;
+      for (const [d, f] of Object.entries(fills)) { const c = byFill.get(f); if (c && !p.days[d]) p.days[d] = c; }
     }
     const usedGroups = groups.filter((g) => [...people.values()].some((p) => p.group === g));
     return { title, month, people: [...people.values()], groups: usedGroups, warnings };
