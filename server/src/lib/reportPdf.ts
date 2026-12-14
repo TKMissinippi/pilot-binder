@@ -25,8 +25,9 @@ const INK = hex('#101828'); const MUTED = hex('#667085'); const LINE = hex('#E4E
 type Kind = Band | 'missing';
 export const KIND: Record<Kind, { label: string; short: string; fg: RGB; bg: RGB }> = {
   expired: { label: 'Already expired', short: 'Expired', fg: hex('#B42318'), bg: hex('#FEF3F2') },
-  d30: { label: 'Within 30 days', short: '30 days', fg: hex('#B54708'), bg: hex('#FFFAEB') },
-  d60: { label: '31 to 60 days', short: '60 days', fg: hex('#93370D'), bg: hex('#FFF6E0') },
+  // 30 and 60 days in clearly different colours (orange, then yellow), so they can't be mixed up on paper.
+  d30: { label: 'Within 30 days', short: '30 days', fg: hex('#C4320A'), bg: hex('#FFF4ED') },
+  d60: { label: '31 to 60 days', short: '60 days', fg: hex('#A15C07'), bg: hex('#FEF7C3') },
   d90: { label: '61 to 90 days', short: '90 days', fg: hex('#175CD3'), bg: hex('#EFF8FF') },
   later: { label: 'Later', short: 'Later', fg: hex('#067647'), bg: hex('#ECFDF3') },
   missing: { label: 'Not done yet', short: 'Not done', fg: hex('#B42318'), bg: hex('#FEF3F2') },
