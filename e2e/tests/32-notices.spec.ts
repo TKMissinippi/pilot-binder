@@ -15,8 +15,10 @@ test('sent back with a reason: the chief pilot who entered it and the pilot both
   const { page, errors } = await pageAs(browser, CHIEF);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByTestId('unread-count')).toBeVisible();
-  await nav.getByRole('button', { name: /^Notifications/ }).click();
+  await nav.getByRole('button', { name: /^Approval queue/ }).click();
+  const tabs = page.getByRole('tablist', { name: 'Approval queue' });
+  await expect(tabs.getByTestId('unread-count')).toBeVisible();
+  await tabs.getByRole('tab', { name: /^Notifications/ }).click();
   const notice = page.getByTestId('notices').getByRole('button', { name: new RegExp(`Sent back: ${item.name} \\(Sam Okafor\\)`) });
   await expect(notice).toContainText('Reason: The date on the certificate is a day later');
   await notice.click();

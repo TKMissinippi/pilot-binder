@@ -62,8 +62,10 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   // Chief Pilot: it is in Forms to sign; send it back with a reason.
   const chief = await pageAs(browser, CHIEF);
   await chief.page.goto('/');
-  await expect(chief.page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Forms to sign\s*\d+/ })).toBeVisible();
-  await chief.page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Forms to sign/ }).click();
+  await chief.page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Approval queue/ }).click();
+  const forms = chief.page.getByRole('tablist', { name: 'Approval queue' }).getByRole('tab', { name: /^Forms to sign/ });
+  await expect(forms).toHaveText(/^Forms to sign\s*\d+/);
+  await forms.click();
   await chief.page.getByRole('table', { name: 'Waiting for you' }).getByRole('link', { name }).click();
   await expect(chief.page.getByRole('heading', { name: `${name}: Alex Gauthier` })).toBeVisible();
   await expect(chief.page.getByLabel('Aircraft type and registration')).toHaveValue('BE20 C-DEMO');

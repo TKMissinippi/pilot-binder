@@ -103,7 +103,8 @@ test('staff see what they entered under Sent for approval: waiting, approved, or
   const { page, errors } = await pageAs(browser, TC);
   await page.goto('/sent');
   await expect(page.getByRole('heading', { name: 'Sent for approval', exact: true })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /Sent for approval/ })).toContainText('1');
+  // Sent for approval is a tab of the Approval queue, with the number that needs them.
+  await expect(page.getByRole('tablist', { name: 'Approval queue' }).getByRole('tab', { name: /Sent by you/ })).toContainText('1');
   await expect(page.getByTestId('sent-needs')).toContainText(items[1].name);
   await expect(page.getByTestId('sent-waiting')).toContainText(items[2].name);
   await expect(page.getByTestId('sent-approved')).toContainText(items[0].name);

@@ -7,7 +7,7 @@ import { Library } from './Library';
 import { BinderPage } from './Binder';
 import { Approvals } from './Approvals';
 import { Currency } from './Currency';
-import { Reports } from './Reports';
+import { ItemCheck, Reports } from './Reports';
 import { Training } from './Training';
 import { Integrations } from './Integrations';
 import { Courses } from './Courses';
@@ -42,23 +42,26 @@ import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
 // page, and its menu entry (Admin tools) and permissions work like any other screen.
 export const GROUPS = ['People and access', 'Training', 'Getting records in', 'System'] as const;
 type Group = (typeof GROUPS)[number];
-interface Screen { path: string; label: string; roles: string[]; group?: Group }
+// A screen with a hub is not in the menu itself: it is a tab of that menu entry (Approval queue, Reports).
+type Hub = '/approvals' | '/reports';
+interface Screen { path: string; label: string; roles: string[]; group?: Group; hub?: Hub; tab?: string }
 const ADMIN = ['admin'];
 const ALL: Screen[] = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
-  { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'] },
+  { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Waiting for you' },
+  { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Forms to sign' },
+  { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Sent by you' },
+  { path: '/notices', label: 'Notifications', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/approvals', tab: 'Notifications' },
+  { path: '/offline', label: 'Offline forms', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Offline forms' },
+  { path: '/reports', label: 'Expiry reports', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Expiry reports' },
+  { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Crew currency' },
+  { path: '/reports/items', label: 'Check items', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Check items' },
   { path: '/courses', label: 'Online courses', roles: ADMIN },
   { path: '/reading', label: 'Required reading', roles: ['admin', 'chief_pilot', 'auditor'] },
   // Shown in the menu only while something is asked of them, or they have manuals to read (see `mine` below).
   { path: '/my-reading', label: 'My reading', roles: ['admin', 'chief_pilot', 'training_captain'] },
-  { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'] },
-  { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'] },
-  { path: '/offline', label: 'Offline forms', roles: ['admin', 'chief_pilot', 'training_captain'] },
-  { path: '/notices', label: 'Notifications', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
-  { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
-  { path: '/reports', label: 'Expiry reports', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
-  { path: '/reminders', label: 'Reminders', roles: ADMIN },
+  { path: '/reminders', label: 'Reminders', roles: ADMIN, group: 'Training' },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access' },
   { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access' },
   { path: '/who-can', label: 'Who can do what', roles: ADMIN, group: 'People and access' },
@@ -91,7 +94,17 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   // My reading: what this person must read and sign, and manuals; Required reading: overdue signatures (office).
   const [mine, setMine] = useState<{ toSign: number; any: boolean }>({ toSign: 0, any: false });
   const [readingLate, setReadingLate] = useState(0);
-  const nav = [...screens.filter((n) => !n.group && (n.path !== '/my-reading' || mine.any || path.startsWith('/my-reading'))), ...(tools.length ? [{ path: TOOLS_PATH, label: 'Admin tools' }] : [])];
+  // Each hub is one menu entry, in the place of its first screen, opening the first of its tabs this person may see.
+  const HUB_LABEL: Record<Hub, string> = { '/approvals': 'Approval queue', '/reports': 'Reports' };
+  const hubTabs = (h: Hub) => screens.filter((n) => n.hub === h);
+  const nav: { path: string; label: string; hub?: Hub }[] = [];
+  for (const n of screens) {
+    if (n.group) continue;
+    if (n.hub) { if (!nav.some((x) => x.hub === n.hub)) { const first = hubTabs(n.hub)[0]; nav.push({ path: first.path, label: first.path === n.hub ? HUB_LABEL[n.hub] : first.label, hub: n.hub }); } continue; }
+    if (n.path === '/my-reading' && !(mine.any || path.startsWith('/my-reading'))) continue;
+    nav.push(n);
+  }
+  if (tools.length) nav.push({ path: TOOLS_PATH, label: 'Admin tools' });
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
   const [unread, setUnread] = useState(0);
@@ -121,8 +134,9 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     if (me.roles.some((r) => r === 'admin' || r === 'chief_pilot')) api.get<{ totals: { overdue: number } }>('/reading').then((r) => setReadingLate(r.totals.overdue), () => {});
   }, [path, me.role, sentTick]);
 
-  const section = path === '/' ? '/' : '/' + path.split('/')[1];
+  const section = path === '/' ? '/' : path === '/reports/items' ? path : '/' + path.split('/')[1];
   const active = section === '/pilots' ? '/library' : section;
+  const hub = screens.find((n) => n.path === active)?.hub;
   const isTool = tools.some((t) => t.path === active);
   const pilotMatch = path.match(/^\/pilots\/(\d+)(\/check)?$/);
 
@@ -137,6 +151,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/notices': page = <Notices onRead={() => void countUnread()} />; break;
     case '/currency': page = <Currency />; break;
     case '/reports': page = <Reports />; break;
+    case '/reports/items': page = <><h1>Check items</h1><ItemCheck /></>; break;
     case '/training': page = <Training />; break;
     case '/integrations': page = <Integrations path={path} />; break;
     case '/courses': page = <Courses path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
@@ -166,6 +181,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   }
   const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
   const lit = isTool ? TOOLS_PATH : active;
+  const tabCount: Record<string, number> = { '/approvals': waiting, '/signing': toSign, '/sent': sentBack, '/notices': unread };
+  const approvalsCount = waiting + toSign + sentBack + unread;
 
   return (
     <div className="shell">
@@ -178,8 +195,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
         <div className="nav-items" id="main-menu">
           {nav.map((n) => (
-            <button key={n.path} className={(lit === n.path ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={lit === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-              <span>{n.label}</span>{n.path === '/approvals' && waiting > 0 && <span className="count">{waiting}</span>}{n.path === '/signing' && toSign > 0 && <span className="count">{toSign}</span>}{n.path === '/sent' && sentBack > 0 && <span className="count back" title="Sent back to you">{sentBack}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/reading' && readingLate > 0 && <span className="count back" title="Overdue signatures">{readingLate} late</span>}{n.path === '/my-reading' && mine.toSign > 0 && <span className="count">{mine.toSign}</span>}{n.path === '/notices' && unread > 0 && <span className="count" data-testid="unread-count">{unread}</span>}
+            <button key={n.path} className={((n.hub ? hub === n.hub : lit === n.path) ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={(n.hub ? hub === n.hub : lit === n.path) ? 'page' : undefined} onClick={() => navigate(n.path)}>
+              <span>{n.label}</span>{n.hub === '/approvals' && approvalsCount > 0 && <span className="count" data-testid="approvals-count">{approvalsCount}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/reading' && readingLate > 0 && <span className="count back" title="Overdue signatures">{readingLate} late</span>}{n.path === '/my-reading' && mine.toSign > 0 && <span className="count">{mine.toSign}</span>}
             </button>
           ))}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>
@@ -194,6 +211,15 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
       <main className="main">
         <OutboxBanner me={me} />
         {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
+        {allowed && hub && hubTabs(hub).length > 1 && (
+          <div className="chips hub-tabs no-print" role="tablist" aria-label={HUB_LABEL[hub]}>
+            {hubTabs(hub).map((t) => (
+              <button key={t.path} role="tab" aria-selected={active === t.path} className={`chip ${active === t.path ? 'on' : ''}`} onClick={() => navigate(t.path)}>
+                {t.tab}{tabCount[t.path] > 0 && <span className={`count${t.path === '/sent' ? ' back' : ''}`} data-testid={t.path === '/notices' ? 'unread-count' : undefined}>{tabCount[t.path]}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         {allowed ? page : <div className="flash err">This page is for admins only.</div>}
       </main>
     </div>

@@ -105,11 +105,20 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, /^Online courses/, /^Required reading/, /^Forms to sign/, /^Sent for approval/, 'Offline forms', /^Notifications/, 'Crew currency', 'Expiry reports', 'Reminders', 'Admin tools', 'Sign out']);
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, 'Reports', /^Online courses/, /^Required reading/, 'Admin tools', 'Sign out']);
+  // Forms to sign, Sent for approval, Notifications and Offline forms are tabs of the Approval queue;
+  // Expiry reports, Crew currency and Check items are tabs of Reports.
+  await nav.getByRole('button', { name: /^Approval queue/ }).click();
+  await expect(page.getByRole('tablist', { name: 'Approval queue' }).getByRole('tab')).toHaveText([/^Waiting for you/, /^Forms to sign/, /^Sent by you/, /^Notifications/, 'Offline forms']);
+  await nav.getByRole('button', { name: 'Reports' }).click();
+  await expect(page.getByRole('heading', { name: 'Expiry reports', exact: true })).toBeVisible();
+  await page.getByRole('tablist', { name: 'Reports' }).getByRole('tab', { name: 'Crew currency' }).click();
+  await expect(page.getByRole('heading', { name: 'Crew currency', exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Reports' })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('button', { name: 'Admin tools' }).click();
   await expect(page.getByRole('heading', { name: 'Admin tools' })).toBeVisible();
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Licences, certificates and training'], ['Training', 'Binder layout'],
-    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Updates'], ['System', 'Server health']];
+    ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Training', 'Reminders'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Updates'], ['System', 'Server health']];
   for (const [group, name] of tools) {
     // A tool that needs attention is listed once, under Needs attention, instead of in its group.
     await page.getByRole('region', { name: group }).or(page.getByRole('region', { name: 'Needs attention' })).getByRole('button', { name: new RegExp(`^${name}`) }).click();
