@@ -95,6 +95,13 @@ function groupsOf(es: Entry[], key: (e: Entry) => number) {
   return [...m.values()].map((g) => g.sort(byUrgency)).sort((a, b) => byUrgency(a[0], b[0]));
 }
 
+/** Pilots ticked in the Library arrive as ?pilots=1,2,3. */
+function pilotsFromUrl(): number[] | null {
+  const v = new URLSearchParams(location.search).get('pilots');
+  const ids = (v ?? '').split(',').map(Number).filter((n) => n > 0);
+  return ids.length ? ids : null;
+}
+
 /** 30/60/90-day expiry report: pick the look-ahead, the sections and the pilots by tapping them; the report below
  *  (and the printed one) lists the training to plan. Everything is loaded once and filtered here, so each choice
  *  shows its count before it is made. */
@@ -106,7 +113,7 @@ export function Reports() {
   const [expired, setExpired] = useState(true);
   const [missing, setMissing] = useState(false);
   const [sections, setSections] = useState<string[] | null>(null); // null: all
-  const [pilots, setPilots] = useState<number[] | null>(null);
+  const [pilots, setPilots] = useState<number[] | null>(pilotsFromUrl);
   const [view, setView] = useState<'training' | 'pilot' | 'date'>('training');
   const [pilotQ, setPilotQ] = useState('');
   if (!opts.data || !all.data) return <Loading error={opts.error ?? all.error} />;
@@ -317,7 +324,7 @@ const cellText = (c: Cell) => (c.na ? 'Not applicable' : STANDING[c.standing][1]
 export function ItemCheck() {
   const opts = useReportOptions();
   const [items, setItems] = useState<number[]>([]);
-  const [pilots, setPilots] = useState<number[]>([]);
+  const [pilots, setPilots] = useState<number[]>(() => pilotsFromUrl() ?? []);
   const [everyone, setEveryone] = useState(false);
   const [only, setOnly] = useState<'all' | 'incomplete' | 'complete'>('all');
   const qs = `items=${items.join(',')}&pilots=${pilots.join(',')}&everyone=${everyone ? 1 : 0}`;

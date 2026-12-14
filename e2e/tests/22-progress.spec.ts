@@ -2,7 +2,7 @@
 // dashboard's one line per binder still being filled; marking an item not applicable; the invite signing the pilot
 // in; and the phone splitting what the pilot sends from what the office files.
 import path from 'node:path';
-import { test, expect, ADMIN, STATE, go, pageAs, tagId, totp, saveSecret, uniq } from '../lib';
+import { test, expect, ADMIN, STATE, go, pageAs, tagId, totp, saveSecret, uniq, rowMenu } from '../lib';
 
 const shot = (name: string) => path.join(STATE, 'shots', 'progress', `${name}.png`);
 
@@ -25,7 +25,7 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   // Not applicable: an admin gives a reason; the item and the counts follow.
   const item = first.items.find((i: any) => i.status === 'missing')!;
   const row = page.locator(`#item-${item.itemId}`);
-  await row.getByRole('button', { name: 'Not applicable' }).click();
+  await rowMenu(row, 'Not applicable');
   const dlg = page.getByRole('dialog', { name: `Not applicable: ${item.name}` });
   await dlg.getByLabel('Why it does not apply').fill('Made-up reason for the test run');
   await dlg.getByRole('button', { name: 'Mark not applicable' }).click();

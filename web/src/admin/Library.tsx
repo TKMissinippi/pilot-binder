@@ -1,18 +1,23 @@
 import { DocLink } from '../DocViewer';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { PilotRow, SyncChange, TagInfo } from '../types';
-import { fmt, daysText, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, Flash, flashNext } from '../ui';
+import { fmt, fmtShort, Loading, Modal, useAction, useLoad, Flash, flashNext } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { ItemCheck } from './Reports';
 
 // The library starts simple: a short list of pilots, most urgent first, with one line on what needs doing.
 // Quick filters cover the everyday questions; "More filters" holds the rest; any view can be saved.
-type Quick = 'all' | 'attention' | 'due30' | 'pending' | 'current';
+type Quick = 'all' | 'cantfly' | 'approve' | 'due30';
 interface Filters { q: string; quick: Quick; aircraft: string; seat: string; tag: string; section: string; show: 'active' | 'offboarded' | 'all'; sort: 'urgent' | 'name' }
 const EMPTY: Filters = { q: '', quick: 'all', aircraft: '', seat: '', tag: '', section: '', show: 'active', sort: 'urgent' };
-const QUICK: [Quick, string][] = [['all', 'Everyone'], ['attention', 'Needs attention'], ['due30', 'Due in 30 days'], ['pending', 'Waiting for approval'], ['current', 'All current']];
+const QUICK: [Quick, string][] = [['all', 'Everyone'], ['cantfly', "Can't fly"], ['approve', 'Has something to approve'], ['due30', 'Due in 30 days']];
+/** Can't fly first (the same rule as Crew currency), then Ready with an essential item running out, then the rest. */
+const rank = (p: PilotRow) => (p.status === 'offboarded' ? 3 : p.cantFly.length ? 0 : p.essentialSoon ? 1 : 2);
+const quickTest: Record<Quick, (p: PilotRow) => boolean> = {
+  all: () => true, cantfly: (p) => p.cantFly.length > 0, approve: (p) => p.counts.pending > 0, due30: (p) => p.counts.due > 0,
+};
 const SAVED_KEY = 'pb.library.views';
 const URGENCY = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file'];
 
@@ -40,7 +45,9 @@ export function Library({ me }: { me: Me }) {
   const [saving, setSaving] = useState<string | null>(null);
   // Pilots: open a binder. Check items: pick items and see who is valid on them (Reports.tsx).
   const [view, setView] = useState<'pilots' | 'items'>(() => (new URLSearchParams(location.search).get('view') === 'items' ? 'items' : 'pilots'));
-  useEffect(() => { if (view === 'pilots') writeUrl(f); else history.replaceState(null, '', '/library?view=items'); }, [f, view]);
+  useEffect(() => { if (view === 'pilots') writeUrl(f); else history.replaceState(null, '', `/library?view=items${location.search.match(/[?&](pilots=[\d,]+)/) ? `&${location.search.match(/[?&](pilots=[\d,]+)/)![1]}` : ''}`); }, [f, view]);
+  // Pilots ticked in the list, for the bar of things to do for just them.
+  const [ticked, setTicked] = useState<number[]>([]);
   const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, ...patch }));
 
   const t = tags.data ?? [];
@@ -55,12 +62,12 @@ export function Library({ me }: { me: Me }) {
     const has = (p: PilotRow, n: string) => p.effectiveTags.includes(n);
     return (pilots.data ?? []).filter((p) =>
       (!q || p.name.toLowerCase().includes(q)) &&
-      (f.quick === 'all' || (f.quick === 'attention' ? p.counts.expired + p.counts.missing > 0 : f.quick === 'due30' ? p.counts.due > 0 : f.quick === 'pending' ? p.counts.pending > 0 : p.overall === 'current')) &&
+      (quickTest[f.quick] ?? quickTest.all)(p) &&
       (!f.aircraft || has(p, f.aircraft)) &&
       (!f.seat || (f.aircraft ? positions.includes(`${f.aircraft} ${f.seat}`) ? has(p, `${f.aircraft} ${f.seat}`) : has(p, f.seat) : has(p, f.seat))) &&
       (!f.tag || has(p, f.tag)) &&
       (!f.section || p.attention.includes(f.section)))
-      .sort((a, b) => f.sort === 'name' ? a.name.localeCompare(b.name) : URGENCY.indexOf(a.overall) - URGENCY.indexOf(b.overall) || (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999) || a.name.localeCompare(b.name));
+      .sort((a, b) => f.sort === 'name' ? a.name.localeCompare(b.name) : rank(a) - rank(b) || URGENCY.indexOf(a.overall) - URGENCY.indexOf(b.overall) || (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999) || a.name.localeCompare(b.name));
   }, [pilots.data, f, positions]);
 
   const active: [keyof Filters, string][] = [];
@@ -97,9 +104,6 @@ export function Library({ me }: { me: Me }) {
           <label className="field grow" style={{ minWidth: 200 }}><span className="sr">Search</span>
             <input type="search" placeholder="Search by name" value={f.q} onChange={(e) => set({ q: e.target.value })} aria-label="Search by name" />
           </label>
-          <label className="field grow" style={{ minWidth: 200 }}><span className="sr">Search inside documents</span>
-            <input type="search" placeholder="Search inside documents" value={docQ} onChange={(e) => setDocQ(e.target.value)} aria-label="Search inside documents" />
-          </label>
           <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer filters' : 'More filters'}{active.length > 0 && !more ? ` (${active.length})` : ''}</button>
           {saved.length > 0 && (
             <select className="btn" aria-label="Saved views" value="" onChange={(e) => { const s = saved.find((x) => x.name === e.target.value); if (s) { setF(s.f); setMore(!!(s.f.aircraft || s.f.seat || s.f.tag || s.f.section || s.f.show !== 'active')); } }}>
@@ -108,10 +112,14 @@ export function Library({ me }: { me: Me }) {
           )}
         </div>
         <div className="chips" role="group" aria-label="Quick filters">
-          {QUICK.map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: k })}>{label}</button>)}
+          {QUICK.map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: k })}>{label}{pilots.data ? ` (${pilots.data.filter(quickTest[k]).length})` : ''}</button>)}
+          <button className={`chip ${f.show === 'offboarded' ? 'on' : ''}`} aria-pressed={f.show === 'offboarded'} onClick={() => set({ show: f.show === 'offboarded' ? 'active' : 'offboarded' })}>Archived</button>
         </div>
         {more && (
           <div className="filters-grid">
+            <label className="field" style={{ gridColumn: '1 / -1' }}><span className="small">Search inside documents</span>
+              <input type="search" placeholder="Words in a scanned document" value={docQ} onChange={(e) => setDocQ(e.target.value)} aria-label="Search inside documents" />
+            </label>
             <Select label="Aircraft" value={f.aircraft} onChange={(v) => set({ aircraft: v })} options={aircraft} any="Any aircraft" />
             <Select label="Seat" value={f.seat} onChange={(v) => set({ seat: v })} options={seats} any="Any seat" />
             <Select label="Other tag" value={f.tag} onChange={(v) => set({ tag: v })} options={[...others, ...positions]} any="Any tag" />
@@ -145,13 +153,23 @@ export function Library({ me }: { me: Me }) {
           <>
             <div className="small muted" style={{ padding: '8px 8px 10px' }} aria-live="polite">Showing {list.length} of {pilots.data.length} {f.show === 'offboarded' ? 'offboarded' : ''} pilots</div>
             {list.length === 0 && <p className="muted" style={{ padding: 8 }}>No pilots match. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></p>}
-            {list.map((p) => <PilotLine key={p.id} p={p} />)}
+            {list.map((p) => <PilotLine key={p.id} p={p} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
             {saved.length > 0 && (
               <div className="tiny muted" style={{ padding: 8 }}>Saved views on this device: {saved.map((s) => <span key={s.name}>{s.name} <button className="btn link tiny" onClick={() => removeView(s.name)}>remove</button>{' · '}</span>)}</div>
             )}
           </>
         )}
       </section>
+      {ticked.length > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Ticked pilots">
+          <b>{ticked.length} pilot{ticked.length === 1 ? '' : 's'} ticked</b>
+          <span className="grow" />
+          {me.roles.includes('admin') && <button className="btn" onClick={() => navigate(`/courses?assign=1&pilots=${ticked.join(',')}`)}>Assign an online course</button>}
+          <button className="btn" onClick={() => navigate(`/reports?pilots=${ticked.join(',')}`)}>Expiry report</button>
+          <button className="btn" onClick={() => { history.replaceState(null, '', `/library?view=items&pilots=${ticked.join(',')}`); setView('items'); }}>Check items</button>
+          <button className="btn link" onClick={() => setTicked([])}>Clear</button>
+        </div>
+      )}
       </>}
       {onboarding && tags.data && <Onboard tags={tags.data} onClose={() => setOnboarding(false)} onDone={(msg, id) => { setOnboarding(false); if (id) { flashNext(msg); navigate(`/pilots/${id}`); } else { setFlash(msg); pilots.reload(); } }} />}
     </>
@@ -195,29 +213,29 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
   );
 }
 
-/** One line per pilot: who, which positions, and the single most useful next fact. */
-function PilotLine({ p }: { p: PilotRow }) {
+/** One line per pilot: tick box, who, and whether they can fly today. */
+function PilotLine({ p, ticked, onTick }: { p: PilotRow; ticked: boolean; onTick: (on: boolean) => void }) {
   const c = p.counts;
-  const todo = [c.expired && `${c.expired} expired`, c.missing && `${c.missing} not done`, c.due && `${c.due} due within 30 days`, c.pending && `${c.pending} waiting for approval`].filter(Boolean).join(' · ');
-  const line = p.status === 'offboarded' ? `Offboarded ${fmt(p.offboarded_at)} · binder kept read-only for audits`
-    : todo || (p.next ? `Next: ${p.next.item}, ${fmt(p.next.on)} (${daysText(p.next.daysLeft)})` : 'Nothing due');
+  const on = p.progress ? `${p.progress.done} of ${p.progress.total} on file` : '';
+  const sub = [p.positions.join(' and ') || 'No position yet', on].filter(Boolean).join(' · ');
+  const cantFly = p.cantFly ?? [];
+  let end: ReactNode;
+  if (p.status === 'offboarded') end = <span className="badge b-on_file">Archived</span>;
+  else if (cantFly.length) end = <span className="fly-state"><span className="badge b-expired">Can't fly</span><span className="tiny muted">{cantFly[0]}{cantFly.length > 1 ? ` +${cantFly.length - 1}` : ''}</span></span>;
+  else if (p.essentialSoon) end = <span className="badge b-due30">Ready · {p.essentialSoon.item} due {p.essentialSoon.on ? fmtShort(p.essentialSoon.on) : 'soon'}</span>;
+  else end = <span className="badge b-current">Ready</span>;
   return (
-    <button className="pilot-row" onClick={() => navigate(`/pilots/${p.id}`)}>
-      <span className="avatar" aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span>
-      <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontWeight: 600 }}>{p.name}</span>
-        <span className="small muted" style={{ display: 'block' }}>{p.positions.join(' and ') || 'No position yet'}</span>
-        <span className="small" style={{ display: 'block', marginTop: 2 }}>{line}</span>
-        {p.status === 'active' && p.progress && p.progress.done < p.progress.total && (
-          <span className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'nowrap' }}>
-            <span style={{ flex: '0 1 160px' }}><ProgressBar p={p.progress} compact /></span>
-            <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{p.progress.done} of {p.progress.total} on file</span>
-          </span>
-        )}
-      </span>
-      {/* No red "Not done" on a binder still being filled: the bar and "3 not done" already say it. */}
-      <span className="end">{p.status === 'offboarded' ? <span className="badge b-on_file">Archived</span> : p.overall === 'missing' ? null : <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</span>
-    </button>
+    <div className={`pilot-line${ticked ? ' ticked' : ''}`}>
+      <label className="tick"><input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} aria-label={`Select ${p.name}`} /></label>
+      <button className="pilot-row" onClick={() => navigate(`/pilots/${p.id}`)}>
+        <span className="avatar" aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontWeight: 600 }}>{p.name}{c.pending > 0 && <span className="pill-approve">{c.pending} to approve</span>}</span>
+          <span className="small muted" style={{ display: 'block' }}>{sub}</span>
+        </span>
+        <span className="end">{end}</span>
+      </button>
+    </div>
   );
 }
 

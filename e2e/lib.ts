@@ -1,6 +1,6 @@
 // Shared helpers for the end-to-end tests: signed-in API clients for each role, signed-in browser pages,
 // a TOTP code generator (what an authenticator app does), and a console-error watcher.
-import { test as base, expect, request, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { test as base, expect, request, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 
 // Every browser context and API client a test opens is closed when the test ends.
 const open: { close(): Promise<unknown> }[] = [];
@@ -172,4 +172,15 @@ export function adminsNeedSomeoneElse() {
  *  the page is the editor). For tests that set boxes up through their cards. */
 export async function showBoxList(page: Page) {
   await page.addInitScript(() => localStorage.setItem('pb.formBoxList', 'open'));
+}
+
+/** The pilot page's More menu (Edit tags, Remove…, Reinstate, past records): opens it, then picks one. */
+export async function pilotMore(page: Page, name: string | RegExp) {
+  await page.locator('.more-menu:not(.row-menu) > summary').click();
+  return page.locator('.more-menu:not(.row-menu) .menu').getByRole(typeof name === 'string' && name === 'Audit pack with past records' ? 'link' : 'button', { name, exact: typeof name === 'string' }).click();
+}
+/** A binder row's ⋯ menu (History, Not applicable, Open document, Add record when not needed): opens it, then picks one. */
+export async function rowMenu(row: Locator, name: string) {
+  await row.locator('.row-menu > summary').click();
+  return row.locator('.row-menu .menu').getByRole(name === 'Open document' ? 'link' : 'button', { name, exact: true }).click();
 }

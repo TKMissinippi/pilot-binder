@@ -1,6 +1,6 @@
 // A King Air captain moves to the C550 as F/O (Taiyo, 5 Dec 2026): the editor shows what stays, what is new and what
 // is kept on file; the binder keeps the BE20 records under Archive; mixed seats on two aircraft ask which positions.
-import { test, expect, ADMIN, pageAs } from '../lib';
+import { test, expect, ADMIN, pageAs, pilotMore } from '../lib';
 
 test('switch a King Air captain to C550 Garmin F/O without losing anything they hold', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
@@ -10,7 +10,7 @@ test('switch a King Air captain to C550 Garmin F/O without losing anything they 
   const held = before.sections.flatMap((s: any) => s.items).filter((i: any) => i.record && /^BE20 /.test(i.name));
   expect(held.length).toBeGreaterThan(0);
   await page.goto(`/pilots/${alex.id}`);
-  await page.getByRole('button', { name: 'Edit tags' }).click();
+  await pilotMore(page, 'Edit tags');
   const dlg = page.getByRole('dialog', { name: 'Edit tags' });
   // Ticking C550 Garmin and F/O beside BE20 and Captain would make four positions: the editor asks which.
   await dlg.getByRole('button', { name: 'C550 Garmin', exact: true }).click();

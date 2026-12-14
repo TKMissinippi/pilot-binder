@@ -837,12 +837,14 @@ export async function adminRoutes(app: FastifyInstance) {
   // ---------- Audit log ----------
   app.get('/audit', async (req) => {
     g.allow(req, 'audit.view');
-    const q = z.object({ before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), action: z.string().max(60).optional(), entity: z.string().max(40).optional(), entityId: z.string().max(40).optional() }).parse(req.query);
+    const q = z.object({ before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), action: z.string().max(60).optional(), entity: z.string().max(40).optional(), entityId: z.string().max(40).optional(), pilotId: z.coerce.number().int().positive().optional() }).parse(req.query);
     const where: string[] = []; const args: unknown[] = [];
     if (q.before) { where.push('id < ?'); args.push(q.before); }
     if (q.action) { where.push('action LIKE ?'); args.push(`${q.action}%`); }
     if (q.entity) { where.push('entity = ?'); args.push(q.entity); }
     if (q.entityId) { where.push('entity_id = ?'); args.push(q.entityId); }
+    // One pilot's history (their binder page): changes to the pilot, and anything that names them (records, forms).
+    if (q.pilotId) { where.push("((entity = 'pilot' AND entity_id = ?) OR (json_valid(detail) AND json_extract(detail, '$.pilotId') = ?))"); args.push(String(q.pilotId), q.pilotId); }
     const rows = db.prepare(`SELECT id, at, actor_label, action, entity, entity_id, detail, ip FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, q.limit) as AuditRow[];
     return rows.map((r) => ({ ...r, text: auditSentence(db, r), details: detailLines(r.detail) }));
   });

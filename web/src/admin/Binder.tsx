@@ -1,6 +1,6 @@
 import { BinderReadingSection } from './Reading';
 import { DocLink } from '../DocViewer';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, Holds, OtherDocument, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
@@ -9,15 +9,20 @@ import { RemoveModal } from './Remove';
 import { fmt, fmtTime, daysText, Flash, Help, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
+import { Approvals } from './Approvals';
+import { PilotCourses, PilotHistory, SignInAccess } from './PilotTabs';
 import type { Page } from '../../../pilot/src/scan/image';
 // The phone app's scanner, loaded only when someone opens the camera (it brings the page finder and the PDF maker).
 const ScanCapture = lazy(() => import('../../../pilot/src/scan/ScanCapture').then((m) => ({ default: m.ScanCapture })));
 
-type Tab = 'binder' | 'profile' | 'forms' | 'reading';
+type Tab = 'binder' | 'approve' | 'courses' | 'forms' | 'profile' | 'access' | 'reading' | 'history';
+const TABS: Tab[] = ['binder', 'approve', 'courses', 'forms', 'profile', 'access', 'reading', 'history'];
 
 export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const b = useLoad(() => api.get<Binder>(`/pilots/${pilotId}`), [pilotId]);
-  const [tab, setTab] = useState<Tab>('binder');
+  // The tab is in the address (?tab=approve), so a link can open one and Back returns to it.
+  const [tab, setTabState] = useState<Tab>(() => { const t = new URLSearchParams(location.search).get('tab') as Tab; return TABS.includes(t) ? t : 'binder'; });
+  const setTab = (t: Tab) => { setTabState(t); const u = new URL(location.href); if (t === 'binder') u.searchParams.delete('tab'); else u.searchParams.set('tab', t); history.replaceState(null, '', u.pathname + u.search); };
   // List or book (flip-through), remembered for each person on this device.
   const viewKey = `pb.binderView.${me.id}`;
   const [view, setView] = useState<'list' | 'book'>(() => (localStorage.getItem(viewKey) === 'book' ? 'book' : 'list'));
@@ -29,6 +34,8 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const admin = me.role === 'admin';
   const isAdmin = me.roles.includes('admin');
   const canReading = me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'auditor');
+  const canApprove = me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'training_captain');
+  const moreRef = useRef<HTMLDetailsElement>(null);
 
   if (!b.data) return <Loading error={b.error} />;
   const p = b.data;
@@ -39,29 +46,61 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const monthYear = (d: string) => `${fmt(d).split(' ')[0]} ${d.slice(0, 4)}`;
   const done = (msg: string) => { setModal(null); setFlash(msg); b.reload(); };
 
+  // Can they fly: an essential item expired or not done, or required reading overdue (the same rule as Crew currency).
+  const activeItems = p.sections.flatMap((s) => s.items).filter((i) => i.assignment === 'active' && !i.na);
+  const blocking = activeItems.filter((i) => i.essential && (i.status === 'expired' || i.status === 'missing'));
+  const reasons = [...blocking.map((i) => `${i.name} ${i.status === 'expired' ? 'expired' : 'not done'}`), ...(p.readingOverdue ?? []).map((t) => `Required reading: ${t}`)];
+  const soon = activeItems.filter((i) => i.essential && i.status === 'due30').sort((x, y) => (x.daysLeft ?? 0) - (y.daysLeft ?? 0))[0];
+  const toSend = activeItems.filter((i) => i.by === 'pilot' && i.pending === 0 && ['expired', 'missing', 'due30'].includes(i.status)).length;
+  const toApprove = p.sections.reduce((n, s) => n + s.items.reduce((m, i) => m + i.pending, 0), 0);
+  const active = p.status === 'active';
+  const closeMore = () => moreRef.current?.removeAttribute('open');
+  const tabs = ([['binder', 'Binder'], ['approve', toApprove ? `To approve (${toApprove})` : 'To approve'], ['courses', 'Online courses'], ['forms', 'Check forms'], ['profile', 'Personal details'], ['access', 'Sign-in and access'], ['reading', 'Required reading'], ['history', 'History']] as [Tab, string][])
+    .filter(([k]) => (k !== 'approve' || canApprove) && (k !== 'courses' || isAdmin) && (k !== 'profile' || p.can.profile) && (k !== 'access' || isAdmin) && (k !== 'reading' || canReading) && (k !== 'history' || isAdmin));
+
   return (
     <>
       <button className="btn link" onClick={() => navigate('/library')}>‹ Back to library</button>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      <section className="card row between">
+      <section className="card">
+        <div className="row between" style={{ alignItems: 'flex-start' }}>
         <div className="row" style={{ gap: 16 }}>
           <span className="avatar" style={{ width: 56, height: 56, borderRadius: 28, fontSize: 19 }} aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span>
           <div className="col" style={{ gap: 4 }}>
-            <h1>{p.name}</h1>
+            <div className="row" style={{ gap: 10 }}><h1>{p.name}</h1>
+              <span data-testid="fly-state">{!active ? null : reasons.length ? <span className="badge b-expired">Can't fly</span> : soon ? <span className="badge b-due30">Ready</span> : <span className="badge b-current">Ready</span>}</span>
+            </div>
             <div className="small muted">{positions.join(' and ') || 'No position yet'} · {p.licenceType}{p.status === 'offboarded' ? ` · Offboarded ${fmt(p.offboardedAt)}` : p.onboardedAt ? ` · since ${monthYear(p.onboardedAt)}` : ''}</div>
-            <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}{p.overall !== 'missing' && <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</div>
+            {given.length > 0 && <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}</div>}
             {p.progress.total > 0 && <div style={{ maxWidth: 420, marginTop: 4 }} data-testid="binder-progress"><ProgressBar p={p.progress} /></div>}
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {p.can.auditPack && <DocLink className="btn" href={`/api/pilots/${pilotId}/audit-pack.pdf`} download title="Current records, with the dates of earlier ones">Audit pack (PDF)</DocLink>}
-          {canSign && p.status === 'active' && <button className="btn" onClick={() => navigate(`/pilots/${pilotId}/check`)}>Sign a check form</button>}
-          {admin && p.status === 'active' && <button className="btn" onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
-          {p.can.offboard && (p.status === 'active'
-            ? <button className="btn danger" onClick={() => setModal({ kind: 'remove' })}>Remove…</button>
-            : <button className="btn" disabled={reinstate.busy} onClick={async () => { if (await reinstate.run(() => api.post(`/pilots/${pilotId}/reinstate`))) done(`${p.name} reinstated.`); }}>Reinstate</button>)}
-          {isAdmin && p.status === 'offboarded' && <button className="btn danger" onClick={() => setModal({ kind: 'remove' })}>Permanently delete…</button>}
+          {canSign && active && <button className="btn" onClick={() => navigate(`/pilots/${pilotId}/check`)}>Sign a check form</button>}
+          <details className="more-menu" ref={moreRef}>
+            <summary className="btn" aria-label="More">More ▾</summary>
+            <div className="menu" onClick={closeMore}>
+              {admin && active && <button onClick={() => setModal({ kind: 'tags' })}>Edit tags</button>}
+              {isAdmin && active && <button onClick={() => navigate(`/courses?assign=1&pilots=${pilotId}`)}>Assign an online course</button>}
+              {isAdmin && active && <DocLink href={`/api/backscan/sheets?pilotId=${pilotId}&sections=all&breaks=0`} download>Print section sheets</DocLink>}
+              {isAdmin && active && <button onClick={() => navigate('/backscan')}>Back-scan paper binder</button>}
+              {p.can.auditPack && <DocLink href={`/api/pilots/${pilotId}/audit-pack.pdf?history=1`} download data-testid="history-pack" title="Every earlier version, items no longer required and the audit trail">Audit pack with past records</DocLink>}
+              {p.can.offboard && (active
+                ? <button className="danger" onClick={() => setModal({ kind: 'remove' })}>Remove…</button>
+                : <button disabled={reinstate.busy} onClick={async () => { if (await reinstate.run(() => api.post(`/pilots/${pilotId}/reinstate`))) done(`${p.name} reinstated.`); }}>Reinstate</button>)}
+              {isAdmin && !active && <button className="danger" onClick={() => setModal({ kind: 'remove' })}>Permanently delete…</button>}
+            </div>
+          </details>
         </div>
+        </div>
+        {active && (reasons.length > 0 || toSend > 0 || soon) && (
+          <div className="todo-strip" data-testid="todo-strip">
+            {reasons.length > 0 && <span className="todo bad">Can't fly: {reasons.join(', ')}{canEnter && blocking[0] && <button className="btn small" onClick={() => setModal({ kind: 'record', item: blocking[0] })}>Add record</button>}</span>}
+            {soon && <span className="todo">{soon.name} {soon.daysLeft != null && soon.daysLeft >= 0 ? `due in ${soon.daysLeft} day${soon.daysLeft === 1 ? '' : 's'}` : 'due soon'}</span>}
+            {toSend > 0 && <span className="todo info">{toSend} thing{toSend === 1 ? '' : 's'} for {p.name.split(' ')[0]} to send</span>}
+          </div>
+        )}
       </section>
       {p.syncPending.length > 0 && (
         <div className="card" style={{ borderColor: '#F2C46D', background: '#FFF8E6' }}>
@@ -80,9 +119,8 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       {p.status === 'offboarded' && <div><span className="badge b-on_file">Archived · read only</span></div>}
 
       <div className="row between">
-      <div className="chips" role="tablist">
-        {([['binder', 'Binder'], ['profile', 'Personal details'], ['forms', 'Check forms'], ['reading', 'Required reading']] as [Tab, string][]).filter(([k]) => (k !== 'profile' || p.can.profile) && (k !== 'reading' || canReading))
-          .map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+      <div className="chips" role="tablist" aria-label="Pilot page">
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'binder' && p.canSeeDocuments && (
         <div className="seg" role="group" aria-label="How to show the binder">
@@ -99,15 +137,13 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           await api.del(`/pilots/${pilotId}/items/${item.itemId}/not-applicable`);
           done(`${item.name} is required again for ${p.name}.`);
         }} />}
-      {/* The standard audit pack lists earlier records by date only; this quiet link makes the history pack (their documents, the Archive and the audit trail) when someone asks for it. */}
-      {tab === 'binder' && p.can.auditPack && (
-        <div className="tiny muted" style={{ textAlign: 'right', marginTop: 4 }}>
-          <DocLink className="muted" href={`/api/pilots/${pilotId}/audit-pack.pdf?history=1`} download data-testid="history-pack" title="Every earlier version, items no longer required and the audit trail">Audit pack with past records</DocLink>
-        </div>
-      )}
       {tab === 'profile' && <Profile pilotId={pilotId} admin={admin} />}
       {tab === 'reading' && <BinderReadingSection pilotId={pilotId} />}
       {tab === 'forms' && <Forms pilotId={pilotId} isAdmin={isAdmin} active={p.status === 'active'} />}
+      {tab === 'approve' && <Approvals me={me} pilotId={pilotId} />}
+      {tab === 'courses' && <PilotCourses pilotId={pilotId} />}
+      {tab === 'access' && <SignInAccess pilotId={pilotId} name={p.name} />}
+      {tab === 'history' && <PilotHistory pilotId={pilotId} />}
 
       {modal?.kind === 'record' && <RecordModal pilotId={pilotId} item={modal.item} canOverride={p.can.override} replaces={modal.replaces} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === 'history' && <HistoryModal pilotId={pilotId} item={modal.item} canCorrect={canEnter && p.status === 'active'} onCorrect={(r) => setModal({ kind: 'record', item: modal.item, replaces: r })} onClose={() => setModal(null)} />}
@@ -122,7 +158,6 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
 
 const WORST = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file', 'na'] as const;
 const NEEDS_ACTION = new Set(['expired', 'missing', 'due30']); // a new item due soon ("New from") is due30 too
-const DOT: Record<string, string> = { expired: 'var(--bad)', missing: 'var(--bad)', due30: 'var(--warn)', pending: 'var(--info)', due60: '#93370D', due90: '#93370D' };
 
 function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEnter: boolean; onRecord: (i: BinderItem) => void; onHistory: (i: BinderItem) => void; onNa: (i: BinderItem) => void }) {
   const params = new URLSearchParams(location.search);
@@ -161,30 +196,24 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
       </label>
       <nav className="card sec-list" style={{ flex: '0 1 300px', padding: 10 }} aria-label="Binder sections">
         {secs.map((s) => {
-          const w = s.key === 'archive' || s.key === 'other' ? 'on_file' : worst(s.items);
           const pr = s.progress;
           const full = !!pr && pr.done === pr.total;
-          // "3 / 6" on file in this section, with a dot in the colour of the most urgent item (none when all is well).
+          // What needs doing here, in words ("2 to do", "1 due"); "3 / 6" on file, or a tick, when nothing does.
+          // Not done counts as to do once the section has been started: a binder still being filled shows "0 / 6", not red.
+          const todo = s.items.filter((i) => i.assignment === 'active' && (i.status === 'expired' || (i.status === 'missing' && !!pr && pr.done > 0))).length;
+          const due = s.items.filter((i) => i.assignment === 'active' && i.status === 'due30').length;
           return (
             <button key={s.key} onClick={() => setSel(s.key)} aria-current={s.key === cur.key ? 'true' : undefined}
               style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8, alignItems: 'center', minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, textAlign: 'left', cursor: 'pointer', fontSize: 13, background: s.key === cur.key ? '#E6EEFB' : 'transparent', fontWeight: s.key === cur.key ? 600 : 400, color: 'var(--ink)' }}>
               <span>{s.label}</span>
               {pr ? (
                 <span className={`sec-count ${full ? 'full' : ''}`} data-testid={`sec-count-${s.key}`} title={`${pr.done} of ${pr.total} on file${pr.waiting ? `, ${pr.waiting} waiting for approval` : ''}`}>
-                  {DOT[w] && <i className="dot" style={{ background: DOT[w] }} aria-label={w} />}{full ? `✓ ${pr.total}` : `${pr.done} / ${pr.total}`}
+                  {todo > 0 ? <span className="sec-note bad">{todo} to do</span> : due > 0 ? <span className="sec-note warn">{due} due</span> : full ? <span className="sec-note ok">✓ {pr.total}</span> : `${pr.done} / ${pr.total}`}
                 </span>
               ) : <span className="sec-count">{s.key === 'other' ? b.other!.length : s.items.length}</span>}
             </button>
           );
         })}
-        <div className="sec-key" aria-label="What the marks mean">
-          <span><i className="dot" style={{ background: 'var(--bad)' }} />Expired or not done</span>
-          <span><i className="dot" style={{ background: 'var(--warn)' }} />Due within 30 days</span>
-          <span><i className="dot" style={{ background: '#93370D' }} />Due within 90 days</span>
-          <span><i className="dot" style={{ background: 'var(--info)' }} />Waiting for approval</span>
-          <span><b style={{ color: 'var(--ok)' }}>✓</b>All on file</span>
-          <span>6 / 8: on file of needed</span>
-        </div>
       </nav>
       <section className="card grow" style={{ flex: '1 1 480px' }}>
         <div className="row between"><h2>{cur.label}</h2>{cur.key !== 'other' && <label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> To do only</label>}</div>
@@ -194,31 +223,45 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
         {shown.map((i) => (
           <div key={i.itemId} id={`item-${i.itemId}`} className="item-row" style={{ background: i.itemId === wantItem ? '#FFF8E6' : undefined }}>
             <div className="grow" style={{ flex: '1 1 260px' }}>
-              <div style={{ fontWeight: 600 }}>{i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
+              <div style={{ fontWeight: 600 }}>{b.canSeeDocuments && i.record?.documentId ? <DocLink className="item-name" href={`/api/documents/${i.record.documentId}`} title="Open the document">{i.name}</DocLink> : i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
               {i.record?.viaAlternate && <div className="tiny muted">Met by {i.record.viaAlternate}</div>}
               {i.assignment === 'archived' && <div className="small" style={{ marginTop: 4 }} data-testid="archived-since">No longer required{i.archivedAt ? ` since ${fmt(i.archivedAt.slice(0, 10))}` : ''}{i.archivedReason && /^Tags changed: /.test(i.archivedReason) ? ` (${i.archivedReason.replace(/^Tags changed: /, '')})` : ''}. Kept on file, nothing deleted.</div>}
               {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>
-                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)} ({daysText(i.daysLeft)})</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : i.newDueBy ? <span data-testid="new-due">New, due by {fmt(i.newDueBy)}</span> : <span className="muted">No approved record</span>}
+                {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)}{['due30', 'due60', 'due90'].includes(i.status) ? '' : ` (${daysText(i.daysLeft)})`}</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : i.newDueBy ? <span data-testid="new-due">New, due by {fmt(i.newDueBy)}</span> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
               <FailedCheckLine item={i} canSeeDocuments={b.canSeeDocuments} />
             </div>
-            <StatusBadge s={i.status} label={i.newDueBy ? 'New' : undefined} />
+            <StatusBadge s={i.status} label={i.newDueBy ? 'New' : ['due30', 'due60', 'due90'].includes(i.status) && i.daysLeft != null ? (i.daysLeft === 0 ? 'Due today' : `Due in ${i.daysLeft} day${i.daysLeft === 1 ? '' : 's'}`) : undefined} />
             <div className="row" style={{ gap: 6 }}>
-              {b.canSeeDocuments && i.record?.documentId && <DocLink className="btn small" href={`/api/documents/${i.record.documentId}`}>View</DocLink>}
-              <button className="btn small" onClick={() => onHistory(i)}>History</button>
-              {b.canMarkNa && i.assignment === 'active' && !i.record && i.pending === 0 && (
-                <button className="btn small" onClick={() => onNa(i)}>{i.na ? 'Required again' : 'Not applicable'}</button>
-              )}
-              {/* Blue only where something needs doing, so the eye goes to those rows. */}
-              {canEnter && i.assignment === 'active' && !i.na && <button className={`btn small ${NEEDS_ACTION.has(i.status) ? 'primary' : ''}`} onClick={() => onRecord(i)}>Add record</button>}
-              {canEnter && i.assignment === 'archived' && <button className="btn small" onClick={() => onRecord(i)} title="File an older record as history">Add record</button>}
+              {/* Add record shows on its own only where something needs doing; the rest is under ⋯. */}
+              {canEnter && i.assignment === 'active' && !i.na && NEEDS_ACTION.has(i.status) && <button className="btn small primary" onClick={() => onRecord(i)}>Add record</button>}
+              <RowMenu name={i.name}>
+                {b.canSeeDocuments && i.record?.documentId && <DocLink href={`/api/documents/${i.record.documentId}`}>Open document</DocLink>}
+                {canEnter && i.assignment === 'active' && !i.na && !NEEDS_ACTION.has(i.status) && <button onClick={() => onRecord(i)}>Add record</button>}
+                {canEnter && i.assignment === 'archived' && <button onClick={() => onRecord(i)} title="File an older record as history">Add record</button>}
+                <button onClick={() => onHistory(i)}>History</button>
+                {b.canMarkNa && i.assignment === 'active' && !i.record && i.pending === 0 && (
+                  <button onClick={() => onNa(i)}>{i.na ? 'Required again' : 'Not applicable'}</button>
+                )}
+              </RowMenu>
             </div>
           </div>
         ))}
       </section>
     </div>
+  );
+}
+
+/** The ⋯ menu on a binder row: closes when something in it is picked. */
+function RowMenu({ name, children }: { name: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  return (
+    <details className="row-menu more-menu" ref={ref}>
+      <summary className="btn small" aria-label={`More for ${name}`}>⋯</summary>
+      <div className="menu" onClick={() => ref.current?.removeAttribute('open')}>{children}</div>
+    </details>
   );
 }
 

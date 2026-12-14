@@ -33,6 +33,8 @@ export interface Binder {
   tags: HeldTag[]; overall: Status; progress: Progress; sections: { id: number; num: string; name: string; items: BinderItem[]; progress: Progress }[]; canSeeDocuments: boolean;
   /** Documents filed without a record; empty for people who cannot open documents. */
   other?: OtherDocument[];
+  /** Required reading overdue that keeps them from flying. */
+  readingOverdue?: string[];
   canMarkNa: boolean;
   /** What this person may do in this binder (set on Access levels); the server checks each again. */
   can: { enter: boolean; sign: boolean; override: boolean; offboard: boolean; profile: boolean; auditPack: boolean };
@@ -44,6 +46,10 @@ export interface PilotRow {
   tags: { id: number; name: string; color: string | null; kind: string }[]; positions: string[]; effectiveTags: string[]; attention: string[]; overall: Status;
   counts: { items: number; expired: number; missing: number; due: number; pending: number }; progress: Progress;
   next: { item: string; on: string; daysLeft: number } | null;
+  /** Why they can't fly (essential items expired or not done, required reading overdue); empty when ready. */
+  cantFly: string[];
+  /** The first essential item running out within 30 days, if any (Ready, but soon not). */
+  essentialSoon: { item: string; on: string | null; daysLeft: number } | null;
 }
 export type Holds = 'current' | 'due' | 'expired' | 'pending' | 'na' | 'none';
 export interface WaitingItem { itemId: number; itemName: string; needs: string }
