@@ -34,6 +34,8 @@ const between = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 
 export const RULE_NAME: Record<RuleSet, string> = { medevac: 'medevac', sked: 'sked' };
+/** Who the rule is for, in words anyone in the office reads the same way. */
+const WHO: Record<RuleSet, string> = { medevac: 'Medevac pilots', sked: 'Sked and charter pilots' };
 /** The CARs section the days off of a rule set come from. */
 export function restRef(rule: RuleSet, r: { days: number; window: number }, part: 'gap' | 'window'): string {
   if (rule === 'sked') return part === 'gap' ? 'CARs 700.29' : 'CARs 700.29(1)(d)';
@@ -99,11 +101,14 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
       if (unknown) continue;
       const rule = need(b) > need(a) ? b.rule : a.rule;
       const ref = restRef(rule, s.rest[rule], 'gap');
-      const what = a.rotation && b.rotation ? `between the rotation ending ${dayText(a.end)} and the one starting ${dayText(b.start)}`
-        : a.rotation ? `after the rotation ending ${dayText(a.end)}: ${b.first} on ${dayText(b.start)}`
-          : `before the rotation starting ${dayText(b.start)}: ${a.last} on ${dayText(a.end)}`;
+      // Plain words for someone who isn't a pilot: what happens, why it matters, what would fix it.
+      const say = (code: string) => { const c = s.codes.find((x) => x.code.toUpperCase() === code.toUpperCase()); return c?.label ? `${c.label.toLowerCase()} (${c.code})` : code; };
+      const off = gap === 0 ? 'no days off' : `only ${days(gap)} off`;
+      const what = a.rotation && b.rotation ? `${name} has ${off} between one rotation ending ${dayText(a.end)} and the next starting ${dayText(b.start)}.`
+        : a.rotation ? `${name} has ${say(b.first)} on ${dayText(b.start)}, ${gap === 0 ? 'the day right after' : `${off} after`} a rotation ending ${dayText(a.end)}.`
+          : `${name} has ${say(a.last)} on ${dayText(a.end)}, ${gap === 0 ? 'the day right before' : `${off} before`} a rotation starting ${dayText(b.start)}.`;
       findings.push({ personId, name, rule, kind: 'gap', from: a.end, to: b.start, day: b.start, ref,
-        says: `Only ${days(gap)} off ${what} (${RULE_NAME[rule]} needs ${want}, ${ref})` });
+        says: `${what} ${WHO[rule]} must get ${want} full days off in a row before and after every rotation, so they are rested. To fix it, add ${want - gap === 1 ? '1 more day' : `${want - gap} more days`} off between them.` });
     }
     // A rotation at the edge of what is imported: the days off beyond it can't be counted yet.
     for (const b of blocks) for (let i = 1; i <= need(b); i++) for (const d of [addDays(b.start, -i), addDays(b.end, i)]) if (!isKnown(d)) missing.add(d.slice(0, 7));
@@ -128,7 +133,7 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
         let day = addDays(t.start, w - n);
         while (!work.has(day) && day < t.end) day = addDays(day, 1);
         findings.push({ personId, name, rule, kind: 'window', from: t.start, to: t.end, day, ref,
-          says: `${len} days from ${dayText(t.start)} to ${dayText(t.end)} without ${n} days off in a row (${RULE_NAME[rule]} allows ${w - n}: ${n} days off in every ${w}, ${ref})` });
+          says: `${name} works ${len} days, ${dayText(t.start)} to ${dayText(t.end)}, without ${n} days off in a row. ${WHO[rule]} can work at most ${w - n} days before they must get ${n} days off in a row, so they are rested. To fix it, give ${name} ${n} days off in a row, starting on ${dayText(day)} at the latest.` });
       }
     }
   }

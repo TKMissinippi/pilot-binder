@@ -132,7 +132,7 @@ test('rest check: too few days off between rotations is flagged, and every legen
   const finding = page.getByTestId('rot-finding');
   await expect(finding).toHaveCount(1);
   await expect(finding).toContainText(tired);
-  await expect(finding).toContainText('Only 1 day off between the rotation ending');
+  await expect(finding).toContainText('has only 1 day off between one rotation ending');
   await expect(finding).toContainText('medevac needs 3, CARs 700.119');
   await expect(page.getByTestId('rot-rest')).toContainText("This checks days off only");
 

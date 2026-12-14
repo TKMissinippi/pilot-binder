@@ -228,7 +228,7 @@ function RestCheck({ data, onShow }: { data: Data; onShow: (f: Finding) => void 
           {findings.map((f, i) => (
             <button key={i} className="rot-row" onClick={() => onShow(f)} data-testid="rot-finding">
               <span className="rot-dir rot-warn" aria-hidden="true">!</span>
-              <span className="grow"><b>{f.name}</b><span className="small muted rot-says">{f.says}</span></span>
+              <span className="grow"><span className="rot-says">{f.says}</span><span className="tiny muted rot-says">Rule: {f.ref}</span></span>
               <span className={`badge ${f.kind === 'window' ? 'b-missing' : 'b-due30'}`}>{RULE[f.rule].name}</span>
               <span className="chev" aria-hidden="true">›</span>
             </button>
