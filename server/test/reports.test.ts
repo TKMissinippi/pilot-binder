@@ -100,7 +100,7 @@ describe('printed expiry report', () => {
     void s;
   });
 
-  it("makes the chief pilot's report: aircraft training only, no online courses or medicals", async () => {
+  it("makes the Practical training report: aircraft training only, no online courses or medicals", async () => {
     const s = setup();
     const ep = t.addItem('BE20 Emergency Procedures practical training insert', { section: '11', months: 12, any: ['BE20'] });
     const efb = t.addItem('Electronic Flight Bag course certificate', { section: '19', months: 12, any: ['BE20'] });
@@ -116,10 +116,10 @@ describe('printed expiry report', () => {
     // Only the chosen items are in the report.
     const r = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc},${ep}`);
     expect(r.body.rows.map((x: any) => `${x.pilot}|${x.item}`)).toEqual(['Bob Baker|BE20 PPC', 'Ann Able|BE20 PPC']);
-    const pdf = await admin.get(`/api/reports/expiry.pdf?on=${ON}&days=90&items=${s.ppc},${ep}&preset=aircraft`);
+    const pdf = await admin.get(`/api/reports/expiry.pdf?on=${ON}&days=90&items=${s.ppc},${ep}&preset=practical`);
     expect(pdf.status).toBe(200);
-    expect(String(pdf.raw.headers['content-disposition'])).toContain('Aircraft training to plan 90 days');
-    expect((await PDFDocument.load(pdf.raw.rawPayload)).getTitle()).toContain('Aircraft training to plan: next 90 days');
+    expect(String(pdf.raw.headers['content-disposition'])).toContain('Practical training to plan 90 days');
+    expect((await PDFDocument.load(pdf.raw.rawPayload)).getTitle()).toContain('Practical training to plan: next 90 days');
     void efb;
   });
 });

@@ -103,7 +103,7 @@ function pilotsFromUrl(): number[] | null {
   return ids.length ? ids : null;
 }
 
-/** The chief pilot's report: the items last chosen for it on this computer, or PTR's guess (aircraft and flight
+/** The Practical training report: the items last chosen for it on this computer, or PTR's guess (aircraft and flight
  *  training, no online courses). */
 const AIRCRAFT_KEY = 'ptr.reports.aircraftItems';
 function aircraftItems(o: Options): number[] {
@@ -127,7 +127,7 @@ export function Reports() {
   const [sections, setSections] = useState<string[] | null>(null); // null: all
   const [pilots, setPilots] = useState<number[] | null>(pilotsFromUrl);
   const [items, setItems] = useState<number[] | null>(null); // null: all training
-  const [chief, setChief] = useState(false); // the chief pilot's report: aircraft training only
+  const [chief, setChief] = useState(false); // the Practical training report: no online courses
   const [view, setView] = useState<'training' | 'pilot' | 'date'>('training');
   const [pilotQ, setPilotQ] = useState('');
   if (!opts.data || !all.data) return <Loading error={opts.error ?? all.error} />;
@@ -150,24 +150,24 @@ export function Reports() {
   const pilotIds = o.pilots.map((p) => p.id);
   const jobs = [...new Set(o.pilots.flatMap((p) => p.jobs ?? []))].sort((a, b) => +isPilotJob(b) - +isPilotJob(a) || a.localeCompare(b))
     .map((j) => [j, o.pilots.filter((p) => p.jobs?.includes(j)).map((p) => p.id)] as const);
-  const qs = `days=${days}&sections=${(sections ?? []).join(',')}&pilots=${(pilots ?? []).join(',')}&items=${(items ?? []).join(',')}&preset=${chief ? 'aircraft' : ''}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
-  /** One tap for the chief pilot's monthly report: 90 days, every section and pilot, aircraft training only. */
+  const qs = `days=${days}&sections=${(sections ?? []).join(',')}&pilots=${(pilots ?? []).join(',')}&items=${(items ?? []).join(',')}&preset=${chief ? 'practical' : ''}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
+  /** One tap for the chief pilot's monthly Practical training report: 90 days, every section and pilot, aircraft training only. */
   const chiefPilot = () => { setDays(90); setExpired(true); setMissing(false); setSections(null); setPilots(null); setItems(aircraftItems(o)); setChief(true); };
   const everythingReport = () => { setItems(null); setChief(false); };
   const pickItems = (v: number[]) => {
     const next = v.length ? v : null;
     setItems(next);
-    // Changing the training while on the chief pilot's report keeps it that report, and remembers the choice for next time.
+    // Changing the training while on the Practical training report keeps it that report, and remembers the choice for next time.
     if (chief && next) localStorage.setItem(AIRCRAFT_KEY, JSON.stringify(next));
     if (!next) setChief(false);
   };
   const stops: { d: number; label: string }[] = [{ d: 30, label: '30' }, { d: 60, label: '60' }, { d: 90, label: '90' }];
   const nPilots = new Set(shown.map((e) => e.pilotId)).size;
   const trainings = groupsOf(shown, (e) => e.itemId);
-  const title = `${chief ? 'Aircraft training' : 'Training'} to plan: next ${days} days`;
+  const title = `${chief ? 'Practical training' : 'Training'} to plan: next ${days} days`;
 
   function csv() {
-    downloadCsv(`${chief ? 'aircraft-' : ''}training-to-plan-${days}-days-${all.data!.on}.csv`, [
+    downloadCsv(`${chief ? 'practical-' : ''}training-to-plan-${days}-days-${all.data!.on}.csv`, [
       ['Training', 'Section', 'Pilot', 'When', 'Date', 'Days left', 'Essential', 'Waiting for approval'],
       ...trainings.flat().map((x) => [x.item, x.section, x.pilot, KIND[x.kind].label, x.date ?? '', x.days == null ? '' : String(x.days), x.essential ? 'Yes' : 'No', x.pending ? 'Yes' : 'No']),
     ]);
@@ -190,7 +190,7 @@ export function Reports() {
             <span className="rp-label">Report</span>
             <div className="seg" role="group" aria-label="Report">
               <button type="button" aria-pressed={!chief} onClick={everythingReport}>All training</button>
-              <button type="button" aria-pressed={chief} onClick={chiefPilot} data-testid="chief-pilot-report">Chief pilot: aircraft training</button>
+              <button type="button" aria-pressed={chief} onClick={chiefPilot} data-testid="practical-report">Practical training</button>
             </div>
           </div>
           {chief && <p className="small muted" style={{ margin: '-4px 0 8px' }}>Checks, flight training, ground school, emergency procedures, practical and de-ice training. Online courses are left out. Change what counts under Training.</p>}

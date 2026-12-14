@@ -38,7 +38,7 @@ export async function reportRoutes(app: FastifyInstance) {
       WHERE i.active = 1 OR EXISTS (SELECT 1 FROM assignments a WHERE a.item_id = i.id AND a.status = 'active')
       ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as { id: number; name: string; sectionNum: string; personal: number; kindKey: string | null }[])
       .filter((i) => !captainItems || (!i.personal && captainItems(i.id)))
-      // aircraft: in the chief pilot's report (aircraft and flight training, no online courses) unless changed.
+      // aircraft: in the Practical training report (checks, flight and ground training, no online courses) unless changed.
       .map(({ personal, kindKey, ...i }) => ({ ...i, aircraft: isAircraftTraining({ name: i.name, kindKey, personal }) }));
     // Each person's jobs, so the report can pick everyone with one job in a tap.
     const tg = loadTagGraph(db);
@@ -49,8 +49,8 @@ export async function reportRoutes(app: FastifyInstance) {
   const expiryQuery = z.object({
     days: z.coerce.number().int().min(1).max(400).default(90), on: DATE.optional(),
     sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()), items: list(z.coerce.number().int().positive()),
-    // aircraft: the chief pilot's report, titled as such (the items come in `items`, as chosen on the Reports page).
-    preset: z.enum(['', 'aircraft']).default(''),
+    // practical: the Practical training report, titled as such (the items come in `items`, as chosen on the Reports page).
+    preset: z.enum(['', 'practical']).default(''),
     expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
   });
   const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) =>
@@ -68,10 +68,10 @@ export async function reportRoutes(app: FastifyInstance) {
     const r = runExpiry(a, q);
     const names = Object.fromEntries((db.prepare('SELECT num, name FROM sections').all() as { num: string; name: string }[]).map((s) => [s.num, `${s.num} ${s.name}`]));
     const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: names, allSections: !q.sections.length, allPilots: !q.pilots.length, expired: q.expired === '1', missing: q.missing === '1',
-      aircraft: q.preset === 'aircraft', items: q.items.length });
+      practical: q.preset === 'practical', items: q.items.length });
     g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length, items: q.items.length, preset: q.preset || undefined });
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'aircraft' ? 'Aircraft training' : 'Training'} to plan ${q.days} days ${r.on}.pdf`));
+    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on}.pdf`));
     return reply.send(Buffer.from(pdf));
   });
 
