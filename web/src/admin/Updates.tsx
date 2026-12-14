@@ -40,7 +40,7 @@ export function Updates() {
 
   return (
     <>
-      <div><h1>Updates</h1><div className="muted small">New versions of PTR. Binders, documents, settings and backups stay as they are.</div></div>
+      <h1>Updates</h1>
       <div className="flash ok" role="status" data-testid="installed"><span>Version <b>{x.installed}</b> is installed.</span></div>
       {err && <div className="flash err">{err}</div>}
       {lost && <div className="flash warn" role="status">The binder is restarting with the new version. This page carries on by itself.</div>}
@@ -50,7 +50,6 @@ export function Updates() {
       ) : !x.present ? (
         <section className="card col" style={{ gap: 8 }}>
           <b>Updates on this server are installed by IT</b>
-          <p className="small" style={{ margin: 0 }}>To install them from here instead, IT turns on the updater once. It takes a few minutes.</p>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn small" onClick={async () => { try { await navigator.clipboard.writeText(ASK_IT); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy a message for IT'}</button>
             <details><summary className="tiny muted">Show it</summary><p className="small" style={{ margin: '6px 0 0' }}>{ASK_IT}</p></details>
@@ -61,7 +60,7 @@ export function Updates() {
           {x.status && busyState && (
             <section className="card col" style={{ gap: 6 }} data-testid="working">
               <b>{x.status.state === 'downloading' ? `Downloading ${x.status.version}…` : `Installing ${x.status.version}…`}</b>
-              <p className="small" style={{ margin: 0 }}>A backup is taken first. The binder is unavailable for about 5 minutes. If the new version does not start, the previous one is put back by itself.</p>
+              <p className="small" style={{ margin: 0 }}>About 5 minutes offline. Backed up first.</p>
             </section>
           )}
           {x.request && !busyState && (

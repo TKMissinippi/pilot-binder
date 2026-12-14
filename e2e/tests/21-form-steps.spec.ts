@@ -57,7 +57,7 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   await sign(tc.page, 'Examiner signature');
   await sign(tc.page, 'Candidate signature');
   await tc.page.getByRole('button', { name: 'Sign and send to Chief Pilot countersign' }).click();
-  await expect(tc.page.locator('.flash.ok')).toContainText('now waits for Chief Pilot countersign');
+  await expect(tc.page.locator('.flash.ok')).toContainText('Now with Chief Pilot countersign');
 
   // Chief Pilot: it is in Forms to sign; send it back with a reason.
   const chief = await pageAs(browser, CHIEF);
@@ -82,7 +82,7 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   await sign(tc.page, 'Your signature');
   await sign(tc.page, 'Candidate signature');
   await tc.page.getByRole('button', { name: 'Sign and send to Chief Pilot countersign' }).click();
-  await expect(tc.page.locator('.flash.ok')).toContainText('now waits for Chief Pilot countersign');
+  await expect(tc.page.locator('.flash.ok')).toContainText('Now with Chief Pilot countersign');
 
   // Chief Pilot: comments, the expiry shown, countersign: filed and approved.
   const expected = (await admin.api.post('/records/preview', { pilotId: pid, itemId: item.itemId, completedOn: today() })).expiresOn as string;
@@ -95,7 +95,7 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   await expect(filed).toContainText('Your signature also approves the record.');
   await sign(chief.page, 'Your signature');
   await chief.page.getByRole('button', { name: 'Sign and file' }).click();
-  await expect(chief.page.locator('.flash.ok')).toContainText(`with a new expiry of ${fmt(expected)}. Your countersignature approved the record.`);
+  await expect(chief.page.locator('.flash.ok')).toContainText(`Signed and approved. New expiry ${fmt(expected)}.`);
 
   // The binder has it, approved; the PDF is shown to Admin and Training Captains only.
   const sub = (await tc.api.get<any[]>(`/pilots/${pid}/forms`)).find((x) => x.template === name)!;

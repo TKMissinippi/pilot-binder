@@ -63,6 +63,8 @@ export interface Me {
 }
 export interface BinderItem {
   itemId: number; name: string; section: string; rule: string; status: Status;
+  /** How many months a fixed-cycle item lasts (rule 'recurrent'). */
+  months?: number | null;
   /** Place in the company's binder layout (sections and items in the order the office set). */
   pos?: number;
   expiresOn: string | null; completedOn: string | null; daysLeft: number | null; pending: number; why: string | string[] | null; documentId?: number | null;

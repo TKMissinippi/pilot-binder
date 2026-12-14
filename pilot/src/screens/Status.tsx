@@ -13,12 +13,12 @@ import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueTex
 const office = (i: BinderItem) => i.by === 'office';
 const GROUPS: { title: string; note?: string; folded?: boolean; test: (i: BinderItem) => boolean }[] = [
   { title: 'Needs attention', test: (i) => i.status === 'expired' || i.status === 'due30' },
-  { title: 'You send these', note: 'Scan each one and send it. Someone in the office checks it.', test: (i) => i.status === 'missing' && !office(i) },
+  { title: 'You send these', test: (i) => i.status === 'missing' && !office(i) },
   { title: 'Coming up', test: (i) => i.status === 'due60' || i.status === 'due90' },
   // Sent and waiting stays in view even when the item is still current, so "Current" can stay folded.
   { title: 'Being checked', test: (i) => i.status === 'pending' || i.status === 'confirm' || i.pending > 0 },
-  { title: 'The office or your training captain does these', folded: true, note: 'Checks, company courses and flight training. Nothing for you to send: they are filed after you complete them.', test: (i) => i.status === 'missing' && office(i) },
-  { title: 'Current', folded: true, note: 'Everything here is up to date. Tap an item to see its dates.', test: (i) => i.status === 'current' || i.status === 'on_file' || i.status === 'na' },
+  { title: 'The office does these', folded: true, test: (i) => i.status === 'missing' && office(i) },
+  { title: 'Current', folded: true, test: (i) => i.status === 'current' || i.status === 'on_file' || i.status === 'na' },
 ];
 
 const HEADLINE: Partial<Record<Status, string>> = {
@@ -42,7 +42,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
   const courses = items.filter((i) => i.course?.enrolled && i.status !== 'na').sort((a, b) => (a.course!.dueOn ?? '9999').localeCompare(b.course!.dueOn ?? '9999'));
   return (
     <div className="screen">
-      <div className="brand"><BrandLockup className="brand-logo" /><span>My Binder</span></div>
+      <div className="brand"><BrandLockup className="brand-logo" /></div>
       {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
       {hasDraft && !offlineSince && (
         <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
@@ -70,7 +70,6 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
       {courses.length > 0 && (
         <section className="group" data-testid="courses-to-do">
           <h2>Courses to do <span className="muted">({courses.length})</span></h2>
-          <p className="group-note">Tap one to open it. When you finish, your certificate comes back here by itself.</p>
           <ul className="list">
             {courses.map((i) => {
               const c = i.course!;
@@ -107,8 +106,8 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
       )}
       {showInstall && (
         <section className="card tip">
-          <h2>Add My Binder to your Home Screen</h2>
-          <p className="small">Tap the Share button <span aria-hidden="true">⎋</span> in Safari, then <b>Add to Home Screen</b>. Open it from there to get reminders on your phone.</p>
+          <h2>Add to Home Screen for reminders</h2>
+          <p className="small">Share <span aria-hidden="true">⎋</span> in Safari, then <b>Add to Home Screen</b>.</p>
           <button className="btn small" onClick={() => { localStorage.setItem('pb.pilot.installTip', 'hidden'); setInstallHidden(true); }}>Got it</button>
         </section>
       )}
@@ -129,7 +128,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
                     <span className="grow">
                       <span className="row-title">{i.name}{i.course && !i.course.blocked && i.status !== 'na' && <span className="course-tag">Online course</span>}</span>
                       <span className="row-sub">
-                        {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>Expires {fmt(i.expiresOn)} · {daysText(i.daysLeft)}</> : i.newDueBy ? <>New, due by {fmt(i.newDueBy)}</> : i.status === 'missing' ? 'Nothing on file yet' : 'No expiry'}
+                        {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>{fmt(i.expiresOn)} · {(i.daysLeft ?? 0) > 0 ? `${i.daysLeft} day${i.daysLeft === 1 ? '' : 's'}` : daysText(i.daysLeft)}</> : i.newDueBy ? <>New, due by {fmt(i.newDueBy)}</> : ''}
                         {i.pending > 0 && <> · <span className="pending-dot">sent, waiting for approval</span></>}
                       </span>
                     </span>
@@ -144,8 +143,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
       })}
       {(binder.kept ?? []).length > 0 && (
         <details className="group" data-testid="kept-on-file">
-          <summary><h2>Kept on file <span className="muted">({binder.kept!.length})</span></h2></summary>
-          <p className="group-note">No longer required for your current position. Nothing was deleted: these records stay in your binder.</p>
+          <summary><h2>No longer needed (kept) <span className="muted">({binder.kept!.length})</span></h2></summary>
           <ul className="list">
             {binder.kept!.map((i) => (
               <li key={i.itemId}>

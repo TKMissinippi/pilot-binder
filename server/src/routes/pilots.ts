@@ -639,7 +639,7 @@ export async function pilotRoutes(app: FastifyInstance) {
       kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: docOf(i) })),
       overall: withReading(overallStatus(items), overdueBlockers(db, [a.pilotId!]).get(a.pilotId!)), readingOverdue: (overdueBlockers(db, [a.pilotId!]).get(a.pilotId!) ?? []).map((r) => r.title), progress: progressOf(items),
       // pos: the item's place in the company's binder layout (the list below is sorted by date instead).
-      items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: docOf(i),
+      items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, months: i.months, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: docOf(i),
         by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null, course: courses.get(i.itemId) ?? null }))
         .sort((x, y) => (x.daysLeft ?? 99999) - (y.daysLeft ?? 99999)),
       canUpload: getSettings(db).pilotsCanUpload, currencyOnly: limited,

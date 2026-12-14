@@ -6,13 +6,16 @@ import { DocLink } from '../../../web/src/DocViewer';
 import { Header, STATUS_LABEL, daysText, daysUntil, dueText, fmt, tone } from '../ui';
 
 const RULE_TEXT: Record<string, string> = {
-  recurrent: 'Renewed on a fixed cycle from the date you complete it.',
-  medical: 'Set by your medical exam date, your age and your licence type (CAR 404.04).',
-  document: 'Expires on the date printed on the document.',
-  initial: 'Done once. It does not expire.',
-  evidence: 'Kept on file. It does not expire.',
-  confirm: 'The office is still confirming the renewal cycle for this item.',
+  recurrent: 'On a fixed cycle',
+  medical: 'By age and licence type',
+  document: 'Date on the document',
+  initial: 'Done once',
+  evidence: 'Kept on file',
+  confirm: 'Being confirmed by the office',
 };
+const renews = (i: BinderItem) => (i.rule === 'recurrent' && i.months ? `Every ${i.months} months` : RULE_TEXT[i.rule] ?? i.rule);
+/** "BE20 Captain" from the server's "Required because of BE20 Captain". */
+const neededFor = (w: string | string[]) => (Array.isArray(w) ? w.join(', ') : w).replace(/^Required because of /, '');
 
 export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: MyBinder; itemId: number; embedded?: boolean; sent?: Sent[] }) {
   const i = binder.items.find((x) => x.itemId === itemId);
@@ -32,10 +35,10 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
       {i.course && i.status !== 'na' && <CourseButton item={i} />}
       <dl className="facts">
         <div><dt>Section</dt><dd>{i.section}</dd></div>
-        <div><dt>Last completed</dt><dd>{fmt(i.completedOn)}</dd></div>
-        <div><dt>Expires</dt><dd>{i.expiresOn ? fmt(i.expiresOn) : 'No expiry'}</dd></div>
-        <div><dt>How the date is set</dt><dd>{RULE_TEXT[i.rule] ?? i.rule}</dd></div>
-        {i.why && <div><dt>Why you have this</dt><dd>{Array.isArray(i.why) ? i.why.join(', ') : i.why}</dd></div>}
+        <div><dt>Last done</dt><dd>{fmt(i.completedOn)}</dd></div>
+        {!i.expiresOn && <div><dt>Expires</dt><dd>No expiry</dd></div>}
+        <div><dt>Renews</dt><dd>{renews(i)}</dd></div>
+        {i.why && <div><dt>Needed for</dt><dd>{neededFor(i.why)}</dd></div>}
         {i.pending > 0 && <div><dt>Sent</dt><dd>{i.pending} document{i.pending === 1 ? '' : 's'} waiting for approval. The date above changes once it is approved.</dd></div>}
       </dl>
       {last && (
@@ -51,10 +54,8 @@ export function ItemScreen({ binder, itemId, embedded, sent = [] }: { binder: My
       )}
       {i.documentId && <DocLink className="btn block" href={`/api/documents/${i.documentId}`} data-testid="view-doc">View your document</DocLink>}
       {i.by === 'office'
-        ? <p className="muted small" data-testid="office-files">{i.completedOn
-          ? 'Filed by the office or your training captain. You see its status and dates here; the record itself stays at the office.'
-          : 'The office or your training captain files this after you complete it. Nothing for you to send.'}</p>
-        : binder.canUpload && i.status !== 'na' && <button className="btn primary block big" onClick={() => navigate(`/scan?item=${i.itemId}`)}>Scan and send a new document</button>}
+        ? <p className="muted small" data-testid="office-files">The office files this</p>
+        : binder.canUpload && i.status !== 'na' && <button className="btn primary block big" onClick={() => navigate(`/scan?item=${i.itemId}`)}>Scan and send</button>}
     </div>
   );
 }
@@ -91,8 +92,7 @@ function CourseButton({ item }: { item: BinderItem }) {
       <p style={{ margin: 0 }}><b>{c.name}</b></p>
       {c.dueOn && <p className={daysUntil(c.dueOn) < 0 ? 'err-text' : undefined} data-testid="course-due">Do it by <b>{fmt(c.dueOn)}</b> · {dueText(c.dueOn)}</p>}
       {c.enrolled && c.percent > 0 && <><span className="course-bar wide" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span><p className="muted small">{c.percent}% done</p></>}
-      <button className="btn primary block big" disabled={busy} onClick={start}>{busy ? 'Opening…' : c.enrolled && c.percent > 0 ? 'Continue the course' : 'Start the course'}</button>
-      <p className="muted small">It opens in AeroStudies. When you finish, your certificate goes to the office by itself: nothing to scan.</p>
+      <button className="btn primary block big" disabled={busy} onClick={start}>{busy ? 'Opening…' : c.enrolled && c.percent > 0 ? 'Continue in AeroStudies' : 'Start in AeroStudies'}</button>
       {err && <p className="flash err">{err}</p>}
     </section>
   );

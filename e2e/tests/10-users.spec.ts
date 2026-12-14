@@ -25,7 +25,7 @@ test('invite a training captain on two aircraft and an auditor from the screen',
   await dlg.getByRole('button', { name: 'C208B', exact: true }).click();
   await expect(dlg.getByTestId('access-can')).toContainText('pilots flying the C550 or C208B');
   await expect(dlg.getByTestId('access-cannot')).toContainText("Open anyone else's medical, passport");
-  await expect(dlg.getByTestId('access-cannot')).toContainText('Approve their own records, or anything they entered themselves.');
+  await expect(dlg.getByTestId('access-cannot')).toContainText('Approve own records or entries');
   // Admin access approves what they sent in themselves (Access levels, on by default): nothing left under Cannot.
   await dlg.getByRole('button', { name: 'Admin', exact: true }).click();
   await expect(dlg.getByTestId('access-can')).toContainText('Approve what they entered or sent in themselves');
@@ -77,7 +77,7 @@ test('a line pilot is made a training captain from the screen, keeps their own b
   await dlg.getByRole('button', { name: 'BE20', exact: true }).click();
   await dlg.getByRole('button', { name: 'C208B', exact: true }).click();
   await expect(dlg.getByTestId('access-can')).toContainText('pilots flying the BE20 or C208B');
-  await expect(dlg.getByTestId('access-can')).toContainText('their own binder');
+  await expect(dlg.getByTestId('access-can')).toContainText('Own binder');
   await dlg.getByRole('button', { name: /^Save and sign/ }).click();
   await expect(page.getByRole('status')).toContainText('access changed');
   await expect(row).toContainText('Training Captain · BE20');

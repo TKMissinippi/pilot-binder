@@ -25,10 +25,10 @@ export function AuditLog() {
   async function more() { const last = rows![rows!.length - 1]; const r = await run(() => api.get<Entry[]>(`/audit?limit=100&before=${last.id}${action ? `&action=${encodeURIComponent(action)}` : ''}`)); if (r) setRows([...rows!, ...r]); }
   return (
     <>
-      <div className="row between"><div><h1>Audit log</h1><div className="muted small">Everything people did in the binder, newest first.</div></div>
-        <button className="btn" disabled={busy} onClick={verify}>Check the chain</button></div>
+      <div className="row between"><h1>Audit log</h1>
+        <button className="btn" disabled={busy} onClick={verify}>Check for changes</button></div>
       {check && <div className={`flash ${check.ok ? 'ok' : 'err'}`}>{check.ok
-        ? `All ${check.checked} entries check out. Nothing has been altered.${check.sealsLost ? ` The seals of entries up to ${check.sealsLost.upTo} were made with an audit key that was lost (signed off in entry ${check.sealsLost.signedOffAt}); their hashes still check.` : ''}`
+        ? `${check.checked} entries · nothing altered${check.sealsLost ? ` The seals of entries up to ${check.sealsLost.upTo} were made with an audit key that was lost (signed off in entry ${check.sealsLost.signedOffAt}); their hashes still check.` : ''}`
         : check.lostKey
           ? `The tamper check fails at entry ${check.brokenAt}, and backups fail with it, because the audit key that sealed the first ${check.lostKey.count === 1 ? 'entry' : `${check.lostKey.count} entries`} is lost. No entry has been changed. Sign it off below to clear it.`
           : `The chain breaks at entry ${check.brokenAt}${check.reason ? `: ${check.reason}` : '.'} Tell your security team.`}</div>}

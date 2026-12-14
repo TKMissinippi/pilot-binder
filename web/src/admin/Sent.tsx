@@ -53,8 +53,8 @@ export function Sent({ me, path, onChange }: { me: Me; path: string; onChange?: 
   }
   return (
     <>
-      <div><h1>Sent for approval</h1><div className="muted small">What you sent for someone else to check, and what came of it. It keeps the last 90 days.</div></div>
-      {all.length === 0 ? <div className="card muted" data-testid="sent-empty">You have not sent anything for approval yet. Records you enter, check forms you sign and pages you file from a paper binder show here until they are approved.</div> : (
+      <div><h1>Sent for approval</h1><div className="muted small">Last 90 days</div></div>
+      {all.length === 0 ? <div className="card muted" data-testid="sent-empty">Nothing sent</div> : (
         <>
           <div className="sent-tiles" role="list">
             {(['needs', 'waiting', 'approved'] as const).map((id) => (

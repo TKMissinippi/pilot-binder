@@ -46,7 +46,7 @@ export function Dashboard({ me }: { me: Me }) {
   return (
     <>
       <div className="row between">
-        <div><h1>Dashboard</h1><div className="muted small">Today is {fmt(data.on)}.</div></div>
+        <h1>Dashboard</h1>
         <label className="field" style={{ minWidth: 160 }}><span className="small">Look ahead</span>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
         </label>
@@ -169,7 +169,7 @@ function AdminAlerts({ d }: { d: Dash }) {
       )}
       {it > 0 && (
         <div className="flash warn">
-          <span>{it} server item{it === 1 ? '' : 's'} for IT to look at (backups and storage).</span>
+          <span>{it} item{it === 1 ? '' : 's'} for IT</span>
           <button className="btn link small" onClick={() => navigate('/admin-tools')}>See Admin tools</button>
         </div>
       )}

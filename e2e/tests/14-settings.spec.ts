@@ -53,7 +53,7 @@ test('switches and numbers save, out-of-range values are refused, each change is
   await page.goto('/settings/storage');
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Check finished.')).toBeVisible();
-  await expect(page.getByText(/Stored in/)).toContainText('this server (encrypted)');
+  await expect(page.getByText(/^Storage:/)).toContainText('this server (encrypted) · working');
 
   const log = await api.get<any[]>('/audit?limit=50&action=settings.');
   expect(log.some((e) => (e.detail ?? '').includes('pilotsCanUpload'))).toBe(true);
@@ -65,12 +65,12 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
   // The chain is checked as the page opens.
-  await expect(page.getByText(/Nothing has been altered/)).toBeVisible();
+  await expect(page.getByText(/nothing altered/)).toBeVisible();
   await page.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Sign-ins' });
   // Plain sentences: "Demo Admin signed in."
   await expect(page.locator('tbody tr').first().locator('td').nth(1)).toContainText(/signed in|sign in|signed out|password|two-step/);
-  await page.getByRole('button', { name: 'Check the chain' }).click();
-  await expect(page.getByText(/Nothing has been altered/)).toBeVisible();
+  await page.getByRole('button', { name: 'Check for changes' }).click();
+  await expect(page.getByText(/nothing altered/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -111,7 +111,8 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const tools: [string, string][] = [['People and access', 'Users and access'], ['People and access', 'Tags and positions'], ['Training', 'Licences, certificates and training'], ['Training', 'Binder layout'],
     ['Training', 'AeroStudies training'], ['Training', 'Check form templates'], ['Getting records in', 'Import spreadsheet'], ['Getting records in', 'Back-scan paper binders'], ['System', 'Admin settings'], ['System', 'Audit log'], ['System', 'Go-live checklist'], ['System', 'Updates'], ['System', 'Server health']];
   for (const [group, name] of tools) {
-    await page.getByRole('region', { name: group }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    // A tool that needs attention is listed once, under Needs attention, instead of in its group.
+    await page.getByRole('region', { name: group }).or(page.getByRole('region', { name: 'Needs attention' })).getByRole('button', { name: new RegExp(`^${name}`) }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     // The menu shows where you are: Admin tools stays lit.
     await expect(nav.getByRole('button', { name: 'Admin tools' })).toHaveAttribute('aria-current', 'page');
@@ -171,13 +172,13 @@ test('Admin tools shows a status line for each tool and lists what needs attenti
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const st = await api.get('/admin-tools/status');
   for (const p of ['/users', '/tags', '/requirements', '/training', '/integrations', '/forms', '/import', '/backscan', '/settings', '/audit', '/recover', '/go-live']) expect(st[p]?.text, p).toBeTruthy();
-  expect(st['/audit']).toMatchObject({ tone: 'ok', text: expect.stringMatching(/^Chain verified/) });
+  expect(st['/audit']).toMatchObject({ tone: 'ok', text: expect.stringMatching(/^OK · /) });
   // The test install has two-step sign-in off for staff, so Admin settings needs a look.
   expect(st['/settings'].tone).not.toBe('ok');
   await page.goto('/admin-tools');
   const attention = page.getByRole('region', { name: 'Needs attention' });
-  await expect(attention.getByRole('button', { name: /^Admin settings/ })).toContainText('Two-step sign-in is off for staff');
-  await expect(page.getByRole('region', { name: 'System' }).getByRole('button', { name: /^Audit log/ })).toContainText('Chain verified');
+  await expect(attention.getByRole('button', { name: /^Admin settings/ })).toContainText('Two-step sign-in is off');
+  await expect(page.getByRole('region', { name: 'System' }).getByRole('button', { name: /^Audit log/ })).toContainText('OK · ');
   await expect(page.getByRole('region', { name: 'Training' }).getByRole('button', { name: /^AeroStudies training/ })).toContainText(st['/integrations'].text);
   await attention.getByRole('button', { name: /^Admin settings/ }).click();
   await expect(page.getByRole('heading', { name: 'Admin settings', exact: true })).toBeVisible();

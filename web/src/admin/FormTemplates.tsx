@@ -5,7 +5,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, u
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
 import type { FormField, TagInfo, TrainingItem, Who, Workflow } from '../types';
 import { FORMATS, FORMAT_NAMES, OFFICE_STEP, checkAnswers, isOffice, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
@@ -69,15 +69,14 @@ function TemplateList() {
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <section className="card col">
-        <h2>New check form</h2>
-        <p className="small muted" style={{ margin: 0 }}>Upload the blank form as a PDF. Every page is read: its fillable fields if it has them, and the boxes, lines and tick boxes drawn on each page. A page-by-page check then shows anything that is not set up yet, and the form cannot be published until every page passes. Nothing is offered to examiners until you publish it.</p>
-        <label className="field" style={{ maxWidth: 420 }}><span>Name <span className="hint">optional for an upload: the PDF's title is used</span></span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. BE20 PPC (company form)" /></label>
+        <h2>New check form<Help>Upload the blank form as a PDF. Every page is read: its fillable fields if it has them, and the boxes, lines and tick boxes drawn on each page. A page-by-page check then shows anything that is not set up yet, and the form cannot be published until every page passes. Nothing is offered to examiners until you publish it. With no name, the PDF's title is used.</Help></h2>
+        <label className="field" style={{ maxWidth: 420 }}><span>Name (optional)</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. BE20 PPC (company form)" /></label>
         <div className="row">
           <label className="field"><span>Blank form (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
           <span className="small muted">or</span>
           <button className="btn" disabled={busy || !name.trim()} onClick={blank}>Make a form in the app</button>
         </div>
-        {busy && <div className="small muted" role="status">Checking the file and reading every page of the form. A long form or a scanned one takes up to a minute.</div>}
+        {busy && <div className="small muted" role="status">Reading the form…</div>}
       </section>
       <section className="card">
         {!list.data ? <Loading error={list.error} /> : (
@@ -338,7 +337,7 @@ function Editor({ id }: { id: number }) {
               <button className="btn small" onClick={() => { setGoto({ page: c.page, n: Date.now() }); setListPage(c.page); }}>Show page</button>
               {c.state === 'open' && <>
                 <button className="btn small primary" onClick={() => reviewOpen(c)}>Review the {c.open.length} box{c.open.length === 1 ? '' : 'es'}</button>
-                <button className="btn small" title="Headings, shaded bands and other boxes nobody writes in" onClick={() => { setFound(null); setReview(c.page, (r) => ({ ...r, dismissed: [...(r.dismissed ?? []), ...c.open.map((b) => dismissalOf(b.place))] })); }}>{c.open.length === 1 ? 'It is not an answer box' : 'They are not answer boxes'}</button>
+                <button className="btn small" title="Not for writing in" onClick={() => { setFound(null); setReview(c.page, (r) => ({ ...r, dismissed: [...(r.dismissed ?? []), ...c.open.map((b) => dismissalOf(b.place))] })); }}>{c.open.length === 1 ? 'It is not an answer box' : 'They are not answer boxes'}</button>
               </>}
               {c.state === 'empty' && <button className="btn small" onClick={() => setReview(c.page, (r) => ({ ...r, ok: true }))}>Nothing to fill in on this page</button>}
               {c.state === 'unread' && <button className="btn small" onClick={() => setReview(c.page, (r) => ({ ...r, ok: true }))}>I checked this page by eye</button>}
@@ -406,10 +405,9 @@ function Editor({ id }: { id: number }) {
       {tpl.pdf && (
         <section className="card col" aria-label="Page-by-page check">
           <div className="row between">
-            <h2>Page-by-page check</h2>
+            <h2>Page check<Help>Every page of the PDF is read twice: its fillable fields, and the boxes, lines and tick boxes the page itself shows. A box seen on the page that is not set up is listed here, so nothing is left out without you knowing. The form can be published only when every page is ready.</Help></h2>
             <span className={todo.length ? 'badge b-due30' : 'small muted'} role="status">{todo.length ? `${todo.length} of ${checks.length} page${checks.length === 1 ? '' : 's'} not ready` : `All ${checks.length} page${checks.length === 1 ? '' : 's'} ready`}</span>
           </div>
-          {todo.length > 0 && <p className="small muted" style={{ margin: 0 }}>Every page of the PDF is read twice: its fillable fields, and the boxes, lines and tick boxes the page itself shows. A box seen on the page that is not set up is listed here, so nothing is left out without you knowing. The form can be published only when every page is ready.</p>}
           {tpl.soft && <div className="flash warn" role="note">The pages of this PDF ({pageList(tpl.soft.pages)}) are pictures at about {tpl.soft.dpi} dots per inch, so the form looks soft on screen and in the filed copy (sharp is {SOFT_DPI} or more). The app shows them as sharp as the file allows. For a crisp form, save it as a PDF straight from the original document (Word: Save as PDF), not from a scan or a picture, and upload it as a new edition.</div>}
           {todo.length > 0 ? pageChecks : <details className="fold-plain"><summary className="small">Show each page</summary>{pageChecks}</details>}
         </section>
@@ -513,7 +511,7 @@ function Editor({ id }: { id: number }) {
                 onRename={(label) => setField(selField.key, { label })} column={column.length >= 3 ? column.length : 0} toColumn={toColumn} onScope={(all) => setAllFor(all ? selField.key : null)}
                 onClose={() => setSel(null)} onRemove={() => { rowAct.current.remove(selField.key); setSel(null); }}
                 onShowInList={() => { setListOpen(true); setListPage('all'); setTimeout(() => document.getElementById(`field-${selField.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} /> : null} />
-            <div className="tiny muted">{moving ? 'Zoom with − and +, Ctrl and the mouse wheel, or a pinch. Shift with an arrow key moves 10 points; Alt with an arrow key resizes.' : 'Click a box to see its settings. To move a box, press “Move or add boxes”.'}</div>
+            <div className="tiny muted">Shortcuts<Help label="Shortcuts">Click a box to see its settings. To move a box, press “Move or add boxes”. Zoom with − and +, Ctrl and the mouse wheel, or a pinch. Shift with an arrow key moves 10 points; Alt with an arrow key resizes.</Help></div>
           </section>
         )}
       </div>
@@ -531,7 +529,7 @@ function Editor({ id }: { id: number }) {
                 <td>{tpl.pdf && <DocLink className="btn small" href={`/api/forms/templates/${id}/pdf?version=${v.version}`}>Blank form</DocLink>}</td></tr>
             ))}</tbody>
           </table>
-          <div className="tiny muted">A published version is never changed. Forms already filled keep the version they used.</div>
+          <div className="tiny muted">Filled forms keep their version</div>
         </section>
       )}
     </>
@@ -1100,7 +1098,7 @@ function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagIn
   const move = (i: number, d: -1 | 1) => { const s = [...wf.steps]; [s[i], s[i + d]] = [s[i + d], s[i]]; onChange({ ...wf, steps: s }); };
   return (
     <div className="col" style={{ gap: 12 }}>
-      <p className="small muted" style={{ margin: 0 }}>Each step is filled and signed by one person, in order. The first step's people start the form. Earlier steps lock once signed; the person on a step can send the form back one step with a reason. When the last step is signed the form is filed; on a form with two or more steps, the last signature also approves the record.</p>
+      <div className="small muted">How steps work<Help label="How sign-off steps work">Each step is filled and signed by one person, in order. The first step's people start the form. Earlier steps lock once signed; the person on a step can send the form back one step with a reason. When the last step is signed the form is filed; on a form with two or more steps, the last signature also approves the record.</Help></div>
       <ol className="col" style={{ gap: 10, margin: 0, paddingLeft: 18 }}>
         {wf.steps.map((st, i) => (
           <li key={i}>
@@ -1118,8 +1116,8 @@ function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagIn
                   <label className="check"><input type="radio" name={`kind-${i}`} checked={!!st.who.outside} onChange={() => setStep(i, { who: { ...emptyWho(), outside: true } })} /> An outside person, by invitation</label>
                 </div>
               )}
-              {st.who.candidate ? <p className="small muted" style={{ margin: 0 }}>The pilot the form is about signs this step from their own app, under Forms to sign. Nobody else can sign it for them.</p>
-                : st.who.outside ? <p className="small muted" style={{ margin: 0 }}>Someone without a login, such as a Transport Canada inspector or another operator's check pilot. Whoever signed an earlier step (or an admin) emails them a one-time link; they open it, type a code sent to the same email, and sign. They can also sign in person on the tablet.</p>
+              {st.who.candidate ? <p className="small muted" style={{ margin: 0 }}>The pilot signs</p>
+                : st.who.outside ? <p className="small muted" style={{ margin: 0 }}>Outside signer (by email link)<Help>Someone without a login, such as a Transport Canada inspector or another operator's check pilot. Whoever signed an earlier step (or an admin) emails them a one-time link; they open it, type a code sent to the same email, and sign. They can also sign in person on the tablet.</Help></p>
                 : <WhoPicker label="Signed by" who={st.who} roles={SIGN_ROLES} tags={tags} people={people} onChange={(who) => setStep(i, { who })} />}
             </div>
           </li>
@@ -1191,8 +1189,7 @@ function PublishBox({ version, changes, busy, err, onCancel, onPublish }: { vers
   return (
     <div className="modal-back" role="presentation">
       <div className="modal" role="dialog" aria-label={`Publish version ${version}`}>
-        <h2>Publish version {version}</h2>
-        <div className="small">Examiners get the new version straight away. Forms already filled keep the version they used, and the old version stays readable.</div>
+        <h2>Publish version {version}?</h2>
         <div className="small"><b>What changes</b>{changes.length ? <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{changes.slice(0, 30).map((c, i) => <li key={i}>{c}</li>)}{changes.length > 30 && <li>and {changes.length - 30} more</li>}</ul> : <div className="muted">Only the name, binder item, steps or the PDF changed.</div>}</div>
         <label className="field"><span>Why, in a sentence <span className="hint">kept with this version for audits</span></span>
           <textarea value={note} maxLength={500} placeholder="e.g. Moved the registration box; Valid to must now be after the check date" onChange={(e) => setNote(e.target.value)} /></label>
@@ -1220,7 +1217,7 @@ function TryOut({ id, stamp, fields, onClose }: { id: number; stamp: string; fie
     <div className="modal-back" role="presentation">
       <div className="modal wide" role="dialog" aria-label="Try out the form">
         <div className="row between"><h2>Try it out</h2><button className="btn small" onClick={onClose}>Close</button></div>
-        <div className="small muted">Fill it in as an examiner would, then press Validate. Nothing is saved or sent. Fields that fill themselves in from the binder are left empty here.</div>
+        <div className="small muted">Test only. Nothing is saved.</div>
         <FormPage url={`/api/forms/templates/${id}/pdf?at=${encodeURIComponent(stamp)}`} fields={fields} step={0} data={data}
           onPatch={(patch) => { const d = { ...data, ...patch }; setData(d); if (problems) setProblems(find(d, sigs)); }}
           errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs}

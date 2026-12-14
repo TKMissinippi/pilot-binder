@@ -4,7 +4,7 @@ import { api } from '../api';
 import { navigate } from '../router';
 import { useLoad } from '../ui';
 
-export interface Tool { path: string; label: string; group?: string; blurb?: string }
+export interface Tool { path: string; label: string; group?: string }
 type Tone = 'ok' | 'warn' | 'bad' | null;
 interface Status { text: string; tone: Tone; notes?: string[] }
 
@@ -49,7 +49,7 @@ export function AdminTools({ tools, groups }: { tools: Tool[]; groups: readonly 
 
   return (
     <div className="col" style={{ gap: 20 }}>
-      <div><h1>Admin tools</h1><div className="muted small">Setup, people and records.</div></div>
+      <h1>Admin tools</h1>
       {st.error && <div className="flash err">Couldn't load the status of each tool: {st.error}</div>}
       {attention.length > 0 && (
         <section className="card tool-list attention" aria-label="Needs attention">
@@ -69,7 +69,8 @@ export function AdminTools({ tools, groups }: { tools: Tool[]; groups: readonly 
         </section>
       )}
       {groups.map((g) => {
-        const list = tools.filter((t) => t.group === g);
+        // A tool listed under Needs attention is not listed again in its group (said once).
+        const list = tools.filter((t) => t.group === g && !attention.includes(t));
         return list.length > 0 && (
           <section key={g} className="card tool-list" aria-label={g}>
             <h2>{g}</h2>
@@ -78,7 +79,7 @@ export function AdminTools({ tools, groups }: { tools: Tool[]; groups: readonly 
               return (
                 <button key={t.path} className="tool-row" onClick={() => navigate(t.path)}>
                   <Icon path={t.path} />
-                  <span className="tool-main"><b>{t.label}</b><span className="small muted">{t.blurb}</span></span>
+                  <span className="tool-main"><b>{t.label}</b></span>
                   <span className={`tool-status${s?.tone ? ` ${s.tone}` : ''}`}>
                     {s?.tone && s.tone !== 'ok' && <span className={`dot ${s.tone}`} role="img" aria-label={TONE_LABEL[s.tone]} />}
                     {s ? s.text : st.data ? '' : '…'}

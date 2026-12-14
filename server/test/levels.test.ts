@@ -169,7 +169,7 @@ describe('the other choices', () => {
     await admin.put('/api/access-levels/chief_pilot', { values: { approveOwn: 'yes', onboard: 'yes', auditPacks: 'yes' } }); // the last is unchanged
     const log = t.db.prepare("SELECT * FROM audit_log WHERE action = 'access.levels_changed'").all() as any[];
     expect(log).toHaveLength(1);
-    expect(auditSentence(t.db, log[0])).toBe('admin changed what Chief Pilot can do: Records they entered themselves from "Needs someone else" to "Can approve"; Onboard and offboard pilots from "No" to "Yes".');
+    expect(auditSentence(t.db, log[0])).toBe('admin changed what Chief Pilot can do: Records they entered themselves from "Needs someone else" to "Can approve"; Add and remove pilots from "No" to "Yes".');
     expect((await admin.put('/api/access-levels/chief_pilot', { values: { approveOwn: 'yes' } })).body.changes).toEqual([]);
     expect((await admin.put('/api/access-levels/chief_pilot', { values: { nonsense: 'yes' } })).status).toBe(400);
   });

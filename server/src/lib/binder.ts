@@ -64,7 +64,7 @@ export function progressOf(items: BinderItem[]): Progress {
 
 export function ruleLabel(rule: RuleKind, months: number | null, strict: boolean) {
   switch (rule) {
-    case 'recurrent': return strict ? `${months} months, strict` : `${months} months (1st of month ${(months ?? 0) + 1})`;
+    case 'recurrent': return strict ? `${months} months, strict` : `${months} months`;
     case 'medical': return 'Age-based medical (CAR 404.04)';
     case 'document': return 'Date on document';
     case 'initial': return 'Initial only';

@@ -18,9 +18,9 @@ test('create tags, combine them, a pilot with the parts gets the position and it
   dlg = page.getByRole('dialog', { name: 'Combine tags' });
   await dlg.getByRole('button', { name: ac, exact: true }).click();
   await dlg.getByRole('button', { name: 'Captain', exact: true }).click();
-  await expect(dlg.getByText(`leave blank for "${ac} Captain"`)).toBeVisible();
+  await expect(dlg.getByLabel(/^Name/)).toHaveAttribute('placeholder', `${ac} Captain`);
   await dlg.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('tr', { hasText: `${ac} Captain` })).toContainText(`= ${ac} + Captain`);
+  await expect(page.locator('tr', { hasText: `${ac} Captain` })).toContainText(`${ac} + Captain`);
 
   // A training item for that position.
   const tags = await api.get<any[]>('/tags');

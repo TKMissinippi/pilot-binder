@@ -42,7 +42,7 @@ import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
 // page, and its menu entry (Admin tools) and permissions work like any other screen.
 export const GROUPS = ['People and access', 'Training', 'Getting records in', 'System'] as const;
 type Group = (typeof GROUPS)[number];
-interface Screen { path: string; label: string; roles: string[]; group?: Group; blurb?: string }
+interface Screen { path: string; label: string; roles: string[]; group?: Group }
 const ADMIN = ['admin'];
 const ALL: Screen[] = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
@@ -59,27 +59,27 @@ const ALL: Screen[] = [
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reports', label: 'Expiry reports', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN },
-  { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access', blurb: 'Invite staff and auditors, set roles, reset passwords. Pilots are onboarded from the Library.' },
-  { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access', blurb: 'What each kind of access can do: who approves what, who enters records, who onboards pilots.' },
-  { path: '/who-can', label: 'Who can do what', roles: ADMIN, group: 'People and access', blurb: 'Everyone and what their access lets them do, in one table. Print it or download a CSV for an audit.' },
-  { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access', blurb: 'Fleets, bases and positions that decide what each pilot needs.' },
-  { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training', blurb: 'Tick what each aircraft, seat, position or extra such as Medevac requires. Review who is affected before saving.' },
-  { path: '/training', label: 'Licences, certificates and training', roles: ADMIN, group: 'Training', blurb: 'Licence and certificate types, training items, how long each lasts and who needs it.' },
-  { path: '/binder-layout', label: 'Binder layout', roles: ADMIN, group: 'Training', blurb: 'Drag the sections, and the licences and documents in each, into the order every pilot\'s binder shows.' },
-  { path: '/validity-rules', label: 'Validity rules', roles: ADMIN, group: 'Training', blurb: 'How long each item lasts: the fixed rules, and company rules you name, change and test on a date.' },
-  { path: '/training-setup', label: 'Training setup', roles: ADMIN, group: 'Training', blurb: 'Export the whole training setup to a file, or import one from another binder (for example the beta).' },
-  { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training', blurb: 'Bring in completed courses from AeroStudies.' },
-  { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training', blurb: 'Upload blank PDF check forms, name their fields and publish them for examiners.' },
-  { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in', blurb: 'Load pilots and dates from a spreadsheet.' },
-  { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in', blurb: 'File scanned paper binders into the right sections.' },
-  { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System', blurb: 'What pilots can do, signing in, reminders, backups and storage.' },
-  { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System', blurb: 'Every change, who made it and when.' },
-  { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System', blurb: 'Put back one deleted or changed setting, tag or training rule from a backup.' },
-  { path: '/go-live', label: 'Go-live checklist', roles: ADMIN, group: 'System', blurb: 'What must be in place before real pilot records go in: backups, key copies, the outside security test, tests on real phones.' },
+  { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access' },
+  { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access' },
+  { path: '/who-can', label: 'Who can do what', roles: ADMIN, group: 'People and access' },
+  { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access' },
+  { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training' },
+  { path: '/training', label: 'Licences, certificates and training', roles: ADMIN, group: 'Training' },
+  { path: '/binder-layout', label: 'Binder layout', roles: ADMIN, group: 'Training' },
+  { path: '/validity-rules', label: 'Validity rules', roles: ADMIN, group: 'Training' },
+  { path: '/training-setup', label: 'Training setup', roles: ADMIN, group: 'Training' },
+  { path: '/integrations', label: 'AeroStudies training', roles: ADMIN, group: 'Training' },
+  { path: '/forms', label: 'Check form templates', roles: ADMIN, group: 'Training' },
+  { path: '/import', label: 'Import spreadsheet', roles: ADMIN, group: 'Getting records in' },
+  { path: '/backscan', label: 'Back-scan paper binders', roles: ADMIN, group: 'Getting records in' },
+  { path: '/settings', label: 'Admin settings', roles: ADMIN, group: 'System' },
+  { path: '/audit', label: 'Audit log', roles: ADMIN, group: 'System' },
+  { path: '/recover', label: 'Bring back from a backup', roles: ADMIN, group: 'System' },
+  { path: '/go-live', label: 'Go-live checklist', roles: ADMIN, group: 'System' },
   // The chief pilot sees it too (in the menu, having no Admin tools), to be the second person who checks the master key copies.
   { path: '/go-live', label: 'Go-live checklist', roles: ['chief_pilot'] },
-  { path: '/updates', label: 'Updates', roles: ADMIN, group: 'System', blurb: 'New versions: see what changed and install them now or tonight. A backup is taken first.' },
-  { path: '/health', label: 'Server health', roles: ADMIN, group: 'System', blurb: 'Every part of the install tested, with what to do when something is not green.' },
+  { path: '/updates', label: 'Updates', roles: ADMIN, group: 'System' },
+  { path: '/health', label: 'Server health', roles: ADMIN, group: 'System' },
 ];
 const TOOLS_PATH = '/admin-tools';
 

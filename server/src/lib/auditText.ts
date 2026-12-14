@@ -82,9 +82,12 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
   }
 }
 
+const SYSTEM_SAID: Record<string, string> = { 'reminders.run': 'Reminders sent', 'backup.verified': 'Backup checked' };
 export function auditSentence(db: DB, r: AuditRow): string {
   let d: any = null;
   try { d = r.detail ? JSON.parse(r.detail) : null; } catch { /* not JSON */ }
+  // The binder's own routine jobs, said as what happened rather than "system:reminders sent the day's reminders".
+  if (r.actor_label.startsWith('system:') && SYSTEM_SAID[r.action]) return SYSTEM_SAID[r.action];
   const verb = VERB[r.action] ?? r.action.replace(/[._]/g, ' ');
   const who = r.actor_label.replace(/^outside signer: (.*) <.*>$/, '$1 (outside signer)');
   const what = subject(db, r, d);

@@ -13,12 +13,11 @@ test('an admin approves a record they entered, and the queue and the audit log s
   const { id, items } = await someItems(api, 'Sam Okafor', 1);
   const rec = await api.post('/records', { pilotId: id, itemId: items[0].itemId, completedOn: today(-3) });
   await page.goto('/approvals');
-  await expect(page.getByText('Records you entered yourself are marked.')).toBeVisible();
   const row = page.getByRole('button', { name: new RegExp(`Sam Okafor.*${items[0].name}`) });
   await expect(row).toContainText('Entered by you');
   await row.click();
-  await expect(page.getByTestId('own-entry')).toContainText('entered and approved by the same person');
-  await page.getByRole('button', { name: 'Approve and file' }).click();
+  await expect(page.getByTestId('own-entry')).toContainText('Approving skips the second check');
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByRole('status')).toBeVisible();
   const hist = await api.get<any[]>(`/pilots/${id}/items/${items[0].itemId}/history`);
   expect(hist.find((r) => r.id === rec.id)).toMatchObject({ status: 'approved' });
@@ -41,10 +40,10 @@ test('the chief pilot is switched on from the screen, with a confirmation; fixed
   const kinds = page.getByRole('navigation', { name: 'Kinds of access' });
   await expect(kinds.getByRole('button', { name: /Chief Pilot/ })).toHaveAttribute('aria-current', 'true');
   const own = page.locator('[data-rule=approveOwn]');
-  await expect(own).toContainText('A record they entered waits for another person to approve it.');
+  await expect(own.getByRole('combobox')).toHaveAttribute('title', 'A record they entered waits for another person to approve it.');
   await expect(page.getByRole('button', { name: 'Save Chief Pilot' })).toBeDisabled();
   await own.getByRole('combobox').selectOption('yes');
-  await expect(own).toContainText('The audit pack marks it "entered and approved by the same person".');
+  await expect(own.getByRole('combobox')).toHaveAttribute('title', /The audit pack marks it "entered and approved by the same person"\./);
   // Leaving with an unsaved change is stopped, with a reason.
   await kinds.getByRole('button', { name: /Training Captain/ }).click();
   await expect(page.getByRole('status')).toContainText('Save or undo your change to Chief Pilot first.');
@@ -59,8 +58,9 @@ test('the chief pilot is switched on from the screen, with a confirmation; fixed
   // A training captain's entries always need a second person: shown as fixed, and refused by the server.
   await kinds.getByRole('button', { name: /Training Captain/ }).click();
   await expect(own.getByRole('combobox')).toHaveCount(0);
-  await expect(own).toContainText("Fixed. A training captain's entries always need a second person.");
-  await expect(page.locator('[data-rule=personalDocs]')).toContainText('Fixed to protect personal documents.');
+  await expect(own).toContainText('Fixed');
+  await expect(own.locator('.level-fixed')).toHaveAttribute('title', "Fixed. A training captain's entries always need a second person.");
+  await expect(page.locator('[data-rule=personalDocs] .level-fixed')).toHaveAttribute('title', /Fixed to protect personal documents\./);
   expect((await admin.call('PUT', '/access-levels/training_captain', { values: { approveOwn: 'yes' } })).status).toBe(400);
   expect((await chief.call('PUT', '/access-levels/chief_pilot', { values: { approveOwn: 'yes' } })).status).toBe(403);
   const tc = await signIn(TC);

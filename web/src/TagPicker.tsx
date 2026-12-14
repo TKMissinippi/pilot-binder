@@ -23,7 +23,7 @@ export function TagPicker({ tags, value, onChange }: { tags: TagInfo[]; value: n
       ))}
       {combos.length > 0 && (
         <details open={combos.some((t) => value.includes(t.id))}>
-          <summary className="small" style={{ cursor: 'pointer' }}>Set a position directly <span className="muted">(only for pilots who fly different seats on different aircraft)</span></summary>
+          <summary className="small" style={{ cursor: 'pointer' }}>Set a position directly</summary>
           <div className="chips" style={{ marginTop: 8 }}>
             {combos.map((t) => (
               <button type="button" key={t.id} className={`chip ${value.includes(t.id) ? 'on' : eff.has(t.id) ? 'implied' : ''}`} aria-pressed={value.includes(t.id)} onClick={() => toggle(t.id)}

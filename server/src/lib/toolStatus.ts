@@ -39,9 +39,9 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   out['/requirements'] = { text: `${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined' AND category = 'Position'"), 'position')} · ${plural(n(db, "SELECT COUNT(*) n FROM audit_log WHERE action = 'tag.requirements_changed'"), 'change')} saved`, tone: null };
   const lastLayout = db.prepare("SELECT at, action FROM audit_log WHERE action IN ('binder.layout_changed', 'binder.layout_reset') ORDER BY id DESC LIMIT 1").get() as { at: string; action: string } | undefined;
   const customLayout = !!db.prepare('SELECT 1 FROM sections WHERE sort IS NOT NULL UNION ALL SELECT 1 FROM training_items WHERE sort IS NOT NULL LIMIT 1').get();
-  out['/binder-layout'] = { text: lastLayout?.action === 'binder.layout_changed' ? `Company order, changed ${day(lastLayout.at)}` : customLayout && lastLayout?.action !== 'binder.layout_reset' ? 'Company order' : 'Training Master order', tone: null };
+  out['/binder-layout'] = { text: lastLayout?.action === 'binder.layout_changed' ? `Company order, changed ${day(lastLayout.at)}` : customLayout && lastLayout?.action !== 'binder.layout_reset' ? 'Company order' : '', tone: null };
   const lastSetup = db.prepare("SELECT at, action FROM audit_log WHERE action IN ('training_setup.imported', 'training_setup.exported') ORDER BY id DESC LIMIT 1").get() as { at: string; action: string } | undefined;
-  out['/training-setup'] = { text: lastSetup ? `${lastSetup.action === 'training_setup.imported' ? 'Imported' : 'Exported'} ${day(lastSetup.at)}` : 'Not imported or exported yet', tone: null };
+  out['/training-setup'] = { text: lastSetup ? `${lastSetup.action === 'training_setup.imported' ? 'Imported' : 'Exported'} ${day(lastSetup.at)}` : '', tone: null };
   out['/training'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM training_items WHERE active = 1'), 'item')} in use`, tone: null };
   out['/integrations'] = aerostudies(db);
   const published = n(db, "SELECT COUNT(*) n FROM form_templates WHERE status = 'published'");
@@ -60,7 +60,7 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   const notes: string[] = [];
   if (issues) notes.push(`${plural(issues, 'storage issue')} to look at.`);
   if (staged) notes.push(`${plural(staged, 'document')} not yet copied to document storage. They retry automatically.`);
-  if (!settings.twoStepStaff) notes.push('Two-step sign-in is off for staff. Turn it on before real use.');
+  if (!settings.twoStepStaff) notes.push('Two-step sign-in is off');
   if (keyCopies) notes.push(keyCopies);
   out['/settings'] = notes.length
     ? { text: issues ? plural(issues, 'storage issue') : keyCopies ? 'Master key copies to confirm' : !settings.twoStepStaff ? 'Two-step sign-in is off' : `${staged} waiting to copy`, tone: issues || keyCopies ? 'bad' : 'warn', notes }
@@ -68,7 +68,7 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   const chain = auditIntegrity(db, places);
   const lost = chain.ok ? null : lostSealRange(db);
   out['/audit'] = chain.ok
-    ? { text: `Chain verified · ${plural(chain.checked, 'entry', 'entries')}${chain.sealsLost ? ` · seals of entries up to ${chain.sealsLost.upTo} signed off as lost` : ''}`, tone: 'ok' }
+    ? { text: `OK · ${plural(chain.checked, 'entry', 'entries')}${chain.sealsLost ? ` · seals of entries up to ${chain.sealsLost.upTo} signed off as lost` : ''}`, tone: 'ok' }
     : { text: `Chain broken at entry ${chain.brokenAt}`, tone: 'bad', notes: [`The audit log's tamper check fails at entry ${chain.brokenAt}: ${chain.reason ?? 'an entry was changed or removed outside the app.'}`,
       ...(lost && !('why' in lost) ? [`Every entry still matches its hash: only the seals of entries up to ${lost.upTo} fail, as when the audit key that sealed them was lost. If that is what happened, an admin can sign it off on the Audit log page.`] : [])] };
   const backup = backupHealth(db, cfg);

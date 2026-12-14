@@ -30,7 +30,7 @@ test('a phone submission is approved from the queue; sending back needs a note t
   expect(img!.width).toBeLessThanOrEqual(box!.width + 1);
   expect(img!.height).toBeLessThanOrEqual(box!.height + 1);
   // A note typed for one record stays with it: opening another record starts with an empty note.
-  const note = page.getByLabel(/Note with the approval/);
+  const note = page.getByLabel(/^Note to/);
   await note.fill('Only about the first one');
   await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${b.name}`) }).click();
   await expect(page.getByRole('heading', { name: b.name, exact: true })).toBeVisible();
@@ -38,12 +38,12 @@ test('a phone submission is approved from the queue; sending back needs a note t
   await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${a.name}`) }).click();
   await expect(note).toHaveValue('Only about the first one');
   await note.fill('');
-  await page.getByRole('button', { name: 'Approve and file' }).click();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText(`${a.name} approved and filed in Morgan Lavallee's binder.`)).toBeVisible();
 
   await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${b.name}`) }).click();
   // Sending back asks for the reason where the button is, and nothing is sent without one.
-  await page.getByRole('button', { name: 'Send back…' }).click();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const why = page.getByLabel(/Why is it being sent back/);
   await expect(why).toBeFocused();
   await page.getByRole('button', { name: 'Send back with this reason' }).click();
@@ -189,7 +189,7 @@ test('the queue shows what a scanned document says beside what the pilot entered
   await page.getByRole('button', { name: new RegExp(`${(await admin.get<any[]>('/approvals')).find((x) => x.id === r.body.recordId).pilot}.*${it.name}`) }).click();
   const box = page.getByLabel('Read from the document');
   await expect(box).toContainText('Issued / completed: Mar 14, 2026');
-  await expect(box).toContainText('from “Date of examination 2026-03-14”');
+  await expect(box.getByTitle('from “Date of examination 2026-03-14”')).toBeVisible();
   await expect(box).toContainText('Expiry printed: Mar 31, 2027');
   await expect(box).toContainText('Entered as');
   await box.getByRole('button', { name: 'Write a send-back note' }).click();

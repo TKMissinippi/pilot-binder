@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type React from 'react';
 import { navigate } from '../router';
 import { api, type Me } from '../api';
-import { fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
 
 interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; emailApproversQueue: boolean; emailSendersResults: boolean }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
@@ -11,7 +11,7 @@ type Tone = 'warn' | 'bad' | null;
 type K = keyof S;
 /** One setting: a switch, a number with its unit, an hour of the day, or a short list to pick from. */
 type Row =
-  | { kind: 'switch'; k: K; label: string; help?: string }
+  | { kind: 'switch'; k: K; label: string; help?: string; invert?: boolean }
   | { kind: 'number'; k: K; label: string; help?: string; min: number; max: number; unit: string }
   | { kind: 'hour'; k: K; label: string; help?: string }
   | { kind: 'pick'; k: K; label: string; help?: string; options: [number, string][] };
@@ -19,27 +19,28 @@ interface Block { title?: string; rows: Row[] }
 
 // The page is cut by subject, one section on screen at a time (/settings/<id>). To add a setting, add a row to its section.
 const SECTIONS = [
-  { id: 'pilots', label: 'Pilots', about: 'What pilots see and do in their app' },
-  { id: 'signing-in', label: 'Signing in', about: 'Two-step sign-in, passwords and sessions' },
-  { id: 'training', label: 'Training and reminders', about: 'Syncing, early renewal and when reminders go out' },
-  { id: 'backups', label: 'Backups and master key', about: 'When backups run, how long they are kept, the key copies' },
-  { id: 'storage', label: 'Storage and records', about: 'Where documents are stored, and the retention note' },
+  { id: 'pilots', label: 'Pilots', about: '' },
+  { id: 'signing-in', label: 'Signing in', about: '' },
+  { id: 'training', label: 'Training and reminders', about: '' },
+  { id: 'backups', label: 'Backups and master key', about: '' },
+  { id: 'storage', label: 'Storage and records', about: '' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 
 const BLOCKS: Partial<Record<SectionId, Block[]>> = {
   pilots: [{ rows: [
-    { kind: 'switch', k: 'pilotsCurrencyOnly', label: 'Pilots see only how current they are', help: 'They see each item\'s status and dates and their own personal details, and can still send documents and sign forms. They cannot open the documents and records filed in their binder.' },
-    { kind: 'switch', k: 'pilotsCanUpload', label: 'Pilots can send documents from their phone', help: 'Uploads go to the approval queue.' },
-    { kind: 'switch', k: 'pilotsCanEditProfile', label: 'Pilots can edit their personal details', help: 'Date of birth, licence type and single-pilot flying still need approval.' },
+    // The setting is "pilots see only how current they are"; said the other way round, as what pilots can do.
+    { kind: 'switch', k: 'pilotsCurrencyOnly', invert: true, label: 'Pilots can open their filed documents' },
+    { kind: 'switch', k: 'pilotsCanUpload', label: 'Pilots can send documents from their phone' },
+    { kind: 'switch', k: 'pilotsCanEditProfile', label: 'Pilots can edit their personal details', help: 'Date of birth and licence need approval' },
   ] }],
   'signing-in': [
     { title: 'Two-step sign-in', rows: [
-      { kind: 'switch', k: 'twoStepStaff', label: 'Two-step sign-in for staff', help: 'Admins, chief pilots, training captains and auditors.' },
+      { kind: 'switch', k: 'twoStepStaff', label: 'Two-step sign-in for staff' },
       { kind: 'switch', k: 'twoStepPilots', label: 'Two-step sign-in for pilots' },
     ] },
     { title: 'Passwords', rows: [
-      { kind: 'switch', k: 'selfServiceReset', label: 'Let people reset their own password by email', help: 'The link works once, for 30 minutes. Needs email set up. Microsoft sign-ins reset with Microsoft.' },
+      { kind: 'switch', k: 'selfServiceReset', label: 'Let people reset their own password by email' },
       { kind: 'number', k: 'minPasswordLength', label: 'Shortest password', min: 10, max: 128, unit: 'characters' },
       { kind: 'number', k: 'maxFailedAttempts', label: 'Lock after failed sign-ins', min: 3, max: 20, unit: 'tries' },
     ] },
@@ -49,12 +50,12 @@ const BLOCKS: Partial<Record<SectionId, Block[]>> = {
     ] },
   ],
   training: [{ rows: [
-    { kind: 'switch', k: 'autoSync', label: 'Auto-sync training when tags change', help: 'On: assign and archive straight away. Off: preview first, then sync from the binder.' },
-    { kind: 'number', k: 'renewalWindowDays', label: 'Renew early without losing time', help: 'Training renewed this close to its due date keeps its anniversary.', min: 0, max: 365, unit: 'days' },
+    { kind: 'switch', k: 'autoSync', label: 'Update binders when tags change' },
+    { kind: 'number', k: 'renewalWindowDays', label: 'Early renewal keeps the date', min: 0, max: 365, unit: 'days' },
     { kind: 'hour', k: 'reminderHour', label: 'Send reminders at' },
   ] }, { title: 'Approval notices', rows: [
-    { kind: 'switch', k: 'emailApproversQueue', label: 'Email approvers when something new waits for them', help: 'Uploads, signed check forms and personal-detail changes, and forms waiting for a signature. Always shown under Notifications in the app.' },
-    { kind: 'switch', k: 'emailSendersResults', label: 'Email people the result of what they sent in', help: 'Approved, or sent back with the reason. Pilots are told the item and the result only. Always shown in the app.' },
+    { kind: 'switch', k: 'emailApproversQueue', label: 'Email approvers when something new waits for them' },
+    { kind: 'switch', k: 'emailSendersResults', label: 'Email people the result of what they sent in' },
   ] }],
   backups: [{ title: 'Schedule', rows: [
     { kind: 'hour', k: 'backupHour', label: 'Nightly backup at' },
@@ -89,16 +90,14 @@ function KeyCopies({ k, onSaved }: { k: { data: KeyCopiesData | null; error: str
   return (
     <section className="card col">
       <h2>Master key copies</h2>
-      <div className="small">One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Once a year, ask IT to check both copies still match this key: <b>{k.data.fingerprint}</b>.</div>
+      <div className="small">Two copies, kept off the server. Key: <b>{k.data.fingerprint}</b><Help>One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Once a year, ask IT to check both copies still match this key.</Help></div>
       <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">On the server, open PowerShell as administrator, go to the install's app\deploy\windows folder (usually <code>cd C:\PilotBinder\app\deploy\windows</code>), then run <code>.\pb.cmd key-check --key-file &lt;copy&gt;</code> and compare the fingerprint. The copy can be master.key or the file setup downloaded, as it is.</div></details>
       {c ? <div className="small">{stale ? <span style={{ color: 'var(--bad)' }}>Confirmed for an older key. </span> : null}Last confirmed {fmtTime(c.at)} by {c.by}: {c.where} ({c.people}).</div>
         : <div className="small" style={{ color: 'var(--bad)' }}>Not confirmed yet.</div>}
       {err && <div className="flash err">{err}</div>}
       {missing && <div className="flash err">{missing}</div>}
-      <label className="field"><span className="small">Where the copies are</span><input value={whereNow} onChange={(e) => { setWhere(e.target.value); setMissing(null); }} placeholder="Type where they are kept" />
-        <span className="hint">For example: the vault entry "PTR master key", and a sealed envelope in the office safe.</span></label>
-      <label className="field"><span className="small">Who can get to them</span><input value={peopleNow} onChange={(e) => { setPeople(e.target.value); setMissing(null); }} placeholder="Type who can open them" />
-        <span className="hint">For example: the Director of Flight Operations and the IT manager.</span></label>
+      <label className="field"><span className="small">Where the copies are</span><input value={whereNow} onChange={(e) => { setWhere(e.target.value); setMissing(null); }} placeholder='e.g. the vault entry "PTR master key", and a sealed envelope in the office safe' /></label>
+      <label className="field"><span className="small">Who can get to them</span><input value={peopleNow} onChange={(e) => { setPeople(e.target.value); setMissing(null); }} placeholder="e.g. the Director of Flight Operations and the IT manager" /></label>
       <div><button className="btn primary" disabled={busy} onClick={async () => {
         const gap = keyCopiesGap(whereNow, peopleNow);
         if (gap) { setMissing(gap); return; }
@@ -129,14 +128,14 @@ export function Settings({ path }: { me: Me; path: string }) {
   };
   const row = (r: Row) => {
     const text = <span className="set-text"><b>{r.label}</b>{r.help && <span className="small muted">{r.help}</span>}</span>;
-    if (r.kind === 'switch') return <label key={r.k} className="set-row">{text}<input type="checkbox" role="switch" className="switch" checked={!!d[r.k]} disabled={busy} onChange={(e) => save({ [r.k]: e.target.checked } as Partial<S>)} /></label>;
+    if (r.kind === 'switch') return <label key={r.k} className="set-row">{text}<input type="checkbox" role="switch" className="switch" checked={!!d[r.k] !== !!r.invert} disabled={busy} onChange={(e) => save({ [r.k]: e.target.checked !== !!r.invert } as Partial<S>)} /></label>;
     if (r.kind === 'number') return <NumberField key={r.k} text={text} label={r.label} unit={r.unit} min={r.min} max={r.max} value={d[r.k] as number} onSave={(v) => save({ [r.k]: v } as Partial<S>)} />;
     const options: [number, string][] = r.kind === 'hour' ? Array.from({ length: 24 }, (_, h): [number, string] => [h, hourLabel(h)]) : r.options.some(([v]) => v === d[r.k]) ? r.options : [...r.options, [d[r.k] as number, `Every ${d[r.k]} hours`]];
     return <label key={r.k} className="set-row">{text}<select className="set-input" value={d[r.k] as number} disabled={busy} onChange={(e) => save({ [r.k]: Number(e.target.value) } as Partial<S>)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
   };
   return (
     <div className={`settings${picked ? ' in-section' : ''}`}>
-      <div className="set-head"><h1>Admin settings</h1><div className="muted small">Every change is recorded in the audit log.</div></div>
+      <div className="set-head"><h1>Admin settings</h1></div>
       <button className="btn link set-back" onClick={() => navigate('/settings')}>‹ All settings</button>
       <h1 className="set-title">{section.label}</h1>
       <Flash msg={flash} onClose={() => setFlash(null)} />
@@ -147,7 +146,7 @@ export function Settings({ path }: { me: Me; path: string }) {
             const n = notes[x.id];
             return (
               <button key={x.id} className={x.id === section.id ? 'on' : ''} aria-current={x.id === section.id ? 'page' : undefined} onClick={() => navigate(`/settings/${x.id}`)}>
-                <span className="set-text"><b>{x.label}</b><span className={`small ${n ? `set-note ${n.tone}` : 'muted'}`}>{n ? n.text : x.about}</span></span>
+                <span className="set-text"><b>{x.label}</b><span className={`small ${n ? `set-note ${n.tone}` : 'muted'}`}>{n?.text}</span></span>
                 {n && <span className={`dot ${n.tone}`} aria-hidden="true" />}
                 <span className="chev" aria-hidden="true">›</span>
               </button>
@@ -163,14 +162,13 @@ export function Settings({ path }: { me: Me; path: string }) {
           ))}
           {section.id === 'backups' && <>
             <KeyCopies k={k} onSaved={() => setFlash('Saved. The dashboard will remind you to check the copies again in a year.')} />
-            <div className="tiny muted">Backups and restores are run by IT on the server.</div>
           </>}
           {section.id === 'storage' && <>
             <section className="card col">
               <div className="row between"><h2>Document storage</h2>
                 <button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.post('/storage/reconcile')); if (r) { setFlash('Check finished.'); st.reload(); } }}>Check now</button></div>
               {!st.data ? <Loading error={st.error} /> : <>
-                <div className="small">Stored in <b>{st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'}</b>. Connection: {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}.</div>
+                <div className="small">Storage: {st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'} · {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}</div>
                 <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
                 <div className="small">{textLine(st.data.text)}
                   {st.data.text.failed.length > 0 && <> <button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</div>

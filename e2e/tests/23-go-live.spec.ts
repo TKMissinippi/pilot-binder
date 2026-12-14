@@ -12,7 +12,7 @@ test('the go-live checklist says what is missing and records what was done outsi
   // The test install has staff two-step off: it says so in plain words, with a button (not pressed here, as the
   // other tests sign staff in without an authenticator).
   const twoStep = page.locator('[data-item="two-step"]');
-  await expect(twoStep).toContainText('Off. Staff sign in with a password only.');
+  await expect(twoStep.locator('.small').first()).toHaveText('Off');
   await expect(twoStep.getByRole('button', { name: 'Turn it on' })).toBeVisible();
   // IT items carry a message to send them.
   const scan = page.locator('[data-item="virus-scan"]');
@@ -38,7 +38,7 @@ test('the go-live checklist says what is missing and records what was done outsi
   await camera.getByRole('button', { name: 'Undo' }).click();
   await expect(camera).toContainText('Not tried yet.');
   // The scope document for the outside security test downloads with this install's address in it.
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /scope document/ }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download scope' }).click()]);
   const text = fs.readFileSync((await dl.path())!, 'utf8');
   expect(text).toMatch(/penetration test scope/);
   expect(text).not.toContain('{{');

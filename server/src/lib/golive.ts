@@ -32,7 +32,7 @@ export const clearRecord = (db: DB, id: RecordedId) => db.prepare('DELETE FROM s
 
 /** The master key copies: confirmed by one person, then checked by a second, different person, within a year, for this key. */
 export function keyCopiesState(c: KeyCopies | undefined, fingerprint: string, now = Date.now()): { status: Status; detail: string } {
-  if (!c) return { status: 'todo', detail: 'Nobody has confirmed where the two copies of the master key are kept.' };
+  if (!c) return { status: 'todo', detail: 'Not confirmed' };
   if (c.fingerprint !== fingerprint) return { status: 'todo', detail: 'The master key has changed since its copies were confirmed. Store the new key and confirm again.' };
   if (now - Date.parse(c.at) > YEAR) return { status: 'due', detail: `Last checked ${day(c.at)}, over a year ago. Check both copies again.` };
   if (!c.second) return { status: 'todo', detail: `${c.by} confirmed the copies on ${day(c.at)}. A second person still has to check them.` };
@@ -51,7 +51,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     why: 'A stolen password alone must not open every pilot\'s medical and passport.',
     ...(msOnly ? { status: 'done', detail: 'Everyone signs in with their company Microsoft account, which asks for its own second step.' }
       : s.twoStepStaff ? { status: 'done', detail: 'On: admins, chief pilots, training captains and auditors use an authenticator app code as well as their password.' }
-        : { status: 'todo', detail: 'Off. Staff sign in with a password only.' }),
+        : { status: 'todo', detail: 'Off' }),
   });
   const bh = backupHealth(db, cfg);
   const offProblems = bh.problems.filter((p) => p.code.startsWith('offsite'));

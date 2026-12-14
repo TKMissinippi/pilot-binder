@@ -18,7 +18,7 @@ import { goLiveItems, goLiveSummary } from '../lib/golive.js';
 
 /** The master key's stored copies: never confirmed, confirmed for an older key, or not checked for over a year. */
 function keyCopiesNote(c: { at: string; fingerprint: string; by: string; second?: unknown } | undefined, now: string): string | null {
-  if (!c) return 'Nobody has confirmed where the copies of the master key are kept (Admin settings, Master key copies). Without the key, no backup can be read.';
+  if (!c) return 'Master key copies not confirmed';
   if (c.fingerprint !== now) return 'The master key has changed since its copies were confirmed. Store the new key and confirm again (Admin settings, Master key copies).';
   if (Date.now() - Date.parse(c.at) > 366 * 86_400_000) return 'The master key copies were last checked over a year ago. Check them (key-check) and confirm again (Admin settings).';
   if (!c.second) return `${c.by} confirmed the master key copies. A second person (another admin or the chief pilot) still has to check them (Admin tools, Go-live checklist).`;

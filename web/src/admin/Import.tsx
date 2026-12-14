@@ -27,7 +27,7 @@ export function Import() {
   const List = ({ title, xs }: { title: string; xs: string[] }) => xs.length ? <details><summary className="small">{title} ({xs.length})</summary><ul className="small">{xs.slice(0, 300).map((x) => <li key={x}>{x}</li>)}</ul></details> : null;
   return (
     <>
-      <div><h1>Import spreadsheet</h1><div className="muted small">Load pilots and past records from the training master workbook. Nothing changes until you press Apply.</div></div>
+      <h1>Import spreadsheet</h1>
       {err && <div className="flash err">{err}</div>}
       <section className="card col">
         <label className="field"><span>Workbook (.xlsx)</span><input type="file" accept=".xlsx" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} /></label>
@@ -55,7 +55,7 @@ export function Import() {
           <List title="Record problems" xs={p.records.problems} />
           <h3>Apply</h3>
           <label className="check small"><input type="checkbox" checked={opts.items} onChange={(e) => setOpts({ ...opts, items: e.target.checked })} /> Training items and tags</label>
-          <label className="check small"><input type="checkbox" checked={opts.pilots} onChange={(e) => setOpts({ ...opts, pilots: e.target.checked })} /> New pilots (no invites are sent; invite them from Users when ready)</label>
+          <label className="check small"><input type="checkbox" checked={opts.pilots} onChange={(e) => setOpts({ ...opts, pilots: e.target.checked })} /> New pilots (not invited yet)</label>
           <label className="check small"><input type="checkbox" checked={opts.records} onChange={(e) => setOpts({ ...opts, records: e.target.checked })} /> Past records (added as approved history from the spreadsheet)</label>
           <div className="row"><button className="btn primary" disabled={busy || !(opts.items || opts.pilots || opts.records)} onClick={apply}>Apply</button><button className="btn" onClick={() => setP(null)}>Cancel</button></div>
         </section>

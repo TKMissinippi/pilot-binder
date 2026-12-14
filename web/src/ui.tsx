@@ -4,6 +4,12 @@ import { ApiError, type Status } from './api';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const fmt = (d?: string | null) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}` : '—');
 export const fmtTime = (d?: string | null) => (d ? new Date(d).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+/** "Dec 8": a short date, with the year only when it is not this year. Takes a date or a timestamp. */
+export const fmtShort = (d?: string | null) => {
+  if (!d) return '—';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : (() => { const t = new Date(d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
+  return `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}${day.slice(0, 4) === String(new Date().getFullYear()) ? '' : `, ${day.slice(0, 4)}`}`;
+};
 export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const daysText = (n: number | null | undefined) => (n == null ? '' : n === 0 ? 'today' : n > 0 ? `in ${n} day${n === 1 ? '' : 's'}` : `${-n} day${n === -1 ? '' : 's'} ago`);
 
@@ -107,10 +113,26 @@ export function HowWorkedOut({ steps, text }: { steps?: string[]; text?: string 
   if (!list.length) return null;
   return (
     <details className="how">
-      <summary>How was this worked out?</summary>
+      <summary>How?</summary>
       {list.length === 1 ? <div className="small muted">{list[0]}</div> : <ol className="steps">{list.map((s) => <li key={s}>{s}</li>)}</ol>}
     </details>
   );
+}
+
+/** How-to text folded behind a small "?" beside a title or heading, so the page itself stays labels only. */
+export function Help({ children, label = 'Help' }: { children: ReactNode; label?: string }) {
+  return (
+    <details className="help-q">
+      <summary aria-label={label} title={label}>?</summary>
+      <div className="help-pop small">{children}</div>
+    </details>
+  );
+}
+
+/** A button that copies a ready-written message for IT, for steps someone has to do on the server. */
+export function CopyForIt({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return <button className="btn small" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy a message for IT'}</button>;
 }
 
 /** Profile field names as people read them ("dob" is "date of birth"). */

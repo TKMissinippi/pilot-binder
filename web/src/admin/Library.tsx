@@ -82,7 +82,7 @@ export function Library({ me }: { me: Me }) {
   return (
     <>
       <div className="row between">
-        <div><h1>Library</h1><div className="muted small">{view === 'pilots' ? "Open a pilot's binder. Most urgent first." : 'Pick one or more items and see who is valid, who has expired and who has not done them.'}</div></div>
+        <h1>Library</h1>
         {me.can.onboard && view === 'pilots' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard pilot</button>}
       </div>
       <div className="chips no-print" role="group" aria-label="Library view" style={{ margin: '8px 0' }}>
@@ -234,7 +234,9 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
   const [tagIds, setTagIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<SyncChange[] | null>(null);
   const { busy, err, run } = useAction();
-  const need = [!b.name.trim() && 'full name', !b.email.trim() && 'email for the sign-in invite'].filter(Boolean) as string[];
+  const need = [!b.name.trim() && 'name', !b.email.trim() && 'email'].filter(Boolean) as string[];
+  // Empty boxes get a red outline once something has been filled in (not on a fresh dialog).
+  const started = !!(b.name.trim() || b.email.trim() || tagIds.length);
   useEffect(() => {
     // The count shown is always for the tags chosen now: the old count goes as soon as the tags change, and an
     // answer that comes back after a newer choice is dropped.
@@ -253,18 +255,17 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
     <Modal title="Onboard a pilot" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
       <div className="split">
-        <label className="field"><span>Full name</span><input value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>
-        <label className="field"><span>Email for the sign-in invite</span><input type="email" value={b.email} onChange={(e) => setB({ ...b, email: e.target.value })} /></label>
-        <label className="field"><span>Date of birth <span className="hint">sets the medical validity</span></span><input type="date" value={b.dob} onChange={(e) => setB({ ...b, dob: e.target.value })} /></label>
+        <label className="field"><span>Full name</span><input className={started && need.includes('name') ? 'bad' : ''} aria-invalid={started && need.includes('name')} value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>
+        <label className="field"><span>Email</span><input type="email" className={started && need.includes('email') ? 'bad' : ''} aria-invalid={started && need.includes('email')} value={b.email} onChange={(e) => setB({ ...b, email: e.target.value })} /></label>
+        <label className="field"><span>Date of birth</span><input type="date" value={b.dob} onChange={(e) => setB({ ...b, dob: e.target.value })} /></label>
         <label className="field"><span>Licence</span><select value={b.licenceType} onChange={(e) => setB({ ...b, licenceType: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select></label>
         <label className="field"><span>Start date</span><input type="date" value={b.onboardedAt} onChange={(e) => setB({ ...b, onboardedAt: e.target.value })} /></label>
-        <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers <span className="hint">C208B Captains are counted automatically</span></label>
+        <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers</label>
       </div>
       <h3>Tags</h3>
       <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />
-      <div className="small muted">{preview ? `${preview.length} training items will be assigned and show as not done until certificates are approved.` : ''}</div>
-      {need.length > 0 && <div className="small warn-text" data-testid="onboard-missing">To continue, fill in: {need.join(' and ')}.</div>}
-      <div className="row"><button className="btn primary" disabled={busy || need.length > 0} onClick={save}>Create binder and send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="small muted">{preview ? `${preview.length} items to assign` : ''}</div>
+      <div className="row"><button className="btn primary" disabled={busy || need.length > 0} onClick={save}>Create and invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }

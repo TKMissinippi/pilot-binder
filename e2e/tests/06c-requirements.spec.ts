@@ -9,7 +9,7 @@ test('BE20: remove 1300 Differences, add TKS Training, review, save, Undo', asyn
   const items = (b: any) => b.sections.flatMap((s: any) => s.items);
   await page.goto('/requirements');
   await page.getByRole('navigation', { name: 'Tags' }).getByRole('button', { name: /^BE20\s*\d+$/ }).click();
-  await expect(page.getByTestId('scope-title')).toHaveText('BE20 requires 67 items');
+  await expect(page.getByTestId('scope-title')).toHaveText('BE20 · 67 items');
   await page.getByLabel('Search items').fill('1300');
   await page.getByRole('checkbox', { name: 'BE20 requires 1300 Differences' }).uncheck();
   await page.getByRole('button', { name: /^Not required/ }).click();
@@ -21,7 +21,7 @@ test('BE20: remove 1300 Differences, add TKS Training, review, save, Undo', asyn
   await expect(dlg.getByTestId('review-item')).toHaveCount(2);
   await expect(dlg.getByTestId('review-item').filter({ hasText: '1300 Differences' })).toContainText('Alex Gauthier');
   await expect(dlg.getByTestId('review-item').filter({ hasText: 'TKS Training' })).toContainText(/Alex Gauthier: (will show Not done|already on file)/);
-  await expect(dlg).toContainText('Nothing is deleted.');
+  await expect(dlg).toContainText('Nothing is deleted');
   await dlg.getByRole('button', { name: /^Save and re-sync \d+ pilots?$/ }).click();
   await expect(page.getByText(/Saved\. \d+ pilots? re-synced\. No records were deleted\./)).toBeVisible();
   const after = await api.get<any>(`/pilots/${alex.id}`);

@@ -128,8 +128,9 @@ export function makeApprovalNotices(db: DB, policy: Policy, publicUrl?: string) 
       for (const r of recs) {
         const ctx = { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } };
         if (!policy.can(a, 'record.approve', ctx)) continue;
-        const how = r.form_submission_id ? 'signed check form' : r.source === 'paper' ? 'from the paper binder' : `sent by ${r.sender}`;
-        add(a.id, `${r.pilot}: ${r.item} (${how})`);
+        // Who sent it, only when it is not the pilot the record is about (said once).
+        const how = r.form_submission_id ? 'signed check form' : r.source === 'paper' ? 'from the paper binder' : r.sender === r.pilot ? null : `sent by ${r.sender}`;
+        add(a.id, `${r.pilot}: ${r.item}${how ? ` (${how})` : ''}`);
       }
       for (const c of profs) if (a.id !== c.requested_by && policy.can(a, 'pilot.approveProfile')) add(a.id, `${c.pilot}: change to ${fieldLabel(c.field)}`);
     }
@@ -138,7 +139,7 @@ export function makeApprovalNotices(db: DB, policy: Policy, publicUrl?: string) 
     for (const [id, lines] of per) {
       const subject = lines.length === 1 ? `Waiting for your approval: ${lines[0]}` : `${lines.length} new items waiting for your approval`;
       const shown = lines.slice(0, 20);
-      const body = [lines.length === 1 ? 'New in the approval queue:' : `New in the approval queue (${lines.length}):`, ...shown.map((l) => `• ${l}`),
+      const body = [...shown.map((l) => `• ${l}`),
         ...(lines.length > shown.length ? [`…and ${lines.length - shown.length} more.`] : [])].join('\n');
       tell(userOf(id), `queue:${stamp}`, subject.slice(0, 160), body, email, '/approvals');
     }

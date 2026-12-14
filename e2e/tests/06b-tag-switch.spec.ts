@@ -25,10 +25,10 @@ test('switch a King Air captain to C550 Garmin F/O without losing anything they 
   // Only C550 Garmin F/O was picked, so that is the one position now.
   const pv = dlg.getByTestId('switch-preview');
   await expect(pv).toContainText('BE20 Captain → C550 Garmin F/O');
-  await expect(dlg.getByTestId('stays')).toContainText('Stays required (50)');
+  await expect(dlg.getByTestId('stays')).toContainText('Stays: 50');
   await expect(dlg.getByRole('heading', { name: 'New for C550 Garmin F/O (16)' })).toBeVisible();
   await expect(dlg.getByRole('heading', { name: 'No longer required (17)' })).toBeVisible();
-  await expect(pv).toContainText('Kept in the binder under Archive. Nothing is deleted.');
+  await expect(pv).toContainText('Kept in Archive');
   await dlg.screenshot({ path: '.state/tag-switch-preview.png' });
   await dlg.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.getByText(/50 items stay, 16 new for C550 Garmin F\/O.*17 no longer required and kept on file/)).toBeVisible();

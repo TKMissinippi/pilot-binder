@@ -155,7 +155,7 @@ function Flip({ book }: { book: Book }) {
         </div>
         <div className="row" style={{ gap: 8 }}>
           {openDoc && <DocLink className="btn small" href={docUrl(openDoc.id, false)}>Open this document on its own</DocLink>}
-          <span className="tiny muted">Arrow keys, swipe or the page edges turn the pages</span>
+          <span className="tiny muted hide-touch">Arrow keys, swipe or the page edges turn the pages</span>
         </div>
       </div>
       <div className="book-body">
@@ -294,7 +294,7 @@ function Cover({ book }: { book: Book }) {
           <div><StatusBadge s={book.overall} label={book.overall === 'current' ? 'All current' : undefined} /></div>
           <div className="small">{countLine(book.counts) || 'No training assigned yet.'}</div>
         </div>
-        {book.status === 'offboarded' && <div className="small muted">This binder is frozen and kept read-only for audits.</div>}
+        {book.status === 'offboarded' && <span className="badge b-on_file">Archived · read only</span>}
       </div>
     </article>
   );

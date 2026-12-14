@@ -6,7 +6,7 @@ test('a new training item shows who will get it, assigns on save, and archives w
   const name = uniq('Caravan icing refresher');
   const c208 = (await api.get<any[]>('/pilots')).filter((p) => p.effectiveTags.includes('C208B')).map((p) => p.name).sort();
   await page.goto('/training');
-  await page.getByRole('button', { name: 'New licence, certificate or training item' }).click();
+  await page.getByRole('button', { name: 'New item' }).click();
   const dlg = page.getByRole('dialog', { name: 'New licence, certificate or training item' });
   await dlg.getByLabel('Name', { exact: true }).fill(name);
   await dlg.getByRole('combobox', { name: /Validity rule/ }).selectOption({ label: '24 months, to the end of the month' });
@@ -60,7 +60,7 @@ test('the training list says who really gets an item with no tags', async ({ bro
 test('choose essential certificates: the CARs suggestion ticks licence and medical, not workplace courses', async ({ browser }) => {
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/training');
-  await expect(page.getByText(/items are essential certificates/)).toBeVisible();
+  await expect(page.getByText(/ essential$/)).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Essential certificate' })).toBeVisible();
   await page.getByRole('button', { name: 'Choose essential certificates' }).click();
   const dlg = page.getByRole('dialog', { name: 'Choose essential certificates' });
@@ -81,7 +81,7 @@ test('licences, certificates and training: a kind fills in the defaults, the des
   await page.goto('/training');
   await expect(page.getByRole('heading', { name: 'Licences, certificates and training' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Kind' })).toBeVisible();
-  await page.getByRole('button', { name: 'New licence, certificate or training item' }).click();
+  await page.getByRole('button', { name: 'New item' }).click();
   const dlg = page.getByRole('dialog', { name: 'New licence, certificate or training item' });
   await dlg.getByLabel('Name', { exact: true }).fill(name);
   await dlg.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Licence or permit' });

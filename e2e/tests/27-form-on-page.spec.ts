@@ -99,7 +99,7 @@ test('fill an official form on the page, Validate shows what to fix, then it goe
 
   // Everything checks out: Validate signs it and sends it for approval at once.
   await page.getByRole('button', { name: 'Validate', exact: true }).click();
-  await expect(page.locator('.flash.ok')).toContainText('in the approval queue');
+  await expect(page.locator('.flash.ok')).toContainText('Waiting for approval');
 
   const q = await (await signIn(CHIEF)).get<any[]>('/approvals');
   const rec = q.find((r) => r.pilot_id === pid && r.item_id === item.itemId && r.form_submission_id);

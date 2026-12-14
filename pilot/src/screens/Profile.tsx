@@ -84,7 +84,6 @@ export function ProfileScreen({ me, onSignOut }: { me: Me; onSignOut: () => void
               )}
             </label>
           ))}
-          <p className="muted small">Date of birth and licence type affect your medical expiry, so the office approves those changes first.</p>
           <div className="row">
             <button className="btn primary grow" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
             <button type="button" className="btn" onClick={() => setEdit(null)} disabled={busy}>Cancel</button>

@@ -44,7 +44,7 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   await page.screenshot({ path: shot('2-dashboard-one-line'), fullPage: true });
   await line.click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.getByLabel('Only what needs action')).toBeChecked();
+  await expect(page.getByLabel('To do only')).toBeChecked();
 
   // Library: the same count under the pilot's name.
   await go(page, '/library');
@@ -77,7 +77,7 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   await expect(phone.getByTestId('overall')).toBeVisible({ timeout: 15_000 });
   await expect(phone.getByTestId('progress')).toContainText(`0 of ${b.progress.total} on file`);
   await expect(phone.getByRole('heading', { name: /^You send these/ })).toBeVisible();
-  await expect(phone.getByText('The office or your training captain does these')).toBeVisible();
+  await expect(phone.getByText('The office does these')).toBeVisible();
   // Folded: the office's items are there, but not in the way.
   const office = (await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.by === 'office' && i.status === 'missing');
   await expect(phone.getByRole('button', { name: new RegExp(office.name) })).toBeHidden();

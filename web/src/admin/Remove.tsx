@@ -27,14 +27,13 @@ export function RemoveModal({ kind, id, name, archive, isAdmin, onClose, onArchi
     <Modal title={title} onClose={onClose}>
       {archive && (
         <>
-          <p className="small" style={{ margin: 0 }}>Would you like {name} archived or permanently deleted?</p>
           <div className="col" role="radiogroup" aria-label="Archive or permanently delete" style={{ gap: 8 }}>
             <Choice on={pick === 'archive'} onPick={() => setPick('archive')} title="Archive (recommended)"
               text={'pilotId' in archive
-                ? 'Turns off their sign-in and freezes their binder, kept read-only for Transport Canada audits. You can reinstate them later.'
-                : 'Turns off their sign-in. Everything they entered or approved stays. You can turn them back on later.'} />
+                ? 'Sign-in off. Binder kept for audits.'
+                : 'Sign-in off. Everything they did stays.'} />
             <Choice on={pick === 'delete'} onPick={() => setPick('delete')} title="Permanently delete" danger
-              text={isAdmin ? 'Deletes them for good. Needs your password, and is only allowed once nothing Transport Canada could ask for would be lost.' : 'Only an admin can permanently delete someone.'} />
+              text={isAdmin ? "Can't be undone. Needs your password." : 'Only an admin can permanently delete someone.'} />
           </div>
         </>
       )}

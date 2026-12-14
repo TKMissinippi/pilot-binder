@@ -2,7 +2,7 @@
 // IT here when it finishes; it is also the first place to look when something seems wrong.
 import { useState } from 'react';
 import { api } from '../api';
-import { fmtTime, Loading, useAction, useLoad } from '../ui';
+import { CopyForIt, fmtTime, Loading, useAction, useLoad } from '../ui';
 
 interface Check { id: string; label: string; status: 'ok' | 'warn' | 'fail' | 'off'; detail: string; fix?: string }
 interface Report { at: string; deep: boolean; beta?: boolean; company: string | null; checks: Check[] }
@@ -17,7 +17,7 @@ export function Health() {
   return (
     <>
       <div className="row between">
-        <div><h1>Server health</h1><div className="muted small">Each line is a real test run now on the server{r.data?.deep ? (r.data.beta ? ', including writing to the backup folder' : ', including writing to SharePoint and the backup folders and asking Microsoft') : ''}.</div></div>
+        <h1>Server health</h1>
         <div className="row"><button className="btn" disabled={!r.data} onClick={() => { setDeep(true); r.reload(); }}>Run the checks again</button></div>
       </div>
       {!r.data ? <Loading error={r.error}>Running the checks (up to a minute)…</Loading> : <>
@@ -27,7 +27,9 @@ export function Health() {
           {r.data.checks.map((c) => (
             <div key={c.id} className="health-row" data-status={c.status}>
               <span className={`health-icon ${c.status}`} aria-label={c.status}>{ICON[c.status]}</span>
-              <div className="grow"><b>{c.label}</b><div className="small">{c.detail}</div>{c.fix && c.status !== 'ok' && <div className="small muted">What to do: {c.fix}</div>}
+              <div className="grow">{c.status === 'ok'
+                ? <details className="health-ok"><summary><b>{c.label}</b></summary><div className="small">{c.detail}</div></details>
+                : <><b>{c.label}</b><div className="small">{c.detail}</div></>}{c.fix && c.status !== 'ok' && <div className="small muted">What to do: {c.fix}</div>}
                 {c.id === 'email' && c.status !== 'off' && <div className="row" style={{ marginTop: 6 }}><button className="btn small" disabled={busy} onClick={async () => { const t = await run(() => api.post<{ ok: boolean; detail: string; to: string }>('/admin/health/mail-test')); if (t) { setMail(t); r.reload(); } }}>Send a test email to me</button>
                   {mail && <span className={`small ${mail.ok ? 'ok-text' : 'warn-text'}`}>{mail.ok ? `Sent to ${mail.to}.` : mail.detail}</span>}</div>}
               </div>
@@ -35,7 +37,7 @@ export function Health() {
           ))}
         </section>
         {err && <div className="flash err">{err}</div>}
-        {!r.data.beta && <div className="tiny muted">To change the server's settings (certificate, Microsoft 365, email, backups), IT runs the setup again on the server: Start menu, "PTR setup", or <code>.\pb.cmd reconfigure</code>.</div>}
+        {!r.data.beta && <div><CopyForIt text={'Please change a PTR server setting for me (certificate, Microsoft 365, email or backups). On the server, run the setup again: Start menu, "PTR setup", or .\\pb.cmd reconfigure.'} /></div>}
       </>}
     </>
   );

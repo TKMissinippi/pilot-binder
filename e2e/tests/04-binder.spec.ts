@@ -15,18 +15,18 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await page.getByRole('button', { name: 'Onboard pilot' }).click();
   const dlg = page.getByRole('dialog', { name: 'Onboard a pilot' });
   await dlg.getByLabel('Full name').fill(name);
-  await dlg.getByLabel('Email for the sign-in invite').fill(email);
+  await dlg.getByLabel('Email', { exact: true }).fill(email);
   await dlg.getByLabel(/Date of birth/).fill('1990-05-20');
   await dlg.getByRole('button', { name: 'BE20', exact: true }).click();
   await dlg.getByRole('button', { name: 'Captain', exact: true }).click();
-  await expect(dlg.getByText(/\d+ training items will be assigned/)).toBeVisible();
-  const planned = Number((await dlg.getByText(/\d+ training items will be assigned/).textContent())!.match(/(\d+)/)![1]);
+  await expect(dlg.getByText(/\d+ items to assign/)).toBeVisible();
+  const planned = Number((await dlg.getByText(/\d+ items to assign/).textContent())!.match(/(\d+)/)![1]);
   expect(planned).toBeGreaterThan(5);
-  await dlg.getByRole('button', { name: 'Create binder and send invite' }).click();
+  await dlg.getByRole('button', { name: 'Create and invite' }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
   await expect(page.getByRole('status')).toContainText(`${planned} training items assigned`);
   await expect(page.getByRole('status')).toContainText('/welcome#');
-  await expect(page.getByText(/BE20 Captain \(from BE20 \+ Captain\)/)).toBeVisible();
+  await expect(page.getByText(/BE20 Captain · /)).toBeVisible();
   const pid = Number(page.url().match(/pilots\/(\d+)/)![1]);
   const binder = await api.get(`/pilots/${pid}`);
   const items = binder.sections.flatMap((s: any) => s.items);
@@ -42,7 +42,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const rec = page.getByRole('dialog', { name: `Add record: ${item.name}` });
   await rec.getByLabel('Date completed').fill('2026-03-15');
   await expect(rec.getByText(/New expiry: /)).toBeVisible();
-  await rec.getByLabel(/Certificate or document/).setInputFiles({ name: 'cert.pdf', mimeType: 'application/pdf', buffer: tinyPdf('Recurrent cert') });
+  await rec.getByLabel('Document', { exact: true }).setInputFiles({ name: 'cert.pdf', mimeType: 'application/pdf', buffer: tinyPdf('Recurrent cert') });
   await rec.getByRole('button', { name: 'Save for approval' }).click();
   await expect(page.getByText(`${item.name} saved. Someone else must approve it before it counts.`)).toBeVisible();
   await expect(row).toContainText('1 waiting for approval');
@@ -55,7 +55,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await chief.page.goto('/approvals');
   await chief.page.getByRole('button', { name: new RegExp(`${name}.*${item.name}`) }).click();
   await expect(chief.page.locator('iframe.doc')).toBeVisible();
-  await chief.page.getByRole('button', { name: 'Approve and file' }).click();
+  await chief.page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(chief.page.getByText(`${item.name} approved and filed in ${name}'s binder.`)).toBeVisible();
   expect(chief.errors).toEqual([]);
 
@@ -78,7 +78,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const tags = page.getByRole('dialog', { name: 'Edit tags' });
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
   await expect(tags.getByRole('heading', { name: /^New for .+ \([1-9]\d*\)/ })).toBeVisible();
-  await expect(tags.getByTestId('stays')).toContainText(`Stays required (${planned})`);
+  await expect(tags.getByTestId('stays')).toContainText(`Stays: ${planned}`);
   await tags.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toBeVisible();
   const withMedevac = (await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active').length;
@@ -86,7 +86,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await page.getByRole('button', { name: 'Edit tags' }).click();
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
   await expect(tags.getByRole('heading', { name: /^No longer required \([1-9]\d*\)/ })).toBeVisible();
-  await expect(tags).toContainText('Kept in the binder under Archive. Nothing is deleted.');
+  await expect(tags).toContainText('Kept in Archive');
   await tags.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toHaveCount(0);
   expect((await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active')).toHaveLength(planned);
@@ -106,11 +106,10 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   expect((await pilot.get('/my/binder')).items.length).toBe(planned);
   await page.getByRole('button', { name: 'Remove…' }).click();
   const off = page.getByRole('dialog', { name: `Remove ${name}` });
-  await expect(off).toContainText(`Would you like ${name} archived or permanently deleted?`);
   await off.getByRole('radio', { name: /Archive \(recommended\)/ }).click();
   await off.getByLabel('Reason').fill('Resigned');
   await off.getByRole('button', { name: `Archive ${name}` }).click();
-  await expect(page.getByText('This binder is frozen and kept read-only for audits.')).toBeVisible();
+  await expect(page.getByText('Archived · read only')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add record' })).toHaveCount(0);
   expect((await pilot.call('GET', '/my/binder')).status).toBe(401);
   expect((await (await anon()).call('POST', '/auth/signin', { email, password: 'Pilot passphrase 2026!' })).status).toBe(401);

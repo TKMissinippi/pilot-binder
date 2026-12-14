@@ -71,7 +71,7 @@ test('download a form as a PDF, fill it in and sign it in another app, import it
   await expect(page.getByLabel('Passed', { exact: true })).toBeChecked();
   await shot(page, '2-imported');
   await page.getByRole('button', { name: 'Validate', exact: true }).click();
-  await expect(page.getByTestId('check-done')).toContainText('Signed and locked');
+  await expect(page.getByTestId('check-done')).toContainText('Signed. Waiting for approval.');
   await shot(page, '3-filed');
 
   const after = (await chief.get<any[]>('/approvals')).filter((r) => r.pilot_id === pid && r.item_id === item.itemId && r.form_submission_id);

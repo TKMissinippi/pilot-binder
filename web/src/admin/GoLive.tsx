@@ -22,7 +22,7 @@ export function GoLive() {
   const saved = (msg: string) => { setFlash(msg); d.reload(); };
   return (
     <>
-      <div><h1>Go-live checklist</h1><div className="muted small">What must be in place before real pilot records go in. Items marked <b>IT</b> need someone on the server: copy the message for them.</div></div>
+      <h1>Go-live checklist</h1>
       <div className={`flash ${summary.readyForRealRecords ? 'ok' : 'warn'}`} role="status">
         {summary.readyForRealRecords ? 'Everything is done. The binder is ready for real pilot records.' : `${summary.done} of ${summary.total} done.`}
         <span className="tiny"> Version {d.data.version} installed.</span>
@@ -49,7 +49,7 @@ function Row({ i, data, onSaved }: { i: Item; data: Data; onSaved: (msg: string)
       <div className="grow col" style={{ gap: 6 }}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><b>{i.label}</b>{i.who === 'it' && <span className="badge">IT</span>}<span className="tiny muted">{WORD[i.status]}</span></div>
         <div className="small">{i.detail}</div>
-        {i.status !== 'done' && i.status !== 'na' && <div className="small muted">{i.group.startsWith('Try') ? 'How' : 'Why'}: {i.why}</div>}
+        {i.status !== 'done' && i.status !== 'na' && <details><summary className="small">{i.group.startsWith('Try') ? 'How' : 'Why'}</summary><div className="small muted" style={{ marginTop: 4 }}>{i.why}</div></details>}
         {i.steps && i.status !== 'done' && <details><summary className="small">How to do it</summary><ol className="small" style={{ margin: '6px 0 0', paddingLeft: 20, display: 'grid', gap: 4 }}>{i.steps.map((s, n) => <li key={n}>{s}</li>)}</ol></details>}
         {i.askIt && i.status !== 'done' && i.status !== 'na' && <div className="row" style={{ gap: 8 }}>
           <button className="btn small" onClick={async () => { try { await navigator.clipboard.writeText(i.askIt!); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy a message for IT'}</button>
@@ -57,7 +57,7 @@ function Row({ i, data, onSaved }: { i: Item; data: Data; onSaved: (msg: string)
         </div>}
         {i.id === 'two-step' && i.status === 'todo' && data.canRecord && <div><button className="btn small primary" disabled={busy} onClick={async () => { if (await run(() => api.patch('/settings', { twoStepStaff: true }))) onSaved('Two-step sign-in is on. Each staff member sets up an authenticator app at their next sign-in.'); }}>Turn it on</button></div>}
         {i.kind === 'key' && <KeyCheck k={data.key} canRecord={data.canRecord} onSaved={onSaved} />}
-        {i.id === 'pentest' && data.canRecord && <div><a className="btn small" href="/api/go-live/pentest-scope" download>Download the scope document for the testers</a></div>}
+        {i.id === 'pentest' && data.canRecord && <div><a className="btn small" href="/api/go-live/pentest-scope" download>Download scope</a></div>}
         {i.kind === 'record' && data.canRecord && (open
           ? <RecordForm i={i} onDone={(m) => { setOpen(false); onSaved(m); }} onCancel={() => setOpen(false)} />
           : <div className="row" style={{ gap: 8 }}>
@@ -108,7 +108,7 @@ function KeyCheck({ k, canRecord, onSaved }: { k: KeyInfo; canRecord: boolean; o
     <div className="col" style={{ gap: 6 }}>
       <div className="small">This server's key fingerprint: <b>{k.fingerprint}</b>. A stored copy must show the same.</div>
       {c && <div className="small">Copies: {c.where} ({c.people}). Confirmed by {c.by}, {fmtTime(c.at)}{c.second ? `; checked by ${c.second.by}, ${fmtTime(c.second.at)}` : ''}.</div>}
-      {!c && canRecord && <div><a className="btn small primary" href="/settings/backups">Confirm the copies in Admin settings</a></div>}
+      {!c && canRecord && <div><a className="btn small primary" href="/settings/backups">Confirm copies</a></div>}
       {k.canBeSecond && <div><button className="btn small primary" disabled={busy} onClick={async () => { if (await run(() => api.post('/key-copies/second'))) onSaved('Thank you. The master key copies are now checked by two people.'); }}>I am the second person: I checked them</button></div>}
       {err && <div className="flash err">{err}</div>}
     </div>

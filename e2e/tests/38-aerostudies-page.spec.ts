@@ -94,7 +94,7 @@ test('the AeroStudies page: needs-you list, course plans saved in one go, people
 
   // Automatic actions: the two switches.
   await page.goto('/integrations/automatic');
-  await page.getByRole('switch', { name: 'File the certificate without a check' }).click();
+  await page.getByRole('switch', { name: 'File without a second check' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/settings', body: { autoApprove: true } });
 
   // What came in: the waiting one first, left out.

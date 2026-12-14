@@ -105,10 +105,10 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
         <section className="card">
           <b>Your signature: {sub.pilot}</b>
           <Pad ref={pad} />
-          <p className="muted small" style={{ margin: 0 }}>By signing you confirm you have read the form above. Your signature and the time are kept with it.</p>
+          <p className="muted small" style={{ margin: 0 }}>Signing confirms you read the form.</p>
           <button className="btn primary block big" disabled={busy} onClick={() => void sign()}>{busy ? 'Signing…' : step === sub.steps.length - 1 ? 'Sign' : `Sign and send to ${sub.steps[step + 1].name}`}</button>
           {sub.canSendBack && (back == null
-            ? <button className="btn block" disabled={busy} onClick={() => setBack('')}>Something is wrong: send it back</button>
+            ? <button className="btn block" disabled={busy} onClick={() => setBack('')}>Send back</button>
             : <>
               <label className="field"><span>What is wrong</span><textarea value={back} maxLength={500} onChange={(e) => setBack(e.target.value)} /></label>
               <div className="row"><button className="btn danger grow" disabled={busy} onClick={() => void sendBack()}>Send back to {sub.steps[step - 1].name}</button><button className="btn" onClick={() => setBack(null)}>Cancel</button></div>

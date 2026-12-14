@@ -31,7 +31,7 @@ export const needsYou = (e: Sent, done = doneKeys()) => e.result === 'sent_back'
 
 /** One line under the item's name: where it stands, in a few words. */
 export function sentLine(e: Sent) {
-  if (e.result === 'waiting') return `Sent ${dayText(e.sentAt)}. Someone in the office is checking it.`;
+  if (e.result === 'waiting') return `Sent ${dayText(e.sentAt)} · being checked`;
   const who = e.decidedBy ? ` by ${e.decidedBy}` : '';
   if (e.result === 'approved') return `Approved ${dayText(e.decidedAt ?? e.sentAt)}${who}`;
   return `Sent back ${dayText(e.decidedAt ?? e.sentAt)}${who}`;
@@ -52,9 +52,9 @@ export function SentRow({ e, selected }: { e: Sent; selected?: boolean }) {
   );
 }
 
-const GROUPS: { id: string; title: string; note: string; folded?: boolean; test: (e: Sent, done: string[]) => boolean }[] = [
-  { id: 'needs', title: 'Sent back: needs you', note: 'These were not filed. Read why, fix it and send it again.', test: (e, d) => needsYou(e, d) },
-  { id: 'waiting', title: 'Waiting for approval', note: 'Nothing for you to do. You get the result here as soon as someone has checked it.', test: (e) => e.result === 'waiting' },
+const GROUPS: { id: string; title: string; note?: string; folded?: boolean; test: (e: Sent, done: string[]) => boolean }[] = [
+  { id: 'needs', title: 'Sent back', test: (e, d) => needsYou(e, d) },
+  { id: 'waiting', title: 'Waiting for approval', test: (e) => e.result === 'waiting' },
   { id: 'approved', title: 'Approved', note: 'Filed in your binder in the last 90 days.', test: (e) => e.result === 'approved' },
   { id: 'earlier', title: 'Sent back earlier', folded: true, note: 'Already dealt with: sent again, or nothing more was needed.', test: (e) => e.result === 'sent_back' },
 ];
@@ -66,7 +66,7 @@ export function SentScreen({ sent, selected, embedded }: { sent: Sent[] | null; 
     <div className="screen">
       <Header title="Sent for approval" back={embedded ? undefined : () => navigate('/')} />
       {!sent ? <p className="muted center">The results show here when you are connected.</p> : !sent.length ? (
-        <p className="muted center" data-testid="sent-empty">Nothing sent yet. When you scan and send a document, you can follow it here until it is approved.</p>
+        <p className="muted center" data-testid="sent-empty">Nothing sent</p>
       ) : GROUPS.map((g) => {
         const list = sent.filter((e) => !shown.has(e.key) && g.test(e, done));
         list.forEach((e) => shown.add(e.key));
@@ -76,7 +76,7 @@ export function SentScreen({ sent, selected, embedded }: { sent: Sent[] | null; 
         return (
           <Wrap key={g.id} className="group" data-testid={`sent-${g.id}`} {...(g.folded && list.some((e) => e.key === selected) ? { open: true } : {})}>
             {g.folded ? <summary>{title}</summary> : title}
-            <p className="group-note">{g.note}</p>
+            {g.note && <p className="group-note">{g.note}</p>}
             <ul className="list">{list.map((e) => <li key={e.key}><SentRow e={e} selected={selected === e.key} /></li>)}</ul>
           </Wrap>
         );
@@ -118,7 +118,7 @@ export function SentDetail({ sent, binder, id, embedded, onChange }: { sent: Sen
         </section>
       )}
       {e.result === 'approved' && e.note && <p className="item-description" data-testid="sent-note">Note from {e.decidedBy ?? 'the office'}: {e.note}</p>}
-      {e.result === 'approved' && e.replaced && <p className="muted small">A newer one has been filed since, so this one is kept as history.</p>}
+      {e.result === 'approved' && e.replaced && <p className="muted small">Replaced by a newer one</p>}
       <ol className="sent-steps" aria-label="What happened">
         <li className="s-done"><b>You sent it</b><span>{fmtWhen(e.sentAt)}{e.completedOn ? ` · dated ${fmt(e.completedOn)}` : ''}</span></li>
         {e.result === 'waiting'
@@ -130,7 +130,7 @@ export function SentDetail({ sent, binder, id, embedded, onChange }: { sent: Sen
       </ol>
       {open && again && <button className="btn primary block big" onClick={() => navigate(`/scan?item=${e.itemId}`)}>Scan and send it again</button>}
       {open && e.kind === 'detail' && <button className="btn primary block big" onClick={() => navigate('/me')}>Open My info</button>}
-      {e.itemId != null && binder.items.some((i) => i.itemId === e.itemId) && <button className="btn block" onClick={() => navigate(`/item/${e.itemId}`)}>See this item in your binder</button>}
+      {e.itemId != null && binder.items.some((i) => i.itemId === e.itemId) && <button className="btn block" onClick={() => navigate(`/item/${e.itemId}`)}>Open item</button>}
       {open && <button className="btn ghost block" onClick={() => { markDone(e.key); bump((n) => n + 1); onChange?.(); }}>Nothing more to send</button>}
     </div>
   );
