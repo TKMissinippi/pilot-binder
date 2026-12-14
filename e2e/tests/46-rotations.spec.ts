@@ -77,6 +77,43 @@ test('import a month, book a flight in, see what is left to book', async ({ brow
   expect(errors).toEqual([]);
 });
 
+test('fly in a whole group, add someone mid-month and fill their days', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  const month = today(330).slice(0, 7);
+  const jets = uniq('CITATION 550').toUpperCase();
+  const jet = uniq('Jet Captain');
+  const extra = uniq('Extra Jet');
+  await page.goto('/rotations');
+  await page.getByTestId('rot-import').click();
+  await page.getByTestId('rot-file').setInputFiles({ name: 'schedule.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await schedule(month, [jets, [jet, 8, 15, '550']]) });
+  await page.getByTestId('rot-apply').click();
+  await expect(page.getByText(/Imported .*: 1 people/)).toBeVisible();
+  await expect(page.getByTestId('rot-row').filter({ hasText: jet })).toHaveCount(0); // jets aren't flown in yet
+
+  // Tick the whole jets group.
+  await page.getByTestId('rot-flyin').click();
+  await page.getByRole('button', { name: `All in ${jets}` }).click();
+  await page.getByLabel(`${jet} flies from`).fill('YVR');
+  await page.getByTestId('rot-fly-save').click();
+  await expect(page.getByTestId('rot-row').filter({ hasText: jet })).toHaveCount(2);
+  await expect(page.getByTestId('rot-row').filter({ hasText: jet }).first()).toContainText('YVR → YWG');
+
+  // Extra flying mid-month: add someone to the jets and fill a week in one go.
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await page.getByTestId('rot-add-person').click();
+  await page.getByTestId('rot-add-name').fill(extra);
+  await page.getByTestId('rot-add-group').fill(jets);
+  await page.getByTestId('rot-add-save').click();
+  await page.getByRole('button', { name: new RegExp(`^${extra}, .* 20: nothing$`) }).click();
+  await page.getByTestId('rot-day-to').selectOption(`${month}-24`);
+  await page.getByRole('button', { name: '550', exact: true }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`^${extra}, .*: 550`) })).toHaveCount(5);
+  await page.getByRole('button', { name: 'Flights', exact: true }).click();
+  await page.getByRole('button', { name: /^All/ }).click();
+  await expect(page.getByTestId('rot-row').filter({ hasText: extra })).toHaveCount(2); // in the jets group, so flown in
+  expect(errors).toEqual([]);
+});
+
 test('a chief pilot has no Rotations page', async ({ browser }) => {
   const { page, api } = await pageAs(browser, CHIEF);
   await page.goto('/');

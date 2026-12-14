@@ -953,15 +953,20 @@ details.fold > summary .btn { white-space: nowrap; }
 .rot-code { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; border: 1px solid rgba(0,0,0,.08); }
 .rot-grid-card { padding: 0; overflow: hidden; }
 .rot-grid-wrap { overflow-x: auto; }
-table.rot-grid { border-collapse: collapse; font-size: 11px; }
+table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-grid th, .rot-grid td { border: 1px solid var(--soft); padding: 0; text-align: center; }
 .rot-grid thead th { font-weight: 600; color: var(--muted); padding: 4px 0; min-width: 34px; background: #fff; }
 .rot-grid th.today, .rot-grid td.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .rot-grid .rot-name { position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; padding: 0 10px; white-space: nowrap; font-size: 13px; font-weight: 500; min-width: 160px; }
 .rot-grid .rot-name .btn.link { color: var(--ink); font-size: 13px; }
 .rot-group th, .rot-group td { background: var(--soft) !important; font-size: 11px; font-weight: 700; color: var(--muted); padding: 6px 10px; text-transform: uppercase; }
-.rot-cell { position: relative; width: 34px; height: 30px; border: 0; background: none; font-size: 10px; font-weight: 700; cursor: pointer; padding: 0; color: var(--ink); }
-.rot-plane { position: absolute; top: 1px; right: 1px; font-style: normal; font-size: 11px; line-height: 1; }
+.rot-cell { position: relative; width: 100%; min-width: 34px; height: 30px; border: 0; background: none; font-size: 10px; font-weight: 700; cursor: pointer; padding: 0; color: var(--ink); }
+.rot-plane { position: absolute; top: -1px; right: -1px; width: 15px; height: 15px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); font-style: normal; font-size: 10px; line-height: 15px; text-align: center; }
+.rot-travel { display: flex; flex-direction: column; align-items: center; justify-content: center; position: absolute; inset: 2px; border-radius: 4px; font-size: 9px; font-weight: 700; line-height: 1.1; border: 1.5px dashed currentColor; }
+.rot-travel.missing { color: var(--bad); background: #FDECEC; }
+.rot-travel.late { color: #9A5B00; background: #FFF4DC; }
+.rot-travel.booked, .rot-travel.not_needed { color: var(--ok); background: #E8F6EE; border-style: solid; }
+.rot-travel.key { position: static; display: inline-flex; flex-direction: row; gap: 3px; padding: 1px 6px; font-size: 11px; }
 .rot-plane.missing { color: var(--bad); } .rot-plane.late { color: var(--warn); } .rot-plane.booked, .rot-plane.not_needed { color: var(--ok); }
 .rot-key .rot-plane { position: static; }
 .rot-key { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--muted); }
@@ -983,6 +988,21 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; }
   .rot-row .rot-codes { display: none; }
   .rot-grid .rot-name { min-width: 120px; }
 }
+@media (min-width: 1400px) {
+  .rot-cell { height: 36px; font-size: 12px; }
+  .rot-grid thead th { font-size: 13px; }
+  .rot-grid .rot-name, .rot-grid .rot-name .btn.link { font-size: 14px; }
+}
+.rot-base { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #E8EEF8; color: #2A4A7A; font-size: 11px; font-weight: 700; letter-spacing: .03em; vertical-align: 1px; }
+.rot-crew { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rot-crew-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--soft); }
+.rot-crew-head b { flex: 1; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.rot-crew-row { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--soft); }
+.rot-crew-row:not(.on) .grow { color: var(--muted); }
+.rot-crew .switch { transform: scale(.8); }
+.rot-fly-home { width: 110px; min-height: 36px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 6px; text-transform: uppercase; }
+.rot-fly-home::placeholder { text-transform: none; }
+.rot-fly-home:disabled { background: #F4F5F7; }
 .rot-itin { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .rot-itin .field { min-width: 200px; }
 /* Training calendar: a month to tap through beside the chosen day's bookings; on a phone the month shows dots and
