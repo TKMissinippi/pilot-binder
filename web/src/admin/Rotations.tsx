@@ -420,7 +420,7 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
           <label className="field" style={{ width: 170 }}><span>Dashboard looks ahead</span><select value={s.lookAheadDays} onChange={(e) => setS({ ...s, lookAheadDays: Number(e.target.value) })}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
         </div>
         <h3>Duty codes</h3>
-        <span className="small muted">Rotation, standby and extra days in a row make one rotation. Other codes (training, vacation) are not part of one.</span>
+        <span className="small muted">Rotation, standby, training and extra days in a row make one rotation, with a flight in the day before the first. Other codes (vacation, travel) are not part of one.</span>
         <div className="rot-codes-edit">
           {s.codes.map((c, i) => (
             <div key={i} className="rot-code-row">
@@ -428,7 +428,7 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
               <input value={c.code} onChange={(e) => setCode(i, { code: e.target.value })} aria-label="Code" style={{ width: 80 }} />
               <input value={c.label} onChange={(e) => setCode(i, { label: e.target.value })} aria-label={`What ${c.code} means`} className="grow" />
               <div className="seg" role="group" aria-label={`What ${c.code} is`}>
-                {(['duty', 'extends', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Standby / extra' : 'Other'}</button>)}
+                {(['duty', 'extends', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Standby / training' : 'Other'}</button>)}
               </div>
               <button className="btn small" aria-label={`Remove ${c.code}`} onClick={() => setS({ ...s, codes: s.codes.filter((_, j) => j !== i) })}>✕</button>
             </div>

@@ -25,8 +25,9 @@ const INK = hex('#101828'); const MUTED = hex('#667085'); const LINE = hex('#E4E
 type Kind = Band | 'missing';
 export const KIND: Record<Kind, { label: string; short: string; fg: RGB; bg: RGB }> = {
   expired: { label: 'Already expired', short: 'Expired', fg: hex('#B42318'), bg: hex('#FEF3F2') },
-  d30: { label: 'Within 30 days', short: '30 days', fg: hex('#B54708'), bg: hex('#FFFAEB') },
-  d60: { label: '31 to 60 days', short: '60 days', fg: hex('#93370D'), bg: hex('#FFF6E0') },
+  // 30 and 60 days in clearly different colours (orange, then yellow), so they can't be mixed up on paper.
+  d30: { label: 'Within 30 days', short: '30 days', fg: hex('#C4320A'), bg: hex('#FFF4ED') },
+  d60: { label: '31 to 60 days', short: '60 days', fg: hex('#A15C07'), bg: hex('#FEF7C3') },
   d90: { label: '61 to 90 days', short: '90 days', fg: hex('#175CD3'), bg: hex('#EFF8FF') },
   later: { label: 'Later', short: 'Later', fg: hex('#067647'), bg: hex('#ECFDF3') },
   missing: { label: 'Not done yet', short: 'Not done', fg: hex('#B42318'), bg: hex('#FEF3F2') },
@@ -89,15 +90,16 @@ class Doc {
   }
 }
 
-export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: string; dataDir?: string; sectionNames: Record<string, string>; allSections: boolean; allPilots: boolean; expired: boolean; missing: boolean }) {
+export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: string; dataDir?: string; sectionNames: Record<string, string>; allSections: boolean; allPilots: boolean; expired: boolean; missing: boolean; practical?: boolean; items?: number; source?: string }) {
   const doc = await PDFDocument.create();
   const brand = brandFor(db, o.dataDir);
-  const title = `Training to plan: next ${r.days} days`;
+  // The Practical training report: only training delivered on or about the aircraft, no online courses.
+  const title = `${o.practical ? 'Practical training' : 'Training'} to plan: next ${r.days} days`;
   doc.setTitle(`${title} (${fmt(r.on)})`); doc.setProducer('PTR'); doc.setCreationDate(new Date());
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const sections = o.allSections ? 'All sections' : r.sections.map((s) => o.sectionNames[s] ?? s).join(', ');
-  const pilots = o.allPilots ? `All active pilots (${r.pilots.length})` : r.pilots.map((p) => p.name).join(', ');
+  const pilots = o.source ? `Everyone in the file with something due (${r.pilots.length})` : o.allPilots ? `All active pilots (${r.pilots.length})` : r.pilots.map((p) => p.name).join(', ');
   const d = new Doc(doc, font, bold, `${brand.name} · ${title} · as of ${fmt(r.on)}`);
   d.newPage();
 
@@ -106,7 +108,9 @@ export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: 
   d.y = PAGE.h - 84;
   d.say(title, M, d.y, 22, { bold: true, color: NAVY }); d.y -= 20;
   d.say(`As of ${fmt(r.on)}`, M, d.y, 10, { color: MUTED }); d.y -= 18;
-  const facts: [string, string][] = [['Sections', sections], ['Pilots', pilots], ['Prepared', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`]];
+  const training = o.practical ? `Practical training only: checks, flight training, ground school, emergency procedures, practical and de-ice training (${o.items} items). Online courses left out.`
+    : o.items ? `${o.items} chosen item${o.items === 1 ? '' : 's'}` : '';
+  const facts: [string, string][] = [o.source ? ['From', o.source] : ['Sections', sections], ...(training ? [['Training', training] as [string, string]] : []), ['Pilots', pilots], ['Prepared', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`]];
   for (const [k, v] of facts) {
     const lines = wrap(bold, font, v, 9, W - 70);
     d.say(k, M, d.y, 9, { bold: true, color: MUTED });

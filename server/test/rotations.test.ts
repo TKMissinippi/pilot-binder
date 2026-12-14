@@ -389,3 +389,20 @@ describe('remembering people from month to month', () => {
     } finally { await s.close(); }
   });
 });
+
+describe('training before a rotation', () => {
+  it('ground school and a PPC in Winnipeg start the rotation: the flight in is due the day before ground school', async () => {
+    const { loadRotations: lr, getRotationSettings, DEFAULT_CODES } = await import('../src/lib/rotations.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      // Settings saved before the fix had training as "other": they are put right when read.
+      s.db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?)").run(JSON.stringify({ codes: DEFAULT_CODES.map((c) => (['GS', 'PPC', 'TRN'].includes(c.code) ? { ...c, kind: 'other' } : c)) }));
+      expect(getRotationSettings(s.db).codes.find((c) => c.code === 'GS')!.kind).toBe('extends');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2026, 12, ['CAPTAINS (B-200 Medevac)', ['Robin Groundschool', { 27: 'GS', 28: 'PPC', 29: 'JR3-2', 30: 'JR3-2', 31: 'JR3-2' }]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      expect(lr(s.db).rotations.map((r) => [r.start, r.flyIn.needBy, r.flyIn.state])).toEqual([['2026-12-27', '2026-12-26', 'missing']]);
+    } finally { await s.close(); }
+  });
+});

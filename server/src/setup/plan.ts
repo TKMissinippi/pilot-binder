@@ -1,6 +1,7 @@
 // What the setup wizard has been told (kept in setup.json between visits, nothing secret), and how that becomes
 // pilot-binder.env at Finish. Settings the wizard does not ask about are left as they are in the file.
 import path from 'node:path';
+import { defaultSmtpFrom } from '../config.js';
 
 export interface AppCredential {
   appId: string;
@@ -105,7 +106,7 @@ export function buildEnv(current: Map<string, string>, a: Answers, configDir: st
       env.set('PB_SMTP_PORT', String(a.mail.smtpPort ?? 587));
       env.set('PB_SMTP_SECURE', a.mail.smtpSecure ? 'true' : 'false');
       if (a.mail.smtpUser) env.set('PB_SMTP_USER', a.mail.smtpUser); else del(env, 'PB_SMTP_USER');
-      env.set('PB_SMTP_FROM', a.mail.smtpFrom || a.mail.smtpUser || 'PTR <no-reply@localhost>');
+      env.set('PB_SMTP_FROM', a.mail.smtpFrom || defaultSmtpFrom(a.mail.smtpUser));
     } else del(env, 'PB_MAIL_FROM_GRAPH', ...SMTP_KEYS);
   }
 

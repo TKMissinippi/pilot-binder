@@ -769,13 +769,13 @@ details.fold > summary .btn { white-space: nowrap; }
 .rp-mini span b { font-size: 18px; }
 .rp-mini-line { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rp-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-.k-expired, .k-missing { background: #FEF3F2; color: var(--bad); } .k-d30 { background: #FFFAEB; color: var(--warn); }
-.k-d60 { background: #FFF6E0; color: #93370D; } .k-d90 { background: #EFF8FF; color: var(--info); } .k-later { background: var(--ok-bg); color: var(--ok); }
-.rp-swatch.k-expired, .rp-swatch.k-missing { background: var(--bad); } .rp-swatch.k-d30 { background: var(--warn); } .rp-swatch.k-d60 { background: #93370D; } .rp-swatch.k-d90 { background: var(--info); }
+.k-expired, .k-missing { background: #FEF3F2; color: var(--bad); } .k-d30 { background: #FFF4ED; color: #C4320A; }
+.k-d60 { background: #FEF7C3; color: #A15C07; } .k-d90 { background: #EFF8FF; color: var(--info); } .k-later { background: var(--ok-bg); color: var(--ok); }
+.rp-swatch.k-expired, .rp-swatch.k-missing { background: var(--bad); } .rp-swatch.k-d30 { background: #C4320A; } .rp-swatch.k-d60 { background: #EAAA08; } .rp-swatch.k-d90 { background: var(--info); }
 .rp-pill { display: inline-block; min-width: 64px; text-align: center; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
 .rp-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
 .rp-group { padding: 14px 16px; border-left-width: 4px; background: #fff; color: var(--ink); }
-.rp-group.k-expired, .rp-group.k-missing { border-left-color: var(--bad); } .rp-group.k-d30 { border-left-color: var(--warn); } .rp-group.k-d60 { border-left-color: #93370D; } .rp-group.k-d90 { border-left-color: var(--info); }
+.rp-group.k-expired, .rp-group.k-missing { border-left-color: var(--bad); } .rp-group.k-d30 { border-left-color: #C4320A; } .rp-group.k-d60 { border-left-color: #EAAA08; } .rp-group.k-d90 { border-left-color: var(--info); }
 .rp-count { font-size: 13px; color: var(--muted); white-space: nowrap; } .rp-count b { font-size: 20px; color: var(--ink); }
 .rp-rows { list-style: none; margin: 10px 0 0; padding: 0; }
 .rp-rows li { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; font-size: 14px; }

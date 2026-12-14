@@ -3,7 +3,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { PDFDocument } from 'pdf-lib';
-import { bandOf } from '../src/lib/reports.js';
+import ExcelJS from 'exceljs';
+import { parseTrainingExport, reportFromExport } from '../src/lib/trainingExport.js';
+import { bandOf, isAircraftTraining, isLeftOut } from '../src/lib/reports.js';
 import { byTraining, entriesOf } from '../src/lib/reportPdf.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
@@ -98,6 +100,88 @@ describe('printed expiry report', () => {
     expect(groups[0]).toBe('BE20 PPC:Bob Baker+Ann Able');
     expect(groups).toContain('Medical certificate:Bob Baker+Cat Cole+Ann Able');
     void s;
+  });
+
+  it("makes the Practical training report: aircraft training only, no online courses or medicals", async () => {
+    const s = setup();
+    const ep = t.addItem('BE20 Emergency Procedures practical training insert', { section: '11', months: 12, any: ['BE20'] });
+    const efb = t.addItem('Electronic Flight Bag course certificate', { section: '19', months: 12, any: ['BE20'] });
+    expect(isAircraftTraining({ name: 'Caravan Technical Ground School', kindKey: 'company', personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'C550 Right Seat Conversion', kindKey: 'check', personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'BE20 de-ice training', kindKey: 'company', personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'Airborne Icing course certificate', kindKey: 'company', personal: 0 })).toBe(false);
+    expect(isAircraftTraining({ name: 'C208B AS&GH ground', kindKey: null, personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'YTH AVOP', kindKey: null, personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'BE20 AS&GH (online)', kindKey: null, personal: 0 })).toBe(false);
+    expect(isAircraftTraining({ name: 'Medical certificate', kindKey: 'medical', personal: 1 })).toBe(false);
+    const admin = await t.login('a@x.ca');
+    const opts = (await admin.get('/api/reports/options')).body;
+    const aircraft = opts.items.filter((i: any) => i.aircraft).map((i: any) => i.name).sort();
+    expect(aircraft).toEqual(['BE20 Emergency Procedures practical training insert', 'BE20 PPC']);
+    // Only the chosen items are in the report.
+    const r = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc},${ep}`);
+    expect(r.body.rows.map((x: any) => `${x.pilot}|${x.item}`)).toEqual(['Bob Baker|BE20 PPC', 'Ann Able|BE20 PPC']);
+    const pdf = await admin.get(`/api/reports/expiry.pdf?on=${ON}&days=90&items=${s.ppc},${ep}&preset=practical`);
+    expect(pdf.status).toBe(200);
+    expect(String(pdf.raw.headers['content-disposition'])).toContain('Practical training to plan 90 days');
+    expect((await PDFDocument.load(pdf.raw.rawPayload)).getTitle()).toContain('Practical training to plan: next 90 days');
+    void efb;
+  });
+
+  it('leaves the chosen people out of the Practical training report, and only admins change who', async () => {
+    const s = setup();
+    t.addUser('cp@x.ca', 'chief_pilot');
+    const admin = await t.login('a@x.ca');
+    expect((await admin.get('/api/reports/options')).body.leftOut).toEqual([]);
+    expect((await admin.put('/api/reports/practical/left-out', { names: ['BAKER, BOB', ' ', 'Bob Baker'] })).body.names).toEqual(['BAKER, BOB', 'Bob Baker']);
+    expect(isLeftOut(['BAKER, BOB'], 'Bob Baker')).toBe(true);
+    const practical = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc}&preset=practical`);
+    expect(practical.body.rows.map((x: any) => x.pilot)).toEqual(['Ann Able']);
+    // The everyday report still lists everyone.
+    const all = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc}`);
+    expect(all.body.rows.map((x: any) => x.pilot)).toEqual(['Bob Baker', 'Ann Able']);
+    const cp = await t.login('cp@x.ca');
+    expect((await cp.put('/api/reports/practical/left-out', { names: [] })).status).toBe(403);
+  });
+});
+
+describe('report from a training export (Excel)', () => {
+  async function exportFile() {
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Report');
+    ws.addRow(['Pilot Training Report']); ws.addRow(['Date Printed: 12/14/2026']);
+    ws.addRow(['Department', 'Pilot Name', 'Test Date', 'Next Test ', 'Licence Description']);
+    const d = (s: string) => new Date(`${s}T00:00:00Z`);
+    ws.addRow([null, 'ABLE, ANN', d('2026-01-10'), d('2027-01-15'), 'BE20 PPC']);
+    ws.addRow([null, 'ABLE, ANN', d('2026-01-10'), d('2027-01-15'), 'BE20 PPC']); // the same row twice counts once
+    ws.addRow([null, 'Bob  Baker', d('2026-02-01'), d('2027-03-01'), 'C208B- AS & GH Practical ']);
+    ws.addRow([null, 'Bob  Baker', d('2026-02-01'), d('2027-02-01'), 'AIRBORNE ICING']);
+    ws.addRow([null, 'COLE, CAT1', d('2026-06-01'), d('2027-06-01'), 'BE20 PPC']); // past 90 days
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
+
+  it('reads Skyline names and courses, and leaves out online courses on the Practical training report', async () => {
+    const rows = await parseTrainingExport(await exportFile());
+    expect(rows.map((r) => `${r.pilot}|${r.item}|${r.next}`)).toContain('Bob Baker|C208B AS&GH Practical|2027-03-01');
+    expect(rows[0].pilot).toBe('Ann Able');
+    const all = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: false });
+    expect(all.rows.map((r) => `${r.pilot}|${r.item}|${r.band}`)).toEqual(['Ann Able|BE20 PPC|d30', 'Bob Baker|AIRBORNE ICING|d60', 'Bob Baker|C208B AS&GH Practical|d60']);
+    const practical = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: true });
+    expect(practical.rows.map((r) => r.item)).toEqual(['BE20 PPC', 'C208B AS&GH Practical']);
+    const without = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: true, leftOut: ['Ann Able'] });
+    expect(without.rows.map((r) => r.pilot)).toEqual(['Bob Baker']);
+  });
+
+  it('makes the PDF from an uploaded file, and refuses a file that is not a training report', async () => {
+    t.addUser('a@x.ca', 'admin');
+    const admin = await t.login('a@x.ca');
+    const r = await admin.upload(`/api/reports/expiry/import.pdf?on=${ON}&days=90&preset=practical`, await exportFile(), 'report.xlsx');
+    expect(r.status, String(r.raw.body).slice(0, 200)).toBe(200);
+    expect(String(r.raw.headers['content-disposition'])).toContain('Practical training to plan 90 days');
+    expect((await PDFDocument.load(r.raw.rawPayload)).getPageCount()).toBeGreaterThanOrEqual(1);
+    const wb = new ExcelJS.Workbook(); wb.addWorksheet('x').addRow(['Name', 'Date']);
+    const bad = await admin.upload(`/api/reports/expiry/import.pdf?on=${ON}`, Buffer.from(await wb.xlsx.writeBuffer()), 'other.xlsx');
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/supported training report/);
   });
 });
 

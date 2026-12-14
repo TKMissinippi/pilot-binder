@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, daysText, Loading, Modal, useLoad } from '../ui';
+import { fmt, daysText, Help, Loading, Modal, useLoad } from '../ui';
 import { isPilotJob, plural as jobPlural } from '../tags';
 
 // Reports: the 30/60/90-day expiry report (Reports page) and the item check (Library, Check items).
 // Both are worked out on the server (lib/reports.ts) from the same binders as the dashboard.
 
-interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string }[]; pilots: { id: number; name: string; jobs?: string[] }[] }
+interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string; aircraft?: boolean }[]; pilots: { id: number; name: string; jobs?: string[] }[]; leftOut?: string[]; canEditLeftOut?: boolean }
 type Band = 'expired' | 'd30' | 'd60' | 'd90' | 'later';
 interface Row { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; expiresOn: string; days: number; band: Band; pending: boolean; essential: boolean }
 interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; essential: boolean; pending: boolean; dueBy: string | null }
@@ -103,6 +103,81 @@ function pilotsFromUrl(): number[] | null {
   return ids.length ? ids : null;
 }
 
+/** Same rule as the server (lib/reports.ts isLeftOut): the same words in any order and case. */
+const nameKey = (n: string) => n.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
+
+/** The people left out of the Practical training report, with a Change button for admins. Kept on the server, so
+ *  the report from an Excel file leaves them out too. */
+function LeftOut({ names, canEdit, onSaved }: { names: string[]; canEdit: boolean; onSaved: (n: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  async function save() {
+    try {
+      const r = await api.put<{ names: string[] }>('/reports/practical/left-out', { names: text.split('\n') });
+      onSaved(r.names); setOpen(false);
+    } catch (e) { setError((e as Error).message); }
+  }
+  return (
+    <p className="small muted" style={{ margin: '0 0 8px' }} data-testid="left-out">
+      Left out: {names.length ? names.join(', ') : 'nobody'}
+      {canEdit && <button type="button" className="btn link small" style={{ marginLeft: 6 }} onClick={() => { setText(names.join('\n')); setError(''); setOpen(true); }}>Change</button>}
+      {open && (
+        <Modal title="Leave people out of Practical training" onClose={() => setOpen(false)}>
+          <p className="small muted">One name per line. They are left out of this report and of reports made from an Excel file.</p>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} style={{ width: '100%' }} aria-label="Names to leave out" />
+          {error && <p className="small bad" role="alert">{error}</p>}
+          <div className="row" style={{ marginTop: 12 }}><button type="button" className="btn primary" onClick={save}>Save</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></div>
+        </Modal>
+      )}
+    </p>
+  );
+}
+
+/** A training report from another system (.xlsx) made into the same printed report, with the look-ahead and Report
+ *  choice on the page. The server keeps nothing from the file. */
+function FromExport({ qs }: { qs: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function send(f: File) {
+    setBusy(true); setError('');
+    try {
+      const fd = new FormData(); fd.append('file', f);
+      const res = await fetch(`/api/reports/expiry/import.pdf?${qs}`, { method: 'POST', credentials: 'same-origin', headers: { 'x-pb-request': '1' }, body: fd });
+      if (!res.ok) { const d = await res.json().catch(() => null); throw new Error(d?.error ?? `Could not make the report (${res.status}).`); }
+      const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob()); a.download = name ? decodeURIComponent(name) : 'Training to plan.pdf'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <span className="row" style={{ gap: 4 }}>
+      <label className={`btn ${busy ? 'disabled' : ''}`} data-testid="from-export">
+        {busy ? 'Making report…' : 'Report from Excel file'}
+        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden disabled={busy}
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f); }} />
+      </label>
+      <Help label="About reports from an Excel file">
+        Only supports Skyline training reports (the Pilot Training Report, .xlsx). Pick the file and the report downloads as a PDF,
+        using the look-ahead and the Report choice (All training or Practical training) on this page. Nothing from the file is saved in PTR.
+      </Help>
+      {error && <span className="small bad" role="alert">{error}</span>}
+    </span>
+  );
+}
+
+/** The Practical training report: the items last chosen for it on this computer, or PTR's guess (aircraft and flight
+ *  training, no online courses). */
+const AIRCRAFT_KEY = 'ptr.reports.aircraftItems';
+function aircraftItems(o: Options): number[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AIRCRAFT_KEY) ?? 'null');
+    if (Array.isArray(saved)) { const ids = o.items.map((i) => i.id); const kept = saved.filter((x: unknown) => typeof x === 'number' && ids.includes(x)); if (kept.length) return kept; }
+  } catch { /* use the guess */ }
+  return o.items.filter((i) => i.aircraft).map((i) => i.id);
+}
+
 /** 30/60/90-day expiry report: pick the look-ahead, the sections and the pilots by tapping them; the report below
  *  (and the printed one) lists the training to plan. Everything is loaded once and filtered here, so each choice
  *  shows its count before it is made. */
@@ -115,6 +190,9 @@ export function Reports() {
   const [missing, setMissing] = useState(false);
   const [sections, setSections] = useState<string[] | null>(null); // null: all
   const [pilots, setPilots] = useState<number[] | null>(pilotsFromUrl);
+  const [items, setItems] = useState<number[] | null>(null); // null: all training
+  const [chief, setChief] = useState(false); // the Practical training report: no online courses
+  const [leftOut, setLeftOut] = useState<string[] | null>(null); // null: as loaded
   const [view, setView] = useState<'training' | 'pilot' | 'date'>('training');
   const [pilotQ, setPilotQ] = useState('');
   if (!opts.data || !all.data) return <Loading error={opts.error ?? all.error} />;
@@ -124,7 +202,9 @@ export function Reports() {
   const inWindow = (e: Entry) => (e.kind === 'expired' ? expired : e.kind === 'missing' ? missing : (e.days ?? 0) <= days);
   const inSections = (e: Entry) => !sections || sections.includes(e.sectionNum);
   const inPilots = (e: Entry) => !pilots || pilots.includes(e.pilotId);
-  const shown = everything.filter((e) => inWindow(e) && inSections(e) && inPilots(e));
+  const leftOutNames = leftOut ?? o.leftOut ?? [];
+  const inItems = (e: Entry) => (!items || items.includes(e.itemId)) && !(chief && leftOutNames.some((n) => nameKey(n) === nameKey(e.pilot)));
+  const shown = everything.filter((e) => inWindow(e) && inSections(e) && inPilots(e) && inItems(e));
   const count = (f: (e: Entry) => boolean) => everything.filter(f).length;
 
   const toggle = <T,>(list: T[] | null, allIds: T[], id: T): T[] | null => {
@@ -136,13 +216,24 @@ export function Reports() {
   const pilotIds = o.pilots.map((p) => p.id);
   const jobs = [...new Set(o.pilots.flatMap((p) => p.jobs ?? []))].sort((a, b) => +isPilotJob(b) - +isPilotJob(a) || a.localeCompare(b))
     .map((j) => [j, o.pilots.filter((p) => p.jobs?.includes(j)).map((p) => p.id)] as const);
-  const qs = `days=${days}&sections=${(sections ?? []).join(',')}&pilots=${(pilots ?? []).join(',')}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
+  const qs = `days=${days}&sections=${(sections ?? []).join(',')}&pilots=${(pilots ?? []).join(',')}&items=${(items ?? []).join(',')}&preset=${chief ? 'practical' : ''}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
+  /** One tap for the chief pilot's monthly Practical training report: 90 days, every section and pilot, aircraft training only. */
+  const chiefPilot = () => { setDays(90); setExpired(true); setMissing(false); setSections(null); setPilots(null); setItems(aircraftItems(o)); setChief(true); };
+  const everythingReport = () => { setItems(null); setChief(false); };
+  const pickItems = (v: number[]) => {
+    const next = v.length ? v : null;
+    setItems(next);
+    // Changing the training while on the Practical training report keeps it that report, and remembers the choice for next time.
+    if (chief && next) localStorage.setItem(AIRCRAFT_KEY, JSON.stringify(next));
+    if (!next) setChief(false);
+  };
   const stops: { d: number; label: string }[] = [{ d: 30, label: '30' }, { d: 60, label: '60' }, { d: 90, label: '90' }];
   const nPilots = new Set(shown.map((e) => e.pilotId)).size;
   const trainings = groupsOf(shown, (e) => e.itemId);
+  const title = `${chief ? 'Practical training' : 'Training'} to plan: next ${days} days`;
 
   function csv() {
-    downloadCsv(`training-to-plan-${days}-days-${all.data!.on}.csv`, [
+    downloadCsv(`${chief ? 'practical-' : ''}training-to-plan-${days}-days-${all.data!.on}.csv`, [
       ['Training', 'Section', 'Pilot', 'When', 'Date', 'Days left', 'Essential', 'Waiting for approval'],
       ...trainings.flat().map((x) => [x.item, x.section, x.pilot, KIND[x.kind].label, x.date ?? '', x.days == null ? '' : String(x.days), x.essential ? 'Yes' : 'No', x.pending ? 'Yes' : 'No']),
     ]);
@@ -153,6 +244,7 @@ export function Reports() {
       <div className="row between">
         <h1>Expiry reports</h1>
         <div className="row">
+          <FromExport qs={qs} />
           <button className="btn" onClick={csv} disabled={!shown.length}>CSV</button>
           {shown.length ? <a className="btn primary" href={`/api/reports/expiry.pdf?${qs}`} download data-testid="report-pdf">Download report (PDF)</a>
             : <button className="btn primary" disabled>Download report (PDF)</button>}
@@ -162,15 +254,24 @@ export function Reports() {
       <div className="rp-layout">
         <section className="card rp-filters" aria-label="What to check">
           <div className="rp-line">
+            <span className="rp-label">Report</span>
+            <div className="seg" role="group" aria-label="Report">
+              <button type="button" aria-pressed={!chief} onClick={everythingReport}>All training</button>
+              <button type="button" aria-pressed={chief} onClick={chiefPilot} data-testid="practical-report">Practical training</button>
+            </div>
+          </div>
+          {chief && <p className="small muted" style={{ margin: '-4px 0 8px' }}>Checks, flight training, ground school, emergency procedures, practical and de-ice training. Online courses are left out. Change what counts under Training.</p>}
+          {chief && <LeftOut names={leftOutNames} canEdit={!!o.canEditLeftOut} onSaved={setLeftOut} />}
+          <div className="rp-line">
             <span className="rp-label">Look ahead</span>
             <div className="rp-timeline" role="group" aria-label="Look ahead">
               <button type="button" className={`rp-dot bad ${expired ? 'on' : ''}`} aria-pressed={expired} onClick={() => setExpired(!expired)} aria-label="Include expired">
-                <i aria-hidden>{expired ? '✓' : ''}</i><b>Expired</b><small>{count((e) => e.kind === 'expired' && inSections(e) && inPilots(e))}</small>
+                <i aria-hidden>{expired ? '✓' : ''}</i><b>Expired</b><small>{count((e) => e.kind === 'expired' && inSections(e) && inPilots(e) && inItems(e))}</small>
               </button>
               <span className="rp-gap" aria-hidden />
               {stops.map((s, i) => {
                 const on = s.d <= days;
-                const n = count((e) => e.days != null && e.kind !== 'expired' && e.days > (stops[i - 1]?.d ?? 0) && e.days <= s.d && inSections(e) && inPilots(e));
+                const n = count((e) => e.days != null && e.kind !== 'expired' && e.days > (stops[i - 1]?.d ?? 0) && e.days <= s.d && inSections(e) && inPilots(e) && inItems(e));
                 return (
                   <span key={s.d} className="rp-stop">
                     {i > 0 && <span className={`rp-bar ${on ? 'on' : ''}`} aria-hidden />}
@@ -188,13 +289,13 @@ export function Reports() {
             <div className="grow">
               <div className="rp-quick">
                 <button type="button" className="btn link small" onClick={() => setSections(null)}>All</button>
-                <button type="button" className="btn link small" onClick={() => setSections(sectionIds.filter((s) => everything.some((e) => e.sectionNum === s && inWindow(e) && inPilots(e))))}>Only with something due</button>
+                <button type="button" className="btn link small" onClick={() => setSections(sectionIds.filter((s) => everything.some((e) => e.sectionNum === s && inWindow(e) && inPilots(e) && inItems(e))))}>Only with something due</button>
                 <button type="button" className="btn link small" onClick={() => setSections([])}>None</button>
               </div>
               <div className="rp-tiles" role="group" aria-label="Sections">
                 {o.sections.map((s) => {
                   const on = !sections || sections.includes(s.num);
-                  const n = count((e) => e.sectionNum === s.num && inWindow(e) && inPilots(e));
+                  const n = count((e) => e.sectionNum === s.num && inWindow(e) && inPilots(e) && inItems(e));
                   return (
                     <button key={s.num} type="button" className={`rp-tile ${on ? 'on' : ''} ${n ? '' : 'none'}`} aria-pressed={on} onClick={() => setSections(toggle(sections, sectionIds, s.num))} title={`${s.num} ${s.name}`}>
                       <i aria-hidden>{on ? '✓' : ''}</i><span><b>{s.num}</b> {s.name}</span>{n > 0 && <em>{n}</em>}
@@ -220,7 +321,7 @@ export function Reports() {
                 </button>
                 {o.pilots.filter((p) => !pilotQ || p.name.toLowerCase().includes(pilotQ.toLowerCase())).map((p) => {
                   const on = !pilots || pilots.includes(p.id);
-                  const n = count((e) => e.pilotId === p.id && inWindow(e) && inSections(e));
+                  const n = count((e) => e.pilotId === p.id && inWindow(e) && inSections(e) && inItems(e));
                   return (
                     <button key={p.id} type="button" className={`rp-person ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setPilots(toggle(pilots, pilotIds, p.id))}>
                       <span className="av" aria-hidden>{initials(p.name)}</span>{p.name}{n > 0 && <em>{n}</em>}
@@ -232,6 +333,12 @@ export function Reports() {
           </div>
 
           <div className="rp-line">
+            <span className="rp-label">Training</span>
+            <PickMany label="Training" all="All training" noun={['item', 'items']} value={items ?? []} onChange={pickItems}
+              options={o.items.map((i) => ({ id: i.id, name: i.name, group: i.sectionNum }))} groups={Object.fromEntries(o.sections.map((s) => [s.num, `${s.num} ${s.name}`]))} />
+          </div>
+
+          <div className="rp-line">
             <span className="rp-label">Also</span>
             <label className="check"><input type="checkbox" checked={missing} onChange={(e) => setMissing(e.target.checked)} /> Assigned, not done yet</label>
           </div>
@@ -240,7 +347,7 @@ export function Reports() {
         <aside className="rp-preview" aria-label="In the report">
           <div className="rp-preview-label">In the report</div>
           <div className="rp-sheet">
-            <b>Training to plan: next {days} days</b>
+            <b>{title}</b>
             <div className="tiny muted">{sections ? plural(sections.length, 'section') : 'All sections'} · {pilots ? plural(pilots.length, 'person', 'people') : 'Everyone'}</div>
             <div className="rp-mini">
               {(['expired', 'missing', 'd30', 'd60', 'd90'] as Kind[]).filter((k) => (k === 'expired' ? expired : k === 'missing' ? missing : k === 'd60' ? days > 30 : k === 'd90' ? days > 60 : true)).map((k) => (
