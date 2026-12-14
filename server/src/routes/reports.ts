@@ -6,7 +6,7 @@ import { guard, contentDisposition } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
-import { expiryReport, itemCheck, type Sees } from '../lib/reports.js';
+import { expiryReport, isAircraftTraining, itemCheck, type Sees } from '../lib/reports.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -32,21 +32,25 @@ export async function reportRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'dashboard.view');
     const captainItems = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     const sections = db.prepare(`SELECT s.num, s.name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { num: string; name: string }[];
-    const items = (db.prepare(`SELECT i.id, i.name, s.num AS sectionNum, i.personal FROM training_items i JOIN sections s ON s.id = i.section_id
+    const items = (db.prepare(`SELECT i.id, i.name, s.num AS sectionNum, i.personal, k.key AS kindKey FROM training_items i JOIN sections s ON s.id = i.section_id
+      LEFT JOIN item_kinds k ON k.id = i.kind_id
       WHERE i.active = 1 OR EXISTS (SELECT 1 FROM assignments a WHERE a.item_id = i.id AND a.status = 'active')
-      ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as { id: number; name: string; sectionNum: string; personal: number }[])
+      ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as { id: number; name: string; sectionNum: string; personal: number; kindKey: string | null }[])
       .filter((i) => !captainItems || (!i.personal && captainItems(i.id)))
-      .map(({ personal: _p, ...i }) => i);
+      // aircraft: in the chief pilot's report (aircraft and flight training, no online courses) unless changed.
+      .map(({ personal, kindKey, ...i }) => ({ ...i, aircraft: isAircraftTraining({ name: i.name, kindKey, personal }) }));
     return { sections, items, pilots: pilotsFor(a) };
   });
 
   const expiryQuery = z.object({
     days: z.coerce.number().int().min(1).max(400).default(90), on: DATE.optional(),
-    sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()),
+    sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()), items: list(z.coerce.number().int().positive()),
+    // aircraft: the chief pilot's report, titled as such (the items come in `items`, as chosen on the Reports page).
+    preset: z.enum(['', 'aircraft']).default(''),
     expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
   });
   const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) =>
-    expiryReport(db, chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+    expiryReport(db, chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, items: q.items, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
 
   app.get('/reports/expiry', async (req) => {
     const a = g.allow(req, 'dashboard.view');
@@ -59,10 +63,11 @@ export async function reportRoutes(app: FastifyInstance) {
     const q = expiryQuery.parse(req.query);
     const r = runExpiry(a, q);
     const names = Object.fromEntries((db.prepare('SELECT num, name FROM sections').all() as { num: string; name: string }[]).map((s) => [s.num, `${s.num} ${s.name}`]));
-    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: names, allSections: !q.sections.length, allPilots: !q.pilots.length, expired: q.expired === '1', missing: q.missing === '1' });
-    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length });
+    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: names, allSections: !q.sections.length, allPilots: !q.pilots.length, expired: q.expired === '1', missing: q.missing === '1',
+      aircraft: q.preset === 'aircraft', items: q.items.length });
+    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length, items: q.items.length, preset: q.preset || undefined });
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', contentDisposition('attachment', `Training to plan ${q.days} days ${r.on}.pdf`));
+    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'aircraft' ? 'Aircraft training' : 'Training'} to plan ${q.days} days ${r.on}.pdf`));
     return reply.send(Buffer.from(pdf));
   });
 

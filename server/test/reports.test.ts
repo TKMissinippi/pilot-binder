@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { PDFDocument } from 'pdf-lib';
-import { bandOf } from '../src/lib/reports.js';
+import { bandOf, isAircraftTraining } from '../src/lib/reports.js';
 import { byTraining, entriesOf } from '../src/lib/reportPdf.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
@@ -98,6 +98,29 @@ describe('printed expiry report', () => {
     expect(groups[0]).toBe('BE20 PPC:Bob Baker+Ann Able');
     expect(groups).toContain('Medical certificate:Bob Baker+Cat Cole+Ann Able');
     void s;
+  });
+
+  it("makes the chief pilot's report: aircraft training only, no online courses or medicals", async () => {
+    const s = setup();
+    const ep = t.addItem('BE20 Emergency Procedures practical training insert', { section: '11', months: 12, any: ['BE20'] });
+    const efb = t.addItem('Electronic Flight Bag course certificate', { section: '19', months: 12, any: ['BE20'] });
+    expect(isAircraftTraining({ name: 'Caravan Technical Ground School', kindKey: 'company', personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'C550 Right Seat Conversion', kindKey: 'check', personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'BE20 de-ice training', kindKey: 'company', personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'Airborne Icing course certificate', kindKey: 'company', personal: 0 })).toBe(false);
+    expect(isAircraftTraining({ name: 'Medical certificate', kindKey: 'medical', personal: 1 })).toBe(false);
+    const admin = await t.login('a@x.ca');
+    const opts = (await admin.get('/api/reports/options')).body;
+    const aircraft = opts.items.filter((i: any) => i.aircraft).map((i: any) => i.name).sort();
+    expect(aircraft).toEqual(['BE20 Emergency Procedures practical training insert', 'BE20 PPC']);
+    // Only the chosen items are in the report.
+    const r = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc},${ep}`);
+    expect(r.body.rows.map((x: any) => `${x.pilot}|${x.item}`)).toEqual(['Bob Baker|BE20 PPC', 'Ann Able|BE20 PPC']);
+    const pdf = await admin.get(`/api/reports/expiry.pdf?on=${ON}&days=90&items=${s.ppc},${ep}&preset=aircraft`);
+    expect(pdf.status).toBe(200);
+    expect(String(pdf.raw.headers['content-disposition'])).toContain('Aircraft training to plan 90 days');
+    expect((await PDFDocument.load(pdf.raw.rawPayload)).getTitle()).toContain('Aircraft training to plan: next 90 days');
+    void efb;
   });
 });
 

@@ -89,10 +89,11 @@ class Doc {
   }
 }
 
-export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: string; dataDir?: string; sectionNames: Record<string, string>; allSections: boolean; allPilots: boolean; expired: boolean; missing: boolean }) {
+export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: string; dataDir?: string; sectionNames: Record<string, string>; allSections: boolean; allPilots: boolean; expired: boolean; missing: boolean; aircraft?: boolean; items?: number }) {
   const doc = await PDFDocument.create();
   const brand = brandFor(db, o.dataDir);
-  const title = `Training to plan: next ${r.days} days`;
+  // The chief pilot's report: only training delivered on or about the aircraft, no online courses.
+  const title = `${o.aircraft ? 'Aircraft training' : 'Training'} to plan: next ${r.days} days`;
   doc.setTitle(`${title} (${fmt(r.on)})`); doc.setProducer('PTR'); doc.setCreationDate(new Date());
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -106,7 +107,9 @@ export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: 
   d.y = PAGE.h - 84;
   d.say(title, M, d.y, 22, { bold: true, color: NAVY }); d.y -= 20;
   d.say(`As of ${fmt(r.on)}`, M, d.y, 10, { color: MUTED }); d.y -= 18;
-  const facts: [string, string][] = [['Sections', sections], ['Pilots', pilots], ['Prepared', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`]];
+  const training = o.aircraft ? `Aircraft and flight training only: checks, flight training, ground school, emergency procedures, practical and de-ice training (${o.items} items). Online courses left out.`
+    : o.items ? `${o.items} chosen item${o.items === 1 ? '' : 's'}` : '';
+  const facts: [string, string][] = [['Sections', sections], ...(training ? [['Training', training] as [string, string]] : []), ['Pilots', pilots], ['Prepared', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`]];
   for (const [k, v] of facts) {
     const lines = wrap(bold, font, v, 9, W - 70);
     d.say(k, M, d.y, 9, { bold: true, color: MUTED });

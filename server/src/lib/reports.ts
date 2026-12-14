@@ -12,6 +12,15 @@ export function bandOf(days: number): Band {
 }
 
 export interface ReportPilot { id: number; name: string }
+
+/** The chief pilot's report: training a chief pilot or training captain delivers on or about the aircraft (checks,
+ *  flight training, right seat conversion, technical ground school, emergency procedures, practical and de-ice
+ *  training), not the courses pilots take on their own. Any item of the kind "Check or flight training", and others
+ *  by their name. Medicals and identity documents never. Admins can still add or take away items on the Reports page. */
+const AIRCRAFT_TRAINING = /\b(ppc|pcc|flight training|right seat|technical ground|ground school|emergency|practical|de-?ic(e|ing)|line indoc)\b/i;
+export function isAircraftTraining(i: { name: string; kindKey: string | null; personal: number | boolean }) {
+  return !i.personal && (i.kindKey === 'check' || AIRCRAFT_TRAINING.test(i.name));
+}
 /** For a training captain: the items they may see. Everyone else sees every item. */
 export type Sees = ((itemId: number) => boolean) | null;
 
@@ -27,12 +36,12 @@ export interface ExpiryReport {
   totals: Record<Band, number> & { missing: number };
 }
 
-/** Every dated item, in the chosen sections and for the chosen pilots, that expires within `days` of `on` (and, with
+/** Every dated item, in the chosen sections (and, when given, of the chosen items) and for the chosen pilots, that expires within `days` of `on` (and, with
  *  `expired`, those already expired). With `missing`, also what is assigned and not done. Archived items and items
  *  marked not applicable are left out. */
-export function expiryReport(db: DB, pilots: ReportPilot[], o: { on: string; days: number; sections: string[]; expired: boolean; missing: boolean; sees: (pilotId: number) => Sees }): ExpiryReport {
+export function expiryReport(db: DB, pilots: ReportPilot[], o: { on: string; days: number; sections: string[]; items?: number[]; expired: boolean; missing: boolean; sees: (pilotId: number) => Sees }): ExpiryReport {
   const binders = bindersFor(db, pilots.map((p) => p.id), o.on);
-  const inSection = (i: BinderItem) => !o.sections.length || o.sections.includes(i.sectionNum);
+  const inSection = (i: BinderItem) => (!o.sections.length || o.sections.includes(i.sectionNum)) && (!o.items?.length || o.items.includes(i.itemId));
   const rows: ExpiryRow[] = []; const missing: MissingRow[] = [];
   const totals = { expired: 0, d30: 0, d60: 0, d90: 0, later: 0, missing: 0 };
   for (const p of pilots) {
