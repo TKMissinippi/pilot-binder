@@ -131,6 +131,10 @@ A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and sp
 - **Storage:** the scan is kept encrypted in `<data>\backscan\` until 7 days after its documents are filed, with each page's text and a small thumbnail encrypted in the database. These waiting scans are **not** in the nightly backup, so keep the paper until its documents show in the binders. `rekey` re-encrypts them.
 
 
+## Rotations and flight suggestions
+
+Rotations (admins only) holds the monthly Pilots Schedule, imported from its spreadsheet, and the flights the office booked for each medevac captain's rotation. Nothing leaves the server except when someone taps **Suggest flights**: the server then asks `https://serpapi.com/search.json` (Google Flights results, search only). For that, the server needs outbound HTTPS to serpapi.com, and an admin pastes a SerpApi API key under Rotations, Settings (kept encrypted; removed there too). The free SerpApi plan has 250 searches a month; each answer is kept for six hours, so tapping again costs nothing. Without a key, or if serpapi.com is blocked, **Find flights** still opens Google Flights in the browser.
+
 ## People
 
 - **Someone leaves:** Library, open their binder, Offboard. Their sign-in stops at once, and their binder is frozen and kept for audits. Their SharePoint folder moves to `_Offboarded`.

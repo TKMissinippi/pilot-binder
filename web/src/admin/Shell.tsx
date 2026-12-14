@@ -34,6 +34,7 @@ import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 import { Notices } from './Notices';
 import { ReadingPage, MyReading } from './Reading';
+import { Rotations } from './Rotations';
 import { Calendar } from './Calendar';
 import { Sent, needsYou, type SentEntry } from './Sent';
 import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
@@ -59,6 +60,7 @@ const ALL: Screen[] = [
   { path: '/reports', label: 'Expiry reports', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Expiry reports' },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Crew currency' },
   { path: '/reports/items', label: 'Check items', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Check items' },
+  { path: '/rotations', label: 'Rotations', roles: ADMIN },
   { path: '/courses', label: 'Online courses', roles: ADMIN },
   { path: '/reading', label: 'Document library', roles: ['admin', 'chief_pilot', 'auditor'] },
   // Shown in the menu only while something is asked of them, or they have manuals to read (see `mine` below).
@@ -147,6 +149,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   else if (pilotMatch) page = <BinderPage me={me} pilotId={Number(pilotMatch[1])} />;
   else switch (active) {
     case '/library': page = <Library me={me} />; break;
+    case '/rotations': page = <Rotations />; break;
     case '/calendar': page = <Calendar me={me} />; break;
     case '/approvals': page = <Approvals me={me} />; break;
     case '/reading': page = <ReadingPage me={me} path={path} />; break;

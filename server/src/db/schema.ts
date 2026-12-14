@@ -666,4 +666,44 @@ export const MIGRATIONS: string[] = [
     event_id INTEGER NOT NULL REFERENCES calendar_events(id), item_id INTEGER NOT NULL REFERENCES training_items(id), PRIMARY KEY (event_id, item_id)
   );
   `,
+  // 36: Rotations (lib/rotations.ts), for the office: the monthly pilots' schedule, imported from its spreadsheet, and
+  // the flights booked for each rotation. roster_people: each name on the schedule, linked to a PTR person when there is
+  // one; books_flights marks the people the office books flights for (medevac captains). roster_days: one duty code per
+  // person per day. roster_months: which months are imported and the order of their groups. rotation_bookings: the
+  // flight in (day = the rotation's first day) or home (day = its last day), matched again after every import.
+  `
+  CREATE TABLE roster_people (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    pilot_id INTEGER REFERENCES pilots(id),
+    home_airport TEXT,                     -- 3-letter code of the airport they fly from (YYZ)
+    books_flights INTEGER NOT NULL DEFAULT 0,
+    grp TEXT,                              -- the group they were last listed under (CAPTAINS (B-200 Medevac))
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE roster_days (
+    person_id INTEGER NOT NULL REFERENCES roster_people(id),
+    day TEXT NOT NULL,                     -- YYYY-MM-DD
+    code TEXT NOT NULL,
+    PRIMARY KEY (person_id, day)
+  );
+  CREATE INDEX roster_days_day ON roster_days(day);
+  CREATE TABLE roster_months (
+    month TEXT PRIMARY KEY,                -- YYYY-MM
+    title TEXT, groups TEXT NOT NULL,      -- JSON [{name, people: [roster_people ids]}], in the sheet's order
+    file TEXT, imported_by INTEGER REFERENCES users(id), imported_at TEXT NOT NULL
+  );
+  CREATE TABLE rotation_bookings (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES roster_people(id),
+    kind TEXT NOT NULL CHECK (kind IN ('in','home')),
+    day TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('booked','not_needed')),
+    legs TEXT NOT NULL DEFAULT '[]',       -- JSON [{flight, from, to, date, departs, arrives}]
+    confirmation TEXT, note TEXT,
+    created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL,
+    updated_by INTEGER REFERENCES users(id), updated_at TEXT NOT NULL,
+    UNIQUE (person_id, kind, day)
+  );
+  `,
 ];

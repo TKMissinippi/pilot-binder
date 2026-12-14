@@ -14,7 +14,7 @@ Phone (pilot app, /pilot/)   Browser (admin app, /)
    PB_BACKUP_DIR (encrypted nightly snapshots)
 ```
 
-One process serves the API (`/api/*`), the admin app and the pilot app, and runs the scheduled jobs. There is no dispatch, scheduling or other system attached.
+One process serves the API (`/api/*`), the admin app and the pilot app, and runs the scheduled jobs. There is no dispatch system attached; Rotations holds the pilots' monthly schedule and the flights booked for it, and its only outside call is the optional flight search (serpapi.com).
 
 ## Code map (server/src)
 
@@ -34,6 +34,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 | `lib/formCoverage.ts` | The page-by-page check (shared with the web app): each page's fields against the boxes the page itself shows, an admin's decisions, and whether the form may be published. |
 | `lib/formDetect.ts` | Finding the answer boxes on every page of a blank form (also the second reading for the page-by-page check): vector lines from pdf.js, or long runs of dark pixels on a scan (Otsu threshold, slant tolerated), into lines, cells and tick squares; labels from the page's words or OCR of the scan with its lines taken out; suggestions only, nothing saved. |
 | `lib/importMaster.ts` | Training Master workbook import with preview. |
+| `lib/rotations.ts`, `lib/flightSearch.ts`, `lib/itinerary.ts`, `routes/rotations.ts` | Rotations (admins only): the monthly Pilots Schedule workbook read into days per person, rotations (runs of duty codes, extra days joined on), the flights booked for each (kept apart from the days and matched on the rotation's first or last day, so a new import never loses one), the 2 PM arrival check, and suggested flights from SerpApi's Google Flights engine (search only, key encrypted in settings, answers kept six hours); reading a travel agency itinerary (Melon's .ics, a PDF or an email) into proposed bookings, nothing saved until the office does. |
 | `integrations/aerostudies/` | AeroStudies (Ascent) training: OAuth connection, pull sync, filing finished courses in binders (docs/AEROSTUDIES.md). |
 | `lib/backup.ts` | Snapshots, pruning, trial restore, restore. |
 | `security/` | Sessions and sign-in, Entra OpenID Connect, TOTP, encryption, permissions, audit chain. |

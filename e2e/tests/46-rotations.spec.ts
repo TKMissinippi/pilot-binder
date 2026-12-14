@@ -1,0 +1,85 @@
+// Rotations: import a month's pilots' schedule (made-up names), see the medevac captains' flights to book, note a
+// booked flight that lands too late, fix it, and see the schedule grid. Admins only.
+import ExcelJS from 'exceljs';
+import { test, expect, ADMIN, CHIEF, pageAs, today, uniq } from '../lib';
+
+/** A schedule laid out like the office's: title, weekday letters, dates, bold group rows, a code per day. */
+async function schedule(month: string, rows: (string | [string, number, number, string])[]) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  const [y, m] = month.split('-').map(Number);
+  const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  ws.getCell('I1').value = 'Pilots Schedule — DRAFT';
+  for (let d = 1; d <= n; d++) ws.getCell(4, d + 1).value = new Date(Date.UTC(y, m - 1, d));
+  let r = 5;
+  for (const row of rows) {
+    if (typeof row === 'string') { ws.getCell(r, 1).value = row; ws.getCell(r, 1).font = { bold: true }; }
+    else { ws.getCell(r, 1).value = row[0]; for (let d = row[1]; d <= row[2]; d++) ws.getCell(r, d + 1).value = row[3]; }
+    r++;
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+test('import a month, book a flight in, see what is left to book', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  // Ten months ahead, so the demo's own sample months are left alone.
+  const month = today(300).slice(0, 7);
+  const captain = uniq('Captain Sample');
+  const fo = uniq('First Officer Sample');
+  const buf = await schedule(month, ['CAPTAINS (B-200 Medevac)', [captain, 6, 18, 'JR3'], 'FIRST OFFICERS (B-200 Medevac)', [fo, 6, 18, 'JR3']]);
+
+  await page.goto('/rotations');
+  await page.getByTestId('rot-import').click();
+  await page.getByTestId('rot-file').setInputFiles({ name: 'schedule.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf });
+  await expect(page.getByRole('cell', { name: captain })).toBeVisible();
+  await page.getByTestId('rot-apply').click();
+  await expect(page.getByText(/Imported .*: 2 people/)).toBeVisible();
+
+  // Only the captain's flights are the office's to book.
+  const row = page.getByTestId('rot-row').filter({ hasText: captain });
+  await expect(row).toHaveCount(2);
+  await expect(page.getByTestId('rot-row').filter({ hasText: fo })).toHaveCount(0);
+  await expect(row.first()).toContainText('landing by 2:00 PM');
+
+  // Book a flight that lands after 2 PM: flagged to check.
+  await row.first().click();
+  await page.getByTestId('rot-home').fill('YYZ');
+  await page.getByLabel('Flight', { exact: true }).fill('AC 263');
+  await page.getByLabel('Leaves').fill('13:00');
+  await page.getByLabel('Lands').fill('15:30');
+  await page.getByTestId('rot-save').click();
+  await expect(page.getByTestId('rot-row').filter({ hasText: captain }).first()).toContainText('after 2:00 PM');
+  // Fix it: an earlier flight.
+  await page.getByTestId('rot-row').filter({ hasText: captain }).first().click();
+  await page.getByLabel('Leaves').fill('08:00');
+  await page.getByLabel('Lands').fill('09:45');
+  await page.getByTestId('rot-save').click();
+  await expect(page.getByTestId('rot-row').filter({ hasText: captain })).toHaveCount(1); // only the flight home is left
+  await page.getByRole('button', { name: /^Booked/ }).click();
+  await expect(page.getByTestId('rot-row').filter({ hasText: captain })).toContainText('AC 263 lands 9:45 AM');
+
+  // A Melon calendar file for the flight home fills it in, after a look.
+  const [y, mo] = month.split('-');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'SUMMARY:Flight AC264 to YYZ', `DTSTART:${y}${mo}19T170000Z`,
+    `DESCRIPTION:Flight: AC264\\nDeparture: YWG at Sat Jan 19 ${y} 11:00:00 GMT-0600\\nArrival: YYZ at Sat Jan 19 ${y} 14:40:00 GMT-0500\\nConfirmation: E2EHOM`, 'END:VEVENT', 'END:VCALENDAR']
+    .join('\r\n').replaceAll('Jan', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mo) - 1]);
+  await page.getByTestId('rot-itinerary').click();
+  await page.getByTestId('rot-itin-file').setInputFiles({ name: 'itinerary captain.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) });
+  await expect(page.getByTestId('rot-itin-part')).toContainText('AC 264');
+  await page.getByTestId('rot-itin-save').click();
+  await expect(page.getByText('Saved 1 booking from the itinerary.')).toBeVisible();
+  await expect(page.getByTestId('rot-row').filter({ hasText: captain }).filter({ hasText: 'home' })).toContainText('AC 264 leaves 11:00 AM');
+
+  // The grid shows the month with the codes.
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByRole('button', { name: captain, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(`^${captain}, .*: JR3$`) })).toHaveCount(13);
+  expect(errors).toEqual([]);
+});
+
+test('a chief pilot has no Rotations page', async ({ browser }) => {
+  const { page, api } = await pageAs(browser, CHIEF);
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Rotations' }).or(page.getByRole('button', { name: 'Rotations' }))).toHaveCount(0);
+  expect((await api.call('GET', '/rotations')).status).toBe(403);
+});
