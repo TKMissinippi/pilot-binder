@@ -83,7 +83,7 @@ export function useAction() {
   return { busy, err, setErr, run };
 }
 
-export const ROLE_LABEL: Record<string, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Pilot', auditor: 'Auditor' };
+export const ROLE_LABEL: Record<string, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Staff', auditor: 'Auditor' };
 
 /** "9 of 67 on file" with a bar: on file (green) and sent, waiting for approval (blue). */
 export function ProgressBar({ p, compact, label = 'on file' }: { p: { total: number; done: number; waiting: number; na?: number }; compact?: boolean; label?: string }) {

@@ -3,6 +3,7 @@ import { api } from '../api';
 import { navigate } from '../router';
 import type { PilotRow, TagInfo, TrainingItem } from '../types';
 import { Flash, Loading, useAction, useLoad, fmt, fmtShort } from '../ui';
+import { jobTags } from '../tags';
 
 // Reminders: what goes out (one table), Today (who gets what this morning) and Sent emails (grouped by
 // morning, with the email itself beside the list). Each person still gets one email a morning, and nobody
@@ -15,16 +16,17 @@ interface EmailLog { demo: boolean; configured: boolean; emails: EmailRow[] }
 interface Settings { reminderHour: number; emailApproversQueue: boolean; emailSendersResults: boolean }
 interface CourseDefaults { remindDays: number[]; lateEvery: number }
 
-const ROLE: Record<string, string> = { pilot: 'Pilot', chief_pilot: 'Chief pilot', training_captain: 'Training captain', admin: 'Admin' };
-const WHO: [string, string][] = [['pilot', 'Pilot'], ['chief_pilot', 'Chief pilot'], ['training_captain', 'Training captain'], ['admin', 'Admin']];
+// 'pilot' is the person the item belongs to: a pilot, a medic, a mechanic...
+const ROLE: Record<string, string> = { pilot: 'Staff member', chief_pilot: 'Chief pilot', training_captain: 'Training captain', admin: 'Admin' };
+const WHO: [string, string][] = [['pilot', 'The person'], ['chief_pilot', 'Chief pilot'], ['training_captain', 'Training captain'], ['admin', 'Admin']];
 const BY: [string, string][] = [['email', 'Email'], ['app', 'In the app']];
 const DAYS = [120, 90, 60, 45, 30, 14, 7, 0];
 const KINDS: [string, string][] = [['recurrent', 'Recurring training'], ['medical', 'Medicals'], ['document', 'Licences and documents'], ['initial', 'Initial training'], ['evidence', 'Proof on file'], ['confirm', 'Confirmations']];
-const FOR: [string, string][] = [['all', 'All items'], ['tag', 'One tag'], ['item', 'One item'], ['rule', 'One kind of item'], ['assigned', 'New items added']];
+const FOR: [string, string][] = [['all', 'All items'], ['tag', 'One job or tag'], ['item', 'One item'], ['rule', 'One kind of item'], ['assigned', 'New items added']];
 // The message's words, shown as [Item] instead of {item}.
-const WORDS: [string, string][] = [['item', 'Item'], ['pilot', 'Pilot'], ['date', 'Date'], ['days', 'Days left'], ['section', 'Section'], ['todo', 'What to do']];
+const WORDS: [string, string][] = [['item', 'Item'], ['pilot', 'Name'], ['date', 'Date'], ['days', 'Days left'], ['section', 'Section'], ['todo', 'What to do']];
 const toWords = (m: string) => m.replace(/\{expiry\}/g, '{date}').replace(/\{(\w+)\}/g, (x, k) => { const w = WORDS.find(([c]) => c === k); return w ? `[${w[1]}]` : x; });
-const toCodes = (m: string) => m.replace(/\[([^\]]+)\]/g, (x, w) => { const c = WORDS.find(([, l]) => l.toLowerCase() === String(w).toLowerCase()); return c ? `{${c[0]}}` : x; });
+const toCodes = (m: string) => m.replace(/\[([^\]]+)\]/g, (x, w) => { const c = WORDS.find(([, l]) => l.toLowerCase() === String(w).toLowerCase()) ?? (/^pilot$/i.test(w) ? WORDS[1] : undefined); return c ? `{${c[0]}}` : x; }); // [Pilot] still works
 const BLANK: Omit<Rule, 'id'> = { name: '', scope_type: 'all', scope_value: null, days_before: [30, 7], overdue_every_days: null, recipients: ['pilot'], channels: ['email', 'app'], message: '{item} for {pilot} expires on {date} ({days}). {todo}', active: true };
 const hourLabel = (h: number) => (h === 0 ? 'Midnight' : h === 12 ? 'Noon' : `${h % 12}:00 ${h < 12 ? 'a.m.' : 'p.m.'}`);
 const list = (xs: string[]) => xs.join(', ');
@@ -172,7 +174,7 @@ function ChangeReminder({ rule, onClose, onSaved }: { rule: Partial<Rule>; onClo
           <label className="field"><span>Name</span><input value={r.name ?? ''} onChange={(e) => set({ name: e.target.value })} style={bad('name')} /></label>
           <div className="split">
             <label className="field"><span>For</span><select value={r.scope_type} onChange={(e) => set({ scope_type: e.target.value, scope_value: null })}>{FOR.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-            {r.scope_type === 'tag' && <label className="field"><span>Tag</span><select style={bad('for')} value={r.scope_value ?? ''} onChange={(e) => set({ scope_value: e.target.value })}><option value="">Pick one</option>{tags.data?.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}</select></label>}
+            {r.scope_type === 'tag' && <label className="field"><span>Tag</span><select style={bad('for')} value={r.scope_value ?? ''} onChange={(e) => set({ scope_value: e.target.value })}><option value="">Pick one</option>{tags.data && <><optgroup label="Jobs">{jobTags(tags.data).map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}</optgroup><optgroup label="Other tags">{tags.data.filter((t) => !(t.kind === 'independent' && t.category === 'Job')).map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}</optgroup></>}</select></label>}
             {r.scope_type === 'item' && <label className="field"><span>Item</span><select style={bad('for')} value={r.scope_value ?? ''} onChange={(e) => set({ scope_value: e.target.value })}><option value="">Pick one</option>{items.data?.map((t) => <option key={t.id} value={String(t.id)}>{t.name}</option>)}</select></label>}
             {r.scope_type === 'rule' && <label className="field"><span>Kind</span><select style={bad('for')} value={r.scope_value ?? ''} onChange={(e) => set({ scope_value: e.target.value })}><option value="">Pick one</option>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
           </div>

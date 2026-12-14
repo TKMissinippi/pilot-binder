@@ -22,7 +22,7 @@ test('the expiry report checks the chosen sections and pilot, and agrees with th
   await expect(page.getByRole('button', { name: '60 days', exact: true })).toHaveAttribute('aria-pressed', 'false');
   // Just this pilot: untick Everyone, tick them.
   const pilot = opts.pilots.find((p: any) => p.id === withRows.pilotId);
-  const people = page.getByRole('group', { name: 'Pilots' });
+  const people = page.getByRole('group', { name: 'People' });
   await people.getByRole('button', { name: 'Everyone' }).click();
   await people.getByRole('button', { name: new RegExp(pilot.name) }).click();
   await page.getByRole('button', { name: 'By pilot' }).click();

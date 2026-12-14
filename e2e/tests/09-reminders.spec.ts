@@ -20,7 +20,7 @@ test('make a reminder, see what would go out on a date, edit it, turn it off', a
   await page.getByRole('combobox', { name: 'For' }).selectOption('tag');
   await page.getByRole('combobox', { name: 'Tag', exact: true }).selectOption('BE20');
   // The message is written with words, not codes, and the example reads as the pilot will see it.
-  await expect(page.getByLabel('Message')).toHaveValue('[Item] for [Pilot] expires on [Date] ([Days left]). [What to do]');
+  await expect(page.getByLabel('Message')).toHaveValue('[Item] for [Name] expires on [Date] ([Days left]). [What to do]');
   await expect(page.getByTestId('app-example')).not.toContainText('[');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
