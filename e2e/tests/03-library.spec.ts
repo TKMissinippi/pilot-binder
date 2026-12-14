@@ -29,7 +29,9 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
 
   await page.getByRole('button', { name: /^Has something to approve/ }).click();
   await expect.poll(() => count(page)).toBe(all.filter((p) => p.counts.pending > 0).length);
-  await page.getByRole('button', { name: /^Everyone/ }).click();
+  // A second tap switches a quick filter off again.
+  await page.getByRole('button', { name: /^Has something to approve/ }).click();
+  await expect.poll(() => count(page)).toBe(all.length);
 
   // Search by name.
   await page.getByLabel('Search by name').fill('okafor');

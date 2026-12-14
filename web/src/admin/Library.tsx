@@ -129,7 +129,8 @@ export function Library({ me }: { me: Me }) {
           </div>
         )}
         <div className="chips" role="group" aria-label="Quick filters">
-          {QUICK.map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: k })}>{k === 'cantfly' && pilotsOnly ? "Can't fly" : label}{pilots.data ? ` (${pilots.data.filter((p) => (!f.job || jobTest(p, f.job)) && quickTest[k](p)).length})` : ''}</button>)}
+          {/* With the jobs row above, its All staff chip already means everyone: the quick chips switch off with a second tap. */}
+          {QUICK.filter(([k]) => !(jobs.length && k === 'all')).map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: f.quick === k ? 'all' : k })}>{k === 'cantfly' && pilotsOnly ? "Can't fly" : label}{pilots.data ? ` (${pilots.data.filter((p) => (!f.job || jobTest(p, f.job)) && quickTest[k](p)).length})` : ''}</button>)}
           <button className={`chip ${f.show === 'offboarded' ? 'on' : ''}`} aria-pressed={f.show === 'offboarded'} onClick={() => set({ show: f.show === 'offboarded' ? 'active' : 'offboarded' })}>Archived</button>
         </div>
         {more && (
