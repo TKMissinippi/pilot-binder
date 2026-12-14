@@ -31,6 +31,8 @@ export const RotationSettingsSchema = z.object({
   airport: z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter airport code.').default('YWG'),
   arriveBy: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('14:00'),
   lookAheadDays: z.number().int().min(3).max(60).default(14),
+  /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in. */
+  v: z.number().int().default(1),
 });
 export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
 
@@ -47,9 +49,9 @@ export const DEFAULT_CODES: DutyCode[] = [
   { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000' },
   { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00' },
   { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2' },
-  { code: 'TRN', label: 'Training', kind: 'other', color: '#00B0F0' },
-  { code: 'PPC', label: 'Pilot proficiency check', kind: 'other', color: '#00B0F0' },
-  { code: 'GS', label: 'Ground school', kind: 'other', color: '#00B0F0' },
+  { code: 'TRN', label: 'Training', kind: 'extends', color: '#00B0F0' },
+  { code: 'PPC', label: 'Pilot proficiency check', kind: 'extends', color: '#00B0F0' },
+  { code: 'GS', label: 'Ground school', kind: 'extends', color: '#00B0F0' },
   { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: null },
   { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080' },
   { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF' },
@@ -60,10 +62,14 @@ export const DEFAULT_CODES: DutyCode[] = [
 export function getRotationSettings(db: DB): RotationSettings {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'rotations'").get() as { value: string } | undefined;
   const parsed = RotationSettingsSchema.safeParse(row ? JSON.parse(row.value) : { codes: DEFAULT_CODES });
-  return parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+  const s = parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+  // Settings saved before version 2 had training as "other": training is done in Winnipeg, so it needs a flight in
+  // the day before like a rotation (Taiyo, 14 Dec: ground school on the 27th, the flight was asked for on the 28th).
+  if (s.v < 2) s.codes = s.codes.map((c) => (['TRN', 'PPC', 'GS'].includes(c.code.toUpperCase()) && c.kind === 'other' ? { ...c, kind: 'extends' } : c));
+  return { ...s, v: 2 };
 }
 export function saveRotationSettings(db: DB, s: RotationSettings) {
-  const next = RotationSettingsSchema.parse(s);
+  const next = { ...RotationSettingsSchema.parse(s), v: 2 };
   const seen = new Set<string>();
   next.codes = next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
