@@ -29,7 +29,7 @@ export interface Person { userId: number | null; pilotId: number | null }
 /** Rows removed with the person: sign-in sessions, access, notifications, their binder's working lists. */
 const GOES_WITH: Record<string, string[]> = {
   users: ['sessions.user_id', 'user_roles.user_id', 'user_fleets.user_id', 'push_subscriptions.user_id', 'notifications.user_id', 'pilots.user_id'],
-  pilots: ['pilot_tags.pilot_id', 'assignments.pilot_id'],
+  pilots: ['pilot_tags.pilot_id', 'assignments.pilot_id', 'calendar_trainees.pilot_id'], // a booking on the training calendar is planning, not a record
 };
 /** Links that are cleared rather than counted: an AeroStudies person and a scanned page can lose their match. */
 const UNLINK: Record<string, string[]> = { users: [], pilots: ['lms_people.pilot_id', 'backscan_pages.pilot_id', 'roster_people.pilot_id'] }; // the schedule keeps the name, without the link
