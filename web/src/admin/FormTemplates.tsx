@@ -288,7 +288,7 @@ function Editor({ id }: { id: number }) {
     else if (k === 'd' && selField?.place) { e.preventDefault(); const used = new Set(draft!.fields.map((f) => f.key)); const f = copyOfBox(selField, below(selField.place, selField.place), freshName(selField.label), used); setDraft({ ...draft!, fields: [...draft!.fields, f] }); setSel(f.key); }
   };
   // The picked box's column: boxes lined up under it, of the same kind and size (the Mark boxes of rows 1 to 30).
-  const column = selField ? columnOf(draft.fields, selField) : [];
+  const column = selField ? columnFor(draft.fields, selField) : [];
   const toColumn = !!selField && allFor === selField.key && column.length >= 3;
   /** A change made once for the whole column. What names another box ("needed when the Mark is U") names the box on
    *  each one's own row; a tick-one group stays on the picked box, since every row has a group of its own. */
@@ -447,9 +447,10 @@ function Editor({ id }: { id: number }) {
           )}
           {draft.fields.length === 0 && !found && !finding && <p className="small muted">No fields yet. Add the questions, tick boxes and signatures the examiner fills in.</p>}
           {tpl.pdf && draft.fields.length > 0 && !listOpen ? (
-            <div className="row between small">
-              <span className="muted">Click a box on the form to see and change it.</span>
-              <button className="btn small" onClick={() => setListOpen(true)}>Show every box as a list</button>
+            <div className="col" style={{ gap: 10 }}>
+              <PartsList fields={draft.fields} page={viewPage} pages={tpl.pdf.pages.length} steps={steps} sel={sel}
+                onPart={(f) => { setSel(f.key); setAllFor(f.key); }} onBox={(k) => { setSel(k); setAllFor(null); }} />
+              <div><button className="btn small" onClick={() => setListOpen(true)}>Show every box as a list</button></div>
             </div>
           ) : <>
           {tpl.pdf && draft.fields.length > 0 && <div><button className="btn link small" onClick={() => setListOpen(false)}>Hide the list</button></div>}
@@ -549,13 +550,96 @@ function columnOf(fields: FormField[], f: FormField): FormField[] {
   return fields.filter((x) => x.place && x.place.page === p.page && x.type === f.type && !x.copyOf && !x.partOf
     && Math.abs(x.place.x - p.x) < 3 && Math.abs(x.place.w - p.w) < 3 && Math.abs(x.place.h - p.h) < Math.max(3, p.h * 0.5));
 }
+/** The column a box belongs to, as the page's parts cut it (so a box is in one column only, and picking a part or a box
+ *  of it gives the same boxes). Worked out once per page for each version of the fields. */
+const partsCache = new WeakMap<FormField[], Map<number, FormField[][]>>();
+function columnFor(fields: FormField[], f: FormField): FormField[] {
+  if (!f.place) return [];
+  let byPage = partsCache.get(fields);
+  if (!byPage) partsCache.set(fields, byPage = new Map());
+  let cols = byPage.get(f.place.page);
+  if (!cols) byPage.set(f.place.page, cols = partsOf(fields, f.place.page).cols);
+  return cols.find((c) => c.some((x) => x.key === f.key)) ?? [];
+}
 /** The box in `key`'s column that sits on the same row as `target` (row 7's Mark for row 7's Comments). */
 function onRowOf(fields: FormField[], key: string, target: FormField): string {
   const ref = fields.find((x) => x.key === key);
-  const col = ref ? columnOf(fields, ref) : [];
+  const col = ref ? columnFor(fields, ref) : [];
   if (col.length < 2 || !target.place) return key;
   const t = target.place, mid = (q: NonNullable<FormField['place']>) => q.y + q.h / 2;
   return [...col].sort((a, b) => Math.abs(mid(a.place!) - mid(t)) - Math.abs(mid(b.place!) - mid(t)))[0].key;
+}
+/** A page cut into its parts: each column of 3 or more boxes (a table's Mark column, rows 1 to 30) is one part, top to
+ *  bottom, and the boxes in no column are "other boxes". A part is changed at once from its top box with "All N". */
+export function partsOf(fields: FormField[], page: number): { cols: FormField[][]; rest: FormField[] } {
+  const top = (a: FormField, b: FormField) => (b.place!.y + b.place!.h) - (a.place!.y + a.place!.h) || a.place!.x - b.place!.x;
+  const onPage = fields.filter((f) => f.place?.page === page).sort(top);
+  const used = new Set<string>(); const cols: FormField[][] = [];
+  for (const f of onPage) {
+    if (used.has(f.key)) continue;
+    const c = columnOf(fields, f).filter((x) => !used.has(x.key)).sort(top);
+    if (c.length >= 3) { cols.push(c); c.forEach((x) => used.add(x.key)); }
+  }
+  const row = (c: FormField[]) => Math.round((c[0].place!.y + c[0].place!.h) / 12);
+  cols.sort((a, b) => row(b) - row(a) || a[0].place!.x - b[0].place!.x);
+  return { cols, rest: onPage.filter((f) => !used.has(f.key)) };
+}
+/** A column's name from its boxes' names: "Simulator session 1–5: date" when only a number changes, "Mark column" when
+ *  the rows end the same way ("1. Take-off: mark", "2. Landing: mark"), else the top name and how many more. */
+export function partName(col: FormField[]): { name: string; span?: string } {
+  const ls = col.map((f) => f.label);
+  let pre = ls.reduce((a, l) => { let i = 0; while (i < a.length && a[i] === l[i]) i++; return a.slice(0, i); });
+  let suf = ls.reduce((a, l) => { let i = 0; while (i < a.length && a[a.length - 1 - i] === l[l.length - 1 - i]) i++; return a.slice(a.length - i); });
+  while (/\d$/.test(pre)) pre = pre.slice(0, -1);
+  while (/^\d/.test(suf)) suf = suf.slice(1);
+  const mids = ls.map((l) => l.slice(pre.length, l.length - suf.length));
+  if (mids.every((m) => /^\d+$/.test(m))) return { name: `${pre}${mids[0]}–${mids[mids.length - 1]}${suf}`.trim() };
+  const span = `“${ls[0]}” to “${ls[ls.length - 1]}”`;
+  const end = suf.replace(/^[^A-Za-z0-9]+/, '').trim();
+  if (end.length >= 3 && /^[^A-Za-z0-9]/.test(suf)) return { name: `${end[0].toUpperCase()}${end.slice(1)} column`, span };
+  return { name: `${ls[0]} and ${ls.length - 1} more below`, span: `down to “${ls[ls.length - 1]}”` };
+}
+/** The way most of a column's boxes are set up: the box to show for the part, and how many boxes differ from it. */
+export function usualOf(col: FormField[]): { f: FormField; odd: number } {
+  let best = col[0], most = 0;
+  for (const f of col) { const n = col.filter((x) => sameAs(x, f)).length; if (n > most) { most = n; best = f; } }
+  return { f: best, odd: col.length - most };
+}
+/** What a part's boxes are, said short: "a date, filled in by the examiner, must be filled in". */
+function partSays(f: FormField, steps: string[]): string {
+  const kind = SAY_KIND.find(([v]) => v === f.type)?.[1] ?? f.type;
+  const who = f.type === 'signature' ? (f.signer === 'candidate' ? 'signed by the pilot' : 'signed by the examiner')
+    : isOffice(f) ? 'filled in by the office' : `filled in by the ${(steps.length ? steps : ['Examiner'])[f.step ?? 0] ?? 'Examiner'}`;
+  const need = f.requiredIf ? 'needed only sometimes' : f.required ? 'must be filled in' : 'can be left empty';
+  return `${kind}, ${who.replace(/the (\w)/, (_, c: string) => `the ${c.toLowerCase()}`)}, ${need}`;
+}
+/** Set up the same way: what the picked-box sentence changes, so "differs" means a word there would read differently. */
+const sameAs = (a: FormField, b: FormField) => a.type === b.type && !!a.required === !!b.required && (a.step ?? 0) === (b.step ?? 0)
+  && (a.bind ?? '') === (b.bind ?? '') && (a.signer ?? '') === (b.signer ?? '') && !!a.requiredIf === !!b.requiredIf && (a.format ?? '') === (b.format ?? '');
+/** The parts of the page on screen, under the form when the box list is folded: a short list instead of every box. */
+function PartsList({ fields, page, pages, steps, sel, onPart, onBox }: {
+  fields: FormField[]; page: number; pages: number; steps: string[]; sel: string | null; onPart: (f: FormField) => void; onBox: (k: string) => void;
+}) {
+  const { cols, rest } = partsOf(fields, page);
+  if (!cols.length && !rest.length) return <p className="small muted" style={{ margin: 0 }}>No boxes on page {page + 1} yet.</p>;
+  return (
+    <div className="col parts" style={{ gap: 6 }} role="region" aria-label={`Parts of page ${page + 1}`}>
+      <div className="small muted">{pages > 1 ? `Page ${page + 1}: ` : ''}{cols.length ? `${cols.length} column${cols.length === 1 ? '' : 's'} of boxes${rest.length ? ` and ${rest.length} other box${rest.length === 1 ? '' : 'es'}` : ''}. Pick a column to change all its boxes at once.` : 'Click a box on the form, or below, to see and change it.'}</div>
+      {cols.length > 0 && <ul className="parts-list">{cols.map((c) => {
+        const { f, odd } = usualOf(c), nm = partName(c);
+        const on = c.some((x) => x.key === sel);
+        return <li key={c[0].key}><button type="button" className={`part${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onPart(f)}>
+          <b>{nm.name}</b>{nm.span && <span className="small muted">{nm.span}</span>} <span className="small muted">{c.length} boxes · {odd ? 'most are ' : ''}{partSays(f, steps)}</span>
+          {odd > 0 && <span className="badge b-due30">{odd} set up differently</span>}
+        </button></li>;
+      })}</ul>}
+      {rest.length > 0 && (cols.length ? <details className="fold-plain"><summary className="small">Other boxes on this page ({rest.length})</summary><OtherBoxes rest={rest} sel={sel} onBox={onBox} /></details>
+        : <OtherBoxes rest={rest} sel={sel} onBox={onBox} />)}
+    </div>
+  );
+}
+function OtherBoxes({ rest, sel, onBox }: { rest: FormField[]; sel: string | null; onBox: (k: string) => void }) {
+  return <ul className="parts-other">{rest.map((f) => <li key={f.key}><button type="button" className={`btn link small${f.key === sel ? ' on' : ''}`} aria-pressed={f.key === sel} onClick={() => onBox(f.key)}>{f.label}</button></li>)}</ul>;
 }
 /** A box's kind as said in a sentence ("It is a line of text"). */
 const SAY_KIND: [FormField['type'], string][] = [['text', 'a line of text'], ['textarea', 'a longer text'], ['date', 'a date'], ['select', 'a choice from a list'], ['grade', 'a grade, 1 to 4'], ['checkbox', 'a tick box'], ['signature', 'a signature']];

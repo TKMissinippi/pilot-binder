@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
+
 ### Changed (Offline forms screen made shorter, Taiyo, 13 December)
 - **Offline forms is one short column.** A badge beside the title says "iPad ready" or "iPad not ready". Forms and pilots are picked by tapping them. The PIN is two boxes on one line. The long explanations are gone.
 - **Once forms are saved the page shows one line**: what is saved and until when, with Change and Remove. The form for choosing only opens when you press Change.
