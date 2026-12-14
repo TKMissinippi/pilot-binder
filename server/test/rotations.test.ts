@@ -406,3 +406,38 @@ describe('training before a rotation', () => {
     } finally { await s.close(); }
   });
 });
+
+describe('reading a Melon PDF itinerary', () => {
+  // The text of Melon's PDF as it comes out (made-up traveller and numbers): the leaving and arriving columns of
+  // each flight are interleaved, and the second flight's arrival time comes before its departure.
+  const melon = [
+    'Hello Taiyo,', 'Here’s Sam Fictional’s travel itinerary for their trip to Vancouver. Please note', 'that this is not a travel ticket.',
+    'Sam Fictional\'s Itinerary', 'Trip: Vancouver to Winnipeg', 'Saturday, December 5 - Saturday, December 19', 'FLIGHTS', 'YVR to YWG', 'Round-trip',
+    'Sat, Dec 5, 2026 9:20am', 'Flight 1', 'Vancouver to Winnipeg', 'Cabin: Economy (L)', 'Airline Confirmation: ABCDEF', 'Melon Confirmation: MELONX',
+    'E-ticket Number: 0000000000001', 'Air Canada - Flights Number 292 | Equipment 320', 'ECONOMY', 'Winnipeg (YWG -', 'Vancouver (YVR -', 'Winnipeg James',
+    'Vancouver International', 'Armstrong Richardson', 'Airport)', 'International Airport)', 'Sat, Dec 5, 2026 9:20am', '2h 47m Sat, Dec 5, 2026 2:07pm',
+    'Flight 2', 'Winnipeg to Vancouver', 'Airline Confirmation: GHIJKL', 'Melon Confirmation: MELONX', 'WestJet - Flights Number 297 | Equipment 320',
+    'Winnipeg (YWG -', 'Vancouver (YVR -', 'Sat, Dec 19, 2026 7:50pm', 'Sat, Dec 19, 2026 6:35pm 3h 15m', 'Name: Sam Fictional',
+  ].join('\n');
+  it('reads each flight, the traveller and the Melon confirmation', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const r = parseItinerary(melon, '2026-12-01');
+    expect([r.passenger, r.reference]).toEqual(['Sam Fictional', 'MELONX']);
+    expect(r.legs).toEqual([
+      { flight: 'AC 292', from: 'YVR', to: 'YWG', date: '2026-12-05', departs: '09:20', arrives: '14:07' },
+      { flight: 'WS 297', from: 'YWG', to: 'YVR', date: '2026-12-19', departs: '18:35', arrives: '19:50' },
+    ]);
+  });
+  it('fits the flights to the traveller\'s rotation through the upload', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2026, 12, ['CAPTAINS (B-200 Medevac)', ['Sam Fictional', run(6, 18, 'JR3')]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const r = await a.post('/api/rotations/itinerary', { text: melon, fileName: 'itinerary-638.pdf' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.proposals.map((x: any) => [x.name, x.kind, x.day, x.confirmation])).toEqual([['Sam Fictional', 'in', '2026-12-06', 'MELONX'], ['Sam Fictional', 'home', '2026-12-18', 'MELONX']]);
+    } finally { await s.close(); }
+  });
+});

@@ -115,8 +115,45 @@ function times(t: string): { at: number; t: string }[] {
   return out;
 }
 
+const WEEKDAY_DATE = /\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*,?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\.?\s+(\d{1,2}),?\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*([ap])\.?m\.?/gi;
+
+/** Melon's itinerary (the PDF, or its email): "Flight 1 / Vancouver to Winnipeg / ... / Air Canada - Flights Number
+ *  292 / Vancouver (YVR - ... / Sat, Dec 5, 2026 9:20am ... 2:07pm". In the PDF the two columns of each flight
+ *  (leaving, arriving) come out interleaved, so the airports are found by city name and the times by order. */
+export function parseMelon(text: string): ReadItinerary | null {
+  if (!/Flights?\s+Number\s+\d+/i.test(text) || !/^\s*Flight\s+\d+\s*$/im.test(text)) return null;
+  const passenger = text.match(/^\s*Name:\s*([A-Z][^\n]{2,60}?)\s*$/m)?.[1]
+    ?? text.match(/^\s*([A-Z][\w'\- ]{2,60}?)['’]s\s+Itinerary\s*$/m)?.[1]
+    ?? text.match(/Here['’]s\s+([A-Z][\w'\- ]{2,60}?)['’]s\s+travel itinerary/i)?.[1] ?? null;
+  const reference = text.match(/Melon\s+Confirmation:\s*([A-Z0-9]{5,8})\b/i)?.[1] ?? text.match(/Airline\s+Confirmation:\s*([A-Z0-9]{5,8})\b/i)?.[1] ?? null;
+  const blocks = text.split(/^\s*Flight\s+\d+\s*$/im).slice(1);
+  const legs: Leg[] = [];
+  for (const b of blocks) {
+    const route = b.match(/^\s*(.+?)\s+to\s+(.+?)\s*$/m);
+    const num = b.match(/([A-Za-z][A-Za-z .&'\-]+?)\s*-\s*Flights?\s+Number\s+(\d{1,4})/i);
+    // "Vancouver (YVR -": the city each airport code belongs to.
+    const city = new Map<string, string>();
+    for (const m of b.matchAll(/([A-Za-z][A-Za-z .'\-]*?)\s*\(([A-Z]{3})\s*-/g)) city.set(m[1].trim().toLowerCase(), m[2]);
+    const code = (name: string | undefined) => {
+      if (!name) return '';
+      const n = name.trim().toLowerCase();
+      return city.get(n) ?? [...city].find(([c]) => c.startsWith(n) || n.startsWith(c))?.[1] ?? (/^[A-Z]{3}$/.test(name.trim()) ? name.trim() : '');
+    };
+    const at = [...new Set([...b.matchAll(WEEKDAY_DATE)].map((m) => {
+      const h = (Number(m[4]) % 12) + (m[6].toLowerCase() === 'p' ? 12 : 0);
+      return `${m[3]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}T${String(h).padStart(2, '0')}:${m[5]}`;
+    }))].sort();
+    if (!num || !at.length) continue;
+    const airline = AIRLINES[num[1].trim().toLowerCase()] ?? num[1].trim().toUpperCase().slice(0, 2);
+    legs.push({ flight: `${airline} ${num[2]}`, from: code(route?.[1]), to: code(route?.[2]), date: at[0].slice(0, 10), departs: at[0].slice(11), arrives: at.length > 1 ? at.at(-1)!.slice(11) : null });
+  }
+  return legs.length ? { passenger, reference, legs, text } : null;
+}
+
 export function parseItinerary(text: string, on: string): ReadItinerary {
   if (/^\s*BEGIN:VCALENDAR/.test(text)) return parseCalendar(text);
+  const melon = parseMelon(text);
+  if (melon) return melon;
   const ref = text.match(/(?:booking\s*(?:reference|ref|code|number)|record\s*locator|reservation\s*(?:code|number)|confirmation\s*(?:code|number|#)?|airline\s*(?:reference|locator)|\bPNR)\s*(?:no\.?|#)?\s*[:\-]?\s*([A-Z0-9]{6})\b/i);
   // "OKAFOR/SAM MR" or "Passenger: Sam Okafor" or "Traveller Name: Sam Okafor".
   let passenger: string | null = null;
