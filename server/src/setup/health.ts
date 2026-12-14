@@ -8,6 +8,7 @@ import { VERSION } from '../version.js';
 import { readSetupState } from './configfiles.js';
 import { servedCertificate, judgeCertificate, probeFolder, freeSpace, sameDisk, probeAppCredential, probePublicUrl, probeSignDoor } from './probes.js';
 import { getMailTest } from './mailtest.js';
+import { junkRisk, senderAddress } from '../lib/mailer.js';
 
 export type HealthStatus = 'ok' | 'warn' | 'fail' | 'off';
 export interface HealthCheck { id: string; label: string; status: HealthStatus; detail: string; fix?: string }
@@ -84,8 +85,10 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   await guard('email', 'Email', () => {
     if ((cfg.beta && !cfg.beta.email) || ctx.mailer.demo) return { status: 'off', detail: 'Not used in the beta: it sends no real email. Every email it would send is kept in Reminders, Email log, so you can read it.' };
     if (!ctx.mailer.enabled) return { status: 'warn', detail: 'No email is set up: reminders and invitations are not sent.', fix: 'Set up email in the setup wizard.' };
-    const how = cfg.graphMail ? `as ${cfg.graphMail.from} through Microsoft Graph` : cfg.smtp ? `through ${cfg.smtp.host}` : 'configured';
+    const how = cfg.graphMail ? `as ${cfg.graphMail.from} through Microsoft Graph` : cfg.smtp ? `as ${senderAddress(cfg.smtp.from)} through ${cfg.smtp.host}` : 'configured';
     const t = getMailTest(db);
+    const junk = cfg.smtp && junkRisk(cfg.smtp.from, cfg.smtp.user);
+    if (junk && (!t || t.ok)) return { status: 'warn', detail: `Sending ${how}. ${junk}`, fix: 'Send through Microsoft 365 with PB_MAIL_FROM_GRAPH (docs/INSTALL.md), or set PB_SMTP_FROM to the mailbox that signs in to the mail server.' };
     if (!t) return { status: 'warn', detail: `Sending ${how}. No test email has been sent yet.`, fix: 'Use "Send a test email" below.' };
     return t.ok ? { status: 'ok', detail: `Sending ${how}. Test email to ${t.to} accepted on ${t.at.slice(0, 16).replace('T', ' ')} UTC.` }
       : { status: 'fail', detail: `Sending ${how}. The last test failed: ${t.detail}`, fix: 'A 403 from Graph means the Exchange step is not done or not applied yet (it can take up to 2 hours).' };

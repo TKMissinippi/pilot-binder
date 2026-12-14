@@ -63,6 +63,21 @@ export function makeMailer(cfg: Config, brand?: BrandSource): Mailer {
   };
 }
 
+/** The address in a From header: "PTR <ptr@company.ca>" gives ptr@company.ca. */
+export const senderAddress = (from: string) => (/<([^<>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+const domainOf = (address: string) => address.split('@')[1] ?? '';
+
+/** Why SMTP email from this sender is likely to land in junk, or null. Mail filters junk a made-up sender, and
+ *  a company domain's DMARC record junks mail that says it is from that domain but was sent through another
+ *  server's account (for example a Gmail or mail-service login sending as @missinippiair.ca). */
+export function junkRisk(from: string, user?: string): string | null {
+  const addr = senderAddress(from); const domain = domainOf(addr);
+  if (!domain || /(^|\.)(localhost|local|example|invalid|test)$/.test(domain)) return `Emails say they are from ${addr || 'nobody'}, which is not a real address, so they will land in junk.`;
+  const login = user?.includes('@') ? domainOf(user.trim().toLowerCase()) : '';
+  if (login && login !== domain) return `Emails say they are from ${addr} but are sent with the ${user!.trim()} login, so mail filters may put them in junk.`;
+  return null;
+}
+
 /** The beta's outbox: like memoryMailer, but marked so nothing claims an email was delivered. */
 export function demoOutbox(): Mailer & { sent: { to: string; subject: string; text: string }[] } {
   return { ...memoryMailer(), demo: true };

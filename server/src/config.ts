@@ -98,6 +98,9 @@ function loadGraphCreds(what: string): GraphCredentials {
   return graph;
 }
 
+/** The SMTP sender when PB_SMTP_FROM is not set: "PTR <the sign-in mailbox>", or a placeholder without one. */
+export const defaultSmtpFrom = (user?: string) => (user && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(user.trim()) ? `PTR <${user.trim()}>` : 'PTR <no-reply@localhost>');
+
 /** PB_MAIL_FROM_GRAPH: the mailbox reminders are sent from, through Graph sendMail (no SMTP password). */
 function loadGraphMail(): Config['graphMail'] {
   const from = env('PB_MAIL_FROM_GRAPH');
@@ -282,7 +285,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
       secure: process.env.PB_SMTP_SECURE === 'true',
       user: process.env.PB_SMTP_USER,
       pass: env('PB_SMTP_PASS'),
-      from: process.env.PB_SMTP_FROM ?? 'PTR <no-reply@localhost>',
+      // Without PB_SMTP_FROM, send as the mailbox that signs in: a made-up sender (no-reply@localhost) is junked.
+      from: process.env.PB_SMTP_FROM ?? defaultSmtpFrom(process.env.PB_SMTP_USER),
     } : undefined,
     graphMail: 'graphMail' in overrides ? overrides.graphMail : loadGraphMail(),
     timezone: process.env.PB_TIMEZONE ?? 'America/Winnipeg',
