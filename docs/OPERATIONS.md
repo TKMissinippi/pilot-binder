@@ -133,7 +133,7 @@ A whole paper binder is scanned as one PDF (up to 300 MB and 1,500 pages) and sp
 
 ## Rotations and flight suggestions
 
-Rotations (admins only) holds the monthly Pilots Schedule, imported from its spreadsheet, and the flights the office booked for each medevac captain's rotation. Nothing leaves the server except when someone taps **Suggest flights**: the server then asks `https://serpapi.com/search.json` (Google Flights results, search only). For that, the server needs outbound HTTPS to serpapi.com, and an admin pastes a SerpApi API key under Rotations, Settings (kept encrypted; removed there too). The free SerpApi plan has 250 searches a month; each answer is kept for six hours, so tapping again costs nothing. Without a key, or if serpapi.com is blocked, **Find flights** still opens Google Flights in the browser.
+Rotations (admins only) holds the monthly Pilots Schedule, imported from its spreadsheet, and the flights the office booked for each rotation of the people it flies in (chosen under **Crew travel**, by group or person; medevac captains to start). Nothing leaves the server except when someone taps **Suggest flights**: the server then asks `https://serpapi.com/search.json` (Google Flights results, search only). For that, the server needs outbound HTTPS to serpapi.com, and an admin pastes a SerpApi API key under Rotations, Settings (kept encrypted; removed there too). The free SerpApi plan has 250 searches a month; each answer is kept for six hours, so tapping again costs nothing. Without a key, or if serpapi.com is blocked, **Find flights** still opens Google Flights in the browser.
 
 ## People
 

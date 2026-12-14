@@ -31,6 +31,10 @@ export const RotationSettingsSchema = z.object({
   airport: z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter airport code.').default('YWG'),
   arriveBy: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('14:00'),
   lookAheadDays: z.number().int().min(3).max(60).default(14),
+  /** The schedule's groups whose people the office flies in (new people in them start ticked). null: medevac captains. */
+  flyGroups: z.array(z.string().trim().max(120)).max(40).nullable().default(null),
+  /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in. */
+  v: z.number().int().default(1),
 });
 export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
 
@@ -47,9 +51,9 @@ export const DEFAULT_CODES: DutyCode[] = [
   { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000' },
   { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00' },
   { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2' },
-  { code: 'TRN', label: 'Training', kind: 'other', color: '#00B0F0' },
-  { code: 'PPC', label: 'Pilot proficiency check', kind: 'other', color: '#00B0F0' },
-  { code: 'GS', label: 'Ground school', kind: 'other', color: '#00B0F0' },
+  { code: 'TRN', label: 'Training', kind: 'extends', color: '#00B0F0' },
+  { code: 'PPC', label: 'Pilot proficiency check', kind: 'extends', color: '#00B0F0' },
+  { code: 'GS', label: 'Ground school', kind: 'extends', color: '#00B0F0' },
   { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: null },
   { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080' },
   { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF' },
@@ -60,10 +64,14 @@ export const DEFAULT_CODES: DutyCode[] = [
 export function getRotationSettings(db: DB): RotationSettings {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'rotations'").get() as { value: string } | undefined;
   const parsed = RotationSettingsSchema.safeParse(row ? JSON.parse(row.value) : { codes: DEFAULT_CODES });
-  return parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+  const s = parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+  // Settings saved before version 2 had training as "other": training is done in Winnipeg, so it needs a flight in
+  // the day before like a rotation (Taiyo, 14 Dec: ground school on the 27th, the flight was asked for on the 28th).
+  if (s.v < 2) s.codes = s.codes.map((c) => (['TRN', 'PPC', 'GS'].includes(c.code.toUpperCase()) && c.kind === 'other' ? { ...c, kind: 'extends' } : c));
+  return { ...s, v: 2 };
 }
 export function saveRotationSettings(db: DB, s: RotationSettings) {
-  const next = RotationSettingsSchema.parse(s);
+  const next = { ...RotationSettingsSchema.parse(s), v: 2 };
   const seen = new Set<string>();
   next.codes = next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
@@ -182,7 +190,8 @@ export function loadPeople(db: DB): RosterPerson[] {
 }
 
 /** Medevac captains are the people the office books flights for (Taiyo, 14 Dec 2026). */
-export const booksByDefault = (group: string | null) => !!group && /captain/i.test(group) && /medevac/i.test(group);
+export const booksByDefault = (group: string | null, flyGroups: string[] | null = null) =>
+  !!group && (flyGroups ? flyGroups.some((g) => g.toLowerCase() === group.toLowerCase()) : /captain/i.test(group) && /medevac/i.test(group));
 
 /** The PTR person a name on the schedule most likely is: someone linked before, the same full name, or the only
  *  person whose first and last name (or, for one word, first or last name) match. */
@@ -217,6 +226,21 @@ export function takeSchedule(token: string, by: number) {
   return h;
 }
 
+/** The person already on an earlier schedule that a name on a new one means: the same name, or a short form that fits
+ *  only one person ("Parker" on one month, "Parker Shang" on the next). Their home airport and fly-in choice carry over. */
+export function findRosterPerson(db: DB, name: string): { id: number; name: string; pilot_id: number | null } | undefined {
+  const exact = db.prepare('SELECT id, name, pilot_id FROM roster_people WHERE name = ? COLLATE NOCASE').get(cleanName(name)) as { id: number; name: string; pilot_id: number | null } | undefined;
+  if (exact) return exact;
+  const words = nameKey(name).split(' ');
+  const all = db.prepare('SELECT id, name, pilot_id FROM roster_people').all() as { id: number; name: string; pilot_id: number | null }[];
+  const fits = all.filter((r) => {
+    const w = nameKey(r.name).split(' ');
+    if (words.length === 1) return w.length > 1 && (w[0] === words[0] || w.at(-1) === words[0]);
+    return w.length === 1 && (words[0] === w[0] || words.at(-1) === w[0]);
+  });
+  return fits.length === 1 ? fits[0] : undefined;
+}
+
 /** Saves one month: its days replace whatever that month held before. links: name on the sheet → PTR pilot (or null). */
 export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: number | null, links: Record<string, number | null>) {
   const now = new Date().toISOString();
@@ -224,14 +248,18 @@ export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: numbe
   const addPerson = db.prepare('INSERT INTO roster_people (name, pilot_id, books_flights, grp, created_at) VALUES (?, ?, ?, ?, ?)');
   const setPerson = db.prepare('UPDATE roster_people SET pilot_id = ?, grp = ? WHERE id = ?');
   const addDay = db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?)');
+  const flyGroups = getRotationSettings(db).flyGroups;
   return db.transaction(() => {
     const removed = db.prepare('DELETE FROM roster_days WHERE substr(day, 1, 7) = ?').run(p.month).changes;
     const order: { name: string; people: number[] }[] = [];
     let added = 0; let days = 0;
     for (const person of p.people) {
       const pilotId = Object.prototype.hasOwnProperty.call(links, person.name) ? links[person.name] : matchPilot(db, person.name).pilotId;
-      let row = getPerson.get(person.name) as { id: number; pilot_id: number | null } | undefined;
-      if (!row) { row = { id: Number(addPerson.run(person.name, pilotId, booksByDefault(person.group) ? 1 : 0, person.group, now).lastInsertRowid), pilot_id: pilotId }; added++; }
+      let row = findRosterPerson(db, person.name) as { id: number; pilot_id: number | null; name?: string } | undefined;
+      // A fuller name on the new sheet replaces the short one ("Parker" becomes "Parker Shang").
+      if (row?.name && row.name.toLowerCase() !== person.name.toLowerCase() && person.name.split(' ').length > row.name.split(' ').length
+        && !getPerson.get(person.name)) db.prepare('UPDATE roster_people SET name = ? WHERE id = ?').run(person.name, row.id);
+      if (!row) { row = { id: Number(addPerson.run(person.name, pilotId, booksByDefault(person.group, flyGroups) ? 1 : 0, person.group, now).lastInsertRowid), pilot_id: pilotId }; added++; }
       else setPerson.run(pilotId, person.group, row.id);
       for (const [d, c] of Object.entries(person.days)) { addDay.run(row.id, d, c); days++; }
       const g = person.group ?? '';
@@ -243,6 +271,56 @@ export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: numbe
       ON CONFLICT(month) DO UPDATE SET title = excluded.title, groups = excluded.groups, file = excluded.file, imported_by = excluded.imported_by, imported_at = excluded.imported_at`)
       .run(p.month, p.title, JSON.stringify(order), file, by, now);
     return { month: p.month, people: p.people.length, newPeople: added, days, replacedDays: removed };
+  })();
+}
+
+type MonthGroups = { name: string; people: number[] }[];
+function monthGroups(db: DB, month: string): MonthGroups | null {
+  const r = db.prepare('SELECT groups FROM roster_months WHERE month = ?').get(month) as { groups: string } | undefined;
+  return r ? JSON.parse(r.groups) : null;
+}
+const saveGroups = (db: DB, month: string, groups: MonthGroups) => db.prepare('UPDATE roster_months SET groups = ? WHERE month = ?').run(JSON.stringify(groups), month);
+
+/** Starts a month without a spreadsheet, with the same people and groups as the month before it (no days yet). */
+export function startMonth(db: DB, month: string, by: number | null) {
+  if (monthGroups(db, month)) return { month, people: 0, created: false };
+  const prev = db.prepare('SELECT groups FROM roster_months WHERE month < ? ORDER BY month DESC LIMIT 1').get(month) as { groups: string } | undefined;
+  const groups: MonthGroups = prev ? JSON.parse(prev.groups) : [];
+  db.prepare('INSERT INTO roster_months (month, title, groups, file, imported_by, imported_at) VALUES (?, NULL, ?, NULL, ?, ?)').run(month, JSON.stringify(groups), by, new Date().toISOString());
+  return { month, people: groups.reduce((n, g) => n + g.people.length, 0), created: true };
+}
+
+/** Adds someone to a month of the schedule (mid-month extra flying): a person already known keeps their settings. */
+export function addToMonth(db: DB, month: string, name: string, group: string | null) {
+  const groups = monthGroups(db, month);
+  if (!groups) throw new Error('month');
+  const clean = cleanName(name);
+  let row = db.prepare('SELECT id, grp FROM roster_people WHERE name = ? COLLATE NOCASE').get(clean) as { id: number; grp: string | null } | undefined;
+  const g = group ?? row?.grp ?? '';
+  return db.transaction(() => {
+    if (!row) {
+      const { pilotId } = matchPilot(db, clean);
+      const id = Number(db.prepare('INSERT INTO roster_people (name, pilot_id, books_flights, grp, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(clean, pilotId, booksByDefault(g || null, getRotationSettings(db).flyGroups) ? 1 : 0, g || null, new Date().toISOString()).lastInsertRowid);
+      row = { id, grp: g || null };
+    }
+    for (const x of groups) x.people = x.people.filter((p) => p !== row!.id);
+    let o = groups.find((x) => x.name.toLowerCase() === g.toLowerCase());
+    if (!o) { o = { name: g, people: [] }; groups.push(o); }
+    o.people.push(row.id);
+    saveGroups(db, month, groups);
+    return { id: row.id, name: clean };
+  })();
+}
+
+/** Takes someone off one month: their days in it go, the person and their bookings stay. */
+export function removeFromMonth(db: DB, month: string, personId: number) {
+  const groups = monthGroups(db, month);
+  if (!groups) return 0;
+  return db.transaction(() => {
+    for (const x of groups) x.people = x.people.filter((p) => p !== personId);
+    saveGroups(db, month, groups.filter((x) => x.people.length || x.name));
+    return db.prepare('DELETE FROM roster_days WHERE person_id = ? AND substr(day, 1, 7) = ?').run(personId, month).changes;
   })();
 }
 
