@@ -879,3 +879,8 @@ details.fold > summary .btn { white-space: nowrap; }
 .panes.form-ex { grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
 .panes.halves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 900px) { .panes.form-ex, .panes.halves { grid-template-columns: minmax(0, 1fr); } }
+/* Approval queue and Reports: their screens as tabs */
+.hub-tabs { margin: 0 0 12px; }
+.hub-tabs .count { margin-left: 6px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-block; text-align: center; }
+.hub-tabs .count.back { background: var(--bad); }
+.hub-tabs .chip.on .count { background: #fff; color: var(--ink); }
