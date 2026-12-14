@@ -24,11 +24,20 @@ export interface Audience { kind: AudienceKind; roles: Role[]; tags: number[] }
 export interface DocRow {
   id: number; title: string; kind: 'sign' | 'reference'; audience: string; due_days: number; remind_before: string; remind_every: number | null;
   tell_chief: number; not_current: number; status: 'draft' | 'published' | 'archived'; created_by: number | null; created_at: string; updated_at: string;
+  category: string | null;
 }
-export interface RevRow { id: number; doc_id: number; rev: string; note: string | null; file_sha256: string; pages: number; resign: number; published_by: number | null; published_at: string | null; created_at: string }
+export interface RevRow { id: number; doc_id: number; rev: string; note: string | null; file_sha256: string; pages: number; resign: number; published_by: number | null; published_at: string | null; created_at: string; memo: string | null }
 export interface AssignmentRow {
   id: number; doc_id: number; user_id: number; revision_id: number; assigned_at: string; due_on: string; signed_at: string | null;
   statement: string | null; signature_sha256: string | null; withdrawn_at: string | null; reminded_at: string | null; overdue_told_at: string | null;
+}
+
+/** The library's kinds of document, for its tiles and filters. */
+export const CATEGORIES = ['Manual', 'SOP', 'Bulletin', 'Memo', 'Policy', 'Other'] as const;
+
+/** Uploads never put in a document (the PDF was chosen, then the form left), cleared after a day so they take no space. */
+export function clearUnusedFiles(db: DB, olderThan = new Date(Date.now() - 86_400_000).toISOString()): number {
+  return db.prepare('DELETE FROM reading_files WHERE created_at < ? AND sha256 NOT IN (SELECT file_sha256 FROM reading_revisions)').run(olderThan).changes;
 }
 
 /** Roles an audience can name. 'pilot' means anyone with an active binder. */
@@ -193,7 +202,7 @@ export function myReading(db: DB, userId: number, onDate = today()) {
   });
   const library = me ? (db.prepare("SELECT * FROM reading_docs WHERE status = 'published' AND kind = 'reference' ORDER BY title").all() as DocRow[])
     .filter((d) => inAudience(me, parseAudience(d.audience)))
-    .map((d) => { const r = currentRevision(db, d.id)!; return r ? { docId: d.id, revisionId: r.id, title: d.title, rev: r.rev, pages: r.pages, publishedAt: r.published_at } : null; })
+    .map((d) => { const r = currentRevision(db, d.id)!; return r ? { docId: d.id, revisionId: r.id, title: d.title, rev: r.rev, pages: r.pages, publishedAt: r.published_at, category: d.category } : null; })
     .filter((x): x is NonNullable<typeof x> => !!x) : [];
   const signed = (db.prepare(`SELECT a.doc_id, a.revision_id, a.signed_at, d.title, d.status, r.rev, r.pages FROM reading_assignments a
     JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id

@@ -86,7 +86,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/calendar/:id/cancel',
     'POST /api/calendar/:id/restore',
     'POST /api/reading/audience',
-    'POST /api/reading/upload',
+    'POST /api/reading/upload', 'POST /api/reading/memo',
     'GET /api/reading',
     'POST /api/reading',
     'PATCH /api/reading/:id',
