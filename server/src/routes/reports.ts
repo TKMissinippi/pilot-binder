@@ -2,7 +2,8 @@
 // captain sees only their fleet's pilots and items, never medicals or passports (as on the dashboard).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard } from './util.js';
+import { guard, contentDisposition } from './util.js';
+import { buildExpiryPdf } from '../lib/reportPdf.js';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { expiryReport, itemCheck, type Sees } from '../lib/reports.js';
@@ -39,14 +40,30 @@ export async function reportRoutes(app: FastifyInstance) {
     return { sections, items, pilots: pilotsFor(a) };
   });
 
+  const expiryQuery = z.object({
+    days: z.coerce.number().int().min(1).max(400).default(90), on: DATE.optional(),
+    sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()),
+    expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
+  });
+  const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) =>
+    expiryReport(db, chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+
   app.get('/reports/expiry', async (req) => {
     const a = g.allow(req, 'dashboard.view');
-    const q = z.object({
-      days: z.coerce.number().int().min(1).max(400).default(90), on: DATE.optional(),
-      sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()),
-      expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
-    }).parse(req.query);
-    return expiryReport(db, chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+    return runExpiry(a, expiryQuery.parse(req.query));
+  });
+
+  // The same report as a printed report (PDF): training to plan, by training and by pilot.
+  app.get('/reports/expiry.pdf', async (req, reply) => {
+    const a = g.allow(req, 'dashboard.view');
+    const q = expiryQuery.parse(req.query);
+    const r = runExpiry(a, q);
+    const names = Object.fromEntries((db.prepare('SELECT num, name FROM sections').all() as { num: string; name: string }[]).map((s) => [s.num, `${s.num} ${s.name}`]));
+    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: names, allSections: !q.sections.length, allPilots: !q.pilots.length, expired: q.expired === '1', missing: q.missing === '1' });
+    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length });
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', contentDisposition('attachment', `Training to plan ${q.days} days ${r.on}.pdf`));
+    return reply.send(Buffer.from(pdf));
   });
 
   app.get('/reports/items', async (req) => {
