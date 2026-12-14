@@ -7,6 +7,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Big monitors (Taiyo, 14 December)**: on a wide screen the app was small and pages like AeroStudies and Admin settings sat in a narrow column with half the screen empty. Now everything is shown 15% larger on a typical office monitor (1700 pixels wide or more) and 30% larger on a very wide one (2200 or more), and those pages use more of the width. Laptops, iPads and phones are unchanged. Found and fixed while checking it: on the larger view, a form box dragged in Check form templates moved faster than the mouse; it now stays under the pointer.
 - **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
 
+### Changed (Offline forms screen made shorter, Taiyo, 13 December)
+- **Offline forms is one short column.** A badge beside the title says "iPad ready" or "iPad not ready". Forms and pilots are picked by tapping them. The PIN is two boxes on one line. The long explanations are gone.
+- **Once forms are saved the page shows one line**: what is saved and until when, with Change and Remove. The form for choosing only opens when you press Change.
+- **The PDF way is one line with Import PDF**; its three steps open under "How".
+- **With no signal** the screen says "No signal" in amber, then "Pick a pilot". The message after signing is one sentence.
+
 ## 0.2.0 (12 December 2026)
 
 The first full release for the real server: everything built and tried on the beta so far. In short:
