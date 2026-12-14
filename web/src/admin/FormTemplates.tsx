@@ -508,7 +508,7 @@ function Editor({ id }: { id: number }) {
               onSelect={(k, scroll = true) => { setSel(k); if (scroll && listOpen) setTimeout(() => document.getElementById(`field-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); }}
               also={toColumn ? column.map((f) => f.key) : undefined}
               picked={selField?.place && !moving && !drawFor ? <BoxSay f={selField} steps={steps} onChange={(p) => (toColumn ? changeColumn(p) : setField(selField.key, p))}
-                onRename={(label) => setField(selField.key, { label })} column={column.length >= 3 ? column.length : 0} toColumn={toColumn} onScope={(all) => setAllFor(all ? selField.key : null)}
+                onRename={(label) => setField(selField.key, { label })} column={column.length >= 3 ? column.length : 0} columnName={column.length >= 3 ? partName(column).name : undefined} toColumn={toColumn} onScope={(all) => setAllFor(all ? selField.key : null)}
                 onClose={() => setSel(null)} onRemove={() => { rowAct.current.remove(selField.key); setSel(null); }}
                 onShowInList={() => { setListOpen(true); setListPage('all'); setTimeout(() => document.getElementById(`field-${selField.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }} /> : null} />
             <div className="tiny muted">Shortcuts<Help label="Shortcuts">Click a box to see its settings. To move a box, press “Move or add boxes”. Zoom with − and +, Ctrl and the mouse wheel, or a pinch. Shift with an arrow key moves 10 points; Alt with an arrow key resizes.</Help></div>
@@ -647,8 +647,8 @@ function OtherBoxes({ rest, sel, onBox }: { rest: FormField[]; sel: string | nul
 const SAY_KIND: [FormField['type'], string][] = [['text', 'a line of text'], ['textarea', 'a longer text'], ['date', 'a date'], ['select', 'a choice from a list'], ['grade', 'a grade, 1 to 4'], ['checkbox', 'a tick box'], ['signature', 'a signature']];
 /** The box picked on the form, said as a sentence beside it: the few things most boxes need, each a word to change.
  *  The rarer checks are one click further, and every box's full card is still in the list. */
-function BoxSay({ f, steps, onChange, onRename, column, toColumn, onScope, onClose, onRemove, onShowInList }: {
-  f: FormField; steps: string[]; onChange: (p: Partial<FormField>) => void; onRename: (label: string) => void; column: number; toColumn: boolean; onScope: (all: boolean) => void;
+function BoxSay({ f, steps, onChange, onRename, column, columnName, toColumn, onScope, onClose, onRemove, onShowInList }: {
+  f: FormField; steps: string[]; onChange: (p: Partial<FormField>) => void; onRename: (label: string) => void; column: number; columnName?: string; toColumn: boolean; onScope: (all: boolean) => void;
   onClose: () => void; onRemove: () => void; onShowInList: () => void;
 }) {
   const all = useContext(AllFields);
@@ -657,39 +657,41 @@ function BoxSay({ f, steps, onChange, onRename, column, toColumn, onScope, onClo
   const canBind = ['text', 'date'].includes(f.type) && !f.partOf;
   const owner = f.partOf ? all.find((x) => x.key === f.partOf) : undefined;
   const pick = (label: string, value: string, opts: [string, string][], set: (v: string) => void, disabled = false) => (
-    <select className="say-pick" aria-label={label} value={value} disabled={disabled} onChange={(e) => set(e.target.value)}>
+    <select className="say-sel" aria-label={label} value={value} disabled={disabled} onChange={(e) => set(e.target.value)}>
       {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>);
-  const stepOpts: [string, string][] = [...(steps.length ? steps : ['Examiner']).map((n, k): [string, string] => [String(k), `the ${n}`]), ...(f.type !== 'signature' ? [[String(OFFICE_STEP), 'the office, at approval'] as [string, string]] : [])];
+  const stepOpts: [string, string][] = [...(steps.length ? steps : ['Examiner']).map((n, k): [string, string] => [String(k), n]), ...(f.type !== 'signature' ? [[String(OFFICE_STEP), 'The office, at approval'] as [string, string]] : [])];
   const other = f.requiredIf ? all.find((x) => x.key === f.requiredIf!.key) : undefined;
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="row between" style={{ gap: 8, flexWrap: 'nowrap' }}>
-        <input className="say-name" aria-label="Name of the box" value={f.label} onChange={(e) => onRename(e.target.value)} />
+        {toColumn ? <b className="say-title">{columnName ?? 'This column'} <span className="small muted">· {column} boxes</span></b>
+          : <input className="say-name" aria-label="Name of the box" value={f.label} onChange={(e) => onRename(e.target.value)} />}
         <button type="button" className="btn link small" onClick={onClose}>Close</button>
       </div>
       {column > 0 && <div className="say-scope" role="group" aria-label="Change which boxes">
-        <span className="small">One of {column} boxes in this column. Change</span>
+        <span className="small">Change</span>
         <div className="seg"><button type="button" aria-pressed={!toColumn} onClick={() => onScope(false)}>Only this box</button><button type="button" aria-pressed={toColumn} onClick={() => onScope(true)}>All {column}</button></div>
-        {toColumn && <span className="tiny muted" style={{ flexBasis: '100%' }}>Each change below goes to all {column}, shown in blue on the form. Names stay as they are, and “needed when” points at the box on each one's own row.</span>}
+        {toColumn && <span className="tiny muted" style={{ flexBasis: '100%' }}>The {column} boxes in blue change together.</span>}
       </div>}
       {f.copyOf ? <p className="small" style={{ margin: 0 }}>It shows the answer of “{all.find((x) => x.key === f.copyOf)?.label ?? f.copyOf}” again, so nothing is typed here.</p>
       : f.partOf ? <p className="small" style={{ margin: 0 }}>It is the {f.datePart} of “{owner?.label ?? 'a date'}”, typed in this box and checked with that date.</p>
-      : <p className="say" style={{ margin: 0 }}>
-        It is {pick('What goes in it', f.type, SAY_KIND, (v) => onChange(kindPatch(f, v as FormField['type'])), !!f.pdfName && f.type === 'signature')}
-        {f.type === 'signature'
-          ? <>, signed by {pick('Signed by', f.signer ?? 'examiner', [['examiner', steps.length > 1 ? "the step's signer" : 'the examiner'], ['candidate', 'the pilot, in person']], (v) => onChange({ signer: v as 'examiner' | 'candidate' }))}{steps.length > 1 && f.signer !== 'candidate' && <> at {pick('Filled in by', String(f.step ?? 0), stepOpts, (v) => onChange(stepPatch(f, Number(v) || undefined)))}</>}.</>
-          : <>, filled in by {pick('Filled in by', String(f.step ?? 0), stepOpts, (v) => onChange(stepPatch(f, Number(v) || undefined)))}.</>}
-        {' '}{f.requiredIf ? <>It is needed only when “{other?.label ?? 'another box'}” {f.requiredIf.is ? `is ${f.requiredIf.is}` : other?.type === 'checkbox' ? 'is ticked' : 'is filled in'}.</>
-          : <>It {pick('Must it be filled in', f.required ? 'yes' : 'no', [['yes', f.type === 'checkbox' ? 'must be ticked' : f.type === 'signature' ? 'must be signed' : 'must be filled in'], ['no', 'can be left empty']], (v) => onChange({ required: v === 'yes' }))}.</>}
-        {canBind && <>{' '}It {pick('Fills itself in with', f.bind ?? '', [['', 'is typed in'], ...binds.map(([v, l]): [string, string] => [v, `fills itself in: ${l.toLowerCase()}`])], (v) => onChange({ bind: (v || undefined) as FormField['bind'] }))}.</>}
-      </p>}
+      : <div className="say-grid">
+        <span>Kind</span>{pick('What goes in it', f.type, TYPES, (v) => onChange(kindPatch(f, v as FormField['type'])), !!f.pdfName && f.type === 'signature')}
+        {f.type === 'signature' ? <>
+          <span>Signed by</span>{pick('Signed by', f.signer ?? 'examiner', [['examiner', steps.length > 1 ? "The step's signer" : 'The examiner'], ['candidate', 'The pilot, in person']], (v) => onChange({ signer: v as 'examiner' | 'candidate' }))}
+          {steps.length > 1 && f.signer !== 'candidate' && <><span>At</span>{pick('Filled in by', String(f.step ?? 0), stepOpts, (v) => onChange(stepPatch(f, Number(v) || undefined)))}</>}
+        </> : <><span>Filled in by</span>{pick('Filled in by', String(f.step ?? 0), stepOpts, (v) => onChange(stepPatch(f, Number(v) || undefined)))}</>}
+        <span>Required</span>{f.requiredIf ? <span className="small">Only when “{other?.label ?? 'another box'}” {f.requiredIf.is ? `is ${f.requiredIf.is}` : other?.type === 'checkbox' ? 'is ticked' : 'is filled in'} (see More checks)</span>
+          : pick('Must it be filled in', f.required ? 'yes' : 'no', [['yes', f.type === 'checkbox' ? 'Must be ticked' : f.type === 'signature' ? 'Must be signed' : 'Must be filled in'], ['no', 'Can be left empty']], (v) => onChange({ required: v === 'yes' }))}
+        {canBind && <><span>Fills itself in</span>{pick('Fills itself in with', f.bind ?? '', [['', 'No, typed in'], ...binds.map(([v, l]): [string, string] => [v, l])], (v) => onChange({ bind: (v || undefined) as FormField['bind'] }))}</>}
+      </div>}
       {f.type === 'select' && <label className="field"><span>Choices <span className="hint">separated by commas</span></span><input value={(f.options ?? []).join(', ')} onChange={(e) => onChange({ options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20) })} /></label>}
       {f.type === 'date' && !f.copyOf && <div className="row" style={{ gap: 8 }}><DatePartPick f={f} onChange={onChange} /></div>}
       {office && <div className="tiny muted">Left empty on the tablet; whoever approves the form fills it in, in the approval queue.</div>}
       {!f.copyOf && !f.partOf && <FieldRules f={f} onChange={onChange} title="More checks" />}
       <div className="row" style={{ gap: 12 }}>
         <button type="button" className="btn link small" onClick={onShowInList}>Show in the list</button>
-        <button type="button" className="btn link small" style={{ color: 'var(--bad)' }} onClick={onRemove}>Remove box</button>
+        {!toColumn && <button type="button" className="btn link small" style={{ color: 'var(--bad)' }} onClick={onRemove}>Remove box</button>}
       </div>
     </div>
   );
@@ -1054,7 +1056,7 @@ function FormPreview({ moving = false, picked, also, id, stamp, pages, fields, s
           if (!f?.place || f.place.page !== page) return null;
           const b = at(f.place), W = size.w * scale, H = size.h * scale, w = Math.min(380, W - 16);
           // Beside the page when there is room (it then covers no box); otherwise under or over the box.
-          const room = (width - W) / 2 - 20, side = room >= 240;
+          const room = (width - W) / 2 - 20, side = room >= 300;
           const below = b.top + b.height + 10 < H * 0.55;
           const style: React.CSSProperties = side ? { left: W + 12, width: Math.min(380, room), top: Math.max(0, Math.min(b.top - 24, H - 420)) }
             : { left: Math.max(8, Math.min(b.left, W - w - 8)), width: w, ...(below ? { top: b.top + b.height + 10 } : { bottom: H - b.top + 10 }) };
