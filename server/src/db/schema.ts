@@ -628,7 +628,18 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE reading_docs ADD COLUMN category TEXT;
   ALTER TABLE reading_revisions ADD COLUMN memo TEXT;
   `,
-  // 34: Rotations (lib/rotations.ts), for the office: the monthly pilots' schedule, imported from its spreadsheet, and
+  // 34: jobs (Library, Onboard staff). PTR starts serving the whole company, not just pilots: each person is given
+  // one or more jobs, tags in the Job category. Tags of the same name made by hand (a Ramp Attendant tag filed under
+  // Department) become jobs, so their requirements and holders are kept. Seeded once here, not on every start, so a
+  // job an admin deletes stays deleted. Nobody is given a tag: a person with a position (BE20 Captain) counts as a pilot.
+  `
+  UPDATE tags SET category = 'Job' WHERE kind = 'independent' AND name IN ('Pilot','Medic','Flight Operations','Ramp Attendant','Flight Follower','Mechanic')
+    AND (category IS NULL OR category NOT IN ('Aircraft','Seat','Position'));
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
+    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'), ('Flight Operations','independent','Job','#0e7490'),
+    ('Ramp Attendant','independent','Job','#0e7490'), ('Flight Follower','independent','Job','#0e7490'), ('Mechanic','independent','Job','#0e7490');
+  `,
+  // 35: Rotations (lib/rotations.ts), for the office: the monthly pilots' schedule, imported from its spreadsheet, and
   // the flights booked for each rotation. roster_people: each name on the schedule, linked to a PTR person when there is
   // one; books_flights marks the people the office books flights for (medevac captains). roster_days: one duty code per
   // person per day. roster_months: which months are imported and the order of their groups. rotation_bookings: the

@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
 import { bindersFor, currency, progressOf } from '../lib/binder.js';
+import { fliesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
@@ -106,7 +107,9 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   app.get('/currency', async (req) => {
     const a = g.allow(req, 'currency.view');
-    const vis = new Set(pilotsFor(a).map((p) => p.id));
+    // Crew currency is about flying: pilots only, not medics, mechanics or other staff.
+    const tg = loadTagGraph(db);
+    const vis = new Set(pilotsFor(a).map((p) => p.id).filter((id) => fliesOf(tg, pilotEffectiveTags(db, id, tg))));
     const sees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : undefined;
     return currency(db, undefined, sees).filter((c) => vis.has(c.pilotId));
   });

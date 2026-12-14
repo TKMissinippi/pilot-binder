@@ -28,7 +28,7 @@ export function AccessLevels() {
     setConfirm(false);
     if (r) { setFlash(`${ROLE_LABEL[role]} saved. It applies from now and is in the audit log.`); setDraft({}); d.reload(); }
   }
-  // Admin, Pilot and Auditor are what they are (an admin has one choice); Chief Pilot and Training Captain are the office's to shape.
+  // Admin, Staff (anyone with a binder: pilots, medics, mechanics...) and Auditor are what they are (an admin has one choice); Chief Pilot and Training Captain are the office's to shape.
   const BUILT_IN: Role[] = ['admin', 'pilot', 'auditor'];
   const group = (builtIn: boolean) => roles.filter((r) => BUILT_IN.includes(r.role) === builtIn);
   return (

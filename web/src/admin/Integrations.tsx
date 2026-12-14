@@ -270,7 +270,7 @@ function People({ people, pilots, busy, act, q0 }: { people: Person[]; pilots: {
         </table>
       )}
       <details className="how"><summary>Someone is missing from the pilot list</summary>
-        <span className="small muted">Only people with a binder are in the list. To give an admin or other staff member their own training, use Onboard pilot in the Library with the e-mail they sign in with. They keep their access and get a binder too.</span></details>
+        <span className="small muted">Only people with a binder are in the list. To give an admin or other staff member their own training, use Onboard staff in the Library with the e-mail they sign in with. They keep their access and get a binder too.</span></details>
     </section>
   );
 }

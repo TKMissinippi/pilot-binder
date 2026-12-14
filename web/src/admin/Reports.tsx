@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, daysText, Loading, Modal, useLoad } from '../ui';
+import { isPilotJob, plural as jobPlural } from '../tags';
 
 // Reports: the 30/60/90-day expiry report (Reports page) and the item check (Library, Check items).
 // Both are worked out on the server (lib/reports.ts) from the same binders as the dashboard.
 
-interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string }[]; pilots: { id: number; name: string }[] }
+interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string }[]; pilots: { id: number; name: string; jobs?: string[] }[] }
 type Band = 'expired' | 'd30' | 'd60' | 'd90' | 'later';
 interface Row { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; expiresOn: string; days: number; band: Band; pending: boolean; essential: boolean }
 interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; essential: boolean; pending: boolean; dueBy: string | null }
@@ -133,6 +134,8 @@ export function Reports() {
   };
   const sectionIds = o.sections.map((s) => s.num);
   const pilotIds = o.pilots.map((p) => p.id);
+  const jobs = [...new Set(o.pilots.flatMap((p) => p.jobs ?? []))].sort((a, b) => +isPilotJob(b) - +isPilotJob(a) || a.localeCompare(b))
+    .map((j) => [j, o.pilots.filter((p) => p.jobs?.includes(j)).map((p) => p.id)] as const);
   const qs = `days=${days}&sections=${(sections ?? []).join(',')}&pilots=${(pilots ?? []).join(',')}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
   const stops: { d: number; label: string }[] = [{ d: 30, label: '30' }, { d: 60, label: '60' }, { d: 90, label: '90' }];
   const nPilots = new Set(shown.map((e) => e.pilotId)).size;
@@ -203,10 +206,15 @@ export function Reports() {
           </div>
 
           <div className="rp-line">
-            <span className="rp-label">Pilots</span>
+            <span className="rp-label">People</span>
             <div className="grow">
-              {o.pilots.length > 12 && <input type="search" className="rp-search" placeholder="Find a pilot" value={pilotQ} onChange={(e) => setPilotQ(e.target.value)} aria-label="Find a pilot" />}
-              <div className="rp-people" role="group" aria-label="Pilots">
+              {o.pilots.length > 12 && <input type="search" className="rp-search" placeholder="Find someone" value={pilotQ} onChange={(e) => setPilotQ(e.target.value)} aria-label="Find someone" />}
+              {/* One tap picks everyone with that job (Pilots, Medics...); tap people below to fine-tune. */}
+              {jobs.length > 1 && <div className="chips job-chips" role="group" aria-label="Job" style={{ marginBottom: 8 }}>
+                {jobs.map(([j, ids]) => { const on = !!pilots && pilots.length === ids.length && ids.every((id) => pilots.includes(id)); return (
+                  <button key={j} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setPilots(on ? null : ids)}>{jobPlural(j)} ({ids.length})</button>); })}
+              </div>}
+              <div className="rp-people" role="group" aria-label="People">
                 <button type="button" className={`rp-person every ${!pilots ? 'on' : ''}`} aria-pressed={!pilots} onClick={() => setPilots(pilots ? null : [])}>
                   <i aria-hidden>{!pilots ? '✓' : ''}</i>Everyone
                 </button>
@@ -233,13 +241,13 @@ export function Reports() {
           <div className="rp-preview-label">In the report</div>
           <div className="rp-sheet">
             <b>Training to plan: next {days} days</b>
-            <div className="tiny muted">{sections ? plural(sections.length, 'section') : 'All sections'} · {pilots ? plural(pilots.length, 'pilot') : 'All pilots'}</div>
+            <div className="tiny muted">{sections ? plural(sections.length, 'section') : 'All sections'} · {pilots ? plural(pilots.length, 'person', 'people') : 'Everyone'}</div>
             <div className="rp-mini">
               {(['expired', 'missing', 'd30', 'd60', 'd90'] as Kind[]).filter((k) => (k === 'expired' ? expired : k === 'missing' ? missing : k === 'd60' ? days > 30 : k === 'd90' ? days > 60 : true)).map((k) => (
                 <span key={k} className={KIND[k].cls}><b>{shown.filter((e) => e.kind === k).length}</b>{KIND[k].label}</span>
               ))}
             </div>
-            <div className="small" style={{ fontWeight: 600 }}>{shown.length ? `${plural(trainings.length, 'training')} for ${plural(nPilots, 'pilot')}` : 'Nothing to plan'}</div>
+            <div className="small" style={{ fontWeight: 600 }}>{shown.length ? `${plural(trainings.length, 'training')} for ${plural(nPilots, 'person', 'people')}` : 'Nothing to plan'}</div>
             {trainings.slice(0, 4).map((g) => (
               <div key={g[0].itemId} className="rp-mini-line"><span className={`rp-swatch ${KIND[g[0].kind].cls}`} />{g[0].item}<span className="muted"> · {g.length}</span></div>
             ))}
@@ -249,7 +257,7 @@ export function Reports() {
       </div>
 
       <div className="row between" style={{ margin: '20px 0 10px' }}>
-        <h2>{shown.length ? `${plural(trainings.length, 'training')} to plan for ${plural(nPilots, 'pilot')}` : 'Nothing to plan'}</h2>
+        <h2>{shown.length ? `${plural(trainings.length, 'training')} to plan for ${plural(nPilots, 'person', 'people')}` : 'Nothing to plan'}</h2>
         <div className="seg" role="group" aria-label="List by">
           {([['training', 'By training'], ['pilot', 'By pilot'], ['date', 'By date']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}
         </div>
@@ -275,7 +283,7 @@ function Group({ g, by }: { g: Entry[]; by: 'training' | 'pilot' }) {
           <h3>{by === 'training' ? head.item : <button className="btn link" style={{ fontSize: 'inherit', fontWeight: 600, textAlign: 'left' }} onClick={() => navigate(`/pilots/${head.pilotId}`)}>{head.pilot}</button>}</h3>
           <div className="tiny muted">{by === 'training' ? head.section : plural(g.length, 'item')}</div>
         </div>
-        <div className="rp-count">{by === 'training' ? <><b>{g.length}</b> {g.length === 1 ? 'pilot' : 'pilots'}</> : null}</div>
+        <div className="rp-count">{by === 'training' ? <><b>{g.length}</b> {g.length === 1 ? 'person' : 'people'}</> : null}</div>
       </div>
       <ul className="rp-rows">
         {g.map((e) => (

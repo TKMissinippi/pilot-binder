@@ -65,7 +65,7 @@ export function Dashboard({ me }: { me: Me }) {
         {rows.length === 0 && binders.length === 0 ? <p className="muted">Nothing here.</p> : rows.length === 0 ? null : (
           <div style={{ overflowX: 'auto' }}>
             <table className="list">
-              <thead><tr><th>Date</th><th>Pilot</th><th>Item</th><th>Section</th></tr></thead>
+              <thead><tr><th>Date</th><th>Name</th><th>Item</th><th>Section</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={`${r.pilotId}-${r.itemId}`} className="click" onClick={() => navigate(`/pilots/${r.pilotId}?item=${r.itemId}`)}>
@@ -82,7 +82,7 @@ export function Dashboard({ me }: { me: Me }) {
           <div style={{ marginTop: rows.length ? 18 : 0 }}>
             <h3 style={{ marginBottom: 6 }}>Binders still being filled</h3>
             <table className="list" data-testid="binders-filling">
-              <thead><tr><th>Pilot</th><th>On file</th><th>Not done</th></tr></thead>
+              <thead><tr><th>Name</th><th>On file</th><th>Not done</th></tr></thead>
               <tbody>
                 {binders.map((b) => {
                   const m = missingBy.get(b.pilotId)!;

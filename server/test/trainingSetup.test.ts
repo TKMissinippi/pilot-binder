@@ -21,17 +21,17 @@ const count = (db: any, sql: string) => (db.prepare(sql).get() as { n: number })
 async function configuredBeta() {
   const db = fresh();
   await seedDemo(db, key, { today: '2026-12-07' });
-  db.prepare("INSERT INTO tags (name, kind, category, color) VALUES ('Ramp attendant', 'independent', 'Department', '#123456')").run();
+  db.prepare("INSERT INTO tags (name, kind, category, color) VALUES ('Ramp lead', 'independent', 'Department', '#123456')").run();
   db.prepare("INSERT INTO validity_rules (name, counts_from, n, unit, ends, window_days, lapse_months) VALUES ('Every 2 years, to the day', 'completion', 2, 'years', 'same_day', 60, 12)").run();
   const item = db.prepare("SELECT id FROM training_items WHERE name = 'CPR / First Aid'").get() as { id: number } | undefined;
   const any = db.prepare("SELECT id FROM training_items ORDER BY id LIMIT 1").get() as { id: number };
   const target = item?.id ?? any.id;
   db.prepare("UPDATE training_items SET essential = 0, description = 'Bring the wallet card', sort = 3 WHERE id = ?").run(target);
   setItemRule(db, target, (db.prepare("SELECT id FROM validity_rules WHERE name = 'Every 2 years, to the day'").get() as { id: number }).id);
-  db.prepare("INSERT INTO item_any_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name = 'Ramp attendant'").run(target);
+  db.prepare("INSERT INTO item_any_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name = 'Ramp lead'").run(target);
   db.prepare("UPDATE sections SET sort = 1 WHERE num = '03'").run();
   db.prepare("INSERT INTO item_kinds (name, sort) VALUES ('Ramp course', 70)").run();
-  db.prepare("INSERT INTO reminder_rules (name, scope_type, scope_value, days_before, overdue_every_days, recipients, channels, message) VALUES ('Ramp', 'tag', 'Ramp attendant', '[30]', NULL, '[\"pilot\"]', '[\"app\"]', 'Ramp {item}')").run();
+  db.prepare("INSERT INTO reminder_rules (name, scope_type, scope_value, days_before, overdue_every_days, recipients, channels, message) VALUES ('Ramp', 'tag', 'Ramp lead', '[30]', NULL, '[\"pilot\"]', '[\"app\"]', 'Ramp {item}')").run();
   db.prepare("UPDATE reminder_rules SET active = 0 WHERE name = 'Overdue'").run();
   setLevels(db, 'chief_pilot', { approveOwn: 'yes' });
   updateSettings(db, { renewalWindowDays: 60 });
@@ -78,7 +78,7 @@ describe('the training setup file', () => {
     const r = importBundle(prod, key, exportBundle(beta, key), { by: null, dryRun: true });
     expect(r.added['licences, certificates and training']).toBeGreaterThan(50);
     expect(count(prod, 'SELECT COUNT(*) n FROM training_items')).toBe(0);
-    expect(count(prod, "SELECT COUNT(*) n FROM tags WHERE name = 'Ramp attendant'")).toBe(0);
+    expect(count(prod, "SELECT COUNT(*) n FROM tags WHERE name = 'Ramp lead'")).toBe(0);
   });
 
   it('on an install in use, adds and updates but switches nothing off', async () => {
