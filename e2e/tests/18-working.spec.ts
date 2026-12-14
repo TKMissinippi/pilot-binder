@@ -50,24 +50,36 @@ test('correct an approved record from its history; it replaces that version once
   expect(errors).toEqual([]);
 });
 
-test("send today's reminders now and read the email log", async ({ browser }) => {
+test("send today's reminders now, see who got what today, and read the sent emails", async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   await page.goto('/reminders');
-  await expect(page.getByRole('heading', { name: 'Email log' })).toBeVisible();
-  // One row per person with plain labels, never raw role codes.
-  await expect(page.getByRole('heading', { name: 'Who hears what' })).toBeVisible();
-  await expect(page.getByText('chief_pilot')).toHaveCount(0);
-  await page.getByRole('button', { name: "Send today's reminders now" }).click();
-  await expect(page.getByText(/^Done\.|Nothing new to send today/)).toBeVisible();
+  await page.getByRole('button', { name: 'Send now' }).click();
+  await expect(page.getByText(/^Sent: |Nothing new to send/)).toBeVisible();
   // Pressing again never sends the same notice twice.
-  await page.getByRole('button', { name: "Send today's reminders now" }).click();
-  await expect(page.getByText('Nothing new to send today: everyone due a reminder has already had it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send now' }).click();
+  await expect(page.getByText('Nothing new to send')).toBeVisible();
   const log = await api.get('/reminders/emails');
   expect(log.emails.every((e: any) => ['sent', 'failed', 'demo', 'queued'].includes(e.status))).toBe(true);
-  if (log.emails.length) {
-    const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Email log' }) });
-    await card.locator('tr.click').first().click();
-    await expect(card.locator('pre').first()).toContainText('Hi ');
+
+  // Today: one row per person with plain labels, never raw role codes, and never "sent" when it was not.
+  await page.getByRole('tab', { name: 'Today' }).click();
+  await expect(page).toHaveURL(/\/reminders\/today/);
+  await expect(page.getByText('chief_pilot')).toHaveCount(0);
+  const people = await api.get<any[]>('/reminders/people');
+  for (const p of people.filter((x) => x.emailStatus === 'failed')) await expect(page.getByRole('row', { name: new RegExp(p.name) })).toContainText('Not sent');
+  await expect(page.getByText('Already sent')).toHaveCount(0);
+
+  // Sent emails: grouped by day, names instead of addresses, the email itself beside the list.
+  await page.getByRole('tab', { name: /^Sent emails/ }).click();
+  const summary = log.emails.find((e: any) => e.kind === 'summary');
+  if (summary) {
+    expect(summary.name).toBeTruthy();
+    await page.locator('.mail-row', { hasText: summary.name }).first().click();
+    await expect(page.frameLocator('iframe[title="The email"]').getByText(/Hi /).first()).toBeVisible();
+    if (!log.configured && !log.demo) {
+      await expect(page.getByTestId('email-warning')).toHaveText(/Email isn't set up\. Ask IT\./);
+      await expect(page.getByRole('button', { name: /^Try the \d+ again$/ })).toBeDisabled();
+    }
   }
   expect(errors).toEqual([]);
 });

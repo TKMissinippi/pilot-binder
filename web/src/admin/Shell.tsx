@@ -145,7 +145,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/binder-layout': page = <BinderLayout />; break;
     case '/training-setup': page = <TrainingSetup />; break;
     case '/validity-rules': page = <ValidityRules />; break;
-    case '/reminders': page = <Reminders />; break;
+    case '/reminders': page = <Reminders path={path} />; break;
     case '/users': page = <Users me={me} />; break;
     case '/access-levels': page = <AccessLevels />; break;
     case '/who-can': page = <WhoCan />; break;

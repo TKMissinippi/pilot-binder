@@ -43,8 +43,8 @@ test('switches and numbers save, out-of-range values are refused, each change is
   expect((await api.get('/settings')).idleMinutes).toBe(before.idleMinutes);
   await page.getByRole('button', { name: `Put back ${before.idleMinutes}` }).click();
   await expect(idle).toHaveValue(String(before.idleMinutes));
-  // An hour of the day is picked as a time.
-  await page.goto('/settings/training');
+  // An hour of the day is picked as a time (the reminder hour is on Reminders, with what is sent).
+  await page.goto('/reminders');
   await page.getByRole('combobox', { name: 'Send reminders at' }).selectOption({ label: '8:00 a.m.' });
   await expect.poll(async () => (await api.get('/settings')).reminderHour).toBe(8);
   await api.patch('/settings', { reminderHour: before.reminderHour });

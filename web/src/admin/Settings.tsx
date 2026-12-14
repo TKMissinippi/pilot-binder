@@ -52,10 +52,7 @@ const BLOCKS: Partial<Record<SectionId, Block[]>> = {
   training: [{ rows: [
     { kind: 'switch', k: 'autoSync', label: 'Update binders when tags change' },
     { kind: 'number', k: 'renewalWindowDays', label: 'Early renewal keeps the date', min: 0, max: 365, unit: 'days' },
-    { kind: 'hour', k: 'reminderHour', label: 'Send reminders at' },
-  ] }, { title: 'Approval notices', rows: [
-    { kind: 'switch', k: 'emailApproversQueue', label: 'Email approvers when something new waits for them' },
-    { kind: 'switch', k: 'emailSendersResults', label: 'Email people the result of what they sent in' },
+    // The reminder hour and the approval emails are on Reminders, with everything else people are told.
   ] }],
   backups: [{ title: 'Schedule', rows: [
     { kind: 'hour', k: 'backupHour', label: 'Nightly backup at' },

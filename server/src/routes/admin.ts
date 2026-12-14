@@ -21,7 +21,7 @@ import { recalcMedicals } from '../lib/records.js';
 import { requirementsView, reviewChanges, saveChanges, RequirementsError } from '../lib/requirements.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
-import { previewReminders, previewByPerson, runReminders, emailLog } from '../lib/reminders.js';
+import { previewReminders, previewByPerson, runReminders, emailLog, retryNotSent, buildSummaries } from '../lib/reminders.js';
 import { brandForEmail } from '../lib/branding.js';
 import { emailPreviewHtml } from '../lib/emailLayout.js';
 import { FLEETS, SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
@@ -814,6 +814,26 @@ export async function adminRoutes(app: FastifyInstance) {
     reply.header('content-security-policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox");
     reply.header('cache-control', 'no-store');
     return reply.type('text/html; charset=utf-8').send(emailPreviewHtml(n.subject, n.body, brandForEmail(db, cfg.dataDir)));
+  });
+  // Try again: once email is fixed, every email of the last week that was not sent goes out (each person still gets each once).
+  app.post('/reminders/emails/retry', async (req) => {
+    g.allow(req, 'reminders.manage');
+    if (!ctx.mailer.enabled) throw new HttpError(400, "Email isn't set up. Ask IT.");
+    const r = await retryNotSent(db, ctx.mailer);
+    g.log(req, 'reminders.retry_now', 'reminder', undefined, r);
+    return r;
+  });
+  // An example of the morning email for the Change a reminder screen, made from the example shown beside it.
+  app.get('/reminders/example-email', async (req, reply) => {
+    g.allow(req, 'reminders.manage');
+    const q = z.object({ pilot: z.string().max(120), item: z.string().max(200), on: isoDate.optional(), days: z.coerce.number().int().min(-3650).max(3650).optional(),
+      kind: z.enum(['due', 'overdue', 'new']), staff: z.coerce.number().int().min(0).max(1).default(0) }).parse(req.query);
+    const n = { ruleId: 0, ruleName: '', pilotId: 0, pilot: q.pilot, itemId: 0, item: q.item, userId: 0, to: '', recipientName: q.staff ? 'Chief Pilot' : q.pilot, recipientRole: q.staff ? 'chief_pilot' : 'pilot',
+      channel: 'email' as const, subject: '', body: '', dedupeKey: '', kind: q.kind, by: 'pilot' as const, expiresOn: q.on ?? null, daysLeft: q.days ?? null };
+    const [sum] = buildSummaries([n], undefined, cfg.publicUrl);
+    reply.header('content-security-policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox");
+    reply.header('cache-control', 'no-store');
+    return reply.type('text/html; charset=utf-8').send(emailPreviewHtml(sum.subject, sum.body, brandForEmail(db, cfg.dataDir)));
   });
   // The same job the server runs each morning at the reminder hour. Safe to press again: nobody gets a notice twice.
   app.post('/reminders/run', async (req) => {
