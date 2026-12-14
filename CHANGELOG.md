@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Big monitors (Taiyo, 14 December)**: on a wide screen the app was small and pages like AeroStudies and Admin settings sat in a narrow column with half the screen empty. Now everything is shown 15% larger on a typical office monitor (1700 pixels wide or more) and 30% larger on a very wide one (2200 or more), and those pages use more of the width. Laptops, iPads and phones are unchanged. Found and fixed while checking it: on the larger view, a form box dragged in Check form templates moved faster than the mouse; it now stays under the pointer.
 - **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
 
 ## 0.2.0 (12 December 2026)

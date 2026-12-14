@@ -12,6 +12,10 @@ import { FORMATS, FORMAT_NAMES, OFFICE_STEP, checkAnswers, isOffice, withImplici
 import { FormPage, signedBoxes, type Who as Signer } from './FormPage';
 import { checkPages, dismissalOf, SOFT_DPI, type PageSeen, type Review, type PageCheck } from '../../../server/src/lib/formCoverage';
 
+/** Screen pixels per page pixel: more than 1 when the app is shown larger on a big monitor (CSS zoom). Pointer positions
+ *  come in screen pixels, the page's own sizes in page pixels. */
+const screenPx = (el: HTMLElement) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
+
 interface Version { version: number; published_at: string; published_by: string | null; used: number; note: string | null }
 interface Tpl {
   id: number; name: string; itemId: number | null; fields: FormField[]; status: 'draft' | 'published' | 'retired'; version: number | null; changed: boolean;
@@ -920,7 +924,7 @@ function FormPreview({ moving = false, picked, also, id, stamp, pages, fields, s
   const setZoom = (next: number, at?: { x: number; y: number }) => {
     const el = scroller.current; const n = Math.min(4, Math.max(0.25, Math.round(next * 100) / 100));
     if (el && z > 0) {
-      const r = el.getBoundingClientRect(); const px = at ? at.x - r.left : el.clientWidth / 2, py = at ? at.y - r.top : el.clientHeight / 2;
+      const r = el.getBoundingClientRect(); const sp = screenPx(el); const px = at ? (at.x - r.left) / sp : el.clientWidth / 2, py = at ? (at.y - r.top) / sp : el.clientHeight / 2;
       // The point of the page under (px, py), measured from the page's own corner (it is centred when narrower).
       const c = box.current!; const ox = c.offsetLeft, oy = c.offsetTop;
       const k = n / z; pendingScroll.current = { x: (el.scrollLeft + px - ox) * k, y: (el.scrollTop + py - oy) * k, px, py };
@@ -952,7 +956,7 @@ function FormPreview({ moving = false, picked, also, id, stamp, pages, fields, s
   // Dragging the empty part of the page with the mouse moves it around (touch scrolls by itself).
   const pan = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   const panDown = (e: React.PointerEvent) => { if (e.pointerType !== 'mouse' || e.button !== 0 || drawFor || (e.target as HTMLElement).closest('.form-box, .box-say')) return; const el = scroller.current!; pan.current = { x: e.clientX, y: e.clientY, l: el.scrollLeft, t: el.scrollTop }; el.setPointerCapture(e.pointerId); };
-  const panMove = (e: React.PointerEvent) => { const p0 = pan.current; if (!p0) return; const el = scroller.current!; el.scrollLeft = p0.l - (e.clientX - p0.x); el.scrollTop = p0.t - (e.clientY - p0.y); };
+  const panMove = (e: React.PointerEvent) => { const p0 = pan.current; if (!p0) return; const el = scroller.current!; const sp = screenPx(el); el.scrollLeft = p0.l - (e.clientX - p0.x) / sp; el.scrollTop = p0.t - (e.clientY - p0.y) / sp; };
   const panUp = () => { pan.current = null; };
   useEffect(() => {
     if (!doc || !scale) return;
@@ -985,7 +989,7 @@ function FormPreview({ moving = false, picked, also, id, stamp, pages, fields, s
     return { page: p.page, x: r(Math.min(Math.max(0, p.x), size.w - w)), y: r(Math.min(Math.max(0, p.y), size.h - h)), w: r(w), h: r(h) };
   };
   // Screen to PDF points (PDF y runs up from the bottom of the page).
-  const pt = (e: React.PointerEvent) => { const b = box.current!.getBoundingClientRect(); return { x: (e.clientX - b.left) / scale, y: size.h - (e.clientY - b.top) / scale }; };
+  const pt = (e: React.PointerEvent) => { const b = box.current!.getBoundingClientRect(); const k = screenPx(box.current!) * scale; return { x: (e.clientX - b.left) / k, y: size.h - (e.clientY - b.top) / k }; };
   const startDrag = (e: React.PointerEvent, f: FormField, mode: 'move' | 'size') => {
     if (!moving || !movable(f) || drawFor) return;
     // With a finger, only the selected box moves: a swipe that starts on any other box scrolls the form (on a page
@@ -1003,7 +1007,7 @@ function FormPreview({ moving = false, picked, also, id, stamp, pages, fields, s
   };
   const moveDrag = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
-    const dx = (e.clientX - d.sx) / scale, dy = -(e.clientY - d.sy) / scale; const o = d.orig;
+    const k = screenPx(box.current!) * scale; const dx = (e.clientX - d.sx) / k, dy = -(e.clientY - d.sy) / k; const o = d.orig;
     if (Math.abs(dx) + Math.abs(dy) > 1) dragged.current = true;
     onPlace(d.key, fit(d.mode === 'move' ? { ...o, x: o.x + dx, y: o.y + dy } : { ...o, w: o.w + dx, h: o.h - dy, y: o.y + dy }));
   };
