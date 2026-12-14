@@ -28,6 +28,7 @@ import { formRoutes } from './routes/forms.js';
 import { importRoutes } from './routes/import.js';
 import { meRoutes } from './routes/me.js';
 import { readingRoutes } from './routes/reading.js';
+import { calendarRoutes } from './routes/calendar.js';
 import { backscanRoutes } from './routes/backscan.js';
 import { aerostudiesRoutes } from './integrations/aerostudies/routes.js';
 import { CALLBACK_PATH as AERO_CALLBACK } from './integrations/aerostudies/sync.js';
@@ -187,6 +188,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   app.decorate('push', makePush(ctx.db, ctx.key, cfg.publicUrl));
   await app.register(meRoutes, { prefix: '/api' });
   await app.register(readingRoutes, { prefix: '/api' });
+  await app.register(calendarRoutes, { prefix: '/api' });
   await app.register(healthRoutes, { prefix: '/api' });
   await app.register(goLiveRoutes, { prefix: '/api' });
   await app.register(updateRoutes, { prefix: '/api' });

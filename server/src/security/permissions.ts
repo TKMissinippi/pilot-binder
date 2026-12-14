@@ -39,7 +39,9 @@ export type Action =
   | 'dashboard.view' | 'currency.view' | 'auditpack.export' | 'audit.view'
   | 'form.fill' | 'form.sign' | 'form.approve'
   // Required reading (lib/reading.ts): publish documents and manuals, and see who has read and signed them.
-  | 'reading.manage' | 'reading.view';
+  | 'reading.manage' | 'reading.view'
+  // Training calendar (lib/calendar.ts): see the calendar, and book or change training on it.
+  | 'calendar.view' | 'calendar.edit';
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
 
@@ -115,6 +117,7 @@ export function makePolicy(db: DB) {
         case 'pilot.viewProfile': return on('profileView');
         case 'auditpack.export': return on('auditPacks');
         case 'pilot.editProfile': return false;
+        case 'calendar.edit': return level('chief_pilot', 'calendar') === 'all';
       }
       return !ADMIN_ONLY.includes(action); // sees every binder, medicals included
     }
@@ -130,13 +133,17 @@ export function makePolicy(db: DB) {
             if ((action === 'record.create' || action === 'document.upload') && level('training_captain', 'enterRecords') === 'no') return false;
             if ((action === 'form.fill' || action === 'form.sign') && level('training_captain', 'checkForms') === 'no') return false;
             return captainCoversPilot(a, ctx.pilotId) && (ctx.itemId == null ? action !== 'record.create' : captainCoversItem(a, ctx.itemId));
+          case 'calendar.view': return true; // which bookings they see: routes/calendar.ts
+          // Booking training: for pilots on their aircraft, and only items they may see (never medicals).
+          case 'calendar.edit':
+            return level('training_captain', 'calendar') === 'fleet' && (ctx.pilotId == null || captainCoversPilot(a, ctx.pilotId)) && (ctx.itemId == null || captainCoversItem(a, ctx.itemId));
           case 'record.approve': case 'form.approve':
             return level('training_captain', 'approveOthers') === 'fleet' && !!ctx.record && !ownEntry && !aboutSelf && captainCoversPilot(a, ctx.pilotId) && captainCoversItem(a, ctx.itemId);
           default: return false;
         }
       case 'auditor':
         // Read-only binders and documents for an inspection; no personal profile details, no changes.
-        return ['pilots.list', 'pilot.view', 'record.view', 'document.view', 'dashboard.view', 'currency.view', 'auditpack.export', 'reading.view'].includes(action);
+        return ['pilots.list', 'pilot.view', 'record.view', 'document.view', 'dashboard.view', 'currency.view', 'auditpack.export', 'reading.view', 'calendar.view'].includes(action);
       case 'pilot':
         if (!own(a, ctx.pilotId)) return false;
         // Currency only (Admin settings): the status and dates of each item (pilot.view, for My Binder), their own

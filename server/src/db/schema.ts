@@ -621,4 +621,31 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX reading_views_user ON reading_views(user_id, revision_id);
   CREATE TRIGGER reading_views_no_delete BEFORE DELETE ON reading_views BEGIN SELECT RAISE(ABORT, 'the reading log is never deleted'); END;
   `,
+  // Training calendar (lib/calendar.ts): training dates booked by the office or a training captain, with a trainer,
+  // the trainees (pilots from the binder) and the training items it covers. Reminders go out the chosen number of
+  // days before; any change is told to the trainer and trainees. A cancelled booking is kept, for the audit trail.
+  `
+  CREATE TABLE calendar_events (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    starts_on TEXT NOT NULL,               -- YYYY-MM-DD
+    ends_on TEXT,                          -- last day, for training over several days (null: one day)
+    start_time TEXT, end_time TEXT,        -- HH:MM, local time (null: no set time)
+    place TEXT, notes TEXT,
+    trainer_id INTEGER REFERENCES users(id),
+    remind_days TEXT NOT NULL DEFAULT '[7,1]',  -- JSON days before the start to remind the trainer and trainees
+    status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','cancelled')),
+    booked_on TEXT NOT NULL,               -- the day its current date was set: reminders already past then are not sent late
+    created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL,
+    updated_by INTEGER REFERENCES users(id), updated_at TEXT NOT NULL
+  );
+  CREATE INDEX calendar_events_day ON calendar_events(starts_on);
+  CREATE TABLE calendar_trainees (
+    event_id INTEGER NOT NULL REFERENCES calendar_events(id), pilot_id INTEGER NOT NULL REFERENCES pilots(id), PRIMARY KEY (event_id, pilot_id)
+  );
+  CREATE INDEX calendar_trainees_pilot ON calendar_trainees(pilot_id);
+  CREATE TABLE calendar_items (
+    event_id INTEGER NOT NULL REFERENCES calendar_events(id), item_id INTEGER NOT NULL REFERENCES training_items(id), PRIMARY KEY (event_id, item_id)
+  );
+  `,
 ];

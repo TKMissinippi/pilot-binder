@@ -6,7 +6,7 @@
 //   hourly        database snapshot between nightly backups (Admin settings), copied off-site too
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
 //   hourly        retry reminder emails that failed (up to 4 tries in all); delete back-scans finished over 7 days ago
-//   daily         reminders at the configured hour; clean up expired sessions
+//   daily         reminders at the configured hour (expiry reminders, then training calendar reminders); clean up expired sessions
 //   nightly also  tells admins about undelivered emails and approvals waiting more than 3 days
 import type { AppContext } from '../context.js';
 import { getSettings } from '../lib/settings.js';
@@ -18,6 +18,7 @@ import { audit } from '../security/audit.js';
 import { collectSecurityAlerts } from '../lib/securityAlerts.js';
 import { purgeFinished } from '../lib/backscanFile.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
+import { makeCalendarNotices } from '../lib/calendar.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -79,6 +80,12 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         // One alert when hourly snapshots start failing, not one an hour. The nightly run reports it again.
         if (r.problems.length && !lastHourlyFailed) await alertAdmins(`PTR backup problem ${date}`, `${r.problems.join('\n\n')}\n\nWhat to do: docs/DISASTER-RECOVERY.md.`);
         lastHourlyFailed = r.problems.length > 0;
+      }
+      // Training calendar: reminders to trainers and trainees the chosen days before (emailed by the notices' flush).
+      if (hour >= s.reminderHour && last('calendarReminders') !== date) {
+        mark('calendarReminders', date);
+        const n = makeCalendarNotices(db, ctx.cfg.publicUrl).remind(date);
+        if (n) log.info({ told: n }, 'training calendar reminders');
       }
       if (hour >= s.reminderHour && last('reminders') !== date) {
         mark('reminders', date);

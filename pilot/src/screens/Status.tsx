@@ -4,6 +4,7 @@ import { isIos, isStandalone } from '../push';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
+import { BookedTraining, type Booked } from './Booked';
 import { SentRow, doneKeys, needsYou } from './Sent';
 import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
 
@@ -26,7 +27,7 @@ const HEADLINE: Partial<Record<Status, string>> = {
   pending: 'Waiting for approval', due60: 'All current, renewals coming up', due90: 'All current', current: 'All current', on_file: 'All current', confirm: 'All current',
 };
 
-export function StatusScreen({ binder, name, sent, toSign = [], reading = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
   // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
@@ -67,6 +68,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], ha
         </button>
       )}
       {!offlineSince && <ToRead list={reading} />}
+      {!offlineSince && <BookedTraining list={booked} />}
       {courses.length > 0 && (
         <section className="group" data-testid="courses-to-do">
           <h2>Courses to do <span className="muted">({courses.length})</span></h2>
