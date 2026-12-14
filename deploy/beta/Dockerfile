@@ -9,7 +9,7 @@ COPY web/package.json web/
 COPY pilot/package.json pilot/
 RUN npm ci
 COPY . .
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && node deploy/beta/stamp-version.mjs && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 # Two proxies in front on Render: Cloudflare, then Render's own router. PB_TRUST_PROXY=2 so the visitor's own
