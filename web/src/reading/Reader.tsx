@@ -9,7 +9,7 @@ import './reader.css';
 export interface ReaderApi { get: <T>(u: string) => Promise<T>; post: <T>(u: string, b?: unknown) => Promise<T> }
 interface Meta {
   revisionId: number; docId: number; title: string; rev: string; note: string | null; pages: number; mode: 'sign' | 'read'; kind: 'sign' | 'reference';
-  seen: number[]; seconds: number; dueOn: string | null; statement: string; reader: string; preview: boolean;
+  seen: number[]; seconds: number; lastPage: number | null; dueOn: string | null; statement: string; reader: string; preview: boolean;
 }
 export interface NextDoc { revisionId: number; title: string; rev: string }
 
@@ -26,6 +26,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [seen, setSeen] = useState<number[]>([]);
+  const [picking, setPicking] = useState(false);
   const [hidden, setHidden] = useState(document.visibilityState !== 'visible');
   const [step, setStep] = useState<'read' | 'sign' | 'done'>('read');
   const [done, setDone] = useState<{ signedAt: string; statement: string; next: NextDoc | null } | null>(null);
@@ -39,9 +40,9 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     api.get<Meta>(`/reading/rev/${revisionId}`).then((m) => {
       if (!live) return;
       setMeta(m); setSeen(m.seen);
-      // Starts where they left off: the first page not yet seen.
+      // Opens where they left off: the page they were last on, or else the first page not yet seen.
       const first = Array.from({ length: m.pages }, (_, i) => i + 1).find((n) => !m.seen.includes(n));
-      setPage(first ?? 1);
+      setPage(m.lastPage && m.lastPage <= m.pages ? m.lastPage : first ?? 1);
     }, (e) => live && setError(errText(e)));
     return () => { live = false; };
   }, [api, revisionId]);
@@ -127,11 +128,12 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
       <div className="rd-top">
         <button className="rd-close" onClick={close}>‹ Close</button>
         <div className="rd-title">{meta.title}<span>{meta.rev}</span></div>
-        <div className="rd-pageno">Page {page} of {meta.pages}</div>
+        <button className="rd-pageno" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(!picking)}>Page {page} of {meta.pages} ▾</button>
       </div>
       <div className="rd-band">{meta.preview ? 'Preview. Pages you open here are logged under your name.' : 'View only. Pages you open are logged under your name.'}</div>
       {meta.note && page === 1 && <div className="rd-note"><b>What changed:</b> {meta.note}</div>}
       <div className="rd-stage">
+        {picking && <PagePicker pages={meta.pages} page={page} seen={seen} onPick={(n) => { setPage(n); setPicking(false); }} onClose={() => setPicking(false)} />}
         <div className="rd-sheet">
           {!imgError && <img src={`/api/reading/rev/${revisionId}/page/${page}`} alt={`Page ${page} of ${meta.title}`} draggable={false}
             onLoad={() => setLoaded(true)} onError={() => setImgError(true)} className={loaded ? '' : 'rd-loading'} />}
@@ -148,7 +150,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
         )}
         <div className="rd-nav">
           <button className="rd-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Back</button>
-          <span className="rd-count">{seen.length} of {meta.pages} pages seen</span>
+          <button className="rd-count rd-link" onClick={() => setPicking(true)}>{seen.length} of {meta.pages} pages seen</button>
           <button className="rd-btn rd-primary" disabled={page >= meta.pages} onClick={() => setPage(page + 1)}>Next page ›</button>
         </div>
         {meta.mode === 'sign' && (
@@ -229,6 +231,32 @@ function Pad({ ref }: { ref: React.Ref<{ data: () => string | null }> }) {
     <div className="rd-padwrap">
       <canvas ref={c} className="rd-pad" aria-label="Your signature" />
       <button type="button" className="rd-link" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+    </div>
+  );
+}
+
+/** Jump to any page: a number to type, and every page as a button, with the pages already seen ticked. */
+function PagePicker({ pages, page, seen, onPick, onClose }: { pages: number; page: number; seen: number[]; onPick: (n: number) => void; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const go = () => { const n = Math.round(Number(typed)); if (n >= 1 && n <= pages) onPick(n); };
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="rd-picker" role="dialog" aria-label="Go to a page">
+      <div className="rd-picker-top">
+        <form className="rd-goto" onSubmit={(e) => { e.preventDefault(); go(); }}>
+          <label htmlFor="rd-goto">Go to page</label>
+          <input id="rd-goto" type="number" inputMode="numeric" min={1} max={pages} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`1 to ${pages}`} />
+          <button className="rd-btn rd-primary" type="submit" disabled={!(Number(typed) >= 1 && Number(typed) <= pages)}>Go</button>
+        </form>
+        <button className="rd-btn" onClick={onClose}>Close</button>
+      </div>
+      <div className="rd-pages">
+        {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
+          <button key={n} className={`rd-pagebtn ${n === page ? 'on' : ''} ${seen.includes(n) ? 'seen' : ''}`} aria-current={n === page ? 'page' : undefined} onClick={() => onPick(n)}>
+            {n}{seen.includes(n) && <span aria-label="seen">✓</span>}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

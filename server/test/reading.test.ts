@@ -230,4 +230,15 @@ describe('document library', () => {
     expect(t.db.prepare('SELECT 1 FROM reading_files WHERE sha256 = ?').get(lone.file)).toBeUndefined();
     expect((t.db.prepare('SELECT COUNT(*) n FROM reading_files').get() as { n: number }).n).toBe(kept);
   });
+
+  it('opens a document again at the page the reader was last on', async () => {
+    const f = await upload(5, 'long-manual.pdf');
+    const r = await admin.post('/api/reading', { ...BASE, kind: 'reference', title: 'Long manual', audience: { kind: 'everyone', tags: [], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
+    const rev = (await morgan.get('/api/my/reading')).body.library.find((l: any) => l.docId === r.body.id).revisionId;
+    expect((await morgan.get(`/api/reading/rev/${rev}`)).body.lastPage).toBeNull();
+    await morgan.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 3 });
+    await morgan.post(`/api/reading/rev/${rev}/view`, { page: 4, seconds: 3 });
+    expect((await morgan.get(`/api/reading/rev/${rev}`)).body.lastPage).toBe(4);
+    expect((await sam.get(`/api/reading/rev/${rev}`)).body.lastPage).toBeNull(); // each reader has their own place
+  });
 });

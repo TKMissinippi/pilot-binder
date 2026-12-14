@@ -46,3 +46,16 @@
 .rd-root:has(.rd-done) { background: #F4F5F7; }
 @media (min-width: 700px) { .rd-foot { padding: 12px 24px 16px; } .rd-nav .rd-btn { min-width: 150px; } .rd-sign { max-width: 520px; align-self: center; } }
 @media print { .rd-root { display: none !important; } body:has(.rd-root) * { visibility: hidden !important; } }
+button.rd-pageno { border: 0; color: #fff; cursor: pointer; font: inherit; font-weight: 600; font-size: 14px; }
+button.rd-pageno:hover { background: #2A4D70; }
+.rd-count.rd-link { background: none; border: 0; padding: 0; font-family: inherit; font-size: 14px; color: #1D4ED8; text-decoration: underline; cursor: pointer; }
+.rd-nav .rd-btn { white-space: nowrap; }
+.rd-picker { position: absolute; left: 0; right: 0; top: 0; z-index: 20; background: #fff; color: #101828; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3); padding: 14px 16px 18px; max-height: 60vh; overflow: auto; }
+.rd-picker-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.rd-goto { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.rd-goto input { width: 110px; min-height: 44px; padding: 8px 10px; border: 1px solid #C9CFD8; border-radius: 8px; font-size: 16px; }
+.rd-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
+.rd-pagebtn { position: relative; min-height: 48px; border: 1px solid #C9CFD8; border-radius: 10px; background: #fff; font: inherit; font-size: 16px; font-weight: 600; color: #101828; cursor: pointer; }
+.rd-pagebtn.seen { background: #F0F7F2; border-color: #A6D3B4; }
+.rd-pagebtn span { position: absolute; top: 2px; right: 6px; font-size: 11px; color: #15803D; }
+.rd-pagebtn.on { border: 2px solid #1D4ED8; background: #EEF3FF; }
