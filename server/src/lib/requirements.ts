@@ -20,7 +20,7 @@ import { getSettings } from './settings.js';
 import { ruleLabel } from './binder.js';
 import { today } from '../rules/dates.js';
 
-export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
+export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[]; job?: boolean }
 export interface ItemTags { itemId: number; any: number[]; all: number[] }
 
 const sorted = (a: Iterable<number>) => [...new Set(a)].sort((x, y) => x - y);
@@ -40,12 +40,14 @@ export function scopesOf(db: DB, g = loadTagGraph(db)): Scope[] {
   for (const t of [...g.tags.values()].filter((t) => t.kind === 'independent' && t.category === 'Seat').sort((a, b) => a.name.localeCompare(b.name)))
     out.push({ key: `tag:${t.id}`, kind: 'seat', label: t.name, tagId: t.id, positions: madeWith(t.id) });
   for (const p of [...positions].sort(byName)) out.push({ key: `tag:${p}`, kind: 'position', label: name(p), tagId: p, positions: [p] });
-  for (const t of [...g.tags.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+  // Jobs (Pilot, Medic, Mechanic...) are extras listed first, under their own heading on the page.
+  const isJob = (t: { category: string | null; kind: string }) => t.kind === 'independent' && t.category === 'Job';
+  for (const t of [...g.tags.values()].sort((a, b) => +isJob(b) - +isJob(a) || a.name.localeCompare(b.name))) {
     if (t.category === 'Aircraft' || t.category === 'Seat' || (t.kind === 'combined' && t.category === 'Position')) continue;
     // Every other tag can carry requirements, so a tag added later (Ramp Attendant, a base) works at once. That
     // includes a combined tag that is not a position ("Pilot Ramp Attendant" = Pilot + Ramp Attendant): only people
     // who hold every part get its items.
-    out.push({ key: `tag:${t.id}`, kind: 'extra', label: t.name, tagId: t.id, positions: [] });
+    out.push({ key: `tag:${t.id}`, kind: 'extra', label: t.name, tagId: t.id, positions: [], ...(isJob(t) ? { job: true } : {}) });
   }
   return out;
 }

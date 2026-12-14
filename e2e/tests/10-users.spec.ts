@@ -66,11 +66,11 @@ test('a line pilot is made a training captain from the screen, keeps their own b
   await page.goto('/users');
   await page.getByRole('searchbox').fill(name);
   const row = page.locator('tr', { hasText: name });
-  await expect(row).toContainText('Pilot');
+  await expect(row).toContainText('Staff');
   await expect(row).toContainText('BE20 Captain');
   await row.getByRole('button', { name: `Change ${name}` }).click();
   const dlg = page.getByRole('dialog');
-  await expect(dlg.getByRole('button', { name: 'Pilot', exact: true })).toBeDisabled(); // comes with the binder
+  await expect(dlg.getByRole('button', { name: 'Staff', exact: true })).toBeDisabled(); // comes with the binder
   await expect(dlg.getByRole('button', { name: /^Save and sign/ })).toBeDisabled();     // nothing changed yet
   await dlg.getByRole('button', { name: 'Training Captain' }).click();
   await expect(dlg.getByRole('button', { name: /^Save and sign/ })).toBeDisabled();

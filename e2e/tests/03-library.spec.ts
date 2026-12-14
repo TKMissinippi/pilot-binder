@@ -17,14 +17,21 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
   // Can't fly = an essential item expired or not done, or required reading overdue (as on Crew currency).
   const cantFly = all.filter((p) => p.cantFly.length > 0).length;
   expect(cantFly).toBeGreaterThan(0);
-  await page.getByRole('button', { name: /^Can't fly/ }).click();
+  // With every job shown the chip says Not ready; narrowed to pilots it says Can't fly.
+  await page.getByRole('button', { name: /^Not ready/ }).click();
   await expect.poll(() => count(page)).toBe(cantFly);
+  await page.getByRole('group', { name: 'Job' }).getByRole('button', { name: /^Pilots/ }).click();
+  await expect(page.getByRole('button', { name: /^Can't fly/ })).toBeVisible();
+  await expect(page).toHaveURL(/job=Pilot/);
+  await page.getByRole('group', { name: 'Job' }).getByRole('button', { name: /^All staff/ }).click();
   await expect(page).toHaveURL(/quick=cantfly/);
   await expect(page.locator('.pilot-row .end .badge').first()).toHaveText("Can't fly");
 
   await page.getByRole('button', { name: /^Has something to approve/ }).click();
   await expect.poll(() => count(page)).toBe(all.filter((p) => p.counts.pending > 0).length);
-  await page.getByRole('button', { name: /^Everyone/ }).click();
+  // A second tap switches a quick filter off again.
+  await page.getByRole('button', { name: /^Has something to approve/ }).click();
+  await expect.poll(() => count(page)).toBe(all.length);
 
   // Search by name.
   await page.getByLabel('Search by name').fill('okafor');
@@ -88,7 +95,7 @@ test('a training captain only sees their own fleet in the library', async ({ bro
   const mine = await api.get<any[]>('/pilots');
   await page.goto('/library');
   await expect(page.locator('.pilot-row')).toHaveCount(mine.length);
-  await expect(page.getByRole('button', { name: 'Onboard pilot' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Onboard staff' })).toHaveCount(0);
 });
 
 test('search inside documents: a scanned certificate is read on the server and found by its words', async ({ browser }) => {
@@ -122,8 +129,8 @@ test('tick pilots to act on just them: expiry report, check items, assign a cour
   await page.goto('/library');
   await page.getByRole('checkbox', { name: 'Select Sam Okafor' }).check();
   await page.getByRole('checkbox', { name: 'Select Avery Tremblay' }).check();
-  const bar = page.getByRole('region', { name: 'Ticked pilots' });
-  await expect(bar).toContainText('2 pilots ticked');
+  const bar = page.getByRole('region', { name: 'Ticked staff' });
+  await expect(bar).toContainText('2 people ticked');
   // The ticks pick the pilots on the expiry report.
   await bar.getByRole('button', { name: 'Expiry report' }).click();
   await expect(page).toHaveURL(new RegExp(`/reports\\?pilots=(${a.id},${b.id}|${b.id},${a.id})`));
@@ -131,7 +138,7 @@ test('tick pilots to act on just them: expiry report, check items, assign a cour
   // And on Assign an online course, only them are ticked.
   await page.goto(`/library`);
   await page.getByRole('checkbox', { name: 'Select Sam Okafor' }).check();
-  await page.getByRole('region', { name: 'Ticked pilots' }).getByRole('button', { name: 'Check items' }).click();
+  await page.getByRole('region', { name: 'Ticked staff' }).getByRole('button', { name: 'Check items' }).click();
   await expect(page).toHaveURL(new RegExp(`view=items&pilots=${a.id}`));
   await page.getByRole('checkbox', { name: 'Select Sam Okafor' }).waitFor({ state: 'detached' });
   expect(errors).toEqual([]);

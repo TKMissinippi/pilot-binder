@@ -12,8 +12,9 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
 
   // Onboard through the screen: BE20 + Captain gives BE20 Captain; the preview counts the items.
   await page.goto('/library');
-  await page.getByRole('button', { name: 'Onboard pilot' }).click();
-  const dlg = page.getByRole('dialog', { name: 'Onboard a pilot' });
+  await page.getByRole('button', { name: 'Onboard staff' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Onboard staff' });
+  await dlg.getByRole('group', { name: 'Job' }).getByRole('button', { name: 'Pilot', exact: true }).click();
   await dlg.getByLabel('Full name').fill(name);
   await dlg.getByLabel('Email', { exact: true }).fill(email);
   await dlg.getByLabel(/Date of birth/).fill('1990-05-20');

@@ -50,7 +50,7 @@ export function Training() {
           <tbody>{list.map((i) => (
             <tr key={i.id} className="click" onClick={() => setEdit(i)}>
               <td><b>{i.name}</b>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal</div>}</td>
-              <td className="small">{(i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Pilot' : 'Office'}</td>
+              <td className="small">{(i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Staff' : 'Office'}</td>
               <td className="small">{i.kind_name ?? <span className="muted">Not set</span>}</td>
               <td className="small">{i.section_num} {i.section_name}</td><td className="small">{i.ruleLabel}</td>
               <td className="small" title={i.anyTags.length > 2 ? `Any of ${i.anyTags.map(tn).join(', ')}` : undefined}>{i.anyTags.length + i.allTags.length === 0 ? <span className="muted">Nobody yet (no tags)</span> : whoNeeds(i, tags.data!)}</td>
@@ -290,7 +290,7 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
       <label className="field"><span>Who files it</span>
         <select value={b.suppliedBy ?? ''} onChange={(e) => setB({ ...b, suppliedBy: (e.target.value || null) as 'pilot' | 'office' | null })}>
           <option value="">Automatic{item ? ` (${(item.suppliedByAuto ?? 'office') === 'pilot' ? 'pilot' : 'office'})` : ''}</option>
-          <option value="pilot">Pilot</option>
+          <option value="pilot">Staff member</option>
           <option value="office">Office</option>
         </select>
       </label>

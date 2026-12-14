@@ -2,12 +2,17 @@ import type { TagInfo } from './types';
 import { categoryOrder, effectiveIds, positionsText } from './tags';
 
 /** Pick a pilot's tags: independent tags by category, and positions set directly for mixed-seat pilots. */
-export function TagPicker({ tags, value, onChange }: { tags: TagInfo[]; value: number[]; onChange: (ids: number[]) => void }) {
+export function TagPicker({ tags, value, onChange, hide = [], flying = true }: {
+  tags: TagInfo[]; value: number[]; onChange: (ids: number[]) => void;
+  /** Categories picked elsewhere (Job, on Onboard staff). */ hide?: string[];
+  /** false: someone who doesn't fly, so no aircraft, seats or positions. */ flying?: boolean;
+}) {
   const eff = effectiveIds(tags, value);
+  const hidden = new Set([...hide, ...(flying ? [] : ['Aircraft', 'Seat'])]);
   const toggle = (id: number) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
-  const indep = tags.filter((t) => t.kind === 'independent');
+  const indep = tags.filter((t) => t.kind === 'independent' && !hidden.has(t.category ?? ''));
   const cats = [...new Set(indep.map((t) => t.category ?? 'Other'))].sort((a, b) => categoryOrder(a) - categoryOrder(b) || a.localeCompare(b));
-  const combos = tags.filter((t) => t.kind === 'combined');
+  const combos = flying ? tags.filter((t) => t.kind === 'combined') : [];
   const pos = positionsText(tags, value);
   return (
     <div className="col" style={{ gap: 10 }}>
@@ -32,7 +37,7 @@ export function TagPicker({ tags, value, onChange }: { tags: TagInfo[]; value: n
           </div>
         </details>
       )}
-      <div className="small"><b>Positions:</b> {pos.length ? pos.join(', ') : <span className="muted">none yet. Pick an aircraft and a seat.</span>}</div>
+      {flying && <div className="small"><b>Positions:</b> {pos.length ? pos.join(', ') : <span className="muted">none yet. Pick an aircraft and a seat.</span>}</div>}
     </div>
   );
 }

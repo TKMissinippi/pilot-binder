@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
-export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
+export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[]; job?: boolean }
 interface Item { id: number; name: string; sectionNum: string; sectionName: string; active: boolean; essential: boolean; lasts: string; pilots: number; any: number[]; all: number[]; who: string }
 interface View { scopes: Scope[]; items: Item[] }
 interface Change { itemId: number; any: number[]; all: number[] }
@@ -102,11 +102,12 @@ export function Requirements() {
       {err && <div className="flash err">{err}</div>}
       <div className="panes">
         <nav className="card sec-list" style={{ padding: 10 }} aria-label="Tags">
-          {(Object.keys(GROUP) as Scope['kind'][]).map((k) => {
-            const ss = data.scopes.filter((s) => s.kind === k);
+          {/* Jobs (Medic, Mechanic...) get their own heading after Everyone; they work like any other extra. */}
+          {([['all', false], ['job', true], ['aircraft', false], ['seat', false], ['position', false], ['extra', false]] as [Scope['kind'] | 'job', boolean][]).map(([k, job]) => {
+            const ss = data.scopes.filter((s) => (job ? s.kind === 'extra' && s.job : s.kind === k && !s.job));
             return ss.length ? (
               <div key={k}>
-                <div className="tiny muted" style={{ fontWeight: 600, margin: '10px 10px 4px' }}>{GROUP[k]}</div>
+                <div className="tiny muted" style={{ fontWeight: 600, margin: '10px 10px 4px' }}>{k === 'job' ? 'Jobs' : GROUP[k as Scope['kind']]}</div>
                 {ss.map((s) => (
                   <button key={s.key} onClick={() => setScopeKey(s.key)} aria-current={s.key === scope.key ? 'true' : undefined}
                     style={{ display: 'flex', width: '100%', justifyContent: 'space-between', minHeight: 36, padding: '0 10px', border: 0, borderRadius: 8, cursor: 'pointer', fontSize: 13, background: s.key === scope.key ? '#E6EEFB' : 'transparent', fontWeight: s.key === scope.key ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
