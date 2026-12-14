@@ -188,6 +188,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'GET /api/reports/options',
     'GET /api/reports/expiry',
     'GET /api/reports/expiry.pdf',
+    'POST /api/reports/expiry/import.pdf',
     'GET /api/reports/items',
     'GET /api/pilots/:id/audit-pack.pdf',
     'GET /api/forms/templates',

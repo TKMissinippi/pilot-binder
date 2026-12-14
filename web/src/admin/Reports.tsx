@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, daysText, Loading, Modal, useLoad } from '../ui';
+import { fmt, daysText, Help, Loading, Modal, useLoad } from '../ui';
 import { isPilotJob, plural as jobPlural } from '../tags';
 
 // Reports: the 30/60/90-day expiry report (Reports page) and the item check (Library, Check items).
@@ -103,6 +103,39 @@ function pilotsFromUrl(): number[] | null {
   return ids.length ? ids : null;
 }
 
+/** A training report from another system (.xlsx) made into the same printed report, with the look-ahead and Report
+ *  choice on the page. The server keeps nothing from the file. */
+function FromExport({ qs }: { qs: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function send(f: File) {
+    setBusy(true); setError('');
+    try {
+      const fd = new FormData(); fd.append('file', f);
+      const res = await fetch(`/api/reports/expiry/import.pdf?${qs}`, { method: 'POST', credentials: 'same-origin', headers: { 'x-pb-request': '1' }, body: fd });
+      if (!res.ok) { const d = await res.json().catch(() => null); throw new Error(d?.error ?? `Could not make the report (${res.status}).`); }
+      const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob()); a.download = name ? decodeURIComponent(name) : 'Training to plan.pdf'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <span className="row" style={{ gap: 4 }}>
+      <label className={`btn ${busy ? 'disabled' : ''}`} data-testid="from-export">
+        {busy ? 'Making report…' : 'Report from Excel file'}
+        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden disabled={busy}
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f); }} />
+      </label>
+      <Help label="About reports from an Excel file">
+        Only supports Skyline training reports (the Pilot Training Report, .xlsx). Pick the file and the report downloads as a PDF,
+        using the look-ahead and the Report choice (All training or Practical training) on this page. Nothing from the file is saved in PTR.
+      </Help>
+      {error && <span className="small bad" role="alert">{error}</span>}
+    </span>
+  );
+}
+
 /** The Practical training report: the items last chosen for it on this computer, or PTR's guess (aircraft and flight
  *  training, no online courses). */
 const AIRCRAFT_KEY = 'ptr.reports.aircraftItems';
@@ -178,6 +211,7 @@ export function Reports() {
       <div className="row between">
         <h1>Expiry reports</h1>
         <div className="row">
+          <FromExport qs={qs} />
           <button className="btn" onClick={csv} disabled={!shown.length}>CSV</button>
           {shown.length ? <a className="btn primary" href={`/api/reports/expiry.pdf?${qs}`} download data-testid="report-pdf">Download report (PDF)</a>
             : <button className="btn primary" disabled>Download report (PDF)</button>}

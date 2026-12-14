@@ -3,6 +3,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { PDFDocument } from 'pdf-lib';
+import ExcelJS from 'exceljs';
+import { parseTrainingExport, reportFromExport } from '../src/lib/trainingExport.js';
 import { bandOf, isAircraftTraining } from '../src/lib/reports.js';
 import { byTraining, entriesOf } from '../src/lib/reportPdf.js';
 
@@ -121,6 +123,44 @@ describe('printed expiry report', () => {
     expect(String(pdf.raw.headers['content-disposition'])).toContain('Practical training to plan 90 days');
     expect((await PDFDocument.load(pdf.raw.rawPayload)).getTitle()).toContain('Practical training to plan: next 90 days');
     void efb;
+  });
+});
+
+describe('report from a training export (Excel)', () => {
+  async function exportFile() {
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Report');
+    ws.addRow(['Pilot Training Report']); ws.addRow(['Date Printed: 12/14/2026']);
+    ws.addRow(['Department', 'Pilot Name', 'Test Date', 'Next Test ', 'Licence Description']);
+    const d = (s: string) => new Date(`${s}T00:00:00Z`);
+    ws.addRow([null, 'ABLE, ANN', d('2026-01-10'), d('2027-01-15'), 'BE20 PPC']);
+    ws.addRow([null, 'ABLE, ANN', d('2026-01-10'), d('2027-01-15'), 'BE20 PPC']); // the same row twice counts once
+    ws.addRow([null, 'Bob  Baker', d('2026-02-01'), d('2027-03-01'), 'C208B- AS & GH Practical ']);
+    ws.addRow([null, 'Bob  Baker', d('2026-02-01'), d('2027-02-01'), 'AIRBORNE ICING']);
+    ws.addRow([null, 'COLE, CAT1', d('2026-06-01'), d('2027-06-01'), 'BE20 PPC']); // past 90 days
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
+
+  it('reads Skyline names and courses, and leaves out online courses on the Practical training report', async () => {
+    const rows = await parseTrainingExport(await exportFile());
+    expect(rows.map((r) => `${r.pilot}|${r.item}|${r.next}`)).toContain('Bob Baker|C208B AS&GH Practical|2027-03-01');
+    expect(rows[0].pilot).toBe('Ann Able');
+    const all = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: false });
+    expect(all.rows.map((r) => `${r.pilot}|${r.item}|${r.band}`)).toEqual(['Ann Able|BE20 PPC|d30', 'Bob Baker|AIRBORNE ICING|d60', 'Bob Baker|C208B AS&GH Practical|d60']);
+    const practical = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: true });
+    expect(practical.rows.map((r) => r.item)).toEqual(['BE20 PPC', 'C208B AS&GH Practical']);
+  });
+
+  it('makes the PDF from an uploaded file, and refuses a file that is not a training report', async () => {
+    t.addUser('a@x.ca', 'admin');
+    const admin = await t.login('a@x.ca');
+    const r = await admin.upload(`/api/reports/expiry/import.pdf?on=${ON}&days=90&preset=practical`, await exportFile(), 'report.xlsx');
+    expect(r.status, String(r.raw.body).slice(0, 200)).toBe(200);
+    expect(String(r.raw.headers['content-disposition'])).toContain('Practical training to plan 90 days');
+    expect((await PDFDocument.load(r.raw.rawPayload)).getPageCount()).toBeGreaterThanOrEqual(1);
+    const wb = new ExcelJS.Workbook(); wb.addWorksheet('x').addRow(['Name', 'Date']);
+    const bad = await admin.upload(`/api/reports/expiry/import.pdf?on=${ON}`, Buffer.from(await wb.xlsx.writeBuffer()), 'other.xlsx');
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/supported training report/);
   });
 });
 

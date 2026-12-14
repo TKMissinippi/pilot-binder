@@ -2,8 +2,9 @@
 // captain sees only their fleet's pilots and items, never medicals or passports (as on the dashboard).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, contentDisposition } from './util.js';
+import { guard, contentDisposition, HttpError } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
+import { parseTrainingExport, reportFromExport } from '../lib/trainingExport.js';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { expiryReport, isAircraftTraining, itemCheck, type Sees } from '../lib/reports.js';
@@ -72,6 +73,27 @@ export async function reportRoutes(app: FastifyInstance) {
     g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length, items: q.items.length, preset: q.preset || undefined });
     reply.header('content-type', 'application/pdf');
     reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on}.pdf`));
+    return reply.send(Buffer.from(pdf));
+  });
+
+  // A training report exported from another system (only Skyline's Pilot Training Report, .xlsx) made into the same
+  // printed report, with the look-ahead and Report choice of the page. Nothing from the file is kept.
+  app.post('/reports/expiry/import.pdf', async (req, reply) => {
+    const a = g.allow(req, 'dashboard.view');
+    const q = expiryQuery.parse(req.query);
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No file was sent.');
+    const buf = await file.toBuffer();
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file.');
+    let rows;
+    try { rows = await parseTrainingExport(buf); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical' });
+    const source = `${file.filename || 'Training report'} (training export, ${rows.length} rows)`;
+    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: {}, allSections: true, allPilots: true,
+      expired: q.expired === '1', missing: false, practical: q.preset === 'practical', items: new Set(r.rows.map((x) => x.itemId)).size, source });
+    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry-import', days: q.days, rows: rows.length, preset: q.preset || undefined });
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on} (from export).pdf`));
     return reply.send(Buffer.from(pdf));
   });
 

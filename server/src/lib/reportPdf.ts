@@ -90,7 +90,7 @@ class Doc {
   }
 }
 
-export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: string; dataDir?: string; sectionNames: Record<string, string>; allSections: boolean; allPilots: boolean; expired: boolean; missing: boolean; practical?: boolean; items?: number }) {
+export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: string; dataDir?: string; sectionNames: Record<string, string>; allSections: boolean; allPilots: boolean; expired: boolean; missing: boolean; practical?: boolean; items?: number; source?: string }) {
   const doc = await PDFDocument.create();
   const brand = brandFor(db, o.dataDir);
   // The Practical training report: only training delivered on or about the aircraft, no online courses.
@@ -99,7 +99,7 @@ export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: 
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const sections = o.allSections ? 'All sections' : r.sections.map((s) => o.sectionNames[s] ?? s).join(', ');
-  const pilots = o.allPilots ? `All active pilots (${r.pilots.length})` : r.pilots.map((p) => p.name).join(', ');
+  const pilots = o.source ? `Everyone in the file with something due (${r.pilots.length})` : o.allPilots ? `All active pilots (${r.pilots.length})` : r.pilots.map((p) => p.name).join(', ');
   const d = new Doc(doc, font, bold, `${brand.name} · ${title} · as of ${fmt(r.on)}`);
   d.newPage();
 
@@ -110,7 +110,7 @@ export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: 
   d.say(`As of ${fmt(r.on)}`, M, d.y, 10, { color: MUTED }); d.y -= 18;
   const training = o.practical ? `Practical training only: checks, flight training, ground school, emergency procedures, practical and de-ice training (${o.items} items). Online courses left out.`
     : o.items ? `${o.items} chosen item${o.items === 1 ? '' : 's'}` : '';
-  const facts: [string, string][] = [['Sections', sections], ...(training ? [['Training', training] as [string, string]] : []), ['Pilots', pilots], ['Prepared', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`]];
+  const facts: [string, string][] = [o.source ? ['From', o.source] : ['Sections', sections], ...(training ? [['Training', training] as [string, string]] : []), ['Pilots', pilots], ['Prepared', `${localStamp(new Date().toISOString())} by ${o.generatedBy}`]];
   for (const [k, v] of facts) {
     const lines = wrap(bold, font, v, 9, W - 70);
     d.say(k, M, d.y, 9, { bold: true, color: MUTED });
