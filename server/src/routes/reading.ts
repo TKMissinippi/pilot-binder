@@ -14,8 +14,10 @@ import { decodeSignature } from '../lib/forms.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
 import { offthread } from '../lib/offthread.js';
 import { Writer } from '../lib/auditpack.js';
+import { renderMemo } from '../lib/memo.js';
+import { brandFor } from '../lib/branding.js';
 import {
-  AUDIENCE_ROLES, MAX_READING_BYTES, QUICK_SECONDS_PER_PAGE, PageCache, accessTo, currentRevision, inAudience, loadFile, myReading,
+  AUDIENCE_ROLES, CATEGORIES, MAX_READING_BYTES, clearUnusedFiles, QUICK_SECONDS_PER_PAGE, PageCache, accessTo, currentRevision, inAudience, loadFile, myReading,
   pageCount, parseAudience, people, progressOf, readingNotices, saveFile, stateOf, statementFor, sync,
   type AssignmentRow, type DocRow, type RevRow,
 } from '../lib/reading.js';
@@ -35,8 +37,11 @@ const Settings = z.object({
   remindEvery: z.number().int().min(1).max(60).nullable().default(3),
   tellChief: z.boolean().default(true),
   notCurrent: z.boolean().default(false),
+  category: z.enum(CATEGORIES).nullable().default(null),
 });
-const Revision = z.object({ file: z.string().regex(/^[0-9a-f]{64}$/), rev: z.string().trim().min(1).max(40), note: z.string().trim().max(1000).nullable().default(null), resign: z.boolean().default(true) });
+/** A memo typed in PTR: made into a PDF (lib/memo.ts) and kept with its revision so the next one starts from it. */
+const Memo = z.object({ to: z.string().trim().max(300).default(''), from: z.string().trim().max(200).default(''), body: z.string().trim().min(1, 'Write the memo first.').max(40_000) });
+const Revision = z.object({ memo: Memo.nullable().default(null), file: z.string().regex(/^[0-9a-f]{64}$/), rev: z.string().trim().min(1).max(40), note: z.string().trim().max(1000).nullable().default(null), resign: z.boolean().default(true) });
 
 /** What kind of screen a request came from, for the reading log ("opened on iPhone"). */
 export function deviceOf(ua: string | undefined): string {
@@ -71,9 +76,9 @@ export async function readingRoutes(app: FastifyInstance) {
   };
   const settingsView = (d: DocRow) => ({
     id: d.id, title: d.title, kind: d.kind, audience: parseAudience(d.audience), dueDays: d.due_days, remindBefore: JSON.parse(d.remind_before) as number[],
-    remindEvery: d.remind_every, tellChief: !!d.tell_chief, notCurrent: !!d.not_current, status: d.status,
+    remindEvery: d.remind_every, tellChief: !!d.tell_chief, notCurrent: !!d.not_current, status: d.status, category: d.category,
   });
-  const revView = (r: RevRow | undefined) => r ? { id: r.id, rev: r.rev, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, filename: (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(r.file_sha256) as { filename: string } | undefined)?.filename ?? null } : null;
+  const revView = (r: RevRow | undefined) => r ? { id: r.id, rev: r.rev, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, memo: r.memo ? JSON.parse(r.memo) as z.infer<typeof Memo> : null, filename: (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(r.file_sha256) as { filename: string } | undefined)?.filename ?? null } : null;
 
   /** Brings assignments in step and tells the people newly asked. Run before anything is listed. */
   function syncNow() {
@@ -119,7 +124,24 @@ export async function readingRoutes(app: FastifyInstance) {
       g.log(req, 'reading.file_uploaded', 'reading_file', s.slice(0, 16), { filename, pages, size: data.length });
       return s;
     })();
-    return { file: sha, pages, filename, size: data.length };
+    return { file: sha, pages, filename, size: data.length, existing: inLibrary(sha) };
+  });
+
+  /** A document in the library already made from this file, so the same PDF is not added twice. */
+  function inLibrary(sha: string) {
+    const r = db.prepare(`SELECT d.id, d.title, r.rev FROM reading_revisions r JOIN reading_docs d ON d.id = r.doc_id WHERE r.file_sha256 = ? ORDER BY r.id DESC LIMIT 1`).get(sha) as { id: number; title: string; rev: string } | undefined;
+    return r ?? null;
+  }
+
+  /** A memo typed on the page, set on the letterhead as a PDF. Returns the file like an upload does. */
+  app.post('/reading/memo', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const a = g.allow(req, 'reading.manage');
+    const b = Memo.extend({ title: z.string().trim().min(1, 'Give the memo a subject.').max(160), rev: z.string().trim().min(1).max(40) }).parse(req.body);
+    const brand = brandFor(db, app.ctx.cfg.dataDir);
+    const { pdf, pages } = await renderMemo({ title: b.title, rev: b.rev, to: b.to, from: b.from || a.name, date: today(), body: b.body, company: brand.name }, brand.logo);
+    const filename = safeName(`${b.title.slice(0, 80)} (${b.rev}).pdf`);
+    const sha = db.transaction(() => saveFile(db, key, { pdf, pages, filename, by: a.id }))();
+    return { file: sha, pages, filename, size: pdf.length, existing: null };
   });
 
   app.get('/reading', async (req) => {
@@ -164,10 +186,10 @@ export async function readingRoutes(app: FastifyInstance) {
     const b = Settings.extend({ revision: Revision, publish: z.boolean().default(false) }).parse(req.body);
     const f = fileOr400(b.revision.file);
     const at = nowIso();
-    const id = Number(db.prepare(`INSERT INTO reading_docs (title, kind, audience, due_days, remind_before, remind_every, tell_chief, not_current, status, created_by, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?, 'draft', ?,?,?)`).run(b.title, b.kind, JSON.stringify(b.audience), b.dueDays, JSON.stringify(b.remindBefore), b.remindEvery, b.tellChief ? 1 : 0, b.notCurrent ? 1 : 0, a.id, at, at).lastInsertRowid);
-    const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at) VALUES (?,?,?,?,?,1,?)').run(id, b.revision.rev, b.revision.note, b.revision.file, f.pages, at).lastInsertRowid);
-    g.log(req, 'reading.created', 'reading_doc', id, { title: b.title, kind: b.kind, audience: b.audience, dueDays: b.dueDays, notCurrent: b.notCurrent, rev: b.revision.rev, pages: f.pages, file: f.filename });
+    const id = Number(db.prepare(`INSERT INTO reading_docs (title, kind, audience, due_days, remind_before, remind_every, tell_chief, not_current, status, created_by, created_at, updated_at, category)
+      VALUES (?,?,?,?,?,?,?,?, 'draft', ?,?,?,?)`).run(b.title, b.kind, JSON.stringify(b.audience), b.dueDays, JSON.stringify(b.remindBefore), b.remindEvery, b.tellChief ? 1 : 0, b.notCurrent ? 1 : 0, a.id, at, at, b.category).lastInsertRowid);
+    const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at, memo) VALUES (?,?,?,?,?,1,?,?)').run(id, b.revision.rev, b.revision.note, b.revision.file, f.pages, at, b.revision.memo ? JSON.stringify(b.revision.memo) : null).lastInsertRowid);
+    g.log(req, 'reading.created', 'reading_doc', id, { title: b.title, kind: b.kind, category: b.category, memo: !!b.revision.memo, audience: b.audience, dueDays: b.dueDays, notCurrent: b.notCurrent, rev: b.revision.rev, pages: f.pages, file: f.filename });
     if (b.publish) return publish(req, id, revId);
     return { id, status: 'draft' };
   });
@@ -194,8 +216,8 @@ export async function readingRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const d = docOr404(id);
     const b = Settings.parse(req.body);
-    db.prepare('UPDATE reading_docs SET title = ?, kind = ?, audience = ?, due_days = ?, remind_before = ?, remind_every = ?, tell_chief = ?, not_current = ?, updated_at = ? WHERE id = ?')
-      .run(b.title, b.kind, JSON.stringify(b.audience), b.dueDays, JSON.stringify(b.remindBefore), b.remindEvery, b.tellChief ? 1 : 0, b.notCurrent ? 1 : 0, nowIso(), id);
+    db.prepare('UPDATE reading_docs SET title = ?, kind = ?, audience = ?, due_days = ?, remind_before = ?, remind_every = ?, tell_chief = ?, not_current = ?, category = ?, updated_at = ? WHERE id = ?')
+      .run(b.title, b.kind, JSON.stringify(b.audience), b.dueDays, JSON.stringify(b.remindBefore), b.remindEvery, b.tellChief ? 1 : 0, b.notCurrent ? 1 : 0, b.category, nowIso(), id);
     const before = settingsView(d);
     g.log(req, 'reading.changed', 'reading_doc', id, { title: b.title, changes: Object.entries(b).filter(([k, v]) => JSON.stringify((before as any)[k]) !== JSON.stringify(v)).map(([k, v]) => ({ field: k, from: (before as any)[k], to: v })) });
     if (d.status === 'published') syncNow();
@@ -211,7 +233,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const f = fileOr400(b.file);
     const old = draftOf(id);
     if (old) db.prepare('DELETE FROM reading_revisions WHERE id = ? AND published_at IS NULL').run(old.id);
-    const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at) VALUES (?,?,?,?,?,?,?)').run(id, b.rev, b.note, b.file, f.pages, b.resign ? 1 : 0, nowIso()).lastInsertRowid);
+    const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at, memo) VALUES (?,?,?,?,?,?,?,?)').run(id, b.rev, b.note, b.file, f.pages, b.resign ? 1 : 0, nowIso(), b.memo ? JSON.stringify(b.memo) : null).lastInsertRowid);
     g.log(req, 'reading.revision_added', 'reading_doc', id, { title: d.title, rev: b.rev, pages: f.pages, file: f.filename, signAgain: b.resign, note: b.note });
     if (b.publish) return publish(req, id, revId);
     return { id, revisionId: revId, status: d.status };
@@ -488,6 +510,7 @@ export async function readingRoutes(app: FastifyInstance) {
         const hour = Number(new Intl.DateTimeFormat('en-CA', { timeZone: app.ctx.cfg.timezone, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
         const newly = sync(db);
         if (newly.length) readingNotices(db, { newly, publicUrl });
+        clearUnusedFiles(db);
         if (mark === day || hour < 7) return;
         db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('job.readingReminders', ?)").run(day);
         const r = readingNotices(db, { publicUrl, remind: true });

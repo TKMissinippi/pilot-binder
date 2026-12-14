@@ -10,8 +10,9 @@ import { Reader } from '../reading/Reader';
 
 type Kind = 'sign' | 'reference';
 interface Audience { kind: 'everyone' | 'roles' | 'tags'; roles: string[]; tags: number[] }
-interface Rev { id: number; rev: string; note: string | null; pages: number; resign: boolean; publishedAt: string | null; filename: string | null }
-interface DocSettings { id: number; title: string; kind: Kind; audience: Audience; dueDays: number; remindBefore: number[]; remindEvery: number | null; tellChief: boolean; notCurrent: boolean; status: 'draft' | 'published' | 'archived' }
+interface MemoText { to: string; from: string; body: string }
+interface Rev { id: number; rev: string; note: string | null; pages: number; resign: boolean; publishedAt: string | null; filename: string | null; memo: MemoText | null }
+interface DocSettings { id: number; title: string; kind: Kind; audience: Audience; dueDays: number; remindBefore: number[]; remindEvery: number | null; tellChief: boolean; notCurrent: boolean; status: 'draft' | 'published' | 'archived'; category: Category | null }
 interface DocRow extends DocSettings { current: Rev | null; draft: Rev | null; publishedAt: string | null; signed: number; total: number; reading: number; overdue: number; nextDue: string | null; opened: number | null; audienceCount: number | null }
 interface ListResp { docs: DocRow[]; totals: { overdue: number; onTime: number; signed30: number; manuals: number } }
 type State = 'signed' | 'reading' | 'not_opened' | 'overdue' | 'withdrawn';
@@ -33,75 +34,111 @@ function audienceText(a: Audience, tags: TagInfo[] | null) {
 export function ReadingPage({ me, path }: { me: Me; path: string }) {
   const canManage = me.roles.includes('admin') || me.roles.includes('chief_pilot');
   const parts = path.split('?')[0].split('/').filter(Boolean); // ['reading', id?, sub?]
-  if (parts[1] === 'new') return canManage ? <DocForm /> : null;
+  if (parts[1] === 'new') return canManage ? <DocForm me={me} /> : null;
   const id = Number(parts[1]);
-  if (id && parts[2] === 'edit') return canManage ? <DocForm id={id} /> : null;
-  if (id && parts[2] === 'revision') return canManage ? <DocForm id={id} revision /> : null;
+  if (id && parts[2] === 'edit') return canManage ? <DocForm me={me} id={id} /> : null;
+  if (id && parts[2] === 'revision') return canManage ? <DocForm me={me} id={id} revision /> : null;
   if (id) return <DocTrail id={id} canManage={canManage} me={me} />;
   return <ReadingList canManage={canManage} />;
 }
 
+const CATEGORIES = ['Manual', 'SOP', 'Bulletin', 'Memo', 'Policy', 'Other'] as const;
+type Category = (typeof CATEGORIES)[number];
+
+/** A small picture for each kind of document, so the library reads at a glance. */
+function DocIcon({ memo, category }: { memo: boolean; category: string | null }) {
+  return (
+    <span className={`dl-icon c-${(category ?? 'Other').toLowerCase()}`} aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        {memo ? <><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 12.5h8M8 16h5" /></> : <><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z" /><path d="M14 3v5h5" /><path d="M8.5 13h7M8.5 16.5h5" /></>}
+      </svg>
+    </span>
+  );
+}
+
+type View = 'all' | 'sign' | 'overdue' | 'library' | 'draft' | 'archived';
 function ReadingList({ canManage }: { canManage: boolean }) {
   const list = useLoad(() => api.get<ListResp>('/reading'));
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
-  const [filter, setFilter] = useState<'all' | 'sign' | 'overdue' | 'reference' | 'complete' | 'draft'>('all');
+  const [view, setView] = useState<View>('all');
+  const [cat, setCat] = useState<Category | ''>('');
   const [q, setQ] = useState('');
   if (!list.data) return <Loading error={list.error} />;
-  const docs = list.data.docs.filter((d) => d.status !== 'archived' || filter === 'all');
-  const is = {
-    sign: (d: DocRow) => d.status === 'published' && d.kind === 'sign' && d.signed < d.total,
-    overdue: (d: DocRow) => d.overdue > 0, reference: (d: DocRow) => d.kind === 'reference', complete: (d: DocRow) => d.kind === 'sign' && d.status === 'published' && d.total > 0 && d.signed === d.total,
-    draft: (d: DocRow) => d.status === 'draft' || !!d.draft,
+  const all = list.data.docs;
+  const is: Record<View, (d: DocRow) => boolean> = {
+    all: (d) => d.status !== 'archived',
+    sign: (d) => d.status === 'published' && d.kind === 'sign',
+    overdue: (d) => d.overdue > 0,
+    library: (d) => d.status === 'published' && d.kind === 'reference',
+    draft: (d) => d.status === 'draft' || !!d.draft,
+    archived: (d) => d.status === 'archived',
   };
-  const shown = docs.filter((d) => (filter === 'all' || is[filter](d)) && (!q || d.title.toLowerCase().includes(q.toLowerCase())));
+  const inView = all.filter(is[view]);
+  const shown = inView.filter((d) => (!cat || (d.category ?? 'Other') === cat) && (!q || d.title.toLowerCase().includes(q.toLowerCase())));
   const t = list.data.totals;
-  const chip = (k: typeof filter, label: string) => <button className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{label} ({k === 'all' ? docs.length : docs.filter(is[k]).length})</button>;
+  const tile = (k: View, n: number, label: string, tone = '') => (
+    <button key={k} className={`dl-tile ${tone} ${view === k ? 'on' : ''}`} aria-pressed={view === k} onClick={() => { setView(k); setCat(''); }}>
+      <b>{n}</b><span>{label}</span>
+    </button>
+  );
+  const cats = CATEGORIES.filter((c) => inView.some((d) => (d.category ?? 'Other') === c));
   return (
     <>
       <div className="row between">
-        <div><h1>Required reading</h1><div className="muted">Documents people must open, read and sign. You see who has, and who has not.</div></div>
-        {canManage && <button className="btn primary" onClick={() => navigate('/reading/new')}>Publish a document</button>}
+        <h1>Document library</h1>
+        {canManage && <button className="btn primary" onClick={() => navigate('/reading/new')}>+ Add document</button>}
       </div>
-      <div className="kpis">
-        <div className="kpi" onClick={() => setFilter('overdue')}><b style={{ color: 'var(--bad)' }}>{t.overdue}</b><span>Overdue signatures</span></div>
-        <div className="kpi" onClick={() => setFilter('sign')}><b style={{ color: 'var(--warn)' }}>{t.onTime}</b><span>Still to sign, on time</span></div>
-        <div className="kpi" onClick={() => setFilter('complete')}><b style={{ color: 'var(--ok)' }}>{t.signed30}</b><span>Signed in the last 30 days</span></div>
-        <div className="kpi" onClick={() => setFilter('reference')}><b>{t.manuals}</b><span>Manuals in the Library</span></div>
+      <div className="dl-tiles">
+        {tile('all', all.filter(is.all).length, 'All documents')}
+        {tile('sign', all.filter(is.sign).length, 'Required reading')}
+        {tile('overdue', t.overdue, t.overdue === 1 ? 'Person overdue' : 'People overdue', t.overdue ? 'bad' : '')}
+        {tile('library', all.filter(is.library).length, 'Library only')}
+        {canManage && all.some(is.draft) && tile('draft', all.filter(is.draft).length, 'Drafts')}
       </div>
       <div className="card col">
         <div className="row between">
-          <div className="chips">{chip('all', 'All')}{chip('sign', 'To sign')}{chip('overdue', 'Overdue')}{chip('reference', 'Reference only')}{chip('complete', 'Complete')}{canManage && chip('draft', 'Draft')}</div>
+          <div className="chips">
+            <button className={`chip ${!cat ? 'on' : ''}`} onClick={() => setCat('')}>All types</button>
+            {cats.map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} aria-pressed={cat === c} onClick={() => setCat(cat === c ? '' : c)}>{c} <span className="muted">{inView.filter((d) => (d.category ?? 'Other') === c).length}</span></button>)}
+          </div>
           <div className="field" style={{ minWidth: 240 }}><input placeholder="Search documents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search documents" /></div>
         </div>
-        {!shown.length ? <div className="muted">{list.data.docs.length ? 'Nothing here.' : canManage ? 'Nothing published yet. Publish a document to ask people to read and sign it.' : 'Nothing published yet.'}</div> : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="list">
-              <thead><tr><th>Document</th><th>For</th><th>Due</th><th>Signed</th><th>Status</th><th /></tr></thead>
-              <tbody>
-                {shown.map((d) => {
-                  const rev = d.current ?? d.draft;
-                  const pct = (n: number) => `${d.total ? (100 * n) / d.total : 0}%`;
-                  return (
-                    <tr key={d.id} className="click" onClick={() => navigate(`/reading/${d.id}`)}>
-                      <td><b>{d.title}</b><div className="small muted">{rev ? `${rev.rev} · ${rev.pages} page${rev.pages === 1 ? '' : 's'}` : ''}{d.publishedAt ? ` · published ${fmt(d.publishedAt.slice(0, 10))}` : ' · not published yet'}{d.draft && d.current ? ` · ${d.draft.rev} waiting to publish` : ''}</div></td>
-                      <td><div className="chips">{audienceText(d.audience, tags.data).map((x) => <span key={x} className="tag">{x}</span>)}</div></td>
-                      <td>{d.kind === 'reference' ? <span className="muted">No due date</span> : d.status === 'draft' ? <span className="muted">{d.dueDays} days</span> : d.nextDue ? <>{fmt(d.nextDue)}{d.overdue > 0 ? <div className="small" style={{ color: 'var(--bad)', fontWeight: 600 }}>{d.overdue} {d.overdue === 1 ? 'person' : 'people'} overdue</div> : <div className="small muted">in {daysFrom(d.nextDue)} days</div>}</> : <span className="muted">—</span>}</td>
-                      <td style={{ minWidth: 170 }}>{d.kind === 'reference' ? <span className="small">No sign-off<div className="muted">Opened by {d.opened ?? 0} of {d.audienceCount ?? 0}</div></span> : d.status === 'draft' ? <span className="muted small">Nobody has it yet</span> : (
+        {!shown.length ? <div className="muted">{all.length ? 'Nothing here.' : canManage ? 'The library is empty. Add a document or write a memo.' : 'The library is empty.'}</div> : (
+          <div className="dl-list">
+            {shown.map((d) => {
+              const rev = d.current ?? d.draft;
+              const pct = (n: number) => `${d.total ? (100 * n) / d.total : 0}%`;
+              return (
+                <div key={d.id} className="dl-row click" role="button" tabIndex={0} onClick={() => navigate(`/reading/${d.id}`)} onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/reading/${d.id}`); }}>
+                  <DocIcon memo={!!rev?.memo} category={d.category} />
+                  <div className="dl-main">
+                    <b>{d.title}</b>
+                    <div className="small muted">{d.category ?? 'Other'}{rev ? ` · ${rev.rev} · ${rev.pages} page${rev.pages === 1 ? '' : 's'}` : ''}{d.publishedAt ? ` · ${fmt(d.publishedAt.slice(0, 10))}` : ''} · {audienceText(d.audience, tags.data).join(', ')}</div>
+                  </div>
+                  <div className="dl-state">
+                    {d.status === 'archived' ? <span className="badge b-na">Archived</span>
+                      : d.status === 'draft' ? <span className="badge b-na">Draft</span>
+                      : d.kind === 'reference' ? (
                         <>
-                          <div className="progress-bar" style={{ height: 8 }}><i className="p-done" style={{ width: pct(d.signed) }} />{d.reading > 0 && <i className="p-wait" style={{ width: pct(d.reading) }} />}</div>
-                          <div className="small"><b>{d.signed} of {d.total}</b> signed{d.reading ? ` · ${d.reading} reading` : ''}</div>
+                          <span className="small muted">Opened by {d.opened ?? 0} of {d.audienceCount ?? 0}</span>
+                          {canManage && <button className="btn small" onClick={(e) => { e.stopPropagation(); navigate(`/reading/${d.id}/edit?require=1`); }}>Make required</button>}
                         </>
-                      )}</td>
-                      <td>{statusBadge(d)}</td>
-                      <td><button className="btn small" onClick={(e) => { e.stopPropagation(); navigate(`/reading/${d.id}`); }}>Open</button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      ) : (
+                        <>
+                          <div className="dl-progress">
+                            <div className="progress-bar" style={{ height: 8 }}><i className="p-done" style={{ width: pct(d.signed) }} />{d.reading > 0 && <i className="p-wait" style={{ width: pct(d.reading) }} />}</div>
+                            <div className="small"><b>{d.signed} of {d.total}</b> signed</div>
+                          </div>
+                          {statusBadge(d)}
+                        </>
+                      )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
-        <div className="small muted">Readers can't download, print or copy. Every page carries their name and the time, in case of a screenshot.</div>
+        {all.some(is.archived) && view !== 'archived' && <button className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setView('archived')}>Archived ({all.filter(is.archived).length})</button>}
       </div>
     </>
   );
@@ -110,22 +147,63 @@ function ReadingList({ canManage }: { canManage: boolean }) {
 function statusBadge(d: DocRow) {
   if (d.status === 'archived') return <span className="badge b-na">Archived</span>;
   if (d.status === 'draft') return <span className="badge b-na">Draft</span>;
-  if (d.kind === 'reference') return <span className="badge b-pending">Reference only</span>;
-  if (d.overdue) return <div><span className="badge b-expired">{d.overdue} overdue</span>{d.notCurrent && <div className="tiny muted">Overdue shows as not current</div>}</div>;
+  if (d.kind === 'reference') return <span className="badge b-pending">Library only</span>;
+  if (d.overdue) return <span className="badge b-expired">{d.overdue} overdue</span>;
   if (d.total && d.signed === d.total) return <span className="badge b-current">Complete</span>;
-  if (d.nextDue && daysFrom(d.nextDue) <= 7) return <span className="badge b-due30">Due soon</span>;
-  return <span className="badge b-on_file">On time</span>;
+  if (d.nextDue && daysFrom(d.nextDue) <= 7) return <span className="badge b-due30">Due {fmt(d.nextDue)}</span>;
+  return <span className="badge b-on_file">{d.nextDue ? `Due ${fmt(d.nextDue)}` : 'On time'}</span>;
 }
 
 // ---------- publishing ----------
 
-function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
+type Upload = { file: string; pages: number; filename: string; size: number; existing: { id: number; title: string; rev: string } | null };
+
+/** The memo's body as the PDF will set it (server/src/lib/memo.ts): "# " heading, "- " bullet, **bold**, blank line = new paragraph. */
+function memoBlocks(body: string) {
+  const out: { kind: 'p' | 'h' | 'li'; text: string }[] = [];
+  let para: string[] = [];
+  const flush = () => { if (para.length) out.push({ kind: 'p', text: para.join(' ') }); para = []; };
+  for (const raw of body.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (!line) { flush(); continue; }
+    const h = /^#{1,3}\s+(.*)$/.exec(line); const li = /^[-*•]\s+(.*)$/.exec(line);
+    if (h) { flush(); out.push({ kind: 'h', text: h[1] }); } else if (li) { flush(); out.push({ kind: 'li', text: li[1] }); } else para.push(line);
+  }
+  flush();
+  return out;
+}
+const boldRuns = (t: string) => { const parts = t.split('**'); return parts.length % 2 ? parts.map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p)) : t; };
+
+function MemoPaper({ title, rev, memo }: { title: string; rev: string; memo: MemoText }) {
+  const blocks = memoBlocks(memo.body);
+  return (
+    <div className="memo-paper" aria-label="How the memo will look">
+      <div className="memo-head"><img src="/missinippi-logo.png" alt="" /><span>MEMO</span></div>
+      <dl>
+        {memo.to && <><dt>To</dt><dd>{memo.to}</dd></>}
+        {memo.from && <><dt>From</dt><dd>{memo.from}</dd></>}
+        <dt>Date</dt><dd>{fmt(new Date().toISOString().slice(0, 10))}</dd>
+        <dt>Subject</dt><dd><b>{title || 'Subject'}</b></dd>
+        <dt>Revision</dt><dd>{rev}</dd>
+      </dl>
+      <div className="memo-body">
+        {!blocks.length ? <p className="muted">Start typing and the memo appears here.</p> : blocks.map((b, i) => b.kind === 'h' ? <h4 key={i}>{boldRuns(b.text)}</h4> : b.kind === 'li' ? <p key={i} className="li">{boldRuns(b.text)}</p> : <p key={i}>{boldRuns(b.text)}</p>)}
+      </div>
+    </div>
+  );
+}
+
+function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean }) {
   const existing = useLoad(() => (id ? api.get<DocDetail>(`/reading/${id}`) : Promise.resolve(null)), [id]);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
-  const [s, setS] = useState<Omit<DocSettings, 'id' | 'status'>>({ title: '', kind: 'sign', audience: { kind: 'everyone', roles: [], tags: [] }, dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true });
-  const [file, setFile] = useState<{ file: string; pages: number; filename: string; size: number } | null>(null);
+  const requireIt = !!id && !revision && new URLSearchParams(location.search).get('require') === '1';
+  const [s, setS] = useState<Omit<DocSettings, 'id' | 'status'>>({ title: '', kind: 'sign', audience: { kind: 'everyone', roles: [], tags: [] }, dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true, category: null });
+  const [source, setSource] = useState<'pdf' | 'memo' | null>(null);
+  const [memo, setMemo] = useState<MemoText>({ to: '', from: me.name, body: '' });
+  const [file, setFile] = useState<Upload | null>(null);
   const [rev, setRev] = useState('Rev 1');
   const [note, setNote] = useState('');
+  const [showNote, setShowNote] = useState(false);
   const [resign, setResign] = useState(true);
   const [who, setWho] = useState<{ count: number; names: string[] } | null>(null);
   const [showWho, setShowWho] = useState(false);
@@ -136,34 +214,44 @@ function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
 
   useEffect(() => {
     if (!d) return;
-    setS({ title: d.title, kind: d.kind, audience: d.audience, dueDays: d.dueDays, remindBefore: d.remindBefore, remindEvery: d.remindEvery, tellChief: d.tellChief, notCurrent: d.notCurrent });
+    setS({ title: d.title, kind: requireIt ? 'sign' : d.kind, audience: d.audience, dueDays: d.dueDays, remindBefore: d.remindBefore, remindEvery: d.remindEvery, tellChief: d.tellChief, notCurrent: requireIt ? true : d.notCurrent, category: d.category });
     const last = d.current?.rev ?? d.draft?.rev ?? 'Rev 0';
     const n = /(\d+)\s*$/.exec(last);
-    if (revision) setRev(n ? last.replace(/(\d+)\s*$/, String(Number(n[1]) + 1)) : `${last} (new)`);
-  }, [d, revision]);
+    if (revision) {
+      setRev(n ? last.replace(/(\d+)\s*$/, String(Number(n[1]) + 1)) : `${last} (new)`);
+      const m = (d.current ?? d.draft)?.memo;
+      if (m) { setSource('memo'); setMemo({ ...m, from: m.from || me.name }); } else setSource('pdf');
+    }
+  }, [d, revision, requireIt, me.name]);
   useEffect(() => {
-    if (revision) return;
     const a = s.audience;
     if ((a.kind === 'roles' && !a.roles.length) || (a.kind === 'tags' && !a.tags.length)) { setWho({ count: 0, names: [] }); return; }
     const t = setTimeout(() => api.post<{ count: number; names: string[] }>('/reading/audience', a).then(setWho, () => setWho(null)), 200);
     return () => clearTimeout(t);
-  }, [s.audience, revision]);
+  }, [s.audience]);
 
   async function pick(f: File | undefined) {
     if (!f) return;
-    const r = await up.run(() => { const fd = new FormData(); fd.append('file', f); return api.upload<{ file: string; pages: number; filename: string; size: number }>('/reading/upload', fd); });
+    const r = await up.run(() => { const fd = new FormData(); fd.append('file', f); return api.upload<Upload>('/reading/upload', fd); });
     if (r) { setFile(r); if (!s.title && !id) setS((x) => ({ ...x, title: f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ') })); }
   }
+  // The same PDF already in the library under another document: open that one instead of keeping two.
+  const duplicate = file?.existing && file.existing.id !== id ? file.existing : null;
+  const sameAsOut = !!file?.existing && file.existing.id === id && revision;
   async function submit(publish: boolean) {
     const settings = { ...s, remindEvery: s.remindEvery || null };
     const r = await save.run(async () => {
       if (editing) { await api.patch(`/reading/${id}`, settings); return { id: id! }; }
-      if (revision) {
-        if (!file) throw new Error('Choose the PDF of the new revision.');
-        return api.post<{ id: number }>(`/reading/${id}/revision`, { file: file.file, rev, note: note || null, resign, publish });
+      let f = file?.file;
+      let m: MemoText | null = null;
+      if (source === 'memo') {
+        if (!memo.body.trim()) throw new Error('Write the memo first.');
+        const made = await api.post<Upload>('/reading/memo', { title: revision ? d!.title : s.title, rev, ...memo });
+        f = made.file; m = memo;
       }
-      if (!file) throw new Error('Choose the PDF first.');
-      return api.post<{ id: number }>('/reading', { ...settings, revision: { file: file.file, rev, note: note || null }, publish });
+      if (!f) throw new Error(revision ? 'Choose the PDF of the new revision.' : 'Choose the PDF first.');
+      if (revision) return api.post<{ id: number }>(`/reading/${id}/revision`, { file: f, memo: m, rev, note: note || null, resign, publish });
+      return api.post<{ id: number }>('/reading', { ...settings, category: settings.category ?? (source === 'memo' ? 'Memo' : null), revision: { file: f, memo: m, rev, note: note || null }, publish });
     });
     if (r) navigate(`/reading/${r.id}`);
   }
@@ -177,104 +265,152 @@ function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const cats = [...new Set((tags.data ?? []).map((t) => t.category ?? 'Other'))];
   const signedBefore = d?.revisions?.[0]?.signed ?? 0;
-  const title = editing ? `${d!.title}: settings` : revision ? `${d!.title}: new revision` : 'Publish a document';
+  const title = requireIt ? 'Make it required reading' : editing ? `${d!.title}: settings` : revision ? `${d!.title}: new revision` : 'Add a document';
+  const ready = editing || (source === 'memo' ? !!memo.body.trim() : !!file && !duplicate && !sameAsOut);
+  const titled = revision || editing || !!s.title.trim();
+  let step = 0;
+  const n = () => ++step;
 
   return (
     <>
       <div>
-        <button className="btn link" onClick={() => navigate(id ? `/reading/${id}` : '/reading')}>‹ {id ? d!.title : 'Required reading'}</button>
+        <button className="btn link" onClick={() => navigate(id ? `/reading/${id}` : '/reading')}>‹ {id ? d!.title : 'Document library'}</button>
         <h1 style={{ marginTop: 8 }}>{title}</h1>
-        {revision && d?.current && <div className="muted">{d.current.rev} is out now, signed by {signedBefore}. Nothing changes for readers until you publish.</div>}
+        {revision && d?.current && <div className="muted">{d.current.rev} is out now{d.kind === 'sign' ? `, signed by ${signedBefore}` : ''}. Nothing changes for readers until you publish.</div>}
       </div>
       <div className="rd-form">
         <div className="col">
           {!editing && (
             <section className="card col">
-              <h2><span className="step-n">1</span> The document</h2>
-              <label className="rd-drop">
-                <input type="file" accept="application/pdf,.pdf" onChange={(e) => void pick(e.target.files?.[0])} style={{ display: 'none' }} />
-                {file ? <span><b>{file.filename}</b> <span className="muted small">· {file.pages} pages · {file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB`}{revision && d?.current?.filename ? ` · replaces "${d.current.filename}"` : ''}</span></span>
-                  : <span>{up.busy ? 'Checking the file…' : <><b>Choose the PDF</b> <span className="muted small">(up to 40 MB)</span></>}</span>}
-                <span className="btn small">{file ? 'Choose another PDF' : 'Choose file'}</span>
-              </label>
-              {up.err && <div className="flash err">{up.err}</div>}
-              <div className="row" style={{ alignItems: 'flex-end' }}>
-                {!revision && <label className="field grow"><span>Title</span><input value={s.title} onChange={(e) => setS({ ...s, title: e.target.value })} placeholder="Ops Bulletin 2026-14: Winter de-icing procedures" /></label>}
-                <label className="field" style={{ width: 160 }}><span>Revision</span><input value={rev} onChange={(e) => setRev(e.target.value)} /></label>
-              </div>
-              <label className="field"><span>What changed <span className="hint">(readers see this first)</span></span><textarea value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 60 }} placeholder={revision ? 'Section 4.6 rewritten. New fuel reserve table in 5.2.' : 'Optional'} /></label>
+              <h2><span className="step-n">{n()}</span> {revision ? 'The new revision' : 'What are you adding?'}</h2>
               {!revision && (
                 <div className="grid2">
-                  <Choice on={sign} onClick={() => setS({ ...s, kind: 'sign' })} title="Must read and sign" text="Each person views every page, then signs." />
-                  <Choice on={!sign} onClick={() => setS({ ...s, kind: 'reference' })} title="Reference only, no sign-off" text="Sits in their Library to open any time." />
+                  <button type="button" className={`dl-kind ${source === 'pdf' ? 'on' : ''}`} aria-pressed={source === 'pdf'} onClick={() => setSource('pdf')}>
+                    <DocIcon memo={false} category="Manual" /><span><b>Upload a PDF</b><span className="small muted">A manual, SOP, bulletin or form</span></span>
+                  </button>
+                  <button type="button" className={`dl-kind ${source === 'memo' ? 'on' : ''}`} aria-pressed={source === 'memo'} onClick={() => { setSource('memo'); setS((x) => ({ ...x, category: x.category ?? 'Memo' })); }}>
+                    <DocIcon memo category="Memo" /><span><b>Write a memo</b><span className="small muted">Type it here; it goes out on the letterhead</span></span>
+                  </button>
                 </div>
               )}
-              {revision && d?.kind === 'sign' && (
-                <label className="check rd-warnbox"><input type="checkbox" checked={resign} onChange={(e) => setResign(e.target.checked)} />
-                  <span><b>Ask everyone to sign again</b><br /><span className="small">On: everyone reads and signs {rev}. Off: signatures on {d.current?.rev ?? 'the last revision'} stay good (for a typo fix).</span></span></label>
+              {source === 'pdf' && (
+                <>
+                  <label className="rd-drop">
+                    <input type="file" accept="application/pdf,.pdf" onChange={(e) => void pick(e.target.files?.[0])} style={{ display: 'none' }} />
+                    {file ? <span><b>{file.filename}</b> <span className="muted small">· {file.pages} pages · {file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB`}</span></span>
+                      : <span>{up.busy ? 'Checking the file…' : <><b>Choose the PDF</b> <span className="muted small">(up to 40 MB)</span></>}</span>}
+                    <span className="btn small">{file ? 'Choose another' : 'Choose file'}</span>
+                  </label>
+                  {up.err && <div className="flash err">{up.err}</div>}
+                  {duplicate && <div className="flash warn" data-testid="duplicate"><span>This PDF is already in the library: <b>{duplicate.title}</b> ({duplicate.rev}). It is kept once.</span><button className="btn small primary" onClick={() => navigate(`/reading/${duplicate.id}`)}>Open it</button></div>}
+                  {sameAsOut && <div className="flash warn"><span>That is the file already out. Choose the new revision's PDF.</span></div>}
+                </>
+              )}
+              {source === 'memo' && (
+                <div className="memo-edit">
+                  <div className="col">
+                    {!revision && <label className="field"><span>Subject</span><input value={s.title} onChange={(e) => setS({ ...s, title: e.target.value })} placeholder="Hangar access over the holidays" /></label>}
+                    <div className="row">
+                      <label className="field grow"><span>To</span><input value={memo.to} onChange={(e) => setMemo({ ...memo, to: e.target.value })} placeholder="All flight crew" /></label>
+                      <label className="field grow"><span>From</span><input value={memo.from} onChange={(e) => setMemo({ ...memo, from: e.target.value })} /></label>
+                    </div>
+                    <label className="field"><span>Memo</span><textarea className="memo-text" value={memo.body} onChange={(e) => setMemo({ ...memo, body: e.target.value })} placeholder={'Write the memo.\n\n# A heading\n- A bullet point\n**Bold words**'} /></label>
+                    <div className="tiny muted"><code># </code> heading · <code>- </code> bullet · <code>**bold**</code></div>
+                  </div>
+                  <MemoPaper title={revision ? d!.title : s.title} rev={rev} memo={memo} />
+                </div>
+              )}
+              {source && (
+                <>
+                  <div className="row" style={{ alignItems: 'flex-end' }}>
+                    {!revision && source === 'pdf' && <label className="field grow"><span>Title</span><input value={s.title} onChange={(e) => setS({ ...s, title: e.target.value })} placeholder="Ops Bulletin 2026-14: Winter de-icing procedures" /></label>}
+                    <label className="field" style={{ width: 140 }}><span>Revision</span><input value={rev} onChange={(e) => setRev(e.target.value)} /></label>
+                  </div>
+                  {!revision && (
+                    <div className="dl-line"><span className="dl-label">Type</span>
+                      <div className="chips">{CATEGORIES.map((c) => <button key={c} type="button" className={`chip ${s.category === c ? 'on' : ''}`} aria-pressed={s.category === c} onClick={() => setS({ ...s, category: s.category === c ? null : c })}>{c}</button>)}</div>
+                    </div>
+                  )}
+                  {revision || showNote || note ? <label className="field"><span>What changed <span className="hint">(readers see this first)</span></span><textarea value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 56 }} placeholder={revision ? 'Section 4.6 rewritten. New fuel reserve table in 5.2.' : ''} /></label>
+                    : <button className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setShowNote(true)}>+ Add a note for readers</button>}
+                  {revision && d?.kind === 'sign' && (
+                    <label className="check rd-warnbox"><input type="checkbox" checked={resign} onChange={(e) => setResign(e.target.checked)} />
+                      <span><b>Ask everyone to sign again</b><br /><span className="small">Off: signatures on {d.current?.rev ?? 'the last revision'} stay good (for a typo fix).</span></span></label>
+                  )}
+                </>
               )}
             </section>
           )}
-          {!revision && (
+          {!revision && (editing || source) && (
             <section className="card col">
-              <h2><span className="step-n">{editing ? 1 : 2}</span> Who must read it</h2>
+              <h2><span className="step-n">{n()}</span> Do people need to read and sign it?</h2>
+              <div className="grid2">
+                <Choice on={sign} onClick={() => setS({ ...s, kind: 'sign' })} title="Yes, required reading" text="Each person views every page, then signs. You see who has." />
+                <Choice on={!sign} onClick={() => setS({ ...s, kind: 'reference' })} title="No, library only" text="In the library to open any time. Nothing to sign." />
+              </div>
+            </section>
+          )}
+          {!revision && (editing || source) && (
+            <section className="card col">
+              <h2><span className="step-n">{n()}</span> {sign ? 'Who must read it' : 'Who can see it'}</h2>
               <div className="seg">
                 {(['everyone', 'roles', 'tags'] as const).map((k) => <button key={k} className={s.audience.kind === k ? 'on' : ''} aria-pressed={s.audience.kind === k} onClick={() => setAud({ kind: k })}>{k === 'everyone' ? 'Everyone' : k === 'roles' ? 'By role' : 'By tag'}</button>)}
               </div>
               {s.audience.kind === 'roles' && <div className="chips">{ROLES.map(([r, l]) => <button key={r} className={`chip ${s.audience.roles.includes(r) ? 'on' : ''}`} aria-pressed={s.audience.roles.includes(r)} onClick={() => setAud({ roles: toggle(s.audience.roles, r) })}>{l}</button>)}</div>}
               {s.audience.kind === 'tags' && (tags.data ? cats.map((c) => (
-                <div key={c} className="col" style={{ gap: 6 }}>
-                  <span className="tiny muted" style={{ fontWeight: 600 }}>{c}</span>
+                <div key={c} className="dl-line"><span className="dl-label">{c}</span>
                   <div className="chips">{tags.data!.filter((t) => (t.category ?? 'Other') === c).map((t) => <button key={t.id} className={`chip ${s.audience.tags.includes(t.id) ? 'on' : ''}`} aria-pressed={s.audience.tags.includes(t.id)} onClick={() => setAud({ tags: toggle(s.audience.tags, t.id) })}>{t.name}</button>)}</div>
                 </div>
               )) : <Loading error={tags.error} />)}
-              {s.audience.kind === 'tags' && <div className="small muted">Anyone holding any one of these tags.</div>}
-              <div className="small"><b>{count} {count === 1 ? 'person' : 'people'} today.</b> Anyone who joins later gets it too. {who && who.count > 0 && <button className="btn link small" onClick={() => setShowWho(!showWho)}>{showWho ? 'Hide the list' : 'See the list'}</button>}</div>
+              <div className="small"><b>{count} {count === 1 ? 'person' : 'people'}</b> today, and anyone who joins later. {who && who.count > 0 && <button className="btn link small" onClick={() => setShowWho(!showWho)}>{showWho ? 'Hide' : 'Who?'}</button>}</div>
               {showWho && who && <div className="small muted">{who.names.join(', ')}</div>}
             </section>
           )}
-          {!revision && sign && (
+          {!revision && sign && (editing || source) && (
             <section className="card col">
-              <h2><span className="step-n">{editing ? 2 : 3}</span> Due date and reminders</h2>
-              <div className="row"><span>Due</span><input className="inline-input" type="number" min={1} max={365} value={s.dueDays} onChange={(e) => setS({ ...s, dueDays: Math.max(1, Number(e.target.value) || 1) })} style={{ width: 80 }} aria-label="Days to read it" /><span>days after a person gets it.</span><span className="small muted">Publish today and that is {dueDate}.</span></div>
-              <div className="col" style={{ gap: 6 }}>
-                <span className="small" style={{ fontWeight: 600 }}>Remind before it is due</span>
-                <div className="chips">{[7, 3, 2, 0].map((n) => <button key={n} className={`chip ${s.remindBefore.includes(n) ? 'on' : ''}`} aria-pressed={s.remindBefore.includes(n)} onClick={() => setS({ ...s, remindBefore: toggle(s.remindBefore, n) })}>{n ? `${n} days before` : 'On the day'}</button>)}</div>
+              <h2><span className="step-n">{n()}</span> By when</h2>
+              <div className="dl-line"><span className="dl-label">Due</span>
+                <div className="chips">{[7, 14, 30].map((x) => <button key={x} className={`chip ${s.dueDays === x ? 'on' : ''}`} aria-pressed={s.dueDays === x} onClick={() => setS({ ...s, dueDays: x })}>{x} days</button>)}
+                  <span className="row" style={{ gap: 6 }}><input className="inline-input" type="number" min={1} max={365} value={s.dueDays} onChange={(e) => setS({ ...s, dueDays: Math.max(1, Number(e.target.value) || 1) })} style={{ width: 70 }} aria-label="Days to read it" /><span className="small muted">days after they get it · sent today, due {dueDate}</span></span>
+                </div>
               </div>
-              <div className="row"><span className="small">After it is missed, remind every</span><input className="inline-input" type="number" min={1} max={60} value={s.remindEvery ?? ''} onChange={(e) => setS({ ...s, remindEvery: e.target.value ? Math.max(1, Number(e.target.value)) : null })} style={{ width: 70 }} aria-label="Days between reminders once overdue" /><span className="small">days</span></div>
-              <label className="check"><input type="checkbox" checked={s.tellChief} onChange={(e) => setS({ ...s, tellChief: e.target.checked })} /><span>Tell the chief pilot when someone goes overdue</span></label>
-            </section>
-          )}
-          {!revision && sign && (
-            <section className="card col">
-              <h2><span className="step-n">{editing ? 3 : 4}</span> When someone is overdue</h2>
-              <div className="grid2">
-                <Choice on={!s.notCurrent} onClick={() => setS({ ...s, notCurrent: false })} title="Only remind" text="They keep getting reminders. Their binder stays as it is." />
-                <Choice on={s.notCurrent} onClick={() => setS({ ...s, notCurrent: true })} title="Count as not current" text="Shows red in their binder and on Crew currency, like an expired item, until they sign." />
+              <div className="dl-line"><span className="dl-label">Remind</span>
+                <div className="chips">{[7, 3, 2, 0].map((x) => <button key={x} className={`chip ${s.remindBefore.includes(x) ? 'on' : ''}`} aria-pressed={s.remindBefore.includes(x)} onClick={() => setS({ ...s, remindBefore: toggle(s.remindBefore, x) })}>{x ? `${x} days before` : 'On the day'}</button>)}</div>
+              </div>
+              <div className="dl-line"><span className="dl-label">If missed</span>
+                <div className="chips">{[1, 3, 7].map((x) => <button key={x} className={`chip ${s.remindEvery === x ? 'on' : ''}`} aria-pressed={s.remindEvery === x} onClick={() => setS({ ...s, remindEvery: s.remindEvery === x ? null : x })}>Every {x === 1 ? 'day' : `${x} days`}</button>)}
+                  <button className={`chip ${s.tellChief ? 'on' : ''}`} aria-pressed={s.tellChief} onClick={() => setS({ ...s, tellChief: !s.tellChief })}>Tell the chief pilot</button>
+                </div>
+              </div>
+              <div className="dl-line"><span className="dl-label">Overdue</span>
+                <div className="grid2 grow">
+                  <Choice on={s.notCurrent} onClick={() => setS({ ...s, notCurrent: true })} title="Not current" text="Red in their binder until they sign." />
+                  <Choice on={!s.notCurrent} onClick={() => setS({ ...s, notCurrent: false })} title="Only remind" text="Their binder stays as it is." />
+                </div>
               </div>
             </section>
           )}
         </div>
-        <aside className="card col rd-summary">
+        {(editing || revision || source) && <aside className="card col rd-summary">
           <h2>{editing ? 'When you save' : 'When you publish'}</h2>
           <ul className="rd-ticks">
-            {editing && d?.status === 'published' && <li>The changes apply straight away. Anyone newly included is told today.</li>}
-            {!editing && !revision && <li><b>{count} {count === 1 ? 'person' : 'people'}</b> {sign ? 'are told today, on their phone and by email.' : 'see it in their Library.'}</li>}
-            {revision && <li>{resign ? <>Everyone asked is told today and must read <b>{rev}</b> again.</> : <>Signatures on {d?.current?.rev} stay good. Only people who had not signed yet read {rev}.</>}</li>}
-            {sign && !editing && <li>They read all <b>{pages || '…'} pages</b> and sign{!revision ? <> by <b>{dueDate}</b></> : ''}.</li>}
-            {sign && !revision && <li>Reminders {s.remindBefore.length ? `${[...s.remindBefore].sort((a, b) => b - a).map((n) => (n ? `${n}` : 'on the day')).join(' and ')}${s.remindBefore.some((n) => n) ? ' days before' : ''}` : 'none before'}{s.remindEvery ? `, then every ${s.remindEvery} days` : ''}.</li>}
+            {editing && !requireIt && d?.status === 'published' && <li>The changes apply straight away. Anyone newly included is told today.</li>}
+            {(requireIt || (!editing && !revision)) && <li><b>{count} {count === 1 ? 'person' : 'people'}</b> {sign ? 'are told today, on their phone and by email.' : 'see it in their Library.'}</li>}
+            {!editing && !revision && <li>It is kept once, in the library{s.category ? ` under ${s.category}` : ''}.</li>}
+            {revision && <li>{d?.kind === 'reference' ? <>Readers see <b>{rev}</b> from now on.</> : resign ? <>Everyone asked is told today and must read <b>{rev}</b> again.</> : <>Signatures on {d?.current?.rev} stay good. Only people who had not signed yet read {rev}.</>}</li>}
+            {sign && (!editing || requireIt) && !revision && <li>They read all <b>{source === 'memo' ? 'the' : pages || '…'} pages</b> and sign by <b>{dueDate}</b>.</li>}
             {sign && !revision && <li>Overdue {s.notCurrent ? <>counts as <b>not current</b></> : 'only gets reminders'}.</li>}
-            {revision && d?.current && <li>{d.current.rev} and its signatures are kept for audits.</li>}
+            {revision && d?.current && <li>{d.current.rev}{d.kind === 'sign' ? ' and its signatures are' : ' is'} kept for audits.</li>}
           </ul>
           <div className="rd-info">View only: no download, print or copy. Each page shows the reader's name and the time.</div>
           {save.err && <div className="flash err">{save.err}</div>}
-          {editing ? <button className="btn primary" disabled={save.busy || !s.title.trim()} onClick={() => void submit(false)}>Save</button> : (
+          {editing ? <button className="btn primary" disabled={save.busy || !s.title.trim()} onClick={() => void submit(false)}>{requireIt ? `Make required and tell ${count} ${count === 1 ? 'person' : 'people'}` : 'Save'}</button> : (
             <>
-              <button className="btn primary" disabled={save.busy || !file || (!revision && !s.title.trim())} onClick={() => void submit(true)}>{revision ? `Publish ${rev}` : sign ? `Publish and tell ${count} ${count === 1 ? 'person' : 'people'}` : 'Publish to the Library'}</button>
-              <button className="btn" disabled={save.busy || !file || (!revision && !s.title.trim())} onClick={() => void submit(false)}>Save as draft</button>
+              <button className="btn primary" disabled={save.busy || !ready || !titled} onClick={() => void submit(true)}>{revision ? `Publish ${rev}` : sign ? `Publish and tell ${count} ${count === 1 ? 'person' : 'people'}` : 'Add to the library'}</button>
+              <button className="btn" disabled={save.busy || !ready || !titled} onClick={() => void submit(false)}>Save as draft</button>
             </>
           )}
-        </aside>
+        </aside>}
       </div>
     </>
   );
@@ -313,11 +449,11 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
   return (
     <>
       <div>
-        <button className="btn link" onClick={() => navigate('/reading')}>‹ Required reading</button>
+        <button className="btn link" onClick={() => navigate('/reading')}>‹ Document library</button>
         <div className="row between" style={{ marginTop: 8, alignItems: 'flex-start' }}>
           <div>
             <h1>{d.title}</h1>
-            <div className="muted">{cur ? `${cur.rev} · ${cur.pages} pages` : ''}{d.current?.publishedAt ? ` · published ${fmt(d.current.publishedAt.slice(0, 10))}` : ' · not published yet'} · for {audienceText(d.audience, tags.data).join(', ')}{d.kind === 'sign' ? ` · due ${d.dueDays} days after a person gets it` : ' · reference only'}</div>
+            <div className="muted">{cur ? `${cur.rev} · ${cur.pages} pages` : ''}{d.current?.publishedAt ? ` · published ${fmt(d.current.publishedAt.slice(0, 10))}` : ' · not published yet'} · for {audienceText(d.audience, tags.data).join(', ')}{d.kind === 'sign' ? ` · due ${d.dueDays} days after a person gets it` : ' · library only'}</div>
           </div>
           <div className="row">
             {cur && <button className="btn" onClick={() => setPreview(true)}>Read it</button>}
@@ -384,7 +520,8 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
         )}
         {canManage && (
           <div className="row">
-            <button className="btn" onClick={() => navigate(`/reading/${id}/revision`)}>Upload a new revision</button>
+            {d.kind === 'reference' && d.status !== 'archived' && <button className="btn primary" onClick={() => navigate(`/reading/${id}/edit?require=1`)}>Make it required reading</button>}
+            <button className="btn" onClick={() => navigate(`/reading/${id}/revision`)}>{cur?.memo ? 'Write a new revision' : 'Upload a new revision'}</button>
             <button className="btn" onClick={() => navigate(`/reading/${id}/edit`)}>Change who, when and reminders</button>
             {d.status !== 'archived' && <button className="btn danger" disabled={act.busy} onClick={() => void archive(true)}>Archive</button>}
           </div>
@@ -453,7 +590,7 @@ export function MyReading() {
   const m = mine.data;
   return (
     <>
-      <div><h1>My reading</h1><div className="muted">Documents you are asked to read and sign, and manuals to open any time.</div></div>
+      <div><h1>My reading</h1><div className="muted">Documents you are asked to read and sign, and the library to open any time.</div></div>
       <div className="card col">
         <h2>To read and sign</h2>
         {!m.toSign.length ? <div className="muted">Nothing to sign. You are up to date.</div> : m.toSign.map((d) => (
@@ -464,7 +601,7 @@ export function MyReading() {
         ))}
       </div>
       <div className="card col">
-        <h2>Manuals</h2>
+        <h2>Library</h2>
         {!m.library.length ? <div className="muted">None yet.</div> : m.library.map((d) => (
           <button key={d.revisionId} className="rd-item" onClick={() => setOpen(d.revisionId)}><span><b>{d.title}</b><br /><span className="small muted">{d.rev} · {d.pages} pages</span></span><span className="small muted">Open any time</span></button>
         ))}
@@ -513,7 +650,7 @@ export function BinderReadingSection({ pilotId }: { pilotId: number }) {
         )}
       </div>
       <div className="card col">
-        <h2>Manuals in their Library</h2>
+        <h2>In their library</h2>
         {!d.library.length ? <div className="muted">None.</div> : <div className="chips">{d.library.map((x) => <span key={x.revisionId} className="tag">{x.title} · {x.rev}</span>)}</div>}
       </div>
     </div>

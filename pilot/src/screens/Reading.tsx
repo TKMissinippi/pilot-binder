@@ -5,7 +5,7 @@ import { Header, fmt, dueText } from '../ui';
 
 export interface MyReading {
   toSign: { docId: number; revisionId: number; title: string; rev: string; note: string | null; pages: number; dueOn: string; daysLeft: number; overdue: boolean; seen: number }[];
-  library: { docId: number; revisionId: number; title: string; rev: string; pages: number }[];
+  library: { docId: number; revisionId: number; title: string; rev: string; pages: number; category?: string | null }[];
   signed: { docId: number; revisionId: number; title: string; rev: string; pages: number; signedAt: string; canOpen: boolean }[];
 }
 
@@ -42,13 +42,13 @@ export function ReadingScreen({ reading }: { reading: MyReading | null }) {
         <>
           {reading.toSign.length ? <ToRead list={reading.toSign} title="To read and sign" /> : <div className="flash ok">Nothing to sign. You are up to date.</div>}
           <section className="group">
-            <h2>Manuals</h2>
+            <h2>Documents</h2>
             <p className="group-note">Open any time. Nothing to sign.</p>
             {!reading.library.length ? <p className="muted small">None yet.</p> : (
               <ul className="list">
                 {reading.library.map((d) => (
                   <li key={d.revisionId}><button className="list-row" onClick={() => navigate(`/read/${d.revisionId}`)}>
-                    <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.rev} · {d.pages} pages</span></span><span className="chev" aria-hidden="true">›</span>
+                    <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.category ? `${d.category} · ` : ''}{d.rev} · {d.pages} page{d.pages === 1 ? '' : 's'}</span></span><span className="chev" aria-hidden="true">›</span>
                   </button></li>
                 ))}
               </ul>
