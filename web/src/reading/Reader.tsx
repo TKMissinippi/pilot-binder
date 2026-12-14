@@ -69,6 +69,23 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     return () => flush();
   }, [page, meta, step, revisionId, flush]);
 
+  // A page counts as seen once it has been on screen a moment, without having to leave it: the only page of a memo,
+  // and the last page of any document, are never left before signing. Time on screen is also sent every 20 seconds.
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  useEffect(() => {
+    if (!meta || step !== 'read') return;
+    const t = setInterval(() => {
+      const e = entered.current;
+      if (!e || !loadedRef.current || hiddenRef.current || document.visibilityState !== 'visible') return;
+      const ms = e.acc + Date.now() - e.at;
+      if ((!seenRef.current.includes(e.page) && ms >= 1500) || ms >= 20_000) flush();
+    }, 500);
+    return () => clearInterval(t);
+  }, [meta, step, flush]);
+
   // Covered whenever the app is not in front; the time it is covered does not count as reading.
   useEffect(() => {
     const cover = (h: boolean) => {
