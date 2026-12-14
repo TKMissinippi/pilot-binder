@@ -76,7 +76,7 @@ export const DEFAULT_CODES: DutyCode[] = [
   { code: 'NFFD', label: 'Not fit for duty', kind: 'off', color: '#F4B083', rules: null },
   { code: 'INDOC', label: 'Line indoc', kind: 'other', color: '#CC3399', rules: null },
   { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: '#C5E0B3', rules: null },
-  { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080', rules: null },
+  { code: 'TVL', label: 'Travel to or from home', kind: 'off', color: '#808080', rules: null },
   { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF', rules: null },
 ];
 const SETTINGS_V = 3;

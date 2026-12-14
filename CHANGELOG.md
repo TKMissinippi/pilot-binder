@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Rotations: travel home on protected days is fine (Taiyo, 14 December).** Flying to or from home (TVL) on the protected days off before or after a rotation is allowed, so the rest check doesn't count it as work.
 - **Rotations: the whole legend, extra days, and a rest check for medevac and sked (Taiyo, 14 December).**
   - **Every entry of the schedule's legend can now be picked.** Three entries of the spreadsheet's key are a cell colour with nothing typed in it: Protected days off (grey), Unavailable and Line Indoc. They were skipped on import and missing from the list of codes. They now have codes (**OFF**, **UNAV**, **INDOC**), the import reads the coloured cells using the key under the grid, and tapping a day lists every code with its meaning, grouped (rotations, standby and extra days, days off, other work). The key under the schedule lists every code too, not only the ones used that month. Settings saved earlier get the new codes on their own. Import December and January again to bring in their grey days.
   - **Extra days (EXT).** Tap the day after a rotation, choose **Until** for several days, and tap EXT: the rotation is extended and the flight home moves with it. The day after a rotation carries the flight home, so its booking screen has a button, **Add extra days (EXT) or change this day**.

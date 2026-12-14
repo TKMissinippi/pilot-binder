@@ -595,3 +595,19 @@ describe('every entry of the legend, and the rest check', () => {
     expect(says(await month('2027-06'), 'Dana Deskwork')).toEqual(['Dana Deskwork has company related work (CRW) on Thu Jun 10, only 1 day off after a rotation ending Tue Jun 8. Sked and charter pilots must get 5 full days off in a row before and after every rotation, so they are rested. To fix it, add 4 more days off between them.']);
   });
 });
+
+describe('travel home on protected days', () => {
+  it('flying to or from home (TVL) on the protected days off is not a rest problem', async () => {
+    const { auditRest } = await import('../src/lib/rotationRest.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 8, ['CAPTAINS (B-200 MEDEVAC)', ['Terry Traveller', { 5: 'TVL', ...run(6, 18, 'YTH'), 19: 'TVL' }]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const r = auditRest(s.db, '2027-08');
+      expect(r.findings).toEqual([]);
+      expect(r.protected.filter((d) => d.conflict)).toEqual([]);
+    } finally { await s.close(); }
+  });
+});
