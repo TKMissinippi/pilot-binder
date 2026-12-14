@@ -9,15 +9,9 @@ import { fmt, daysText, Loading, Modal, useLoad } from '../ui';
 interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string }[]; pilots: { id: number; name: string }[] }
 type Band = 'expired' | 'd30' | 'd60' | 'd90' | 'later';
 interface Row { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; expiresOn: string; days: number; band: Band; pending: boolean; essential: boolean }
-interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean; pending: boolean; dueBy: string | null }
+interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; essential: boolean; pending: boolean; dueBy: string | null }
 interface Expiry { on: string; days: number; pilots: { id: number; name: string }[]; rows: Row[]; missing: MissingRow[]; totals: Record<Band | 'missing', number> }
 
-const BANDS: { key: Band; title: string; colour?: string }[] = [
-  { key: 'expired', title: 'Already expired', colour: 'var(--bad)' },
-  { key: 'd30', title: 'Expiring within 30 days', colour: 'var(--warn)' },
-  { key: 'd60', title: 'Expiring in 31 to 60 days', colour: '#93370D' },
-  { key: 'd90', title: 'Expiring in 61 to 90 days' },
-];
 
 export const useReportOptions = () => useLoad(() => api.get<Options>('/reports/options'));
 
@@ -73,148 +67,234 @@ export function PickMany<T extends string | number>({ label, all, noun, options,
   );
 }
 
-/** 30/60/90-day expiry report: what expires in the chosen sections, for the chosen pilots. Print or download. */
+type Kind = Band | 'missing';
+/** One thing to plan: a dated item in a band, or an item not done yet. */
+interface Entry { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; kind: Kind; date: string | null; days: number | null; pending: boolean; essential: boolean; dueBy: string | null }
+const KIND: Record<Kind, { label: string; short: string; cls: string }> = {
+  expired: { label: 'Expired', short: 'Expired', cls: 'k-expired' },
+  missing: { label: 'Not done', short: 'Not done', cls: 'k-missing' },
+  d30: { label: '30 days', short: '30 days', cls: 'k-d30' },
+  d60: { label: '60 days', short: '60 days', cls: 'k-d60' },
+  d90: { label: '90 days', short: '90 days', cls: 'k-d90' },
+  later: { label: 'Later', short: 'Later', cls: 'k-later' },
+};
+const URGENT: Kind[] = ['expired', 'missing', 'd30', 'd60', 'd90', 'later'];
+const byUrgency = (a: Entry, b: Entry) => URGENT.indexOf(a.kind) - URGENT.indexOf(b.kind) || (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.pilot.localeCompare(b.pilot);
+const initials = (n: string) => n.split(' ').map((x) => x[0]).join('').slice(0, 2);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function entriesOf(r: Expiry): Entry[] {
+  return [
+    ...r.rows.map((x) => ({ pilotId: x.pilotId, pilot: x.pilot, itemId: x.itemId, item: x.item, sectionNum: x.sectionNum, section: x.section, kind: x.band as Kind, date: x.expiresOn, days: x.days, pending: x.pending, essential: x.essential, dueBy: null })),
+    ...r.missing.map((x) => ({ pilotId: x.pilotId, pilot: x.pilot, itemId: x.itemId, item: x.item, sectionNum: x.sectionNum, section: x.section, kind: 'missing' as Kind, date: x.dueBy, days: null, pending: x.pending, essential: x.essential, dueBy: x.dueBy })),
+  ];
+}
+function groupsOf(es: Entry[], key: (e: Entry) => number) {
+  const m = new Map<number, Entry[]>();
+  for (const e of es) m.set(key(e), [...(m.get(key(e)) ?? []), e]);
+  return [...m.values()].map((g) => g.sort(byUrgency)).sort((a, b) => byUrgency(a[0], b[0]));
+}
+
+/** 30/60/90-day expiry report: pick the look-ahead, the sections and the pilots by tapping them; the report below
+ *  (and the printed one) lists the training to plan. Everything is loaded once and filtered here, so each choice
+ *  shows its count before it is made. */
 export function Reports() {
   const opts = useReportOptions();
+  // Everything in 90 days, every section and pilot this person may see, expired and not done included.
+  const all = useLoad(() => api.get<Expiry>('/reports/expiry?days=90&expired=1&missing=1'));
   const [days, setDays] = useState(90);
-  const [sections, setSections] = useState<string[]>([]);
-  const [pilots, setPilots] = useState<number[]>([]);
   const [expired, setExpired] = useState(true);
   const [missing, setMissing] = useState(false);
-  const [by, setBy] = useState<'date' | 'pilot'>('date');
-  const qs = `days=${days}&sections=${sections.join(',')}&pilots=${pilots.join(',')}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
-  const r = useLoad(() => api.get<Expiry>(`/reports/expiry?${qs}`), [qs]);
-  if (!opts.data) return <Loading error={opts.error} />;
+  const [sections, setSections] = useState<string[] | null>(null); // null: all
+  const [pilots, setPilots] = useState<number[] | null>(null);
+  const [view, setView] = useState<'training' | 'pilot' | 'date'>('training');
+  const [pilotQ, setPilotQ] = useState('');
+  if (!opts.data || !all.data) return <Loading error={opts.error ?? all.error} />;
   const o = opts.data;
-  const secName = Object.fromEntries(o.sections.map((s) => [s.num, `${s.num} ${s.name}`]));
-  const scope = `${sections.length ? sections.map((s) => secName[s] ?? s).join(', ') : 'All sections'} · ${pilots.length ? `${pilots.length === 1 ? o.pilots.find((p) => p.id === pilots[0])?.name : `${pilots.length} pilots`}` : 'All active pilots'}`;
-  const bands = BANDS.filter((b) => (b.key !== 'expired' || expired) && (b.key === 'expired' || b.key === 'd30' || (b.key === 'd60' && days > 30) || (b.key === 'd90' && days > 60)));
+
+  const everything = entriesOf(all.data);
+  const inWindow = (e: Entry) => (e.kind === 'expired' ? expired : e.kind === 'missing' ? missing : (e.days ?? 0) <= days);
+  const inSections = (e: Entry) => !sections || sections.includes(e.sectionNum);
+  const inPilots = (e: Entry) => !pilots || pilots.includes(e.pilotId);
+  const shown = everything.filter((e) => inWindow(e) && inSections(e) && inPilots(e));
+  const count = (f: (e: Entry) => boolean) => everything.filter(f).length;
+
+  const toggle = <T,>(list: T[] | null, allIds: T[], id: T): T[] | null => {
+    const cur = list ?? allIds;
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    return next.length === allIds.length ? null : next;
+  };
+  const sectionIds = o.sections.map((s) => s.num);
+  const pilotIds = o.pilots.map((p) => p.id);
+  const qs = `days=${days}&sections=${(sections ?? []).join(',')}&pilots=${(pilots ?? []).join(',')}&expired=${expired ? 1 : 0}&missing=${missing ? 1 : 0}`;
+  const stops: { d: number; label: string }[] = [{ d: 30, label: '30' }, { d: 60, label: '60' }, { d: 90, label: '90' }];
+  const nPilots = new Set(shown.map((e) => e.pilotId)).size;
+  const trainings = groupsOf(shown, (e) => e.itemId);
 
   function csv() {
-    if (!r.data) return;
-    const label = Object.fromEntries(BANDS.map((b) => [b.key, b.title]));
-    downloadCsv(`expiry-report-${days}-days-${r.data.on}.csv`, [
-      ['Pilot', 'Section', 'Item', 'Expires', 'Days left', 'Group', 'Essential', 'Renewal waiting for approval'],
-      ...r.data.rows.map((x) => [x.pilot, x.section, x.item, x.expiresOn, String(x.days), label[x.band] ?? '', x.essential ? 'Yes' : 'No', x.pending ? 'Yes' : 'No']),
-      ...r.data.missing.map((x) => [x.pilot, x.section, x.item, '', '', x.dueBy ? `New, due by ${x.dueBy}` : 'Assigned, not done', x.essential ? 'Yes' : 'No', x.pending ? 'Yes' : 'No']),
+    downloadCsv(`training-to-plan-${days}-days-${all.data!.on}.csv`, [
+      ['Training', 'Section', 'Pilot', 'When', 'Date', 'Days left', 'Essential', 'Waiting for approval'],
+      ...trainings.flat().map((x) => [x.item, x.section, x.pilot, KIND[x.kind].label, x.date ?? '', x.days == null ? '' : String(x.days), x.essential ? 'Yes' : 'No', x.pending ? 'Yes' : 'No']),
     ]);
   }
 
   return (
     <>
       <div className="row between">
-        <div><h1>Expiry reports</h1><div className="muted small">What runs out in the next 30, 60 or 90 days. Pick the sections and pilots to check.</div></div>
-        <div className="row no-print"><button className="btn" onClick={csv} disabled={!r.data}>Download CSV</button><button className="btn" onClick={() => window.print()} disabled={!r.data}>Print</button></div>
+        <h1>Expiry reports</h1>
+        <div className="row">
+          <button className="btn" onClick={csv} disabled={!shown.length}>CSV</button>
+          {shown.length ? <a className="btn primary" href={`/api/reports/expiry.pdf?${qs}`} download data-testid="report-pdf">Download report (PDF)</a>
+            : <button className="btn primary" disabled>Download report (PDF)</button>}
+        </div>
       </div>
-      <section className="card no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end' }}>
-        <div className="field"><span className="small">Look ahead</span>
-          <div className="chips" role="group" aria-label="Look ahead">
-            {[30, 60, 90].map((d) => <button key={d} type="button" className={`chip ${days === d ? 'on' : ''}`} aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</button>)}
+
+      <div className="rp-layout">
+        <section className="card rp-filters" aria-label="What to check">
+          <div className="rp-line">
+            <span className="rp-label">Look ahead</span>
+            <div className="rp-timeline" role="group" aria-label="Look ahead">
+              <button type="button" className={`rp-dot bad ${expired ? 'on' : ''}`} aria-pressed={expired} onClick={() => setExpired(!expired)} aria-label="Include expired">
+                <i aria-hidden>{expired ? '✓' : ''}</i><b>Expired</b><small>{count((e) => e.kind === 'expired' && inSections(e) && inPilots(e))}</small>
+              </button>
+              <span className="rp-gap" aria-hidden />
+              {stops.map((s, i) => {
+                const on = s.d <= days;
+                const n = count((e) => e.days != null && e.kind !== 'expired' && e.days > (stops[i - 1]?.d ?? 0) && e.days <= s.d && inSections(e) && inPilots(e));
+                return (
+                  <span key={s.d} className="rp-stop">
+                    {i > 0 && <span className={`rp-bar ${on ? 'on' : ''}`} aria-hidden />}
+                    <button type="button" className={`rp-dot ${on ? 'on' : ''}`} aria-pressed={days === s.d} onClick={() => setDays(s.d)} aria-label={`${s.label} days`}>
+                      <i aria-hidden>{on ? '✓' : ''}</i><b>{s.label} days</b><small>{n}</small>
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
           </div>
-        </div>
-        <PickMany label="Sections to check" all="All sections" noun={['section', 'sections']} options={o.sections.map((s) => ({ id: s.num, name: `${s.num} ${s.name}` }))} value={sections} onChange={setSections} />
-        <PickMany label="Pilots" all="All active pilots" noun={['pilot', 'pilots']} options={o.pilots} value={pilots} onChange={setPilots} />
-        <label className="field"><span className="small">List by</span>
-          <select value={by} onChange={(e) => setBy(e.target.value as 'date' | 'pilot')}><option value="date">Date</option><option value="pilot">Pilot</option></select>
-        </label>
-        <div className="col" style={{ gap: 4 }}>
-          <label className="check"><input type="checkbox" checked={expired} onChange={(e) => setExpired(e.target.checked)} /> Include what has already expired</label>
-          <label className="check"><input type="checkbox" checked={missing} onChange={(e) => setMissing(e.target.checked)} /> Include what is assigned but not done</label>
-        </div>
-      </section>
-      <div className="print-only"><b>{days}-day expiry report</b> · {scope}</div>
-      {!r.data ? <Loading error={r.error} /> : (
-        <>
-          <div className="small muted" style={{ margin: '4px 0 10px' }}>As of {fmt(r.data.on)} · {scope}</div>
-          <div className="kpis">
-            {bands.map((b) => <div key={b.key} className="kpi" style={{ cursor: 'default' }}><span className="small muted">{b.title}</span><b style={{ color: b.colour }}>{r.data!.totals[b.key]}</b></div>)}
-            {missing && <div className="kpi" style={{ cursor: 'default' }}><span className="small muted">Assigned, not done</span><b style={{ color: 'var(--bad)' }}>{r.data.totals.missing}</b></div>}
+
+          <div className="rp-line">
+            <span className="rp-label">Sections</span>
+            <div className="grow">
+              <div className="rp-quick">
+                <button type="button" className="btn link small" onClick={() => setSections(null)}>All</button>
+                <button type="button" className="btn link small" onClick={() => setSections(sectionIds.filter((s) => everything.some((e) => e.sectionNum === s && inWindow(e) && inPilots(e))))}>Only with something due</button>
+                <button type="button" className="btn link small" onClick={() => setSections([])}>None</button>
+              </div>
+              <div className="rp-tiles" role="group" aria-label="Sections">
+                {o.sections.map((s) => {
+                  const on = !sections || sections.includes(s.num);
+                  const n = count((e) => e.sectionNum === s.num && inWindow(e) && inPilots(e));
+                  return (
+                    <button key={s.num} type="button" className={`rp-tile ${on ? 'on' : ''} ${n ? '' : 'none'}`} aria-pressed={on} onClick={() => setSections(toggle(sections, sectionIds, s.num))} title={`${s.num} ${s.name}`}>
+                      <i aria-hidden>{on ? '✓' : ''}</i><span><b>{s.num}</b> {s.name}</span>{n > 0 && <em>{n}</em>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          {by === 'date' ? bands.map((b) => <BandTable key={b.key} title={b.title} colour={b.colour} rows={r.data!.rows.filter((x) => x.band === b.key)} />)
-            : <ByPilot rows={r.data.rows} missing={r.data.missing} />}
-          {by === 'date' && missing && <MissingTable rows={r.data.missing} />}
-          {printedLine(`${r.data.rows.length} dated item${r.data.rows.length === 1 ? '' : 's'}${missing ? `, ${r.data.missing.length} not done` : ''}.`)}
-        </>
-      )}
+
+          <div className="rp-line">
+            <span className="rp-label">Pilots</span>
+            <div className="grow">
+              {o.pilots.length > 12 && <input type="search" className="rp-search" placeholder="Find a pilot" value={pilotQ} onChange={(e) => setPilotQ(e.target.value)} aria-label="Find a pilot" />}
+              <div className="rp-people" role="group" aria-label="Pilots">
+                <button type="button" className={`rp-person every ${!pilots ? 'on' : ''}`} aria-pressed={!pilots} onClick={() => setPilots(pilots ? null : [])}>
+                  <i aria-hidden>{!pilots ? '✓' : ''}</i>Everyone
+                </button>
+                {o.pilots.filter((p) => !pilotQ || p.name.toLowerCase().includes(pilotQ.toLowerCase())).map((p) => {
+                  const on = !pilots || pilots.includes(p.id);
+                  const n = count((e) => e.pilotId === p.id && inWindow(e) && inSections(e));
+                  return (
+                    <button key={p.id} type="button" className={`rp-person ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setPilots(toggle(pilots, pilotIds, p.id))}>
+                      <span className="av" aria-hidden>{initials(p.name)}</span>{p.name}{n > 0 && <em>{n}</em>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="rp-line">
+            <span className="rp-label">Also</span>
+            <label className="check"><input type="checkbox" checked={missing} onChange={(e) => setMissing(e.target.checked)} /> Assigned, not done yet</label>
+          </div>
+        </section>
+
+        <aside className="rp-preview" aria-label="In the report">
+          <div className="rp-preview-label">In the report</div>
+          <div className="rp-sheet">
+            <b>Training to plan: next {days} days</b>
+            <div className="tiny muted">{sections ? plural(sections.length, 'section') : 'All sections'} · {pilots ? plural(pilots.length, 'pilot') : 'All pilots'}</div>
+            <div className="rp-mini">
+              {(['expired', 'missing', 'd30', 'd60', 'd90'] as Kind[]).filter((k) => (k === 'expired' ? expired : k === 'missing' ? missing : k === 'd60' ? days > 30 : k === 'd90' ? days > 60 : true)).map((k) => (
+                <span key={k} className={KIND[k].cls}><b>{shown.filter((e) => e.kind === k).length}</b>{KIND[k].label}</span>
+              ))}
+            </div>
+            <div className="small" style={{ fontWeight: 600 }}>{shown.length ? `${plural(trainings.length, 'training')} for ${plural(nPilots, 'pilot')}` : 'Nothing to plan'}</div>
+            {trainings.slice(0, 4).map((g) => (
+              <div key={g[0].itemId} className="rp-mini-line"><span className={`rp-swatch ${KIND[g[0].kind].cls}`} />{g[0].item}<span className="muted"> · {g.length}</span></div>
+            ))}
+            {trainings.length > 4 && <div className="tiny muted">and {trainings.length - 4} more</div>}
+          </div>
+        </aside>
+      </div>
+
+      <div className="row between" style={{ margin: '20px 0 10px' }}>
+        <h2>{shown.length ? `${plural(trainings.length, 'training')} to plan for ${plural(nPilots, 'pilot')}` : 'Nothing to plan'}</h2>
+        <div className="seg" role="group" aria-label="List by">
+          {([['training', 'By training'], ['pilot', 'By pilot'], ['date', 'By date']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}
+        </div>
+      </div>
+      {shown.length === 0 ? <section className="card"><p className="muted">Nothing in the chosen sections and pilots.</p></section>
+        : view === 'date' ? <DateList es={[...shown].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.pilot.localeCompare(b.pilot))} />
+        : <div className="rp-groups">{groupsOf(shown, view === 'training' ? (e) => e.itemId : (e) => e.pilotId).map((g) => <Group key={`${view}-${view === 'training' ? g[0].itemId : g[0].pilotId}`} g={g} by={view} />)}</div>}
     </>
   );
 }
 
-function BandTable({ title, colour, rows }: { title: string; colour?: string; rows: Row[] }) {
+const when = (e: Entry) => (e.kind === 'missing' ? (e.dueBy ? `New, due ${fmt(e.dueBy)}` : 'Not done') : e.date ? fmt(e.date) : '');
+const whenSub = (e: Entry) => (e.days == null ? '' : e.kind === 'expired' ? `expired ${daysText(e.days)}` : daysText(e.days));
+const Pill = ({ k }: { k: Kind }) => <span className={`rp-pill ${KIND[k].cls}`}>{KIND[k].short}</span>;
+
+/** One training (who needs it) or one pilot (what they need), as a card. */
+function Group({ g, by }: { g: Entry[]; by: 'training' | 'pilot' }) {
+  const head = g[0];
   return (
-    <section className="card" style={{ marginTop: 16 }} data-testid="expiry-band">
-      <h2 style={{ marginBottom: 8, color: colour }}>{title} <span className="muted small">({rows.length})</span></h2>
-      {rows.length === 0 ? <p className="muted small">Nothing.</p> : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="list">
-            <thead><tr><th>Expires</th><th>Pilot</th><th>Item</th><th>Section</th></tr></thead>
-            <tbody>{rows.map((x) => (
-              <tr key={`${x.pilotId}-${x.itemId}`} className="click" onClick={() => navigate(`/pilots/${x.pilotId}?item=${x.itemId}`)}>
-                <td style={{ whiteSpace: 'nowrap' }}>{fmt(x.expiresOn)}<div className="tiny muted">{x.days <= 0 ? `Expired ${daysText(x.days)}` : daysText(x.days)}</div></td>
-                <td>{x.pilot}</td>
-                <td>{x.item}{!x.essential && <div className="tiny muted">Not essential</div>}{x.pending && <div className="tiny" style={{ color: 'var(--info)' }}>Renewal waiting for approval</div>}</td>
-                <td className="small muted">{x.section}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+    <section className={`card rp-group ${KIND[head.kind].cls}`} data-testid={by === 'training' ? 'plan-training' : 'plan-pilot'}>
+      <div className="row between" style={{ gap: 8, flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+        <div style={{ minWidth: 0 }}>
+          <h3>{by === 'training' ? head.item : <button className="btn link" style={{ fontSize: 'inherit', fontWeight: 600, textAlign: 'left' }} onClick={() => navigate(`/pilots/${head.pilotId}`)}>{head.pilot}</button>}</h3>
+          <div className="tiny muted">{by === 'training' ? head.section : plural(g.length, 'item')}</div>
         </div>
-      )}
+        <div className="rp-count">{by === 'training' ? <><b>{g.length}</b> {g.length === 1 ? 'pilot' : 'pilots'}</> : null}</div>
+      </div>
+      <ul className="rp-rows">
+        {g.map((e) => (
+          <li key={`${e.pilotId}-${e.itemId}`} className="click" onClick={() => navigate(`/pilots/${e.pilotId}?item=${e.itemId}`)}>
+            <Pill k={e.kind} />
+            <span className="who">{by === 'training' ? e.pilot : e.item}{e.pending && <span className="tiny" style={{ color: 'var(--info)' }}> · waiting for approval</span>}</span>
+            <span className="when">{when(e)}<small>{whenSub(e)}</small></span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
 
-function MissingTable({ rows }: { rows: MissingRow[] }) {
+function DateList({ es }: { es: Entry[] }) {
   return (
-    <section className="card" style={{ marginTop: 16 }}>
-      <h2 style={{ marginBottom: 8 }}>Assigned, not done <span className="muted small">({rows.length})</span></h2>
-      {rows.length === 0 ? <p className="muted small">Nothing.</p> : (
-        <table className="list">
-          <thead><tr><th>Pilot</th><th>Item</th><th>Section</th></tr></thead>
-          <tbody>{rows.map((x) => (
-            <tr key={`${x.pilotId}-${x.itemId}`} className="click" onClick={() => navigate(`/pilots/${x.pilotId}?item=${x.itemId}`)}>
-              <td>{x.pilot}</td><td>{x.item}{x.dueBy && <div className="tiny muted">New item, due by {fmt(x.dueBy)}</div>}{x.pending && <div className="tiny" style={{ color: 'var(--info)' }}>Waiting for approval</div>}</td><td className="small muted">{x.section}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
+    <section className="card" style={{ padding: '8px 16px' }}>
+      <table className="list">
+        <thead><tr><th /><th>Date</th><th>Pilot</th><th>Training</th><th>Section</th></tr></thead>
+        <tbody>{es.map((e) => (
+          <tr key={`${e.pilotId}-${e.itemId}`} className="click" onClick={() => navigate(`/pilots/${e.pilotId}?item=${e.itemId}`)}>
+            <td><Pill k={e.kind} /></td><td style={{ whiteSpace: 'nowrap' }}>{when(e)}<div className="tiny muted">{whenSub(e)}</div></td><td>{e.pilot}</td><td>{e.item}</td><td className="small muted">{e.section}</td>
+          </tr>
+        ))}</tbody>
+      </table>
     </section>
-  );
-}
-
-const BAND_BADGE: Record<Band, [string, string]> = { expired: ['b-expired', 'Expired'], d30: ['b-due30', '30 days'], d60: ['b-due60', '60 days'], d90: ['b-due90', '90 days'], later: ['b-current', 'Later'] };
-function ByPilot({ rows, missing }: { rows: Row[]; missing: MissingRow[] }) {
-  const names = [...new Set([...rows, ...missing].map((x) => `${x.pilot}\u0000${x.pilotId}`))].sort();
-  if (!names.length) return <section className="card" style={{ marginTop: 16 }}><p className="muted small">Nothing.</p></section>;
-  return (
-    <>
-      {names.map((n) => {
-        const [name, id] = n.split('\u0000');
-        const mine = rows.filter((x) => String(x.pilotId) === id);
-        const todo = missing.filter((x) => String(x.pilotId) === id);
-        return (
-          <section key={id} className="card" style={{ marginTop: 16, breakInside: 'avoid' }} data-testid="expiry-pilot">
-            <h2 style={{ marginBottom: 8 }}><button className="btn link" style={{ fontSize: 'inherit', padding: 0 }} onClick={() => navigate(`/pilots/${id}`)}>{name}</button></h2>
-            <table className="list">
-              <thead><tr><th>Expires</th><th>Item</th><th>Section</th><th /></tr></thead>
-              <tbody>
-                {mine.map((x) => (
-                  <tr key={x.itemId} className="click" onClick={() => navigate(`/pilots/${x.pilotId}?item=${x.itemId}`)}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fmt(x.expiresOn)}<div className="tiny muted">{x.days <= 0 ? `Expired ${daysText(x.days)}` : daysText(x.days)}</div></td>
-                    <td>{x.item}{x.pending && <div className="tiny" style={{ color: 'var(--info)' }}>Renewal waiting for approval</div>}</td><td className="small muted">{x.section}</td>
-                    <td><span className={`badge ${BAND_BADGE[x.band][0]}`}>{BAND_BADGE[x.band][1]}</span></td>
-                  </tr>
-                ))}
-                {todo.map((x) => (
-                  <tr key={x.itemId} className="click" onClick={() => navigate(`/pilots/${x.pilotId}?item=${x.itemId}`)}>
-                    <td><span className="muted">Not done</span></td><td>{x.item}{x.dueBy && <div className="tiny muted">New item, due by {fmt(x.dueBy)}</div>}</td><td className="small muted">{x.section}</td><td><span className="badge b-missing">Not done</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        );
-      })}
-    </>
   );
 }
 

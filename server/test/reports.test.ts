@@ -2,7 +2,9 @@
 // the chosen items). Both on a fixed date so the bands never drift.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
+import { PDFDocument } from 'pdf-lib';
 import { bandOf } from '../src/lib/reports.js';
+import { byTraining, entriesOf } from '../src/lib/reportPdf.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
@@ -74,6 +76,28 @@ describe('30/60/90-day expiry report', () => {
     expect(opts.items.map((i: any) => i.name)).not.toContain('Medical certificate');
     const pilot = await t.login(s.ann.email);
     for (const u of ['/api/reports/options', '/api/reports/expiry', `/api/reports/items?items=${s.ppc}`]) expect((await pilot.get(u)).status, u).toBe(403);
+  });
+});
+
+describe('printed expiry report', () => {
+  it('is a real PDF, groups by training most urgent first, and is in the audit log', async () => {
+    const s = setup();
+    const admin = await t.login('a@x.ca');
+    const r = await admin.get(`/api/reports/expiry.pdf?on=${ON}&days=90&missing=1`);
+    expect(r.status).toBe(200);
+    expect(r.raw.headers['content-type']).toContain('application/pdf');
+    expect(String(r.raw.headers['content-disposition'])).toContain('Training to plan 90 days');
+    const pdf = await PDFDocument.load(r.raw.rawPayload);
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(pdf.getTitle()).toContain('Training to plan: next 90 days');
+    const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'report.exported'").get() as { detail: string } | undefined;
+    expect(JSON.parse(log!.detail)).toMatchObject({ kind: 'expiry', days: 90 });
+    // The planning order: expired first, then not done, then by date.
+    const rep = (await admin.get(`/api/reports/expiry?on=${ON}&days=90&missing=1`)).body;
+    const groups = byTraining(entriesOf(rep)).map((g) => `${g[0].item}:${g.map((e) => e.pilot).join('+')}`);
+    expect(groups[0]).toBe('BE20 PPC:Bob Baker+Ann Able');
+    expect(groups).toContain('Medical certificate:Bob Baker+Cat Cole+Ann Able');
+    void s;
   });
 });
 
