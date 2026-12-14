@@ -3,7 +3,7 @@ import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, Flash, Help, Loading, Modal, todayIso, useAction, useLoad } from '../ui';
 
-interface Assigned {
+export interface Assigned {
   id: number; pilotId: number; pilot: string; itemId: number; item: string; course: string; percent: number; assignedOn: string; byOffice: boolean;
   dueOn: string | null; daysLeft: number | null; status: 'finished' | 'nodate' | 'late' | 'soon' | 'ontime' | 'withdrawn' | 'failed'; finishedOn: string | null; inQueue: boolean;
   remindDays: number[]; lateEvery: number | null; remindersSent: number; remindedOn: string | null; nextReminder: string | null; note: string | null;
@@ -43,7 +43,7 @@ function CoursePlan({ i }: { i: Item }) {
 }
 
 /** When a course is due, as one coloured label: "6 days late", "5 days left", "Finished". */
-function DueBadge({ a }: { a: Assigned }) {
+export function DueBadge({ a }: { a: Assigned }) {
   if (a.status === 'finished') return <span className="badge b-current">Finished</span>;
   if (a.status === 'withdrawn') return <span className="badge b-on_file">Withdrawn</span>;
   if (a.status === 'failed') return <span className="badge b-expired">Could not file</span>;
@@ -59,7 +59,9 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
   const [flash, setFlash] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('open');
   const [q, setQ] = useState('');
-  const [assign, setAssign] = useState<{ itemId: number | null } | null>(null);
+  // From the Library's ticked pilots: /courses?assign=1&pilots=1,2,3 opens Assign with only them ticked.
+  const fromUrl = useMemo(() => { const u = new URLSearchParams(location.search); const ids = (u.get('pilots') ?? '').split(',').map(Number).filter((x) => x > 0); return u.get('assign') === '1' ? ids : null; }, []);
+  const [assign, setAssign] = useState<{ itemId: number | null; only?: number[] } | null>(fromUrl ? { itemId: null, only: fromUrl.length ? fromUrl : undefined } : null);
   const [change, setChange] = useState<Assigned | null>(null);
   const { busy, err, run } = useAction();
   if (!d.data) return <Loading error={d.error} />;
@@ -172,7 +174,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
         </section>
       )}
 
-      {assign && <AssignPanel items={linked} itemId={assign.itemId} defaults={defaults} tokens={tokens} onClose={() => setAssign(null)}
+      {assign && <AssignPanel items={linked} itemId={assign.itemId} only={assign.only} defaults={defaults} tokens={tokens} onClose={() => setAssign(null)}
         onDone={(msg) => { setAssign(null); setFlash(msg); setFilter('open'); navigate('/courses'); reload(); }} onPartly={reload} />}
       {change && <ChangePanel a={change} defaults={defaults} onClose={() => setChange(null)} onDone={(msg) => { setChange(null); setFlash(msg); reload(); }} />}
     </>
@@ -202,8 +204,8 @@ function RemindFields({ tellNow, setTellNow, before, setBefore, remindOn, setRem
   );
 }
 
-function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartly }: {
-  items: Item[]; itemId: number | null; defaults: Defaults; tokens: Data['tokens']; onClose: () => void; onDone: (msg: string) => void; onPartly: () => void;
+function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, onPartly }: {
+  items: Item[]; itemId: number | null; only?: number[]; defaults: Defaults; tokens: Data['tokens']; onClose: () => void; onDone: (msg: string) => void; onPartly: () => void;
 }) {
   const [item, setItem] = useState<number | null>(itemId ?? (items.length === 1 ? items[0].id : null));
   const [who, setWho] = useState<Candidate[] | null>(null);
@@ -236,7 +238,7 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
     void run(() => api.get<{ pilots: Candidate[] }>(`/integrations/aerostudies/assignments/candidates/${item}`)).then((r) => {
       if (!live || !r) return;
       setWho(r.pilots);
-      setTicked(new Set(r.pilots.filter((p) => !p.blocked && (!p.held || (p.daysLeft != null && p.daysLeft <= win))).map((p) => p.id)));
+      setTicked(new Set(r.pilots.filter((p) => !p.blocked && (only ? only.includes(p.id) : !p.held || (p.daysLeft != null && p.daysLeft <= win))).map((p) => p.id)));
     });
     return () => { live = false; };
   }, [item]);

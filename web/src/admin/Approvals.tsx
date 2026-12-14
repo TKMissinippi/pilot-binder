@@ -18,7 +18,8 @@ interface Pending {
 }
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
 
-export function Approvals({ me }: { me: Me }) {
+/** The approval queue; with pilotId, only that pilot's (the To approve tab on their binder page). */
+export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   const q = useLoad(() => api.get<Pending[]>('/approvals'));
   const pc = useLoad(() => (me.can.approveProfile ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
   const [selId, setSelId] = useState<number | null>(null);
@@ -35,11 +36,13 @@ export function Approvals({ me }: { me: Me }) {
   const detail = useRef<HTMLElement>(null);
   const backBox = useRef<HTMLDivElement>(null);
   if (!q.data) return <Loading error={q.error} />;
-  const mine = q.data.filter((r) => r.canApprove);
+  const queue = pilotId ? q.data.filter((r) => r.pilot_id === pilotId) : q.data;
+  const profile = pilotId ? (pc.data ?? []).filter((c) => c.pilot_id === pilotId) : (pc.data ?? []);
+  const mine = queue.filter((r) => r.canApprove);
   // Ticked rows that have since been approved or sent back no longer count.
   const ticked = checked.filter((id) => mine.some((r) => r.id === id));
-  const others = q.data.filter((r) => !r.canApprove);
-  const sel = q.data.find((r) => r.id === selId) ?? mine[0] ?? null;
+  const others = queue.filter((r) => !r.canApprove);
+  const sel = queue.find((r) => r.id === selId) ?? mine[0] ?? null;
   const mineNow = typed.id != null && typed.id === sel?.id;
   const note = mineNow ? typed.note : '';
   const fixDate = mineNow ? typed.fixDate : '';
@@ -95,14 +98,14 @@ export function Approvals({ me }: { me: Me }) {
 
   return (
     <>
-      <h1>Approval queue</h1>
+      {!pilotId && <h1>Approval queue</h1>}
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      {(pc.data?.length ?? 0) > 0 && (
+      {profile.length > 0 && (
         <section className="card">
           <div className="row" style={{ gap: 8 }}><h2>Personal details to approve</h2><span className="badge b-due30">Needs a second person</span></div>
           <table className="list"><thead><tr><th>Pilot</th><th>Field</th><th>From</th><th>To</th><th /></tr></thead>
-            <tbody>{pc.data!.map((c) => (
+            <tbody>{profile.map((c) => (
               <tr key={c.id}><td>{c.pilot}</td><td>{label(c.field)}</td><td>{show(c.from)}</td><td><b>{show(c.to)}</b></td>
                 <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve change</button>{decline?.id !== c.id && <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>}
                   {decline?.id === c.id && (
@@ -117,7 +120,7 @@ export function Approvals({ me }: { me: Me }) {
           </table>
         </section>
       )}
-      {mine.length === 0 && <div className="card muted">Nothing waiting for you.</div>}
+      {mine.length === 0 && <div className="card muted">{pilotId ? 'Nothing to approve' : 'Nothing waiting for you.'}</div>}
       {mine.length > 0 && (
         <div className="panes list-detail">
           <section className="card">

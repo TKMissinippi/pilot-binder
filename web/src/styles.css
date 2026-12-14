@@ -831,3 +831,35 @@ details.fold > summary .btn { white-space: nowrap; }
 .health-ok > summary { cursor: pointer; list-style: none; }
 .health-ok > summary::-webkit-details-marker { display: none; }
 @media (pointer: coarse) { .hide-touch { display: none !important; } }
+
+/* Library list: tick box beside each pilot, can-fly badge, bulk actions bar */
+.pilot-line { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; border-top: 1px solid var(--soft); }
+.pilot-line .pilot-row { border-top: 0; }
+.pilot-line.ticked { background: #F3F7FF; }
+.pilot-line .tick { display: flex; align-items: center; justify-content: center; height: 100%; cursor: pointer; }
+.pilot-line .tick input { width: 18px; height: 18px; }
+.fly-state { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 220px; text-align: right; }
+.pill-approve { margin-left: 8px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: var(--info-bg); color: var(--info); }
+.bulk-bar { position: sticky; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; background: #fff; border: 1px solid #C9CFD8; border-radius: 12px; box-shadow: 0 6px 20px rgba(16, 24, 40, .12); z-index: 5; }
+@media (max-width: 640px) { .fly-state { align-items: flex-start; text-align: left; } }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 8px 0; font-size: 14px; }
+.facts dt { color: var(--muted, #667085); } .facts dd { margin: 0; }
+
+/* Pilot page: status strip and More menu */
+.todo-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.todo-strip .todo { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px; font-size: 13px; background: var(--warn-bg); color: var(--warn); }
+.todo-strip .todo.bad { background: var(--bad-bg); color: var(--bad); }
+.todo-strip .todo.info { background: var(--info-bg); color: var(--info); }
+.more-menu { position: relative; }
+.more-menu > summary { list-style: none; } .more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu .menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 240px; background: #fff; border: 1px solid #C9CFD8; border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); padding: 6px; z-index: 20; display: flex; flex-direction: column; }
+.more-menu .menu > * { text-align: left; justify-content: flex-start; border: 0; background: none; padding: 9px 10px; border-radius: 6px; font-size: 14px; color: var(--ink); cursor: pointer; text-decoration: none; }
+.more-menu .menu > *:hover { background: #F2F4F7; }
+.more-menu .menu .danger { color: var(--bad); border-top: 1px solid var(--soft); border-radius: 0; margin-top: 4px; }
+.row-menu { position: relative; display: inline-block; }
+.row-menu > summary { list-style: none; } .row-menu > summary::-webkit-details-marker { display: none; }
+.row-menu .menu { right: 0; min-width: 170px; }
+.item-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--link, #175CD3); cursor: pointer; text-align: left; text-decoration: none; }
+.item-name:hover { text-decoration: underline; }
+.sec-note { font-size: 12px; white-space: nowrap; } .sec-note.bad { color: var(--bad); } .sec-note.warn { color: var(--warn); } .sec-note.ok { color: var(--ok); }
+@media (max-width: 640px) { .more-menu:not(.row-menu) .menu { left: 0; right: auto; } }

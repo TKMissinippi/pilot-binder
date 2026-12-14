@@ -1,6 +1,6 @@
 // A pilot's whole life in the binder: onboard with tags, records with uploads, approval by someone else,
 // history, tag changes that auto-sync, the audit pack, offboarding to the archive, and reinstating.
-import { test, expect, ADMIN, CHIEF, anon, fmt, pageAs, signIn, tinyPdf, uniq, adminsNeedSomeoneElse } from '../lib';
+import { test, expect, ADMIN, CHIEF, anon, fmt, pageAs, signIn, tinyPdf, uniq, adminsNeedSomeoneElse, pilotMore, rowMenu } from '../lib';
 
 adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
 
@@ -65,7 +65,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await expect(row).toContainText('Done Mar 15, 2026');
   const expected = (await api.post('/records/preview', { pilotId: pid, itemId: item.itemId, completedOn: '2026-03-15' })).expiresOn as string;
   await expect(row).toContainText(`expires ${fmt(expected)}`);
-  await row.getByRole('button', { name: 'History' }).click();
+  await rowMenu(row, 'History');
   const hist = page.getByRole('dialog', { name: `History: ${item.name}` });
   await expect(hist.locator('tbody tr')).toHaveCount(1);
   await expect(hist).toContainText('Demo Admin');
@@ -74,7 +74,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await hist.press('Escape');
 
   // Add Medevac: new items are previewed and assigned. Remove it again: they go to the archive, records kept.
-  await page.getByRole('button', { name: 'Edit tags' }).click();
+  await pilotMore(page, 'Edit tags');
   const tags = page.getByRole('dialog', { name: 'Edit tags' });
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
   await expect(tags.getByRole('heading', { name: /^New for .+ \([1-9]\d*\)/ })).toBeVisible();
@@ -83,7 +83,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toBeVisible();
   const withMedevac = (await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active').length;
   expect(withMedevac).toBeGreaterThan(planned);
-  await page.getByRole('button', { name: 'Edit tags' }).click();
+  await pilotMore(page, 'Edit tags');
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
   await expect(tags.getByRole('heading', { name: /^No longer required \([1-9]\d*\)/ })).toBeVisible();
   await expect(tags).toContainText('Kept in Archive');
@@ -96,7 +96,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const pdf = await dl.createReadStream().then(async (s) => { const c: Buffer[] = []; for await (const x of s) c.push(x as Buffer); return Buffer.concat(c); });
   expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   // Past records are a separate, quieter download.
-  const [histDl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('history-pack').click()]);
+  const [histDl] = await Promise.all([page.waitForEvent('download'), pilotMore(page, 'Audit pack with past records')]);
   expect(histDl.suggestedFilename()).toMatch(/^Audit pack with history /);
 
   // The invite works; offboarding signs the pilot out and freezes the binder; reinstating brings it back.
@@ -104,7 +104,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await (await anon()).post('/auth/redeem', { token: invite.split('#')[1], password: 'Pilot passphrase 2026!' });
   const pilot = await signIn(email, 'Pilot passphrase 2026!');
   expect((await pilot.get('/my/binder')).items.length).toBe(planned);
-  await page.getByRole('button', { name: 'Remove…' }).click();
+  await pilotMore(page, 'Remove…');
   const off = page.getByRole('dialog', { name: `Remove ${name}` });
   await off.getByRole('radio', { name: /Archive \(recommended\)/ }).click();
   await off.getByLabel('Reason').fill('Resigned');
@@ -118,7 +118,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await page.goto('/library?show=offboarded');
   await expect(page.locator('.pilot-row', { hasText: name })).toContainText('Archived');
   await page.locator('.pilot-row', { hasText: name }).click();
-  await page.getByRole('button', { name: 'Reinstate' }).click();
+  await pilotMore(page, 'Reinstate');
   await expect(page.getByText(`${name} reinstated.`)).toBeVisible();
   await signIn(email, 'Pilot passphrase 2026!');
   // Approved history survived the round trip.

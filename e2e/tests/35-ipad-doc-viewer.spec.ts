@@ -44,7 +44,7 @@ test('on an iPad, View opens the document inside the app and Close goes straight
 
   await page.goto(`/pilots/${pid}?item=${item.itemId}`);
   const url = page.url();
-  const view = page.getByRole('link', { name: 'View', exact: true }).first();
+  const view = page.locator(`#item-${item.itemId} .item-name`);
   await expect(view).toBeVisible();
   let popups = 0;
   ctx.on('page', () => { popups++; });

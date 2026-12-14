@@ -1,6 +1,6 @@
 // Expiry rules as the admin sees them when entering a record: recurrent (valid to the 1st, strict, renewal
 // window), medicals by age and type of flying, printed document dates, overrides, and the status colours.
-import { test, expect, ADMIN, CHIEF, fmt, pageAs, signIn, today, uniq, adminsNeedSomeoneElse } from '../lib';
+import { test, expect, ADMIN, CHIEF, fmt, pageAs, signIn, today, uniq, adminsNeedSomeoneElse, rowMenu } from '../lib';
 
 adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
 
@@ -102,7 +102,7 @@ test('the record screen explains the date step by step before saving', async ({ 
   const sec = b.sections.find((s: any) => s.items.some((i: any) => i.itemId === item.itemId));
   await page.goto(`/pilots/${avery.id}`);
   await page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: new RegExp(`^${sec.num}`) }).click();
-  await page.locator(`#item-${item.itemId}`).getByRole('button', { name: 'Add record' }).click();
+  await rowMenu(page.locator(`#item-${item.itemId}`), 'Add record');
   const dlg = page.getByRole('dialog', { name: `Add record: ${item.name}` });
   await dlg.getByLabel('Date completed').fill('2026-03-10');
   await expect(dlg.getByText('New expiry: Apr 1, 2027')).toBeVisible();

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { test, expect, ADMIN, CHIEF, go, pageAs, pilotId, adminsNeedSomeoneElse } from '../lib';
+import { test, expect, ADMIN, CHIEF, go, pageAs, pilotId, adminsNeedSomeoneElse, rowMenu } from '../lib';
 
 adminsNeedSomeoneElse(); // these tests are about the second pair of eyes
 
@@ -109,7 +109,7 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   await go(page, `/pilots/${id}`);
   const medId = (await api.get<any>(`/pilots/${id}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'Medical certificate').itemId;
   const medRow = page.locator(`#item-${medId}`);
-  await medRow.getByRole('button', { name: 'History' }).click();
+  await rowMenu(medRow, 'History');
   await expect(page.getByRole('dialog', { name: 'History: Medical certificate' })).toContainText('From the paper binder');
   expect(errors).toEqual([]);
   expect(chief.errors).toEqual([]);

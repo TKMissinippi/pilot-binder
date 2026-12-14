@@ -1,6 +1,6 @@
 // Users and access: invite staff and auditors from the screen, give and take access as chips (signs the person out),
 // archive (turn off) or permanently delete someone, and the guards around the last admin.
-import { test, expect, ADMIN, PW, anon, pageAs, pilotId, signIn, tagId, today, uniq } from '../lib';
+import { test, expect, ADMIN, PW, anon, pageAs, pilotId, signIn, tagId, today, uniq, pilotMore } from '../lib';
 
 async function makeUser(admin: any, role: string, extra: any = {}) {
   const name = uniq(`E2E ${role}`);
@@ -224,7 +224,7 @@ test('permanently delete a mistaken invite, only with the admin password', async
 test('someone with records on file can only be archived until the keeping period has passed', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   await page.goto(`/pilots/${await pilotId(api, 'Casey Nakamura')}`);
-  await page.getByRole('button', { name: 'Remove…' }).click();
+  await pilotMore(page, 'Remove…');
   const rm = page.getByRole('dialog', { name: 'Remove Casey Nakamura' });
   await rm.getByRole('radio', { name: /Permanently delete/ }).click();
   await expect(rm.getByTestId('delete-not-yet')).toContainText('Transport Canada audits need');

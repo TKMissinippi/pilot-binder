@@ -1,6 +1,6 @@
 // Things that must work from the screens, not only behind them: syncing training by hand when auto-sync is off,
 // correcting an approved record from its history, sending the day's reminders now and reading the email log.
-import { test, expect, ADMIN, CHIEF, pageAs, signIn, uniq } from '../lib';
+import { test, expect, ADMIN, CHIEF, pageAs, signIn, uniq, rowMenu } from '../lib';
 
 test('auto-sync off: the binder shows what is waiting and Sync training now applies it', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
@@ -34,7 +34,7 @@ test('correct an approved record from its history; it replaces that version once
   await chief.post(`/records/${r.id}/decide`, { approve: true });
 
   await page.goto(`/pilots/${p.pilotId}?item=${item.id}`);
-  await page.locator(`#item-${item.id}`).getByRole('button', { name: 'History' }).click();
+  await rowMenu(page.locator(`#item-${item.id}`), 'History');
   await page.getByRole('button', { name: 'Correct' }).click();
   await page.getByLabel('Date completed').fill('2026-03-12');
   await page.getByLabel('What was wrong').fill('Wrong day typed in');

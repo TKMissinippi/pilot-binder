@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, ADMIN, go, pageAs, pilotId } from '../lib';
+import { test, expect, ADMIN, go, pageAs, pilotId, tinyPdf } from '../lib';
 
 const count = async (page: Page) => Number((await page.getByText(/^Showing \d+ of \d+/).textContent())!.match(/Showing (\d+)/)![1]);
 
@@ -14,15 +14,17 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await expect(page.locator('.pilot-row')).toHaveCount(all.length);
 
-  // Needs attention = something expired or not done.
-  await page.getByRole('button', { name: 'Needs attention', exact: true }).click();
-  const attention = all.filter((p) => p.counts.expired + p.counts.missing > 0).length;
-  await expect.poll(() => count(page)).toBe(attention);
-  await expect(page).toHaveURL(/quick=attention/);
+  // Can't fly = an essential item expired or not done, or required reading overdue (as on Crew currency).
+  const cantFly = all.filter((p) => p.cantFly.length > 0).length;
+  expect(cantFly).toBeGreaterThan(0);
+  await page.getByRole('button', { name: /^Can't fly/ }).click();
+  await expect.poll(() => count(page)).toBe(cantFly);
+  await expect(page).toHaveURL(/quick=cantfly/);
+  await expect(page.locator('.pilot-row .end .badge').first()).toHaveText("Can't fly");
 
-  await page.getByRole('button', { name: 'Waiting for approval', exact: true }).click();
+  await page.getByRole('button', { name: /^Has something to approve/ }).click();
   await expect.poll(() => count(page)).toBe(all.filter((p) => p.counts.pending > 0).length);
-  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  await page.getByRole('button', { name: /^Everyone/ }).click();
 
   // Search by name.
   await page.getByLabel('Search by name').fill('okafor');
@@ -75,9 +77,10 @@ test('most urgent first, then by name when asked', async ({ browser }) => {
   await go(page, '/library');
   await page.reload();
   const badges = await page.locator('.pilot-row .end .badge').allTextContents();
-  // An expired or not-done pilot never sits below an all-current one.
-  const firstCurrent = badges.findIndex((b) => /All current/i.test(b));
-  if (firstCurrent >= 0) expect(badges.slice(firstCurrent).some((b) => /Expired|Not done/i.test(b))).toBe(false);
+  // A pilot who can't fly never sits below one who is ready.
+  const firstReady = badges.findIndex((b) => /^Ready/.test(b));
+  if (badges.some((b) => /Can't fly/.test(b))) expect(badges[0]).toMatch(/Can't fly/);
+  if (firstReady >= 0) expect(badges.slice(firstReady).some((b) => /Can't fly/.test(b))).toBe(false);
 });
 
 test('a training captain only sees their own fleet in the library', async ({ browser }) => {
@@ -97,6 +100,7 @@ test('search inside documents: a scanned certificate is read on the server and f
   await expect.poll(async () => (await api.get<any>('/documents/search?q=DEMO-123456%20expiry')).results.map((r: any) => r.id), { timeout: 60_000 }).toContain(up.body.id);
 
   await page.goto('/library');
+  await page.getByRole('button', { name: 'More filters' }).click();
   await page.getByLabel('Search inside documents').fill('123456 expiry');
   const found = page.getByRole('region', { name: 'Documents found' });
   await expect(found).toContainText('Sam Okafor');
@@ -108,5 +112,68 @@ test('search inside documents: a scanned certificate is read on the server and f
   // Settings shows how many documents have been read.
   await go(page, '/settings/storage');
   await expect(page.getByText(/Text read in \d+ documents?/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('tick pilots to act on just them: expiry report, check items, assign a course', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const all = await api.get<any[]>('/pilots');
+  const [a, b] = [all.find((p) => p.name === 'Sam Okafor')!, all.find((p) => p.name === 'Avery Tremblay')!];
+  await page.goto('/library');
+  await page.getByRole('checkbox', { name: 'Select Sam Okafor' }).check();
+  await page.getByRole('checkbox', { name: 'Select Avery Tremblay' }).check();
+  const bar = page.getByRole('region', { name: 'Ticked pilots' });
+  await expect(bar).toContainText('2 pilots ticked');
+  // The ticks pick the pilots on the expiry report.
+  await bar.getByRole('button', { name: 'Expiry report' }).click();
+  await expect(page).toHaveURL(new RegExp(`/reports\\?pilots=(${a.id},${b.id}|${b.id},${a.id})`));
+  await expect(page.getByRole('heading', { name: 'Expiry reports' })).toBeVisible();
+  // And on Assign an online course, only them are ticked.
+  await page.goto(`/library`);
+  await page.getByRole('checkbox', { name: 'Select Sam Okafor' }).check();
+  await page.getByRole('region', { name: 'Ticked pilots' }).getByRole('button', { name: 'Check items' }).click();
+  await expect(page).toHaveURL(new RegExp(`view=items&pilots=${a.id}`));
+  await page.getByRole('checkbox', { name: 'Select Sam Okafor' }).waitFor({ state: 'detached' });
+  expect(errors).toEqual([]);
+});
+
+test("the pilot page says why they can't fly, and keeps one pilot's approvals, sign-in and history in tabs", async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const all = await api.get<any[]>('/pilots');
+  const grounded = all.find((p) => p.cantFly.length > 0 && p.counts.pending > 0) ?? all.find((p) => p.cantFly.length > 0)!;
+  await page.goto(`/pilots/${grounded.id}`);
+  await expect(page.getByTestId('fly-state')).toHaveText("Can't fly");
+  await expect(page.getByTestId('todo-strip')).toContainText(`Can't fly: ${grounded.cantFly[0]}`);
+
+  // To approve: only this pilot's records.
+  const tabs = page.getByRole('tablist', { name: 'Pilot page' });
+  await tabs.getByRole('tab', { name: /^To approve/ }).click();
+  await expect(page).toHaveURL(/tab=approve/);
+  const queue = (await api.get<any[]>('/approvals')).filter((r) => r.pilot_id === grounded.id);
+  if (queue.length) await expect(page.getByText(queue[0].item).first()).toBeVisible();
+  else await expect(page.getByText('Nothing to approve')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Approval queue' })).toHaveCount(0);
+
+  // Sign-in and access: their account, here.
+  await tabs.getByRole('tab', { name: 'Sign-in and access' }).click();
+  await expect(page.getByRole('region', { name: 'Sign-in and access' })).toContainText('@demo.local');
+  await expect(page.getByRole('button', { name: /Reset password|Send invite again/ })).toBeVisible();
+
+  // History: the audit log for this pilot only (opening their page's document is logged against them).
+  const up = await api.upload(`/pilots/${grounded.id}/documents`, {}, { name: 'history tab.pdf', mimeType: 'application/pdf', buffer: tinyPdf('History tab') });
+  expect(up.status).toBe(200);
+  expect((await api.call('GET', `/documents/${up.body.id}`)).status).toBe(200);
+  await tabs.getByRole('tab', { name: 'History' }).click();
+  const hist = page.getByRole('region', { name: 'History' });
+  await expect(hist.locator('tbody tr').first()).toBeVisible();
+  await expect(hist).toContainText(`opened a document of ${grounded.name}`);
+  const rows = await api.get<any[]>(`/audit?pilotId=${grounded.id}&limit=500`);
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.every((r) => (r.entity === 'pilot' && r.entity_id === String(grounded.id)) || JSON.parse(r.detail ?? '{}').pilotId === grounded.id)).toBe(true);
+
+  // More holds the rarely used actions; Remove is in it, in red.
+  await page.locator('.more-menu:not(.row-menu) > summary').click();
+  await expect(page.getByRole('button', { name: 'Edit tags' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove…' })).toHaveClass(/danger/);
   expect(errors).toEqual([]);
 });

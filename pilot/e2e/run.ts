@@ -692,7 +692,10 @@ await check('admin site: Add record can scan the paper with the camera (auto-cro
     const item = binder.sections.flatMap((s: any) => s.items).find((i: any) => i.assignment === 'active' && i.rule === 'recurrent' && !i.na)!;
     const sec = binder.sections.find((s: any) => s.items.some((i: any) => i.itemId === item.itemId));
     await p.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: new RegExp(`^${sec.num}`) }).click();
-    await p.locator(`#item-${item.itemId}`).getByRole('button', { name: 'Add record' }).click();
+    // Add record shows on the row when the item needs one, otherwise it is under the row's ⋯ menu.
+    const row = p.locator(`#item-${item.itemId}`);
+    if (!(await row.getByRole('button', { name: 'Add record' }).isVisible())) await row.locator('.row-menu > summary').click();
+    await row.getByRole('button', { name: 'Add record' }).click();
     const rec = p.getByRole('dialog', { name: `Add record: ${item.name}` });
     await rec.getByLabel('Date completed').fill('2026-03-15');
     await shot(p, '40-admin-add-record');

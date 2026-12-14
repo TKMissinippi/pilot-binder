@@ -94,6 +94,9 @@ export async function pilotRoutes(app: FastifyInstance) {
       const items = binderView(a, p.id, binders.get(p.id)!, settings, captainSees);
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
+      // Can they fly: the same rule as Crew currency (an essential item expired or not done, or required reading overdue).
+      const cantFly = [...active.filter((i) => i.essential && (i.status === 'expired' || i.status === 'missing')).map((i) => i.name), ...(readingLate.get(p.id) ?? []).map((r) => `Required reading: ${r.title}`)];
+      const soon = active.filter((i) => i.essential && i.status === 'due30' && i.daysLeft != null).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
         ...p, tags: tagQ.all(p.id), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: withReading(overallStatus(items), readingLate.get(p.id)),
         readingOverdue: (readingLate.get(p.id) ?? []).map((r) => r.title),
@@ -102,6 +105,7 @@ export async function pilotRoutes(app: FastifyInstance) {
         progress: progressOf(active),
         counts: { items: active.length, expired: active.filter((i) => i.status === 'expired').length, missing: active.filter((i) => i.status === 'missing').length, due: active.filter((i) => i.status === 'due30').length, pending: active.reduce((n, i) => n + i.pending, 0) },
         next: next ? { item: next.name, on: next.record?.expiresOn, daysLeft: next.daysLeft } : null,
+        cantFly, essentialSoon: soon ? { item: soon.name, on: soon.record?.expiresOn ?? soon.newDueBy ?? null, daysLeft: soon.daysLeft } : null,
       };
     });
   });
