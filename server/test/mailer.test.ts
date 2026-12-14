@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { graphMailer } from '../src/lib/mailer.js';
+import { graphMailer, junkRisk, senderAddress } from '../src/lib/mailer.js';
+import { defaultSmtpFrom } from '../src/config.js';
 import { startFakeGraph } from './helpers/fakeGraph.js';
 
 describe('email through Microsoft Graph', () => {
@@ -43,5 +44,22 @@ describe('email through Microsoft Graph', () => {
   it('explains a sending address that is not a mailbox', async () => {
     const m = graphMailer('nobody@contoso.ca', g.options().graph);
     await expect(m.send('a@demo.local', 's', 't')).rejects.toThrow(/404 ErrorInvalidUser.*nobody@contoso\.ca is a real mailbox/);
+  });
+});
+
+describe('junk risk of the SMTP sender', () => {
+  it('flags a made-up sender', () => {
+    expect(junkRisk('PTR <no-reply@localhost>')).toMatch(/not a real address/);
+  });
+  it('flags a sender on another domain than the login', () => {
+    expect(junkRisk('PTR <ptr@missinippiair.ca>', 'someone@gmail.com')).toMatch(/junk/);
+  });
+  it('accepts the login mailbox as sender', () => {
+    expect(junkRisk('PTR <ptr@missinippiair.ca>', 'PTR@missinippiair.ca')).toBeNull();
+    expect(senderAddress('PTR <PTR@Missinippiair.ca>')).toBe('ptr@missinippiair.ca');
+  });
+  it('defaults the sender to the login mailbox', () => {
+    expect(defaultSmtpFrom('ptr@missinippiair.ca')).toBe('PTR <ptr@missinippiair.ca>');
+    expect(defaultSmtpFrom(undefined)).toBe('PTR <no-reply@localhost>');
   });
 });
