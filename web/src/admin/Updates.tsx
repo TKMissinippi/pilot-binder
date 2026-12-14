@@ -41,7 +41,9 @@ export function Updates() {
   return (
     <>
       <h1>Updates</h1>
-      <div className="flash ok" role="status" data-testid="installed"><span>Version <b>{x.installed}</b> is installed.</span></div>
+      <div className="flash ok" role="status" data-testid="installed"><span>{x.installed.endsWith('+main')
+        ? <>Version <b>{x.installed.replace('+main', '')}</b> and every change approved since.</>
+        : <>Version <b>{x.installed}</b> is installed.</>}</span></div>
       {err && <div className="flash err">{err}</div>}
       {lost && <div className="flash warn" role="status">The binder is restarting with the new version. This page carries on by itself.</div>}
 
