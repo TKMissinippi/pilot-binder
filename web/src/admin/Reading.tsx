@@ -412,7 +412,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
             {sign && !revision && <li>Overdue {s.notCurrent ? <>counts as <b>not current</b></> : 'only gets reminders'}.</li>}
             {revision && d?.current && <li>{d.current.rev}{d.kind === 'sign' ? ' and its signatures are' : ' is'} kept for audits.</li>}
           </ul>
-          <div className="rd-info">View only: no download, print or copy. Each page shows the reader's name and the time.</div>
+          <div className="rd-info">View only: no download, print or copy. Every page opened is logged.</div>
           {save.err && <div className="flash err">{save.err}</div>}
           {editing ? <button className="btn primary" disabled={save.busy || !s.title.trim()} onClick={() => void submit(false)}>{requireIt ? `Make required and tell ${count} ${count === 1 ? 'person' : 'people'}` : 'Save'}</button> : (
             <>

@@ -1,7 +1,7 @@
 // Made-up Required reading for the demo and the beta (lib/reading.ts): a short bulletin some pilots have signed and
-// two are overdue on (set to remind only, so the demo pilots' other statuses stay as they were), a new SOP amendment for one aircraft, and a reference manual. Every page says SAMPLE.
+// two are overdue on (set to remind only, so the demo pilots' other statuses stay as they were), a new SOP amendment for one aircraft, and a reference manual. Every page says SAMPLE at the foot.
 import { renderMemo } from '../lib/memo.js';
-import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { today as todayFn } from '../rules/dates.js';
 import { encryptBuffer, sha256 } from '../security/crypto.js';
@@ -31,7 +31,7 @@ async function samplePdf(title: string, sections: [string, string][], pages: num
       if (line) { p.drawText(line, { x: 54, y, size: 12, font: f }); y -= 18; }
       y -= 10;
     }
-    p.drawText('SAMPLE - made-up content for the demo', { x: 120, y: 300, size: 30, font: b, color: rgb(0.85, 0.3, 0.3), opacity: 0.18, rotate: degrees(30) });
+    p.drawText('SAMPLE - made-up content for the demo', { x: 54, y: 56, size: 9, font: b, color: rgb(0.75, 0.2, 0.2) });
     p.drawText(`Missinippi Airways · company use only`, { x: 54, y: 40, size: 9, font: f, color: rgb(0.45, 0.45, 0.5) });
     p.drawText(`Page ${n} of ${pages}`, { x: 500, y: 40, size: 9, font: f, color: rgb(0.45, 0.45, 0.5) });
   }
