@@ -9,17 +9,26 @@ test('make a reminder, see what would go out on a date, edit it, turn it off', a
 
   const name = uniq('BE20 two weeks');
   await page.goto('/reminders');
+  // One table: every reminder with when, to whom and how, each with its own switch.
+  await expect(page.getByRole('row', { name: /Coming due/ })).toContainText('days before');
+  await expect(page.getByRole('switch', { name: 'Waiting for approval on' })).toBeVisible();
   await page.getByRole('button', { name: 'New reminder' }).click();
-  await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('combobox', { name: 'Applies to' }).selectOption('tag');
-  await page.getByRole('combobox', { name: 'Tag', exact: true }).selectOption('BE20');
-  
+  // Nothing is saved without a name.
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.pilot-row', { hasText: name })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New reminder' })).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('combobox', { name: 'For' }).selectOption('tag');
+  await page.getByRole('combobox', { name: 'Tag', exact: true }).selectOption('BE20');
+  // The message is written with words, not codes, and the example reads as the pilot will see it.
+  await expect(page.getByLabel('Message')).toHaveValue('[Item] for [Pilot] expires on [Date] ([Days left]). [What to do]');
+  await expect(page.getByTestId('app-example')).not.toContainText('[');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
   const saved = (await api.get<any[]>('/reminders')).find((r) => r.name === name)!;
   expect(saved.scope_type).toBe('tag');
   expect(saved.scope_value).toBe('BE20');
   expect(saved.days_before.length).toBeGreaterThan(0);
+  expect(saved.message).toBe('{item} for {pilot} expires on {date} ({days}). {todo}');
 
   // The preview for the day an approved BE20 item is that many days from expiry lists the pilot.
   const pilots = await api.get<any[]>('/pilots');
@@ -52,15 +61,16 @@ test('make a reminder, see what would go out on a date, edit it, turn it off', a
   const late = await api.get<any[]>(`/reminders/preview?date=${dayAfter}`);
   expect(late.some((n) => n.ruleName === 'Coming due' && n.pilotId === sam.id && n.itemId === it2.itemId)).toBe(true);
 
-  // Edit the message, then turn it off.
-  await page.locator('.pilot-row', { hasText: name }).click();
-  await page.getByLabel(/Message/).fill('{pilot}: {item} expires {expiry} ({days}).');
+  // Edit the message with the word buttons and a tick-circle, then turn it off from the table.
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('Message').fill('[Pilot]:');
+  await page.getByRole('button', { name: '+ Item' }).click();
+  await page.getByRole('group', { name: 'Days before expiry' }).getByRole('button', { name: '120' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(async () => (await api.get<any[]>('/reminders')).find((r) => r.name === name)!.message).toContain('({days})');
-  await page.locator('.pilot-row', { hasText: name }).click();
-  await page.getByRole('button', { name: 'Turn off' }).click();
-  await expect(page.getByText('Reminder turned off.')).toBeVisible();
-  expect((await api.get<any[]>('/reminders')).find((r) => r.name === name)!.active).toBe(false);
+  await expect.poll(async () => (await api.get<any[]>('/reminders')).find((r) => r.name === name)!.message).toBe('{pilot}: {item}');
+  expect((await api.get<any[]>('/reminders')).find((r) => r.name === name)!.days_before).toContain(120);
+  await page.getByRole('switch', { name: `${name} on` }).uncheck();
+  await expect.poll(async () => (await api.get<any[]>('/reminders')).find((r) => r.name === name)!.active).toBe(false);
   expect(errors).toEqual([]);
 });
 
@@ -71,4 +81,16 @@ test('a reminder needs at least one recipient and one way to send', async () => 
   expect(r.status).toBe(400);
   const r2 = await api.call('POST', '/reminders', { name: 'Empty', scopeType: 'all', daysBefore: [30], recipients: ['pilot'], channels: [], message: 'x' });
   expect(r2.status).toBe(400);
+});
+
+test("a pilot's own phone notice is short: the item, then when and who sends it", async () => {
+  const { signIn } = await import('../lib');
+  const api = await signIn(ADMIN);
+  const plan = await api.get<any[]>(`/reminders/preview?date=${today(30)}`);
+  const own = plan.filter((n) => n.channel === 'app' && n.recipientRole === 'pilot');
+  expect(own.length).toBeGreaterThan(0);
+  for (const n of own) {
+    expect(n.subject).toBe(n.item);
+    expect(n.body).toMatch(/^(New|Expires .+|Expired .+|Expired|Due soon) · (You send it|Office files it)$/);
+  }
 });

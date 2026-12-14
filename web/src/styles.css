@@ -863,3 +863,19 @@ details.fold > summary .btn { white-space: nowrap; }
 .item-name:hover { text-decoration: underline; }
 .sec-note { font-size: 12px; white-space: nowrap; } .sec-note.bad { color: var(--bad); } .sec-note.warn { color: var(--warn); } .sec-note.ok { color: var(--ok); }
 @media (max-width: 640px) { .more-menu:not(.row-menu) .menu { left: 0; right: auto; } }
+
+/* Reminders */
+.rules-table td { vertical-align: middle; }
+.when-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 2px; margin-top: 6px; }
+.when-dot { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 0 6px; cursor: pointer; font-size: 12px; color: var(--muted); min-width: 40px; }
+.when-dot i { width: 26px; height: 26px; border-radius: 13px; border: 2px solid #98A2B3; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; color: #fff; background: #fff; }
+.when-dot.on i { background: var(--accent); border-color: var(--accent); } .when-dot.on span { color: var(--ink); font-weight: 600; }
+.when-late { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding-left: 12px; border-left: 2px dotted var(--bad); min-height: 30px; }
+.email-example { width: 100%; height: 520px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.mail-group { border-top: 1px solid var(--soft); padding-bottom: 6px; } .mail-group:first-child { border-top: 0; }
+.mail-row { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; font-size: 14px; color: var(--ink); }
+.mail-row:hover { background: #F8F9FB; } .mail-row.on { background: #E6EEFB; }
+.form-label { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.panes.form-ex { grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
+.panes.halves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 900px) { .panes.form-ex, .panes.halves { grid-template-columns: minmax(0, 1fr); } }

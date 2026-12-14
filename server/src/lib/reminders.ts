@@ -51,6 +51,12 @@ export function seedDefaultReminders(db: DB) {
   for (const r of DEFAULT_RULES) ins.run(r.name, r.scope_type, null, JSON.stringify(r.days_before), r.overdue_every_days, JSON.stringify(r.recipients), JSON.stringify(r.channels), r.message);
 }
 
+const BY_SHORT = { pilot: 'You send it', office: 'Office files it' };
+/** A pilot's own notice on their phone, in a few words. */
+export function shortBody(kind: 'due' | 'overdue' | 'new', expiresOn: string | null, by: 'pilot' | 'office') {
+  const when = kind === 'new' ? 'New' : expiresOn ? `${kind === 'overdue' ? 'Expired' : 'Expires'} ${fmt(expiresOn)}` : kind === 'overdue' ? 'Expired' : 'Due soon';
+  return `${when} · ${BY_SHORT[by]}`;
+}
 const fill = (tpl: string, v: Record<string, string>) => tpl.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
 const daysText = (d: number) => (d === 0 ? 'today' : d > 0 ? `in ${d} day${d === 1 ? '' : 's'}` : `${-d} day${d === -1 ? '' : 's'} ago`);
 
@@ -122,8 +128,11 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
           seen.add(u.id);
           const own = u.id === p.user_id;
           for (const ch of rule.channels) {
+            // The pilot's own phone notice is short: the item as the title, then "New · You send it" or
+            // "Expires Feb 1, 2027 · You send it". Emails and staff notices keep the rule's message.
+            const short = own && ch === 'app';
             out.push({ ruleId: rule.id, ruleName: rule.name, pilotId: p.id, pilot: p.name, itemId: it.itemId, item: it.name, userId: u.id, to: u.email, recipientName: u.name, recipientRole: u.role, channel: ch,
-              subject: own ? ownSubject : subject, body: own ? ownBody : body, kind, by: it.by, expiresOn: it.record?.expiresOn ?? null, daysLeft: it.daysLeft ?? null, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
+              subject: short ? it.name : own ? ownSubject : subject, body: short ? shortBody(kind, it.record?.expiresOn ?? null, it.by) : own ? ownBody : body, kind, by: it.by, expiresOn: it.record?.expiresOn ?? null, daysLeft: it.daysLeft ?? null, dedupeKey: `${rule.id}|${p.id}|${it.itemId}|${mark}|${u.id}|${ch}` });
           }
         }
       }
@@ -187,9 +196,12 @@ export function previewByPerson(db: DB, onDate = today(), baseUrl?: string) {
   const planned = previewReminders(db, onDate);
   const fresh = planned.filter((n) => !n.alreadySent);
   const emails = new Map(buildSummaries(fresh, onDate, baseUrl).map((s) => [s.userId, s]));
-  const people = new Map<number, { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null }>();
+  const people = new Map<number, { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null; emailStatus: string | null }>();
+  // What happened to the summary email this person was sent on that day, if any: never "already sent" when it failed.
+  const sentToday = db.prepare(`SELECT status FROM notifications WHERE channel = 'email' AND user_id = ? AND rule_id IS NULL AND dedupe_key LIKE ? ORDER BY id DESC LIMIT 1`);
   for (const n of planned) {
-    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: 0, appItems: 0, alreadySent: 0, email: null };
+    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: 0, appItems: 0, alreadySent: 0, email: null,
+      emailStatus: (sentToday.get(n.userId, `summary|${n.userId}|${onDate}|%`) as { status: string } | undefined)?.status ?? null };
     if (n.alreadySent) p.alreadySent++;
     else if (n.channel === 'app') p.appItems++;
     people.set(n.userId, p);
@@ -254,9 +266,20 @@ export async function retryFailedEmails(db: DB, mailer: Mailer) {
 
 /** The latest emails (reminders and approval notices) once tried, and their outcome, newest first, for the Reminders page's email log. */
 export function emailLog(db: DB, limit = 200) {
-  return db.prepare(`SELECT n.id, n.recipient, n.subject, n.body, n.created_at, n.sent_at, n.status, n.error, n.attempts, r.name AS rule
-    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id WHERE n.channel = 'email' AND n.status NOT IN ('queued', 'not_needed') ORDER BY n.id DESC LIMIT ?`).all(limit) as
-    { id: number; recipient: string; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null }[];
+  return db.prepare(`SELECT n.id, n.recipient, u.name, n.subject, n.body, n.created_at, n.sent_at, n.status, n.error, n.attempts, r.name AS rule,
+    CASE WHEN n.dedupe_key LIKE 'summary|%' THEN 'summary' ELSE 'notice' END AS kind
+    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id LEFT JOIN users u ON u.id = n.user_id WHERE n.channel = 'email' AND n.status NOT IN ('queued', 'not_needed') ORDER BY n.id DESC LIMIT ?`).all(limit) as
+    { id: number; recipient: string; name: string | null; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null; kind: 'summary' | 'notice' }[];
+}
+
+/** Try again: every email of the last 7 days that was not sent, whatever its tries (for once email is fixed). */
+export async function retryNotSent(db: DB, mailer: Mailer) {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const rows = db.prepare("SELECT id, recipient, subject, body FROM notifications WHERE channel = 'email' AND status = 'failed' AND created_at >= ? ORDER BY id")
+    .all(since) as { id: number; recipient: string; subject: string; body: string }[];
+  let sent = 0;
+  for (const r of rows) if (await deliver(db, mailer, r.id, r.recipient, r.subject, r.body)) sent++;
+  return { tried: rows.length, sent };
 }
 
 /** Reminder emails that have used up their tries in the last 7 days: told to admins in the nightly check. */
