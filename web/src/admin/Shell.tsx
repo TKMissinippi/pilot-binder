@@ -34,6 +34,7 @@ import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
 import { Notices } from './Notices';
 import { ReadingPage, MyReading } from './Reading';
+import { Calendar } from './Calendar';
 import { Sent, needsYou, type SentEntry } from './Sent';
 import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
 
@@ -49,6 +50,7 @@ const ADMIN = ['admin'];
 const ALL: Screen[] = [
   { path: '/', label: 'Dashboard', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/library', label: 'Library', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
+  { path: '/calendar', label: 'Calendar', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'] },
   { path: '/approvals', label: 'Approval queue', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Waiting for you' },
   { path: '/signing', label: 'Forms to sign', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Forms to sign' },
   { path: '/sent', label: 'Sent for approval', roles: ['admin', 'chief_pilot', 'training_captain'], hub: '/approvals', tab: 'Sent by you' },
@@ -145,6 +147,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   else if (pilotMatch) page = <BinderPage me={me} pilotId={Number(pilotMatch[1])} />;
   else switch (active) {
     case '/library': page = <Library me={me} />; break;
+    case '/calendar': page = <Calendar me={me} />; break;
     case '/approvals': page = <Approvals me={me} />; break;
     case '/reading': page = <ReadingPage me={me} path={path} />; break;
     case '/my-reading': page = <MyReading />; break;

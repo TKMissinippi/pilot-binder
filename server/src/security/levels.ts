@@ -88,6 +88,12 @@ export const RULES: Rule[] = [
       { value: 'no', label: 'No', says: 'Cannot add, offboard or reinstate pilots.' },
       { value: 'yes', label: 'Yes', says: 'Can onboard new pilots, and offboard or reinstate them.' }],
     roles: { admin: fixed('yes', ADMIN_WHY), chief_pilot: { def: 'no', choices: ['no', 'yes'] }, training_captain: fixed('no'), pilot: fixed('no'), auditor: fixed('no', 'Fixed. An auditor only reads.') } },
+  { key: 'calendar', area: 'Running the binder', label: 'Book training on the calendar',
+    options: [
+      { value: 'none', label: 'See only', says: 'Sees the training calendar but cannot book or change training.' },
+      { value: 'fleet', label: 'Pilots on their aircraft', says: 'Can book and change training for pilots on their aircraft. Never medicals or other personal items.' },
+      { value: 'all', label: 'Anyone', says: 'Can book and change training for any pilot.' }],
+    roles: { admin: fixed('all', ADMIN_WHY), chief_pilot: { def: 'all', choices: ['none', 'all'] }, training_captain: { def: 'fleet', choices: ['none', 'fleet'] }, pilot: fixed('none', 'Fixed. Pilots see the training they are booked on in the PTR app.'), auditor: fixed('none', 'Fixed. An auditor only reads.') } },
   { key: 'manage', area: 'Running the binder', label: 'Training setup',
     options: [
       { value: 'no', label: 'Admin only', says: 'Cannot change tags, training rules or reminders.' },

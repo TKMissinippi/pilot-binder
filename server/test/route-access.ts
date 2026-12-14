@@ -72,9 +72,19 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/reading/rev/:id/sign',
     'POST /api/my/courses/:itemId/start',
     'POST /api/my/courses/check',
+    // Training calendar: the training this person is booked on or trains on.
+    'GET /api/my/calendar',
   ],
   // Office only: a pilot is refused (403).
   staff: [
+    // Training calendar: see it, book and change training (Access levels decide who books).
+    'GET /api/calendar',
+    'GET /api/calendar/options',
+    'GET /api/calendar/:id',
+    'POST /api/calendar',
+    'PUT /api/calendar/:id',
+    'POST /api/calendar/:id/cancel',
+    'POST /api/calendar/:id/restore',
     'POST /api/reading/audience',
     'POST /api/reading/upload', 'POST /api/reading/memo',
     'GET /api/reading',
