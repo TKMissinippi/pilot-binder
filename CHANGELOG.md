@@ -11,6 +11,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **The choices are visual.** Look ahead is a line of circles (Expired, 30, 60, 90 days) with how many fall in each. Sections are tiles you tick, each showing how many items are due in it, with "All", "Only with something due" and "None". Pilots are chips with their initials and their count. A small preview shows what the report will hold.
 - The list below shows the training to plan as cards **by training** (who needs it), or **by pilot**, or **by date**.
 
+### Changed (Offline forms screen made shorter, Taiyo, 13 December)
+- **Offline forms is one short column.** A badge beside the title says "iPad ready" or "iPad not ready". Forms and pilots are picked by tapping them. The PIN is two boxes on one line. The long explanations are gone.
+- **Once forms are saved the page shows one line**: what is saved and until when, with Change and Remove. The form for choosing only opens when you press Change.
+- **The PDF way is one line with Import PDF**; its three steps open under "How".
+- **With no signal** the screen says "No signal" in amber, then "Pick a pilot". The message after signing is one sentence.
+
 ## 0.2.0 (12 December 2026)
 
 The first full release for the real server: everything built and tried on the beta so far. In short:
