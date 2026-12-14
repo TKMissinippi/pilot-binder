@@ -78,3 +78,38 @@ test('on a phone the month shows dots, and a tapped day lists its bookings', asy
   await expect(page.locator('.cal-dayview')).toContainText(name);
   expect(errors).toEqual([]);
 });
+
+test('double-click a day to book it quickly, drag across days for several, double-click a booking to change it', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  // Days in the month shown, away from its edges so the drag stays inside it.
+  const first = `${today().slice(0, 7)}-09`, last = `${today().slice(0, 7)}-11`;
+  await page.goto('/calendar');
+  // Double-click: the quick box, booked with a name and a time chip.
+  const name = uniq('Quick ground school');
+  await page.getByTestId(`day-${first}`).dblclick();
+  const qc = page.getByTestId('quick-create');
+  await expect(qc).toBeVisible();
+  await qc.getByLabel('Name, or find a training item').fill(name);
+  await qc.getByRole('group', { name: 'Time' }).getByRole('button', { name: '9 am' }).click();
+  await qc.getByTestId('qc-save').click();
+  await expect(qc).toBeHidden();
+  const one = (await api.get(`/calendar?from=${first}&to=${first}`)).events.find((e: any) => e.title === name);
+  expect(one).toMatchObject({ startsOn: first, endsOn: null, startTime: '09:00' });
+  // Drag from the first day to the last: one booking over the three days.
+  const range = uniq('Three-day course');
+  const a = await page.getByTestId(`day-${first}`).boundingBox(), b = await page.getByTestId(`day-${last}`).boundingBox();
+  await page.mouse.move(a!.x + a!.width / 2, a!.y + a!.height - 8);
+  await page.mouse.down();
+  await page.mouse.move(b!.x + b!.width / 2, b!.y + b!.height - 8, { steps: 8 });
+  await page.mouse.up();
+  await expect(qc).toContainText('3 days');
+  await qc.getByLabel('Name, or find a training item').fill(range);
+  await qc.getByTestId('qc-save').click();
+  const many = (await api.get(`/calendar?from=${first}&to=${last}`)).events.find((e: any) => e.title === range);
+  expect(many).toMatchObject({ startsOn: first, endsOn: last });
+  // Double-click a booking: the full form to change it.
+  await page.getByTestId(`day-${first}`).getByText(name).dblclick();
+  await expect(page.getByTestId('cal-form')).toBeVisible();
+  await expect(page.getByTestId('cal-save')).toHaveText('Save changes');
+  expect(errors).toEqual([]);
+});

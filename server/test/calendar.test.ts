@@ -10,7 +10,7 @@ import { syncAllPilots } from '../src/lib/assignment.js';
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
 let admin: Awaited<ReturnType<T['login']>>, tc: Awaited<ReturnType<T['login']>>, sam: Awaited<ReturnType<T['login']>>, aud: Awaited<ReturnType<T['login']>>;
-let adminId: number, tcId: number, tc550Id: number;
+let adminId: number, admin2Id: number, tcId: number, tc550Id: number;
 let samP: { uid: number; pid: number }, morganP: { uid: number; pid: number };
 let ppc: number, med: number, crm: number;
 
@@ -22,6 +22,7 @@ const clear = () => t.db.prepare('DELETE FROM notifications').run();
 beforeAll(async () => {
   t = await testApp();
   adminId = t.addUser('admin@x.ca', 'admin');
+  admin2Id = t.addUser('admin2@x.ca', 'admin');
   t.addUser('chief@x.ca', 'chief_pilot');
   tcId = t.addUser('tc@x.ca', 'training_captain', 'BE20');
   tc550Id = t.addUser('tc550@x.ca', 'training_captain', 'C550');
@@ -47,7 +48,7 @@ describe('training calendar', () => {
     const r = await admin.post('/api/calendar', { title: 'BE20 PPC ride', startsOn: day(), startTime: '09:00', endTime: '12:00', place: 'YQD sim', trainerId: tcId, traineeIds: [samP.pid], itemIds: [ppc], remindDays: [7, 1] });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     id = r.body.event.id;
-    expect(r.body.told).toBe(2);
+    expect(r.body.told).toBe(3); // the trainer, the trainee and the other admin
     expect(r.body.event).toMatchObject({ title: 'BE20 PPC ride', trainer: { id: tcId }, trainees: [{ pilotId: samP.pid, name: 'Sam Okafor' }], items: [{ id: ppc, name: 'BE20 PPC' }], remindDays: [7, 1], status: 'booked' });
     const [s] = notices(samP.uid);
     expect(s.subject).toMatch(/^Training booked: BE20 PPC ride, /);
@@ -60,8 +61,9 @@ describe('training calendar', () => {
     expect(c.link).toBe(`/calendar/${id}`);
     // Emailed too, by the notices' flush.
     expect(emails(samP.uid)).toEqual([{ subject: s.subject, status: 'queued' }]);
-    // The person who booked it is not told about their own booking.
+    // The person who booked it is not told about their own booking; every other admin is, with who booked it.
     expect(notices(adminId)).toEqual([]);
+    expect(notices(admin2Id)).toEqual([expect.objectContaining({ subject: s.subject, body: expect.stringContaining('admin booked BE20 PPC ride.'), link: `/calendar/${id}` })]);
   });
 
   it('shows on the calendar and in the trainee\'s own list, with where they stand on each item', async () => {
@@ -92,6 +94,8 @@ describe('training calendar', () => {
     expect(s.body).toContain('Now covers: CRM recurrent');
     expect(notices(tcId)[0].subject).toMatch(/^No longer on: BE20 PPC ride/);
     expect(notices(tc550Id)[0]).toMatchObject({ subject: expect.stringMatching(/^Training booked: /), body: expect.stringContaining('You are the trainer.') });
+    expect(notices(admin2Id)[0]).toMatchObject({ subject: expect.stringMatching(/^Training changed: /), body: expect.stringContaining('admin changed BE20 PPC ride.') });
+    expect(notices(admin2Id)[0].body).toContain('Trainer: tc550 (was tc)');
     // Saving with nothing changed tells nobody.
     clear();
     const same = await admin.put(`/api/calendar/${id}`, { title: 'BE20 PPC ride', startsOn: moved, startTime: '13:00', endTime: '16:00', place: 'YQD sim', trainerId: tc550Id, traineeIds: [samP.pid], itemIds: [ppc, crm], remindDays: [7, 1] });
@@ -106,7 +110,7 @@ describe('training calendar', () => {
     const e = t.db.prepare('SELECT starts_on FROM calendar_events WHERE id = ?').get(id) as { starts_on: string };
     const n = makeCalendarNotices(t.db);
     expect(n.remind(addDays(e.starts_on, -10))).toBe(0); // not yet
-    expect(n.remind(addDays(e.starts_on, -7))).toBe(2);
+    expect(n.remind(addDays(e.starts_on, -7))).toBe(2); // the trainer and trainee: admins are not sent the reminders
     expect(n.remind(addDays(e.starts_on, -6))).toBe(0); // the 7-day reminder went out already
     expect(notices(samP.uid).map((x) => x.subject)).toEqual(['Reminder: BE20 PPC ride in 7 days']);
     // A day the server was off doesn't skip the next one.
@@ -130,6 +134,7 @@ describe('training calendar', () => {
     const r = await admin.post(`/api/calendar/${id}/cancel`, { reason: 'Sim unserviceable' });
     expect(r.body.event.status).toBe('cancelled');
     expect(notices(samP.uid)[0]).toMatchObject({ subject: expect.stringMatching(/^Training cancelled: /), body: expect.stringContaining('Reason: Sim unserviceable') });
+    expect(notices(admin2Id)[0].subject).toMatch(/^Training cancelled: /);
     expect((await sam.get('/api/my/calendar')).body.events).toEqual([]);
     clear();
     const e = t.db.prepare('SELECT starts_on FROM calendar_events WHERE id = ?').get(id) as { starts_on: string };
@@ -154,6 +159,15 @@ describe('training calendar', () => {
     // A booking with a pilot they don't cover is out of their sight.
     const other = await admin.post('/api/calendar', { title: 'C208B ground school', startsOn: day(), traineeIds: [morganP.pid] });
     expect((await tc.get(`/api/calendar/${other.body.event.id}`)).status).toBe(404);
+    // They see only bookings they are on or booked themselves, not every booking of a pilot on their aircraft.
+    const notMine = await admin.post('/api/calendar', { title: 'BE20 ground school', startsOn: day(), traineeIds: [samP.pid], trainerId: tc550Id });
+    expect((await tc.get(`/api/calendar/${notMine.body.event.id}`)).status).toBe(404);
+    const theirs = (await tc.get(`/api/calendar?from=${today()}&to=${addDays(today(), 40)}`)).body.events.map((e: any) => e.title);
+    expect(theirs).toContain('Line check');
+    expect(theirs).not.toContain('BE20 ground school');
+    // A chief pilot sees everything.
+    const chief = await t.login('chief@x.ca');
+    expect((await chief.get(`/api/calendar/${notMine.body.event.id}`)).status).toBe(200);
     // Access levels: "See only" takes booking away.
     setLevels(t.db, 'training_captain', { calendar: 'none' });
     expect((await tc.post('/api/calendar', { title: 'Line check', startsOn: day(), traineeIds: [samP.pid] })).status).toBe(403);
