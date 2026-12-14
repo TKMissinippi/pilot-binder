@@ -29,7 +29,7 @@ test('move a box on a form in use, try it out, publish version 2 with a note', a
   await expect(page.getByRole('button', { name: 'Show every box as a list' })).toBeVisible();
   const say = page.getByRole('dialog', { name: 'The picked box' });
   await expect(say.getByLabel('What goes in it')).toHaveValue('text');
-  await expect(say.getByLabel('Filled in by').locator('option:checked')).toHaveText('the Examiner');
+  await expect(say.getByLabel('Filled in by').locator('option:checked')).toHaveText('Examiner');
   await expect(say.getByLabel('Must it be filled in')).toHaveValue('yes');
   await say.getByLabel('Name of the box').fill('Aircraft registration');
   await say.getByRole('button', { name: 'Show in the list' }).click();

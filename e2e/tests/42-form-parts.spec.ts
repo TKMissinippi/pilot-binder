@@ -24,7 +24,9 @@ test('pick a column from the parts of the page and change all its boxes', async 
   await expect(mark).toHaveAttribute('aria-pressed', 'true');
 
   const say = page.getByRole('dialog', { name: 'The picked box' });
-  await expect(say.getByRole('group', { name: 'Change which boxes' })).toContainText('One of 4 boxes in this column');
+  // The whole column is named at the top, not its first box.
+  await expect(say).toContainText('Row1–4 mark · 4 boxes');
+  await expect(say.getByLabel('Name of the box')).toHaveCount(0);
   await expect(say.getByRole('button', { name: 'All 4' })).toHaveAttribute('aria-pressed', 'true');
   await say.getByLabel('Must it be filled in').selectOption('no');
   await expect(mark).toContainText('can be left empty');

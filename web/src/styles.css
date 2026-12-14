@@ -889,3 +889,9 @@ details.fold > summary .btn { white-space: nowrap; }
 .hub-tabs .count { margin-left: 6px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-block; text-align: center; }
 .hub-tabs .count.back { background: var(--bad); }
 .hub-tabs .chip.on .count { background: #fff; color: var(--ink); }
+.box-say .say > div { margin: 2px 0; }
+.say-title { flex: 1 1 auto; min-width: 0; font-size: 15px; padding: 6px 0; }
+.say-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; font-size: 14px; }
+.say-grid > span:nth-child(odd) { color: var(--muted); }
+.say-sel { font: inherit; min-height: 36px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 8px; background: #fff; width: 100%; }
+.say-sel:disabled { background: var(--soft); color: var(--ink); }
