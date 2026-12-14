@@ -58,7 +58,7 @@ const ALL: Screen[] = [
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Crew currency' },
   { path: '/reports/items', label: 'Check items', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Check items' },
   { path: '/courses', label: 'Online courses', roles: ADMIN },
-  { path: '/reading', label: 'Required reading', roles: ['admin', 'chief_pilot', 'auditor'] },
+  { path: '/reading', label: 'Document library', roles: ['admin', 'chief_pilot', 'auditor'] },
   // Shown in the menu only while something is asked of them, or they have manuals to read (see `mine` below).
   { path: '/my-reading', label: 'My reading', roles: ['admin', 'chief_pilot', 'training_captain'] },
   { path: '/reminders', label: 'Reminders', roles: ADMIN, group: 'Training' },

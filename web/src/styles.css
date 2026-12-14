@@ -889,6 +889,47 @@ details.fold > summary .btn { white-space: nowrap; }
 .hub-tabs .count { margin-left: 6px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-block; text-align: center; }
 .hub-tabs .count.back { background: var(--bad); }
 .hub-tabs .chip.on .count { background: #fff; color: var(--ink); }
+
+/* Document library (admin/Reading.tsx) */
+.dl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.dl-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; background: #fff; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; text-align: left; color: var(--ink); font: inherit; }
+.dl-tile b { font-size: 26px; line-height: 1; }
+.dl-tile span { font-size: 13px; color: #475467; }
+.dl-tile.bad b { color: var(--bad); }
+.dl-tile.on { border: 2px solid var(--accent); padding: 13px 15px; background: #F5F8FF; }
+.dl-list { display: flex; flex-direction: column; }
+.dl-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 6px; border-top: 1px solid var(--line); cursor: pointer; }
+.dl-row:first-child { border-top: 0; }
+.dl-row:hover { background: #F8F9FB; }
+.dl-main { min-width: 0; } .dl-main b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-state { display: flex; align-items: center; gap: 14px; justify-content: flex-end; }
+.dl-progress { width: 150px; display: flex; flex-direction: column; gap: 4px; }
+.dl-icon { width: 40px; height: 40px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: none; background: #EEF2F7; color: #475467; }
+.dl-icon svg { width: 22px; height: 22px; }
+.dl-icon.c-manual { background: #E8F0FE; color: #1D4ED8; }
+.dl-icon.c-sop { background: #E7F6EE; color: #15803D; }
+.dl-icon.c-bulletin { background: #FEF3E2; color: #B45309; }
+.dl-icon.c-memo { background: #F3EAFE; color: #7E22CE; }
+.dl-icon.c-policy { background: #FDECEC; color: #B91C1C; }
+.dl-kind { display: flex; gap: 14px; align-items: center; text-align: left; border: 1px solid #C9CFD8; border-radius: 12px; padding: 16px; background: #fff; cursor: pointer; font: inherit; color: var(--ink); }
+.dl-kind > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.dl-kind.on { border: 2px solid var(--accent); background: #F5F8FF; padding: 15px; }
+.dl-line { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: center; }
+.dl-label { font-size: 13px; font-weight: 600; color: #475467; }
+.memo-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.field textarea.memo-text, .memo-text { min-height: 300px; font-family: inherit; line-height: 1.5; }
+.memo-paper { background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(16, 24, 40, 0.08); padding: 22px 26px; font-size: 12.5px; line-height: 1.5; color: #1a1a1f; max-height: 520px; overflow: auto; }
+.memo-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #17459E; padding-bottom: 8px; margin-bottom: 10px; }
+.memo-head img { height: 34px; }
+.memo-head span { font-size: 22px; font-weight: 800; color: #17459E; letter-spacing: 0.02em; }
+.memo-paper dl { display: grid; grid-template-columns: 70px 1fr; gap: 2px 8px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid #D0D5DD; }
+.memo-paper dt { font-weight: 700; color: #667085; font-size: 11px; text-transform: uppercase; padding-top: 1px; }
+.memo-paper dd { margin: 0; }
+.memo-body h4 { margin: 10px 0 4px; font-size: 14px; }
+.memo-body p { margin: 0 0 8px; }
+.memo-body p.li { margin: 0 0 4px 16px; position: relative; }
+.memo-body p.li::before { content: ''; position: absolute; left: -11px; top: 0.62em; width: 4px; height: 4px; border-radius: 2px; background: currentColor; }
+@media (max-width: 1100px) { .memo-edit { grid-template-columns: 1fr; } .dl-row { grid-template-columns: 40px minmax(0, 1fr); } .dl-state { grid-column: 2; justify-content: flex-start; } }
 .box-say .say > div { margin: 2px 0; }
 .say-title { flex: 1 1 auto; min-width: 0; font-size: 15px; padding: 6px 0; }
 .say-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; font-size: 14px; }

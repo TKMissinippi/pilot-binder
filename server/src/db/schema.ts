@@ -621,7 +621,14 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX reading_views_user ON reading_views(user_id, revision_id);
   CREATE TRIGGER reading_views_no_delete BEFORE DELETE ON reading_views BEGIN SELECT RAISE(ABORT, 'the reading log is never deleted'); END;
   `,
-  // 33: jobs (Library, Onboard staff). PTR starts serving the whole company, not just pilots: each person is given
+  // 33: the Document library (routes/reading.ts). category: Manual, SOP, Bulletin, Memo, Policy or Other, for the
+  // library's tiles. memo: on a memo written in PTR (lib/memo.ts), what was typed (JSON: to, from, body), so the next
+  // revision starts from it; the PDF made from it is stored like any upload.
+  `
+  ALTER TABLE reading_docs ADD COLUMN category TEXT;
+  ALTER TABLE reading_revisions ADD COLUMN memo TEXT;
+  `,
+  // 34: jobs (Library, Onboard staff). PTR starts serving the whole company, not just pilots: each person is given
   // one or more jobs, tags in the Job category. Tags of the same name made by hand (a Ramp Attendant tag filed under
   // Department) become jobs, so their requirements and holders are kept. Seeded once here, not on every start, so a
   // job an admin deletes stays deleted. Nobody is given a tag: a person with a position (BE20 Captain) counts as a pilot.
