@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Rotations: pick who we fly in, change the schedule mid-month, and a wider grid (Taiyo, 14 December)**. **Who we fly in** lists everyone on the schedule by group: tap a group (the Citation 550 pilots, the medevac captains) to fly in everyone in it, or tap single people, and type where each flies from. Someone new in a ticked group, on the next import or added by hand, is flown in too. On **Schedule**, **+ Add person** puts someone on the month for extra flying, a day can be filled **until** a later day in one tap (a whole week of 550 at once), and **Take off** on a person removes them from that month only (their bookings are kept). A month with no spreadsheet yet can be **started by hand** with last month's people. Importing the spreadsheet again still replaces the month and keeps the bookings. The schedule now stretches across the whole screen, with bigger cells on a wide monitor, and a travel day shows a clear red "In" or "Home" box (green once booked) instead of a small plane in the corner.
+
 ## 0.3.0 (14 December 2026)
 
 In short: **Rotations** (the monthly pilots schedule, the flights booked for each medevac captain's rotation, flight suggestions and Melon itinerary upload), the **training calendar**, **staff jobs** beyond pilots, the **Document library**, a shorter menu, overhauled reminders, expiry reports to plan training from, and backups that no longer fill the disk. Details below.

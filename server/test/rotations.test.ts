@@ -322,3 +322,50 @@ describe('standby', () => {
     } finally { await s.close(); }
   });
 });
+
+describe('who we fly in, and changing the schedule mid-month', () => {
+  const feb = (name: string) => admin.get('/api/rotations?month=2027-02').then((r) => r.body);
+  it('flies in a whole group, such as the jets, and new people in it start ticked', async () => {
+    await importSheet(await sheet(2027, 2, ['CAPTAINS (B-200 MEDEVAC)', ['Kim Medevac', run(3, 16, 'YTH')], 'CITATION 550', ['Lee Jet', run(5, 12, '550')]]));
+    let b = await feb('Lee Jet');
+    const jet = b.people.find((p: any) => p.name === 'Lee Jet');
+    expect(jet.booksFlights).toBe(false);
+    const r = await admin.put('/api/rotations/fly-in', { groups: ['CAPTAINS (B-200 MEDEVAC)', 'CITATION 550'], people: b.people.map((p: any) => ({ id: p.id, booksFlights: p.booksFlights || p.id === jet.id, homeAirport: p.id === jet.id ? 'yyz' : undefined })) });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    b = await feb('Lee Jet');
+    expect(b.people.find((p: any) => p.name === 'Lee Jet')).toMatchObject({ booksFlights: true, homeAirport: 'YYZ' });
+    expect(b.settings.flyGroups).toEqual(['CAPTAINS (B-200 MEDEVAC)', 'CITATION 550']);
+    expect(b.rotations.find((x: any) => x.name === 'Lee Jet').flyIn.state).toBe('missing');
+    // Someone new in the jets' group, on the next import or added by hand, is flown in too.
+    const add = await admin.post('/api/rotations/months/2027-02/people', { name: 'Ray  Newjet', group: 'CITATION 550' });
+    expect(add.status, JSON.stringify(add.body)).toBe(200);
+    b = await feb('Ray Newjet');
+    expect(b.people.find((p: any) => p.name === 'Ray Newjet').booksFlights).toBe(true);
+    expect(b.sheet.groups.find((g: any) => g.name === 'CITATION 550').people).toContain(add.body.id);
+  });
+
+  it('fills several days at once, and takes someone off a month without losing them', async () => {
+    let b = await feb('Ray Newjet');
+    const ray = b.people.find((p: any) => p.name === 'Ray Newjet');
+    const r = await admin.put('/api/rotations/days', { personId: ray.id, day: '2027-02-20', to: '2027-02-26', code: '550' });
+    expect(r.body).toMatchObject({ ok: true, days: 7 });
+    b = await feb('Ray Newjet');
+    expect(b.days.filter((d: any) => d.personId === ray.id)).toHaveLength(7);
+    expect(b.rotations.find((x: any) => x.name === 'Ray Newjet')).toMatchObject({ start: '2027-02-20', end: '2027-02-26' });
+    expect((await admin.put('/api/rotations/days', { personId: ray.id, day: '2027-02-20', to: '2027-02-10', code: null })).status).toBe(400);
+    expect((await admin.del(`/api/rotations/months/2027-02/people/${ray.id}`)).body).toMatchObject({ days: 7 });
+    b = await feb('Ray Newjet');
+    expect(b.sheet.groups.flatMap((g: any) => g.people)).not.toContain(ray.id);
+    expect(b.people.some((p: any) => p.id === ray.id)).toBe(true);
+  });
+
+  it('starts a month by hand with last month\'s people when there is no spreadsheet yet', async () => {
+    expect((await admin.post('/api/rotations/months', { month: '2027-03' })).body).toMatchObject({ created: true });
+    expect((await admin.post('/api/rotations/months', { month: '2027-03' })).status).toBe(400);
+    const b = (await admin.get('/api/rotations?month=2027-03')).body;
+    expect(b.sheet.groups.map((g: any) => g.name)).toEqual(['CAPTAINS (B-200 MEDEVAC)', 'CITATION 550']);
+    const lee = b.people.find((p: any) => p.name === 'Lee Jet');
+    expect((await admin.put('/api/rotations/days', { personId: lee.id, day: '2027-03-02', to: '2027-03-08', code: '550' })).status).toBe(200);
+    expect((await admin.get('/api/rotations?month=2027-03')).body.rotations.find((x: any) => x.name === 'Lee Jet').flyIn).toMatchObject({ state: 'missing', needBy: '2027-03-01' });
+  });
+});

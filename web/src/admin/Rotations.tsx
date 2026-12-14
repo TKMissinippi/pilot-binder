@@ -9,7 +9,7 @@ import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
 type Kind = 'duty' | 'extends' | 'other';
 interface Code { code: string; label: string; kind: Kind; color: string | null }
-interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number }
+interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null }
 interface Leg { flight: string; from: string; to: string; date: string; departs: string | null; arrives: string | null }
 interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: string; status: 'booked' | 'not_needed'; legs: Leg[]; confirmation: string | null; note: string | null; updatedAt: string; updatedBy: string | null }
 type State = 'booked' | 'late' | 'not_needed' | 'missing' | 'unknown' | 'not_ours';
@@ -52,7 +52,7 @@ export function Rotations() {
   const [view, setView] = useState<'flights' | 'schedule'>('flights');
   const [filter, setFilter] = useState<'todo' | 'booked' | 'all'>('todo');
   const [open, setOpen] = useState<Task | null>(null);
-  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | null>(null);
+  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | 'flyin' | 'addperson' | null>(null);
   const [personOpen, setPersonOpen] = useState<Person | null>(null);
   const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -82,10 +82,11 @@ export function Rotations() {
     <>
       <div className="row between">
         <div className="row" style={{ gap: 8 }}><h1>Rotations</h1><Help label="About rotations">
-          Import each month's pilots' schedule. Every rotation of a medevac captain needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard.
+          Import each month's pilots' schedule. Every rotation of the people you fly in (Who we fly in) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard.
         </Help></div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
+          {data.people.length > 0 && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Who we fly in</button>}
           {data.months.length > 0 && <button className="btn" onClick={() => setModal('itinerary')} data-testid="rot-itinerary">Upload itinerary</button>}
           <button className="btn primary" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
         </div>
@@ -112,7 +113,7 @@ export function Rotations() {
             </div>
             {data.sheet && <span className="small muted rot-src">From {data.sheet.file ?? 'the schedule'}, {new Date(data.sheet.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}</span>}
           </div>
-          {!data.sheet && <div className="flash warn">{monthName(m)} isn't imported yet. <button className="btn small" onClick={() => setModal('import')}>Import it</button></div>}
+          {!data.sheet && <div className="flash warn">{monthName(m)} isn't imported yet. <button className="btn small" onClick={() => setModal('import')}>Import it</button> <button className="btn small" data-testid="rot-start-month" onClick={async () => { if (await run(() => api.post('/rotations/months', { month: m }))) { setView('schedule'); done(`${monthName(m)} started with last month's people. Tap a day to fill it in.`); } }}>Start it by hand</button></div>}
           {data.strays.length > 0 && (
             <section className="card col" style={{ borderLeft: '4px solid var(--warn)', gap: 8 }} data-testid="rot-strays">
               <b>{data.strays.length === 1 ? 'A booking no longer matches the schedule' : `${data.strays.length} bookings no longer match the schedule`}</b>
@@ -159,13 +160,18 @@ export function Rotations() {
               )}
             </>
           ) : (
-            <Grid data={data} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
+            <>
+              {data.sheet && <div className="row" style={{ gap: 8 }}><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button><span className="small muted">Tap a day to change it, or fill several days at once.</span></div>}
+              <Grid data={data} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
+            </>
           )}
         </>
       )}
       {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done} />}
       {modal === 'import' && <ImportForm onClose={() => setModal(null)} onDone={(msg, mo) => { setMonth(mo); done(msg); }} />}
       {modal === 'itinerary' && <ItineraryForm data={data} onClose={() => setModal(null)} onSaved={done} />}
+      {modal === 'flyin' && <FlyInForm data={data} onClose={() => setModal(null)} onSaved={done} />}
+      {modal === 'addperson' && <AddPersonForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'settings' && <SettingsForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {personOpen && <PersonForm data={data} person={personOpen} onClose={() => setPersonOpen(null)} onSaved={done} />}
       {dayOpen && <DayForm data={data} {...dayOpen} onClose={() => setDayOpen(null)} onSaved={done} />}
@@ -212,7 +218,9 @@ function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Per
                         <td key={x} className={x === data.today ? 'today' : ''}>
                           <button className="rot-cell" style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}
                             onClick={() => (t && !c ? onTask(t) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}`}>
-                            {c ?? ''}{t && <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>}
+                            {c ?? ''}{t && (c
+                              ? <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>
+                              : <span className={`rot-travel ${t.c.state}`} aria-hidden="true">✈<br />{t.kind === 'in' ? 'In' : 'Home'}</span>)}
                           </button>
                         </td>
                       );
@@ -226,7 +234,7 @@ function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Per
       </div>
       <div className="rot-key small">
         {data.settings.codes.filter((c) => data.days.some((x) => x.code === c.code)).map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}
-        <span><i className="rot-plane missing">✈</i> To book</span><span><i className="rot-plane booked">✈</i> Booked</span>
+        <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel late key">✈</span> Check</span>
       </div>
     </section>
   );
@@ -454,7 +462,8 @@ function PersonForm({ data, person, onClose, onSaved }: { data: Data; person: Pe
         <label className="field"><span>Person in PTR</span><select value={pilotId ?? ''} onChange={(e) => setPilotId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">Not in PTR</option>{data.pilots.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         {rots.length > 0 && <div className="small"><b>Rotations</b>{rots.map((r) => <div key={r.start}>{dayText(r.start)} – {dayText(r.end)} <CodeChips codes={r.codes} all={data.settings.codes} /></div>)}</div>}
-        <div className="row"><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.patch(`/rotations/people/${person.id}`, { homeAirport: home, booksFlights: books, pilotId }))) onSaved(`Saved: ${person.name}.`); }}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
+        <div className="row"><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.patch(`/rotations/people/${person.id}`, { homeAirport: home, booksFlights: books, pilotId }))) onSaved(`Saved: ${person.name}.`); }}>Save</button><button className="btn" onClick={onClose}>Cancel</button>
+          {data.sheet?.groups.some((g) => g.people.includes(person.id)) && <button className="btn danger" style={{ marginLeft: 'auto' }} disabled={busy} onClick={async () => { if (await run(() => api.del(`/rotations/months/${data.month}/people/${person.id}`))) onSaved(`${person.name} taken off ${monthName(data.month)}.`); }}>Take off {monthName(data.month)}</button>}</div>
       </div>
     </Modal>
   );
@@ -462,7 +471,13 @@ function PersonForm({ data, person, onClose, onSaved }: { data: Data; person: Pe
 
 function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; person: Person; day: string; code: string | null; onClose: () => void; onSaved: (m: string) => void }) {
   const { busy, err, run } = useAction();
-  const set = async (c: string | null) => { if (await run(() => api.put('/rotations/days', { personId: person.id, day, code: c }))) onSaved(`${person.name}, ${dayText(day)}: ${c ?? 'cleared'}.`); };
+  const [to, setTo] = useState(day);
+  const ends: string[] = [];
+  for (let x = day; x <= data.last; x = addDays(x, 1)) ends.push(x);
+  const set = async (c: string | null) => {
+    if (await run(() => api.put('/rotations/days', { personId: person.id, day, to, code: c })))
+      onSaved(`${person.name}, ${dayText(day)}${to !== day ? ` to ${dayText(to)}` : ''}: ${c ?? 'cleared'}.`);
+  };
   const chip = (c: Code): ReactNode => (
     <button key={c.code} className={`chip ${c.code === code ? 'on' : ''}`} disabled={busy} onClick={() => set(c.code)} title={c.label}>
       <span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span>
@@ -472,9 +487,85 @@ function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; pe
     <Modal title={`${person.name}, ${dayText(day)}`} onClose={onClose}>
       <div className="col">
         {err && <div className="flash err">{err}</div>}
-        <span className="small muted">Tap a code for this day. Re-importing the month replaces changes made here.</span>
+        <label className="field" style={{ width: 200 }}><span>Until</span><select value={to} onChange={(e) => setTo(e.target.value)} data-testid="rot-day-to">
+          {ends.map((x) => <option key={x} value={x}>{x === day ? 'Just this day' : dayText(x)}</option>)}</select></label>
+        <span className="small muted">Tap a code. Re-importing the month's spreadsheet replaces changes made here.</span>
         <div className="chips">{data.settings.codes.filter((c) => c.code).map(chip)}</div>
-        <div className="row">{code && <button className="btn" disabled={busy} onClick={() => set(null)}>Clear the day</button>}<button className="btn" onClick={onClose}>Cancel</button></div>
+        <div className="row">{(code || to !== day) && <button className="btn" disabled={busy} onClick={() => set(null)}>{to !== day ? 'Clear these days' : 'Clear the day'}</button>}<button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Who the office flies in: tick a whole group (the jets, the medevac captains) or single people, with where each flies from. */
+function FlyInForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
+  const [on, setOn] = useState<Record<number, boolean>>(() => Object.fromEntries(data.people.map((p) => [p.id, p.booksFlights])));
+  const [home, setHome] = useState<Record<number, string>>(() => Object.fromEntries(data.people.map((p) => [p.id, p.homeAirport ?? ''])));
+  const { busy, err, run } = useAction();
+  const byId = new Map(data.people.map((p) => [p.id, p]));
+  // This month's groups in the sheet's order, then anyone not in this month under their own group.
+  const groups: { name: string; people: Person[] }[] = (data.sheet?.groups ?? []).map((g) => ({ name: g.name, people: g.people.map((id) => byId.get(id)).filter((p): p is Person => !!p) }));
+  const shown = new Set(groups.flatMap((g) => g.people.map((p) => p.id)));
+  for (const p of data.people) if (!shown.has(p.id)) {
+    const name = p.group ?? '';
+    let g = groups.find((x) => x.name === name);
+    if (!g) { g = { name, people: [] }; groups.push(g); }
+    g.people.push(p);
+  }
+  const allOn = (g: { people: Person[] }) => g.people.length > 0 && g.people.every((p) => on[p.id]);
+  async function save() {
+    const flyGroups = groups.filter((g) => g.name && allOn(g)).map((g) => g.name);
+    const people = data.people.map((p) => ({ id: p.id, booksFlights: !!on[p.id], homeAirport: home[p.id] ?? '' }));
+    const r = await run(() => api.put<{ changed: number }>('/rotations/fly-in', { groups: flyGroups, people }));
+    if (r) onSaved(`Saved who you fly in: ${data.people.filter((p) => on[p.id]).length} people.`);
+  }
+  return (
+    <Modal title="Who we fly in" onClose={onClose} wide>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        <span className="small muted">Tap a group to fly in everyone in it, or tap single people. Each one ticked needs a flight in before every rotation and a flight home after it.</span>
+        {groups.filter((g) => g.people.length).map((g) => (
+          <div key={g.name || 'none'} className="rot-fly-group">
+            <button className={`chip ${allOn(g) ? 'on' : ''}`} aria-pressed={allOn(g)} onClick={() => { const v = !allOn(g); setOn({ ...on, ...Object.fromEntries(g.people.map((p) => [p.id, v])) }); }} data-testid="rot-fly-group">
+              <b>{g.name || 'No group'}</b> {g.people.filter((p) => on[p.id]).length}/{g.people.length}
+            </button>
+            <div className="rot-fly-people">
+              {g.people.map((p) => (
+                <div key={p.id} className={`rot-fly-person ${on[p.id] ? 'on' : ''}`}>
+                  <button className={`chip ${on[p.id] ? 'on' : ''}`} aria-pressed={!!on[p.id]} onClick={() => setOn({ ...on, [p.id]: !on[p.id] })}>{on[p.id] ? '✈ ' : ''}{p.name}</button>
+                  {on[p.id] && <input className="rot-fly-home" value={home[p.id] ?? ''} maxLength={3} placeholder="From" aria-label={`${p.name} flies from`} onChange={(e) => setHome({ ...home, [p.id]: e.target.value.toUpperCase() })} />}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="row"><button className="btn primary" disabled={busy} onClick={save} data-testid="rot-fly-save">Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Adds someone to this month mid-month: a person already on an earlier schedule, or a new name. */
+function AddPersonForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
+  const inMonth = new Set((data.sheet?.groups ?? []).flatMap((g) => g.people));
+  const others = data.people.filter((p) => !inMonth.has(p.id));
+  const groupNames = [...new Set([...(data.sheet?.groups ?? []).map((g) => g.name), ...data.people.map((p) => p.group ?? '')])].filter(Boolean);
+  const [name, setName] = useState('');
+  const [group, setGroup] = useState(groupNames[0] ?? '');
+  const { busy, err, run } = useAction();
+  const known = data.people.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  async function add() {
+    if (await run(() => api.post(`/rotations/months/${data.month}/people`, { name: name.trim(), group: group || null }))) onSaved(`${name.trim()} added to ${monthName(data.month)}. Tap their days to fill them in.`);
+  }
+  return (
+    <Modal title={`Add to ${monthName(data.month)}`} onClose={onClose}>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        {others.length > 0 && <div className="chips">{others.map((p) => <button key={p.id} className={`chip ${known?.id === p.id ? 'on' : ''}`} onClick={() => { setName(p.name); if (p.group) setGroup(p.group); }}>{p.name}</button>)}</div>}
+        <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="First Last" data-testid="rot-add-name" /></label>
+        <label className="field"><span>Group</span><input list="rot-groups" value={group} onChange={(e) => setGroup(e.target.value)} data-testid="rot-add-group" />
+          <datalist id="rot-groups">{groupNames.map((g) => <option key={g} value={g} />)}</datalist></label>
+        <div className="row"><button className="btn primary" disabled={busy || name.trim().length < 2} onClick={add} data-testid="rot-add-save">Add</button><button className="btn" onClick={onClose}>Cancel</button></div>
       </div>
     </Modal>
   );
