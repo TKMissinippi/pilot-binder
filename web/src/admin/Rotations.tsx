@@ -52,7 +52,7 @@ export function Rotations() {
   const [view, setView] = useState<'flights' | 'schedule'>('flights');
   const [filter, setFilter] = useState<'todo' | 'booked' | 'all'>('todo');
   const [open, setOpen] = useState<Task | null>(null);
-  const [modal, setModal] = useState<'import' | 'settings' | null>(null);
+  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | null>(null);
   const [personOpen, setPersonOpen] = useState<Person | null>(null);
   const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -86,6 +86,7 @@ export function Rotations() {
         </Help></div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
+          {data.months.length > 0 && <button className="btn" onClick={() => setModal('itinerary')} data-testid="rot-itinerary">Upload itinerary</button>}
           <button className="btn primary" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
         </div>
       </div>
@@ -164,6 +165,7 @@ export function Rotations() {
       )}
       {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done} />}
       {modal === 'import' && <ImportForm onClose={() => setModal(null)} onDone={(msg, mo) => { setMonth(mo); done(msg); }} />}
+      {modal === 'itinerary' && <ItineraryForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'settings' && <SettingsForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {personOpen && <PersonForm data={data} person={personOpen} onClose={() => setPersonOpen(null)} onSaved={done} />}
       {dayOpen && <DayForm data={data} {...dayOpen} onClose={() => setDayOpen(null)} onSaved={done} />}
@@ -172,7 +174,8 @@ export function Rotations() {
 }
 
 function CodeChips({ codes, all }: { codes: string[]; all: Code[] }) {
-  return <span className="rot-codes">{codes.filter((c) => all.find((x) => x.code === c)?.kind !== 'extends').map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EEF0F3', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
+  const main = codes.filter((c) => all.find((x) => x.code === c)?.kind !== 'extends');
+  return <span className="rot-codes">{(main.length ? main : codes).map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EEF0F3', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
 }
 
 /** The month as the spreadsheet shows it, with a plane on each travel day: green booked, red to book. */
@@ -408,7 +411,7 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
           <label className="field" style={{ width: 170 }}><span>Dashboard looks ahead</span><select value={s.lookAheadDays} onChange={(e) => setS({ ...s, lookAheadDays: Number(e.target.value) })}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
         </div>
         <h3>Duty codes</h3>
-        <span className="small muted">Rotation days make a rotation. Extra days and standby join one when they're next to it. Other codes (training, vacation) are their own thing.</span>
+        <span className="small muted">Rotation, standby and extra days in a row make one rotation. Other codes (training, vacation) are not part of one.</span>
         <div className="rot-codes-edit">
           {s.codes.map((c, i) => (
             <div key={i} className="rot-code-row">
@@ -416,7 +419,7 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
               <input value={c.code} onChange={(e) => setCode(i, { code: e.target.value })} aria-label="Code" style={{ width: 80 }} />
               <input value={c.label} onChange={(e) => setCode(i, { label: e.target.value })} aria-label={`What ${c.code} means`} className="grow" />
               <div className="seg" role="group" aria-label={`What ${c.code} is`}>
-                {(['duty', 'extends', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Joins one' : 'Other'}</button>)}
+                {(['duty', 'extends', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Standby / extra' : 'Other'}</button>)}
               </div>
               <button className="btn small" aria-label={`Remove ${c.code}`} onClick={() => setS({ ...s, codes: s.codes.filter((_, j) => j !== i) })}>✕</button>
             </div>
@@ -472,6 +475,75 @@ function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; pe
         <span className="small muted">Tap a code for this day. Re-importing the month replaces changes made here.</span>
         <div className="chips">{data.settings.codes.filter((c) => c.code).map(chip)}</div>
         <div className="row">{code && <button className="btn" disabled={busy} onClick={() => set(null)}>Clear the day</button>}<button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+interface Proposal { personId: number | null; name: string | null; kind: 'in' | 'home'; day: string | null; rotation: { start: string; end: string; codes: string[] } | null; legs: Leg[]; confirmation: string | null; why: string }
+interface ReadBack { passenger: string | null; reference: string | null; legs: Leg[]; proposals: Proposal[]; fileName: string | null }
+
+/** A Melon itinerary (the calendar file, the PDF, or the email pasted in): its flights, matched to the person and
+ *  rotation, checked by the office before anything is saved. */
+function ItineraryForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
+  const [read, setRead] = useState<ReadBack | null>(null);
+  const [paste, setPaste] = useState('');
+  const [picks, setPicks] = useState<{ personId: number | null; day: string | null; on: boolean }[]>([]);
+  const { busy, err, run } = useAction();
+  const got = (r: ReadBack | undefined) => { if (r) { setRead(r); setPicks(r.proposals.map((p) => ({ personId: p.personId, day: p.day, on: !!p.personId && !!p.day }))); } };
+  async function upload(f: File) { const fd = new FormData(); fd.append('file', f); got(await run(() => api.upload<ReadBack>('/rotations/itinerary', fd))); }
+  const rotsOf = (personId: number | null, kind: 'in' | 'home') => data.rotations.filter((r) => r.personId === personId && !(kind === 'in' ? r.startsBefore : r.endsAfter));
+  const existing = (personId: number | null, kind: 'in' | 'home', day: string | null) => data.rotations.find((r) => r.personId === personId && (kind === 'in' ? r.start : r.end) === day)?.[kind === 'in' ? 'flyIn' : 'flyHome'].booking;
+  async function save() {
+    let n = 0;
+    for (const [i, p] of read!.proposals.entries()) {
+      const k = picks[i];
+      if (!k.on || !k.personId || !k.day) continue;
+      if (!(await run(() => api.put('/rotations/bookings', { personId: k.personId, kind: p.kind, day: k.day, status: 'booked', legs: p.legs, confirmation: p.confirmation, note: existing(k.personId, p.kind, k.day)?.note ?? null })))) return;
+      n++;
+    }
+    onSaved(`Saved ${n} booking${n === 1 ? '' : 's'} from the itinerary.`);
+  }
+  const people = data.people.filter((p) => p.booksFlights).concat(data.people.filter((p) => !p.booksFlights));
+  return (
+    <Modal title="Upload itinerary" onClose={onClose} wide>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        {!read ? (
+          <>
+            <label className="field"><span>Melon itinerary</span><input type="file" accept=".ics,.pdf,.eml,.txt,.html,text/calendar,application/pdf" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} data-testid="rot-itin-file" />
+              <span className="hint">The calendar file (.ics) or the PDF. Name the file after the traveller, as Melon does ("itinerary hunter.ics").</span></label>
+            <label className="field"><span>Or paste the itinerary email</span><textarea value={paste} onChange={(e) => setPaste(e.target.value)} /></label>
+            {paste.trim() && <div><button className="btn" disabled={busy} onClick={async () => got(await run(() => api.post<ReadBack>('/rotations/itinerary', { text: paste })))}>Read it</button></div>}
+          </>
+        ) : (
+          <>
+            <div className="small">{read.passenger ? <>For <b>{read.passenger}</b></> : 'No name in it'}{read.reference ? <> · Confirmation <b>{read.reference}</b></> : ''}{read.fileName ? <span className="muted"> · {read.fileName}</span> : ''}</div>
+            {read.proposals.map((p, i) => {
+              const k = picks[i];
+              const set = (x: Partial<typeof k>) => setPicks(picks.map((y, j) => (j === i ? { ...y, ...x } : y)));
+              const rots: { start: string; end: string; codes: string[] }[] = rotsOf(k.personId, p.kind);
+              // The rotation it was matched to can be in another month than the one on screen.
+              if (p.rotation && k.personId === p.personId && !rots.some((r) => r.start === p.rotation!.start)) rots.push(p.rotation);
+              const before = existing(k.personId, p.kind, k.day);
+              return (
+                <section key={i} className="rot-itin card" data-testid="rot-itin-part">
+                  <label className="check"><input type="checkbox" checked={k.on} onChange={(e) => set({ on: e.target.checked })} /> <b>Flight {p.kind === 'in' ? 'in' : 'home'}</b></label>
+                  <div className="small">{p.legs.map((l) => <div key={l.flight + l.date}>{l.flight} · {l.from} → {l.to} · {dayText(l.date)} {clock(l.departs)}{l.arrives ? ` → ${clock(l.arrives)}` : ''}</div>)}</div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <label className="field"><span>Who</span><select value={k.personId ?? ''} onChange={(e) => { const id = e.target.value ? Number(e.target.value) : null; set({ personId: id, day: null, on: false }); }} aria-label="Who">
+                      <option value="">Pick a person</option>{people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+                    <label className="field"><span>Rotation</span><select value={k.day ?? ''} onChange={(e) => set({ day: e.target.value || null, on: !!e.target.value })} aria-label="Rotation" disabled={!k.personId}>
+                      <option value="">Pick a rotation</option>{rots.map((r) => <option key={r.start} value={p.kind === 'in' ? r.start : r.end}>{dayText(r.start)} – {dayText(r.end)} ({r.codes.join(', ')})</option>)}</select></label>
+                  </div>
+                  {p.why && k.personId === p.personId && k.day === p.day && <span className="small" style={{ color: 'var(--warn)' }}>{p.why}</span>}
+                  {before && <span className="small muted">Replaces what was saved: {before.status === 'booked' ? before.legs.map((l) => l.flight).join(' + ') || 'a booking' : 'Not needed'}{before.confirmation ? ` (${before.confirmation})` : ''}.</span>}
+                </section>
+              );
+            })}
+            <div className="row"><button className="btn primary" disabled={busy || !picks.some((k) => k.on && k.personId && k.day)} onClick={save} data-testid="rot-itin-save">Save</button><button className="btn" onClick={() => setRead(null)}>Another file</button></div>
+          </>
+        )}
       </div>
     </Modal>
   );

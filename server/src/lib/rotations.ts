@@ -17,7 +17,7 @@ import { parse, iso } from '../rules/dates.js';
 
 // ---------- duty codes and settings ----------
 
-/** duty: a day of a rotation. extends: part of a rotation when it is next to one (extra days, standby). other: its own thing. */
+/** duty: a day of a rotation. extends: standby and extra days, a rotation too, on their own or joined to one. other: its own thing. */
 export const CodeSchema = z.object({
   code: z.string().trim().min(1).max(12),
   label: z.string().trim().max(60).default(''),
@@ -368,7 +368,7 @@ export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations:
     if (!run) run = { personId: d.person_id, start: d.day, end: d.day, codes: [], duty: false };
     run.end = d.day;
     if (!run.codes.includes(d.code)) run.codes.push(d.code);
-    if (k === 'duty') run.duty = true;
+    run.duty = true; // standby on its own is a rotation too: the captain is at base (Jan 2027: 13 days of STBY)
   }
   close();
   const strays = bookings.filter((b) => !used.has(b.id)).map((b) => ({ ...b, name: people.get(b.personId)?.name ?? '' }));

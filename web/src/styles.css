@@ -983,3 +983,5 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; }
   .rot-row .rot-codes { display: none; }
   .rot-grid .rot-name { min-width: 120px; }
 }
+.rot-itin { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.rot-itin .field { min-width: 200px; }

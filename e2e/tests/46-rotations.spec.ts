@@ -58,6 +58,18 @@ test('import a month, book a flight in, see what is left to book', async ({ brow
   await page.getByRole('button', { name: /^Booked/ }).click();
   await expect(page.getByTestId('rot-row').filter({ hasText: captain })).toContainText('AC 263 lands 9:45 AM');
 
+  // A Melon calendar file for the flight home fills it in, after a look.
+  const [y, mo] = month.split('-');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'SUMMARY:Flight AC264 to YYZ', `DTSTART:${y}${mo}19T170000Z`,
+    `DESCRIPTION:Flight: AC264\\nDeparture: YWG at Sat Jan 19 ${y} 11:00:00 GMT-0600\\nArrival: YYZ at Sat Jan 19 ${y} 14:40:00 GMT-0500\\nConfirmation: E2EHOM`, 'END:VEVENT', 'END:VCALENDAR']
+    .join('\r\n').replaceAll('Jan', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mo) - 1]);
+  await page.getByTestId('rot-itinerary').click();
+  await page.getByTestId('rot-itin-file').setInputFiles({ name: 'itinerary captain.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) });
+  await expect(page.getByTestId('rot-itin-part')).toContainText('AC 264');
+  await page.getByTestId('rot-itin-save').click();
+  await expect(page.getByText('Saved 1 booking from the itinerary.')).toBeVisible();
+  await expect(page.getByTestId('rot-row').filter({ hasText: captain }).filter({ hasText: 'home' })).toContainText('AC 264 leaves 11:00 AM');
+
   // The grid shows the month with the codes.
   await page.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(page.getByRole('button', { name: captain, exact: true })).toBeVisible();

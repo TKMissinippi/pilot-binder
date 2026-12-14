@@ -254,3 +254,89 @@ describe('sample rotations for the demo', () => {
     } finally { await s.close(); }
   });
 });
+
+describe('reading an itinerary', () => {
+  it('reads a typical agency email: passenger, reference, each flight', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const it = parseItinerary(`Your trip is confirmed
+Traveller: TREMBLAY/AVERY MR
+Booking reference: QX7P2L
+Saturday, December 5, 2026
+Air Canada 8571  Toronto (YYZ) 7:05 AM  →  Winnipeg (YWG) 8:55 AM  Economy
+Saturday, December 19, 2026
+AC 8572 Winnipeg (YWG) 10:10 AM  Toronto (YYZ) 1:45 PM`, '2026-12-01');
+    expect(it).toMatchObject({ passenger: 'Avery Tremblay', reference: 'QX7P2L' });
+    expect(it.legs).toEqual([
+      { flight: 'AC 8571', from: 'YYZ', to: 'YWG', date: '2026-12-05', departs: '07:05', arrives: '08:55' },
+      { flight: 'AC 8572', from: 'YWG', to: 'YYZ', date: '2026-12-19', departs: '10:10', arrives: '13:45' },
+    ]);
+  });
+
+  it('reads a PDF itinerary with connections and no year, and books both ends of the rotation', async () => {
+    const { PDFDocument, StandardFonts } = await import('pdf-lib');
+    const doc = await PDFDocument.create();
+    const f = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([612, 792]);
+    const rows = ['TRAVEL ITINERARY (sample)', 'Passenger Name: Casey Moreau', 'Record Locator: ZK4M9R',
+      'Date Flight From To Depart Arrive', '18Dec WS 3402 Vancouver (YVR) Calgary (YYC) 06:00 08:25', '18Dec WS 588 Calgary (YYC) Winnipeg (YWG) 09:30 12:40',
+      '03Jan WS 589 Winnipeg (YWG) Calgary (YYC) 14:00 15:20'];
+    rows.forEach((t, i) => page.drawText(t, { x: 40, y: 740 - i * 22, size: 11, font: f }));
+    const pdf = Buffer.from(await doc.save());
+    const r = await admin.upload('/api/rotations/itinerary', pdf, 'itinerary.pdf');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ passenger: 'Casey Moreau', reference: 'ZK4M9R' });
+    expect(r.body.legs.map((l: any) => `${l.flight} ${l.from}-${l.to} ${l.date} ${l.departs}-${l.arrives}`)).toEqual([
+      'WS 3402 YVR-YYC 2026-12-18 06:00-08:25', 'WS 588 YYC-YWG 2026-12-18 09:30-12:40', 'WS 589 YWG-YYC 2027-01-03 14:00-15:20']);
+    // In for the rotation starting Dec 19, home after the one ending Jan 2.
+    expect(r.body.proposals.map((p: any) => [p.name, p.kind, p.day, p.legs.length, p.confirmation])).toEqual([
+      ['Casey Moreau', 'in', '2026-12-19', 2, 'ZK4M9R'], ['Casey Moreau', 'home', '2027-01-02', 1, 'ZK4M9R']]);
+    // Nothing saved until the office saves it.
+    expect(t.db.prepare("SELECT COUNT(*) n FROM rotation_bookings WHERE confirmation = 'ZK4M9R'").get()).toEqual({ n: 0 });
+  });
+
+  it('says plainly when nothing is found, and lets the office pick the person', async () => {
+    expect((await admin.post('/api/rotations/itinerary', { text: 'Thank you for your payment.' })).body.error).toMatch(/No flights were found/);
+    const r = await admin.post('/api/rotations/itinerary', { text: 'Passenger: Someone Else\nFlight PD 2341 Toronto (YYZ) to Winnipeg (YWG) Dec 6, 2026 08:00 10:05' });
+    expect(r.body.proposals[0]).toMatchObject({ personId: null, kind: 'in', why: 'Pick who this is for.' });
+    const avery = await person('Avery Tremblay');
+    const again = await admin.post('/api/rotations/itinerary', { text: 'Passenger: Someone Else\nFlight PD 2341 Toronto (YYZ) to Winnipeg (YWG) Dec 6, 2026 08:00 10:05', personId: avery.id });
+    expect(again.body.proposals[0]).toMatchObject({ personId: avery.id, day: '2026-12-07' });
+  });
+});
+
+describe('reading a Melon calendar file', () => {
+  // Laid out exactly as Melon's (.ics, folded lines), with made-up flights and reference.
+  const ICS = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:adamgibbons/ics', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT', 'UID:a', 'SUMMARY:Flight WS539 to YYZ', 'DTSTART:20261219T105000Z', 'DTEND:20261219T165500Z',
+    'DESCRIPTION:Flight: WS539\\nDeparture: YWG at Sat Dec 19 2026 05:50:00 GMT-0', '\t500\\nArrival: YYZ at Sat Dec 19 2026 09:55:00 GMT-0500\\nConfirmation: SMPL', '\tQZ',
+    'LOCATION:YWG Airport', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:b', 'SUMMARY:Flight WS495 to YWG', 'DTSTART:20261231T130500Z', 'DTEND:20261231T185000Z',
+    'DESCRIPTION:Flight: WS495\\nDeparture: YYZ at Thu Dec 31 2026 06:05:00 GMT-0500\\nArrival: YWG at Thu Dec 31 2026 13:50:00 GMT-0500\\nConfirmation: SMPLQZ',
+    'LOCATION:YYZ Airport', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+
+  it('reads each flight and the confirmation, finds the traveller from the file name, and fits the rotations', async () => {
+    const r = await admin.upload('/api/rotations/itinerary', Buffer.from(ICS), 'itinerary avery.ics');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ passenger: 'avery', reference: 'SMPLQZ' });
+    expect(r.body.legs).toEqual([
+      { flight: 'WS 539', from: 'YWG', to: 'YYZ', date: '2026-12-19', departs: '05:50', arrives: '09:55' },
+      { flight: 'WS 495', from: 'YYZ', to: 'YWG', date: '2026-12-31', departs: '06:05', arrives: '13:50' },
+    ]);
+    // Home after the rotation ending Dec 18; in for one starting Jan 1 (none in January for Avery here).
+    expect(r.body.proposals.map((p: any) => [p.name, p.kind, p.day])).toEqual([['Avery Tremblay', 'home', '2026-12-18'], ['Avery Tremblay', 'in', null]]);
+  });
+});
+
+describe('standby', () => {
+  it('a run of standby alone is a rotation that needs flights', async () => {
+    const { loadRotations: lr } = await import('../src/lib/rotations.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 2, ['CAPTAINS (B-200 Medevac)', ['Robin Standby', run(7, 19, 'STBY')]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      expect(lr(s.db).rotations.map((r) => [r.start, r.end, r.flyIn.state])).toEqual([['2027-02-07', '2027-02-19', 'missing']]);
+    } finally { await s.close(); }
+  });
+});

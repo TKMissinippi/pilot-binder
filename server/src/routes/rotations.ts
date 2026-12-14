@@ -8,6 +8,7 @@ import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
   loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn,
 } from '../lib/rotations.js';
+import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
 import { SearchError, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -173,5 +174,32 @@ export async function rotationRoutes(app: FastifyInstance) {
       if (e instanceof SearchError) throw new HttpError(400, e.message);
       throw e;
     }
+  });
+
+  /** Reads a travel agency itinerary (PDF, or the email saved or pasted as text) and says which rotations its flights
+   *  are for. Nothing is saved: the office checks it, then saves each part as a booking. The itinerary isn't kept. */
+  app.post('/rotations/itinerary', async (req) => {
+    g.allow(req, 'rotations.manage');
+    let text: string; let personId: number | null = null; let fileName: string | null = null;
+    if (req.isMultipart()) {
+      const file = await req.file();
+      if (!file) throw new HttpError(400, 'No file was sent.');
+      fileName = file.filename;
+      const buf = await file.toBuffer();
+      if (buf.length > 10_000_000) throw new HttpError(400, 'That file is too big for an itinerary.');
+      try { text = await itineraryText(buf); } catch { throw new HttpError(400, 'The itinerary could not be read. Try the PDF, or paste the email text.'); }
+    } else {
+      const b = z.object({ text: z.string().max(200_000), personId: z.number().int().positive().nullable().default(null), fileName: z.string().max(200).nullable().default(null) }).parse(req.body);
+      fileName = b.fileName;
+      text = b.text.includes('<') && !/^\s*BEGIN:VCALENDAR/.test(b.text) ? (await import('../lib/itinerary.js')).emailText(b.text) : b.text;
+      personId = b.personId;
+    }
+    const it = parseItinerary(text, today());
+    // A calendar file names nobody inside: Melon names the file after the traveller.
+    if (!it.passenger && fileName) it.passenger = nameFromFile(fileName);
+    if (!it.legs.length) throw new HttpError(400, 'No flights were found in it. Check it is the itinerary, or fill the flight in by hand.');
+    const proposals = proposeBookings(db, it, personId);
+    g.log(req, 'rotations.itinerary_read', 'roster_person', proposals[0]?.personId ?? undefined, { passenger: it.passenger, reference: it.reference, flights: it.legs.map((l) => `${l.flight} ${l.from}-${l.to} ${l.date}`) });
+    return { passenger: it.passenger, reference: it.reference, legs: it.legs, proposals, text: it.text.slice(0, 20_000), fileName };
   });
 }
