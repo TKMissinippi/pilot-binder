@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate, usePath } from '../router';
-import { fmt, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
+import { CopyForIt, fmt, fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
 import { AeroCourses, type AeroItem, type Course, type Plan, type Suggestion } from './AeroCourses';
 import { CoursePill } from './Courses';
 import { KeepInStep } from './KeepInStep';
@@ -19,6 +19,7 @@ const STATE: Record<string, [string, string]> = {
   in_progress: ['In progress', 'b-on_file'], waiting_course: ['Needs a training item', 'b-due30'], waiting_person: ['Needs a pilot', 'b-due30'],
   failed: ['Trying again', 'b-expired'], filed: ['In the binder', 'b-current'], skipped: ['Left out', 'b-on_file'],
 };
+const AERO_ID_FOR_IT = 'Please add our AeroStudies API Access ID to PTR. On the Windows server, in PowerShell as administrator, in D:\\PilotBinder\\app\\deploy\\windows, run .\\pb.cmd aerostudies-key and paste the ID when asked (it stays hidden). I will send you the ID separately, not by email.';
 const SECTIONS = [
   { id: 'overview', label: 'Overview', about: 'What is working and what needs you' },
   { id: 'courses', label: 'Courses', about: 'Which course renews which binder item' },
@@ -26,7 +27,7 @@ const SECTIONS = [
   { id: 'step', label: 'Sync with AeroStudies', about: 'Accounts and licence dates, entered once' },
   { id: 'automatic', label: 'Automatic actions', about: 'What the binder does by itself' },
   { id: 'history', label: 'What came in', about: 'Finished courses and what happened' },
-  { id: 'connection', label: 'Connection', about: 'Status, tokens, technical details, disconnect' },
+  { id: 'connection', label: 'Connection', about: '' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 const NEEDS_YOU = ['waiting_course', 'waiting_person', 'failed'];
@@ -103,7 +104,7 @@ export function Integrations({ path }: { path: string }) {
   return (
     <div className={`settings aero${picked ? ' in-section' : ''}`}>
       <div className="aero-head set-head">
-        <div><h1>AeroStudies training</h1><div className="muted small">Courses pilots finish in AeroStudies come into their binders by themselves.</div></div>
+        <h1>AeroStudies training</h1>
         <HeadStatus c={c} busy={busy} sync={sync} />
       </div>
       <button className="btn link set-back" onClick={() => navigate('/integrations')}>‹ AeroStudies training</button>
@@ -118,7 +119,7 @@ export function Integrations({ path }: { path: string }) {
             const off = !usable(x.id);
             return (
               <button key={x.id} className={x.id === section.id ? 'on' : ''} disabled={off} aria-current={x.id === section.id ? 'page' : undefined} onClick={() => navigate(`/integrations/${x.id}`)}>
-                <span className="set-text"><b>{x.label}</b><span className={`small ${n ? `set-note ${n.tone}` : 'muted'}`}>{n ? n.text : off ? 'After AeroStudies is connected' : x.about}</span></span>
+                <span className="set-text"><b>{x.label}</b><span className={`small ${n ? `set-note ${n.tone}` : 'muted'}`}>{n ? n.text : off ? '' : x.about}</span></span>
                 {n && <span className={`dot ${n.tone}`} aria-hidden="true" />}
                 <span className="chev" aria-hidden="true">›</span>
               </button>
@@ -137,7 +138,6 @@ export function Integrations({ path }: { path: string }) {
           {section.id === 'connection' && <ConnectionPanel setup={setup} c={c} busy={busy} act={act} run={run} sync={sync} />}
         </div>
       </div>
-      <div className="tiny muted">To give a pilot a course, with a deadline and reminders, use <button className="btn link tiny" onClick={() => navigate('/courses')}>Online courses</button>.</div>
     </div>
   );
 }
@@ -169,7 +169,7 @@ function Overview({ data, needs, go }: { data: Data; needs: { tone: Tone; title:
     <>
       <section className="card set-card" aria-label="Needs you" data-testid="needs-you">
         <h2>Needs you {needs.length > 0 && <span className="badge b-expired" style={{ marginLeft: 6 }}>{needs.length}</span>}</h2>
-        {needs.length === 0 ? <div className="need-row none"><span className="dot ok" aria-hidden="true" /><span className="small">Nothing needs you. Finished courses are being filed by themselves.</span></div>
+        {needs.length === 0 ? <div className="need-row none"><span className="dot ok" aria-hidden="true" /><span className="small">All filed</span></div>
           : needs.map((n) => (
             <div key={n.testid} className="need-row" data-testid={`need-${n.testid}`}>
               <span className={`dot ${n.tone}`} aria-hidden="true" />
@@ -211,30 +211,26 @@ function SetupSteps({ setup, c, busy, act, run }: { setup: Setup; c: Connection 
   return (
     <section className="card set-card" aria-label="Connect AeroStudies">
       <h2>Connect AeroStudies</h2>
-      <Step n={1} s={state(hasId, !hasId)} title="Give the server your AeroStudies API Access ID">
+      <Step n={1} s={state(hasId, !hasId)} title="IT adds the AeroStudies ID">
         {hasId ? <span className="ok-text small">Done: the server has it. (It stays on the server: this page never shows it.)</span>
           : <div className="small col" style={{ gap: 4 }}>
-              <span>In Ascent, go to Utilities, then API Management. Turn on "Enable API access" and copy the API Access ID.</span>
-              <span>Then give it to IT to add to the server's secret settings. Don't paste it here or in an email.</span>
+              <div className="row" style={{ gap: 8 }}><CopyForIt text={AERO_ID_FOR_IT} /><span className="badge b-due30">Never paste it here</span>
+                <Help>In Ascent, go to Utilities, then API Management. Turn on "Enable API access" and copy the API Access ID. Then give it to IT to add to the server's secret settings. Don't paste it here or in an email.</Help></div>
               <details className="how"><summary>For IT</summary><span className="tiny muted">On the Windows server, in PowerShell as administrator, in <code>D:\PilotBinder\app\deploy\windows</code>: <code>.\pb.cmd aerostudies-key</code>, paste the ID (it stays hidden), press Enter. It is kept encrypted and PTR restarts by itself. Elsewhere, set <code>PB_AEROSTUDIES_API_ID</code> in the server's environment and restart.</span></details>
             </div>}
       </Step>
       <Step n={2} s={state(registered, hasId && !registered)} title="Register the binder with AeroStudies">
         {registered ? <span className="ok-text small">Done.</span>
-          : <><span className="small muted">The server introduces itself to AeroStudies with that ID. AeroStudies will send people back to <code>{setup.redirectUri}</code>.</span>
+          : <><details className="how"><summary>For IT</summary><span className="tiny muted">The server introduces itself to AeroStudies with that ID. AeroStudies will send people back to <code>{setup.redirectUri}</code>.</span></details>
               <div><button className="btn primary" disabled={busy || !hasId} onClick={() => act(() => api.post('/integrations/aerostudies/register'), 'Registered with AeroStudies. Now approve it.')}>Register</button></div></>}
       </Step>
       <Step n={3} s={state(false, registered)} title="Approve it in AeroStudies">
-        <span className="small muted">You sign in to AeroStudies as a Registrar and allow PTR to read training. You come back here when it is done.</span>
+        <span className="small muted">Sign in as a Registrar</span>
         <div><button className="btn primary" disabled={busy || !c} onClick={approve}>Approve in AeroStudies</button></div>
       </Step>
-      <Step n={4} s="later" title="Choose which course renews which binder item">
-        <span className="small muted">In Courses. The Training Master can fill most of it in for you.</span>
-      </Step>
-      <Step n={5} s="later" title="Match anyone whose e-mail is different in AeroStudies">
-        <span className="small muted">In People. Everyone else is matched by e-mail.</span>
-      </Step>
-      <div className="tiny muted" style={{ padding: '12px 20px 4px' }}>The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start the course or the office assigns one, and a course already started is reused. It changes people's accounts and documents in AeroStudies only from Sync with AeroStudies, after you have seen what will change.</div>
+      <Step n={4} s="later" title="Choose which course renews which binder item" />
+      <Step n={5} s="later" title="Match anyone whose e-mail is different in AeroStudies" />
+      <div className="tiny muted" style={{ padding: '12px 20px 4px' }}>What PTR changes in AeroStudies<Help>The binder reads training from AeroStudies. It assigns a course only when a pilot presses Start in AeroStudies or the office assigns one, and a course already started is reused. It changes people's accounts and documents in AeroStudies only from Sync with AeroStudies, after you have seen what will change.</Help></div>
     </section>
   );
 }
@@ -250,8 +246,7 @@ function People({ people, pilots, busy, act, q0 }: { people: Person[]; pilots: {
     .sort((a, b) => b.waiting - a.waiting);
   return (
     <section className="card col">
-      <h2>People</h2>
-      <div className="small muted">Everyone in your AeroStudies account. Most are matched to a pilot by e-mail. Choose the pilot for anyone the e-mail did not match: the binder reads training only for people matched to a pilot.</div>
+      <h2>People<Help>Everyone in your AeroStudies account. Most are matched to a pilot by e-mail. Choose the pilot for anyone the e-mail did not match: the binder reads training only for people matched to a pilot.</Help></h2>
       <div className="row between" style={{ flexWrap: 'wrap' }}>
         <div className="chips">
           {([['not', `Not matched (${unmatched.length})`], ['matched', `Matched (${matched.length})`], ['all', `Everyone (${people.length})`]] as ['not' | 'matched' | 'all', string][]).map(([k, label]) => (
@@ -286,13 +281,13 @@ function Automatic({ c, busy, act, renewalWindowDays }: { c: Connection; busy: b
     <>
       <section className="card set-card" aria-label="When a pilot finishes a course">
         <h2>When a pilot finishes a course</h2>
-        <label className="set-row"><span className="set-text"><b>File the certificate without a check</b><span className="small muted">Off (the usual): each certificate waits in the approval queue, sent in the pilot's name, until someone checks it. On: the AeroStudies certificate is the evidence, so the record goes straight into the binder.</span></span>
-          <input type="checkbox" role="switch" className="switch" aria-label="File the certificate without a check" checked={c.autoApprove} disabled={busy} onChange={(e) => save({ autoApprove: e.target.checked })} /></label>
+        <label className="set-row"><span className="set-text"><b>File without a second check</b>{c.autoApprove && <span className="badge b-due30" style={{ alignSelf: 'flex-start' }}>Skips approval</span>}</span>
+          <input type="checkbox" role="switch" className="switch" aria-label="File without a second check" checked={c.autoApprove} disabled={busy} onChange={(e) => save({ autoApprove: e.target.checked })} /></label>
       </section>
       <section className="card set-card" aria-label="When something is coming due">
         <h2>When something is coming due</h2>
-        <label className="set-row"><span className="set-text"><b>Assign the renewal course automatically</b><span className="small muted">When something a pilot holds comes within the renewal window or has expired, the next course in its plan is assigned to them in AeroStudies by itself, once, and shows in their app as started. Each assignment can use an AeroStudies token. A first-time course is always started by a person. If AeroStudies' own Auto Recurrent has already assigned the course, that one is used.</span></span>
-          <input type="checkbox" role="switch" className="switch" aria-label="Assign the renewal course automatically" checked={c.autoAssign} disabled={busy} onChange={(e) => save({ autoAssign: e.target.checked })} /></label>
+        <div className="set-row"><span className="set-text"><b>Assign renewal courses automatically<Help>When something a pilot holds comes within the renewal window or has expired, the next course in its plan is assigned to them in AeroStudies by itself, once, and shows in their app as started. Each assignment can use an AeroStudies token. A first-time course is always started by a person. If AeroStudies' own Auto Recurrent has already assigned the course, that one is used.</Help></b></span>
+          <input type="checkbox" role="switch" className="switch" aria-label="Assign renewal courses automatically" checked={c.autoAssign} disabled={busy} onChange={(e) => save({ autoAssign: e.target.checked })} /></div>
         <div className="set-row" style={{ cursor: 'default' }}><span className="set-text"><b>Renewal window</b><span className="small muted">How early a renewal course is assigned. Set in Admin settings, Training and reminders.</span></span>
           <button className="btn small" onClick={() => navigate('/settings/training')}>{renewalWindowDays ?? 90} days</button></div>
         <div className="set-row" style={{ cursor: 'default' }}><span className="set-text"><b>Deadlines and reminders</b><span className="small muted">Set for each course you assign, on Online courses.</span></span>
@@ -388,7 +383,7 @@ function ConnectionPanel({ setup, c, busy, act, run, sync }: { setup: Setup; c: 
       {c && (
         <section className="card col">
           <div className="row between" style={{ flexWrap: 'wrap' }}>
-            <span className="small muted">Disconnecting forgets the keys. Everything already filed stays in the binders.</span>
+            <span className="badge b-current">Records stay</span>
             {!confirmOff ? <button className="btn danger" disabled={busy} onClick={() => setConfirmOff(true)}>Disconnect AeroStudies</button>
               : <div className="row"><button className="btn danger" disabled={busy} onClick={async () => { await act(() => api.del('/integrations/aerostudies'), 'AeroStudies is disconnected.'); setConfirmOff(false); navigate('/integrations'); }}>Yes, disconnect</button><button className="btn" onClick={() => setConfirmOff(false)}>Cancel</button></div>}
           </div>

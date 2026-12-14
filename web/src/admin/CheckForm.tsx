@@ -218,9 +218,9 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     const r = await run(() => api.post<{ recordId: number | null; expiresOn?: string | null; final: boolean; waitingFor: string | null; approved?: boolean }>('/forms/submissions', { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo,
       ...(df ? {} : { completedOn }), ...(own ? {} : { result }), data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null,
       ...(imp ? { clientId: imp.clientId, filledAt: imp.filledAt, imported: true } : {}) }));
-    if (r && !r.final) { setDone(`Step 1 signed and locked. The form now waits for ${r.waitingFor}, who will find it under Forms to sign. It is filed in the binder when the last step is signed.`); return; }
+    if (r && !r.final) { setDone(`Signed. Now with ${r.waitingFor}.`); return; }
     if (r) setDone(r.recordId
-      ? `Signed and locked. The PDF is filed in the binder${itemName ? ` under ${itemName}` : ''}${r.expiresOn ? `, with a new expiry of ${fmt(r.expiresOn)}` : ''}. The record is waiting for a second person to approve it${onPage ? ', in the approval queue' : ''}.`
+      ? `Signed. Waiting for approval.${r.expiresOn ? ` New expiry ${fmt(r.expiresOn)}.` : ''}`
       : 'Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
 
@@ -243,7 +243,6 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       {impErr && <div className="flash err" role="alert" data-testid="import-error">{impErr}</div>}
       {imp && tpl && <div className="flash ok" data-testid="imported">
         Imported from {imp.name} (filled in {fmtTime(imp.filledAt)}). {imp.found ? `${imp.found === 1 ? '1 signature was' : `${imp.found} signatures were`} read from it.` : 'No signature was found in it: sign below or tap the signature box.'}{' '}
-        Check the answers{onPage ? ' on the page' : ''}, then press {onPage ? 'Validate' : 'Sign and file'}. Nothing is filed until then.
         {imp.newer && ' The form has a newer version since it was downloaded, so check every answer.'}
       </div>}
       <section className="card col">
@@ -252,16 +251,15 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
         {tpl && <>
           {!kit && !imp && <div className="row small" style={{ gap: 8 }}>
             <FillableDownload href={`/api/forms/templates/${tpl.id}/fillable?pilotId=${pilotId}${itemId ? `&itemId=${itemId}` : ''}`} name={`${tpl.name} - ${b.data.name}.pdf`} />
-            <span className="muted">A PDF of this form for {b.data.name}, ready to fill in and sign in Adobe Acrobat Reader or the Files app. On an iPad, choose Save to Files or Acrobat. Import it here when you're back.</span>
           </div>}
           <div className="split">
             {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
               {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
-            <label className="field"><span>Renews this binder item</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick one</option>
+            <label className="field"><span>Renews</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick one</option>
               {suggested.length > 0 && <optgroup label="Suggested for this form">{suggested.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup>}
               <optgroup label="All of this pilot's items">{items.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup></select>
               {tpl.item_id ? <span className="hint">Set on this form.</span> : suggested.length > 0 && !itemId ? (
-                <span className="hint" data-testid="item-suggestion">Suggested from the form's name:{' '}
+                <span className="hint" data-testid="item-suggestion">Suggested:{' '}
                   {suggested.map((i, n) => <span key={i.itemId}>{n > 0 && ' or '}<button type="button" className="btn link small" onClick={() => setItemId(i.itemId)}>{i.name}</button></span>)}
                 </span>) : null}
             </label>
@@ -299,7 +297,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
               <li>Renews: {itemName ?? <i>pick a binder item</i>}</li>
               {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
               {res === 'pass' && kit && <li>New expiry: worked out by the office when the form is sent</li>}
-              {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
+              {res === 'fail' && <li>Not passed · expiry stays</li>}
               {multi && <li>The last signature ({steps[steps.length - 1]}) also approves the record.</li>}
             </ul>
             {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
@@ -346,10 +344,10 @@ function FillableDownload({ href, name }: { href: string; name: string }) {
       await share(f);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
-  if (!touch) return <a className="btn small" data-testid="download-fillable" href={href} download>Download to fill in with no signal</a>;
+  if (!touch) return <a className="btn small" data-testid="download-fillable" href={href} download>Download PDF</a>;
   return <>
     {file ? <button type="button" className="btn small primary" onClick={() => void share(file)}>Save or open the PDF</button>
-      : <button type="button" className="btn small" data-testid="download-fillable" disabled={busy} onClick={() => void get()}>{busy ? 'Getting the form…' : 'Download to fill in with no signal'}</button>}
+      : <button type="button" className="btn small" data-testid="download-fillable" disabled={busy} onClick={() => void get()}>{busy ? 'Getting the form…' : 'Download PDF'}</button>}
     {err && <span role="alert" style={{ color: 'var(--bad)' }}>{err}</span>}
   </>;
 }
@@ -359,10 +357,9 @@ function ImportBar({ busy, onFile }: { busy: boolean; onFile: (f: File) => void 
   const id = useId();
   return (
     <div className="row small" style={{ gap: 8 }}>
-      <label htmlFor={id} className="btn small" aria-disabled={busy}>{busy ? 'Reading…' : 'Import a filled-in PDF'}</label>
+      <label htmlFor={id} className="btn small" aria-disabled={busy}>{busy ? 'Reading…' : 'Import PDF'}</label>
       <input id={id} type="file" accept="application/pdf,.pdf" aria-label="Import a filled-in PDF" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} disabled={busy}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-      <span className="muted">Filled in and signed with no signal on a form downloaded from here? Import it to check it and send it.</span>
     </div>
   );
 }

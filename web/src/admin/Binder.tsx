@@ -6,7 +6,7 @@ import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, Holds, OtherDocument, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
 import { effectiveIds } from '../tags';
 import { RemoveModal } from './Remove';
-import { fmt, fmtTime, daysText, Flash, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
+import { fmt, fmtTime, daysText, Flash, Help, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
 import type { Page } from '../../../pilot/src/scan/image';
@@ -35,7 +35,8 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
   const canEnter = p.can.enter;
   const canSign = p.can.sign;
   const given = p.tags.filter((t) => t.how === 'given');
-  const positions = p.tags.filter((t) => t.kind === 'combined').map((t) => t.how === 'given' ? `${t.name} (set directly)` : `${t.name} (from ${t.components.join(' + ')})`);
+  const positions = p.tags.filter((t) => t.kind === 'combined').map((t) => t.name);
+  const monthYear = (d: string) => `${fmt(d).split(' ')[0]} ${d.slice(0, 4)}`;
   const done = (msg: string) => { setModal(null); setFlash(msg); b.reload(); };
 
   return (
@@ -47,7 +48,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
           <span className="avatar" style={{ width: 56, height: 56, borderRadius: 28, fontSize: 19 }} aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span>
           <div className="col" style={{ gap: 4 }}>
             <h1>{p.name}</h1>
-            <div className="small muted">{positions.join(' and ') || 'No position yet'} · {p.licenceType}{p.status === 'offboarded' ? ` · Offboarded ${fmt(p.offboardedAt)}` : p.onboardedAt ? ` · Onboarded ${fmt(p.onboardedAt)}` : ''}</div>
+            <div className="small muted">{positions.join(' and ') || 'No position yet'} · {p.licenceType}{p.status === 'offboarded' ? ` · Offboarded ${fmt(p.offboardedAt)}` : p.onboardedAt ? ` · since ${monthYear(p.onboardedAt)}` : ''}</div>
             <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}{p.overall !== 'missing' && <StatusBadge s={p.overall} label={p.overall === 'current' ? 'All current' : undefined} />}</div>
             {p.progress.total > 0 && <div style={{ maxWidth: 420, marginTop: 4 }} data-testid="binder-progress"><ProgressBar p={p.progress} /></div>}
           </div>
@@ -76,7 +77,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
         </div>
       )}
       {reinstate.err && <div className="flash err">{reinstate.err}</div>}
-      {p.status === 'offboarded' && <div className="flash ok" style={{ background: 'var(--grey-bg)', color: '#3A4250' }}>This binder is frozen and kept read-only for audits.</div>}
+      {p.status === 'offboarded' && <div><span className="badge b-on_file">Archived · read only</span></div>}
 
       <div className="row between">
       <div className="chips" role="tablist">
@@ -186,7 +187,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
         </div>
       </nav>
       <section className="card grow" style={{ flex: '1 1 480px' }}>
-        <div className="row between"><h2>{cur.label}</h2>{cur.key !== 'other' && <label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Only what needs action</label>}</div>
+        <div className="row between"><h2>{cur.label}</h2>{cur.key !== 'other' && <label className="check small"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> To do only</label>}</div>
         {cur.progress && <div style={{ maxWidth: 360, margin: '8px 0 4px' }}><ProgressBar p={cur.progress} /></div>}
         {cur.key === 'other' && <OtherDocuments docs={b.other ?? []} />}
         {cur.key !== 'other' && shown.length === 0 && <p className="muted small">Everything in this section is current.</p>}
@@ -273,7 +274,7 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
         {isDoc && <label className="field"><span>Expiry printed on the document</span><input type="date" value={documentExpiry} onChange={(e) => setDocumentExpiry(e.target.value)} /></label>}
       </div>
       <div className="field">
-        <label htmlFor="record-file">Certificate or document <span className="hint">PDF or photo, up to 25 MB, or scan the paper with a camera</span></label>
+        <label htmlFor="record-file">Document</label>
         {pages.length ? (
           <div className="scan-pages">
             <ol aria-label="Scanned pages">
@@ -306,7 +307,7 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
       )}
       {canOverride && (
         <details>
-          <summary className="small">Set a different expiry (needs a reason)</summary>
+          <summary className="small">Different expiry</summary>
           <label className="check small" style={{ marginTop: 8 }}><input type="checkbox" checked={override.on} onChange={(e) => setOverride({ ...override, on: e.target.checked })} /> Override the calculated date</label>
           {override.on && <div className="split" style={{ marginTop: 8 }}>
             <label className="field"><span>Expiry</span><input type="date" value={override.date} onChange={(e) => setOverride({ ...override, date: e.target.value })} /></label>
@@ -326,7 +327,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
   const correctable = (r: Hist) => canCorrect && r.status === 'approved' && !h.data!.some((x) => x.status === 'pending' && x.replaces_id === r.id);
   return (
     <Modal title={`History: ${item.name}`} onClose={onClose} wide>
-      <div className="small muted">{item.why} · {item.by === 'pilot' ? 'The pilot sends this.' : 'Filed by the office or a training captain.'}</div>
+      <div className="small muted">{item.why.replace(/^Required because of /, 'For ')} · {item.by === 'pilot' ? 'Pilot sends' : 'Office files'}</div>
       {!h.data ? <Loading error={h.error} /> : h.data.length === 0 ? <p className="muted">Nothing recorded yet.</p> : (
         <table className="list">
           <thead><tr><th>Version</th><th>Completed</th><th>Expires</th><th>Status</th><th>Entered</th><th>Decided</th><th /></tr></thead>
@@ -375,7 +376,7 @@ function FailedCheckLine({ item, canSeeDocuments }: { item: BinderItem; canSeeDo
 function OtherDocuments({ docs }: { docs: OtherDocument[] }) {
   return (
     <>
-      <p className="small muted">Filed to this binder without a training record: letters, older paperwork, and checks not passed that were not tied to a binder item.</p>
+      <Help>Filed to this binder without a training record: letters, older paperwork, and checks not passed that were not tied to a binder item.</Help>
       <table className="list" data-testid="other-documents">
         <thead><tr><th>Document</th><th>Section</th><th>Filed</th><th /></tr></thead>
         <tbody>{docs.map((d) => (
@@ -469,13 +470,13 @@ function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given
       {preview && !ambiguous && (
         <div className="col" style={{ gap: 10 }} data-testid="switch-preview">
           {(preview.positionsBefore.join() !== preview.positionsAfter.join()) && <div className="small"><b>{preview.positionsBefore.join(' + ') || 'No position'}</b> → <b>{preview.positionsAfter.join(' + ') || 'No position'}</b></div>}
-          <div className="small" data-testid="stays">Stays required ({preview.stays.count}): {preview.stays.current} on file{preview.stays.attention ? `, ${preview.stays.attention} need attention` : ''}. Nothing changes on these.</div>
+          <div className="small" data-testid="stays" title={`${preview.stays.current} on file${preview.stays.attention ? `, ${preview.stays.attention} need attention` : ''}`}>Stays: {preview.stays.count}</div>
           <div className="split">
             <div><h3>New{preview.positionsAfter.length ? ` for ${preview.positionsAfter.join(' + ')}` : ''} ({preview.added.length}){onFile ? `, ${onFile} already on file` : ''}</h3>
               <ul className="small" style={{ paddingLeft: 18 }}>{preview.added.map((c) => <li key={c.itemId}>{c.itemName}: <span className={c.holds === 'none' || c.holds === 'expired' ? '' : 'muted'}>{HOLDS[c.holds]}{c.expiresOn && c.holds !== 'none' ? `, ${c.holds === 'expired' ? 'lapsed' : 'valid to'} ${fmt(c.expiresOn)}` : ''}</span></li>)}</ul></div>
             <div><h3>No longer required ({preview.archived.length})</h3>
               <ul className="small" style={{ paddingLeft: 18 }}>{preview.archived.map((c) => <li key={c.itemId}>{c.itemName}{c.hasRecord ? '' : <span className="muted"> (never done)</span>}</li>)}</ul>
-              {preview.archived.length > 0 && <div className="tiny muted">Kept in the binder under Archive. Nothing is deleted.</div>}</div>
+              {preview.archived.length > 0 && <span className="badge b-on_file">Kept in Archive</span>}</div>
           </div>
           {dropped.length > 0 && <div className="tiny muted">Still flying the {dropped.join(' and ')}? Keep that position until they stop: its training stops being tracked when you save.</div>}
           {preview.waiting.length > 0 && (

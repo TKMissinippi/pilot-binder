@@ -21,7 +21,7 @@ const row = (r: any): Omit<ValidityRule, 'items' | 'records' | 'sentence' | 'col
 });
 
 const FIXED_TEXT: Record<FixedRule, string> = {
-  medical: 'Set by the exam date, the pilot’s age and licence (CAR 404.04). Fixed by regulation.',
+  medical: 'CAR 404.04',
   document: 'Expires on the date printed on the document.',
   initial: 'Done once. It does not expire.',
   evidence: 'Kept on file. It has no date.',

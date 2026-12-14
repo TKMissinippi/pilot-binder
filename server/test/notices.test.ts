@@ -38,7 +38,7 @@ describe('approval notices', () => {
     const a = appNotices(admin);
     expect(a).toHaveLength(1);
     expect(a[0]).toMatchObject({ subject: '2 new items waiting for your approval', link: '/approvals' });
-    expect(a[0].body).toContain('Pat One: BE20 PPC (sent by Pat One)');
+    expect(a[0].body).toContain('Pat One: BE20 PPC');
     expect(appNotices(chief)).toHaveLength(1);
     expect(appNotices(tc550)).toHaveLength(0);
     expect(appNotices(p1.uid)).toHaveLength(0);
@@ -57,7 +57,7 @@ describe('approval notices', () => {
     const ad = await t.login('admin@x.ca');
     await ad.post(`/api/records/${a.body.recordId}/decide`, { approve: true });
     notices.sweepQueue();
-    expect(appNotices(chief)[0].subject).toBe('Waiting for your approval: Pat One: Medical certificate (sent by Pat One)');
+    expect(appNotices(chief)[0].subject).toBe('Waiting for your approval: Pat One: Medical certificate');
     expect(emails().filter((e) => e.subject.includes('Waiting'))).toEqual([]);
   });
 

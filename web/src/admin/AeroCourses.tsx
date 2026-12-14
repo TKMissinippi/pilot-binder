@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
+import { Help } from '../ui';
 import { CoursePill } from './Courses';
 
 export interface Course {
@@ -170,7 +171,7 @@ export function AeroCourses({ courses, plans, suggestions, items, busy, run, don
 
       <section className="card col">
         <div className="row between" style={{ flexWrap: 'wrap' }}>
-          <h2>Which course renews which item</h2>
+          <h2>Which course renews which item<Help>Each binder item has a course for the first time and a course for renewals. Often they are the same one. A pilot who has never held the item, or let it lapse past its validity rule, gets the first-time course.</Help></h2>
           <div className="row">
             <label className="btn small" style={{ cursor: busy ? 'default' : 'pointer' }}>
               Read the Training Master
@@ -179,7 +180,6 @@ export function AeroCourses({ courses, plans, suggestions, items, busy, run, don
             <button className="btn small primary" disabled={busy || !freeItems.length} onClick={() => { setOpen(null); setAdding(true); }}>+ Add a course to an item</button>
           </div>
         </div>
-        <div className="small muted">Each binder item has a course for the first time and a course for renewals. Often they are the same one. A pilot who has never held the item, or let it lapse past its validity rule, gets the first-time course.</div>
         {adding && (
           <div className="plan-card open">
             <label className="col" style={{ gap: 6 }}><b style={{ fontWeight: 600 }}>Which binder item?</b>

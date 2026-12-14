@@ -2,7 +2,7 @@ import { DocLink } from '../DocViewer';
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, Flash, Loading, useAction, useLoad, todayIso } from '../ui';
+import { fmt, fmtTime, Flash, Help, Loading, useAction, useLoad, todayIso } from '../ui';
 import type { Section, TrainingItem } from '../types';
 
 interface Batch {
@@ -114,13 +114,12 @@ function BatchList() {
 
   return (
     <>
-      <div><h1>Back-scan paper binders</h1><div className="muted small">Scan a whole paper binder as one PDF, then check and file each document.</div></div>
+      <h1>Back-scan paper binders</h1>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <div className="row" style={{ alignItems: 'stretch', gap: 20, flexWrap: 'wrap' }}>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
-          <h2>1. Print separator sheets</h2>
-          <p className="small muted" style={{ margin: 0 }}>A pilot sheet goes on top of the binder, a section sheet in front of each section (listing what that pilot needs in it), and a break sheet between two documents in the same section.</p>
+          <h2>1. Print separator sheets<Help>A pilot sheet goes on top of the binder, a section sheet in front of each section (listing what that pilot needs in it), and a break sheet between two documents in the same section.</Help></h2>
           <label className="field"><span>Pilot</span>
             <select value={sheetPilot} onChange={(e) => setSheetPilot(e.target.value)} aria-label="Pilot for the sheets">
               <option value="">Break sheets only</option>
@@ -132,15 +131,14 @@ function BatchList() {
           <div><DocLink className={`btn ${!sheetPilot && breaks === 0 ? 'disabled' : ''}`} href={sheetsHref} download aria-disabled={!sheetPilot && breaks === 0}>Download sheets (PDF)</DocLink></div>
         </section>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
-          <h2>2. Upload the scan</h2>
-          <p className="small muted" style={{ margin: 0 }}>One PDF, up to 300 MB. 200 to 300 dpi, greyscale or black and white. Double-sided pages: scan both sides in one pass (the copier's 2-sided setting), with one-sided pages mixed in. Blank backs are left out, staple marks and punched holes and all; turn off the copier's own blank-page skipping.</p>
-          <label className="field"><span>Pilot, if the scan has no pilot sheet</span>
+          <h2>2. Upload the scan<Help label="Copier settings">200 to 300 dpi, greyscale or black and white. Double-sided pages: scan both sides in one pass (the copier's 2-sided setting), with one-sided pages mixed in. Blank backs are left out, staple marks and punched holes and all; turn off the copier's own blank-page skipping.</Help></h2>
+          <label className="field"><span>Pilot</span>
             <select value={uploadPilot} onChange={(e) => setUploadPilot(e.target.value)} aria-label="Pilot for the scan">
-              <option value="">From the pilot sheet in the scan</option>
+              <option value="">From the pilot sheet</option>
               {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          <label className="field"><span>Scanned binder (PDF)</span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
+          <label className="field"><span>Scan <span className="hint">PDF, up to 300 MB · 2-sided</span></span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
           {busy && <div className="small muted">Uploading and checking…</div>}
         </section>
       </div>
@@ -163,7 +161,7 @@ function BatchList() {
             ))}</tbody>
           </table>
         )}
-        {list.data && !list.data.reading && <p className="small muted">Reading scans is not running on this server, so new scans wait until it is.</p>}
+        {list.data && !list.data.reading && <p className="small muted">Scans are waiting. Ask IT.</p>}
       </section>
     </>
   );
@@ -256,7 +254,7 @@ function BatchPage({ id }: { id: number }) {
           {canEdit && !parts.some((p) => p.state !== 'proposed') && <> <button className="btn small" disabled={busy} onClick={async () => { const ok = await run(() => api.put(`/backscan/${id}/pairing`, { confirmed: false })); if (ok) d.reload(); }}>Check the pairs again</button></>}
         </p>
       )}
-      {canEdit && proposed.length > 0 && <p className="small muted">Check each document against the paper, correct the split if needed, then file it. Filed records wait in the approval queue with the dates filled in, and count once approved (by someone else, unless Access levels let you approve your own entries). They are marked as from the paper binder.</p>}
+      {canEdit && proposed.length > 0 && <p className="small muted">Check each document, then file it. <span className="badge b-due30">Needs approval</span></p>}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
           // Keyed by its pages (see below).
@@ -362,7 +360,6 @@ function PartCard(props: {
       </div>
       {s && (s.item || s.expiry || s.issued || s.pilot) && (
         <div className="read-from small">
-          <div className="muted">Read from the document and filled in below, marked Suggested. Check them against the paper and change anything that is wrong.</div>
           {s.pilot && <div>Name on it: <b>{s.pilot.name}</b></div>}
           {s.item && <div>Looks like: <b>{s.item.name}</b>{!s.item.sure && <span className="muted">{s.otherSection ? ` (kept in another section than the section sheet's, so not picked for you)` : ' (a guess from one word on the page: check it)'}</span>}{s.item.noLongerRequired && <span className="muted"> (no longer required for this pilot: files as history, kept on file)</span>}</div>}
           {s.expiry && <div>Expiry printed: <b>{fmt(s.expiry.date)}</b> <span className="muted">from “{s.expiry.line}”</span></div>}
@@ -450,8 +447,7 @@ function Pairing({ detail, onChanged, flash, setFlash }: { detail: Detail; onCha
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <section className="card col" aria-label="Pairing">
-        <h2 style={{ margin: 0 }}>Check the fronts and backs</h2>
-        <p className="small muted" style={{ margin: 0 }}>Each row is one sheet of paper: its front, then its back. Nothing is split into documents until you say the pairs are right. Blank backs and the backs of separator sheets are left out (shown faded), and can be put back later.</p>
+        <h2 style={{ margin: 0 }}>Check the fronts and backs<Help>Each row is one sheet of paper: its front, then its back. Nothing is split into documents until you say the pairs are right. Blank backs and the backs of separator sheets are left out (shown faded), and can be put back later.</Help></h2>
         <div className="small"><b>{F}</b> front{F === 1 ? '' : 's'} and <b>{B}</b> back{B === 1 ? '' : 's'} · {dropped} back{dropped === 1 ? '' : 's'} left out as blank</div>
         {F !== B && (
           <div className="flash warn" role="alert">

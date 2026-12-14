@@ -43,9 +43,6 @@ export function Notices({ onRead }: { onRead: () => void }) {
         {tabBtn('approvals', 'Approvals and forms', approvals)}
         {tabBtn('reminders', 'Expiry reminders and alerts', reminders)}
       </div>
-      <p className="muted">{tab === 'approvals'
-        ? 'New items in the approval queue, check forms waiting for your signature, and whether what you sent in was approved or sent back.'
-        : 'Items coming due for the pilots you look after, and alerts about the server.'}</p>
       {!shown.length ? <p className="muted">Nothing yet.</p> : (
         <ul className="notice-list" data-testid="notices">
           {shown.map((n) => (

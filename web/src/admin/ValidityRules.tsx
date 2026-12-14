@@ -28,17 +28,16 @@ export function ValidityRules() {
   return (
     <>
       <div className="row between">
-        <div><h1>Validity rules</h1><div className="muted small">How long each licence, certificate or training item lasts. Pick a rule to see it, test it on a date, or change it.</div></div>
+        <h1>Validity rules</h1>
         <button className="btn primary" onClick={() => setSelId('new')}>New company rule</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       <div className="row" style={{ alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
         <section className="card col" style={{ flex: '1 1 240px', maxWidth: 320, gap: 2 }}>
-          <div className="tiny muted" style={{ padding: '4px 10px' }}>Fixed (used, not changed)</div>
+          <div className="tiny muted" style={{ padding: '4px 10px' }}>Fixed</div>
           {fixed.map(pick)}
           <div className="tiny muted" style={{ padding: '12px 10px 4px' }}>Company rules</div>
           {company.map(pick)}
-          <div className="tiny muted" style={{ padding: '8px 10px' }}>The number is how many items use the rule.</div>
         </section>
         <RulePanel key={selId === 'new' ? 'new' : sel?.id} rule={selId === 'new' ? null : sel ?? null} all={rules.data}
           onSaved={(m, id) => { setFlash(m); rules.reload(); if (id) setSelId(id); }} />
@@ -106,7 +105,7 @@ function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: Val
       {confirm && rule && (
         <Modal title="Change a rule in use" onClose={() => setConfirm(false)}>
           <p className="small" style={{ margin: 0 }}>"{rule.name}" is used by <b>{rule.items} {rule.items === 1 ? 'item' : 'items'}</b> and <b>{rule.records} approved {rule.records === 1 ? 'record' : 'records'}</b>. Approved records keep their dates. New records use the changed rule.</p>
-          <label className="check small"><input type="checkbox" checked={recalc} onChange={(e) => setRecalc(e.target.checked)} /> Also work out each pilot's current date again, and queue any that change in the approval queue for someone to approve</label>
+          <label className="check small"><input type="checkbox" checked={recalc} onChange={(e) => setRecalc(e.target.checked)} /> Also update current records (needs approval)</label>
           <div className="row"><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save rule'}</button><button className="btn" onClick={() => setConfirm(false)}>Cancel</button></div>
         </Modal>
       )}

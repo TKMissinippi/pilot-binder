@@ -40,7 +40,7 @@ export const RULES: Rule[] = [
       { value: 'own', label: 'Their own step', says: 'Signs the candidate step of a form about them, in the pilot app.' },
       { value: 'sign', label: 'Fill and sign', says: 'Can fill and sign the check-form steps given to them, for the pilots they see.' }],
     roles: { admin: fixed('sign', ADMIN_WHY), chief_pilot: { def: 'sign', choices: ['no', 'sign'] }, training_captain: { def: 'sign', choices: ['no', 'sign'] }, pilot: fixed('own'), auditor: fixed('no', 'Fixed. An auditor only reads.') } },
-  { key: 'profileApprove', area: 'Approving', label: 'Profile changes (date of birth)',
+  { key: 'profileApprove', area: 'Approving', label: 'Date of birth changes',
     options: [
       { value: 'no', label: 'Cannot approve', says: "Cannot approve a pilot's change to their date of birth." },
       { value: 'yes', label: 'Can approve', says: "Can approve a pilot's change to their date of birth." }],
@@ -52,13 +52,13 @@ export const RULES: Rule[] = [
       { value: 'fleet', label: 'Pilots on their aircraft', says: 'Sees pilots who fly an aircraft they are a training captain on.' },
       { value: 'all', label: 'Everyone', says: "Sees every pilot's binder." }],
     roles: { admin: fixed('all', ADMIN_WHY), chief_pilot: fixed('all', 'Fixed. A chief pilot sees every pilot.'), training_captain: fixed('fleet', 'Fixed. Set by the aircraft on each training captain (Users and access).'), pilot: fixed('own', PERSONAL_WHY), auditor: fixed('all', 'Fixed. An auditor reads every binder, until their end date.') } },
-  { key: 'personalDocs', area: 'Binders and documents', label: 'Medicals, passports, personal documents',
+  { key: 'personalDocs', area: 'Binders and documents', label: 'Personal documents',
     options: [
       { value: 'no', label: 'Never', says: "Never opens anyone else's medical, passport or other personal document." },
       { value: 'own', label: 'Their own', says: 'Opens their own personal documents only.' },
       { value: 'yes', label: 'Can open', says: 'Can open personal documents for the pilots they see.' }],
     roles: { admin: fixed('yes', ADMIN_WHY), chief_pilot: fixed('yes', 'Fixed. A chief pilot is responsible for medicals and licences.'), training_captain: fixed('no', PERSONAL_WHY), pilot: fixed('own', PERSONAL_WHY), auditor: fixed('yes', 'Fixed. An auditor reads every binder, until their end date.') } },
-  { key: 'enterRecords', area: 'Binders and documents', label: 'Enter records and file documents',
+  { key: 'enterRecords', area: 'Binders and documents', label: 'Enter records',
     options: [
       { value: 'no', label: 'No', says: 'Cannot enter records or file documents for pilots.' },
       { value: 'own', label: 'Their own documents', says: 'Sends in their own documents, which someone else approves.' },
@@ -83,17 +83,17 @@ export const RULES: Rule[] = [
       { value: 'full', label: 'View and change', says: 'Sees profiles in full and can change them.' }],
     roles: { admin: fixed('full', ADMIN_WHY), chief_pilot: { def: 'masked', choices: ['no', 'masked'] }, training_captain: fixed('no', PERSONAL_WHY), pilot: fixed('own', PERSONAL_WHY), auditor: fixed('no', PERSONAL_WHY) } },
 
-  { key: 'onboard', area: 'Running the binder', label: 'Onboard and offboard pilots',
+  { key: 'onboard', area: 'Running the binder', label: 'Add and remove pilots',
     options: [
       { value: 'no', label: 'No', says: 'Cannot add, offboard or reinstate pilots.' },
       { value: 'yes', label: 'Yes', says: 'Can onboard new pilots, and offboard or reinstate them.' }],
     roles: { admin: fixed('yes', ADMIN_WHY), chief_pilot: { def: 'no', choices: ['no', 'yes'] }, training_captain: fixed('no'), pilot: fixed('no'), auditor: fixed('no', 'Fixed. An auditor only reads.') } },
-  { key: 'manage', area: 'Running the binder', label: 'Tags, training items and reminders',
+  { key: 'manage', area: 'Running the binder', label: 'Training setup',
     options: [
       { value: 'no', label: 'Admin only', says: 'Cannot change tags, training rules or reminders.' },
       { value: 'yes', label: 'Yes', says: 'Can change tags, training rules and reminders.' }],
     roles: { admin: fixed('yes', ADMIN_WHY), chief_pilot: fixed('no', 'Fixed. These decide what every pilot needs, so only an admin changes them.'), training_captain: fixed('no', 'Fixed. These decide what every pilot needs, so only an admin changes them.'), pilot: fixed('no'), auditor: fixed('no', 'Fixed. An auditor only reads.') } },
-  { key: 'users', area: 'Running the binder', label: 'Users, access levels and settings',
+  { key: 'users', area: 'Running the binder', label: 'Users and settings',
     options: [
       { value: 'no', label: 'Admin only', says: 'Cannot change who has access or how the binder is set up.' },
       { value: 'yes', label: 'Yes', says: 'Can change who has access, these access levels, and the settings.' }],

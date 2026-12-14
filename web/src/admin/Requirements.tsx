@@ -2,7 +2,7 @@
 // items it requires on the right, review who is affected, save. Every save re-syncs pilots; nothing is ever deleted.
 import { useMemo, useState } from 'react';
 import { api } from '../api';
-import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
+import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
 export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[] }
 interface Item { id: number; name: string; sectionNum: string; sectionName: string; active: boolean; essential: boolean; lasts: string; pilots: number; any: number[]; all: number[]; who: string }
@@ -95,7 +95,7 @@ export function Requirements() {
   return (
     <>
       <div className="row between">
-        <div><h1>What each tag requires</h1><div className="muted small">Choose a tag, tick what it requires, then review who is affected before saving. Records are never deleted.</div></div>
+        <h1>What each tag requires</h1>
         <button className="btn" onClick={() => setCopyOpen(true)}>Copy from another tag…</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -119,8 +119,8 @@ export function Requirements() {
         </nav>
         <section className="card col" style={{ gap: 10 }}>
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <div><h2 style={{ margin: 0 }} data-testid="scope-title">{scope.label} requires {req.length} items</h2>
-              <div className="small muted">{scope.kind === 'extra' ? `Ticking an item makes it required for anyone with ${scope.label} as well. Nobody who already needs it loses it.` : `Ticks here apply to ${scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}.`}</div></div>
+            <div><h2 style={{ margin: 0 }} data-testid="scope-title">{scope.label} · {req.length} items</h2>
+              <div className="small muted">{scope.kind === 'extra' ? `Ticking an item makes it required for anyone with ${scope.label} as well. Nobody who already needs it loses it.` : <span title={scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}>Applies to {scope.positions.length === 1 ? data.scopes.find((s) => s.tagId === scope.positions[0])?.label : `all ${scope.positions.length} positions`}</span>}</div></div>
             <div className="row" role="group" aria-label="Show">
               {(['required', 'not', 'all'] as const).map((k) => <button key={k} className={`btn small ${show === k ? 'primary' : ''}`} onClick={() => setShow(k)}>{k === 'required' ? `Required (${req.length})` : k === 'not' ? `Not required (${data.items.length - req.length})` : `All ${data.items.length}`}</button>)}
             </div>
@@ -140,7 +140,7 @@ export function Requirements() {
                       <td><input type="checkbox" aria-label={`${scope.label} requires ${i.name}`} checked={ticked(scope, c)} disabled={!!ex} onChange={() => setEdits(new Map(edits).set(i.id, toggled(scope, c, allPositions)))} /></td>
                       <td>{i.name}{!i.active && <span className="muted"> · turned off</span>}
                         {ex && <div className="tiny muted">Only for {i.who}. Change it in Licences, certificates and training.</div>}
-                        {partly(i) && <div className="tiny muted">Some of these positions already need it. Ticking adds the rest.</div>}</td>
+                        {partly(i) && <div className="tiny muted">Partly ticked</div>}</td>
                       <td>{i.lasts}</td>
                       <td>{changed ? <i>changed, not saved</i> : i.who}</td>
                       <td>{i.pilots}</td>
@@ -202,7 +202,7 @@ export function ReviewItems({ r }: { r: Review }) {
           {it.nobodyAfter && <div className="tiny" style={{ color: 'var(--warn)' }}>Nobody will need this item after this change.</div>}
         </div>
       ))}
-      <div className="flash">Nothing is deleted. Items no longer required move to each pilot's Archive with their records and documents. Items added show what is already on file. This is written to the audit log.{!r.autoSync && ' Auto-sync is off: binders change when you press Sync training now.'}</div>
+      <div className="flash"><b>Nothing is deleted</b><Help>Items no longer required move to each pilot's Archive with their records and documents. Items added show what is already on file. This is written to the audit log.</Help>{!r.autoSync && ' · Binders change when you press Sync training now.'}</div>
     </>
   );
 }

@@ -48,8 +48,8 @@ export function WhoCan() {
   return (
     <>
       <div className="row between no-print-gap">
-        <div><h1>Who can do what</h1><div className="muted small">Everyone with an account and what their access lets them do, as of {fmt(new Date().toISOString().slice(0, 10))}. Change a person on Users and access, or what an access can do on Access levels.</div></div>
-        <div className="row no-print"><button className="btn" onClick={csv}>Download CSV</button><button className="btn" onClick={() => window.print()}>Print</button></div>
+        <div><h1>Who can do what</h1><div className="muted small">As of {fmt(new Date().toISOString().slice(0, 10))}</div></div>
+        <div className="row no-print"><button className="btn" onClick={csv}>Download</button><button className="btn" onClick={() => window.print()}>Print</button></div>
       </div>
       <section className="card row no-print" style={{ flexWrap: 'wrap' }}>
         <label className="field grow" style={{ maxWidth: 300 }}><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
@@ -69,10 +69,8 @@ export function WhoCan() {
         </div>
         {offCount > 0 && <label className="row small" style={{ gap: 6, alignSelf: 'end', minHeight: 44 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />Show turned-off and ended accounts ({offCount})</label>}
       </section>
-      <div className="card small no-print" aria-live="polite" data-testid="cell-note" style={{ padding: '10px 14px' }}>
-        {picked
-          ? <><b>{picked.person}</b> · {picked.rule}: <b>{picked.cell?.label ?? 'No'}</b>. {picked.cell?.from ? <>{picked.cell.says} <span className="muted">Given by {ROLE_LABEL[picked.cell.from]} access.</span></> : 'No access.'}</>
-          : <span className="muted">Tap a cell to see what it means and which access gives it.</span>}
+      <div className={picked ? 'card small no-print' : 'sr-only'} aria-live="polite" data-testid="cell-note" style={picked ? { padding: '10px 14px' } : undefined}>
+        {picked && <><b>{picked.person}</b> · {picked.rule}: <b>{picked.cell?.label ?? 'No'}</b>. {picked.cell?.from ? <>{picked.cell.says} <span className="muted">Given by {ROLE_LABEL[picked.cell.from]} access.</span></> : 'No access.'}</>}
       </div>
       <section className="card who-can" style={{ padding: 0 }}>
         <div className="who-can-scroll">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, type Notice } from '../api';
 import { disablePush, enablePush, pushState, syncPush, PUSH_TEXT, type PushState } from '../push';
-import { Header, Loading, errText, fmtWhen, useLoad } from '../ui';
+import { Header, Loading, errText, fmtShort, useLoad } from '../ui';
 import { navigate } from '../router';
 
 export function AlertsScreen({ onRead }: { onRead: () => void }) {
@@ -20,7 +20,7 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
     try {
       await syncPush(); // re-registers this phone first if the server had lost it
       const r = await api.post<{ sent: number }>('/my/push/test');
-      setMsg(r.sent ? 'Test sent. It should appear on this phone in a few seconds.' : 'This phone could not be reached. Switch notifications off and on again, then send another test.');
+      setMsg(r.sent ? 'Test sent' : 'This phone could not be reached. Switch notifications off and on again, then send another test.');
     } catch (e) {
       setMsg(e instanceof ApiError && e.status === 429 ? 'You have sent several tests in a row. Wait a few minutes, then try again.' : errText(e));
     } finally { setBusy(false); }
@@ -62,7 +62,7 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
         {unread > 0 && <button className="btn link" onClick={readAll}>Mark all read</button>}
       </div>
       {!list.data ? <Loading error={list.error} onRetry={list.reload} /> : !list.data.length ? (
-        <p className="muted center">No messages yet. You will get one here before anything expires, and when something you sent is approved or sent back.</p>
+        <p className="muted center">No messages</p>
       ) : (
         <ul className="list notices">
           {list.data.map((n) => (
@@ -70,7 +70,7 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
               <button className="notice" onClick={() => open(n)}>
                 <span className="row-title">{!n.read_at && <i className="dot" aria-label="Unread" />}{n.subject}</span>
                 <span className="notice-body">{n.body}</span>
-                <span className="row-sub">{fmtWhen(n.created_at)}{n.link ? ' · Open ›' : ''}</span>
+                <span className="row-sub">{fmtShort(n.created_at)}{n.link ? ' · Open ›' : ''}</span>
               </button>
             </li>
           ))}

@@ -12,7 +12,7 @@ test('the go-live checklist says what is missing and records what was done outsi
   // The test install has staff two-step off: it says so in plain words, with a button (not pressed here, as the
   // other tests sign staff in without an authenticator).
   const twoStep = page.locator('[data-item="two-step"]');
-  await expect(twoStep).toContainText('Off. Staff sign in with a password only.');
+  await expect(twoStep.locator('.small').first()).toHaveText('Off');
   await expect(twoStep.getByRole('button', { name: 'Turn it on' })).toBeVisible();
   // IT items carry a message to send them.
   const scan = page.locator('[data-item="virus-scan"]');

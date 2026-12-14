@@ -28,7 +28,7 @@ test('filling a check form on an iPad: nothing runs off the card, and each grade
   const p = (await api.get<any[]>('/pilots')).find((x) => x.name === 'Alex Gauthier')!;
   await page.goto(`/pilots/${p.id}/check`);
   await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'PPC / PCC' });
-  const item = page.getByRole('combobox', { name: 'Renews this binder item' });
+  const item = page.getByRole('combobox', { name: 'Renews' });
   await expect(item).toBeVisible();
   const card = (await page.locator('section.card').first().boundingBox())!;
   const box = (await item.boundingBox())!;

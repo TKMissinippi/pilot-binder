@@ -32,7 +32,7 @@ test('an admin sees who can do what, filters it, downloads it and jumps to a per
   await expect(table.getByRole('columnheader', { name: 'Records other people entered' })).toBeVisible();
   await page.screenshot({ path: shot('3-approving-only') });
 
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download CSV' }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).click()]);
   const csv = fs.readFileSync((await dl.path())!, 'utf8');
   expect(csv.split('\r\n')[0]).toContain('Approving: Records other people entered');
   expect(csv).toContain(CHIEF);

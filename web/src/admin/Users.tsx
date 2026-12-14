@@ -23,36 +23,36 @@ export type LevelOf = (role: Role, key: string) => string | undefined;
 export function accessSummary(roles: Role[], fleets: string[], levelOf: LevelOf = () => undefined): { can: string[]; cannot: string[] } {
   const has = (r: Role) => roles.includes(r);
   const can: string[] = []; const cannot: string[] = [];
-  if (has('auditor')) return { can: ['Read every binder and its documents and export audit packs, until the end date.'], cannot: ['Change anything.', "See pilots' personal profile details."] };
+  if (has('auditor')) return { can: ['Read every binder · Audit packs · Until the end date'], cannot: ['Change anything', 'Personal details'] };
   // Approving without a second person: admin access approves its own entries and records about the admin unless
   // the Access levels say otherwise; a chief pilot may be set to approve their own entries; nobody else may.
   const ownEntries = (has('admin') && (levelOf('admin', 'approveOwn') ?? 'yes') === 'yes') || (has('chief_pilot') && (levelOf('chief_pilot', 'approveOwn') ?? 'no') === 'yes');
   const aboutSelf = has('admin') && (levelOf('admin', 'approveSelf') ?? 'yes') === 'yes';
-  if (has('admin')) can.push('Everything: every binder and document, users, settings, tags, training and reminders.');
+  if (has('admin')) can.push('Everything');
   else if (has('chief_pilot')) {
-    can.push("See every pilot's binder, medicals and passports included.", "Enter records and approve other people's.");
-    cannot.push('Change users, settings, tags or training rules.');
+    can.push('Every binder, personal documents too', "Enter records · Approve other people's");
+    cannot.push('Users, settings, tags, training rules');
   }
   if (has('training_captain')) {
     const on = fleets.length ? `the ${list(fleets)}` : 'the aircraft you choose';
-    if (has('admin') || has('chief_pilot')) can.push(`Gets the training captain's reminders and check-form steps for ${on}.`);
+    if (has('admin') || has('chief_pilot')) can.push(`Training captain reminders and check forms for ${on}`);
     else {
-      can.push(`See and enter training and checks for pilots flying ${on}.`, 'Fill and sign check forms for them, and approve records other people entered for them.');
-      cannot.push("Open anyone else's medical, passport or other personal document.", 'See pilots who fly only other aircraft.');
+      can.push(`Training and checks for pilots flying ${on}`, "Sign their check forms · Approve other people's entries");
+      cannot.push("Open anyone else's medical, passport or personal documents", 'Pilots on other aircraft');
     }
   }
   if (has('pilot')) {
-    can.push('See their own binder and send in their own documents from the pilot app.');
+    can.push('Own binder · Send documents');
     if (!has('admin') && !has('chief_pilot')) {
-      if (!has('training_captain')) cannot.push("See anyone else's binder.");
-      cannot.push('Open the documents the office files about them (checks and flight training): they see the status and dates.');
+      if (!has('training_captain')) cannot.push('Other binders');
+      cannot.push('Office-filed documents');
     }
   }
-  if (ownEntries && aboutSelf) can.push('Approve what they entered or sent in themselves, their own records included. The audit log and audit pack mark each one.');
-  else if (ownEntries) can.push('Approve records they entered themselves. The audit log and audit pack mark each one.');
-  if (!ownEntries && !aboutSelf) cannot.push('Approve their own records, or anything they entered themselves.');
-  else if (!ownEntries) cannot.push('Approve anything they entered themselves.');
-  else if (!aboutSelf) cannot.push('Approve their own records (their medical, check rides and other documents in their binder).');
+  if (ownEntries && aboutSelf) can.push('Approve what they entered or sent in themselves (marked in the audit pack)');
+  else if (ownEntries) can.push('Approve own entries (marked in the audit pack)');
+  if (!ownEntries && !aboutSelf) cannot.push('Approve own records or entries');
+  else if (!ownEntries) cannot.push('Approve own entries');
+  else if (!aboutSelf) cannot.push('Approve own records');
   return { can, cannot };
 }
 
@@ -83,7 +83,7 @@ export function Users({ me }: { me: Me }) {
   const editing = u.data.find((x) => x.id === open);
   return (
     <>
-      <div className="row between"><div><h1>Users and access</h1><div className="muted small">Choose a person to change their access. A change signs them out at once and is kept in the audit log.</div></div>
+      <div className="row between"><h1>Users and access</h1>
         <button className="btn primary" onClick={() => setInviting(true)}>Invite staff or auditor</button></div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       <section className="card row">
@@ -137,7 +137,6 @@ function AccessPicker({ roles, fleets, allFleets, hasBinder, lockAdmin, name, on
             title={r === 'admin' && lockAdmin ? 'You cannot remove your own admin access' : undefined} onClick={() => toggle(r)}>{ROLE_LABEL[r]}</button>
         ))}
       </div>
-      {hasBinder && <div className="tiny muted">Pilot comes with their binder and stays on.</div>}
       {tc && (
         <div className="access-sub">
           <div className="small" style={{ fontWeight: 600 }}>Training Captain on which aircraft?</div>
@@ -210,7 +209,7 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
             <label className="field"><span>Access ends</span><input type="date" value={ends} onChange={(e) => setEnds(e.target.value)} /></label>
             <button className="btn primary" disabled={busy || !ends || ends === u.access_expires_at?.slice(0, 10)} onClick={() => act(`${u.name}'s access now ends ${fmtDate(ends)}.`, () => api.patch(`/users/${u.id}`, { accessExpiresAt: ends }))}>Save end date</button>
           </div>
-          <div className="tiny muted">Auditor access only reads and always has an end date, so it is not combined with other access.</div>
+          <div className="tiny muted">Read only · needs an end date</div>
         </>
       ) : (
         <>
@@ -237,7 +236,7 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
                 onClick={() => act(`${u.name} now signs in with ${newEmail.trim().toLowerCase()}.${self ? '' : ` ${first} was signed out and signs in again with the new email.`}`, () => api.post(`/users/${u.id}/email`, { email: newEmail.trim() }))}>Save email</button>
               <button className="btn" onClick={() => setNewEmail(null)}>Cancel</button>
             </div>
-            <div className="tiny muted">Their password, two-step, binder and history stay as they are. Both addresses get a notice. A Microsoft sign-in links again at the new address, and AeroStudies matches them by the new address at the next sync.</div>
+            <div className="tiny muted">Everything else stays. Both addresses are told.</div>
           </div>
         )}
         <div className="row" style={{ gap: 6 }}>
@@ -249,7 +248,6 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
           {!self && <button className="btn small danger" disabled={busy || changed} onClick={() => setRemoving(true)} data-testid="remove-person">{archived ? 'Permanently delete…' : 'Remove…'}</button>}
         </div>
         {changed && <div className="tiny muted">Save or cancel the access change first.</div>}
-        {hasBinder && <div className="tiny muted">Archiving a pilot offboards them: their binder is kept read-only for audits.</div>}
       </div>
       {removing && <RemoveModal kind="user" id={u.id} name={u.name} isAdmin={me.roles.includes('admin')}
         archive={archived ? null : hasBinder ? { pilotId: u.pilot_id! } : { userId: u.id }}
@@ -290,7 +288,7 @@ function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => 
             <div className="access-box cannot"><b>Cannot</b>{accessSummary(['auditor'], []).cannot.map((s) => <div key={s}>{s}</div>)}</div>
           </>
         )}
-      <p className="small muted" style={{ margin: 0 }}>Pilots are added from the Library with Onboard pilot, so their binder is made at the same time. A pilot who becomes a training captain or chief pilot is given that here afterwards.</p>
+      <div className="small"><button className="btn link small" onClick={() => navigate('/library')}>Adding a pilot? Use Onboard pilot</button></div>
       <div className="row"><button className="btn primary" disabled={busy || !ready} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );

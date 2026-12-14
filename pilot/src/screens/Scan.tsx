@@ -100,10 +100,9 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
         <Header title="Sent" />
         <div className="done">
           <div className="done-mark" aria-hidden="true">✓</div>
-          <h2>Sent for approval</h2>
-          <p><b>{result.item}</b> is now in the approval queue at the office.</p>
-          {result.expiresOn && <p>Once approved, it will be current until <b>{fmt(result.expiresOn)}</b>.</p>}
-          <p className="muted small">You will see it marked "waiting for approval" on your status screen until then.</p>
+          <h2>Sent. Waiting for approval.</h2>
+          <p><b>{result.item}</b></p>
+          {result.expiresOn && <p>Then current until <b>{fmt(result.expiresOn)}</b></p>}
           <button className="btn primary block big" onClick={() => navigate('/')}>Back to my status</button>
           {/* A new document starts with nothing chosen: keeping the last item would make it easy to send a WHMIS
               certificate as the CPR course just sent. */}
@@ -124,7 +123,7 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
       {!pages.length ? (
         <div className="scan-empty">
           <div className="scan-illus" aria-hidden="true">▭</div>
-          <p>Take a photo of each page. The app finds the edges, straightens the page and puts all pages into one PDF.</p>
+          <p>A photo of each page</p>
         </div>
       ) : (
         <>
@@ -147,7 +146,7 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
       <div className="col gap">
         <button className="btn primary block big" onClick={() => { setNotice(null); setStep('camera'); }}>{pages.length ? 'Add another page' : 'Open camera'}</button>
         <button className="btn block" onClick={() => pickPhotos.current?.click()}>Choose photos</button>
-        {!pages.length && <button className="btn block" onClick={() => pickPdf.current?.click()}>Send a PDF file instead</button>}
+        {!pages.length && <button className="btn block" onClick={() => pickPdf.current?.click()}>Choose a PDF</button>}
         {pages.length > 0 && <button className="btn primary block big" onClick={() => setStep('send')}>Next: choose what this is</button>}
       </div>
       <input ref={pickPhotos} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }} data-testid="pick-photos" />
@@ -223,7 +222,7 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   return (
     <div className="screen">
       <Header title="Send for approval" back={sending ? undefined : onBack} />
-      <p className="muted small">{pdfFile ? `PDF file: ${pdfFile.name}` : `${pages.length} page${pages.length === 1 ? '' : 's'} will be sent as one PDF.`}</p>
+      <p className="muted small">{pdfFile ? `PDF file: ${pdfFile.name}` : `${pages.length} page${pages.length === 1 ? '' : 's'}`}</p>
       <label className="field">
         <span>What is this document?</span>
         <select value={itemId} onChange={(e) => { const v = e.target.value ? Number(e.target.value) : ''; setItemId(v); onItem(v || null); }} disabled={sending} data-testid="item-select">
@@ -234,7 +233,7 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
             </optgroup>
           ))}
         </select>
-        <span className="hint">{items.length ? 'Only things you send are listed. The office files your checks and company training.' : 'Nothing in your binder is sent from the phone. Ask the office.'}</span>
+        <span className="hint">{items.length ? '' : 'Nothing to send from the phone. Ask the office.'}</span>
       </label>
       {item && df && (
         <label className="field">
@@ -243,17 +242,16 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
           {df.hint && <span className="hint">{df.hint}</span>}
         </label>
       )}
-      {item && (
+      {item && (date || item.rule === 'evidence') && (
         <div className="preview" aria-live="polite">
-          {!date && item.rule !== 'evidence' ? <span className="muted">Enter the date from the document to see the new expiry.</span>
-            : previewErr ? <span className="err-text">{previewErr}</span>
+          {previewErr ? <span className="err-text">{previewErr}</span>
             : !preview ? <span className="muted">Working out the new date…</span>
             : preview.expiresOn ? <>Once approved, current until <b data-testid="preview-date">{fmt(preview.expiresOn)}</b></>
             : <span className="muted">{preview.steps?.[0] ?? 'No expiry date for this item.'}</span>}
         </div>
       )}
       <label className="field">
-        <span>Note for the office (optional)</span>
+        <span>Note (optional)</span>
         <textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} disabled={sending} placeholder="Anything they should know" />
       </label>
       {err && <div className="flash err" role="alert">{err}</div>}
@@ -283,7 +281,7 @@ function uploadWithProgress(url: string, form: FormData, onProgress: (f: number)
       if (x.status >= 200 && x.status < 300) resolve(data);
       else reject(new Error(data?.error ?? `Sending failed (${x.status}).`));
     };
-    x.onerror = () => reject(new Error(navigator.onLine === false ? 'No signal. Your pages are saved on this phone: send again when you have signal.' : 'Could not reach the server. Your pages are saved on this phone: try again in a moment.'));
+    x.onerror = () => reject(new Error(navigator.onLine === false ? 'No signal. Saved on this phone.' : 'Could not reach the server. Your pages are saved on this phone: try again in a moment.'));
     x.send(form);
   });
 }

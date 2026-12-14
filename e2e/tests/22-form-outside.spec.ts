@@ -40,12 +40,12 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   const s2 = steps.getByRole('group', { name: 'Step 2' });
   await s2.getByRole('textbox').fill('Pilot acknowledgement');
   await s2.getByLabel('The candidate (signs in the pilot app)').check();
-  await expect(s2).toContainText('signs this step from their own app');
+  await expect(s2).toContainText('The pilot signs');
   await steps.getByRole('button', { name: 'Add a step' }).click();
   const s3 = steps.getByRole('group', { name: 'Step 3' });
   await s3.getByRole('textbox').fill('Inspector');
   await s3.getByLabel('An outside person, by invitation').check();
-  await expect(s3).toContainText('one-time link');
+  await expect(s3).toContainText('Outside signer (by email link)');
   await admin.page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
@@ -66,7 +66,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await sign(tc.page, 'Examiner signature');
   await sign(tc.page, 'Candidate signature');
   await tc.page.getByRole('button', { name: 'Sign and send to Pilot acknowledgement' }).click();
-  await expect(tc.page.locator('.flash.ok')).toContainText('now waits for Pilot acknowledgement');
+  await expect(tc.page.locator('.flash.ok')).toContainText('Now with Pilot acknowledgement');
 
   // The pilot, on their phone: Forms to sign, read it, sign.
   const pilot = await pageAs(browser, pilotEmail(9));
@@ -98,7 +98,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await tc.page.getByLabel(/Their email/).fill('jo@inspect.example');
   await sign(tc.page, "Outside person's signature");
   await tc.page.getByRole('button', { name: 'Sign and file' }).click();
-  await expect(tc.page.locator('.flash.ok')).toContainText('The record is waiting for a second person to approve it.');
+  await expect(tc.page.locator('.flash.ok')).toContainText('Signed. Waiting for approval.');
 
   // Filed, pending approval; the note names all three signers.
   const rec = (await admin.api.get<any[]>(`/pilots/${pid}/items/${item.itemId}/history`)).find((r) => r.note?.startsWith(name))!;

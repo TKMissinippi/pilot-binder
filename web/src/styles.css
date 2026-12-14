@@ -819,3 +819,15 @@ details.fold > summary .btn { white-space: nowrap; }
   html { zoom: 1.3; }
   body, .shell, .setup-page, .setup-shell, .center-page { min-height: calc(100vh / 1.3); } .nav, .setup-steps { height: calc(100vh / 1.3); }
 }
+
+/* A "?" beside a heading: the how-to opens under it, the page stays labels only. */
+.help-q { display: inline-block; position: relative; margin-left: 6px; vertical-align: middle; font-weight: 400; }
+.help-q > summary { list-style: none; cursor: pointer; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line, #D0D5DD); color: var(--muted, #667085);
+  font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; user-select: none; }
+.help-q > summary::-webkit-details-marker { display: none; }
+.help-q[open] > summary { background: #EEF4FF; border-color: #84ADFF; color: #1D4ED8; }
+.help-q .help-pop { position: absolute; z-index: 40; top: 26px; left: -8px; width: min(360px, 80vw); background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(16,24,40,.14); padding: 10px 12px; color: var(--ink); white-space: normal; text-transform: none; letter-spacing: normal; }
+.health-ok > summary { cursor: pointer; list-style: none; }
+.health-ok > summary::-webkit-details-marker { display: none; }
+@media (pointer: coarse) { .hide-touch { display: none !important; } }

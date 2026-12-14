@@ -46,7 +46,7 @@ function Inbox() {
       <h1>Forms to sign</h1>
       <section className="card col">
         <h2>Waiting for you ({q.data.toSign.length})</h2>
-        {q.data.toSign.length ? table(q.data.toSign, 'Waiting for you', true) : <p className="small muted">Nothing to sign. Forms with more than one sign-off step show here when it is your turn.</p>}
+        {q.data.toSign.length ? table(q.data.toSign, 'Waiting for you', true) : <p className="small muted">Nothing to sign</p>}
       </section>
       {q.data.waiting.length > 0 && (
         <section className="card col">
@@ -106,8 +106,8 @@ function SignStep({ me, id }: { me: Me; id: number }) {
     const mine = Object.fromEntries(fields.filter((f) => (f.step ?? 0) === step && f.type !== 'signature').map((f) => [f.key, data[f.key]]));
     const r = await run(() => api.post<{ final: boolean; waitingFor: string | null; recordId: number | null; expiresOn: string | null; approved?: boolean }>(`/forms/submissions/${id}/sign`, { step, data: mine, signature: sig, candidateSignature: cand, ...(outsideHere ? { outsider: { name: out.name.trim(), email: out.email.trim() } } : {}) }));
     if (!r) return;
-    if (!r.final) setDone(`Signed. The form now waits for ${r.waitingFor}.`);
-    else if (r.recordId) setDone(`Signed and locked. The PDF is filed in ${sub!.pilot}'s binder${r.expiresOn ? ` with a new expiry of ${fmt(r.expiresOn)}` : ''}. ${r.approved ? 'Your countersignature approved the record.' : 'The record is waiting for a second person to approve it.'}`);
+    if (!r.final) setDone(`Signed. Now with ${r.waitingFor}.`);
+    else if (r.recordId) setDone(`${r.approved ? 'Signed and approved.' : 'Signed. Waiting for approval.'}${r.expiresOn ? ` New expiry ${fmt(r.expiresOn)}.` : ''}`);
     else setDone('Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
   async function sendBack() {
@@ -157,7 +157,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
               <li>Date of the check: {date ? fmt(date) : <i>not filled in yet</i>}{df && <> (from “{df.label}”)</>}</li>
               <li>Result: {res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf ? <> (from “{rf.label}”)</> : own && <> (from the form's own boxes)</>}</li>
               {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
-              {res === 'fail' && <li>Not passed: the form is filed, the expiry does not change.</li>}
+              {res === 'fail' && <li>Not passed · expiry stays</li>}
               {res === 'pass' && sub.steps.length > 1 && (sub.outside
                 ? <li>An outside signature does not approve the record: it waits in the approval queue for a second person.</li>
                 : <li>Your signature also approves the record.</li>)}

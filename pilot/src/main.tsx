@@ -107,7 +107,7 @@ function App() {
     screen = (
       <div className="split">
         <div className="split-list">{statusScreen(id ?? undefined)}</div>
-        <div className="split-detail">{id ? <ItemScreen binder={binder} itemId={id} sent={sent ?? []} embedded /> : <div className="split-empty">Choose an item to see its dates and details.</div>}</div>
+        <div className="split-detail">{id ? <ItemScreen binder={binder} itemId={id} sent={sent ?? []} embedded /> : <div className="split-empty" />}</div>
       </div>
     );
   } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} sent={sent ?? []} />;

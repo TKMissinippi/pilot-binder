@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { Flash, Loading, fmtTime, useAction, useLoad } from '../ui';
+import { Flash, Help, Loading, fmtTime, useAction, useLoad } from '../ui';
 
 interface LItem { id: number; name: string; kind: string | null; pilots: number }
 interface LSection { id: number; num: string; name: string; items: LItem[] }
@@ -63,10 +63,7 @@ export function BinderLayout() {
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="row between">
-        <div>
-          <h1>Binder layout</h1>
-          <div className="muted small">The order of the sections, and of the licences, certificates and training in each. One layout for every pilot's binder: the list view, the flip-through view, the phone app, separator sheets and the audit pack.</div>
-        </div>
+        <h1>Binder layout</h1>
         <button className="btn" onClick={() => navigate('/training')}>Licences, certificates and training</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
@@ -75,7 +72,7 @@ export function BinderLayout() {
         <div className="small">
           {L.custom ? <><b>Company order.</b> </> : <><b>Training Master order</b> (sections by number, items by name). </>}
           {L.last && <span className="muted">Last {L.last.action === 'binder.layout_reset' ? 'reset' : 'changed'} by {L.last.by}, {fmtTime(L.last.at).replace(/\.$/, '')}. </span>}
-          <span className="muted">Section numbers stay as they are, so separator sheets and records still match. Only the order changes: nobody's requirements or records do.</span>
+          <Help>One layout for every pilot's binder: the list view, the flip-through view, the phone app, separator sheets and the audit pack. Section numbers stay as they are, so separator sheets and records still match. Only the order changes: nobody's requirements or records do. Drag a row by its grip, or use the arrows. With the grip selected, the arrow keys move it too.</Help>
         </div>
         {L.custom && !confirmReset && <button className="btn small" onClick={() => setConfirmReset(true)}>Back to the Training Master order…</button>}
         {confirmReset && (
@@ -86,7 +83,6 @@ export function BinderLayout() {
           </div>
         )}
       </section>
-      <p className="small muted" style={{ margin: 0 }}>Drag a row by its grip <span aria-hidden="true">⠿</span>, or use the arrows. With the grip selected, the arrow keys move it too.</p>
       <div aria-live="polite" className="sr-only">{said}</div>
 
       <div className="layout-panes">
@@ -128,17 +124,16 @@ export function BinderLayout() {
                 }}
               />
             )}
-            <p className="tiny muted" style={{ marginTop: 12 }}>A new item, or one moved here from another section, goes after these until you place it.</p>
           </section>
         )}
       </div>
 
       {dirty && (
         <div className="layout-save card row between" role="region" aria-label="Unsaved layout">
-          <span className="small"><b>Not saved yet.</b> Saving changes the order in every pilot's binder.</span>
+          <span className="small"><b>Not saved yet</b></span>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn" disabled={act.busy} onClick={() => { setDraft(L.sections); setSaid('Changes undone.'); }}>Undo changes</button>
-            <button className="btn primary" disabled={act.busy} onClick={save} data-testid="layout-save">{act.busy ? 'Saving…' : 'Save layout'}</button>
+            <button className="btn primary" disabled={act.busy} onClick={save} data-testid="layout-save">{act.busy ? 'Saving…' : 'Save for all binders'}</button>
           </div>
         </div>
       )}

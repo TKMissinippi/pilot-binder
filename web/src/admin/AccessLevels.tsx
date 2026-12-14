@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, type Role } from '../api';
-import { Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
+import { Flash, Help, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
 
 interface Option { value: string; label: string; says: string }
 interface Rule { key: string; area: string; label: string; options: Option[]; byRole: Record<Role, { value: string; def: string; choices: string[]; why: string | null }> }
@@ -33,15 +33,14 @@ export function AccessLevels() {
   const group = (builtIn: boolean) => roles.filter((r) => BUILT_IN.includes(r.role) === builtIn);
   return (
     <>
-      <div><h1>Access levels</h1><div className="muted small">What each kind of access can do. Choose one, set its levels, then save. Rules with a shield are fixed to protect personal documents. Who holds which access is set on Users and access.</div></div>
+      <h1>Access levels<Help>What each kind of access can do. Choose one, set its levels, then save. Rules with a shield are fixed to protect personal documents. Who holds which access is set on Users and access.</Help></h1>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       <div className="levels">
         <nav className="card levels-roles" aria-label="Kinds of access">
-          {([[true, 'Built in', 'Mostly fixed.'], [false, 'Yours to set', 'Change these to suit how you work.']] as [boolean, string, string][]).map(([b, title, sub]) => (
+          {([[true, 'Built in'], [false, 'Yours to set']] as [boolean, string][]).map(([b, title]) => (
             <div key={title}>
               <div className="tiny muted" style={{ fontWeight: 700, padding: '8px 10px 0' }}>{title}</div>
-              <div className="tiny muted" style={{ padding: '0 10px 4px' }}>{sub}</div>
               {group(b).map((r) => (
                 <button key={r.role} type="button" className={r.role === role ? 'on' : ''} aria-current={r.role === role ? 'true' : undefined} onClick={() => pick(r.role)}>
                   <span>{ROLE_LABEL[r.role]}</span><span className="tiny">{b && <span aria-hidden="true">🛡 </span>}{people(r.people)}</span>
@@ -64,11 +63,10 @@ export function AccessLevels() {
                     <label className="field" key={r.key} data-rule={r.key}>
                       <span className="small">{r.label}</span>
                       {fixed
-                        ? <div className="level-fixed"><span>{labelOf(r, value)}</span><span aria-hidden="true">🛡</span></div>
-                        : <select className={value !== mine.value ? 'changed' : ''} value={value} onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })}>
+                        ? <div className="level-fixed" title={mine.why ?? undefined}><span>{labelOf(r, value)}</span><span className="badge b-on_file">Fixed</span></div>
+                        : <select className={value !== mine.value ? 'changed' : ''} title={says} value={value} onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })}>
                           {r.options.filter((o) => mine.choices.includes(o.value)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                         </select>}
-                      <span className={`tiny ${fixed ? 'warn-text' : 'muted'}`} style={{ fontWeight: 400 }}>{fixed ? mine.why : says}</span>
                     </label>
                   );
                 })}
@@ -78,7 +76,7 @@ export function AccessLevels() {
           <section className="card row">
             <button className="btn primary" disabled={busy || !changed.length} onClick={() => setConfirm(true)}>Save {ROLE_LABEL[role]}</button>
             <button className="btn" disabled={!changed.length} onClick={() => setDraft({})}>Undo changes</button>
-            <span className="small muted">{changed.length ? `${changed.length} ${changed.length === 1 ? 'change' : 'changes'} not saved yet.` : info.choices ? 'Nothing changed.' : `Everything is fixed for ${ROLE_LABEL[role]}.`}</span>
+            <span className="small muted">{changed.length ? `${changed.length} ${changed.length === 1 ? 'change' : 'changes'} not saved yet.` : info.choices ? '' : `Everything is fixed for ${ROLE_LABEL[role]}.`}</span>
           </section>
         </div>
       </div>

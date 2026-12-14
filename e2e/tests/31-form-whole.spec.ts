@@ -166,7 +166,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   await tc.page.getByRole('dialog').getByRole('button', { name: 'Keep it' }).click();
 
   await tc.page.getByRole('button', { name: 'Validate', exact: true }).click();
-  await expect(tc.page.locator('.flash.ok')).toContainText('Signed and locked.', { timeout: 30_000 });
+  await expect(tc.page.locator('.flash.ok')).toContainText('Signed', { timeout: 30_000 });
   const sub = (await tc.api.get<any[]>(`/pilots/${pid}/forms`)).find((x) => x.template === name)!;
   const filed = (await admin.api.get(`/forms/submissions/${sub.id}`)).data;
   expect(filed).toMatchObject({ [key('p1_r1_s1')]: '3', [key('p6_r20_s5')]: 'B1', [pic.key]: false, [sic.key]: true, [sig.key]: true, [pasted.key]: true, [key('trainee_signature')]: false });

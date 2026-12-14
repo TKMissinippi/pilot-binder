@@ -76,7 +76,7 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
   await expect(page.getByRole('alert')).toHaveText("This form needs Alex Gauthier's signature too.");
   await sign(page, 'Candidate signature');
   await page.getByRole('button', { name: 'Sign and file' }).click();
-  await expect(page.locator('.flash.ok')).toContainText(`Signed and locked. The PDF is filed in the binder under ${item.name}, with a new expiry of ${fmt(expected)}.`);
+  await expect(page.locator('.flash.ok')).toContainText(`Signed. Waiting for approval. New expiry ${fmt(expected)}.`);
 
   // The record waits for someone else, with the right date, expiry and the locked PDF.
   const chief = await signIn(CHIEF);

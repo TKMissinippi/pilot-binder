@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, Flash, Loading, Modal, todayIso, useAction, useLoad } from '../ui';
+import { fmt, Flash, Help, Loading, Modal, todayIso, useAction, useLoad } from '../ui';
 
 interface Assigned {
   id: number; pilotId: number; pilot: string; itemId: number; item: string; course: string; percent: number; assignedOn: string; byOffice: boolean;
@@ -85,12 +85,12 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
   return (
     <>
       <div className="row between">
-        <div><h1>Online courses</h1><div className="muted small">Who has an AeroStudies course to do, and when it is due.</div></div>
+        <h1>Online courses</h1>
         <button className="btn primary" disabled={!connected || !linked.length} onClick={() => setAssign({ itemId: null })}>Assign a course</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      {!connected && <div className="flash warn"><span>{d.data.status === 'needs_reauth' ? 'AeroStudies needs to be approved again before courses can be assigned.' : 'AeroStudies is not connected yet, so courses cannot be assigned from here.'}</span><button className="btn small" onClick={() => navigate('/integrations')}>AeroStudies training</button></div>}
+      {!connected && <div className="flash warn"><span>{d.data.status === 'needs_reauth' ? 'AeroStudies needs to be approved again before courses can be assigned.' : "AeroStudies isn't connected"}</span><button className="btn small" onClick={() => navigate('/integrations')}>AeroStudies training</button></div>}
       {connected && !linked.length && <div className="flash warn"><span>No binder item has an AeroStudies course yet. Link the courses first.</span><button className="btn small" onClick={() => navigate('/integrations/courses')}>Link courses</button></div>}
       <div className="seg" style={{ alignSelf: 'flex-start' }} role="group" aria-label="View">
         <button aria-pressed={tab === 'assigned'} onClick={() => { setQ(''); navigate('/courses'); }}>Who has a course</button>
@@ -109,7 +109,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
             <h2 style={{ margin: 0 }}>{TITLE[filter]} <span className="muted">({sets[filter].length})</span></h2>
             <input type="search" className="inline-input" aria-label="Search pilot or course" placeholder="Search pilot or course" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
           </div>
-          {rows.length === 0 ? <div className="small muted">{assigned.length === 0 ? 'Nothing is assigned yet. Press Assign a course to give a course to one pilot or several, with a deadline.' : filter === 'late' && !words.length ? 'Nobody is late.' : 'Nothing here.'}</div> : (
+          {rows.length === 0 ? <div className="small muted">{assigned.length === 0 ? 'Nothing assigned' : filter === 'late' && !words.length ? 'Nobody is late.' : 'Nothing here.'}</div> : (
             <ul className="course-rows" data-testid="assigned-courses">
               {rows.map((a) => (
                 <li key={a.id}>
@@ -121,7 +121,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
                     <button className="btn link" style={{ fontWeight: 600, textAlign: 'left' }} onClick={() => navigate(`/pilots/${a.pilotId}`)}>{a.pilot}</button>
                     <div>{a.course}{a.item !== a.course && <span className="small muted"> · renews {a.item}</span>}</div>
                     <div className="tiny muted">
-                      {a.status === 'finished' ? (a.inQueue ? 'The certificate is waiting in the approval queue.' : 'The certificate is in the binder.') : a.status === 'withdrawn' ? 'The pilot no longer has this course.' : a.status === 'failed' ? 'Finished, but the certificate could not be filed. See What came in on the AeroStudies training page.'
+                      {a.status === 'finished' ? (a.inQueue ? 'The certificate is waiting in the approval queue.' : 'The certificate is in the binder.') : a.status === 'withdrawn' ? 'The pilot no longer has this course.' : a.status === 'failed' ? <button className="btn link tiny" onClick={() => navigate('/integrations/history')}>Finished, not filed</button>
                         : <>{a.remindersSent > 0 ? `Reminded ${a.remindersSent === 1 ? 'once' : `${a.remindersSent} times`}. ` : ''}{a.nextReminder ? `Next reminder ${fmt(a.nextReminder)}.` : !a.dueOn && !a.byOffice ? 'The pilot started it themselves.' : ''}</>}
                       {a.note && a.status !== 'finished' && a.status !== 'withdrawn' && <div>{a.note}</div>}
                     </div>
@@ -136,7 +136,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
             </ul>
           )}
           <div className="row between tiny muted">
-            <span>{filter === 'finished' || filter === 'stopped' ? '' : 'Change moves the deadline, changes the reminders or withdraws the course.'}</span>
+            <span />
             {filter === 'stopped' ? <button className="btn link tiny" onClick={() => setFilter('open')}>Back to courses to do</button>
               : sets.stopped.length > 0 && <button className="btn link tiny" onClick={() => setFilter('stopped')}>{sets.stopped.length} withdrawn or not filed</button>}
           </div>
@@ -146,7 +146,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
       {tab === 'items' && (
         <section className="card col">
           <div className="row between">
-            <div className="small muted">Finishing a course files the certificate against its binder item by itself.</div>
+            <span />
             {linked.length > 6 && <input type="search" className="inline-input" aria-label="Search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />}
           </div>
           {shownItems.length === 0 ? <div className="small muted">{linked.length ? 'Nothing matches.' : 'No binder item has an AeroStudies course yet.'}</div> : (
@@ -272,8 +272,7 @@ function AssignPanel({ items, itemId, defaults, tokens, onClose, onDone, onPartl
             <option value="">Choose a course</option>
             {items.map((i) => <option key={i.id} value={i.id}>{courseLabel(i)}</option>)}
           </select>
-          {it && it.courses.length > 1 && <div className="small"><CoursePlan i={it} />
-            <div className="tiny muted" style={{ marginTop: 4 }}>Each pilot gets the right one by themselves: the first course if they have never held it or it lapsed, otherwise the next one.</div></div>}
+          {it && it.courses.length > 1 && <div className="small"><CoursePlan i={it} /><Help>Each pilot gets the right one by themselves: the first course if they have never held it or it lapsed, otherwise the next one.</Help></div>}
         </div>
       </div>
       {it && <div className="assign-step">
@@ -341,7 +340,7 @@ function ChangePanel({ a, defaults, onClose, onDone }: { a: Assigned; defaults: 
     <Modal title={`${a.pilot}: ${a.course}`} onClose={onClose}>
       {err && <div className="flash err">{err}</div>}
       <div className="small muted">For {a.item}. {a.byOffice ? 'Assigned' : 'Started by the pilot'} {fmt(a.assignedOn)}, {a.percent}% done.</div>
-      <label className="field"><span>Due by</span><input type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} /><span className="hint">Leave empty for no deadline. Reminders need a deadline.</span></label>
+      <label className="field"><span>Deadline (optional)</span><input type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} /></label>
       <RemindFields before={before} setBefore={setBefore} remindOn={remindOn} setRemindOn={setRemindOn} late={late} setLate={setLate} lateOn={lateOn} setLateOn={setLateOn} />
       <div className="row between" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
         {!sure ? <button className="btn danger" disabled={busy} onClick={() => setSure(true)}>Withdraw the course</button>

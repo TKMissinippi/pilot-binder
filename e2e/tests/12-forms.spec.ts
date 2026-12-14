@@ -13,7 +13,7 @@ test('a training captain signs a line check on the tablet; it files a PDF and wa
   await page.getByRole('button', { name: 'Sign a check form' }).click();
   await expect(page.getByRole('heading', { name: `Check form: ${p.name}` })).toBeVisible();
   await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'Line check' });
-  await page.getByRole('combobox', { name: 'Renews this binder item' }).selectOption(String(item.itemId));
+  await page.getByRole('combobox', { name: 'Renews' }).selectOption(String(item.itemId));
   await page.getByLabel(/Aircraft type and registration/).fill('BE20 C-GXYZ');
   await page.getByLabel(/^Route/).fill('CYWG-CYTH');
   // Grades are four buttons each, one tap a question (a tablet). Grade every required question 3.
