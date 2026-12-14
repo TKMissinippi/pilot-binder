@@ -5,7 +5,7 @@ import { testApp } from './helpers/app.js';
 import { PDFDocument } from 'pdf-lib';
 import ExcelJS from 'exceljs';
 import { parseTrainingExport, reportFromExport } from '../src/lib/trainingExport.js';
-import { bandOf, isAircraftTraining } from '../src/lib/reports.js';
+import { bandOf, isAircraftTraining, isLeftOut } from '../src/lib/reports.js';
 import { byTraining, entriesOf } from '../src/lib/reportPdf.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
@@ -110,6 +110,9 @@ describe('printed expiry report', () => {
     expect(isAircraftTraining({ name: 'C550 Right Seat Conversion', kindKey: 'check', personal: 0 })).toBe(true);
     expect(isAircraftTraining({ name: 'BE20 de-ice training', kindKey: 'company', personal: 0 })).toBe(true);
     expect(isAircraftTraining({ name: 'Airborne Icing course certificate', kindKey: 'company', personal: 0 })).toBe(false);
+    expect(isAircraftTraining({ name: 'C208B AS&GH ground', kindKey: null, personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'YTH AVOP', kindKey: null, personal: 0 })).toBe(true);
+    expect(isAircraftTraining({ name: 'BE20 AS&GH (online)', kindKey: null, personal: 0 })).toBe(false);
     expect(isAircraftTraining({ name: 'Medical certificate', kindKey: 'medical', personal: 1 })).toBe(false);
     const admin = await t.login('a@x.ca');
     const opts = (await admin.get('/api/reports/options')).body;
@@ -123,6 +126,22 @@ describe('printed expiry report', () => {
     expect(String(pdf.raw.headers['content-disposition'])).toContain('Practical training to plan 90 days');
     expect((await PDFDocument.load(pdf.raw.rawPayload)).getTitle()).toContain('Practical training to plan: next 90 days');
     void efb;
+  });
+
+  it('leaves the chosen people out of the Practical training report, and only admins change who', async () => {
+    const s = setup();
+    t.addUser('cp@x.ca', 'chief_pilot');
+    const admin = await t.login('a@x.ca');
+    expect((await admin.get('/api/reports/options')).body.leftOut).toEqual([]);
+    expect((await admin.put('/api/reports/practical/left-out', { names: ['BAKER, BOB', ' ', 'Bob Baker'] })).body.names).toEqual(['BAKER, BOB', 'Bob Baker']);
+    expect(isLeftOut(['BAKER, BOB'], 'Bob Baker')).toBe(true);
+    const practical = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc}&preset=practical`);
+    expect(practical.body.rows.map((x: any) => x.pilot)).toEqual(['Ann Able']);
+    // The everyday report still lists everyone.
+    const all = await admin.get(`/api/reports/expiry?on=${ON}&days=90&items=${s.ppc}`);
+    expect(all.body.rows.map((x: any) => x.pilot)).toEqual(['Bob Baker', 'Ann Able']);
+    const cp = await t.login('cp@x.ca');
+    expect((await cp.put('/api/reports/practical/left-out', { names: [] })).status).toBe(403);
   });
 });
 
@@ -148,6 +167,8 @@ describe('report from a training export (Excel)', () => {
     expect(all.rows.map((r) => `${r.pilot}|${r.item}|${r.band}`)).toEqual(['Ann Able|BE20 PPC|d30', 'Bob Baker|AIRBORNE ICING|d60', 'Bob Baker|C208B AS&GH Practical|d60']);
     const practical = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: true });
     expect(practical.rows.map((r) => r.item)).toEqual(['BE20 PPC', 'C208B AS&GH Practical']);
+    const without = reportFromExport(rows, { on: ON, days: 90, expired: true, practical: true, leftOut: ['Ann Able'] });
+    expect(without.rows.map((r) => r.pilot)).toEqual(['Bob Baker']);
   });
 
   it('makes the PDF from an uploaded file, and refuses a file that is not a training report', async () => {

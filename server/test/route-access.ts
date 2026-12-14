@@ -188,6 +188,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/pilots/:id/tags/switch-preview',
     'PUT /api/pilots/:id/tags',
     'POST /api/pilots/:id/sync',
+    'PUT /api/reports/practical/left-out',
     'GET /api/profile-changes',
     'POST /api/profile-changes/:id/decide',
     'GET /api/documents/search',

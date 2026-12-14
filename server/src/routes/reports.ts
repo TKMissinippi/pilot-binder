@@ -7,7 +7,7 @@ import { buildExpiryPdf } from '../lib/reportPdf.js';
 import { parseTrainingExport, reportFromExport } from '../lib/trainingExport.js';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
-import { expiryReport, isAircraftTraining, itemCheck, type Sees } from '../lib/reports.js';
+import { expiryReport, isAircraftTraining, isLeftOut, itemCheck, practicalLeftOut, setPracticalLeftOut, type Sees } from '../lib/reports.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
 import { jobNamesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 
@@ -44,7 +44,8 @@ export async function reportRoutes(app: FastifyInstance) {
     // Each person's jobs, so the report can pick everyone with one job in a tap.
     const tg = loadTagGraph(db);
     const pilots = pilotsFor(a).map((p) => ({ ...p, jobs: jobNamesOf(tg, pilotEffectiveTags(db, p.id, tg)) }));
-    return { sections, items, pilots };
+    // The people left out of the Practical training report, and whether this person may change the list.
+    return { sections, items, pilots, leftOut: practicalLeftOut(db), canEditLeftOut: ctx.policy.can(a, 'training.manage') };
   });
 
   const expiryQuery = z.object({
@@ -55,7 +56,7 @@ export async function reportRoutes(app: FastifyInstance) {
     expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
   });
   const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) =>
-    expiryReport(db, chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, items: q.items, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+    expiryReport(db, q.preset === 'practical' ? chosen(a, q.pilots).filter((p) => !isLeftOut(practicalLeftOut(db), p.name)) : chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, items: q.items, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
 
   app.get('/reports/expiry', async (req) => {
     const a = g.allow(req, 'dashboard.view');
@@ -87,7 +88,7 @@ export async function reportRoutes(app: FastifyInstance) {
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file.');
     let rows;
     try { rows = await parseTrainingExport(buf); } catch (e) { throw new HttpError(400, (e as Error).message); }
-    const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical' });
+    const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical', leftOut: practicalLeftOut(db) });
     const source = `${file.filename || 'Training report'} (training export, ${rows.length} rows)`;
     const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: {}, allSections: true, allPilots: true,
       expired: q.expired === '1', missing: false, practical: q.preset === 'practical', items: new Set(r.rows.map((x) => x.itemId)).size, source });
@@ -95,6 +96,15 @@ export async function reportRoutes(app: FastifyInstance) {
     reply.header('content-type', 'application/pdf');
     reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on} (from export).pdf`));
     return reply.send(Buffer.from(pdf));
+  });
+
+  // Who is left out of the Practical training report (office staff the chief pilot doesn't train), by name.
+  app.put('/reports/practical/left-out', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = z.object({ names: z.array(z.string().max(120)).max(200) }).parse(req.body);
+    const names = setPracticalLeftOut(db, b.names);
+    g.log(req, 'report.leftOutChanged', 'report', undefined, { names });
+    return { names };
   });
 
   app.get('/reports/items', async (req) => {

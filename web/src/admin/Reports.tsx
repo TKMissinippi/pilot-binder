@@ -7,7 +7,7 @@ import { isPilotJob, plural as jobPlural } from '../tags';
 // Reports: the 30/60/90-day expiry report (Reports page) and the item check (Library, Check items).
 // Both are worked out on the server (lib/reports.ts) from the same binders as the dashboard.
 
-interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string; aircraft?: boolean }[]; pilots: { id: number; name: string; jobs?: string[] }[] }
+interface Options { sections: { num: string; name: string }[]; items: { id: number; name: string; sectionNum: string; aircraft?: boolean }[]; pilots: { id: number; name: string; jobs?: string[] }[]; leftOut?: string[]; canEditLeftOut?: boolean }
 type Band = 'expired' | 'd30' | 'd60' | 'd90' | 'later';
 interface Row { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; expiresOn: string; days: number; band: Band; pending: boolean; essential: boolean }
 interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; essential: boolean; pending: boolean; dueBy: string | null }
@@ -103,6 +103,37 @@ function pilotsFromUrl(): number[] | null {
   return ids.length ? ids : null;
 }
 
+/** Same rule as the server (lib/reports.ts isLeftOut): the same words in any order and case. */
+const nameKey = (n: string) => n.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
+
+/** The people left out of the Practical training report, with a Change button for admins. Kept on the server, so
+ *  the report from an Excel file leaves them out too. */
+function LeftOut({ names, canEdit, onSaved }: { names: string[]; canEdit: boolean; onSaved: (n: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  async function save() {
+    try {
+      const r = await api.put<{ names: string[] }>('/reports/practical/left-out', { names: text.split('\n') });
+      onSaved(r.names); setOpen(false);
+    } catch (e) { setError((e as Error).message); }
+  }
+  return (
+    <p className="small muted" style={{ margin: '0 0 8px' }} data-testid="left-out">
+      Left out: {names.length ? names.join(', ') : 'nobody'}
+      {canEdit && <button type="button" className="btn link small" style={{ marginLeft: 6 }} onClick={() => { setText(names.join('\n')); setError(''); setOpen(true); }}>Change</button>}
+      {open && (
+        <Modal title="Leave people out of Practical training" onClose={() => setOpen(false)}>
+          <p className="small muted">One name per line. They are left out of this report and of reports made from an Excel file.</p>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} style={{ width: '100%' }} aria-label="Names to leave out" />
+          {error && <p className="small bad" role="alert">{error}</p>}
+          <div className="row" style={{ marginTop: 12 }}><button type="button" className="btn primary" onClick={save}>Save</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></div>
+        </Modal>
+      )}
+    </p>
+  );
+}
+
 /** A training report from another system (.xlsx) made into the same printed report, with the look-ahead and Report
  *  choice on the page. The server keeps nothing from the file. */
 function FromExport({ qs }: { qs: string }) {
@@ -161,6 +192,7 @@ export function Reports() {
   const [pilots, setPilots] = useState<number[] | null>(pilotsFromUrl);
   const [items, setItems] = useState<number[] | null>(null); // null: all training
   const [chief, setChief] = useState(false); // the Practical training report: no online courses
+  const [leftOut, setLeftOut] = useState<string[] | null>(null); // null: as loaded
   const [view, setView] = useState<'training' | 'pilot' | 'date'>('training');
   const [pilotQ, setPilotQ] = useState('');
   if (!opts.data || !all.data) return <Loading error={opts.error ?? all.error} />;
@@ -170,7 +202,8 @@ export function Reports() {
   const inWindow = (e: Entry) => (e.kind === 'expired' ? expired : e.kind === 'missing' ? missing : (e.days ?? 0) <= days);
   const inSections = (e: Entry) => !sections || sections.includes(e.sectionNum);
   const inPilots = (e: Entry) => !pilots || pilots.includes(e.pilotId);
-  const inItems = (e: Entry) => !items || items.includes(e.itemId);
+  const leftOutNames = leftOut ?? o.leftOut ?? [];
+  const inItems = (e: Entry) => (!items || items.includes(e.itemId)) && !(chief && leftOutNames.some((n) => nameKey(n) === nameKey(e.pilot)));
   const shown = everything.filter((e) => inWindow(e) && inSections(e) && inPilots(e) && inItems(e));
   const count = (f: (e: Entry) => boolean) => everything.filter(f).length;
 
@@ -228,6 +261,7 @@ export function Reports() {
             </div>
           </div>
           {chief && <p className="small muted" style={{ margin: '-4px 0 8px' }}>Checks, flight training, ground school, emergency procedures, practical and de-ice training. Online courses are left out. Change what counts under Training.</p>}
+          {chief && <LeftOut names={leftOutNames} canEdit={!!o.canEditLeftOut} onSaved={setLeftOut} />}
           <div className="rp-line">
             <span className="rp-label">Look ahead</span>
             <div className="rp-timeline" role="group" aria-label="Look ahead">

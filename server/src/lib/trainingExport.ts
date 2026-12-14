@@ -4,7 +4,7 @@
 // turned into the report and dropped.
 import ExcelJS from 'exceljs';
 import { normaliseWorkbook } from './importMaster.js';
-import { bandOf, isAircraftTraining, type ExpiryReport, type ExpiryRow } from './reports.js';
+import { bandOf, isAircraftTraining, isLeftOut, type ExpiryReport, type ExpiryRow } from './reports.js';
 
 export interface ExportRow { pilot: string; item: string; next: string }
 
@@ -66,8 +66,9 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T
 const fleetOf = (item: string) => /^(BE20|C208B?|C550|PA31)\b/i.exec(item)?.[1].toUpperCase() ?? 'General';
 
 /** The file's rows as PTR's expiry report: within `days` of `on`, already expired only with `expired`, and with
- *  `practical` only the training a chief pilot or training captain delivers (as the Practical training report). */
-export function reportFromExport(rows: ExportRow[], o: { on: string; days: number; expired: boolean; practical: boolean }): ExpiryReport {
+ *  `practical` only the training a chief pilot or training captain delivers, without the people left out of it
+ *  (as the Practical training report). */
+export function reportFromExport(rows: ExportRow[], o: { on: string; days: number; expired: boolean; practical: boolean; leftOut?: string[] }): ExpiryReport {
   const seen = new Set<string>();
   const pilotIds = new Map<string, number>(); const itemIds = new Map<string, number>();
   const idOf = (m: Map<string, number>, k: string) => { if (!m.has(k)) m.set(k, m.size + 1); return m.get(k)!; };
@@ -77,7 +78,7 @@ export function reportFromExport(rows: ExportRow[], o: { on: string; days: numbe
     const key = `${r.pilot.toLowerCase()}|${r.item.toLowerCase()}|${r.next}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (o.practical && !isAircraftTraining({ name: r.item, kindKey: null, personal: false })) continue;
+    if (o.practical && (!isAircraftTraining({ name: r.item, kindKey: null, personal: false }) || isLeftOut(o.leftOut ?? [], r.pilot))) continue;
     const days = daysBetween(o.on, r.next);
     const band = bandOf(days);
     if (days > o.days || (band === 'expired' && !o.expired)) continue;

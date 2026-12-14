@@ -17,7 +17,29 @@ export interface ReportPilot { id: number; name: string }
  *  flight training, right seat conversion, technical ground school, emergency procedures, practical and de-ice
  *  training), not the courses pilots take on their own. Any item of the kind "Check or flight training", and others
  *  by their name. Medicals and identity documents never. Admins can still add or take away items on the Reports page. */
-const AIRCRAFT_TRAINING = /\b(ppc|pcc|flight training|right seat|technical ground|ground school|emergency|practical|de-?ic(e|ing)|line indoc)\b/i;
+const AIRCRAFT_TRAINING = /\b(ppc|pcc|flight training|right seat|technical ground|ground school|emergency|practical|de-?ic(e|ing)|line indoc|avop)\b|\bc208b?\W*as ?& ?gh ground\b/i;
+/** People left out of the Practical training report (and of one made from an Excel file), by name, as an admin set
+ *  them on the Reports page: office staff who are in the training system but are not trained by the chief pilot. */
+const LEFT_OUT_KEY = 'reports.practicalLeftOut';
+export function practicalLeftOut(db: DB): string[] {
+  try {
+    const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(LEFT_OUT_KEY) as { value: string } | undefined;
+    const v = r ? JSON.parse(r.value) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch { return []; }
+}
+export function setPracticalLeftOut(db: DB, names: string[]) {
+  const clean = [...new Set(names.map((n) => n.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(LEFT_OUT_KEY, JSON.stringify(clean));
+  return clean;
+}
+/** Whether a person is on the list: the same words in any order and case ("Bea Enriquez" is "ENRIQUEZ, BEA"). */
+export function isLeftOut(list: string[], name: string) {
+  const key = (n: string) => n.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
+  const k = key(name);
+  return !!k && list.some((n) => key(n) === k);
+}
+
 export function isAircraftTraining(i: { name: string; kindKey: string | null; personal: number | boolean }) {
   return !i.personal && (i.kindKey === 'check' || AIRCRAFT_TRAINING.test(i.name));
 }
