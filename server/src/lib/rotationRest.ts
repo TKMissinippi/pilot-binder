@@ -22,7 +22,16 @@ export interface RestFinding {
   from: string; to: string;
   /** The day to show on the schedule. */
   day: string;
+  /** The problem in a few words, without the name: the page lists the problems under each person. */
+  title: string;
+  /** What to do about it, in a few words. */
+  fix: string;
+  /** The whole explanation: what, why, how to fix. Shown when the problem is opened. */
   says: string; ref: string;
+  /** A break that is too short can also make one long stretch of work. Then it is said once, here, with the short
+   *  break: lengthening the break fixes both. */
+  also?: string;
+  stretch?: { from: string; to: string };
 }
 export interface ProtectedDay { personId: number; day: string; rule: RuleSet; conflict: boolean }
 export interface RestAudit { findings: RestFinding[]; protected: ProtectedDay[]; notes: string[] }
@@ -91,6 +100,7 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
     }
 
     // Too few days off between two stretches of work.
+    const gaps: { f: RestFinding; want: number; what: string; more: string }[] = [];
     for (let i = 0; i + 1 < blocks.length; i++) {
       const a = blocks[i]; const b = blocks[i + 1];
       const want = Math.max(need(a), need(b));
@@ -107,8 +117,12 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
       const what = a.rotation && b.rotation ? `${name} has ${off} between one rotation ending ${dayText(a.end)} and the next starting ${dayText(b.start)}.`
         : a.rotation ? `${name} has ${say(b.first)} on ${dayText(b.start)}, ${gap === 0 ? 'the day right after' : `${off} after`} a rotation ending ${dayText(a.end)}.`
           : `${name} has ${say(a.last)} on ${dayText(a.end)}, ${gap === 0 ? 'the day right before' : `${off} before`} a rotation starting ${dayText(b.start)}.`;
-      findings.push({ personId, name, rule, kind: 'gap', from: a.end, to: b.start, day: b.start, ref,
-        says: `${what} ${WHO[rule]} must get ${want} full days off in a row before and after every rotation, so they are rested. To fix it, add ${want - gap === 1 ? '1 more day' : `${want - gap} more days`} off between them.` });
+      const more = want - gap === 1 ? '1 more day' : `${want - gap} more days`;
+      const Off = gap === 0 ? 'No days off' : `Only ${days(gap)} off`;
+      const title = a.rotation && b.rotation ? `${Off} between rotations` : a.rotation ? `${Off} after a rotation, before ${say(b.first)}` : `${Off} before a rotation, after ${say(a.last)}`;
+      const f: RestFinding = { personId, name, rule, kind: 'gap', from: a.end, to: b.start, day: b.start, ref, title, fix: `Add ${more} off`, says: '' };
+      gaps.push({ f, want, what: `${what} ${WHO[rule]} must get ${want} full days off in a row before and after every rotation, so they are rested.`, more });
+      findings.push(f);
     }
     // A rotation at the edge of what is imported: the days off beyond it can't be counted yet.
     for (const b of blocks) for (let i = 1; i <= need(b); i++) for (const d of [addDays(b.start, -i), addDays(b.end, i)]) if (!isKnown(d)) missing.add(d.slice(0, 7));
@@ -132,10 +146,26 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
         if (!t.rotation || (t.sked ? 'sked' : 'medevac') !== rule || len <= w - n) continue;
         let day = addDays(t.start, w - n);
         while (!work.has(day) && day < t.end) day = addDays(day, 1);
+        // Made by breaks that are too short, and gone once they are long enough? Then it is said with those breaks,
+        // not as a second problem: one thing to fix.
+        const inside = gaps.filter((g) => g.want >= n && g.f.from >= t.start && g.f.to <= t.end);
+        const cuts = [t.start, ...inside.flatMap((g) => [g.f.from, g.f.to]), t.end];
+        let fixed = inside.length > 0;
+        for (let i = 0; i < cuts.length; i += 2) if (between(cuts[i], cuts[i + 1]) + 1 > w - n) fixed = false;
+        if (fixed) {
+          for (const g of inside) {
+            g.f.stretch = { from: t.start, to: t.end };
+            g.f.also = `Makes ${len} days without ${n} days off in a row`;
+            g.what += ` Because this break is too short, ${name} also works ${len} days, ${dayText(t.start)} to ${dayText(t.end)}, without ${n} days off in a row: the most allowed is ${w - n}.`;
+          }
+          continue;
+        }
         findings.push({ personId, name, rule, kind: 'window', from: t.start, to: t.end, day, ref,
+          title: `${len} days without ${n} days off in a row`, fix: `Give ${n} days off in a row, starting ${dayText(day)} or sooner`,
           says: `${name} works ${len} days, ${dayText(t.start)} to ${dayText(t.end)}, without ${n} days off in a row. ${WHO[rule]} can work at most ${w - n} days before they must get ${n} days off in a row, so they are rested. To fix it, give ${name} ${n} days off in a row, starting on ${dayText(day)} at the latest.` });
       }
     }
+    for (const g of gaps) g.f.says = `${g.what} To fix it, add ${g.more} off between them${g.f.stretch ? ': that fixes both' : ''}.`;
   }
 
   const first = month ? `${month}-01` : since ?? '0000-00-00';
@@ -143,7 +173,7 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
   const notes = [...missing].filter((m) => !month || m === shift(month, -1) || m === shift(month, 1)).sort()
     .map((m) => `${monthName(m)} isn't imported yet, so days off running into it can't be checked.`);
   return {
-    findings: findings.filter((f) => f.to >= first && f.from <= last).sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name)),
+    findings: findings.filter((f) => (f.stretch?.to ?? f.to) >= first && (f.stretch?.from ?? f.from) <= last).sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name)),
     protected: [...prot.values()].filter((p) => p.day >= first && p.day <= last),
     notes,
   };
@@ -153,5 +183,5 @@ export function auditRest(db: DB, month?: string, s: RotationSettings = getRotat
 export function restToCheck(db: DB, on: string): number {
   const s = getRotationSettings(db);
   const until = addDays(on, s.lookAheadDays);
-  return auditRest(db, undefined, s, on).findings.filter((f) => f.from <= until).length;
+  return auditRest(db, undefined, s, on).findings.filter((f) => (f.stretch?.from ?? f.from) <= until).length;
 }

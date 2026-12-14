@@ -13,7 +13,7 @@ interface Code { code: string; label: string; kind: Kind; color: string | null; 
 interface RestRule { days: number; window: number }
 interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule> }
 /** Server: lib/rotationRest.ts. gap: too few days off around a rotation. window: too long without the days off in a row. */
-interface Finding { personId: number; name: string; rule: RuleSet; kind: 'gap' | 'window'; from: string; to: string; day: string; says: string; ref: string }
+interface Finding { personId: number; name: string; rule: RuleSet; kind: 'gap' | 'window'; from: string; to: string; day: string; title: string; fix: string; says: string; ref: string; also?: string; stretch?: { from: string; to: string } }
 interface Rest { findings: Finding[]; protected: { personId: number; day: string; rule: RuleSet; conflict: boolean }[]; notes: string[] }
 interface Leg { flight: string; from: string; to: string; date: string; departs: string | null; arrives: string | null }
 interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: string; status: 'booked' | 'not_needed'; legs: Leg[]; confirmation: string | null; note: string | null; updatedAt: string; updatedBy: string | null }
@@ -208,31 +208,72 @@ function CodeChips({ codes, all }: { codes: string[]; all: Code[] }) {
   return <span className="rot-codes">{(main.length ? main : codes).map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EEF0F3', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
 }
 
-/** What the rest check found in the month: tap one to see it on the schedule. */
+/** What the rest check found in the month, person by person: each problem is one line (what, and the fix) with a
+ *  strip of the person's month beside it. Tap a problem for the whole explanation and to see it on the schedule. */
 function RestCheck({ data, onShow }: { data: Data; onShow: (f: Finding) => void }) {
   const { medevac, sked } = data.settings.rest;
   const { findings, notes } = data.rest;
+  const [open, setOpen] = useState<string | null>(null);
+  const days: string[] = [];
+  for (let x = data.first; x <= data.last; x = addDays(x, 1)) days.push(x);
+  const off = new Set(data.settings.codes.filter((c) => c.kind === 'off').map((c) => c.code.toUpperCase()));
+  const work = new Set(data.days.filter((d) => !off.has(d.code.toUpperCase())).map((d) => `${d.personId}|${d.day}`));
+  // People in the order of the schedule, each with their problems.
+  const order = new Map(data.people.map((p, i) => [p.id, i]));
+  const groups = [...new Set(findings.map((f) => f.personId))].sort((x, y) => (order.get(x) ?? 1e9) - (order.get(y) ?? 1e9)).map((id) => findings.filter((f) => f.personId === id));
+  /** The days a problem is about: the days off of a break that is too short, or the work past the most allowed. */
+  const marked = (f: Finding, day: string) => (f.kind === 'gap' ? day > f.from && day < f.to : day >= f.day && day <= f.to && work.has(`${f.personId}|${day}`));
+  const when = (f: Finding) => { const [x, y] = f.kind === 'gap' ? [addDays(f.from, 1), addDays(f.to, -1)] : [f.from, f.to]; return x >= y ? dayText(x) : `${dayText(x)} to ${dayText(y)}`; };
   return (
     <>
-      <section className="card col" style={{ gap: 8 }} data-testid="rot-rest">
-        <b>{findings.length ? `${findings.length} to look at in ${monthName(data.month)}` : `Nothing to look at in ${monthName(data.month)}: every rotation has its days off.`}</b>
-        <span className="small muted">
-          Medevac ({RULE.medevac.ref}): {medevac.days} protected days off before and after each rotation, and no more than {medevac.window - medevac.days} days without {medevac.days} days off in a row.
-          {' '}Sked and charter ({RULE.sked.ref}): {sked.days} days before and after, and no more than {sked.window - sked.days} days without {sked.days} off in a row. Change these in Settings.
-        </span>
-        <span className="small muted">This checks days off only. Flight time, the length of each duty day and the rest after it are counted in hours, which a day-by-day schedule doesn't show: check those where the flying is logged.</span>
-        {notes.map((n) => <span key={n} className="small muted">{n}</span>)}
+      <section className="card rest-top" data-testid="rot-rest">
+        <div className="row" style={{ gap: 8 }}>
+          <b>{findings.length ? `${findings.length} to look at in ${monthName(data.month)}` : `Nothing to look at in ${monthName(data.month)}: every rotation has its days off.`}</b>
+          {groups.length > 0 && <span className="small muted">{groups.length} {groups.length === 1 ? 'person' : 'people'}</span>}
+          <Help label="About the rest check">
+            <p style={{ margin: 0 }}>Pilots must get days off in a row around their rotations, so they are rested.</p>
+            <p><b>Medevac</b> ({RULE.medevac.ref}): {medevac.days} days off before and after each rotation, and no more than {medevac.window - medevac.days} days without {medevac.days} days off in a row.</p>
+            <p><b>Sked and charter</b> ({RULE.sked.ref}): {sked.days} days off before and after, and no more than {sked.window - sked.days} days without {sked.days} days off in a row.</p>
+            <p>Change these numbers in Settings.</p>
+            <p style={{ marginBottom: 0 }}>This checks days off only. Flight time, the length of each duty day and the rest after it are counted in hours, which a day-by-day schedule doesn't show: check those where the flying is logged.</p>
+          </Help>
+        </div>
+        <span className="small muted">Days off only, not hours flown. {notes.join(' ')}</span>
       </section>
-      {findings.length > 0 && (
-        <section className="card rot-list">
-          {findings.map((f, i) => (
-            <button key={i} className="rot-row" onClick={() => onShow(f)} data-testid="rot-finding">
-              <span className="rot-dir rot-warn" aria-hidden="true">!</span>
-              <span className="grow"><span className="rot-says">{f.says}</span><span className="tiny muted rot-says">Rule: {f.ref}</span></span>
-              <span className={`badge ${f.kind === 'window' ? 'b-missing' : 'b-due30'}`}>{RULE[f.rule].name}</span>
-              <span className="chev" aria-hidden="true">›</span>
-            </button>
+      {groups.length > 0 && (
+        <section className="card rot-list rest-list">
+          <div className="rest-head rest-axis" aria-hidden="true">
+            <span className="grow tiny muted">Tap a problem for the full explanation.</span>
+            <span className="rest-strip">{days.map((d) => { const n = Number(d.slice(8)); return <i key={d}>{n % 7 === 1 ? n : ''}</i>; })}</span>
+          </div>
+          {groups.map((list) => (
+            <div key={list[0].personId} className="rest-person" data-testid="rot-rest-person">
+              <div className="rest-head">
+                <span className="grow rest-name"><b>{list[0].name}</b>{[...new Set(list.map((f) => f.rule))].map((r) => <span key={r} className="badge b-na">{RULE[r].name}</span>)}{list.length > 1 && <span className="tiny muted">{list.length} problems</span>}</span>
+                <span className="rest-strip" aria-hidden="true">{days.map((d) => <i key={d} className={`${work.has(`${list[0].personId}|${d}`) ? 'w' : 'o'}${list.some((f) => marked(f, d)) ? ' bad' : ''}`} />)}</span>
+              </div>
+              {list.map((f) => {
+                const k = `${f.personId}|${f.kind}|${f.from}`;
+                return (
+                  <div key={k}>
+                    <button className="rest-item" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} data-testid="rot-finding">
+                      <span className="rot-dir rot-warn" aria-hidden="true">!</span>
+                      <span className="grow"><b>{f.title}</b> <span className="muted rest-when">{when(f)}</span>{f.also && <span className="small muted rot-says">{f.also}</span>}</span>
+                      <span className="rest-fix"><b>Fix:</b> {f.fix}</span>
+                      <span className="chev" aria-hidden="true">{open === k ? '⌃' : '⌄'}</span>
+                    </button>
+                    {open === k && (
+                      <div className="rest-more" data-testid="rot-finding-more">
+                        <p>{f.says}</p>
+                        <div className="row" style={{ gap: 12 }}><button className="btn small" onClick={() => onShow(f)}>Show on the schedule</button><span className="tiny muted">Rule: {f.ref}</span></div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ))}
+          <div className="rest-legend tiny muted" aria-hidden="true"><span><i className="w" /> Work</span><span><i className="o" /> Day off</span><span><i className="o bad" /> Break too short</span><span><i className="w bad" /> Past the most days allowed</span></div>
         </section>
       )}
     </>

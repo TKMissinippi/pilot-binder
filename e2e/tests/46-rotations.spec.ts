@@ -131,13 +131,22 @@ test('rest check: too few days off between rotations is flagged, and every legen
   await page.getByTestId('rot-rest-tab').click();
   const finding = page.getByTestId('rot-finding');
   await expect(finding).toHaveCount(1);
-  await expect(finding).toContainText(tired);
-  await expect(finding).toContainText('has only 1 day off between one rotation ending');
-  await expect(finding).toContainText('medevac needs 3, CARs 700.119');
-  await expect(page.getByTestId('rot-rest')).toContainText("This checks days off only");
+  // One line for the problem and its fix, under the person's name; the long explanation stays out of the list.
+  await expect(page.getByTestId('rot-rest-person')).toHaveCount(1);
+  await expect(page.getByTestId('rot-rest-person')).toContainText(tired);
+  await expect(finding).toContainText('Only 1 day off between rotations');
+  await expect(finding).toContainText('Fix: Add 2 more days off');
+  await expect(finding).not.toContainText('Medevac pilots must get');
+  await expect(page.getByTestId('rot-rest')).toContainText('Days off only, not hours flown');
 
-  // Tap it: the schedule, with the days too close to the other rotation marked, and the protected days greyed.
+  // Tap it: the whole explanation and the rule. From there, the schedule, with the days too close to the other
+  // rotation marked, and the protected days greyed.
   await finding.click();
+  const more = page.getByTestId('rot-finding-more');
+  await expect(more).toContainText(`${tired} has only 1 day off between one rotation ending`);
+  await expect(more).toContainText('Medevac pilots must get 3 full days off in a row before and after every rotation');
+  await expect(more).toContainText('Rule: CARs 700.119');
+  await more.getByRole('button', { name: 'Show on the schedule' }).click();
   await expect(page.getByRole('button', { name: new RegExp(`^${tired}, .*: YTH, on a protected day off$`) })).toHaveCount(4);
   // 2 before the 3rd, 3 after the 10th, 3 before the 18th, 3 after the 24th.
   await expect(page.getByRole('button', { name: new RegExp(`^${rested}, .*: nothing, protected day off$`) })).toHaveCount(11);
