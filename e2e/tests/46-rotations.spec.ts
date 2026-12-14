@@ -92,7 +92,7 @@ test('fly in a whole group, add someone mid-month and fill their days', async ({
 
   // Tick the whole jets group.
   await page.getByTestId('rot-flyin').click();
-  await page.getByTestId('rot-fly-group').filter({ hasText: jets }).click();
+  await page.getByRole('button', { name: `All in ${jets}` }).click();
   await page.getByLabel(`${jet} flies from`).fill('YVR');
   await page.getByTestId('rot-fly-save').click();
   await expect(page.getByTestId('rot-row').filter({ hasText: jet })).toHaveCount(2);

@@ -6,7 +6,7 @@ import { guard, idParam, HttpError } from './util.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
-  loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth,
+  loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
 import { SearchError, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
@@ -57,9 +57,12 @@ export async function rotationRoutes(app: FastifyInstance) {
     const newCodes = [...new Set(parsed.people.flatMap((p) => Object.values(p.days)))].filter((c) => !knownCodes.has(c.toUpperCase())).sort();
     const existing = db.prepare('SELECT imported_at, file FROM roster_months WHERE month = ?').get(parsed.month) as { imported_at: string; file: string } | undefined;
     const people = parsed.people.map((p) => {
-      const m = matchPilot(db, p.name);
-      const known = db.prepare('SELECT books_flights FROM roster_people WHERE name = ? COLLATE NOCASE').get(p.name) as { books_flights: number } | undefined;
-      return { name: p.name, group: p.group, days: Object.keys(p.days).length, pilotId: m.pilotId, how: m.how, booksFlights: known ? !!known.books_flights : booksByDefault(p.group, s.flyGroups), isNew: !known };
+      const was = findRosterPerson(db, p.name);
+      const known = was ? db.prepare('SELECT name, pilot_id, books_flights, home_airport FROM roster_people WHERE id = ?').get(was.id) as { name: string; pilot_id: number | null; books_flights: number; home_airport: string | null } : undefined;
+      const m = known?.pilot_id ? { pilotId: known.pilot_id, how: 'linked' as const } : matchPilot(db, p.name);
+      return { name: p.name, group: p.group, days: Object.keys(p.days).length, pilotId: m.pilotId, how: m.how,
+        booksFlights: known ? !!known.books_flights : booksByDefault(p.group, s.flyGroups), homeAirport: known?.home_airport ?? null,
+        sameAs: known && known.name.toLowerCase() !== p.name.toLowerCase() ? known.name : null, isNew: !known };
     });
     g.log(req, 'rotations.previewed', 'roster_month', parsed.month, { file: file.filename, people: people.length });
     return {

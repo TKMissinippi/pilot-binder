@@ -369,3 +369,23 @@ describe('who we fly in, and changing the schedule mid-month', () => {
     expect((await admin.get('/api/rotations?month=2027-03')).body.rotations.find((x: any) => x.name === 'Lee Jet').flyIn).toMatchObject({ state: 'missing', needBy: '2027-03-01' });
   });
 });
+
+describe('remembering people from month to month', () => {
+  it('keeps home airport and fly-in from the last schedule, also when the name is written shorter or longer', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const imp = async (buf: Buffer) => { const p = await a.upload('/api/rotations/import/preview', buf, 's.xlsx'); await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} }); return p.body; };
+      await imp(await sheet(2027, 4, ['CITATION 550', ['Parker', run(3, 9, '550')], ['Quinn Jetway', run(10, 16, '550')]]));
+      const april = (await a.get('/api/rotations?month=2027-04')).body;
+      for (const p of april.people) await a.patch(`/api/rotations/people/${p.id}`, { booksFlights: true, homeAirport: p.name === 'Parker' ? 'YYZ' : 'YVR' });
+      const may = await imp(await sheet(2027, 5, ['CITATION 550', ['Parker Shang', run(3, 9, '550')], ['Quinn Jetway', run(10, 16, '550')], ['New Person', run(1, 5, '550')]]));
+      expect(may.people.map((p: any) => [p.name, p.booksFlights, p.homeAirport, p.sameAs, p.isNew])).toEqual([
+        ['Parker Shang', true, 'YYZ', 'Parker', false], ['Quinn Jetway', true, 'YVR', null, false], ['New Person', false, null, null, true]]);
+      const b = (await a.get('/api/rotations?month=2027-05')).body;
+      expect(b.people.map((p: any) => p.name).sort()).toEqual(['New Person', 'Parker Shang', 'Quinn Jetway']);
+      expect(b.rotations.find((r: any) => r.name === 'Parker Shang')).toMatchObject({ homeAirport: 'YYZ', booksFlights: true });
+    } finally { await s.close(); }
+  });
+});

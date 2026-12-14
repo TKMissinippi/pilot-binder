@@ -220,6 +220,21 @@ export function takeSchedule(token: string, by: number) {
   return h;
 }
 
+/** The person already on an earlier schedule that a name on a new one means: the same name, or a short form that fits
+ *  only one person ("Parker" on one month, "Parker Shang" on the next). Their home airport and fly-in choice carry over. */
+export function findRosterPerson(db: DB, name: string): { id: number; name: string; pilot_id: number | null } | undefined {
+  const exact = db.prepare('SELECT id, name, pilot_id FROM roster_people WHERE name = ? COLLATE NOCASE').get(cleanName(name)) as { id: number; name: string; pilot_id: number | null } | undefined;
+  if (exact) return exact;
+  const words = nameKey(name).split(' ');
+  const all = db.prepare('SELECT id, name, pilot_id FROM roster_people').all() as { id: number; name: string; pilot_id: number | null }[];
+  const fits = all.filter((r) => {
+    const w = nameKey(r.name).split(' ');
+    if (words.length === 1) return w.length > 1 && (w[0] === words[0] || w.at(-1) === words[0]);
+    return w.length === 1 && (words[0] === w[0] || words.at(-1) === w[0]);
+  });
+  return fits.length === 1 ? fits[0] : undefined;
+}
+
 /** Saves one month: its days replace whatever that month held before. links: name on the sheet → PTR pilot (or null). */
 export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: number | null, links: Record<string, number | null>) {
   const now = new Date().toISOString();
@@ -234,7 +249,10 @@ export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: numbe
     let added = 0; let days = 0;
     for (const person of p.people) {
       const pilotId = Object.prototype.hasOwnProperty.call(links, person.name) ? links[person.name] : matchPilot(db, person.name).pilotId;
-      let row = getPerson.get(person.name) as { id: number; pilot_id: number | null } | undefined;
+      let row = findRosterPerson(db, person.name) as { id: number; pilot_id: number | null; name?: string } | undefined;
+      // A fuller name on the new sheet replaces the short one ("Parker" becomes "Parker Shang").
+      if (row?.name && row.name.toLowerCase() !== person.name.toLowerCase() && person.name.split(' ').length > row.name.split(' ').length
+        && !getPerson.get(person.name)) db.prepare('UPDATE roster_people SET name = ? WHERE id = ?').run(person.name, row.id);
       if (!row) { row = { id: Number(addPerson.run(person.name, pilotId, booksByDefault(person.group, flyGroups) ? 1 : 0, person.group, now).lastInsertRowid), pilot_id: pilotId }; added++; }
       else setPerson.run(pilotId, person.group, row.id);
       for (const [d, c] of Object.entries(person.days)) { addDay.run(row.id, d, c); days++; }

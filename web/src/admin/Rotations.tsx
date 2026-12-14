@@ -82,11 +82,11 @@ export function Rotations() {
     <>
       <div className="row between">
         <div className="row" style={{ gap: 8 }}><h1>Rotations</h1><Help label="About rotations">
-          Import each month's pilots' schedule. Every rotation of the people you fly in (Who we fly in) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard.
+          Import each month's pilots' schedule. Every rotation of the people you fly in (Crew travel) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard.
         </Help></div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
-          {data.people.length > 0 && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Who we fly in</button>}
+          {data.sheet && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Crew travel</button>}
           {data.months.length > 0 && <button className="btn" onClick={() => setModal('itinerary')} data-testid="rot-itinerary">Upload itinerary</button>}
           <button className="btn primary" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
         </div>
@@ -146,7 +146,7 @@ export function Rotations() {
                         <button className="rot-row" onClick={() => setOpen(t)} data-testid="rot-row">
                           <span className="rot-dir" aria-hidden="true">{t.kind === 'in' ? '↘' : '↗'}</span>
                           <span className="grow">
-                            <b>{t.r.name}</b> <span className="small muted">{t.kind === 'in' ? 'in' : 'home'}{t.r.homeAirport ? ` · ${t.kind === 'in' ? `${t.r.homeAirport} → ${data.settings.airport}` : `${data.settings.airport} → ${t.r.homeAirport}`}` : ''}</span>
+                            <b>{t.r.name}</b>{t.r.homeAirport && <span className="rot-base">{t.r.homeAirport}</span>} <span className="small muted">{t.kind === 'in' ? 'in' : 'home'}{t.r.homeAirport ? ` · ${t.kind === 'in' ? `${t.r.homeAirport} → ${data.settings.airport}` : `${data.settings.airport} → ${t.r.homeAirport}`}` : ''}</span>
                             <span className="small muted rot-says">{t.c.says}</span>
                           </span>
                           <CodeChips codes={t.r.codes} all={data.settings.codes} />
@@ -209,7 +209,7 @@ function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Per
                 if (!p) return null;
                 return (
                   <tr key={`${g.name}-${id}`}>
-                    <th className="rot-name"><button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}</th>
+                    <th className="rot-name"><button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}{p.homeAirport && <span className="rot-base" title={`Flies from ${p.homeAirport}`}>{p.homeAirport}</span>}</th>
                     {days.map((x) => {
                       const c = code.get(`${id}|${x}`) ?? null;
                       const k = c ? codes.get(c) : undefined;
@@ -347,7 +347,7 @@ function Suggestions({ options, kind, onUse }: { options: Option[]; kind: 'in' |
   );
 }
 
-interface Preview { token: string; month: string; title: string | null; groups: string[]; people: { name: string; group: string | null; days: number; pilotId: number | null; how: 'linked' | 'same' | 'guess' | 'none'; booksFlights: boolean; isNew: boolean }[]; newCodes: string[]; warnings: string[]; replaces: { importedAt: string; file: string } | null; pilots: { id: number; name: string }[] }
+interface Preview { token: string; month: string; title: string | null; groups: string[]; people: { name: string; group: string | null; days: number; pilotId: number | null; how: 'linked' | 'same' | 'guess' | 'none'; booksFlights: boolean; homeAirport: string | null; sameAs: string | null; isNew: boolean }[]; newCodes: string[]; warnings: string[]; replaces: { importedAt: string; file: string } | null; pilots: { id: number; name: string }[] }
 
 function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (msg: string, month: string) => void }) {
   const [p, setP] = useState<Preview | null>(null);
@@ -375,10 +375,10 @@ function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
             {p.warnings.length > 0 && <div className="flash warn"><ul style={{ margin: 0 }}>{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
             {p.newCodes.length > 0 && <div className="flash warn">New codes: {p.newCodes.join(', ')}. They'll be added as "not a rotation"; say what they mean in Settings.</div>}
             <table className="list">
-              <thead><tr><th>On the schedule</th><th>Person in PTR</th><th>Days</th></tr></thead>
+              <thead><tr><th>On the schedule</th><th>Person in PTR</th><th>Remembered</th><th>Days</th></tr></thead>
               <tbody>
                 {p.groups.map((g) => [
-                  <tr key={g}><td colSpan={3} className="small" style={{ fontWeight: 600, background: 'var(--soft)' }}>{g}{p.people.some((x) => x.group === g && x.booksFlights) ? ' · ✈ flights booked by the office' : ''}</td></tr>,
+                  <tr key={g}><td colSpan={4} className="small" style={{ fontWeight: 600, background: 'var(--soft)' }}>{g}{p.people.some((x) => x.group === g && x.booksFlights) ? ' · ✈ flights booked by the office' : ''}</td></tr>,
                   ...p.people.filter((x) => x.group === g).map((x) => (
                     <tr key={x.name}>
                       <td>{x.name}</td>
@@ -386,6 +386,7 @@ function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
                         <option value="">Not in PTR</option>
                         {p.pilots.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
                       </select>{x.how === 'guess' && links[x.name] === x.pilotId && <span className="tiny muted"> best guess</span>}</td>
+                      <td className="small">{x.isNew ? <span className="muted">New</span> : <>{x.booksFlights ? '✈ Fly in' : <span className="muted">Not flown in</span>}{x.homeAirport && <> <span className="rot-base">{x.homeAirport}</span></>}{x.sameAs && <span className="tiny muted"> was “{x.sameAs}”</span>}</>}</td>
                       <td className="small muted">{x.days || '—'}</td>
                     </tr>
                   )),
@@ -503,41 +504,39 @@ function FlyInForm({ data, onClose, onSaved }: { data: Data; onClose: () => void
   const [home, setHome] = useState<Record<number, string>>(() => Object.fromEntries(data.people.map((p) => [p.id, p.homeAirport ?? ''])));
   const { busy, err, run } = useAction();
   const byId = new Map(data.people.map((p) => [p.id, p]));
-  // This month's groups in the sheet's order, then anyone not in this month under their own group.
+  // This month's people, as the imported schedule lists them. Choices made in earlier months are remembered.
   const groups: { name: string; people: Person[] }[] = (data.sheet?.groups ?? []).map((g) => ({ name: g.name, people: g.people.map((id) => byId.get(id)).filter((p): p is Person => !!p) }));
-  const shown = new Set(groups.flatMap((g) => g.people.map((p) => p.id)));
-  for (const p of data.people) if (!shown.has(p.id)) {
-    const name = p.group ?? '';
-    let g = groups.find((x) => x.name === name);
-    if (!g) { g = { name, people: [] }; groups.push(g); }
-    g.people.push(p);
-  }
+
   const allOn = (g: { people: Person[] }) => g.people.length > 0 && g.people.every((p) => on[p.id]);
   async function save() {
-    const flyGroups = groups.filter((g) => g.name && allOn(g)).map((g) => g.name);
-    const people = data.people.map((p) => ({ id: p.id, booksFlights: !!on[p.id], homeAirport: home[p.id] ?? '' }));
+    // Groups not on this month keep what was chosen for them before.
+    const here = new Set(groups.map((g) => g.name.toLowerCase()));
+    const flyGroups = [...(data.settings.flyGroups ?? []).filter((g) => !here.has(g.toLowerCase())), ...groups.filter((g) => g.name && allOn(g)).map((g) => g.name)];
+    const people = groups.flatMap((g) => g.people).map((p) => ({ id: p.id, booksFlights: !!on[p.id], homeAirport: home[p.id] ?? '' }));
     const r = await run(() => api.put<{ changed: number }>('/rotations/fly-in', { groups: flyGroups, people }));
-    if (r) onSaved(`Saved who you fly in: ${data.people.filter((p) => on[p.id]).length} people.`);
+    if (r) onSaved(`Crew travel saved: ${groups.flatMap((g) => g.people).filter((p) => on[p.id]).length} people in ${monthName(data.month)}.`);
   }
   return (
-    <Modal title="Who we fly in" onClose={onClose} wide>
+    <Modal title="Crew travel" onClose={onClose} wide>
       <div className="col">
         {err && <div className="flash err">{err}</div>}
-        <span className="small muted">Tap a group to fly in everyone in it, or tap single people. Each one ticked needs a flight in before every rotation and a flight home after it.</span>
+        <span className="small muted">Switch on the people whose flights you book. Each needs a flight in before every rotation and a flight home after it.</span>
         {groups.filter((g) => g.people.length).map((g) => (
-          <div key={g.name || 'none'} className="rot-fly-group">
-            <button className={`chip ${allOn(g) ? 'on' : ''}`} aria-pressed={allOn(g)} onClick={() => { const v = !allOn(g); setOn({ ...on, ...Object.fromEntries(g.people.map((p) => [p.id, v])) }); }} data-testid="rot-fly-group">
-              <b>{g.name || 'No group'}</b> {g.people.filter((p) => on[p.id]).length}/{g.people.length}
-            </button>
-            <div className="rot-fly-people">
-              {g.people.map((p) => (
-                <div key={p.id} className={`rot-fly-person ${on[p.id] ? 'on' : ''}`}>
-                  <button className={`chip ${on[p.id] ? 'on' : ''}`} aria-pressed={!!on[p.id]} onClick={() => setOn({ ...on, [p.id]: !on[p.id] })}>{on[p.id] ? '✈ ' : ''}{p.name}</button>
-                  {on[p.id] && <input className="rot-fly-home" value={home[p.id] ?? ''} maxLength={3} placeholder="From" aria-label={`${p.name} flies from`} onChange={(e) => setHome({ ...home, [p.id]: e.target.value.toUpperCase() })} />}
-                </div>
-              ))}
+          <section key={g.name || 'none'} className="rot-crew">
+            <div className="rot-crew-head">
+              <b>{g.name || 'No group'}</b>
+              <span className="small muted">{g.people.filter((p) => on[p.id]).length} of {g.people.length}</span>
+              <button className="btn small" data-testid="rot-fly-group" aria-label={`${allOn(g) ? 'None' : 'All'} in ${g.name || 'No group'}`}
+                onClick={() => { const v = !allOn(g); setOn({ ...on, ...Object.fromEntries(g.people.map((p) => [p.id, v])) }); }}>{allOn(g) ? 'None' : 'All'}</button>
             </div>
-          </div>
+            {g.people.map((p) => (
+              <div key={p.id} className={`rot-crew-row ${on[p.id] ? 'on' : ''}`}>
+                <input type="checkbox" className="switch" checked={!!on[p.id]} onChange={() => setOn({ ...on, [p.id]: !on[p.id] })} aria-label={`Book flights for ${p.name}`} />
+                <span className="grow">{p.name}</span>
+                <input className="rot-fly-home" value={home[p.id] ?? ''} maxLength={3} placeholder="Home base" disabled={!on[p.id]} aria-label={`${p.name} flies from`} onChange={(e) => setHome({ ...home, [p.id]: e.target.value.toUpperCase() })} />
+              </div>
+            ))}
+          </section>
         ))}
         <div className="row"><button className="btn primary" disabled={busy} onClick={save} data-testid="rot-fly-save">Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
       </div>

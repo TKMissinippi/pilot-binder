@@ -993,11 +993,16 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
   .rot-grid thead th { font-size: 13px; }
   .rot-grid .rot-name, .rot-grid .rot-name .btn.link { font-size: 14px; }
 }
-.rot-fly-group { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--soft); }
-.rot-fly-group > .chip { align-self: flex-start; }
-.rot-fly-people { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 12px; }
-.rot-fly-person { display: inline-flex; align-items: center; gap: 4px; }
-.rot-fly-home { width: 64px; min-height: 36px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 6px; text-transform: uppercase; }
+.rot-base { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #E8EEF8; color: #2A4A7A; font-size: 11px; font-weight: 700; letter-spacing: .03em; vertical-align: 1px; }
+.rot-crew { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rot-crew-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--soft); }
+.rot-crew-head b { flex: 1; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.rot-crew-row { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--soft); }
+.rot-crew-row:not(.on) .grow { color: var(--muted); }
+.rot-crew .switch { transform: scale(.8); }
+.rot-fly-home { width: 110px; min-height: 36px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 6px; text-transform: uppercase; }
+.rot-fly-home::placeholder { text-transform: none; }
+.rot-fly-home:disabled { background: #F4F5F7; }
 .rot-itin { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .rot-itin .field { min-width: 200px; }
 /* Training calendar: a month to tap through beside the chosen day's bookings; on a phone the month shows dots and
