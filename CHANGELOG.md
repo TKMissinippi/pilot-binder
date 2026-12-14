@@ -4,12 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
+
 ### Changed (expiry reports: a real report to plan training from, and choices you tap, Taiyo, 14 December)
 - **"Download report (PDF)" makes a proper report**, not a print of the screen: "Training to plan: next 30/60/90 days", what was checked and who prepared it, coloured totals (expired, within 30, 31 to 60, 61 to 90 days), then each course or check with every pilot who needs it and their date, most urgent first, and a one-line-per-pilot summary. Page numbers on every page. Downloading it is in the audit log.
 - **The choices are visual.** Look ahead is a line of circles (Expired, 30, 60, 90 days) with how many fall in each. Sections are tiles you tick, each showing how many items are due in it, with "All", "Only with something due" and "None". Pilots are chips with their initials and their count. A small preview shows what the report will hold.
 - The list below shows the training to plan as cards **by training** (who needs it), or **by pilot**, or **by date**.
-
-- **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
 
 ## 0.2.0 (12 December 2026)
 
