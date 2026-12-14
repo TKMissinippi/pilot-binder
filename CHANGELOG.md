@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Saving a training item could quietly drop one of its tags.** When a tag's number inside the database happened to be the same as the item's, saving the item left that tag off, so the people holding only that tag lost the item from their binder. It was meant to stop an item being its own alternate, and now only does that. Found while adding jobs (Pilot, Medic, Mechanic...) shifted the numbers.
 - **Check form templates, the picked box**: the box beside the form is now a plain settings list (Kind, Filled in by, Required, Fills itself in) instead of a sentence with words to change, which read oddly. When a whole column is picked it is named at the top ("Mark column · 29 boxes"), the explanation is one short line, and Remove box is hidden so one box isn't removed by mistake.
 - **"Required reading" is now the Document library (Taiyo, 14 December)**: one place for every manual, SOP, bulletin, policy and memo. Tap a tile to see all documents, the ones people must sign, who is overdue, or the ones that are library only, and tap a type to narrow it down.
 - **Adding a document starts with a choice: upload a PDF, or write a memo on the page.** A memo shows as it will look while you type, and goes out on the letterhead with To, From, Date and Subject. It is read, logged, watermarked and signed exactly like a PDF, and the next revision starts from what you typed.

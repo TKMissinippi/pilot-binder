@@ -533,7 +533,9 @@ export async function adminRoutes(app: FastifyInstance) {
         if (c && c.rule === b.rule && (c.rule !== 'recurrent' || (c.months === (b.months ?? null) && c.strict === b.strict))) setItemRule(db, id!, linked.id);
         else { const r = ruleForColumns(db, { rule: b.rule, months: b.months ?? null, strict: b.strict }); if (r) setItemRule(db, id!, r); else db.prepare('UPDATE training_items SET validity_rule_id = NULL WHERE id = ?').run(id); }
       }
-      const ins = (t: string, col: string, vals: number[]) => { const s = db.prepare(`INSERT OR IGNORE INTO ${t} (item_id, ${col}) VALUES (?, ?)`); for (const v of vals) if (v !== id) s.run(id, v); };
+      // An item can't be its own alternate. Only alternates are item ids: a tag whose id happens to equal the item's
+      // is kept (it was dropped, so saving an item could take its tag away without a word).
+      const ins = (t: string, col: string, vals: number[]) => { const s = db.prepare(`INSERT OR IGNORE INTO ${t} (item_id, ${col}) VALUES (?, ?)`); for (const v of vals) if (t !== 'item_alternates' || v !== id) s.run(id, v); };
       ins('item_any_tags', 'tag_id', b.anyTags); ins('item_all_tags', 'tag_id', b.allTags); ins('item_alternates', 'alt_item_id', b.alternates);
       const changes = resync(`Training item "${b.name}" ${id == null ? 'created' : 'changed'}`);
       return { id: id!, pilotsChanged: changes.size };
