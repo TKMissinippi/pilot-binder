@@ -4,7 +4,7 @@ import { test, expect, ADMIN, pageAs } from '../lib';
 
 test('Ramp Attendant adds its holders; nobody loses an item', async ({ browser }) => {
   const { page, api } = await pageAs(browser, ADMIN);
-  const ra = (await api.post<{ id: number }>('/tags', { name: 'Ramp Attendant', kind: 'independent', category: 'Department' })).id;
+  // Ramp Attendant is one of the jobs every install starts with.
   await page.goto('/requirements');
   await page.getByRole('navigation', { name: 'Tags' }).getByRole('button', { name: /^Ramp Attendant\s*\d+$/ }).click();
   await expect(page.getByText('Ticking an item makes it required for anyone with Ramp Attendant as well.')).toBeVisible();
@@ -23,6 +23,8 @@ test('Ramp Attendant adds its holders; nobody loses an item', async ({ browser }
   await dlg.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/2-review-nobody-loses.png` : test.info().outputPath('review.png') });
   await dlg.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText(/Saved\./)).toBeVisible();
-  // Leave the shared demo as it was for the specs after this one.
-  await api.del(`/tags/${ra}?confirm=1`);
+  // Leave the shared demo as it was for the specs after this one: undo the save (the job itself stays).
+  const last = (await api.get<any[]>('/tags/requirements/history'))[0];
+  const undo = await api.post<{ expect: string }>('/tags/requirements/review', { changes: last.undo });
+  await api.put('/tags/requirements', { changes: last.undo, expect: undo.expect, scope: 'Ramp Attendant', undoOf: last.id });
 });

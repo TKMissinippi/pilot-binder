@@ -149,7 +149,7 @@ test('only admins can reach anything behind Admin tools, at the server as well a
     const { page, errors } = await pageAs(browser, email);
     await page.goto('/library');
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Onboard pilot' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Onboard staff' })).toHaveCount(0);
     await page.goto(`/pilots/${pilot}`);
     await expect(page.getByRole('button', { name: /^(Edit tags|Offboard|Remove…|Reinstate|Permanently delete…)$/ })).toHaveCount(0);
     expect(errors, email).toEqual([]);

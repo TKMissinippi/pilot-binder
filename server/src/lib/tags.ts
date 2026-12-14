@@ -7,6 +7,7 @@
 //   1. the tags given to them directly;
 //   2. every combined tag whose components are all among (1) or among combined tags already found in this step
 //      (so combinations can be nested);
+//   2b. the Pilot job, for anyone holding an aircraft, seat or position after (2), then (2) again (a combination made with Pilot).
 //   3. the components of every combined tag in (1) or (2): someone given "C208B Captain" directly is also C208B
 //      and Captain for items that target those tags.
 // Step 3 never feeds back into step 2. That is what lets a pilot be given "C208B Captain" and "BE20 F/O"
@@ -26,16 +27,42 @@ export function loadTagGraph(db: DB) {
 }
 export type TagGraph = ReturnType<typeof loadTagGraph>;
 
+/** The Pilot job (category Job, named Pilot), if the install has it. */
+export function pilotJobId(g: TagGraph): number | null {
+  for (const t of g.tags.values()) if (t.kind === 'independent' && t.category === 'Job' && t.name.toLowerCase() === 'pilot') return t.id;
+  return null;
+}
+
+/** The jobs a person holds (Pilot, Medic...), from their effective tags. */
+export function jobNamesOf(g: TagGraph, effective: Set<number>): string[] {
+  return [...effective].map((id) => g.tags.get(id)).filter((t): t is TagRow => !!t && t.kind === 'independent' && t.category === 'Job').map((t) => t.name).sort();
+}
+/** A flying tag: an aircraft, a seat or a position (BE20, Captain, BE20 Captain). */
+const flyingTag = (t: TagRow | undefined) => !!t && (t.category === 'Aircraft' || t.category === 'Seat' || (t.kind === 'combined' && t.category === 'Position'));
+/** A pilot: holds an aircraft, seat or position, or the Pilot job. */
+export function fliesOf(g: TagGraph, effective: Set<number>): boolean {
+  const pilot = pilotJobId(g);
+  return (pilot != null && effective.has(pilot)) || [...effective].some((id) => flyingTag(g.tags.get(id)));
+}
+
 export function effectiveTags(g: TagGraph, direct: Iterable<number>): Set<number> {
   const held = new Set(direct);
   // Step 2: derive combined tags to a fixed point.
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const [id, parts] of g.comps) {
-      if (held.has(id) || parts.length === 0) continue;
-      if (g.tags.get(id)?.kind === 'combined' && parts.every((p) => held.has(p))) { held.add(id); changed = true; }
+  const derive = () => {
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [id, parts] of g.comps) {
+        if (held.has(id) || parts.length === 0) continue;
+        if (g.tags.get(id)?.kind === 'combined' && parts.every((p) => held.has(p))) { held.add(id); changed = true; }
+      }
     }
-  }
+  };
+  derive();
+  // Step 2b: anyone with an aircraft, seat or position (BE20 Captain) holds the Pilot job, so everything aimed at "Pilot" (required
+  // reading, reminders, what the job requires, a combined tag such as Pilot + Ramp Attendant) reaches every pilot,
+  // whether or not the job was given to them by hand.
+  const pilot = pilotJobId(g);
+  if (pilot != null && !held.has(pilot) && [...held].some((id) => flyingTag(g.tags.get(id)))) { held.add(pilot); derive(); }
   // Step 3: implied components (recursively), not used for derivation.
   const out = new Set(held);
   const stack = [...held];

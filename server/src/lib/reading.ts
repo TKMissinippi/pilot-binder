@@ -15,7 +15,7 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { today, parse, iso, daysBetween } from '../rules/dates.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
-import { loadTagGraph, pilotEffectiveTags } from './tags.js';
+import { loadTagGraph, pilotEffectiveTags, pilotJobId } from './tags.js';
 import { accessOf } from '../security/access.js';
 import type { Role } from '../security/permissions.js';
 
@@ -40,7 +40,8 @@ export function clearUnusedFiles(db: DB, olderThan = new Date(Date.now() - 86_40
   return db.prepare('DELETE FROM reading_files WHERE created_at < ? AND sha256 NOT IN (SELECT file_sha256 FROM reading_revisions)').run(olderThan).changes;
 }
 
-/** Roles an audience can name. 'pilot' means anyone with an active binder. */
+/** Roles an audience can name. 'pilot' means the pilots: anyone holding the Pilot job (every position holds it), or
+ *  anyone with an active binder on an install without that job. Medics, mechanics and other staff are reached by job. */
 export const AUDIENCE_ROLES: Role[] = ['pilot', 'training_captain', 'chief_pilot', 'admin'];
 export const MAX_READING_BYTES = 40 * 1024 * 1024;
 /** A page seen for less than this many seconds on average is flagged "Quick read" to the office. */
@@ -82,13 +83,17 @@ export function people(db: DB): Person[] {
   const rows = db.prepare(`SELECT u.id, u.name, u.email, u.status, p.id AS pilot_id, p.status AS pilot_status
     FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.status <> 'disabled' AND u.erased_at IS NULL ORDER BY u.name`).all() as { id: number; name: string; email: string; status: string; pilot_id: number | null; pilot_status: string | null }[];
   const g = loadTagGraph(db);
+  const pilotJob = pilotJobId(g);
   const out: Person[] = [];
   for (const r of rows) {
     const roles = new Set<Role>(accessOf(db, r.id).roles);
     const pilotId = r.pilot_id != null && r.pilot_status === 'active' ? r.pilot_id : null;
-    if (pilotId != null) roles.add('pilot'); else roles.delete('pilot');
-    if (roles.has('auditor') || roles.size === 0) continue;
-    out.push({ id: r.id, name: r.name, email: r.email, status: r.status, pilotId, roles, tags: pilotId != null ? pilotEffectiveTags(db, pilotId, g) : new Set() });
+    const tags = pilotId != null ? pilotEffectiveTags(db, pilotId, g) : new Set<number>();
+    // A binder alone no longer makes someone a pilot here: a mechanic has one too.
+    const flies = pilotId != null && (pilotJob == null || tags.has(pilotJob));
+    if (flies) roles.add('pilot'); else roles.delete('pilot');
+    if (roles.has('auditor') || (roles.size === 0 && pilotId == null)) continue;
+    out.push({ id: r.id, name: r.name, email: r.email, status: r.status, pilotId, roles, tags });
   }
   return out;
 }
