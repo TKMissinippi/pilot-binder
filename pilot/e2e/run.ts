@@ -135,7 +135,7 @@ await check('status screen shows the same items and dates as the server', async 
 await check('item detail opens, explains the date and goes back', async () => {
   await page.locator('.list-row:visible').first().click();
   await page.waitForURL(/\/pilot\/item\/\d+/);
-  await page.getByText('How the date is set').waitFor();
+  await page.getByText('Renews', { exact: true }).waitFor();
   await shot(page, '02-item');
   await page.getByRole('button', { name: 'Back' }).click();
   await page.waitForURL(`${base}/pilot/`);
@@ -153,10 +153,10 @@ await check('"Current" starts folded; an office-filed item offers nothing to sen
   const pilotItem = binder.items.find((i: any) => i.by === 'pilot' && i.status !== 'na');
   await page.goto(`/pilot/item/${officeItem.itemId}`);
   await page.getByTestId('office-files').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Scan and send a new document' }).count(), 0, 'no scan button on an office-filed item');
+  assert.equal(await page.getByRole('button', { name: 'Scan and send', exact: true }).count(), 0, 'no scan button on an office-filed item');
   await shot(page, '02b-office-item');
   await page.goto(`/pilot/item/${pilotItem.itemId}`);
-  await page.getByRole('button', { name: 'Scan and send a new document' }).waitFor();
+  await page.getByRole('button', { name: 'Scan and send', exact: true }).waitFor();
   await page.goto('/pilot/');
   await page.getByTestId('overall').waitFor();
 });
@@ -220,7 +220,7 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
   await page.getByTestId('preview-date').waitFor();
   await shot(page, '08-send');
   await page.getByRole('button', { name: 'Send for approval' }).click();
-  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Sent. Waiting for approval.' }).waitFor({ timeout: 30_000 });
   await shot(page, '09-sent');
   // On the server: a pending record with a 2-page PDF in the document store.
   const rec = db.prepare("SELECT id, document_id, status FROM records WHERE pilot_id = ? AND item_id = ? ORDER BY id DESC LIMIT 1").get(pilot.pid, recurrentItem.itemId) as any;
@@ -305,7 +305,7 @@ await check('a PDF file can be sent instead of scanning', async () => {
   // The red message goes away once the date is entered.
   assert.equal(await page.getByText('Enter the date completed shown on the document.').count(), 0, 'missing-date message cleared');
   await page.getByRole('button', { name: 'Send for approval' }).click();
-  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();
+  await page.getByRole('heading', { name: 'Sent. Waiting for approval.' }).waitFor();
 });
 
 await check('"Scan another document" starts with nothing chosen, so the next one is not sent as the same item', async () => {
@@ -414,7 +414,7 @@ await check('iPad mini portrait: side navigation, wide readable screens, nothing
   await noSidewaysScroll(t, 'status');
   await shot(t, 'ipad-01-status-portrait');
   await t.locator('.list-row:not([data-result]):not(.more)').first().click();
-  await t.getByText('How the date is set').waitFor();
+  await t.getByText('Renews', { exact: true }).waitFor();
   await noSidewaysScroll(t, 'item');
   await shot(t, 'ipad-02-item-portrait');
   for (const [tab, name] of [['Scan', 'scan'], ['Reminders', 'reminders'], ['My info', 'me']] as const) {
@@ -431,7 +431,7 @@ await check('iPad mini landscape: the list and the chosen item side by side, and
   await t.setViewportSize({ width: 1133, height: 744 });
   await t.goto('/pilot/');
   await t.getByTestId('overall').waitFor();
-  await t.getByText('Choose an item to see its dates and details.').waitFor();
+  await t.locator('.split-empty').waitFor({ state: 'attached' });
   const first = t.locator('.list-row:not([data-result]):not(.more)').first();
   const name = (await first.locator('.row-title').textContent())!;
   await first.click();
