@@ -969,6 +969,9 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-travel.key { position: static; display: inline-flex; flex-direction: row; gap: 3px; padding: 1px 6px; font-size: 11px; }
 .rot-plane.missing { color: var(--bad); } .rot-plane.late { color: var(--warn); } .rot-plane.booked, .rot-plane.not_needed { color: var(--ok); }
 .rot-key .rot-plane { position: static; }
+.rot-key-box { border-top: 1px solid var(--line); }
+.rot-key-box > summary { padding: 8px 16px; cursor: pointer; color: var(--muted); list-style-position: inside; }
+.rot-key-box[open] > summary { color: var(--ink); }
 .rot-key { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--muted); }
 .rot-key-row { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; align-items: center; }
 .rot-key-row > b { min-width: 190px; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }

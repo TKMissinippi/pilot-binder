@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Rotations: the legend folds away (Taiyo, 14 December).** The codes and marks under the schedule are now behind "Legend": tap it to open, so the schedule gets the room.
 - **Rotations: a shorter Rest check (Taiyo, 14 December).** The Rest check was a wall of text. Now it lists people, each with a small strip of their month (work, days off, and the problem days in red) and one line per problem: what is wrong and the fix ("Only 1 day off between rotations, Thu Dec 17. Fix: Add 2 more days off"). Tap a problem for the full explanation, the CARs rule and a button to see it on the schedule. When a break that is too short also makes one long stretch of work, it is now one problem, not two, because a longer break fixes both; the counts on the tab and the dashboard follow. The rules are behind the "?" at the top.
 - **Rotations: travel home on protected days is fine (Taiyo, 14 December).** Flying to or from home (TVL) on the protected days off before or after a rotation is allowed, so the rest check doesn't count it as work.
 - **Rotations: the whole legend, extra days, and a rest check for medevac and sked (Taiyo, 14 December).**

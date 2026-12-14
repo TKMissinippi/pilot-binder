@@ -336,6 +336,8 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
           </tbody>
         </table>
       </div>
+      <details className="rot-key-box">
+      <summary className="small" data-testid="rot-key-open">Legend: what the codes and marks mean</summary>
       <div className="rot-key small" data-testid="rot-key">
         {codeGroups(data.settings.codes).map((g) => (
           <div key={g.title} className="rot-key-row"><b>{g.title}</b>{g.codes.map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}</div>
@@ -346,6 +348,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
           <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel late key">✈</span> Check</span>
         </div>
       </div>
+      </details>
     </section>
   );
 }

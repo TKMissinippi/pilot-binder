@@ -151,6 +151,7 @@ test('rest check: too few days off between rotations is flagged, and every legen
   // 2 before the 3rd, 3 after the 10th, 3 before the 18th, 3 after the 24th.
   await expect(page.getByRole('button', { name: new RegExp(`^${rested}, .*: nothing, protected day off$`) })).toHaveCount(11);
   // The key lists every code, used this month or not.
+  await page.getByTestId('rot-key-open').click();
   await expect(page.getByTestId('rot-key')).toContainText('Protected days off');
   await expect(page.getByTestId('rot-key')).toContainText('Unavailable');
   await expect(page.getByTestId('rot-key')).toContainText('Line indoc');
