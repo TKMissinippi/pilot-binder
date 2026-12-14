@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Backups no longer fill the disk** (found on the beta, 11 to 13 December: "Backup failed: no space left on device", then "database or disk is full"). Every backup holds a whole copy of the database, and every one from the last 48 hours was kept: about 50 copies with hourly backups, too many for the beta's 1 GB disk. Now, before each backup, PTR clears what an interrupted backup left behind (a restart in the middle of one leaves scratch files that nothing removed) and, if the disk is getting full, removes the extra backups of the last two days, oldest first. The newest 3 and the last backup of each day always stay, so the daily and monthly history is never touched. If there is still not enough room, the backup stops before writing anything, so the live database keeps working, and the alert says how full the disk is and what is using it.
 - **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
 
 ## 0.2.0 (12 December 2026)
