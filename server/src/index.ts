@@ -6,6 +6,7 @@ import { loadConfig } from './config.js';
 import { makeContext } from './bootstrap.js';
 import { buildApp } from './app.js';
 import { startScheduler } from './jobs/scheduler.js';
+import { clearLeftovers } from './lib/diskRoom.js';
 import { VERSION } from './version.js';
 import { prepareBeta } from './demo/beta.js';
 import { applyShippedBundle } from './lib/setupBundle.js';
@@ -51,6 +52,9 @@ async function main() {
   }
   const pidFile = path.join(cfg.dataDir, 'server.pid');
   fs.writeFileSync(pidFile, String(process.pid));
+  // Scratch files and half-written snapshots from a backup that a restart cut short (lib/diskRoom.ts).
+  const freed = clearLeftovers({ dataDir: cfg.dataDir, backupDir: cfg.backupDir, all: true });
+  if (freed) app.log.info({ freed }, 'removed leftovers of an unfinished backup');
   const jobs = startScheduler(ctx, app.log);
   if (cfg.ocr) ctx.text = startTextWorker({ db: ctx.db, key: ctx.key, read: (id) => ctx.docs.read(id), log: app.log });
   else app.log.info('Reading text in documents is off (PB_OCR=off).');

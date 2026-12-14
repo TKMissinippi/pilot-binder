@@ -15,6 +15,7 @@ import { getSettings } from './settings.js';
 import { createBackup, verifyBackupPaced, collectServerSettings, type VerifyReport } from './backup.js';
 import { makeTargets, syncOffsite, checkOffsite, pullOffsite, type Check } from './offsite.js';
 import { audit } from '../security/audit.js';
+import { makeRoom, diskReport } from './diskRoom.js';
 
 export type RunKind = 'nightly' | 'hourly' | 'manual';
 type Cfg = Pick<Config, 'dataDir' | 'backupDir' | 'offsite' | 'storage'>;
@@ -33,6 +34,10 @@ export async function runBackup(db: DB, cfg: Cfg, key: Buffer, kind: RunKind, o:
   const scratchDir = path.join(cfg.dataDir, 'tmp');
   let stamp: string | null = null;
   try {
+    // Clear what a cut-short run left, and thin the last 48 hours' snapshots if the disk is getting full (diskRoom.ts).
+    const room = makeRoom({ dataDir: cfg.dataDir, backupDir: cfg.backupDir, keepDays: s.backupKeepDays, keepMonths: s.backupKeepMonths });
+    if (room.thinned) audit(db, { actorLabel: actor, action: 'backup.thinned', detail: { snapshots: room.thinned, freeBytes: room.freeBytes, totalBytes: room.totalBytes } });
+    if (!room.ok) throw new Error(room.message);
     const b = await createBackup(db, { dataDir: cfg.dataDir, backupDir: cfg.backupDir, key, storage: cfg.storage.kind, keepDays: s.backupKeepDays, keepMonths: s.backupKeepMonths, serverSettings: collectServerSettings(), hourly: !full });
     stamp = b.stamp;
     const v: VerifyReport = await verifyBackupPaced({ backupDir: cfg.backupDir, key, scratchDir, stamp: b.stamp, quick: !full });
@@ -43,6 +48,8 @@ export async function runBackup(db: DB, cfg: Cfg, key: Buffer, kind: RunKind, o:
     if (full || !v.ok) audit(db, { actorLabel: actor, action: v.ok ? 'backup.verified' : 'backup.verify_failed', detail: { stamp: b.stamp, docs: b.docs, quick: !full, checks: v.checks.filter((c) => !c.ok) } });
     if (!v.ok) problems.push(`Backup ${b.stamp} failed its ${full ? 'trial restore' : 'check'}: ${v.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);
   } catch (e) {
+    // A full disk: say how full and what is using it, not just the system's error.
+    if (/ENOSPC|disk is full/i.test((e as Error).message)) { try { (e as Error).message += `. ${diskReport(cfg)}`; } catch { /* keep the error as it is */ } }
     problems.push(`Backup failed: ${(e as Error).message}`);
     const rec = { at: new Date().toISOString(), ok: false, verified: false, kind, error: (e as Error).message };
     setJson(db, 'backup.last', rec);
