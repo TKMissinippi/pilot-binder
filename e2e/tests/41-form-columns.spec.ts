@@ -20,7 +20,7 @@ test('change a whole column of boxes at once from the sentence beside a box', as
 
   // The Mark column: rows 1 to 4 line up (row 5 is a taller box, so it is not part of it).
   await page.getByRole('button', { name: `Place of ${by('row2_mark').label}`, exact: true }).click();
-  await expect(say.getByRole('group', { name: 'Change which boxes' })).toContainText('One of 4 boxes in this column');
+  await expect(say.getByRole('group', { name: 'Change which boxes' }).getByRole('button', { name: 'All 4' })).toBeVisible();
   await say.getByRole('button', { name: 'All 4' }).click();
   await say.getByLabel('Must it be filled in').selectOption('no');
 
