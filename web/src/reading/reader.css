@@ -14,7 +14,6 @@
 .rd-sheet img { display: block; width: 100%; height: auto; pointer-events: none; -webkit-user-drag: none; }
 .rd-sheet img.rd-loading { visibility: hidden; height: 0; }
 .rd-wait { padding: 80px 20px; text-align: center; color: #5B6573; font-size: 15px; }
-.rd-wm { position: absolute; inset: 0; background-repeat: repeat; pointer-events: none; }
 .rd-cover { position: absolute; inset: 0; background: #0F2233; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; text-align: center; padding: 20px; }
 .rd-cover b { font-size: 22px; }
 .rd-foot { background: #fff; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #E1E5EB; }

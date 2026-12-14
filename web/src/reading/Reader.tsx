@@ -1,10 +1,9 @@
 // The Required reading reader, shared by the office app and the phone app (server/src/routes/reading.ts).
 // - Pages come from the server one at a time as pictures, never the PDF: nothing to download, print or copy.
-// - The reader's name and the time are laid across every page, so a screenshot shows who took it.
 // - The page is covered whenever the app is not in front (switching apps, another window, a snipping tool taking
 //   focus), and how long each page was on screen is sent as the reader leaves it.
 // - "I have read and understood" stays locked until every page has been seen; signing is with a finger or a mouse.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './reader.css';
 
 export interface ReaderApi { get: <T>(u: string) => Promise<T>; post: <T>(u: string, b?: unknown) => Promise<T> }
@@ -14,20 +13,7 @@ interface Meta {
 }
 export interface NextDoc { revisionId: number; title: string; rev: string }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const stamp = (d = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const errText = (e: unknown) => (e as Error)?.message ?? String(e);
-
-/** A faint diagonal "Name · date time", repeated, as a picture laid over the page. */
-function watermark(text: string) {
-  const esc = text.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]!));
-  // One line per tile, in the middle and wide enough that it is never cut at the tile's edge; rows are staggered.
-  const w = Math.max(360, Math.round(text.length * 9.5) + 60), h = Math.round(w * 0.62);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h * 2}"><g font-family="Helvetica, Arial, sans-serif" font-size="17" fill="rgba(15,34,51,0.16)" font-weight="600" text-anchor="middle">`
-    + `<text x="${w / 2}" y="${h / 2}" transform="rotate(-28 ${w / 2} ${h / 2})">${esc}</text>`
-    + `<text x="0" y="${h * 1.5}" transform="rotate(-28 0 ${h * 1.5})">${esc}</text><text x="${w}" y="${h * 1.5}" transform="rotate(-28 ${w} ${h * 1.5})">${esc}</text></g></svg>`;
-  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
-}
 
 export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   api: ReaderApi; revisionId: number; onClose: () => void;
@@ -43,7 +29,6 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   const [hidden, setHidden] = useState(document.visibilityState !== 'visible');
   const [step, setStep] = useState<'read' | 'sign' | 'done'>('read');
   const [done, setDone] = useState<{ signedAt: string; statement: string; next: NextDoc | null } | null>(null);
-  const [now, setNow] = useState(stamp());
   const [loaded, setLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
   const entered = useRef<{ page: number; at: number; acc: number } | null>(null);
@@ -61,7 +46,6 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     return () => { live = false; };
   }, [api, revisionId]);
 
-  useEffect(() => { const t = setInterval(() => setNow(stamp()), 20_000); return () => clearInterval(t); }, []);
 
   /** Sends how long the current page was on screen (time while covered does not count). */
   const flush = useCallback(() => {
@@ -112,8 +96,6 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     };
   }, [flush, meta]);
 
-  const wm = useMemo(() => watermark(`${meta?.reader ?? ''} · ${now}`), [meta?.reader, now]);
-
   if (error) return <div className="rd-root"><div className="rd-top"><button className="rd-close" onClick={onClose}>‹ Close</button></div><div className="rd-msg rd-err">{error}</div></div>;
   if (!meta) return <div className="rd-root"><div className="rd-msg">Opening…</div></div>;
 
@@ -147,7 +129,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
         <div className="rd-title">{meta.title}<span>{meta.rev}</span></div>
         <div className="rd-pageno">Page {page} of {meta.pages}</div>
       </div>
-      <div className="rd-band">{meta.preview ? 'Preview. Pages you open here are logged under your name.' : 'View only. Your name and the time are on every page.'}</div>
+      <div className="rd-band">{meta.preview ? 'Preview. Pages you open here are logged under your name.' : 'View only. Pages you open are logged under your name.'}</div>
       {meta.note && page === 1 && <div className="rd-note"><b>What changed:</b> {meta.note}</div>}
       <div className="rd-stage">
         <div className="rd-sheet">
@@ -155,7 +137,6 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
             onLoad={() => setLoaded(true)} onError={() => setImgError(true)} className={loaded ? '' : 'rd-loading'} />}
           {!loaded && !imgError && <div className="rd-wait">Loading page {page}…</div>}
           {imgError && <div className="rd-wait">This page could not be shown. <button className="rd-link" onClick={() => { setImgError(false); setLoaded(false); }}>Try again</button></div>}
-          <div className="rd-wm" style={{ backgroundImage: wm }} aria-hidden="true" />
         </div>
         {hidden && <div className="rd-cover"><b>Paused</b><span>The page is hidden while the app is not in front.</span></div>}
       </div>

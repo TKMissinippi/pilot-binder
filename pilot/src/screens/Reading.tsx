@@ -15,7 +15,7 @@ export function ToRead({ list, title = 'Documents to read' }: { list: MyReading[
   return (
     <section className="group" data-testid="to-read">
       <h2>{title} <span className="muted">({list.length})</span></h2>
-      <p className="group-note">Read every page, then sign. Your name is on each page while you read.</p>
+      <p className="group-note">Read every page, then sign.</p>
       <ul className="list">
         {list.map((d) => (
           <li key={d.revisionId}>
