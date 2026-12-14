@@ -1,0 +1,390 @@
+// Rotations and the flights booked for them (routes/rotations.ts), for the office only.
+//
+// The monthly pilots' schedule (an .xlsx, one row per person, one column per day, a duty code in each cell) is
+// imported month by month. A rotation is a run of days in a row on duty codes ("JR3", "YTH", ...), with extra days
+// and standby joined on ("EXT", "STBY"). For the people the office books flights for (the medevac captains, who live
+// in larger cities), each rotation needs a flight in that lands in Winnipeg by 2:00 PM the day before it starts at
+// 00:00, about ten hours to rest, and a flight home after its last day. Anything not booked is flagged.
+//
+// What is booked is kept apart from the schedule (rotation_bookings, matched on the rotation's first or last day),
+// so importing a changed schedule never loses a booking: one whose rotation moved is listed to fix.
+import crypto from 'node:crypto';
+import ExcelJS from 'exceljs';
+import { z } from 'zod';
+import type { DB } from '../db/db.js';
+import { normaliseWorkbook } from './importMaster.js';
+import { parse, iso } from '../rules/dates.js';
+
+// ---------- duty codes and settings ----------
+
+/** duty: a day of a rotation. extends: standby and extra days, a rotation too, on their own or joined to one. other: its own thing. */
+export const CodeSchema = z.object({
+  code: z.string().trim().min(1).max(12),
+  label: z.string().trim().max(60).default(''),
+  kind: z.enum(['duty', 'extends', 'other']),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().default(null),
+});
+export type DutyCode = z.infer<typeof CodeSchema>;
+
+export const RotationSettingsSchema = z.object({
+  codes: z.array(CodeSchema).max(80),
+  airport: z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter airport code.').default('YWG'),
+  arriveBy: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('14:00'),
+  lookAheadDays: z.number().int().min(3).max(60).default(14),
+});
+export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
+
+// The legend of the December 2026 schedule.
+export const DEFAULT_CODES: DutyCode[] = [
+  { code: 'YTH', label: 'Thompson medevacs', kind: 'duty', color: '#00B050' },
+  { code: 'YTH2', label: 'Thompson 2nd medevacs', kind: 'duty', color: '#92D050' },
+  { code: 'JR3', label: 'The Pas medevacs', kind: 'duty', color: '#FFFF00' },
+  { code: 'JR3-2', label: 'The Pas 2nd crew', kind: 'duty', color: '#FF9933' },
+  { code: 'YNE', label: 'Norway House medevacs', kind: 'duty', color: '#FF0000' },
+  { code: 'YWG', label: 'Winnipeg extra medevac crew', kind: 'duty', color: '#8EA9DB' },
+  { code: 'YWG2', label: 'Winnipeg spare medevac crew', kind: 'duty', color: '#7030A0' },
+  { code: '550', label: 'Citation', kind: 'duty', color: '#FF6600' },
+  { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000' },
+  { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00' },
+  { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2' },
+  { code: 'TRN', label: 'Training', kind: 'other', color: '#00B0F0' },
+  { code: 'PPC', label: 'Pilot proficiency check', kind: 'other', color: '#00B0F0' },
+  { code: 'GS', label: 'Ground school', kind: 'other', color: '#00B0F0' },
+  { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: null },
+  { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080' },
+  { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF' },
+  { code: 'NFFD', label: 'Not fit for duty', kind: 'other', color: null },
+  { code: 'VAC', label: 'Vacation / time off', kind: 'other', color: '#D9E2F3' },
+];
+
+export function getRotationSettings(db: DB): RotationSettings {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'rotations'").get() as { value: string } | undefined;
+  const parsed = RotationSettingsSchema.safeParse(row ? JSON.parse(row.value) : { codes: DEFAULT_CODES });
+  return parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+}
+export function saveRotationSettings(db: DB, s: RotationSettings) {
+  const next = RotationSettingsSchema.parse(s);
+  const seen = new Set<string>();
+  next.codes = next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
+  return next;
+}
+
+// ---------- dates ----------
+
+export const addDays = (d: string, n: number) => { const t = parse(d); t.setUTCDate(t.getUTCDate() + n); return iso(t); };
+const monthOf = (d: string) => d.slice(0, 7);
+export const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+// ---------- reading the workbook ----------
+
+export interface SheetPerson { name: string; group: string | null; days: Record<string, string> }
+export interface ParsedSchedule { title: string | null; month: string; people: SheetPerson[]; groups: string[]; warnings: string[] }
+
+/** One name however it was typed: spaces trimmed and single, any case. */
+export const cleanName = (s: string) => s.replace(/\s+/g, ' ').trim();
+export const nameKey = (s: string) => cleanName(s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+function cellText(v: ExcelJS.CellValue): string {
+  if (v == null) return '';
+  if (v instanceof Date) return iso(v);
+  if (typeof v === 'object') {
+    if ('result' in v) return cellText((v as ExcelJS.CellFormulaValue).result as ExcelJS.CellValue);
+    if ('richText' in v) return (v as ExcelJS.CellRichTextValue).richText.map((r) => r.text).join('');
+    if ('text' in v) return String((v as { text: unknown }).text);
+    return '';
+  }
+  return String(v);
+}
+function cellDate(v: ExcelJS.CellValue): string | null {
+  if (v instanceof Date) return iso(v);
+  if (v && typeof v === 'object' && 'result' in v) return cellDate((v as ExcelJS.CellFormulaValue).result as ExcelJS.CellValue);
+  return null;
+}
+
+/** Reads the first sheet that has a row of dates (or of day numbers 1, 2, 3 ... under a title naming the month). */
+export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<ParsedSchedule> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load((await normaliseWorkbook(buf)) as any);
+  const canon = new Map(codes.map((c) => [c.code.toUpperCase(), c.code]));
+  for (const ws of wb.worksheets) {
+    // The title: the first text in the top rows that names a month and a year.
+    let title: string | null = null; let titleMonth: string | null = null;
+    for (let r = 1; r <= Math.min(6, ws.rowCount) && !titleMonth; r++) {
+      ws.getRow(r).eachCell((c) => {
+        const t = cleanName(cellText(c.value));
+        const m = t.toLowerCase().match(new RegExp(`(${MONTH_NAMES.join('|')})\\s+(\\d{4})`));
+        if (m && !titleMonth) { title = t; titleMonth = `${m[2]}-${String(MONTH_NAMES.indexOf(m[1]) + 1).padStart(2, '0')}`; }
+      });
+    }
+    // The header: the first row with at least 20 dates, or 20 day numbers counting up from 1.
+    let header = 0; const cols = new Map<number, string>();
+    for (let r = 1; r <= Math.min(15, ws.rowCount) && !header; r++) {
+      const row = ws.getRow(r);
+      const dates = new Map<number, string>(); const nums = new Map<number, number>();
+      row.eachCell((c, i) => {
+        const d = cellDate(c.value);
+        if (d) dates.set(i, d);
+        else if (typeof c.value === 'number' && Number.isInteger(c.value) && c.value >= 1 && c.value <= 31) nums.set(i, c.value);
+      });
+      if (dates.size >= 20) { header = r; for (const [i, d] of dates) cols.set(i, d); }
+      else if (nums.size >= 20 && titleMonth) {
+        header = r;
+        for (const [i, n] of nums) if (n <= daysIn(titleMonth)) cols.set(i, `${titleMonth}-${String(n).padStart(2, '0')}`);
+      }
+    }
+    if (!header) continue;
+    // The month most of the dates are in (a sheet can show a day or two of the months either side).
+    const tally = new Map<string, number>();
+    for (const d of cols.values()) tally.set(monthOf(d), (tally.get(monthOf(d)) ?? 0) + 1);
+    const month = [...tally].sort((a, b) => b[1] - a[1])[0][0];
+    for (const [i, d] of [...cols]) if (monthOf(d) !== month) cols.delete(i);
+    const nameCol = Math.max(1, Math.min(...cols.keys()) - 1);
+
+    const warnings: string[] = []; const groups: string[] = [];
+    const people = new Map<string, SheetPerson>();
+    let group: string | null = null;
+    for (let r = header + 1; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      const name = cleanName(cellText(row.getCell(nameCol).value));
+      const days: Record<string, string> = {};
+      for (const [i, d] of cols) {
+        const raw = cleanName(cellText(row.getCell(i).value));
+        if (raw) days[d] = canon.get(raw.toUpperCase()) ?? raw.toUpperCase();
+      }
+      const any = Object.keys(days).length > 0;
+      // The key under the grid (codes with no name beside them) ends the list of people.
+      if (!name) { if (any) break; continue; }
+      if (!any && row.getCell(nameCol).font?.bold) { group = name; if (!groups.includes(name)) groups.push(name); continue; }
+      const key = nameKey(name);
+      const p = people.get(key) ?? { name, group, days: {} };
+      for (const [d, c] of Object.entries(days)) {
+        if (p.days[d] && p.days[d] !== c) warnings.push(`${name} has two codes on ${d} (${p.days[d]} and ${c}); kept ${p.days[d]}.`);
+        else p.days[d] = c;
+      }
+      people.set(key, p);
+    }
+    const usedGroups = groups.filter((g) => [...people.values()].some((p) => p.group === g));
+    return { title, month, people: [...people.values()], groups: usedGroups, warnings };
+  }
+  throw new Error('No row of dates was found. The schedule needs a row with the dates of the month across it.');
+}
+
+// ---------- people ----------
+
+export interface RosterPerson { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null }
+
+export function loadPeople(db: DB): RosterPerson[] {
+  return (db.prepare(`SELECT r.id, r.name, r.pilot_id, p.name AS pilot_name, r.home_airport, r.books_flights, r.grp FROM roster_people r
+    LEFT JOIN pilots p ON p.id = r.pilot_id ORDER BY r.name`).all() as any[])
+    .map((r) => ({ id: r.id, name: r.name, pilotId: r.pilot_id, pilotName: r.pilot_name, homeAirport: r.home_airport, booksFlights: !!r.books_flights, group: r.grp }));
+}
+
+/** Medevac captains are the people the office books flights for (Taiyo, 14 Dec 2026). */
+export const booksByDefault = (group: string | null) => !!group && /captain/i.test(group) && /medevac/i.test(group);
+
+/** The PTR person a name on the schedule most likely is: someone linked before, the same full name, or the only
+ *  person whose first and last name (or, for one word, first or last name) match. */
+export function matchPilot(db: DB, name: string): { pilotId: number | null; how: 'linked' | 'same' | 'guess' | 'none' } {
+  const linked = db.prepare('SELECT pilot_id FROM roster_people WHERE name = ? COLLATE NOCASE').get(cleanName(name)) as { pilot_id: number | null } | undefined;
+  if (linked?.pilot_id) return { pilotId: linked.pilot_id, how: 'linked' };
+  const pilots = db.prepare("SELECT id, name FROM pilots WHERE status = 'active'").all() as { id: number; name: string }[];
+  const k = nameKey(name);
+  const same = pilots.filter((p) => nameKey(p.name) === k);
+  if (same.length === 1) return { pilotId: same[0].id, how: 'same' };
+  const words = k.split(' ');
+  const fits = pilots.filter((p) => {
+    const w = nameKey(p.name).split(' ');
+    return words.length === 1 ? (w[0] === words[0] || w[w.length - 1] === words[0]) : (w[0] === words[0] && w[w.length - 1] === words[words.length - 1]);
+  });
+  return fits.length === 1 ? { pilotId: fits[0].id, how: 'guess' } : { pilotId: null, how: 'none' };
+}
+
+// ---------- previews ----------
+
+const held = new Map<string, { parsed: ParsedSchedule; by: number; at: number; file: string }>();
+export function holdSchedule(parsed: ParsedSchedule, by: number, file: string) {
+  for (const [k, v] of held) if (Date.now() - v.at > 15 * 60_000) held.delete(k);
+  const token = crypto.randomBytes(16).toString('hex');
+  held.set(token, { parsed, by, at: Date.now(), file });
+  return token;
+}
+export function takeSchedule(token: string, by: number) {
+  const h = held.get(token);
+  if (!h || h.by !== by || Date.now() - h.at > 15 * 60_000) return null;
+  held.delete(token);
+  return h;
+}
+
+/** Saves one month: its days replace whatever that month held before. links: name on the sheet → PTR pilot (or null). */
+export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: number | null, links: Record<string, number | null>) {
+  const now = new Date().toISOString();
+  const getPerson = db.prepare('SELECT id, pilot_id FROM roster_people WHERE name = ? COLLATE NOCASE');
+  const addPerson = db.prepare('INSERT INTO roster_people (name, pilot_id, books_flights, grp, created_at) VALUES (?, ?, ?, ?, ?)');
+  const setPerson = db.prepare('UPDATE roster_people SET pilot_id = ?, grp = ? WHERE id = ?');
+  const addDay = db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?)');
+  return db.transaction(() => {
+    const removed = db.prepare('DELETE FROM roster_days WHERE substr(day, 1, 7) = ?').run(p.month).changes;
+    const order: { name: string; people: number[] }[] = [];
+    let added = 0; let days = 0;
+    for (const person of p.people) {
+      const pilotId = Object.prototype.hasOwnProperty.call(links, person.name) ? links[person.name] : matchPilot(db, person.name).pilotId;
+      let row = getPerson.get(person.name) as { id: number; pilot_id: number | null } | undefined;
+      if (!row) { row = { id: Number(addPerson.run(person.name, pilotId, booksByDefault(person.group) ? 1 : 0, person.group, now).lastInsertRowid), pilot_id: pilotId }; added++; }
+      else setPerson.run(pilotId, person.group, row.id);
+      for (const [d, c] of Object.entries(person.days)) { addDay.run(row.id, d, c); days++; }
+      const g = person.group ?? '';
+      let o = order.find((x) => x.name === g);
+      if (!o) { o = { name: g, people: [] }; order.push(o); }
+      if (!o.people.includes(row.id)) o.people.push(row.id);
+    }
+    db.prepare(`INSERT INTO roster_months (month, title, groups, file, imported_by, imported_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(month) DO UPDATE SET title = excluded.title, groups = excluded.groups, file = excluded.file, imported_by = excluded.imported_by, imported_at = excluded.imported_at`)
+      .run(p.month, p.title, JSON.stringify(order), file, by, now);
+    return { month: p.month, people: p.people.length, newPeople: added, days, replacedDays: removed };
+  })();
+}
+
+// ---------- rotations ----------
+
+export interface Leg { flight: string; from: string; to: string; date: string; departs: string | null; arrives: string | null }
+export interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: string; status: 'booked' | 'not_needed'; legs: Leg[]; confirmation: string | null; note: string | null; updatedAt: string; updatedBy: string | null }
+export type LegState = 'booked' | 'late' | 'not_needed' | 'missing' | 'unknown' | 'not_ours';
+export interface LegCheck { state: LegState; needBy: string; says: string; booking: Booking | null }
+export interface Rotation {
+  personId: number; name: string; pilotId: number | null; group: string | null; homeAirport: string | null; booksFlights: boolean;
+  start: string; end: string; codes: string[]; startsBefore: boolean; endsAfter: boolean;
+  flyIn: LegCheck; flyHome: LegCheck;
+}
+
+const LEG = z.object({
+  flight: z.string().trim().max(20).default(''),
+  from: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use 3-letter airport codes.').default(''),
+  to: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use 3-letter airport codes.').default(''),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date of each flight.'),
+  departs: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null),
+  arrives: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null),
+});
+export const BookingBody = z.object({
+  personId: z.number().int().positive(),
+  kind: z.enum(['in', 'home']),
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  status: z.enum(['booked', 'not_needed']),
+  legs: z.array(LEG).max(4).default([]),
+  confirmation: z.string().trim().max(30).nullable().default(null).transform((v) => v || null),
+  note: z.string().trim().max(300).nullable().default(null).transform((v) => v || null),
+}).refine((b) => b.status !== 'booked' || b.legs.length > 0, { message: 'Add the flight.', path: ['legs'] });
+export type BookingInput = z.infer<typeof BookingBody>;
+
+export function loadBookings(db: DB): Booking[] {
+  return (db.prepare(`SELECT b.*, u.name AS by_name FROM rotation_bookings b LEFT JOIN users u ON u.id = b.updated_by ORDER BY b.day`).all() as any[])
+    .map((r) => ({ id: r.id, personId: r.person_id, kind: r.kind, day: r.day, status: r.status, legs: JSON.parse(r.legs), confirmation: r.confirmation, note: r.note, updatedAt: r.updated_at, updatedBy: r.by_name }));
+}
+
+export function saveBooking(db: DB, by: number | null, b: BookingInput) {
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO rotation_bookings (person_id, kind, day, status, legs, confirmation, note, created_by, created_at, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(person_id, kind, day) DO UPDATE SET status = excluded.status, legs = excluded.legs,
+    confirmation = excluded.confirmation, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+    .run(b.personId, b.kind, b.day, b.status, JSON.stringify(b.status === 'booked' ? b.legs : []), b.confirmation, b.note, by, now, by, now);
+}
+
+/** "2:00 PM" from "14:00". */
+export const clock = (t: string) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const dayText = (d: string) => { const t = parse(d); return `${DOW[t.getUTCDay()]} ${MON[t.getUTCMonth()]} ${t.getUTCDate()}`; };
+
+/** When the last flight lands: its date, plus a day when it lands earlier in the clock than it left (overnight). */
+function landing(l: Leg): { day: string; time: string | null } {
+  const next = l.departs && l.arrives && l.arrives < l.departs;
+  return { day: next ? addDays(l.date, 1) : l.date, time: l.arrives };
+}
+
+export function checkIn(s: RotationSettings, start: string, b: Booking | undefined, ours: boolean, known: boolean): LegCheck {
+  const needBy = addDays(start, -1);
+  const by = `${clock(s.arriveBy)} ${dayText(needBy)}`;
+  if (b?.status === 'not_needed') return { state: 'not_needed', needBy, says: b.note ? `Not needed: ${b.note}` : 'Not needed', booking: b };
+  if (b?.status === 'booked' && b.legs.length) {
+    const last = b.legs[b.legs.length - 1];
+    const land = landing(last);
+    const where = last.to && last.to !== s.airport ? ` Lands in ${last.to}, not ${s.airport}.` : '';
+    if (land.day > needBy || (land.day === needBy && land.time && land.time > s.arriveBy))
+      return { state: 'late', needBy, says: `Lands ${land.time ? `${clock(land.time)} ` : ''}${dayText(land.day)}, after ${by}.${where}`, booking: b };
+    if (where) return { state: 'late', needBy, says: where.trim(), booking: b };
+    return { state: 'booked', needBy, says: `${last.flight || 'Flight'} lands ${land.time ? `${clock(land.time)} ` : ''}${dayText(land.day)}`, booking: b };
+  }
+  if (!known) return { state: 'unknown', needBy, says: `Started before ${dayText(start)}: the month before isn't imported`, booking: null };
+  if (!ours) return { state: 'not_ours', needBy, says: 'Not booked by the office', booking: null };
+  return { state: 'missing', needBy, says: `Needs a flight to ${s.airport} landing by ${by}`, booking: null };
+}
+
+export function checkHome(s: RotationSettings, end: string, b: Booking | undefined, ours: boolean, known: boolean): LegCheck {
+  const needBy = addDays(end, 1);
+  if (b?.status === 'not_needed') return { state: 'not_needed', needBy, says: b.note ? `Not needed: ${b.note}` : 'Not needed', booking: b };
+  if (b?.status === 'booked' && b.legs.length) {
+    const first = b.legs[0];
+    if (first.date <= end) return { state: 'late', needBy, says: `Leaves ${dayText(first.date)}, before the rotation ends (${dayText(end)}).`, booking: b };
+    return { state: 'booked', needBy, says: `${first.flight || 'Flight'} leaves ${first.departs ? `${clock(first.departs)} ` : ''}${dayText(first.date)}`, booking: b };
+  }
+  if (!known) return { state: 'unknown', needBy, says: 'Runs into next month: check once its schedule is imported', booking: null };
+  if (!ours) return { state: 'not_ours', needBy, says: 'Not booked by the office', booking: null };
+  return { state: 'missing', needBy, says: `Needs a flight home on ${dayText(needBy)} or after`, booking: null };
+}
+
+/** Every rotation of every person, from all the imported months, with what is booked for it. */
+export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations: Rotation[]; strays: (Booking & { name: string })[]; months: string[] } {
+  const kind = new Map(s.codes.map((c) => [c.code.toUpperCase(), c.kind]));
+  const months = (db.prepare('SELECT month FROM roster_months ORDER BY month').all() as { month: string }[]).map((r) => r.month);
+  const known = new Set(months);
+  const people = new Map(loadPeople(db).map((p) => [p.id, p]));
+  const days = db.prepare('SELECT person_id, day, code FROM roster_days ORDER BY person_id, day').all() as { person_id: number; day: string; code: string }[];
+  const bookings = loadBookings(db);
+  const bookingFor = new Map(bookings.map((b) => [`${b.personId}|${b.kind}|${b.day}`, b]));
+  const used = new Set<number>();
+  const rotations: Rotation[] = [];
+  let run: { personId: number; start: string; end: string; codes: string[]; duty: boolean } | null = null;
+  const close = () => {
+    if (!run || !run.duty) { run = null; return; }
+    const p = people.get(run.personId)!;
+    const startsBefore = !known.has(monthOf(addDays(run.start, -1)));
+    const endsAfter = !known.has(monthOf(addDays(run.end, 1)));
+    const bIn = bookingFor.get(`${p.id}|in|${run.start}`); const bHome = bookingFor.get(`${p.id}|home|${run.end}`);
+    if (bIn) used.add(bIn.id);
+    if (bHome) used.add(bHome.id);
+    const local = !!p.homeAirport && p.homeAirport === s.airport;
+    const ours = p.booksFlights && !local;
+    rotations.push({ personId: p.id, name: p.name, pilotId: p.pilotId, group: p.group, homeAirport: p.homeAirport, booksFlights: p.booksFlights,
+      start: run.start, end: run.end, codes: run.codes, startsBefore, endsAfter,
+      flyIn: checkIn(s, run.start, bIn, ours, !startsBefore), flyHome: checkHome(s, run.end, bHome, ours, !endsAfter) });
+    run = null;
+  };
+  for (const d of days) {
+    const k = kind.get(d.code.toUpperCase()) ?? 'other';
+    const onRotation = k === 'duty' || k === 'extends';
+    if (run && (run.personId !== d.person_id || d.day !== addDays(run.end, 1) || !onRotation)) close();
+    if (!onRotation) continue;
+    if (!run) run = { personId: d.person_id, start: d.day, end: d.day, codes: [], duty: false };
+    run.end = d.day;
+    if (!run.codes.includes(d.code)) run.codes.push(d.code);
+    run.duty = true; // standby on its own is a rotation too: the captain is at base (Jan 2027: 13 days of STBY)
+  }
+  close();
+  const strays = bookings.filter((b) => !used.has(b.id)).map((b) => ({ ...b, name: people.get(b.personId)?.name ?? '' }));
+  return { rotations, strays, months };
+}
+
+/** What the office still has to book: flights in by the arrival day, and home flights, within the next days. */
+export function toBook(db: DB, on: string) {
+  const s = getRotationSettings(db);
+  const until = addDays(on, s.lookAheadDays);
+  const { rotations } = loadRotations(db, s);
+  let n = 0; let late = 0;
+  for (const r of rotations) for (const c of [r.flyIn, r.flyHome]) {
+    if (c.needBy < on || c.needBy > until) continue;
+    if (c.state === 'missing') n++;
+    if (c.state === 'late') late++;
+  }
+  return { missing: n, late, days: s.lookAheadDays };
+}
