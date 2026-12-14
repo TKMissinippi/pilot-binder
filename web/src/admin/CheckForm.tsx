@@ -212,7 +212,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       const body = { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo, ...(df ? {} : { completedOn }), ...(own ? {} : { result }),
         data: { ...data, ...boxes }, examinerSignature: sig, candidateSignature: showCandidate ? cand : null, clientId: crypto.randomUUID(), filledAt: new Date().toISOString() };
       const ok = await run(() => addToOutbox({ body, form: tpl!.name, pilot: b.data!.name, steps }).then(() => true));
-      if (ok) setDone(`Signed and saved on this iPad, locked with your PIN. It is not filed yet: it sends itself to the office as soon as there is signal and you are signed in${multi ? `, and then waits for ${steps[1]}` : ', and then waits in the approval queue'}. Keep the iPad until it has gone (Offline forms shows what is still waiting).`);
+      if (ok) setDone(`Signed and saved on this iPad. It sends when you have signal${multi ? `, then waits for ${steps[1]}` : ''}.`);
       return;
     }
     const r = await run(() => api.post<{ recordId: number | null; expiresOn?: string | null; final: boolean; waitingFor: string | null; approved?: boolean }>('/forms/submissions', { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo,
