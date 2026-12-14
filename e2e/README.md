@@ -31,6 +31,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 36-office-boxes | Office boxes on a form (entered in PTR: initials, date) left off the tablet, filled in on the page in the approval queue on an iPad with the date and initials already in, printed on the filed form, in the audit log |
 | 37-form-date-parts | A date printed as three blanks: the admin marks the boxes Day, Month and Year, the examiner types each part in its own box (which says Day, Month or Year until filled in), Validate asking for a missing part |
 | 41-form-columns | A table's column of boxes set up at once from the sentence beside a box: "All 4" changes every Mark box, and "needed when the Mark is U" set once on the Comments points at each row's own Mark |
+| 42-form-parts | The parts of a page under the form: a column of boxes is one line, picking it turns "All 4" on so one change sets the column, and boxes in no column are under "Other boxes" |
 | 11-import | Template, preview without changes, apply, positions, past records as history, problems reported |
 | 12-forms | Tablet check form with a drawn signature, signed PDF, approval by someone else, failed checks |
 | 27-form-on-page | An official form filled in on the page itself: fields read from the PDF (pilot's name and licence fill themselves in), rules set per box, Validate listing and outlining what is wrong and keeping up as boxes are fixed, signing in the form's own box, sent to the approval queue in one go; the server refusing the same mistakes; the typing panel on a phone |

@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Check form templates, the parts of a page**: under the form, a page is now shown as a short list of its parts instead of every box. Each column of boxes (the Mark column, rows 1 to 29) is one line that says what its boxes are ("a line of text, filled in by the examiner, must be filled in") and flags any that are set up differently. Picking a line picks the whole column, so one change sets every box in it. Boxes in no column are under "Other boxes on this page". The full list is still one click away.
+
 ## 0.2.0 (12 December 2026)
 
 The first full release for the real server: everything built and tried on the beta so far. In short:

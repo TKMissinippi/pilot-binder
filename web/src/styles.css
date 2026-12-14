@@ -721,3 +721,13 @@ details.fold > summary .btn { white-space: nowrap; }
 .rd-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fff; cursor: pointer; font-size: 14px; color: var(--ink); }
 .rd-item:disabled { cursor: default; opacity: .7; }
 @media (max-width: 1000px) { .rd-form { grid-template-columns: 1fr; } .rd-summary { position: static; } .rd-tl { grid-template-columns: 1fr; } .rd-events li { grid-template-columns: 1fr; gap: 0; } }
+
+/* The parts of a page, under the form: a column of boxes is one line. */
+.parts-list, .parts-other { list-style: none; margin: 0; padding: 0; }
+.parts-list { display: flex; flex-direction: column; gap: 4px; }
+.parts-list .part { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; width: 100%; text-align: left; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.parts-list .part:hover { background: rgba(36, 87, 197, .05); }
+.parts-list .part.on { border-color: var(--accent); background: rgba(36, 87, 197, .07); }
+.parts-other { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.parts-other .btn.on { font-weight: 600; }
