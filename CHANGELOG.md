@@ -6,6 +6,9 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 - **The beta says which version it runs (Taiyo, 14 December).** Admin tools > Updates on the beta said "Version 0.1.0", because the beta is built from the newest changes, not from a release. It now says the newest release and "every change approved since", for example "Version 0.4.0 and every change approved since". The real install is not changed.
 
+- **Jump to any page in the document reader, and pick up where you left off (Taiyo, 14 December).** Tap "Page 3 of 40" at the top (or the "pages seen" count) to type a page number or tap any page; pages already seen are ticked. A document now opens at the page you were last on, on any device, instead of page 1.
+- **The document reader no longer lays the reader's name and the time across every page (Taiyo, 14 December).** Pages show clean. The banner now reads "View only. Pages you open are logged under your name." Every page opened is still logged, the page still goes blank when the app is not in front, and there is still nothing to download, print or copy. The demo's sample documents say SAMPLE at the foot of the page instead of across it (the beta picks this up at its next reset).
+
 ## 0.4.0 (14 December 2026)
 
 Rotations: **Crew travel** (choose whose flights you book, with home base, remembered month to month), changes to the schedule mid-month, a schedule that fills the screen, and ground school days starting the rotation. Also email that lands in junk less, practical training reports, and expiry reports from an Excel file. Details below.
