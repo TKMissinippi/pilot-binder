@@ -2,11 +2,12 @@
 // captain sees only their fleet's pilots and items, never medicals or passports (as on the dashboard).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, contentDisposition } from './util.js';
+import { guard, contentDisposition, HttpError } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
+import { parseTrainingExport, reportFromExport } from '../lib/trainingExport.js';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
-import { expiryReport, itemCheck, type Sees } from '../lib/reports.js';
+import { expiryReport, isAircraftTraining, isLeftOut, itemCheck, practicalLeftOut, setPracticalLeftOut, type Sees } from '../lib/reports.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
 import { jobNamesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 
@@ -33,24 +34,29 @@ export async function reportRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'dashboard.view');
     const captainItems = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     const sections = db.prepare(`SELECT s.num, s.name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { num: string; name: string }[];
-    const items = (db.prepare(`SELECT i.id, i.name, s.num AS sectionNum, i.personal FROM training_items i JOIN sections s ON s.id = i.section_id
+    const items = (db.prepare(`SELECT i.id, i.name, s.num AS sectionNum, i.personal, k.key AS kindKey FROM training_items i JOIN sections s ON s.id = i.section_id
+      LEFT JOIN item_kinds k ON k.id = i.kind_id
       WHERE i.active = 1 OR EXISTS (SELECT 1 FROM assignments a WHERE a.item_id = i.id AND a.status = 'active')
-      ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as { id: number; name: string; sectionNum: string; personal: number }[])
+      ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as { id: number; name: string; sectionNum: string; personal: number; kindKey: string | null }[])
       .filter((i) => !captainItems || (!i.personal && captainItems(i.id)))
-      .map(({ personal: _p, ...i }) => i);
+      // aircraft: in the Practical training report (checks, flight and ground training, no online courses) unless changed.
+      .map(({ personal, kindKey, ...i }) => ({ ...i, aircraft: isAircraftTraining({ name: i.name, kindKey, personal }) }));
     // Each person's jobs, so the report can pick everyone with one job in a tap.
     const tg = loadTagGraph(db);
     const pilots = pilotsFor(a).map((p) => ({ ...p, jobs: jobNamesOf(tg, pilotEffectiveTags(db, p.id, tg)) }));
-    return { sections, items, pilots };
+    // The people left out of the Practical training report, and whether this person may change the list.
+    return { sections, items, pilots, leftOut: practicalLeftOut(db), canEditLeftOut: ctx.policy.can(a, 'training.manage') };
   });
 
   const expiryQuery = z.object({
     days: z.coerce.number().int().min(1).max(400).default(90), on: DATE.optional(),
-    sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()),
+    sections: list(z.string().regex(/^\d{1,3}$/)), pilots: list(z.coerce.number().int().positive()), items: list(z.coerce.number().int().positive()),
+    // practical: the Practical training report, titled as such (the items come in `items`, as chosen on the Reports page).
+    preset: z.enum(['', 'practical']).default(''),
     expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
   });
   const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) =>
-    expiryReport(db, chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+    expiryReport(db, q.preset === 'practical' ? chosen(a, q.pilots).filter((p) => !isLeftOut(practicalLeftOut(db), p.name)) : chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, items: q.items, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
 
   app.get('/reports/expiry', async (req) => {
     const a = g.allow(req, 'dashboard.view');
@@ -63,11 +69,42 @@ export async function reportRoutes(app: FastifyInstance) {
     const q = expiryQuery.parse(req.query);
     const r = runExpiry(a, q);
     const names = Object.fromEntries((db.prepare('SELECT num, name FROM sections').all() as { num: string; name: string }[]).map((s) => [s.num, `${s.num} ${s.name}`]));
-    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: names, allSections: !q.sections.length, allPilots: !q.pilots.length, expired: q.expired === '1', missing: q.missing === '1' });
-    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length });
+    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: names, allSections: !q.sections.length, allPilots: !q.pilots.length, expired: q.expired === '1', missing: q.missing === '1',
+      practical: q.preset === 'practical', items: q.items.length });
+    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry', days: q.days, sections: q.sections, pilots: q.pilots.length, items: q.items.length, preset: q.preset || undefined });
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', contentDisposition('attachment', `Training to plan ${q.days} days ${r.on}.pdf`));
+    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on}.pdf`));
     return reply.send(Buffer.from(pdf));
+  });
+
+  // A training report exported from another system (only Skyline's Pilot Training Report, .xlsx) made into the same
+  // printed report, with the look-ahead and Report choice of the page. Nothing from the file is kept.
+  app.post('/reports/expiry/import.pdf', async (req, reply) => {
+    const a = g.allow(req, 'dashboard.view');
+    const q = expiryQuery.parse(req.query);
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No file was sent.');
+    const buf = await file.toBuffer();
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file.');
+    let rows;
+    try { rows = await parseTrainingExport(buf); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical', leftOut: practicalLeftOut(db) });
+    const source = `${file.filename || 'Training report'} (training export, ${rows.length} rows)`;
+    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: {}, allSections: true, allPilots: true,
+      expired: q.expired === '1', missing: false, practical: q.preset === 'practical', items: new Set(r.rows.map((x) => x.itemId)).size, source });
+    g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry-import', days: q.days, rows: rows.length, preset: q.preset || undefined });
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on} (from export).pdf`));
+    return reply.send(Buffer.from(pdf));
+  });
+
+  // Who is left out of the Practical training report (office staff the chief pilot doesn't train), by name.
+  app.put('/reports/practical/left-out', async (req) => {
+    g.allow(req, 'training.manage');
+    const b = z.object({ names: z.array(z.string().max(120)).max(200) }).parse(req.body);
+    const names = setPracticalLeftOut(db, b.names);
+    g.log(req, 'report.leftOutChanged', 'report', undefined, { names });
+    return { names };
   });
 
   app.get('/reports/items', async (req) => {
