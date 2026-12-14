@@ -25,4 +25,17 @@ export function positionsText(tags: TagInfo[], given: number[]): string[] {
     given.includes(t.id) ? `${t.name} (set directly)` : `${t.name} (from ${t.components.map(name).join(' + ')})`);
 }
 
-export const categoryOrder = (c: string | null) => ['Aircraft', 'Seat', 'Position', 'Department', 'Qualification', 'Base'].indexOf(c ?? '') + 1 || 99;
+export const categoryOrder = (c: string | null) => ['Job', 'Aircraft', 'Seat', 'Position', 'Department', 'Qualification', 'Base'].indexOf(c ?? '') + 1 || 99;
+
+// Jobs (Pilot, Medic, Flight Operations, Ramp Attendant, Flight Follower, Mechanic...): independent tags in the Job
+// category. Anyone with a position (BE20 Captain) is a pilot whether or not they were given the Pilot tag.
+export const jobTags = (tags: TagInfo[]) => tags.filter((t) => t.kind === 'independent' && t.category === 'Job');
+export const isPilotJob = (name: string) => name.toLowerCase() === 'pilot';
+/** "Mechanics", "Flight Operations". */
+export const plural = (name: string) => (/s$/i.test(name) ? name : `${name}s`);
+export function jobsOf(p: { effectiveTags: string[]; positions: string[] }, jobs: string[]): string[] {
+  const held = jobs.filter((j) => p.effectiveTags.some((t) => t.toLowerCase() === j.toLowerCase()));
+  const pilot = jobs.find(isPilotJob);
+  if (pilot && p.positions.length && !held.includes(pilot)) held.unshift(pilot);
+  return held;
+}

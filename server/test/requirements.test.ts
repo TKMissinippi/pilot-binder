@@ -88,8 +88,7 @@ describe('what each tag requires', () => {
 
   it('a group tag such as Ramp Attendant adds its holders to an item; nobody who needed it loses it', async () => {
     const { t, a, pilots, view } = await world();
-    t.db.prepare("INSERT INTO tags (name, kind, category) VALUES ('Ramp Attendant', 'independent', 'Department')").run();
-    const ra = t.tagId('Ramp Attendant');
+    const ra = t.tagId('Ramp Attendant'); // one of the jobs every install starts with
     const v = await view();
     expect(v.scopes.find((s) => s.label === 'Ramp Attendant')).toMatchObject({ kind: 'extra' });
     const lic = v.items.find((i) => i.name === 'Pilot licence');
@@ -115,8 +114,7 @@ describe('what each tag requires', () => {
 
   it('a combined tag that is not a position (Pilot + Ramp Attendant) carries its own requirements', async () => {
     const { t, a, pilots, view } = await world();
-    const pilot = (await a.post('/api/tags', { name: 'Pilot', kind: 'independent', category: 'Qualification' })).body.id;
-    const ra = (await a.post('/api/tags', { name: 'Ramp Attendant', kind: 'independent', category: 'Department' })).body.id;
+    const [pilot, ra] = [t.tagId('Pilot'), t.tagId('Ramp Attendant')]; // jobs every install starts with
     const both = (await a.post('/api/tags', { name: 'Pilot Ramp Attendant', kind: 'combined', category: 'Department', components: [pilot, ra] })).body.id;
     const v = await view();
     expect(v.scopes.find((s) => s.tagId === both)).toMatchObject({ kind: 'extra' });

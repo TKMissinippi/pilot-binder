@@ -5,7 +5,7 @@ import { categoryOrder } from '../tags';
 import { navigate } from '../router';
 import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
-const CATS = ['Aircraft', 'Seat', 'Department', 'Qualification', 'Base', 'Other'];
+const CATS = ['Job', 'Aircraft', 'Seat', 'Department', 'Qualification', 'Base', 'Other'];
 const FLEETS = ['BE20', 'C550', 'C208B'];
 interface Impact { pilot: string; changes: { itemName: string; change: string }[] }
 

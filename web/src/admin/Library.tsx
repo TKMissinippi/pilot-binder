@@ -5,14 +5,17 @@ import { navigate } from '../router';
 import type { PilotRow, SyncChange, TagInfo } from '../types';
 import { fmt, fmtShort, Loading, Modal, useAction, useLoad, Flash, flashNext } from '../ui';
 import { TagPicker } from '../TagPicker';
+import { isPilotJob, jobsOf, jobTags, plural } from '../tags';
 import { ItemCheck } from './Reports';
 
-// The library starts simple: a short list of pilots, most urgent first, with one line on what needs doing.
-// Quick filters cover the everyday questions; "More filters" holds the rest; any view can be saved.
+// The library starts simple: a short list of staff, most urgent first, with one line on what needs doing.
+// A row of jobs (Pilots, Medics, Mechanics...) narrows it to one job; quick filters cover the everyday questions;
+// "More filters" holds the rest; any view can be saved.
 type Quick = 'all' | 'cantfly' | 'approve' | 'due30';
-interface Filters { q: string; quick: Quick; aircraft: string; seat: string; tag: string; section: string; show: 'active' | 'offboarded' | 'all'; sort: 'urgent' | 'name' }
-const EMPTY: Filters = { q: '', quick: 'all', aircraft: '', seat: '', tag: '', section: '', show: 'active', sort: 'urgent' };
-const QUICK: [Quick, string][] = [['all', 'Everyone'], ['cantfly', "Can't fly"], ['approve', 'Has something to approve'], ['due30', 'Due in 30 days']];
+interface Filters { q: string; job: string; quick: Quick; aircraft: string; seat: string; tag: string; section: string; show: 'active' | 'offboarded' | 'all'; sort: 'urgent' | 'name' }
+const EMPTY: Filters = { q: '', job: '', quick: 'all', aircraft: '', seat: '', tag: '', section: '', show: 'active', sort: 'urgent' };
+// "Can't fly" when only pilots are shown; "Not ready" once other jobs are in the list.
+const QUICK: [Quick, string][] = [['all', 'Everyone'], ['cantfly', 'Not ready'], ['approve', 'Has something to approve'], ['due30', 'Due in 30 days']];
 /** Can't fly first (the same rule as Crew currency), then Ready with an essential item running out, then the rest. */
 const rank = (p: PilotRow) => (p.status === 'offboarded' ? 3 : p.cantFly.length ? 0 : p.essentialSoon ? 1 : 2);
 const quickTest: Record<Quick, (p: PilotRow) => boolean> = {
@@ -55,6 +58,11 @@ export function Library({ me }: { me: Me }) {
   const seats = t.filter((x) => x.kind === 'independent' && x.category === 'Seat').map((x) => x.name);
   const others = t.filter((x) => x.kind === 'independent' && x.category !== 'Aircraft' && x.category !== 'Seat').map((x) => x.name);
   const positions = t.filter((x) => x.kind === 'combined').map((x) => x.name);
+  const jobs = jobTags(t).map((x) => x.name);
+  const pilotsOnly = !!f.job && isPilotJob(f.job);
+  // Someone with no job and no position yet (set before jobs existed): shown as a chip so they can be sorted out.
+  const NONE = '-';
+  const jobTest = (p: PilotRow, j: string) => { const held = jobsOf(p, jobs); return j === NONE ? held.length === 0 : held.includes(j); };
   const sections = useMemo(() => [...new Set((pilots.data ?? []).flatMap((p) => p.attention))].sort(), [pilots.data]);
 
   const list = useMemo(() => {
@@ -62,13 +70,14 @@ export function Library({ me }: { me: Me }) {
     const has = (p: PilotRow, n: string) => p.effectiveTags.includes(n);
     return (pilots.data ?? []).filter((p) =>
       (!q || p.name.toLowerCase().includes(q)) &&
+      (!f.job || jobTest(p, f.job)) &&
       (quickTest[f.quick] ?? quickTest.all)(p) &&
       (!f.aircraft || has(p, f.aircraft)) &&
       (!f.seat || (f.aircraft ? positions.includes(`${f.aircraft} ${f.seat}`) ? has(p, `${f.aircraft} ${f.seat}`) : has(p, f.seat) : has(p, f.seat))) &&
       (!f.tag || has(p, f.tag)) &&
       (!f.section || p.attention.includes(f.section)))
       .sort((a, b) => f.sort === 'name' ? a.name.localeCompare(b.name) : rank(a) - rank(b) || URGENCY.indexOf(a.overall) - URGENCY.indexOf(b.overall) || (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999) || a.name.localeCompare(b.name));
-  }, [pilots.data, f, positions]);
+  }, [pilots.data, f, positions, jobs]);
 
   const active: [keyof Filters, string][] = [];
   if (f.aircraft) active.push(['aircraft', f.aircraft]);
@@ -90,10 +99,10 @@ export function Library({ me }: { me: Me }) {
     <>
       <div className="row between">
         <h1>Library</h1>
-        {me.can.onboard && view === 'pilots' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard pilot</button>}
+        {me.can.onboard && view === 'pilots' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard staff</button>}
       </div>
       <div className="chips no-print" role="group" aria-label="Library view" style={{ margin: '8px 0' }}>
-        <button className={`chip ${view === 'pilots' ? 'on' : ''}`} aria-pressed={view === 'pilots'} onClick={() => setView('pilots')}>Pilots</button>
+        <button className={`chip ${view === 'pilots' ? 'on' : ''}`} aria-pressed={view === 'pilots'} onClick={() => setView('pilots')}>Staff</button>
         <button className={`chip ${view === 'items' ? 'on' : ''}`} aria-pressed={view === 'items'} onClick={() => setView('items')}>Check items</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
@@ -111,8 +120,16 @@ export function Library({ me }: { me: Me }) {
             </select>
           )}
         </div>
+        {jobs.length > 0 && pilots.data && (
+          <div className="chips job-chips" role="group" aria-label="Job">
+            <button className={`chip ${!f.job ? 'on' : ''}`} aria-pressed={!f.job} onClick={() => set({ job: '' })}>All staff ({pilots.data.length})</button>
+            {jobs.map((j) => { const n = pilots.data!.filter((p) => jobTest(p, j)).length; return (
+              <button key={j} className={`chip ${f.job === j ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.job === j} onClick={() => set({ job: f.job === j ? '' : j })}>{plural(j)} ({n})</button>); })}
+            {pilots.data.some((p) => jobTest(p, NONE)) && <button className={`chip ${f.job === NONE ? 'on' : ''}`} aria-pressed={f.job === NONE} onClick={() => set({ job: f.job === NONE ? '' : NONE })}>No job set ({pilots.data.filter((p) => jobTest(p, NONE)).length})</button>}
+          </div>
+        )}
         <div className="chips" role="group" aria-label="Quick filters">
-          {QUICK.map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: k })}>{label}{pilots.data ? ` (${pilots.data.filter(quickTest[k]).length})` : ''}</button>)}
+          {QUICK.map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: k })}>{k === 'cantfly' && pilotsOnly ? "Can't fly" : label}{pilots.data ? ` (${pilots.data.filter((p) => (!f.job || jobTest(p, f.job)) && quickTest[k](p)).length})` : ''}</button>)}
           <button className={`chip ${f.show === 'offboarded' ? 'on' : ''}`} aria-pressed={f.show === 'offboarded'} onClick={() => set({ show: f.show === 'offboarded' ? 'active' : 'offboarded' })}>Archived</button>
         </div>
         {more && (
@@ -125,7 +142,7 @@ export function Library({ me }: { me: Me }) {
             <Select label="Other tag" value={f.tag} onChange={(v) => set({ tag: v })} options={[...others, ...positions]} any="Any tag" />
             <Select label="Something to do in" value={f.section} onChange={(v) => set({ section: v })} options={sections} any="Any section" />
             <label className="field"><span className="small">Show</span>
-              <select value={f.show} onChange={(e) => set({ show: e.target.value as Filters['show'] })}><option value="active">Active pilots</option><option value="offboarded">Offboarded (archive)</option><option value="all">Both</option></select>
+              <select value={f.show} onChange={(e) => set({ show: e.target.value as Filters['show'] })}><option value="active">Active staff</option><option value="offboarded">Offboarded (archive)</option><option value="all">Both</option></select>
             </label>
             <label className="field"><span className="small">Sort</span>
               <select value={f.sort} onChange={(e) => set({ sort: e.target.value as Filters['sort'] })}><option value="urgent">Most urgent first</option><option value="name">Name</option></select>
@@ -151,9 +168,9 @@ export function Library({ me }: { me: Me }) {
       <section className="card" style={{ padding: '8px 16px' }}>
         {!pilots.data ? <Loading error={pilots.error} /> : (
           <>
-            <div className="small muted" style={{ padding: '8px 8px 10px' }} aria-live="polite">Showing {list.length} of {pilots.data.length} {f.show === 'offboarded' ? 'offboarded' : ''} pilots</div>
-            {list.length === 0 && <p className="muted" style={{ padding: 8 }}>No pilots match. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></p>}
-            {list.map((p) => <PilotLine key={p.id} p={p} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
+            <div className="small muted" style={{ padding: '8px 8px 10px' }} aria-live="polite">Showing {list.length} of {pilots.data.length} {f.show === 'offboarded' ? 'offboarded ' : ''}{f.job && f.job !== NONE ? plural(f.job).toLowerCase() : 'staff'}</div>
+            {list.length === 0 && <p className="muted" style={{ padding: 8 }}>Nobody matches. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></p>}
+            {list.map((p) => <PilotLine key={p.id} p={p} jobs={jobsOf(p, jobs)} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
             {saved.length > 0 && (
               <div className="tiny muted" style={{ padding: 8 }}>Saved views on this device: {saved.map((s) => <span key={s.name}>{s.name} <button className="btn link tiny" onClick={() => removeView(s.name)}>remove</button>{' · '}</span>)}</div>
             )}
@@ -161,8 +178,8 @@ export function Library({ me }: { me: Me }) {
         )}
       </section>
       {ticked.length > 0 && (
-        <div className="bulk-bar" role="region" aria-label="Ticked pilots">
-          <b>{ticked.length} pilot{ticked.length === 1 ? '' : 's'} ticked</b>
+        <div className="bulk-bar" role="region" aria-label="Ticked staff">
+          <b>{ticked.length} {ticked.length === 1 ? 'person' : 'people'} ticked</b>
           <span className="grow" />
           {me.roles.includes('admin') && <button className="btn" onClick={() => navigate(`/courses?assign=1&pilots=${ticked.join(',')}`)}>Assign an online course</button>}
           <button className="btn" onClick={() => navigate(`/reports?pilots=${ticked.join(',')}`)}>Expiry report</button>
@@ -213,15 +230,19 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
   );
 }
 
-/** One line per pilot: tick box, who, and whether they can fly today. */
-function PilotLine({ p, ticked, onTick }: { p: PilotRow; ticked: boolean; onTick: (on: boolean) => void }) {
+/** One line per person: tick box, who, their job, and whether they can fly (or work) today. */
+function PilotLine({ p, jobs, ticked, onTick }: { p: PilotRow; jobs: string[]; ticked: boolean; onTick: (on: boolean) => void }) {
   const c = p.counts;
   const on = p.progress ? `${p.progress.done} of ${p.progress.total} on file` : '';
-  const sub = [p.positions.join(' and ') || 'No position yet', on].filter(Boolean).join(' · ');
+  const flies = p.positions.length > 0 || jobs.some(isPilotJob);
+  // A pilot's line names their positions (BE20 Captain); everyone else's names their jobs. A pilot with another job
+  // as well shows both: "BE20 F/O · Ramp Attendant".
+  const what = [p.positions.join(' and ') || (flies ? 'Pilot, no position yet' : ''), ...jobs.filter((j) => !isPilotJob(j))].filter(Boolean).join(' · ') || 'No job yet';
+  const sub = [what, on].filter(Boolean).join(' · ');
   const cantFly = p.cantFly ?? [];
   let end: ReactNode;
   if (p.status === 'offboarded') end = <span className="badge b-on_file">Archived</span>;
-  else if (cantFly.length) end = <span className="fly-state"><span className="badge b-expired">Can't fly</span><span className="tiny muted">{cantFly[0]}{cantFly.length > 1 ? ` +${cantFly.length - 1}` : ''}</span></span>;
+  else if (cantFly.length) end = <span className="fly-state"><span className="badge b-expired">{flies ? "Can't fly" : 'Not ready'}</span><span className="tiny muted">{cantFly[0]}{cantFly.length > 1 ? ` +${cantFly.length - 1}` : ''}</span></span>;
   else if (p.essentialSoon) end = <span className="badge b-due30">Ready · {p.essentialSoon.item} due {p.essentialSoon.on ? fmtShort(p.essentialSoon.on) : 'soon'}</span>;
   else end = <span className="badge b-current">Ready</span>;
   return (
@@ -250,38 +271,53 @@ function Select({ label, value, onChange, options, any }: { label: string; value
 function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => void; onDone: (msg: string, id?: number) => void }) {
   const [b, setB] = useState({ name: '', email: '', dob: '', licenceType: 'CPL', singlePilotPax: false, onboardedAt: '' });
   const [tagIds, setTagIds] = useState<number[]>([]);
+  // Jobs are picked first, as their own row of chips; they are tags, sent with the rest.
+  const jobs = jobTags(tags);
+  const [jobIds, setJobIds] = useState<number[]>([]);
+  const toggleJob = (id: number) => setJobIds((j) => (j.includes(id) ? j.filter((x) => x !== id) : [...j, id]));
+  // With jobs set up, licence and aircraft only show for a pilot. Without any (an install whose jobs were all
+  // deleted), the dialog works as it always did.
+  const flies = !jobs.length || jobs.some((j) => isPilotJob(j.name) && jobIds.includes(j.id));
+  const flying = new Set(tags.filter((t) => ['Aircraft', 'Seat'].includes(t.category ?? '') || t.kind === 'combined' && t.category === 'Position').map((t) => t.id));
+  const allTags = [...jobIds, ...tagIds.filter((id) => flies || !flying.has(id))];
   const [preview, setPreview] = useState<SyncChange[] | null>(null);
   const { busy, err, run } = useAction();
-  const need = [!b.name.trim() && 'name', !b.email.trim() && 'email'].filter(Boolean) as string[];
+  const need = [!b.name.trim() && 'name', !b.email.trim() && 'email', jobs.length && !jobIds.length && 'job'].filter(Boolean) as string[];
   // Empty boxes get a red outline once something has been filled in (not on a fresh dialog).
-  const started = !!(b.name.trim() || b.email.trim() || tagIds.length);
+  const started = !!(b.name.trim() || b.email.trim() || tagIds.length || jobIds.length);
   useEffect(() => {
     // The count shown is always for the tags chosen now: the old count goes as soon as the tags change, and an
     // answer that comes back after a newer choice is dropped.
     let live = true;
     setPreview(null);
-    const h = setTimeout(() => { api.post<SyncChange[]>('/pilots/onboard-preview', { tagIds }).then((r) => live && setPreview(r), () => live && setPreview(null)); }, 250);
+    const h = setTimeout(() => { api.post<SyncChange[]>('/pilots/onboard-preview', { tagIds: allTags }).then((r) => live && setPreview(r), () => live && setPreview(null)); }, 250);
     return () => { live = false; clearTimeout(h); };
-  }, [tagIds]);
+  }, [allTags.join()]);
   async function save() {
-    const r = await run(() => api.post<{ pilotId: number; assigned: number; emailed: boolean; link?: string; why?: string; existingAccount?: boolean }>('/pilots', { ...b, dob: b.dob || undefined, onboardedAt: b.onboardedAt || undefined, tagIds }));
+    const r = await run(() => api.post<{ pilotId: number; assigned: number; emailed: boolean; link?: string; why?: string; existingAccount?: boolean }>('/pilots', { ...b, singlePilotPax: flies && b.singlePilotPax, dob: b.dob || undefined, onboardedAt: b.onboardedAt || undefined, tagIds: allTags }));
     if (!r) return;
     if (r.existingAccount) return onDone(`${b.name} already signs in, so their binder was added to that account (${r.assigned} training items assigned). They keep their access and now see their own training too. No invite was needed.`, r.pilotId);
     onDone(`${b.name} onboarded with ${r.assigned} training items assigned. ${r.emailed ? 'The sign-in invite was emailed.' : `${r.why ?? 'It was not emailed'}, so send this invite link yourself: ${r.link}`}`, r.pilotId);
   }
   return (
-    <Modal title="Onboard a pilot" onClose={onClose} wide>
+    <Modal title="Onboard staff" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
+      {jobs.length > 0 && <>
+        <h3 style={{ marginTop: 0 }}>Job <span className="small muted" style={{ fontWeight: 400 }}>Pick one or more</span></h3>
+        <div className={`chips${started && need.includes('job') ? ' bad' : ''}`} role="group" aria-label="Job">
+          {jobs.map((j) => <button type="button" key={j.id} className={`chip ${jobIds.includes(j.id) ? 'on' : ''}`} aria-pressed={jobIds.includes(j.id)} onClick={() => toggleJob(j.id)}>{j.name}</button>)}
+        </div>
+      </>}
       <div className="split">
         <label className="field"><span>Full name</span><input className={started && need.includes('name') ? 'bad' : ''} aria-invalid={started && need.includes('name')} value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>
         <label className="field"><span>Email</span><input type="email" className={started && need.includes('email') ? 'bad' : ''} aria-invalid={started && need.includes('email')} value={b.email} onChange={(e) => setB({ ...b, email: e.target.value })} /></label>
         <label className="field"><span>Date of birth</span><input type="date" value={b.dob} onChange={(e) => setB({ ...b, dob: e.target.value })} /></label>
-        <label className="field"><span>Licence</span><select value={b.licenceType} onChange={(e) => setB({ ...b, licenceType: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select></label>
+        {flies && <label className="field"><span>Licence</span><select value={b.licenceType} onChange={(e) => setB({ ...b, licenceType: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select></label>}
         <label className="field"><span>Start date</span><input type="date" value={b.onboardedAt} onChange={(e) => setB({ ...b, onboardedAt: e.target.value })} /></label>
-        <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers</label>
+        {flies && <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers</label>}
       </div>
-      <h3>Tags</h3>
-      <TagPicker tags={tags} value={tagIds} onChange={setTagIds} />
+      <h3>{flies ? 'Aircraft, seat and other tags' : 'Other tags'}</h3>
+      <TagPicker tags={tags} value={tagIds} onChange={setTagIds} hide={['Job']} flying={flies} />
       <div className="small muted">{preview ? `${preview.length} items to assign` : ''}</div>
       <div className="row"><button className="btn primary" disabled={busy || need.length > 0} onClick={save}>Create and invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>

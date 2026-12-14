@@ -75,7 +75,7 @@ export async function adminRoutes(app: FastifyInstance) {
    *  (the older single `role` and `fleet` still work and mean exactly that one). */
   function resolveAccess(want: { roles?: Role[]; role?: Role; fleets?: string[]; fleet?: string | null }, now: Access, hasBinder: boolean): Access {
     const asked = want.roles ?? (want.role ? [want.role] : null);
-    if (asked?.includes('pilot') && !hasBinder) throw new HttpError(400, 'Pilots are added from the Library with Onboard pilot, so their binder is made at the same time.');
+    if (asked?.includes('pilot') && !hasBinder) throw new HttpError(400, 'Pilots are added from the Library with Onboard staff, so their binder is made at the same time.');
     let roles: Role[] = asked ? [...new Set(asked.filter((r) => r !== 'pilot'))] : now.roles.filter((r) => r !== 'pilot');
     if (roles.includes('auditor') && (roles.length > 1 || hasBinder)) throw new HttpError(400, 'An auditor only reads, for a set time, so auditor access cannot be combined with anything else. Invite them as a separate auditor account.');
     if (!roles.length) {

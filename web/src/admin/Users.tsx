@@ -288,7 +288,7 @@ function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => 
             <div className="access-box cannot"><b>Cannot</b>{accessSummary(['auditor'], []).cannot.map((s) => <div key={s}>{s}</div>)}</div>
           </>
         )}
-      <div className="small"><button className="btn link small" onClick={() => navigate('/library')}>Adding a pilot? Use Onboard pilot</button></div>
+      <div className="small"><button className="btn link small" onClick={() => navigate('/library')}>Adding a pilot or other staff? Use Onboard staff</button></div>
       <div className="row"><button className="btn primary" disabled={busy || !ready} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );

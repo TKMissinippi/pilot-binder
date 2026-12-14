@@ -621,4 +621,15 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX reading_views_user ON reading_views(user_id, revision_id);
   CREATE TRIGGER reading_views_no_delete BEFORE DELETE ON reading_views BEGIN SELECT RAISE(ABORT, 'the reading log is never deleted'); END;
   `,
+  // 33: jobs (Library, Onboard staff). PTR starts serving the whole company, not just pilots: each person is given
+  // one or more jobs, tags in the Job category. Tags of the same name made by hand (a Ramp Attendant tag filed under
+  // Department) become jobs, so their requirements and holders are kept. Seeded once here, not on every start, so a
+  // job an admin deletes stays deleted. Nobody is given a tag: a person with a position (BE20 Captain) counts as a pilot.
+  `
+  UPDATE tags SET category = 'Job' WHERE kind = 'independent' AND name IN ('Pilot','Medic','Flight Operations','Ramp Attendant','Flight Follower','Mechanic')
+    AND (category IS NULL OR category NOT IN ('Aircraft','Seat','Position'));
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
+    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'), ('Flight Operations','independent','Job','#0e7490'),
+    ('Ramp Attendant','independent','Job','#0e7490'), ('Flight Follower','independent','Job','#0e7490'), ('Mechanic','independent','Job','#0e7490');
+  `,
 ];
