@@ -4,7 +4,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, contentDisposition, HttpError } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
-import { parseTrainingExport, reportFromExport } from '../lib/trainingExport.js';
+import { reportFromExport } from '../lib/trainingExport.js';
+import { offthread } from '../lib/offthread.js';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { expiryReport, isAircraftTraining, isLeftOut, itemCheck, practicalLeftOut, setPracticalLeftOut, type Sees } from '../lib/reports.js';
@@ -87,7 +88,8 @@ export async function reportRoutes(app: FastifyInstance) {
     const buf = await file.toBuffer();
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file.');
     let rows;
-    try { rows = await parseTrainingExport(buf); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    // Read off the server's thread (lib/offthread.ts): a big sheet needs a lot of memory while it is read.
+    try { rows = await offthread('parseTrainingExport', buf); } catch (e) { throw new HttpError(400, (e as any).statusCode === 422 ? 'The workbook could not be read. It may be too big: export fewer people or a shorter period and try again.' : (e as Error).message); }
     const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical', leftOut: practicalLeftOut(db) });
     const source = `${file.filename || 'Training report'} (training export, ${rows.length} rows)`;
     const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: {}, allSections: true, allPilots: true,

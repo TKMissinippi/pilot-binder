@@ -1,5 +1,6 @@
 // The admin Integrations page's API for AeroStudies (admins only, through settings.manage). The browser only ever
 // sees what is listed here: never the API Access ID, the client secret or a token.
+import { offthread } from '../../lib/offthread.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
@@ -10,7 +11,7 @@ import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adap
 import { accessFor, currentConnection, registerConnection, startApproval, finishApproval, disconnect, syncNow, syncSoon, noteEvent, matchPeople, redirectUriFor, AeroSetupError, type AeroDeps } from './sync.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw, signInLink } from './enrolments.js';
-import { NEWEST, savePlan, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
+import { NEWEST, savePlan, versionSuggestions, masterSuggestions, masterPlan, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
 import { overview, candidates, assignMany, assignmentList, updateAssignment, remindNow, lateCount, planView, DEFAULT_REMIND, DEFAULT_LATE_EVERY, NO_EXPIRY_DAYS, SOON_DAYS } from './assignments.js';
 import { fmt } from '../../rules/dates.js';
 import { preview as stepPreview, apply as stepApply, rememberTypes, DOC_KINDS } from './keepInStep.js';
@@ -300,7 +301,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const buf = await file.toBuffer();
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the Training Master as an .xlsx workbook.');
     let read;
-    try { read = await readMasterLinks(buf); } catch { throw new HttpError(400, 'The workbook could not be read.'); }
+    try { read = await offthread('readMasterLinks', buf); } catch { throw new HttpError(400, 'The workbook could not be read.'); }
     const out = masterSuggestions(db, c.id, read.rows);
     const plan = masterPlan(db, c.id, read.rows, read.chain);
     g.log(req, 'aerostudies.links_suggested', 'integration', c.id, { file: file.filename, rows: read.rows.length, suggestions: out.suggestions.length });

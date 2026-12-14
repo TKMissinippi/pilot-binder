@@ -55,7 +55,7 @@ function start(): Worker {
     const all = [...pending.values()];
     pending.clear();
     for (const p of all) {
-      if (p.tries >= 1) p.reject(Object.assign(new Error(`The PDF could not be processed (${(why as Error)?.message ?? why}).`), { statusCode: 422 }));
+      if (p.tries >= 1) p.reject(Object.assign(new Error(`The file could not be processed (${(why as Error)?.message ?? why}).`), { statusCode: 422 }));
       else send({ ...p, tries: p.tries + 1 });
     }
   };

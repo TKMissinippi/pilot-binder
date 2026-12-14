@@ -1,7 +1,8 @@
+import { offthread } from '../lib/offthread.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, HttpError } from './util.js';
-import { parseWorkbook, previewImport, holdPreview, takePreview, applyImport, templateWorkbook } from '../lib/importMaster.js';
+import { previewImport, holdPreview, takePreview, applyImport, templateWorkbook } from '../lib/importMaster.js';
 
 export async function importRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -14,7 +15,7 @@ export async function importRoutes(app: FastifyInstance) {
     const buf = await file.toBuffer();
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send an .xlsx workbook.');
     let parsed;
-    try { parsed = await parseWorkbook(buf); } catch { throw new HttpError(400, 'The workbook could not be read.'); }
+    try { parsed = await offthread('parseWorkbook', buf); } catch { throw new HttpError(400, 'The workbook could not be read.'); }
     const preview = previewImport(ctx.db, parsed);
     g.log(req, 'import.previewed', 'import', undefined, { file: file.filename, items: parsed.items.length, pilots: parsed.pilots.length, records: parsed.records.length });
     return { token: holdPreview(parsed, a.id), ...preview };
