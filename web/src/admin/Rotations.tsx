@@ -1,0 +1,478 @@
+// Rotations: the pilots' schedule month by month, imported from the office's spreadsheet, and the flights booked for
+// each rotation. For the people the office books (medevac captains), a flight in has to land in Winnipeg by 2:00 PM
+// the day before the rotation starts at 00:00, and a flight home leaves after its last day; anything not booked is
+// flagged. Suggested flights come from Google Flights (server: lib/flightSearch.ts); booking is done with the travel
+// agency as before. Admins only (server: lib/rotations.ts, routes/rotations.ts).
+import { useMemo, useState, type ReactNode } from 'react';
+import { api } from '../api';
+import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
+
+type Kind = 'duty' | 'extends' | 'other';
+interface Code { code: string; label: string; kind: Kind; color: string | null }
+interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number }
+interface Leg { flight: string; from: string; to: string; date: string; departs: string | null; arrives: string | null }
+interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: string; status: 'booked' | 'not_needed'; legs: Leg[]; confirmation: string | null; note: string | null; updatedAt: string; updatedBy: string | null }
+type State = 'booked' | 'late' | 'not_needed' | 'missing' | 'unknown' | 'not_ours';
+interface Check { state: State; needBy: string; says: string; booking: Booking | null }
+interface Rotation { personId: number; name: string; pilotId: number | null; group: string | null; homeAirport: string | null; booksFlights: boolean; start: string; end: string; codes: string[]; startsBefore: boolean; endsAfter: boolean; flyIn: Check; flyHome: Check }
+interface Person { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null }
+interface Data {
+  month: string; months: string[]; today: string; first: string; last: string;
+  sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
+  settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
+  rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[];
+}
+interface Task { r: Rotation; kind: 'in' | 'home'; c: Check }
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const dayText = (d: string) => { const x = new Date(`${d}T12:00:00Z`); return `${DOW[x.getUTCDay()]} ${MONTHS[x.getUTCMonth()].slice(0, 3)} ${x.getUTCDate()}`; };
+const monthName = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
+const nextMonth = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; };
+const prevMonth = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, '0')}`; };
+const clock = (t: string | null) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const hours = (min: number | null) => (min == null ? '' : `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`);
+const googleFlights = (from: string, to: string, date: string) => `https://www.google.com/travel/flights?q=${encodeURIComponent(`one way flights from ${from} to ${to} on ${date}`)}`;
+/** Black or white text, whichever reads on the code's colour. */
+const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#121A24' : '#fff'; };
+
+const BADGE: Record<State, { text: string; cls: string }> = {
+  missing: { text: 'Needs booking', cls: 'b-missing' },
+  late: { text: 'Check', cls: 'b-due30' },
+  booked: { text: 'Booked', cls: 'b-current' },
+  not_needed: { text: 'Not needed', cls: 'b-na' },
+  unknown: { text: 'Other month', cls: 'b-na' },
+  not_ours: { text: 'Not ours', cls: 'b-na' },
+};
+
+export function Rotations() {
+  const [month, setMonth] = useState<string | null>(null);
+  const d = useLoad(() => api.get<Data>(`/rotations${month ? `?month=${month}` : ''}`), [month]);
+  const [view, setView] = useState<'flights' | 'schedule'>('flights');
+  const [filter, setFilter] = useState<'todo' | 'booked' | 'all'>('todo');
+  const [open, setOpen] = useState<Task | null>(null);
+  const [modal, setModal] = useState<'import' | 'settings' | null>(null);
+  const [personOpen, setPersonOpen] = useState<Person | null>(null);
+  const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const { err, run } = useAction();
+
+  const data = d.data;
+  const tasks = useMemo(() => {
+    if (!data) return [];
+    const out: Task[] = [];
+    for (const r of data.rotations) {
+      if (!r.booksFlights) continue;
+      for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) {
+        if (c.needBy < data.first || c.needBy > data.last || c.state === 'not_ours') continue;
+        out.push({ r, kind, c });
+      }
+    }
+    return out.sort((a, b) => a.c.needBy.localeCompare(b.c.needBy) || a.r.name.localeCompare(b.r.name));
+  }, [data]);
+  const todo = tasks.filter((t) => t.c.state === 'missing' || t.c.state === 'late');
+  const shown = filter === 'todo' ? todo : filter === 'booked' ? tasks.filter((t) => t.c.state === 'booked' || t.c.state === 'not_needed') : tasks;
+
+  function done(msg: string) { setFlash(msg); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
+  if (!data) return <><h1>Rotations</h1><Loading error={d.error} /></>;
+  const m = data.month;
+
+  return (
+    <>
+      <div className="row between">
+        <div className="row" style={{ gap: 8 }}><h1>Rotations</h1><Help label="About rotations">
+          Import each month's pilots' schedule. Every rotation of a medevac captain needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard.
+        </Help></div>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
+          <button className="btn primary" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
+        </div>
+      </div>
+      <Flash msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err">{err}</div>}
+      {!data.months.length ? (
+        <section className="card col" data-testid="rot-empty">
+          <h2>Start with this month's schedule</h2>
+          <p className="muted small" style={{ margin: 0 }}>Choose the schedule spreadsheet (one row per pilot, one column per day). You'll see who and what it found before anything is saved.</p>
+          <div><button className="btn primary" onClick={() => setModal('import')}>Import schedule</button></div>
+        </section>
+      ) : (
+        <>
+          <div className="row rot-bar">
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn small" aria-label="Previous month" onClick={() => setMonth(prevMonth(m))}>‹</button>
+              <b className="rot-month">{monthName(m)}</b>
+              <button className="btn small" aria-label="Next month" onClick={() => setMonth(nextMonth(m))}>›</button>
+            </div>
+            <div className="seg" role="group" aria-label="View">
+              <button aria-pressed={view === 'flights'} onClick={() => setView('flights')}>Flights</button>
+              <button aria-pressed={view === 'schedule'} onClick={() => setView('schedule')}>Schedule</button>
+            </div>
+            {data.sheet && <span className="small muted rot-src">From {data.sheet.file ?? 'the schedule'}, {new Date(data.sheet.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}</span>}
+          </div>
+          {!data.sheet && <div className="flash warn">{monthName(m)} isn't imported yet. <button className="btn small" onClick={() => setModal('import')}>Import it</button></div>}
+          {data.strays.length > 0 && (
+            <section className="card col" style={{ borderLeft: '4px solid var(--warn)', gap: 8 }} data-testid="rot-strays">
+              <b>{data.strays.length === 1 ? 'A booking no longer matches the schedule' : `${data.strays.length} bookings no longer match the schedule`}</b>
+              <span className="small muted">The rotation moved after it was booked. Change the flight with the travel agency if needed, then book it again on the new rotation and remove the old note here.</span>
+              {data.strays.map((s) => (
+                <div key={s.id} className="row small" style={{ gap: 8 }}>
+                  <span className="grow"><b>{s.name}</b>: flight {s.kind === 'in' ? 'in' : 'home'} for the rotation {s.kind === 'in' ? 'starting' : 'ending'} {dayText(s.day)}{s.legs[0] ? ` (${s.legs.map((l) => l.flight).filter(Boolean).join(' + ')}${s.confirmation ? `, ${s.confirmation}` : ''})` : ''}</span>
+                  <button className="btn small danger" onClick={async () => { if (await run(() => api.del(`/rotations/bookings/${s.id}`))) done('Removed.'); }}>Remove</button>
+                </div>
+              ))}
+            </section>
+          )}
+          {view === 'flights' ? (
+            <>
+              <div className="chips" role="group" aria-label="Show">
+                <button className={`chip ${filter === 'todo' ? 'on' : ''}`} aria-pressed={filter === 'todo'} onClick={() => setFilter('todo')} data-testid="rot-todo">To book <b>{todo.length}</b></button>
+                <button className={`chip ${filter === 'booked' ? 'on' : ''}`} aria-pressed={filter === 'booked'} onClick={() => setFilter('booked')}>Booked <b>{tasks.length - todo.length - tasks.filter((t) => t.c.state === 'unknown').length}</b></button>
+                <button className={`chip ${filter === 'all' ? 'on' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All <b>{tasks.length}</b></button>
+              </div>
+              {!shown.length ? (
+                <section className="card"><p className="muted small" style={{ margin: 0 }}>{filter === 'todo' ? `Nothing left to book in ${monthName(m)}.` : 'Nothing here.'}</p></section>
+              ) : (
+                <section className="card rot-list">
+                  {shown.map((t, i) => {
+                    const newDay = i === 0 || shown[i - 1].c.needBy !== t.c.needBy;
+                    const isToday = t.c.needBy === data.today;
+                    return (
+                      <div key={`${t.r.personId}-${t.kind}-${t.r.start}`}>
+                        {newDay && <div className={`rot-day${isToday ? ' today' : ''}`}>{dayText(t.c.needBy)}{isToday ? ' · today' : t.c.needBy < data.today ? ' · past' : ''}</div>}
+                        <button className="rot-row" onClick={() => setOpen(t)} data-testid="rot-row">
+                          <span className="rot-dir" aria-hidden="true">{t.kind === 'in' ? '↘' : '↗'}</span>
+                          <span className="grow">
+                            <b>{t.r.name}</b> <span className="small muted">{t.kind === 'in' ? 'in' : 'home'}{t.r.homeAirport ? ` · ${t.kind === 'in' ? `${t.r.homeAirport} → ${data.settings.airport}` : `${data.settings.airport} → ${t.r.homeAirport}`}` : ''}</span>
+                            <span className="small muted rot-says">{t.c.says}</span>
+                          </span>
+                          <CodeChips codes={t.r.codes} all={data.settings.codes} />
+                          <span className={`badge ${BADGE[t.c.state].cls}`}>{BADGE[t.c.state].text}</span>
+                          <span className="chev" aria-hidden="true">›</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
+            </>
+          ) : (
+            <Grid data={data} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
+          )}
+        </>
+      )}
+      {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done} />}
+      {modal === 'import' && <ImportForm onClose={() => setModal(null)} onDone={(msg, mo) => { setMonth(mo); done(msg); }} />}
+      {modal === 'settings' && <SettingsForm data={data} onClose={() => setModal(null)} onSaved={done} />}
+      {personOpen && <PersonForm data={data} person={personOpen} onClose={() => setPersonOpen(null)} onSaved={done} />}
+      {dayOpen && <DayForm data={data} {...dayOpen} onClose={() => setDayOpen(null)} onSaved={done} />}
+    </>
+  );
+}
+
+function CodeChips({ codes, all }: { codes: string[]; all: Code[] }) {
+  return <span className="rot-codes">{codes.filter((c) => all.find((x) => x.code === c)?.kind !== 'extends').map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EEF0F3', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
+}
+
+/** The month as the spreadsheet shows it, with a plane on each travel day: green booked, red to book. */
+function Grid({ data, onPerson, onDay, onTask }: { data: Data; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void }) {
+  const days: string[] = [];
+  for (let x = data.first; x <= data.last; x = addDays(x, 1)) days.push(x);
+  const code = new Map(data.days.map((x) => [`${x.personId}|${x.day}`, x.code]));
+  const codes = new Map(data.settings.codes.map((c) => [c.code, c]));
+  const people = new Map(data.people.map((p) => [p.id, p]));
+  const travel = new Map<string, Task>();
+  for (const r of data.rotations) if (r.booksFlights) for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) if (c.state !== 'not_ours' && c.state !== 'unknown') travel.set(`${r.personId}|${c.needBy}`, { r, kind, c });
+  const groups = data.sheet?.groups ?? [];
+  return (
+    <section className="card rot-grid-card">
+      <div className="rot-grid-wrap">
+        <table className="rot-grid">
+          <thead>
+            <tr><th className="rot-name" />{days.map((x) => <th key={x} className={x === data.today ? 'today' : ''}>{DOW[new Date(`${x}T12:00:00Z`).getUTCDay()][0]}<br />{Number(x.slice(8))}</th>)}</tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => [
+              g.name ? <tr key={`g-${g.name}`} className="rot-group"><th className="rot-name" colSpan={1}>{g.name}</th><td colSpan={days.length} /></tr> : null,
+              ...g.people.map((id) => {
+                const p = people.get(id);
+                if (!p) return null;
+                return (
+                  <tr key={`${g.name}-${id}`}>
+                    <th className="rot-name"><button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}</th>
+                    {days.map((x) => {
+                      const c = code.get(`${id}|${x}`) ?? null;
+                      const k = c ? codes.get(c) : undefined;
+                      const t = travel.get(`${id}|${x}`);
+                      return (
+                        <td key={x} className={x === data.today ? 'today' : ''}>
+                          <button className="rot-cell" style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}
+                            onClick={() => (t && !c ? onTask(t) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}`}>
+                            {c ?? ''}{t && <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              }),
+            ])}
+          </tbody>
+        </table>
+      </div>
+      <div className="rot-key small">
+        {data.settings.codes.filter((c) => data.days.some((x) => x.code === c.code)).map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}
+        <span><i className="rot-plane missing">✈</i> To book</span><span><i className="rot-plane booked">✈</i> Booked</span>
+      </div>
+    </section>
+  );
+}
+
+function BookingForm({ data, task, onClose, onSaved }: { data: Data; task: Task; onClose: () => void; onSaved: (m: string) => void }) {
+  const { r, kind, c } = task;
+  const s = data.settings;
+  const existing = c.booking;
+  const [home, setHome] = useState(r.homeAirport ?? '');
+  const from = kind === 'in' ? home : s.airport;
+  const to = kind === 'in' ? s.airport : home;
+  const day = c.needBy;
+  const blank = (): Leg => ({ flight: '', from, to, date: day, departs: null, arrives: null });
+  const [status, setStatus] = useState<'booked' | 'not_needed'>(existing?.status ?? 'booked');
+  const [legs, setLegs] = useState<Leg[]>(existing?.legs.length ? existing.legs : [blank()]);
+  const [confirmation, setConfirmation] = useState(existing?.confirmation ?? '');
+  const [note, setNote] = useState(existing?.note ?? '');
+  const [found, setFound] = useState<{ options: Option[]; cached: boolean } | null>(null);
+  const { busy, err, run } = useAction();
+  const setLeg = (i: number, p: Partial<Leg>) => setLegs(legs.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  const valid = /^[A-Z]{3}$/.test(home);
+
+  async function saveHome() {
+    if (home === (r.homeAirport ?? '') || (home && !valid)) return;
+    await run(() => api.patch(`/rotations/people/${r.personId}`, { homeAirport: home }));
+  }
+  async function suggest() {
+    await saveHome();
+    const x = await run(() => api.get<{ options: Option[]; cached: boolean }>(`/rotations/suggest?personId=${r.personId}&kind=${kind}&day=${kind === 'in' ? r.start : r.end}&from=${home}`));
+    if (x) setFound(x);
+  }
+  async function save() {
+    await saveHome();
+    const body = { personId: r.personId, kind, day: kind === 'in' ? r.start : r.end, status, legs: status === 'booked' ? legs.map((l) => ({ ...l, departs: l.departs || null, arrives: l.arrives || null })) : [], confirmation, note };
+    if (await run(() => api.put('/rotations/bookings', body))) onSaved(`Saved: ${r.name}, flight ${kind === 'in' ? 'in' : 'home'}.`);
+  }
+  async function remove() {
+    if (existing && await run(() => api.del(`/rotations/bookings/${existing.id}`))) onSaved(`Removed: ${r.name}, flight ${kind === 'in' ? 'in' : 'home'}.`);
+  }
+  return (
+    <Modal title={`Flight ${kind === 'in' ? 'in' : 'home'}: ${r.name}`} onClose={onClose} wide>
+      <div className="col">
+        <div className="small rot-need">
+          <CodeChips codes={r.codes} all={s.codes} /> {kind === 'in'
+            ? <>Rotation starts <b>{dayText(r.start)} at 00:00</b>. Land in {s.airport} by <b>{clock(s.arriveBy)} {dayText(day)}</b>.</>
+            : <>Rotation ends <b>{dayText(r.end)}</b>. Fly home <b>{dayText(day)}</b> or after.</>}
+        </div>
+        {c.state !== 'missing' && <div className={`flash ${c.state === 'late' ? 'warn' : 'ok'}`} style={{ padding: '8px 12px' }}>{c.says}</div>}
+        {err && <div className="flash err">{err}</div>}
+        <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+          <label className="field" style={{ width: 120 }}><span>Flies {kind === 'in' ? 'from' : 'home to'}</span>
+            <input value={home} maxLength={3} placeholder="YYZ" onChange={(e) => setHome(e.target.value.toUpperCase())} onBlur={saveHome} aria-invalid={!!home && !valid} data-testid="rot-home" /></label>
+          {data.searchReady && <button className="btn" disabled={busy || !valid} onClick={suggest} data-testid="rot-suggest">Suggest flights</button>}
+          <a className={`btn${valid ? '' : ' disabled'}`} href={valid ? googleFlights(from, to, day) : undefined} target="_blank" rel="noreferrer" aria-disabled={!valid}>Find flights ↗</a>
+        </div>
+        {!valid && <span className="small muted">Add the airport {r.name} flies {kind === 'in' ? 'from' : 'home to'} (3 letters) to search.</span>}
+        {found && <Suggestions options={found.options} kind={kind} onUse={(o) => { setStatus('booked'); setLegs(o.legs.map((l) => ({ flight: l.flight, from: l.from, to: l.to, date: l.date, departs: l.departs, arrives: l.arrives }))); setFound(null); }} />}
+        <div><div className="seg" role="group" aria-label="Booking">
+          <button aria-pressed={status === 'booked'} onClick={() => setStatus('booked')}>Booked</button>
+          <button aria-pressed={status === 'not_needed'} onClick={() => setStatus('not_needed')}>Not needed</button>
+        </div></div>
+        {status === 'booked' && (
+          <div className="col" style={{ gap: 8 }}>
+            {legs.map((l, i) => (
+              <div key={i} className="rot-leg">
+                <label className="field"><span>Flight</span><input value={l.flight} placeholder="AC 8571" onChange={(e) => setLeg(i, { flight: e.target.value.toUpperCase() })} /></label>
+                <label className="field"><span>From</span><input value={l.from} maxLength={3} onChange={(e) => setLeg(i, { from: e.target.value.toUpperCase() })} /></label>
+                <label className="field"><span>To</span><input value={l.to} maxLength={3} onChange={(e) => setLeg(i, { to: e.target.value.toUpperCase() })} /></label>
+                <label className="field"><span>Date</span><input type="date" value={l.date} onChange={(e) => setLeg(i, { date: e.target.value })} /></label>
+                <label className="field"><span>Leaves</span><input type="time" value={l.departs ?? ''} onChange={(e) => setLeg(i, { departs: e.target.value || null })} /></label>
+                <label className="field"><span>Lands</span><input type="time" value={l.arrives ?? ''} onChange={(e) => setLeg(i, { arrives: e.target.value || null })} /></label>
+                {legs.length > 1 && <button className="btn small" aria-label="Remove this flight" onClick={() => setLegs(legs.filter((_, j) => j !== i))}>✕</button>}
+              </div>
+            ))}
+            {legs.length < 4 && <div><button className="btn small" onClick={() => setLegs([...legs, { ...blank(), from: legs.at(-1)?.to ?? '', date: legs.at(-1)?.date ?? day }])}>+ Connecting flight</button></div>}
+            <label className="field" style={{ maxWidth: 220 }}><span>Booking reference</span><input value={confirmation} onChange={(e) => setConfirmation(e.target.value.toUpperCase())} placeholder="From the travel agency" /></label>
+          </div>
+        )}
+        <label className="field"><span>{status === 'not_needed' ? 'Why' : 'Note'} <span className="hint">(optional)</span></span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={status === 'not_needed' ? 'Driving in, already in Winnipeg…' : ''} /></label>
+        <div className="row">
+          <button className="btn primary" disabled={busy} onClick={save} data-testid="rot-save">Save</button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          {existing && <button className="btn danger" style={{ marginLeft: 'auto' }} disabled={busy} onClick={remove}>Remove</button>}
+        </div>
+        {existing?.updatedBy && <span className="tiny muted">Last saved by {existing.updatedBy}, {new Date(existing.updatedAt).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+      </div>
+    </Modal>
+  );
+}
+
+interface Option { legs: { airline: string; flight: string; from: string; to: string; date: string; departs: string; arrives: string; arrivesDate: string }[]; minutes: number | null; price: number | null; stops: number }
+
+function Suggestions({ options, kind, onUse }: { options: Option[]; kind: 'in' | 'home'; onUse: (o: Option) => void }) {
+  if (!options.length) return <div className="flash warn" style={{ padding: '8px 12px' }}>No flights found{kind === 'in' ? ' that land in time' : ''}. Try Find flights, or a day earlier.</div>;
+  return (
+    <div className="rot-sugg" data-testid="rot-suggestions">
+      {options.map((o, i) => (
+        <div key={i} className="rot-opt">
+          <span className="grow">
+            <b>{clock(o.legs[0].departs)} → {clock(o.legs.at(-1)!.arrives)}</b> <span className="small muted">{o.stops ? `${o.stops} stop${o.stops > 1 ? 's' : ''} (${o.legs.slice(0, -1).map((l) => l.to).join(', ')})` : 'Nonstop'} · {hours(o.minutes)}</span>
+            <span className="small muted" style={{ display: 'block' }}>{[...new Set(o.legs.map((l) => l.airline))].join(', ')} · {o.legs.map((l) => l.flight).join(' + ')}</span>
+          </span>
+          {o.price != null && <b className="small">${o.price}</b>}
+          <button className="btn small" onClick={() => onUse(o)}>Use</button>
+        </div>
+      ))}
+      <span className="tiny muted">From Google Flights. Prices are a guide; book with the travel agency.</span>
+    </div>
+  );
+}
+
+interface Preview { token: string; month: string; title: string | null; groups: string[]; people: { name: string; group: string | null; days: number; pilotId: number | null; how: 'linked' | 'same' | 'guess' | 'none'; booksFlights: boolean; isNew: boolean }[]; newCodes: string[]; warnings: string[]; replaces: { importedAt: string; file: string } | null; pilots: { id: number; name: string }[] }
+
+function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (msg: string, month: string) => void }) {
+  const [p, setP] = useState<Preview | null>(null);
+  const [links, setLinks] = useState<Record<string, number | null>>({});
+  const { busy, err, run } = useAction();
+  async function upload(f: File) {
+    const fd = new FormData(); fd.append('file', f);
+    const r = await run(() => api.upload<Preview>('/rotations/import/preview', fd));
+    if (r) { setP(r); setLinks(Object.fromEntries(r.people.map((x) => [x.name, x.pilotId]))); }
+  }
+  async function apply() {
+    const r = await run(() => api.post<{ month: string; people: number }>('/rotations/import/apply', { token: p!.token, links }));
+    if (r) onDone(`Imported ${monthName(r.month)}: ${r.people} people.`, r.month);
+  }
+  return (
+    <Modal title="Import schedule" onClose={onClose} wide>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        {!p ? (
+          <label className="field"><span>Schedule spreadsheet (.xlsx)</span><input type="file" accept=".xlsx" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} data-testid="rot-file" />
+            <span className="hint">One row per pilot and a column per day, like the monthly Pilots Schedule. Importing a month again replaces its days; flights already booked are kept.</span></label>
+        ) : (
+          <>
+            <div><b>{p.title ?? monthName(p.month)}</b> <span className="small muted">· {p.people.length} people{p.replaces ? ` · replaces the one imported ${new Date(p.replaces.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}` : ''}</span></div>
+            {p.warnings.length > 0 && <div className="flash warn"><ul style={{ margin: 0 }}>{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
+            {p.newCodes.length > 0 && <div className="flash warn">New codes: {p.newCodes.join(', ')}. They'll be added as "not a rotation"; say what they mean in Settings.</div>}
+            <table className="list">
+              <thead><tr><th>On the schedule</th><th>Person in PTR</th><th>Days</th></tr></thead>
+              <tbody>
+                {p.groups.map((g) => [
+                  <tr key={g}><td colSpan={3} className="small" style={{ fontWeight: 600, background: 'var(--soft)' }}>{g}{p.people.some((x) => x.group === g && x.booksFlights) ? ' · ✈ flights booked by the office' : ''}</td></tr>,
+                  ...p.people.filter((x) => x.group === g).map((x) => (
+                    <tr key={x.name}>
+                      <td>{x.name}</td>
+                      <td><select className={x.how === 'guess' && links[x.name] === x.pilotId ? 'suggested guess' : ''} value={links[x.name] ?? ''} onChange={(e) => setLinks({ ...links, [x.name]: e.target.value ? Number(e.target.value) : null })} aria-label={`Person in PTR for ${x.name}`}>
+                        <option value="">Not in PTR</option>
+                        {p.pilots.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+                      </select>{x.how === 'guess' && links[x.name] === x.pilotId && <span className="tiny muted"> best guess</span>}</td>
+                      <td className="small muted">{x.days || '—'}</td>
+                    </tr>
+                  )),
+                ])}
+              </tbody>
+            </table>
+            <div className="row"><button className="btn primary" disabled={busy} onClick={apply} data-testid="rot-apply">Import {monthName(p.month)}</button><button className="btn" onClick={() => setP(null)}>Choose another file</button></div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
+  const [s, setS] = useState<Settings>(data.settings);
+  const [key, setKey] = useState('');
+  const { busy, err, run } = useAction();
+  const setCode = (i: number, p: Partial<Code>) => setS({ ...s, codes: s.codes.map((c, j) => (j === i ? { ...c, ...p } : c)) });
+  async function save() {
+    if (key && !(await run(() => api.put('/rotations/search-key', { key })))) return;
+    if (await run(() => api.put('/rotations/settings', s))) onSaved('Settings saved.');
+  }
+  return (
+    <Modal title="Rotation settings" onClose={onClose} wide>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <label className="field" style={{ width: 130 }}><span>Fly them to</span><input value={s.airport} maxLength={3} onChange={(e) => setS({ ...s, airport: e.target.value.toUpperCase() })} /></label>
+          <label className="field" style={{ width: 150 }}><span>Land by, the day before</span><input type="time" value={s.arriveBy} onChange={(e) => setS({ ...s, arriveBy: e.target.value })} /></label>
+          <label className="field" style={{ width: 170 }}><span>Dashboard looks ahead</span><select value={s.lookAheadDays} onChange={(e) => setS({ ...s, lookAheadDays: Number(e.target.value) })}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
+        </div>
+        <h3>Duty codes</h3>
+        <span className="small muted">Rotation days make a rotation. Extra days and standby join one when they're next to it. Other codes (training, vacation) are their own thing.</span>
+        <div className="rot-codes-edit">
+          {s.codes.map((c, i) => (
+            <div key={i} className="rot-code-row">
+              <input type="color" value={c.color ?? '#ffffff'} onChange={(e) => setCode(i, { color: e.target.value })} aria-label={`Colour of ${c.code}`} />
+              <input value={c.code} onChange={(e) => setCode(i, { code: e.target.value })} aria-label="Code" style={{ width: 80 }} />
+              <input value={c.label} onChange={(e) => setCode(i, { label: e.target.value })} aria-label={`What ${c.code} means`} className="grow" />
+              <div className="seg" role="group" aria-label={`What ${c.code} is`}>
+                {(['duty', 'extends', 'other'] as Kind[]).map((k) => <button key={k} aria-pressed={c.kind === k} onClick={() => setCode(i, { kind: k })}>{k === 'duty' ? 'Rotation' : k === 'extends' ? 'Joins one' : 'Other'}</button>)}
+              </div>
+              <button className="btn small" aria-label={`Remove ${c.code}`} onClick={() => setS({ ...s, codes: s.codes.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          <div><button className="btn small" onClick={() => setS({ ...s, codes: [...s.codes, { code: '', label: '', kind: 'other', color: null }] })}>+ Add a code</button></div>
+        </div>
+        <h3>Suggested flights</h3>
+        <span className="small muted">Uses Google Flights through SerpApi (search only). Make a free account at serpapi.com (250 searches a month), then paste its API key here. {data.searchReady ? 'A key is saved.' : 'No key yet: Find flights still opens Google Flights.'}</span>
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <label className="field grow"><span>SerpApi key</span><input type="password" autoComplete="off" value={key} placeholder={data.searchReady ? '•••••••• (saved)' : 'Paste the key'} onChange={(e) => setKey(e.target.value.trim())} /></label>
+          {data.searchReady && <button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api.put('/rotations/search-key', { key: null }))) onSaved('Flight suggestions turned off.'); }}>Remove key</button>}
+        </div>
+        <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function PersonForm({ data, person, onClose, onSaved }: { data: Data; person: Person; onClose: () => void; onSaved: (m: string) => void }) {
+  const [home, setHome] = useState(person.homeAirport ?? '');
+  const [books, setBooks] = useState(person.booksFlights);
+  const [pilotId, setPilotId] = useState<number | null>(person.pilotId);
+  const { busy, err, run } = useAction();
+  const rots = data.rotations.filter((r) => r.personId === person.id);
+  return (
+    <Modal title={person.name} onClose={onClose}>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        {person.group && <span className="small muted">{person.group}</span>}
+        <label className="check"><input type="checkbox" checked={books} onChange={(e) => setBooks(e.target.checked)} /> The office books this person's flights</label>
+        <label className="field" style={{ width: 160 }}><span>Flies from</span><input value={home} maxLength={3} placeholder="YYZ" onChange={(e) => setHome(e.target.value.toUpperCase())} /></label>
+        <label className="field"><span>Person in PTR</span><select value={pilotId ?? ''} onChange={(e) => setPilotId(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">Not in PTR</option>{data.pilots.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        {rots.length > 0 && <div className="small"><b>Rotations</b>{rots.map((r) => <div key={r.start}>{dayText(r.start)} – {dayText(r.end)} <CodeChips codes={r.codes} all={data.settings.codes} /></div>)}</div>}
+        <div className="row"><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.patch(`/rotations/people/${person.id}`, { homeAirport: home, booksFlights: books, pilotId }))) onSaved(`Saved: ${person.name}.`); }}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; person: Person; day: string; code: string | null; onClose: () => void; onSaved: (m: string) => void }) {
+  const { busy, err, run } = useAction();
+  const set = async (c: string | null) => { if (await run(() => api.put('/rotations/days', { personId: person.id, day, code: c }))) onSaved(`${person.name}, ${dayText(day)}: ${c ?? 'cleared'}.`); };
+  const chip = (c: Code): ReactNode => (
+    <button key={c.code} className={`chip ${c.code === code ? 'on' : ''}`} disabled={busy} onClick={() => set(c.code)} title={c.label}>
+      <span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span>
+    </button>
+  );
+  return (
+    <Modal title={`${person.name}, ${dayText(day)}`} onClose={onClose}>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        <span className="small muted">Tap a code for this day. Re-importing the month replaces changes made here.</span>
+        <div className="chips">{data.settings.codes.filter((c) => c.code).map(chip)}</div>
+        <div className="row">{code && <button className="btn" disabled={busy} onClick={() => set(null)}>Clear the day</button>}<button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}

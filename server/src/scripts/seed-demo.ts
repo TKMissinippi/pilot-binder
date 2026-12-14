@@ -8,6 +8,7 @@ import { seedDefaults } from '../bootstrap.js';
 import { seedDemo } from '../lib/demo.js';
 import { addSampleDocuments } from '../demo/sampleDocs.js';
 import { addSampleReading } from '../demo/sampleReading.js';
+import { addSampleRotations } from '../demo/sampleRotations.js';
 import { makeDocuments } from '../lib/documents.js';
 import { makeStore } from '../storage/index.js';
 
@@ -23,6 +24,7 @@ if (!process.argv.includes('--no-documents')) {
   const d = await addSampleDocuments({ db, key: cfg.masterKey, docs });
   await docs.flushPending(1000);
   const rd = await addSampleReading(db, cfg.masterKey);
+  addSampleRotations(db);
   if (rd.documents) console.log(`${rd.documents} sample Required reading documents added.`);
   console.log(`${d.documents} sample documents added (marked SAMPLE). The server reads their text in the background after it starts.`);
 }

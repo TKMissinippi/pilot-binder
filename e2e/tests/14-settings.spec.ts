@@ -75,7 +75,7 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/reports', 'Expiry reports'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/forms', 'Check form templates'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/reports', 'Expiry reports'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/rotations', 'Rotations'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
@@ -105,7 +105,7 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, 'Reports', /^Online courses/, /^Document library/, 'Admin tools', 'Sign out']);
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', /^Approval queue/, 'Reports', 'Rotations', /^Online courses/, /^Document library/, 'Admin tools', 'Sign out']);
   // Forms to sign, Sent for approval, Notifications and Offline forms are tabs of the Approval queue;
   // Expiry reports, Crew currency and Check items are tabs of Reports.
   await nav.getByRole('button', { name: /^Approval queue/ }).click();

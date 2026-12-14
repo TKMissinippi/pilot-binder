@@ -39,11 +39,13 @@ export type Action =
   | 'dashboard.view' | 'currency.view' | 'auditpack.export' | 'audit.view'
   | 'form.fill' | 'form.sign' | 'form.approve'
   // Required reading (lib/reading.ts): publish documents and manuals, and see who has read and signed them.
-  | 'reading.manage' | 'reading.view';
+  | 'reading.manage' | 'reading.view'
+  // Rotations (lib/rotations.ts): the pilots' schedule and the flights booked for it. Office only.
+  | 'rotations.manage';
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
 
-const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'record.markNa', 'audit.view'];
+const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 'training.manage', 'reminders.manage', 'import.run', 'backscan.run', 'pilots.onboard', 'pilots.offboard', 'pilots.editTags', 'record.override', 'record.markNa', 'audit.view', 'rotations.manage'];
 
 export class Forbidden extends Error { statusCode = 403; }
 

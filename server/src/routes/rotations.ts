@@ -1,0 +1,177 @@
+// Rotations (lib/rotations.ts): the pilots' schedule month by month, and the flights the office books for each
+// rotation. Admins only.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { guard, idParam, HttpError } from './util.js';
+import { today } from '../rules/dates.js';
+import {
+  BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
+  loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn,
+} from '../lib/rotations.js';
+import { SearchError, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const airport = z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use a 3-letter airport code, like YYZ.').transform((v) => v || null);
+
+export async function rotationRoutes(app: FastifyInstance) {
+  const { db } = app.ctx;
+  const g = guard(app.ctx);
+
+  app.get('/rotations', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(req.query);
+    const s = getRotationSettings(db);
+    const { rotations, strays, months } = loadRotations(db, s);
+    const now = today();
+    const month = q.month ?? (months.includes(now.slice(0, 7)) ? now.slice(0, 7) : months.at(-1) ?? now.slice(0, 7));
+    const first = `${month}-01`;
+    const last = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
+    const row = db.prepare('SELECT title, groups, file, imported_at, u.name AS by_name FROM roster_months m LEFT JOIN users u ON u.id = m.imported_by WHERE month = ?').get(month) as any;
+    const days = db.prepare('SELECT person_id AS personId, day, code FROM roster_days WHERE day BETWEEN ? AND ?').all(first, last);
+    return {
+      month, months, today: now, first, last,
+      sheet: row ? { title: row.title, groups: JSON.parse(row.groups), file: row.file, importedAt: row.imported_at, importedBy: row.by_name } : null,
+      settings: s, searchReady: searchKeySet(db),
+      people: loadPeople(db), days,
+      // Rotations with a flight in or home this month, or on duty in it.
+      rotations: rotations.filter((r) => r.flyIn.needBy <= last && r.flyHome.needBy >= first),
+      strays,
+      pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
+    };
+  });
+
+  // ----- import -----
+
+  app.post('/rotations/import/preview', async (req) => {
+    const a = g.allow(req, 'rotations.manage');
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No file was sent.');
+    const buf = await file.toBuffer();
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the schedule as an .xlsx workbook.');
+    let parsed;
+    try { parsed = await parseSchedule(buf, getRotationSettings(db).codes); }
+    catch (e) { throw new HttpError(400, e instanceof Error && /row of dates/.test(e.message) ? e.message : 'The workbook could not be read.'); }
+    const s = getRotationSettings(db);
+    const knownCodes = new Set(s.codes.map((c) => c.code.toUpperCase()));
+    const newCodes = [...new Set(parsed.people.flatMap((p) => Object.values(p.days)))].filter((c) => !knownCodes.has(c.toUpperCase())).sort();
+    const existing = db.prepare('SELECT imported_at, file FROM roster_months WHERE month = ?').get(parsed.month) as { imported_at: string; file: string } | undefined;
+    const people = parsed.people.map((p) => {
+      const m = matchPilot(db, p.name);
+      const known = db.prepare('SELECT books_flights FROM roster_people WHERE name = ? COLLATE NOCASE').get(p.name) as { books_flights: number } | undefined;
+      return { name: p.name, group: p.group, days: Object.keys(p.days).length, pilotId: m.pilotId, how: m.how, booksFlights: known ? !!known.books_flights : booksByDefault(p.group), isNew: !known };
+    });
+    g.log(req, 'rotations.previewed', 'roster_month', parsed.month, { file: file.filename, people: people.length });
+    return {
+      token: holdSchedule(parsed, a.id, file.filename), month: parsed.month, title: parsed.title, groups: parsed.groups, people,
+      newCodes, warnings: parsed.warnings, replaces: existing ? { importedAt: existing.imported_at, file: existing.file } : null,
+      pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
+    };
+  });
+
+  app.post('/rotations/import/apply', async (req) => {
+    const a = g.allow(req, 'rotations.manage');
+    const b = z.object({ token: z.string().length(32), links: z.record(z.string(), z.number().int().positive().nullable()).default({}) }).parse(req.body);
+    const h = takeSchedule(b.token, a.id);
+    if (!h) throw new HttpError(400, 'This preview has expired. Choose the file again.');
+    for (const id of Object.values(b.links)) if (id != null && !db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(id)) throw new HttpError(400, 'One of the people chosen is not in PTR.');
+    // Codes the office hasn't described yet are added as "other" (not part of a rotation) until someone says what they are.
+    const s = getRotationSettings(db);
+    const known = new Set(s.codes.map((c) => c.code.toUpperCase()));
+    const fresh = [...new Set(h.parsed.people.flatMap((p) => Object.values(p.days)))].filter((c) => !known.has(c.toUpperCase()));
+    if (fresh.length) saveRotationSettings(db, { ...s, codes: [...s.codes, ...fresh.map((code) => CodeSchema.parse({ code, kind: 'other' }))] });
+    const r = applySchedule(db, h.parsed, h.file, a.id, b.links);
+    g.log(req, 'rotations.imported', 'roster_month', r.month, { file: h.file, ...r, newCodes: fresh });
+    return { ...r, newCodes: fresh };
+  });
+
+  // ----- bookings -----
+
+  app.put('/rotations/bookings', async (req) => {
+    const a = g.allow(req, 'rotations.manage');
+    const b = BookingBody.parse(req.body);
+    const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(b.personId) as { name: string } | undefined;
+    if (!p) throw new HttpError(404, 'No such person on the schedule.');
+    saveBooking(db, a.id, b);
+    g.log(req, 'rotations.booking_saved', 'roster_person', b.personId, { name: p.name, kind: b.kind, day: b.day, status: b.status, legs: b.legs.map((l) => `${l.flight} ${l.from}-${l.to} ${l.date} ${l.departs ?? ''}-${l.arrives ?? ''}`.trim()), note: b.note });
+    return { ok: true };
+  });
+
+  app.delete('/rotations/bookings/:id', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const id = idParam(req);
+    const b = db.prepare('SELECT b.person_id, b.kind, b.day, r.name FROM rotation_bookings b JOIN roster_people r ON r.id = b.person_id WHERE b.id = ?').get(id) as any;
+    if (!b) throw new HttpError(404, 'No such booking.');
+    db.prepare('DELETE FROM rotation_bookings WHERE id = ?').run(id);
+    g.log(req, 'rotations.booking_removed', 'roster_person', b.person_id, { name: b.name, kind: b.kind, day: b.day });
+    return { ok: true };
+  });
+
+  // ----- people, days, settings -----
+
+  app.patch('/rotations/people/:id', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const id = idParam(req);
+    const before = db.prepare('SELECT * FROM roster_people WHERE id = ?').get(id) as any;
+    if (!before) throw new HttpError(404, 'No such person on the schedule.');
+    const b = z.object({ homeAirport: airport.optional(), booksFlights: z.boolean().optional(), pilotId: z.number().int().positive().nullable().optional() }).parse(req.body);
+    if (b.pilotId != null && !db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(b.pilotId)) throw new HttpError(400, 'That person is not in PTR.');
+    const next = { home_airport: b.homeAirport !== undefined ? b.homeAirport : before.home_airport, books_flights: b.booksFlights !== undefined ? (b.booksFlights ? 1 : 0) : before.books_flights, pilot_id: b.pilotId !== undefined ? b.pilotId : before.pilot_id };
+    db.prepare('UPDATE roster_people SET home_airport = ?, books_flights = ?, pilot_id = ? WHERE id = ?').run(next.home_airport, next.books_flights, next.pilot_id, id);
+    g.log(req, 'rotations.person_changed', 'roster_person', id, { name: before.name, ...b });
+    return { ok: true };
+  });
+
+  app.put('/rotations/days', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({ personId: z.number().int().positive(), day: isoDate, code: z.string().trim().max(12).nullable() }).parse(req.body);
+    const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(b.personId) as { name: string } | undefined;
+    if (!p) throw new HttpError(404, 'No such person on the schedule.');
+    if (!db.prepare('SELECT 1 FROM roster_months WHERE month = ?').get(b.day.slice(0, 7))) throw new HttpError(400, 'Import that month first.');
+    const before = (db.prepare('SELECT code FROM roster_days WHERE person_id = ? AND day = ?').get(b.personId, b.day) as { code: string } | undefined)?.code ?? null;
+    const s = getRotationSettings(db);
+    const code = b.code ? (s.codes.find((c) => c.code.toUpperCase() === cleanName(b.code!).toUpperCase())?.code ?? null) : null;
+    if (b.code && !code) throw new HttpError(400, 'Add that code under Duty codes first.');
+    if (code) db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?) ON CONFLICT(person_id, day) DO UPDATE SET code = excluded.code').run(b.personId, b.day, code);
+    else db.prepare('DELETE FROM roster_days WHERE person_id = ? AND day = ?').run(b.personId, b.day);
+    g.log(req, 'rotations.day_changed', 'roster_person', b.personId, { name: p.name, day: b.day, from: before, to: code });
+    return { ok: true };
+  });
+
+  app.put('/rotations/settings', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const before = getRotationSettings(db);
+    const next = saveRotationSettings(db, RotationSettingsSchema.parse(req.body));
+    g.log(req, 'rotations.settings_changed', 'settings', 'rotations', { before, after: next });
+    return next;
+  });
+
+  app.put('/rotations/search-key', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({ key: z.string().trim().max(200).nullable() }).parse(req.body);
+    setSearchKey(db, app.ctx.key, b.key || null);
+    g.log(req, b.key ? 'rotations.search_key_set' : 'rotations.search_key_removed', 'settings', 'rotations');
+    return { searchReady: !!b.key };
+  });
+
+  /** Suggested flights for one rotation: in to the meeting airport by the arrival time the day before, or home. */
+  app.get('/rotations/suggest', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const q = z.object({ personId: z.coerce.number().int().positive(), kind: z.enum(['in', 'home']), day: isoDate, from: airport.optional() }).parse(req.query);
+    const p = db.prepare('SELECT name, home_airport FROM roster_people WHERE id = ?').get(q.personId) as { name: string; home_airport: string | null } | undefined;
+    if (!p) throw new HttpError(404, 'No such person on the schedule.');
+    const home = q.from ?? p.home_airport;
+    if (!home) throw new HttpError(400, `Add the airport ${p.name} flies from first.`);
+    const s = getRotationSettings(db);
+    const date = searchDay(q.kind, q.day);
+    try {
+      const r = q.kind === 'in'
+        ? await searchFlights(db, app.ctx.key, { from: home, to: s.airport, date, arriveBy: { date, time: s.arriveBy } })
+        : await searchFlights(db, app.ctx.key, { from: s.airport, to: home, date });
+      if (!r.cached) g.log(req, 'rotations.searched', 'roster_person', q.personId, { kind: q.kind, from: q.kind === 'in' ? home : s.airport, to: q.kind === 'in' ? s.airport : home, date, found: r.options.length });
+      return { ...r, from: q.kind === 'in' ? home : s.airport, to: q.kind === 'in' ? s.airport : home, date };
+    } catch (e) {
+      if (e instanceof SearchError) throw new HttpError(400, e.message);
+      throw e;
+    }
+  });
+}

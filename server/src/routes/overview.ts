@@ -1,4 +1,5 @@
 // Dashboard (who and what expires on which day), crew currency, notifications and the audit pack.
+import { toBook } from '../lib/rotations.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition } from './util.js';
@@ -80,6 +81,8 @@ export async function overviewRoutes(app: FastifyInstance) {
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
       // After a full restore: what was undone, for the admins to redo, until one of them marks it done.
       restore: admin ? openRestoreReport(db) : undefined,
+      // Rotations: flights the office still has to book in the next days (lib/rotations.ts).
+      rotations: ctx.policy.can(a, 'rotations.manage') ? toBook(db, today()) : undefined,
       keyCopies: admin && !ctx.cfg.beta ? keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)) : undefined,
     };
   });

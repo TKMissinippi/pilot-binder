@@ -9,7 +9,7 @@ interface Dash {
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
   /** Binders with items still not done: one line per pilot instead of one per item. */
   progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
-  pendingProfile: number; pendingForYou: number; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
+  pendingProfile: number; pendingForYou: number; rotations?: { missing: number; late: number; days: number }; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
   restore?: RestoreReport | null;
 }
@@ -152,6 +152,7 @@ function AdminAlerts({ d }: { d: Dash }) {
   const others = Math.max(0, d.counts.pending - d.pendingForYou);
   if (d.pendingForYou) office.push({ text: `${d.pendingForYou} record${d.pendingForYou === 1 ? '' : 's'} for you to approve${others ? ` (${others} more waiting for someone else)` : ''}`, to: '/approvals' });
   else if (others) office.push({ text: `${others} record${others === 1 ? ' is' : 's are'} waiting for someone else to approve`, to: '/approvals' });
+  if (d.rotations?.missing || d.rotations?.late) office.push({ text: [d.rotations.missing ? `${d.rotations.missing} rotation flight${d.rotations.missing === 1 ? '' : 's'} to book` : '', d.rotations.late ? `${d.rotations.late} to check` : ''].filter(Boolean).join(', ') + ` in the next ${d.rotations.days} days`, to: '/rotations' });
   if (d.pendingProfile) office.push({ text: `${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve`, to: '/approvals' });
   let it = 0;
   if (d.storage?.issues) it++;

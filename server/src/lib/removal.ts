@@ -32,7 +32,7 @@ const GOES_WITH: Record<string, string[]> = {
   pilots: ['pilot_tags.pilot_id', 'assignments.pilot_id'],
 };
 /** Links that are cleared rather than counted: an AeroStudies person and a scanned page can lose their match. */
-const UNLINK: Record<string, string[]> = { users: [], pilots: ['lms_people.pilot_id', 'backscan_pages.pilot_id'] };
+const UNLINK: Record<string, string[]> = { users: [], pilots: ['lms_people.pilot_id', 'backscan_pages.pilot_id', 'roster_people.pilot_id'] }; // the schedule keeps the name, without the link
 
 interface Ref { table: string; column: string; target: 'users' | 'pilots' }
 /** Every column that points at a user or a pilot, read from the database itself, so a table added later is counted
