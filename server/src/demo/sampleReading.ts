@@ -1,5 +1,6 @@
 // Made-up Required reading for the demo and the beta (lib/reading.ts): a short bulletin some pilots have signed and
 // two are overdue on (set to remind only, so the demo pilots' other statuses stay as they were), a new SOP amendment for one aircraft, and a reference manual. Every page says SAMPLE.
+import { renderMemo } from '../lib/memo.js';
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { today as todayFn } from '../rules/dates.js';
@@ -61,19 +62,21 @@ export async function addSampleReading(db: DB, key: Buffer, o: { today?: string 
   const today = o.today ?? todayFn();
   const at = (d: string, hhmm = '09:00') => `${d}T${hhmm}:00.000Z`;
   const tagId = (name: string) => (db.prepare('SELECT id FROM tags WHERE name = ?').get(name) as { id: number } | undefined)?.id;
-  const add = async (o: { title: string; kind: 'sign' | 'reference'; audience: object; sections: [string, string][]; pages: number; rev: string; note: string | null; publishedOn: string; dueDays?: number; notCurrent?: boolean }) => {
-    const pdf = await samplePdf(o.title, o.sections, o.pages);
-    const sha = saveFile(db, key, { pdf, pages: o.pages, filename: `${o.title}.pdf`, by: admin });
-    const id = Number(db.prepare(`INSERT INTO reading_docs (title, kind, audience, due_days, remind_before, remind_every, tell_chief, not_current, status, created_by, created_at, updated_at)
-      VALUES (?,?,?,?, '[7,2]', 3, 1, ?, 'published', ?, ?, ?)`).run(o.title, o.kind, JSON.stringify(o.audience), o.dueDays ?? 14, o.notCurrent ? 1 : 0, admin, at(o.publishedOn), at(o.publishedOn)).lastInsertRowid);
-    const rev = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, published_by, published_at, created_at) VALUES (?,?,?,?,?,1,?,?,?)')
-      .run(id, o.rev, o.note, sha, o.pages, admin, at(o.publishedOn), at(o.publishedOn)).lastInsertRowid);
+  const add = async (o: { title: string; kind: 'sign' | 'reference'; audience: object; sections: [string, string][]; pages: number; rev: string; note: string | null; publishedOn: string; dueDays?: number; notCurrent?: boolean; category: string; memo?: { to: string; from: string; body: string } }) => {
+    const pdf = o.memo ? (await renderMemo({ title: o.title, rev: o.rev, to: o.memo.to, from: o.memo.from, date: o.publishedOn, body: o.memo.body, company: 'Missinippi Airways' })).pdf : await samplePdf(o.title, o.sections, o.pages);
+    const sha = saveFile(db, key, { pdf, pages: o.memo ? 1 : o.pages, filename: `${o.title}.pdf`, by: admin });
+    const id = Number(db.prepare(`INSERT INTO reading_docs (title, kind, audience, due_days, remind_before, remind_every, tell_chief, not_current, status, created_by, created_at, updated_at, category)
+      VALUES (?,?,?,?, '[7,2]', 3, 1, ?, 'published', ?, ?, ?, ?)`).run(o.title, o.kind, JSON.stringify(o.audience), o.dueDays ?? 14, o.notCurrent ? 1 : 0, admin, at(o.publishedOn), at(o.publishedOn), o.category).lastInsertRowid);
+    const rev = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, published_by, published_at, created_at, memo) VALUES (?,?,?,?,?,1,?,?,?,?)')
+      .run(id, o.rev, o.note, sha, o.pages, admin, at(o.publishedOn), at(o.publishedOn), o.memo ? JSON.stringify(o.memo) : null).lastInsertRowid);
     return { id, rev };
   };
-  const bulletin = await add({ title: 'Ops Bulletin 2026-14: Winter de-icing procedures', kind: 'sign', audience: { kind: 'roles', roles: ['pilot'], tags: [] }, sections: DEICE, pages: 4, rev: 'Rev 1', note: null, publishedOn: addDays(today, -16) });
+  const bulletin = await add({ title: 'Ops Bulletin 2026-14: Winter de-icing procedures', kind: 'sign', audience: { kind: 'roles', roles: ['pilot'], tags: [] }, sections: DEICE, pages: 4, rev: 'Rev 1', note: null, publishedOn: addDays(today, -16), category: 'Bulletin' });
   const be20 = tagId('BE20');
-  const sop = await add({ title: 'SOP Amendment 7: stabilized approach criteria', kind: 'sign', audience: be20 ? { kind: 'tags', roles: [], tags: [be20] } : { kind: 'roles', roles: ['pilot'], tags: [] }, sections: SOP, pages: 2, rev: 'Rev 2', note: 'The 500 ft gate now applies to visual approaches too.', publishedOn: addDays(today, -2) });
-  await add({ title: 'Sample Type Training Manual', kind: 'reference', audience: { kind: 'everyone', roles: [], tags: [] }, sections: MANUAL, pages: 6, rev: 'Rev 4', note: null, publishedOn: addDays(today, -40) });
+  const sop = await add({ title: 'SOP Amendment 7: stabilized approach criteria', kind: 'sign', audience: be20 ? { kind: 'tags', roles: [], tags: [be20] } : { kind: 'roles', roles: ['pilot'], tags: [] }, sections: SOP, pages: 2, rev: 'Rev 2', note: 'The 500 ft gate now applies to visual approaches too.', publishedOn: addDays(today, -2), category: 'SOP' });
+  await add({ title: 'Sample Type Training Manual', kind: 'reference', audience: { kind: 'everyone', roles: [], tags: [] }, sections: MANUAL, pages: 6, rev: 'Rev 4', note: null, publishedOn: addDays(today, -40), category: 'Manual' });
+  await add({ title: 'Memo: Hangar access over the holidays (SAMPLE)', kind: 'reference', audience: { kind: 'everyone', roles: [], tags: [] }, sections: [], pages: 1, rev: 'Rev 1', note: null, publishedOn: addDays(today, -5), category: 'Memo',
+    memo: { to: 'All flight crew', from: 'Demo Admin, Operations', body: 'This is made-up sample content for the demo.\n\n# Hangar hours\n- The hangar is open **8 AM to 4 PM** from December 24 to January 2.\n- Sign the key log at dispatch for any visit outside those hours.\n\n# Questions\nCall dispatch, or reply to this memo in PTR.' } });
   // Everyone asked gets it on the day each was published.
   sync(db, addDays(today, -16));
   db.prepare('UPDATE reading_assignments SET assigned_at = ?, due_on = ? WHERE doc_id = ?').run(at(addDays(today, -16)), addDays(today, -2), bulletin.id);
@@ -90,5 +93,5 @@ export async function addSampleReading(db: DB, key: Buffer, o: { today?: string 
         .run(at(day, `0${7 + (i % 3)}:30`), statementFor(a.name, 'Ops Bulletin 2026-14: Winter de-icing procedures', 'Rev 1'), encryptBuffer(key, DOT).toString('base64'), sha256(DOT), i % 2 ? 'iPhone' : 'iPad', a.id);
     }
   });
-  return { documents: 3 };
+  return { documents: 4 };
 }

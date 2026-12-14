@@ -3,7 +3,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { testApp } from './helpers/app.js';
-import { addDays, readingNotices, sync } from '../src/lib/reading.js';
+import { addDays, clearUnusedFiles, loadFile, readingNotices, sync } from '../src/lib/reading.js';
+import { parseMemo } from '../src/lib/memo.js';
 import { today } from '../src/rules/dates.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
@@ -167,5 +168,66 @@ describe('required reading', () => {
   it('only the office manages it', async () => {
     expect((await sam.get('/api/reading')).status).toBe(403);
     expect((await sam.post('/api/reading/upload', {})).status).toBe(403);
+  });
+});
+
+describe('document library', () => {
+  it('a memo typed in PTR becomes a letterhead PDF, read and signed like any document', async () => {
+    const body = 'Over the holidays we fly a reduced schedule.\n\n# What changes\n- Minimum rest is **12 hours**.\n- Swaps go to dispatch.';
+    const m = await admin.post('/api/reading/memo', { title: 'Crew rest over the holidays', rev: 'Rev 1', to: 'All pilots', from: '', body });
+    expect(m.status, JSON.stringify(m.body)).toBe(200);
+    expect(m.body.pages).toBe(1);
+    const pdfDoc = await PDFDocument.load(loadFile(t.db, t.ctx.key, m.body.file));
+    expect(pdfDoc.getTitle()).toBe('Crew rest over the holidays');
+    const r = await admin.post('/api/reading', { ...BASE, title: 'Crew rest over the holidays', category: 'Memo', audience: { kind: 'everyone', tags: [], roles: [] },
+      revision: { file: m.body.file, rev: 'Rev 1', note: null, memo: { to: 'All pilots', from: 'Ops', body } }, publish: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.asked).toBeGreaterThan(1);
+    const d = (await admin.get(`/api/reading/${r.body.id}`)).body;
+    expect(d.category).toBe('Memo');
+    expect(d.current.memo).toEqual({ to: 'All pilots', from: 'Ops', body });
+    const mine = (await morgan.get('/api/my/reading')).body.toSign.find((x: any) => x.title === 'Crew rest over the holidays');
+    expect(mine).toMatchObject({ pages: 1 });
+    expect((await admin.post('/api/reading/memo', { title: 'Empty', rev: 'Rev 1', body: '  ' })).status).toBe(400);
+  });
+
+  it('reads the memo markup: headings, bullets, bold, paragraphs', () => {
+    const b = parseMemo('One\ntwo\n\n# Head\n- a **b** c\n* d\n**open');
+    expect(b.map((x) => x.kind)).toEqual(['p', 'h', 'li', 'li', 'p']);
+    expect(b[0].words.map((w) => w.t)).toEqual(['One', 'two']);
+    expect(b[2].words).toEqual([{ t: 'a', b: false }, { t: 'b', b: true }, { t: 'c', b: false }]);
+    expect(b[4].words).toEqual([{ t: '**open', b: false }]);
+  });
+
+  it('keeps one copy of a PDF, and says where it already is', async () => {
+    const data = await pdf(2, 'Policy');
+    const first = await admin.upload('/api/reading/upload', data, 'policy.pdf');
+    expect(first.body.existing).toBeNull();
+    const r = await admin.post('/api/reading', { ...BASE, kind: 'reference', title: 'Fatigue policy', category: 'Policy', audience: { kind: 'everyone', tags: [], roles: [] }, revision: { file: first.body.file, rev: 'Rev 1', note: null }, publish: true });
+    const again = await admin.upload('/api/reading/upload', data, 'policy copy.pdf');
+    expect(again.body.file).toBe(first.body.file);
+    expect(again.body.existing).toEqual({ id: r.body.id, title: 'Fatigue policy', rev: 'Rev 1' });
+    expect((t.db.prepare('SELECT COUNT(*) n FROM reading_files WHERE sha256 = ?').get(first.body.file) as { n: number }).n).toBe(1);
+    // The pilot sees it in the Library, with its type.
+    expect((await morgan.get('/api/my/reading')).body.library.find((l: any) => l.title === 'Fatigue policy')).toMatchObject({ category: 'Policy' });
+  });
+
+  it('a library document can be made required reading later', async () => {
+    const f = await upload(1, 'sops.pdf');
+    const r = await admin.post('/api/reading', { ...BASE, kind: 'reference', title: 'Winter SOPs', category: 'SOP', audience: { kind: 'everyone', tags: [], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
+    expect(r.body.asked).toBe(0);
+    const ch = await admin.patch(`/api/reading/${r.body.id}`, { ...BASE, kind: 'sign', title: 'Winter SOPs', category: 'SOP', audience: { kind: 'everyone', tags: [], roles: [] } });
+    expect(ch.status, JSON.stringify(ch.body)).toBe(200);
+    expect((await morgan.get('/api/my/reading')).body.toSign.map((x: any) => x.title)).toContain('Winter SOPs');
+    expect((await admin.get(`/api/reading/${r.body.id}`)).body.category).toBe('SOP');
+  });
+
+  it('clears uploads that were never put in a document, and keeps the rest', async () => {
+    const lone = (await admin.upload('/api/reading/upload', await pdf(1, 'Forgotten'), 'forgotten.pdf')).body as { file: string };
+    const later = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const kept = (t.db.prepare('SELECT COUNT(*) n FROM reading_files WHERE sha256 IN (SELECT file_sha256 FROM reading_revisions)').get() as { n: number }).n;
+    expect(clearUnusedFiles(t.db, later)).toBeGreaterThanOrEqual(1);
+    expect(t.db.prepare('SELECT 1 FROM reading_files WHERE sha256 = ?').get(lone.file)).toBeUndefined();
+    expect((t.db.prepare('SELECT COUNT(*) n FROM reading_files').get() as { n: number }).n).toBe(kept);
   });
 });
