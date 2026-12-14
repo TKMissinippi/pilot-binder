@@ -621,4 +621,11 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX reading_views_user ON reading_views(user_id, revision_id);
   CREATE TRIGGER reading_views_no_delete BEFORE DELETE ON reading_views BEGIN SELECT RAISE(ABORT, 'the reading log is never deleted'); END;
   `,
+  // 33: the Document library (routes/reading.ts). category: Manual, SOP, Bulletin, Memo, Policy or Other, for the
+  // library's tiles. memo: on a memo written in PTR (lib/memo.ts), what was typed (JSON: to, from, body), so the next
+  // revision starts from it; the PDF made from it is stored like any upload.
+  `
+  ALTER TABLE reading_docs ADD COLUMN category TEXT;
+  ALTER TABLE reading_revisions ADD COLUMN memo TEXT;
+  `,
 ];
