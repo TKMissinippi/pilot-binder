@@ -281,7 +281,7 @@ function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, o
         <span className="step-n">2</span>
         <div>
           <b>Who?</b>
-          {!who ? <div className="small muted">Loading…</div> : who.length === 0 ? <div className="small muted">No pilot has this on their requirements.</div> : <>
+          {!who ? <div className="small muted">Loading…</div> : who.length === 0 ? <div className="small muted">Nobody has this on their requirements.</div> : <>
             <div className="chips">
               <button className={`chip${allOn(groups.expiring) ? ' on' : ''}`} disabled={!groups.expiring.length} aria-pressed={allOn(groups.expiring)} onClick={() => toggle(groups.expiring)}>Expired or expiring soon ({groups.expiring.length})</button>
               <button className={`chip${allOn(groups.never) ? ' on' : ''}`} disabled={!groups.never.length} aria-pressed={allOn(groups.never)} onClick={() => toggle(groups.never)}>Never done it ({groups.never.length})</button>

@@ -9,7 +9,7 @@ export interface User {
   access_expires_at: string | null; last_login_at: string | null; invite_expires_at: string | null; has_password: number; microsoft: number; pilot_id: number | null; pilot_offboarded?: number;
 }
 type LinkResult = { emailed?: boolean; link?: string; why?: string };
-/** Access that is given here, in the order it is offered. Pilot comes with a binder; auditors are invited. */
+/** Access that is given here, in the order it is offered. Staff (own binder) comes with a binder; auditors are invited. */
 const STAFF: Role[] = ['training_captain', 'chief_pilot', 'admin'];
 const FILTERS: Role[] = ['admin', 'chief_pilot', 'training_captain', 'auditor', 'pilot'];
 const list = (x: string[]) => (x.length <= 1 ? x.join('') : `${x.slice(0, -1).join(', ')} or ${x[x.length - 1]}`);
@@ -131,7 +131,7 @@ function AccessPicker({ roles, fleets, allFleets, hasBinder, lockAdmin, name, on
     <div className="col" style={{ gap: 10 }}>
       <span className="tiny muted" style={{ fontWeight: 600 }}>Access</span>
       <div className="chips" role="group" aria-label="Access">
-        {hasBinder && <button type="button" className="chip on" aria-pressed disabled title="Comes with their binder">Pilot</button>}
+        {hasBinder && <button type="button" className="chip on" aria-pressed disabled title="Comes with their binder">Staff</button>}
         {STAFF.map((r) => (
           <button type="button" key={r} className={`chip ${roles.includes(r) ? 'on' : ''}`} aria-pressed={roles.includes(r)} disabled={r === 'admin' && lockAdmin}
             title={r === 'admin' && lockAdmin ? 'You cannot remove your own admin access' : undefined} onClick={() => toggle(r)}>{ROLE_LABEL[r]}</button>

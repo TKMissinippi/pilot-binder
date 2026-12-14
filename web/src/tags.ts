@@ -6,10 +6,17 @@ import type { TagInfo } from './types';
 export function effectiveIds(tags: TagInfo[], given: number[]): Set<number> {
   const out = new Set(given);
   const combos = tags.filter((t) => t.kind === 'combined' && t.components.length > 1);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const c of combos) if (!out.has(c.id) && c.components.every((x) => out.has(x))) { out.add(c.id); grew = true; }
-  }
+  const derive = () => {
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const c of combos) if (!out.has(c.id) && c.components.every((x) => out.has(x))) { out.add(c.id); grew = true; }
+    }
+  };
+  derive();
+  // Anyone with an aircraft, seat or position holds the Pilot job (server: lib/tags.ts effectiveTags, step 2b).
+  const pilot = tags.find((t) => t.kind === 'independent' && t.category === 'Job' && t.name.toLowerCase() === 'pilot');
+  const flying = (t: TagInfo) => t.category === 'Aircraft' || t.category === 'Seat' || (t.kind === 'combined' && t.category === 'Position');
+  if (pilot && !out.has(pilot.id) && tags.some((t) => out.has(t.id) && flying(t))) { out.add(pilot.id); derive(); }
   const byId = new Map(tags.map((t) => [t.id, t]));
   const seen = new Set<number>();
   const add = (id: number) => { if (seen.has(id)) return; seen.add(id); for (const c of byId.get(id)?.components ?? []) { out.add(c); add(c); } };

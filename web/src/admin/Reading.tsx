@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { TagInfo } from '../types';
+import { jobTags, plural } from '../tags';
 import { Flash, Loading, Modal, fmt, fmtTime, useAction, useLoad } from '../ui';
 import { Reader } from '../reading/Reader';
 
@@ -122,6 +123,7 @@ function statusBadge(d: DocRow) {
 function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
   const existing = useLoad(() => (id ? api.get<DocDetail>(`/reading/${id}`) : Promise.resolve(null)), [id]);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  const [byJob, setByJob] = useState<boolean | null>(null); // By job or By tag, when the audience is tags
   const [s, setS] = useState<Omit<DocSettings, 'id' | 'status'>>({ title: '', kind: 'sign', audience: { kind: 'everyone', roles: [], tags: [] }, dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true });
   const [file, setFile] = useState<{ file: string; pages: number; filename: string; size: number } | null>(null);
   const [rev, setRev] = useState('Rev 1');
@@ -175,7 +177,12 @@ function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
   const count = who?.count ?? 0;
   const setAud = (a: Partial<Audience>) => setS({ ...s, audience: { ...s.audience, ...a } });
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  const cats = [...new Set((tags.data ?? []).map((t) => t.category ?? 'Other'))];
+  // By job is a tag audience made only of jobs (Medic, Mechanic...); By tag offers every other tag.
+  const jobs = jobTags(tags.data ?? []);
+  const jobIds = new Set(jobs.map((j) => j.id));
+  const jobMode = s.audience.kind === 'tags' && (byJob ?? (jobs.length > 0 && s.audience.tags.length > 0 && s.audience.tags.every((t) => jobIds.has(t))));
+  const cats = [...new Set((tags.data ?? []).filter((t) => !jobIds.has(t.id)).map((t) => t.category ?? 'Other'))];
+  const mode = s.audience.kind === 'tags' ? (jobMode ? 'jobs' : 'tags') : s.audience.kind;
   const signedBefore = d?.revisions?.[0]?.signed ?? 0;
   const title = editing ? `${d!.title}: settings` : revision ? `${d!.title}: new revision` : 'Publish a document';
 
@@ -219,16 +226,20 @@ function DocForm({ id, revision }: { id?: number; revision?: boolean }) {
             <section className="card col">
               <h2><span className="step-n">{editing ? 1 : 2}</span> Who must read it</h2>
               <div className="seg">
-                {(['everyone', 'roles', 'tags'] as const).map((k) => <button key={k} className={s.audience.kind === k ? 'on' : ''} aria-pressed={s.audience.kind === k} onClick={() => setAud({ kind: k })}>{k === 'everyone' ? 'Everyone' : k === 'roles' ? 'By role' : 'By tag'}</button>)}
+                {(['everyone', ...(jobs.length ? ['jobs'] as const : []), 'roles', 'tags'] as const).map((k) => <button key={k} className={mode === k ? 'on' : ''} aria-pressed={mode === k}
+                  onClick={() => { if (k === 'jobs' || k === 'tags') { setByJob(k === 'jobs'); setAud({ kind: 'tags', tags: s.audience.tags.filter((t) => jobIds.has(t) === (k === 'jobs')) }); } else setAud({ kind: k }); }}>
+                  {k === 'everyone' ? 'Everyone' : k === 'jobs' ? 'By job' : k === 'roles' ? 'By role' : 'By tag'}</button>)}
               </div>
               {s.audience.kind === 'roles' && <div className="chips">{ROLES.map(([r, l]) => <button key={r} className={`chip ${s.audience.roles.includes(r) ? 'on' : ''}`} aria-pressed={s.audience.roles.includes(r)} onClick={() => setAud({ roles: toggle(s.audience.roles, r) })}>{l}</button>)}</div>}
-              {s.audience.kind === 'tags' && (tags.data ? cats.map((c) => (
+              {mode === 'jobs' && <div className="chips" role="group" aria-label="Jobs">{jobs.map((t) => <button key={t.id} className={`chip ${s.audience.tags.includes(t.id) ? 'on' : ''}`} aria-pressed={s.audience.tags.includes(t.id)} onClick={() => setAud({ tags: toggle(s.audience.tags, t.id) })}>{plural(t.name)}</button>)}</div>}
+              {mode === 'tags' && (tags.data ? cats.map((c) => (
                 <div key={c} className="col" style={{ gap: 6 }}>
                   <span className="tiny muted" style={{ fontWeight: 600 }}>{c}</span>
-                  <div className="chips">{tags.data!.filter((t) => (t.category ?? 'Other') === c).map((t) => <button key={t.id} className={`chip ${s.audience.tags.includes(t.id) ? 'on' : ''}`} aria-pressed={s.audience.tags.includes(t.id)} onClick={() => setAud({ tags: toggle(s.audience.tags, t.id) })}>{t.name}</button>)}</div>
+                  <div className="chips">{tags.data!.filter((t) => !jobIds.has(t.id) && (t.category ?? 'Other') === c).map((t) => <button key={t.id} className={`chip ${s.audience.tags.includes(t.id) ? 'on' : ''}`} aria-pressed={s.audience.tags.includes(t.id)} onClick={() => setAud({ tags: toggle(s.audience.tags, t.id) })}>{t.name}</button>)}</div>
                 </div>
               )) : <Loading error={tags.error} />)}
-              {s.audience.kind === 'tags' && <div className="small muted">Anyone holding any one of these tags.</div>}
+              {mode === 'tags' && <div className="small muted">Anyone holding any one of these tags.</div>}
+              {mode === 'jobs' && <div className="small muted">Anyone with any one of these jobs. Every pilot counts as a pilot.</div>}
               <div className="small"><b>{count} {count === 1 ? 'person' : 'people'} today.</b> Anyone who joins later gets it too. {who && who.count > 0 && <button className="btn link small" onClick={() => setShowWho(!showWho)}>{showWho ? 'Hide the list' : 'See the list'}</button>}</div>
               {showWho && who && <div className="small muted">{who.names.join(', ')}</div>}
             </section>

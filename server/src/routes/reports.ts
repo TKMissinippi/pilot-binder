@@ -8,6 +8,7 @@ import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { expiryReport, itemCheck, type Sees } from '../lib/reports.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
+import { jobNamesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** "1,2,3" (or repeated) to a list; empty means all. */
@@ -37,7 +38,10 @@ export async function reportRoutes(app: FastifyInstance) {
       ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all() as { id: number; name: string; sectionNum: string; personal: number }[])
       .filter((i) => !captainItems || (!i.personal && captainItems(i.id)))
       .map(({ personal: _p, ...i }) => i);
-    return { sections, items, pilots: pilotsFor(a) };
+    // Each person's jobs, so the report can pick everyone with one job in a tap.
+    const tg = loadTagGraph(db);
+    const pilots = pilotsFor(a).map((p) => ({ ...p, jobs: jobNamesOf(tg, pilotEffectiveTags(db, p.id, tg)) }));
+    return { sections, items, pilots };
   });
 
   const expiryQuery = z.object({

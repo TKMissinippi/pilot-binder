@@ -38,7 +38,7 @@ import { removalCheck, deleteNow, eraseNow, removeErasedFiles, type Person } fro
 
 const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'auditor']);
 type Role = z.infer<typeof Role>;
-const ROLE_LABELS: Record<Role, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Pilot', auditor: 'Auditor' };
+const ROLE_LABELS: Record<Role, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Staff', auditor: 'Auditor' };
 const Fleet = z.enum(FLEETS).nullable().optional();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
