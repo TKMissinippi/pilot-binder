@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+## 0.6.1 (15 December 2026)
+
+- **Rotations: reminders for flights not booked yet (Taiyo, 15 December).** When someone's rotation is coming up and their flight in or home isn't booked, PTR reminds the people who book flights, in the app and by email: 14, 7, 3 and 1 days before the flight is needed, once each. A rotation added late is reminded straight away. Each person gets one email listing every flight that needs booking that day. In the app they are under Notifications, **Flights to book**. Booking the flight, or marking it not needed, clears its reminders. Under Rotations, Settings, **Flight reminders**: turn them off, pick the days, and remind every admin (the default) or only the people you pick. **Send today's reminders now** sends them without waiting for the morning.
+
 ## 0.6.0 (15 December 2026)
 
 - **Rotations: one itinerary reader for any layout, photos and screenshots too (Taiyo, 15 December).** Instead of knowing Melon's and the travel agency's layouts one by one, PTR now finds each flight number on the page and picks out its airports (codes or city names), day and times from around it, wherever they are. A photo or screenshot of an itinerary (PNG or JPEG), or a scanned PDF, is read with the same text reader (OCR) the document library already uses. You still check what it found before saving. Tried on every itinerary we have: Melon's PDF, the agency's PDF, Melon's calendar file, and pictures of both PDFs.

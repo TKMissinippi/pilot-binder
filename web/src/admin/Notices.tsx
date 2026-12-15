@@ -10,7 +10,7 @@ export interface Notice { id: number; subject: string; body: string; created_at:
  *  them. Opening one marks it read and goes where it points. */
 export function Notices({ onRead }: { onRead: () => void }) {
   const list = useLoad(() => api.get<Notice[]>('/my/notifications'));
-  const [tab, setTab] = useState<'approvals' | 'reminders'>('approvals');
+  const [tab, setTab] = useState<'approvals' | 'flights' | 'reminders'>('approvals');
   async function open(n: Notice) {
     if (!n.read_at) {
       await api.post(`/notifications/${n.id}/read`).catch(() => {});
@@ -24,9 +24,12 @@ export function Notices({ onRead }: { onRead: () => void }) {
     list.reload(); onRead();
   }
   if (!list.data) return <Loading error={list.error} />;
-  const approvals = list.data.filter((n) => n.link);
+  // Rotation flights not booked yet (lib/rotationReminders.ts) open the Rotations page.
+  const isFlight = (n: Notice) => !!n.link?.startsWith('/rotations');
+  const approvals = list.data.filter((n) => n.link && !isFlight(n));
+  const flights = list.data.filter(isFlight);
   const reminders = list.data.filter((n) => !n.link);
-  const shown = tab === 'approvals' ? approvals : reminders;
+  const shown = tab === 'approvals' ? approvals : tab === 'flights' ? flights : reminders;
   const unread = (l: Notice[]) => l.filter((n) => !n.read_at).length;
   const tabBtn = (id: typeof tab, label: string, l: Notice[]) => (
     <button role="tab" aria-selected={tab === id} className={`btn${tab === id ? ' primary' : ''}`} onClick={() => setTab(id)}>
@@ -41,6 +44,7 @@ export function Notices({ onRead }: { onRead: () => void }) {
       </div>
       <div className="row" role="tablist" style={{ margin: '12px 0' }}>
         {tabBtn('approvals', 'Approvals and forms', approvals)}
+        {flights.length > 0 && tabBtn('flights', 'Flights to book', flights)}
         {tabBtn('reminders', 'Expiry reminders and alerts', reminders)}
       </div>
       {!shown.length ? <p className="muted">Nothing yet.</p> : (

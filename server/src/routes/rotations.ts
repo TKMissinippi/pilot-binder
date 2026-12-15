@@ -10,6 +10,7 @@ import {
 } from '../lib/rotations.js';
 import { auditRest } from '../lib/rotationRest.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
+import { clearFlightReminders, remindFlights, remindedPeople } from '../lib/rotationReminders.js';
 import { SearchError, lookupFlight, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -41,6 +42,9 @@ export async function rotationRoutes(app: FastifyInstance) {
       // Days off under the CARs (lib/rotationRest.ts): what to look at this month, and the protected days to draw.
       rest: auditRest(db, month, s),
       pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
+      // Flight reminders (Rotation settings): the office staff who can be picked, and who is reminded now.
+      staff: db.prepare(`SELECT id, name, email FROM users WHERE status = 'active' AND (role <> 'pilot' OR id IN (SELECT user_id FROM user_roles)) ORDER BY name`).all(),
+      reminded: remindedPeople(db, s).map((u) => ({ id: u.id, name: u.name })),
     };
   });
 
@@ -99,6 +103,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(b.personId) as { name: string } | undefined;
     if (!p) throw new HttpError(404, 'No such person on the schedule.');
     saveBooking(db, a.id, b);
+    clearFlightReminders(db, b.personId, b.kind, b.day);
     g.log(req, 'rotations.booking_saved', 'roster_person', b.personId, { name: p.name, kind: b.kind, day: b.day, status: b.status, legs: b.legs.map((l) => `${l.flight} ${l.from}-${l.to} ${l.date} ${l.departs ?? ''}-${l.arrives ?? ''}`.trim()), note: b.note });
     return { ok: true };
   });
@@ -207,6 +212,14 @@ export async function rotationRoutes(app: FastifyInstance) {
     })();
     g.log(req, 'rotations.fly_in_changed', 'settings', 'rotations', { groups: b.groups, changed });
     return { ok: true, changed: changed.length };
+  });
+
+  // The flight reminders the server sends each morning, now. Safe to press again: nobody is told the same flight twice a stage.
+  app.post('/rotations/reminders/run', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const r = remindFlights(db, today(), app.ctx.cfg.publicUrl);
+    g.log(req, 'rotations.reminders_run', 'settings', 'rotations', r);
+    return r;
   });
 
   app.put('/rotations/settings', async (req) => {

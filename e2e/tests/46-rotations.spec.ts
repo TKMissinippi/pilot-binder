@@ -189,6 +189,26 @@ test('rest check: too long without days off is flagged, and every legend code ca
   expect(errors).toEqual([]);
 });
 
+test('flight reminders: who is reminded and when, under Settings, and sent by hand', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/rotations');
+  await page.getByTestId('rot-settings').click();
+  const box = page.getByTestId('rot-reminders');
+  await expect(box).toContainText('Flight reminders');
+  await expect(page.getByTestId('rot-remind-on')).toBeChecked();
+  await expect(box.getByRole('checkbox', { name: '14 days' })).toBeChecked();
+  await expect(box.getByRole('checkbox', { name: '1 day', exact: true })).toBeChecked();
+  await expect(page.getByTestId('rot-remind-admins')).toHaveAttribute('aria-pressed', 'true');
+  await expect(box).toContainText('Now: ');
+  // Picking people lists the office staff, starting with whoever is reminded now.
+  await page.getByTestId('rot-remind-pick').click();
+  await expect(box.locator('.rot-remind-people input:checked').first()).toBeVisible();
+  await page.getByTestId('rot-remind-admins').click();
+  await page.getByTestId('rot-remind-now').click();
+  await expect(box).toContainText(/Sent: \d+ reminders? in the app|No flights need a reminder today|already reminded today/);
+  expect(errors).toEqual([]);
+});
+
 test('a chief pilot has no Rotations page', async ({ browser }) => {
   const { page, api } = await pageAs(browser, CHIEF);
   await page.goto('/');

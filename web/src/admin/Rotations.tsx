@@ -11,7 +11,9 @@ type Kind = 'duty' | 'extends' | 'off' | 'other';
 type RuleSet = 'medevac' | 'sked';
 interface Code { code: string; label: string; kind: Kind; color: string | null; rules: RuleSet | null }
 interface RestRule { days: number; window: number }
-interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule> }
+interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule>; reminders: Reminders }
+/** Server: lib/rotationReminders.ts. people: who is reminded; null is every admin. */
+interface Reminders { on: boolean; days: number[]; people: number[] | null }
 /** Server: lib/rotationRest.ts. gap: too few days off around a rotation. window: too long without the days off in a row. */
 interface Finding { personId: number; name: string; rule: RuleSet; kind: 'window'; from: string; to: string; day: string; title: string; fix: string; says: string; ref: string }
 interface Rest { findings: Finding[]; protected: { personId: number; day: string; rule: RuleSet; conflict: boolean }[]; notes: string[] }
@@ -26,6 +28,7 @@ interface Data {
   sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
   settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
   rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[]; rest: Rest;
+  staff: { id: number; name: string; email: string }[]; reminded: { id: number; name: string }[];
 }
 interface Task { r: Rotation; kind: 'in' | 'home'; c: Check }
 
@@ -647,6 +650,7 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
           <label className="field" style={{ width: 150 }}><span>Land by, the day before</span><input type="time" value={s.arriveBy} onChange={(e) => setS({ ...s, arriveBy: e.target.value })} /></label>
           <label className="field" style={{ width: 170 }}><span>Dashboard looks ahead</span><select value={s.lookAheadDays} onChange={(e) => setS({ ...s, lookAheadDays: Number(e.target.value) })}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} days</option>)}</select></label>
         </div>
+        <Reminding data={data} value={s.reminders} onChange={(reminders) => setS({ ...s, reminders })} />
         <h3>Days off (rest check)</h3>
         <span className="small muted">The protected days off before and after each rotation (the grey days on the schedule), and how often that many days off in a row are due. Medevac and sked/charter fall under different CARs rules.</span>
         {(['medevac', 'sked'] as RuleSet[]).map((r) => (
@@ -685,6 +689,48 @@ function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => v
         <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
       </div>
     </Modal>
+  );
+}
+
+const REMIND_DAYS = [30, 21, 14, 10, 7, 5, 3, 2, 1, 0];
+/** Rotation settings: who is reminded of flights not booked yet, and how many days before they are needed. */
+function Reminding({ data, value, onChange }: { data: Data; value: Reminders; onChange: (r: Reminders) => void }) {
+  const chosen = value.people ?? [];
+  const toggleDay = (n: number) => onChange({ ...value, days: value.days.includes(n) ? value.days.filter((d) => d !== n) : [...value.days, n].sort((a, b) => b - a) });
+  const [sent, setSent] = useState<string | null>(null);
+  const { busy, err, run } = useAction();
+  async function sendNow() {
+    const r = await run(() => api.post<{ flights: number; notices: number; emails: number }>('/rotations/reminders/run', {}));
+    if (r) setSent(!r.flights ? 'No flights need a reminder today.' : !r.notices ? `${r.flights} flight${r.flights === 1 ? '' : 's'} not booked, already reminded today.` : `Sent: ${r.notices} reminder${r.notices === 1 ? '' : 's'} in the app and ${r.emails} email${r.emails === 1 ? '' : 's'}.`);
+  }
+  const togglePerson = (id: number) => onChange({ ...value, people: chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id] });
+  return (
+    <div className="col rot-remind" data-testid="rot-reminders">
+      <h3>Flight reminders</h3>
+      <span className="small muted">When a rotation is coming up and its flight in or home isn't booked yet, PTR sends a reminder by email and in the app. Each flight is reminded once at each day ticked, and it stops once the flight is booked or marked not needed.</span>
+      <label className="check"><input type="checkbox" data-testid="rot-remind-on" checked={value.on} onChange={(e) => onChange({ ...value, on: e.target.checked })} /> Send reminders for flights not booked yet</label>
+      {value.on && <>
+        <div className="row rot-remind-days" role="group" aria-label="Remind this many days before the flight is needed">
+          <span className="small">Remind</span>
+          {REMIND_DAYS.map((n) => <label key={n} className="check"><input type="checkbox" checked={value.days.includes(n)} onChange={() => toggleDay(n)} /> {n === 0 ? 'on the day' : `${n} day${n === 1 ? '' : 's'}`}</label>)}
+          <span className="small muted">before it's needed</span>
+        </div>
+        <div className="seg" role="group" aria-label="Who is reminded">
+          <button aria-pressed={value.people === null} data-testid="rot-remind-admins" onClick={() => onChange({ ...value, people: null })}>Every admin</button>
+          <button aria-pressed={value.people !== null} data-testid="rot-remind-pick" onClick={() => onChange({ ...value, people: value.people ?? data.reminded.map((u) => u.id) })}>Only the people I pick</button>
+        </div>
+        {value.people === null
+          ? <span className="small muted">Now: {data.reminded.map((u) => u.name).join(', ') || 'no admins with an account'}.</span>
+          : <div className="rot-remind-people">
+              {data.staff.map((u) => <label key={u.id} className="check"><input type="checkbox" checked={chosen.includes(u.id)} onChange={() => togglePerson(u.id)} aria-label={`Remind ${u.name}`} /> {u.name} <span className="small muted">{u.email}</span></label>)}
+              {!chosen.length && <span className="small" style={{ color: 'var(--bad)' }}>Pick at least one person, or nobody is reminded.</span>}
+            </div>}
+        <div className="row" style={{ alignItems: 'center' }}>
+          <button className="btn small" disabled={busy} data-testid="rot-remind-now" onClick={sendNow}>Send today's reminders now</button>
+          <span className="small muted">{err ?? sent ?? 'They go out each morning by themselves. This uses the saved settings.'}</span>
+        </div>
+      </>}
+    </div>
   );
 }
 

@@ -6,7 +6,7 @@
 //   hourly        database snapshot between nightly backups (Admin settings), copied off-site too
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
 //   hourly        retry reminder emails that failed (up to 4 tries in all); delete back-scans finished over 7 days ago
-//   daily         reminders at the configured hour (expiry reminders, then training calendar reminders); clean up expired sessions
+//   daily         reminders at the configured hour (expiry reminders, training calendar reminders, rotation flights not booked); clean up expired sessions
 //   nightly also  tells admins about undelivered emails and approvals waiting more than 3 days
 import type { AppContext } from '../context.js';
 import { getSettings } from '../lib/settings.js';
@@ -19,6 +19,7 @@ import { collectSecurityAlerts } from '../lib/securityAlerts.js';
 import { purgeFinished } from '../lib/backscanFile.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { makeCalendarNotices } from '../lib/calendar.js';
+import { remindFlights } from '../lib/rotationReminders.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -86,6 +87,12 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         mark('calendarReminders', date);
         const n = makeCalendarNotices(db, ctx.cfg.publicUrl).remind(date);
         if (n) log.info({ told: n }, 'training calendar reminders');
+      }
+      // Rotation flights not booked yet: the chosen people told, in the app and by email (the notices' flush).
+      if (hour >= s.reminderHour && last('rotationReminders') !== date) {
+        mark('rotationReminders', date);
+        const r = remindFlights(db, date, ctx.cfg.publicUrl);
+        if (r.notices) log.info(r, 'rotation flight reminders');
       }
       if (hour >= s.reminderHour && last('reminders') !== date) {
         mark('reminders', date);

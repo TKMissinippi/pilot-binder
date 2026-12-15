@@ -47,6 +47,13 @@ export const RotationSettingsSchema = z.object({
   flyGroups: z.array(z.string().trim().max(120)).max(40).nullable().default(null),
   /** Days off per rule set (lib/rotationRest.ts). Medevac: CARs 700.119(1)(b). Sked/charter: CARs 700.29(1)(d). */
   rest: z.object({ medevac: RestRule.default(DEFAULT_REST.medevac), sked: RestRule.default(DEFAULT_REST.sked) }).default(DEFAULT_REST),
+  /** Reminders when a rotation's flight in or home isn't booked yet (lib/rotationReminders.ts), by email and in the
+   *  app, the chosen days before it is needed. people: who hears; null is every admin (they book the flights). */
+  reminders: z.object({
+    on: z.boolean().default(true),
+    days: z.array(z.number().int().min(0).max(60)).max(8).default([14, 7, 3, 1]).transform((d) => [...new Set(d)].sort((a, b) => b - a)),
+    people: z.array(z.number().int().positive()).max(50).nullable().default(null),
+  }).default({ on: true, days: [14, 7, 3, 1], people: null }),
   /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in.
    *  3: days off are their own kind, the legend's colour-only entries have codes, duty codes have a rule set. */
   v: z.number().int().default(1),

@@ -1018,6 +1018,8 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-rest-rule { gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .rot-rest-rule > b { width: 110px; padding-bottom: 10px; }
 .rot-rest-rule .field { width: 150px; }
+.rot-remind-days { gap: 6px 12px; flex-wrap: wrap; align-items: center; }
+.rot-remind-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; }
 .rot-chip-head { text-transform: uppercase; letter-spacing: .03em; font-weight: 600; }
 .rot-need { line-height: 1.6; }
 .rot-leg { display: grid; grid-template-columns: 1.2fr .7fr .7fr 1.3fr 1fr 1fr auto auto; gap: 6px; align-items: end; }
