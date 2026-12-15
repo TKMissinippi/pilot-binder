@@ -975,11 +975,8 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-key { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--muted); }
 .rot-key-row { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; align-items: center; }
 .rot-key-row > b { min-width: 190px; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
-/* Protected days off: hatched grey, as the office greys them on its spreadsheet. Work on one: outlined red. */
+/* Protected days off: hatched grey, as the office greys them on its spreadsheet. */
 .rot-prot { background: repeating-linear-gradient(135deg, #D5D9DF 0 4px, #EEF0F3 4px 8px) !important; }
-.rot-grid td.conflict { box-shadow: inset 0 0 0 2px var(--bad); position: relative; }
-.rot-grid td.conflict::after { content: '!'; position: absolute; top: 0; left: 1px; font-size: 9px; font-weight: 800; line-height: 1; color: #fff; background: var(--bad); padding: 1px 3px; border-radius: 0 0 4px 0; pointer-events: none; }
-.rot-conflict-key { background: #fff; color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
 .rot-grid tr.focus .rot-name { background: #FFF6E0; }
 .rot-grid td.focus { outline: 3px solid var(--accent); outline-offset: -1px; position: relative; z-index: 1; }
 .rot-flag { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 4px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }

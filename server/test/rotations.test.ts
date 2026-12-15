@@ -525,9 +525,9 @@ describe('every entry of the legend, and the rest check', () => {
     // The protected days move with it: the three days after the 18th, and UNAV on the 20th is a day off, not a conflict.
     const prot = b.rest.protected.filter((x: any) => x.personId === pat.id).map((x: any) => [Number(x.day.slice(8)), x.conflict]).sort((x: any, y: any) => x[0] - y[0]);
     expect(prot).toEqual([[1, false], [2, false], [3, false], [19, false], [20, false], [21, true]]);      // line indoc on the 21st is work
-    expect(says(b, 'Pat Colours')).toEqual(['Pat Colours works 18 days, Sun Apr 4 to Wed Apr 21, without 3 days off in a row. Medevac pilots can work at most 14 days before they must get 3 days off in a row, so they are rested. To fix it, give Pat Colours 3 days off in a row, starting on Sun Apr 18 at the latest.', 'Pat Colours has line indoc (INDOC) on Wed Apr 21, only 2 days off after a rotation ending Sun Apr 18. Medevac pilots must get 3 full days off in a row before and after every rotation, so they are rested. To fix it, add 1 more day off between them.']);
-    // The rotation alone is 15 days, so a longer break would not fix the long stretch: two problems, each with its own short line.
-    expect(lines(b, 'Pat Colours')).toEqual(['18 days without 3 days off in a row. Give 3 days off in a row, starting Sun Apr 18 or sooner.', 'Only 2 days off after a rotation, before line indoc (INDOC). Add 1 more day off.']);
+    expect(says(b, 'Pat Colours')).toEqual(['Pat Colours works 18 days, Sun Apr 4 to Wed Apr 21, without 3 days off in a row. Medevac pilots can work at most 14 days before they must get 3 days off in a row, so they are rested. To fix it, give Pat Colours 3 days off in a row, starting on Sun Apr 18 at the latest.']);
+    // Line indoc on a protected day is not a problem by itself (the CARs set no days off around a rotation): only the long stretch is.
+    expect(lines(b, 'Pat Colours')).toEqual(['18 days without 3 days off in a row. Give 3 days off in a row, starting Sun Apr 18 or sooner.']);
   });
 
   it('checks the days off: 3 around a medevac rotation, 5 around a sked one', async () => {
@@ -542,27 +542,19 @@ describe('every entry of the legend, and the rest check', () => {
       ['Sam Standby', { ...run(1, 5, 'STBY'), ...run(10, 12, 'STBY') }],
     ]));
     const b = await month('2027-06');
-    // A break that is too short also makes one long stretch (18 days, 14 allowed). A long enough break fixes both, so
-    // it is one problem, said once.
-    expect(says(b, 'Morgan Short')).toEqual([
-      'Morgan Short has only 1 day off between one rotation ending Sat Jun 12 and the next starting Mon Jun 14. Medevac pilots must get 3 full days off in a row before and after every rotation, so they are rested. Because this break is too short, Morgan Short also works 18 days, Thu Jun 3 to Sun Jun 20, without 3 days off in a row: the most allowed is 14. To fix it, add 2 more days off between them: that fixes both.',
-    ]);
-    expect(lines(b, 'Morgan Short')).toEqual(['Only 1 day off between rotations. Add 2 more days off. Makes 18 days without 3 days off in a row.']);
+    // Work next to a rotation is not a problem by itself: the CARs set no days off before or after a rotation, only a
+    // run of days off every so often. A break that is too short shows as the long stretch it makes.
+    expect(lines(b, 'Morgan Short')).toEqual(['18 days without 3 days off in a row. Give 3 days off in a row, starting Thu Jun 17 or sooner.']);
+    expect(b.rest.findings.find((f: any) => f.name === 'Morgan Short')).toMatchObject({ rule: 'medevac', kind: 'window', from: '2027-06-03', to: '2027-06-20', day: '2027-06-17' });
     expect(says(b, 'Sky Sked')).toEqual([
-      'Sky Sked has only 4 days off between one rotation ending Thu Jun 10 and the next starting Tue Jun 15. Sked and charter pilots must get 5 full days off in a row before and after every rotation, so they are rested. Because this break is too short, Sky Sked also works 24 days, Tue Jun 1 to Thu Jun 24, without 5 days off in a row: the most allowed is 16. To fix it, add 1 more day off between them: that fixes both.',
+      'Sky Sked works 24 days, Tue Jun 1 to Thu Jun 24, without 5 days off in a row. Sked and charter pilots can work at most 16 days before they must get 5 days off in a row, so they are rested. To fix it, give Sky Sked 5 days off in a row, starting on Thu Jun 17 at the latest.',
     ]);
-    expect(lines(b, 'Sky Sked')).toEqual(['Only 4 days off between rotations. Add 1 more day off. Makes 24 days without 5 days off in a row.']);
-    expect(lines(b, 'Sam Standby')).toEqual(['Only 4 days off between rotations. Add 1 more day off.']);
-    expect(lines(b, 'Dana Deskwork')).toEqual(['Only 1 day off after a rotation, before company related work (CRW). Add 2 more days off.']);
-    // Standby alone has no duty code to say which rules: the sked group's people get the sked rules.
-    expect(says(b, 'Sam Standby')).toEqual(['Sam Standby has only 4 days off between one rotation ending Sat Jun 5 and the next starting Thu Jun 10. Sked and charter pilots must get 5 full days off in a row before and after every rotation, so they are rested. To fix it, add 1 more day off between them.']);
+    // Short runs are fine even with short breaks: 12 days of standby with 4 off in the middle, company work 1 day after a rotation.
+    expect(says(b, 'Sam Standby')).toEqual([]);
+    expect(says(b, 'Dana Deskwork')).toEqual([]);
     // A 13-day rotation with its 3 days off each side is fine. Vacation and not fit for duty are days off too.
     expect(says(b, 'Pat Rested')).toEqual([]);
-    // Company work two days after a rotation is not a day off.
-    expect(says(b, 'Dana Deskwork')).toEqual(['Dana Deskwork has company related work (CRW) on Thu Jun 10, only 1 day off after a rotation ending Tue Jun 8. Medevac pilots must get 3 full days off in a row before and after every rotation, so they are rested. To fix it, add 2 more days off between them.']);
-    expect(b.rest.findings.find((f: any) => f.name === 'Morgan Short' && f.kind === 'window')).toBeUndefined();
-    expect(b.rest.findings.find((f: any) => f.name === 'Morgan Short' && f.kind === 'gap')).toMatchObject({ rule: 'medevac', from: '2027-06-12', to: '2027-06-14', day: '2027-06-14', stretch: { from: '2027-06-03', to: '2027-06-20' } });
-    // The protected days are worked out whether or not the sheet marked them; the ones with work on them are conflicts.
+    // The protected days are worked out whether or not the sheet marked them; the ones with work on them are marked.
     const morgan = b.people.find((p: any) => p.name === 'Morgan Short').id;
     const prot = (id: number) => b.rest.protected.filter((x: any) => x.personId === id).sort((x: any, y: any) => x.day.localeCompare(y.day)).map((x: any) => `${Number(x.day.slice(8))}${x.conflict ? '!' : ''}`).join(' ');
     expect(prot(morgan)).toBe('1 2 11! 12! 13 14! 15! 21 22 23');
@@ -577,7 +569,7 @@ describe('every entry of the legend, and the rest check', () => {
     const { restToCheck } = await import('../src/lib/rotationRest.js');
     const before = restToCheck(s.db, '2027-06-23');
     await imp(await sheet(2027, 7, ['CAPTAINS (B-200 MEDEVAC)', ['Edge Case', run(1, 10, 'YTH')]]));
-    const line = 'Edge Case has only 1 day off between one rotation ending Tue Jun 29 and the next starting Thu Jul 1. Medevac pilots must get 3 full days off in a row before and after every rotation, so they are rested. Because this break is too short, Edge Case also works 16 days, Fri Jun 25 to Sat Jul 10, without 3 days off in a row: the most allowed is 14. To fix it, add 2 more days off between them: that fixes both.';
+    const line = 'Edge Case works 16 days, Fri Jun 25 to Sat Jul 10, without 3 days off in a row. Medevac pilots can work at most 14 days before they must get 3 days off in a row, so they are rested. To fix it, give Edge Case 3 days off in a row, starting on Fri Jul 9 at the latest.';
     const june = await month('2027-06');
     expect(says(june, 'Edge Case')).toContain(line);
     expect(june.rest.notes).toEqual(["May 2027 isn't imported yet, so days off running into it can't be checked."]);
@@ -585,7 +577,7 @@ describe('every entry of the legend, and the rest check', () => {
     expect(restToCheck(s.db, '2027-06-23')).toBeGreaterThan(before);
     expect(restToCheck(s.db, '2027-09-01')).toBe(0);                    // nothing from then on
     expect(restToCheck(s.db, '2027-05-01')).toBe(0);                    // the first one starts in June, past the two weeks it looks ahead
-    expect(restToCheck(s.db, '2027-06-23')).toBe(2);                    // Sky Sked's short break (its long stretch runs to the 24th), and Edge Case's
+    expect(restToCheck(s.db, '2027-06-23')).toBe(2);                    // Sky Sked's long stretch (to the 24th), and Edge Case's
     const o = await a.get('/api/dashboard');
     expect(o.body.rotations).toMatchObject({ rest: expect.any(Number), days: 14 });
   });
@@ -598,9 +590,30 @@ describe('every entry of the legend, and the rest check', () => {
     expect(says(after, 'Morgan Short')).toEqual([]);
     expect(says(after, 'Sky Sked')).toEqual([]);
     expect((await a.put('/api/rotations/settings', { ...b.settings, rest: { medevac: { days: 20, window: 17 }, sked: b.settings.rest.sked } })).status).toBe(400);
-    // A duty code moved to the sked rules takes its rotations with it.
-    await a.put('/api/rotations/settings', { ...b.settings, codes: b.settings.codes.map((c: any) => (c.code === 'JR3' ? { ...c, rules: 'sked' } : c)) });
-    expect(says(await month('2027-06'), 'Dana Deskwork')).toEqual(['Dana Deskwork has company related work (CRW) on Thu Jun 10, only 1 day off after a rotation ending Tue Jun 8. Sked and charter pilots must get 5 full days off in a row before and after every rotation, so they are rested. To fix it, add 4 more days off between them.']);
+    // A duty code moved to the sked rules takes its rotations with it: 18 days is past the sked 16 too.
+    await a.put('/api/rotations/settings', { ...b.settings, codes: b.settings.codes.map((c: any) => (c.code === 'YTH' ? { ...c, rules: 'sked' } : c)) });
+    expect((await month('2027-06')).rest.findings.filter((f: any) => f.name === 'Morgan Short').map((f: any) => [f.rule, f.title])).toEqual([['sked', '18 days without 5 days off in a row']]);
+  });
+});
+
+describe('training next to a rotation', () => {
+  it('training on the protected days is fine; only a long stretch of work, training included, is a problem', async () => {
+    const { auditRest } = await import('../src/lib/rotationRest.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 9, ['CAPTAINS (B-200 MEDEVAC)',
+        ['Sim Sam', { ...run(1, 4, 'TRN'), 5: 'PPC', ...run(8, 20, 'YTH') }],
+        ['Long Lee', { ...run(1, 16, 'TRN') }]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const r = auditRest(s.db, '2027-09');
+      // Sim Sam: 5 days of training, 2 days off, a 13-day rotation: no 3 days off in a row in 20 days.
+      expect(r.findings.map((f) => [f.name, f.title])).toEqual([['Long Lee', '16 days without 3 days off in a row'], ['Sim Sam', '20 days without 3 days off in a row']]);
+      // With 3 days off before the rotation, it is fine, though the training is on the days the office protects.
+      await a.put('/api/rotations/days', { personId: r.findings.find((f) => f.name === 'Sim Sam')!.personId, day: '2027-09-05', code: null });
+      expect(auditRest(s.db, '2027-09').findings.map((f) => f.name)).toEqual(['Long Lee']);
+    } finally { await s.close(); }
   });
 });
 
