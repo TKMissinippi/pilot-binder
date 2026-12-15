@@ -3,6 +3,14 @@ import { ApiError, type Status } from './api';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const fmt = (d?: string | null) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}` : '—');
+/** The day of a timestamp, as the reader's clock has it: a document filed at 7 in the evening was filed today, though
+ *  the server's timestamp (UTC) already says tomorrow. A plain date, or a time with no zone, is shown as written. */
+export const fmtDay = (d?: string | null) => {
+  if (!d) return '—';
+  if (!/T.*(Z|[+-]\d{2}:?\d{2})$/.test(d)) return fmt(d.slice(0, 10));
+  const t = new Date(d);
+  return Number.isNaN(t.getTime()) ? fmt(d.slice(0, 10)) : fmt(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`);
+};
 export const fmtTime = (d?: string | null) => (d ? new Date(d).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 /** "Dec 8": a short date, with the year only when it is not this year. Takes a date or a timestamp. */
 export const fmtShort = (d?: string | null) => {

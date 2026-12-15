@@ -8,6 +8,7 @@ import { VERSION } from '../version.js';
 import { readSetupState } from './configfiles.js';
 import { servedCertificate, judgeCertificate, probeFolder, freeSpace, sameDisk, probeAppCredential, probePublicUrl, probeSignDoor } from './probes.js';
 import { getMailTest } from './mailtest.js';
+import { writeAndReadBack } from '../storage/writeTest.js';
 import { junkRisk, senderAddress } from '../lib/mailer.js';
 
 export type HealthStatus = 'ok' | 'warn' | 'fail' | 'off';
@@ -66,10 +67,8 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     if (cfg.storage.kind === 'local' && cfg.beta) return { status: 'ok', detail: `Demo documents are kept on the beta's own disk (${c.detail}).` };
     if (cfg.storage.kind === 'local') return { status: 'warn', detail: `Documents are kept on this server only (${c.detail}).`, fix: 'Connect SharePoint in the setup wizard for production.' };
     if (opts.deep) {
-      const body = Buffer.from(`PTR health check ${new Date().toISOString()}\n`);
-      const r = await ctx.docs.store.put({ folder: ['_healthcheck'], filename: 'health-check.txt', data: body, mime: 'text/plain' });
-      const back = await ctx.docs.store.get(r.ref);
-      if (!back.equals(body)) return { status: 'fail', detail: 'SharePoint accepted a test file but gave back something different.' };
+      const t = await writeAndReadBack(ctx.docs.store, 'health-check.txt', 'PTR health check');
+      if (!t.ok) return { status: 'fail', detail: 'SharePoint accepted a test file but gave back something different.' };
       return { status: 'ok', detail: `${c.detail}. Wrote and read back a test file.` };
     }
     return { status: 'ok', detail: c.detail };
