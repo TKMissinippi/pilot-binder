@@ -8,7 +8,7 @@ import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance } from 'fastify';
 import { auditSentence, detailLines, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
-import { guard, idParam, HttpError, changesBetween } from './util.js';
+import { guard, idParam, HttpError, changesBetween, realDate } from './util.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions, releaseExpiredLocks } from '../security/auth.js';
 import { auditIntegrity } from '../lib/auditCheck.js';
@@ -40,7 +40,7 @@ const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'audit
 type Role = z.infer<typeof Role>;
 const ROLE_LABELS: Record<Role, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Staff', auditor: 'Auditor' };
 const Fleet = z.enum(FLEETS).nullable().optional();
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 
 export async function adminRoutes(app: FastifyInstance) {
   const ctx = app.ctx;

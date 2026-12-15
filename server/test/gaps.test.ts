@@ -140,3 +140,70 @@ describe('Training Master corrections (issue 17)', () => {
     expect(items).not.toContain(crc);
   });
 });
+
+describe('a correction that waited while a newer record was approved', () => {
+  it('is filed as history, and the newer record stays the current one', async () => {
+    const { p, ppc } = await setup();
+    const admin = await t.login('admin@x.ca');
+    const chief = await t.login('chief@x.ca');
+    const old = await admin.post('/api/records', { pilotId: p.pid, itemId: ppc, completedOn: isoDaysFromNow(-400) });
+    expect((await chief.post(`/api/records/${old.body.id}/decide`, { approve: true })).status).toBe(200);
+    // A correction of the old record is sent and sits in the queue...
+    const fix = await admin.post(`/api/records/${old.body.id}/correct`, { completedOn: isoDaysFromNow(-399) });
+    expect(fix.status).toBe(200);
+    // ...and meanwhile the renewal is entered and approved.
+    const renewal = await admin.post('/api/records', { pilotId: p.pid, itemId: ppc, completedOn: isoDaysFromNow(-5) });
+    expect((await chief.post(`/api/records/${renewal.body.id}/decide`, { approve: true })).status).toBe(200);
+    const done = await chief.post(`/api/records/${fix.body.id}/decide`, { approve: true });
+    expect(done.status).toBe(200);
+    expect(done.body.status).toBe('superseded');
+    const status = (id: number) => (t.db.prepare('SELECT status FROM records WHERE id = ?').get(id) as { status: string }).status;
+    expect(status(renewal.body.id)).toBe('approved');
+    expect(status(fix.body.id)).toBe('superseded');
+  });
+});
+
+describe('odd requests are refused, not a server error', () => {
+  it('a date that does not exist, and the audit pack of a pilot that does not exist', async () => {
+    const { p, ppc } = await setup();
+    const admin = await t.login('admin@x.ca');
+    expect((await admin.get('/api/reminders/preview?date=2026-02-30')).status).toBe(400);
+    expect((await admin.get('/api/reminders/preview?date=2026-02-28')).status).toBe(200);
+    expect((await admin.post('/api/records', { pilotId: p.pid, itemId: ppc, completedOn: '2026-02-30' })).status).toBe(400);
+    expect((await admin.get('/api/pilots/999999/audit-pack.pdf')).status).toBe(404);
+  });
+});
+
+describe('working medicals out again', () => {
+  it('leaves a hand-set expiry alone and is not stopped by a missing date of birth', async () => {
+    const { p } = await setup();
+    const { recalcMedicals } = await import('../src/lib/records.js');
+    const { setProfile } = await import('../src/lib/pilots.js');
+    const med = t.addItem('Medical (age-based)', { section: '01', rule: 'medical', personal: true, any: ['BE20 Captain'] });
+    applySync(t.db, p.pid, 'test');
+    setProfile(t.db, t.ctx.key, p.pid, { dob: '1980-05-05' });
+    const admin = await t.login('admin@x.ca');
+    const chief = await t.login('chief@x.ca');
+    const adminId = (t.db.prepare("SELECT id FROM users WHERE email = 'admin@x.ca'").get() as { id: number }).id;
+    const approved = async (body: object) => {
+      const r = await admin.post('/api/records', { pilotId: p.pid, itemId: med, ...body });
+      expect(r.status).toBe(200);
+      expect((await chief.post(`/api/records/${r.body.id}/decide`, { approve: true })).status).toBe(200);
+    };
+    const spp = (on: number) => t.db.prepare('UPDATE pilots SET single_pilot_pax = ? WHERE id = ?').run(on, p.pid);
+    // A date set by hand stays when single-pilot flying changes the rule (6 months instead of 12 at 40 and over).
+    await approved({ completedOn: isoDaysFromNow(-30), overrideExpiry: isoDaysFromNow(200), overrideReason: 'From the paper certificate' });
+    spp(1);
+    expect(recalcMedicals(t.db, t.ctx.key, p.pid, 'test', adminId)).toBe(0);
+    // One worked out by the rules is queued as a correction...
+    spp(0);
+    await approved({ completedOn: isoDaysFromNow(-10) });
+    spp(1);
+    expect(recalcMedicals(t.db, t.ctx.key, p.pid, 'test', adminId)).toBe(1);
+    const queued = (t.db.prepare("SELECT id FROM records WHERE status = 'pending'").get() as { id: number }).id;
+    expect((await chief.post(`/api/records/${queued}/decide`, { approve: false, note: 'test' })).status).toBe(200);
+    // ...and a medical that can't be worked out (no date of birth any more) keeps its date instead of throwing.
+    setProfile(t.db, t.ctx.key, p.pid, { dob: '' });
+    expect(recalcMedicals(t.db, t.ctx.key, p.pid, 'test', adminId)).toBe(0);
+  });
+});

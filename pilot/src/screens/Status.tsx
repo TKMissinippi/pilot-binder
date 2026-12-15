@@ -36,7 +36,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], bo
   const back = sent.filter((e) => needsYou(e, done));
   const recent = [...back, ...sent.filter((e) => e.result === 'waiting'), ...sent.filter((e) => e.result === 'approved' && Date.now() - Date.parse(e.decidedAt ?? e.sentAt) < 14 * 86_400_000)].slice(0, Math.max(3, back.length));
   const items = binder.items;
-  const next = items.filter((i) => i.daysLeft != null && i.daysLeft >= 0).sort((a, b) => a.daysLeft! - b.daysLeft!)[0];
+  const next = items.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((a, b) => a.daysLeft! - b.daysLeft!)[0];
   const n = (f: (i: BinderItem) => boolean) => items.filter(f).length;
   const shown = new Set<number>();
   // AeroStudies courses that are open: the ones with the nearest deadline first, then the ones with none.

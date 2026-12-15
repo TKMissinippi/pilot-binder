@@ -6,7 +6,7 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { TagInfo } from '../types';
 import { jobTags, plural } from '../tags';
-import { Flash, Loading, Modal, fmt, fmtTime, useAction, useLoad } from '../ui';
+import { Flash, Loading, Modal, fmt, fmtTime, todayIso, useAction, useLoad } from '../ui';
 import { Reader } from '../reading/Reader';
 
 type Kind = 'sign' | 'reference';
@@ -183,7 +183,7 @@ function MemoPaper({ title, rev, memo }: { title: string; rev: string; memo: Mem
       <dl>
         {memo.to && <><dt>To</dt><dd>{memo.to}</dd></>}
         {memo.from && <><dt>From</dt><dd>{memo.from}</dd></>}
-        <dt>Date</dt><dd>{fmt(new Date().toISOString().slice(0, 10))}</dd>
+        <dt>Date</dt><dd>{fmt(todayIso())}</dd>
         <dt>Subject</dt><dd><b>{title || 'Subject'}</b></dd>
         <dt>Revision</dt><dd>{rev}</dd>
       </dl>
@@ -261,7 +261,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
 
   const sign = s.kind === 'sign';
   const pages = file?.pages ?? d?.current?.pages ?? 0;
-  const dueDate = (() => { const t = new Date(); t.setDate(t.getDate() + s.dueDays); return fmt(t.toISOString().slice(0, 10)); })();
+  const dueDate = (() => { const t = new Date(`${todayIso()}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + s.dueDays); return fmt(t.toISOString().slice(0, 10)); })();
   const count = who?.count ?? 0;
   const setAud = (a: Partial<Audience>) => setS({ ...s, audience: { ...s.audience, ...a } });
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);

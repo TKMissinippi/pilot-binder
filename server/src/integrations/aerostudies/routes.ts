@@ -12,7 +12,7 @@ import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw, signInLink } from './enrolments.js';
 import { NEWEST, savePlan, versionSuggestions, masterSuggestions, masterPlan, readMasterLinks, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
 import { overview, candidates, assignMany, assignmentList, updateAssignment, remindNow, lateCount, planView, DEFAULT_REMIND, DEFAULT_LATE_EVERY, NO_EXPIRY_DAYS, SOON_DAYS } from './assignments.js';
-import { fmt } from '../../rules/dates.js';
+import { fmt, today } from '../../rules/dates.js';
 import { preview as stepPreview, apply as stepApply, rememberTypes, DOC_KINDS } from './keepInStep.js';
 import { getSettings } from '../../lib/settings.js';
 
@@ -282,7 +282,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
     const plan = planFor(db, c.id, itemId);
     const pilots = db.prepare("SELECT p.id, p.name FROM pilots p JOIN assignments a ON a.pilot_id = p.id AND a.item_id = ? AND a.status = 'active' WHERE p.status = 'active' ORDER BY p.name").all(itemId) as { id: number; name: string }[];
-    const day = new Date().toISOString().slice(0, 10);
+    const day = today();
     return { pilots: pilots.map((p) => {
       const n = needFor(db, p.id, itemId);
       const why = !n.held ? 'Never held it' : !n.expiresOn ? 'On file, no expiry' : n.expiresOn > day ? `Valid until ${fmt(n.expiresOn)}` : n.need === 'initial' ? `Expired ${fmt(n.expiresOn)}, past the lapse limit` : `Expired ${fmt(n.expiresOn)}`;

@@ -93,7 +93,10 @@ export function decideRecord(db: DB, recordId: number, deciderId: number, approv
   if (approve) {
     // A correction replaces the record it corrects. Otherwise the approved record becomes history only if this
     // one is at least as recent: approving an old certificate late never pushes out a newer one.
-    const newer = rec.replaces_id ? undefined : db.prepare(`SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' AND COALESCE(completed_on, '') > COALESCE(?, '')`).get(rec.pilot_id, rec.item_id, rec.completed_on);
+    // (A correction whose record is no longer the current one, because a renewal was approved while it waited,
+    // is treated like any other late approval: it never pushes out the newer record.)
+    const replacesCurrent = !!rec.replaces_id && !!db.prepare("SELECT 1 FROM records WHERE id = ? AND status = 'approved'").get(rec.replaces_id);
+    const newer = replacesCurrent ? undefined : db.prepare(`SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' AND COALESCE(completed_on, '') > COALESCE(?, '')`).get(rec.pilot_id, rec.item_id, rec.completed_on);
     if (newer) { status = 'superseded'; note = [note, 'Filed as history: a more recent record is already on file.'].filter(Boolean).join(' '); }
     else db.prepare(`UPDATE records SET status = 'superseded' WHERE pilot_id = ? AND item_id = ? AND status = 'approved'`).run(rec.pilot_id, rec.item_id);
   }
@@ -191,8 +194,13 @@ export function recalcMedicals(db: DB, key: Buffer, pilotId: number, reason: str
   const meds = db.prepare(`SELECT r.* FROM records r JOIN training_items i ON i.id = r.item_id WHERE r.pilot_id = ? AND i.rule = 'medical' AND r.status = 'approved'`).all(pilotId) as any[];
   let n = 0;
   for (const m of meds) {
+    if (m.override_reason) continue; // a date set by hand stays, as in recalcRule
     if (db.prepare(`SELECT 1 FROM records WHERE replaces_id = ? AND status = 'pending'`).get(m.id)) continue; // already queued
-    const calc = previewExpiry(db, key, { pilotId, itemId: m.item_id, completedOn: m.completed_on, replacesId: m.id });
+    // A medical that cannot be worked out now (the date of birth was taken off the profile) keeps its date: it
+    // must not stop the change that brought us here, which can be a tag held by many pilots.
+    let calc;
+    try { calc = previewExpiry(db, key, { pilotId, itemId: m.item_id, completedOn: m.completed_on, replacesId: m.id }); }
+    catch (e) { if (e instanceof RecordError) continue; throw e; }
     if (calc.expiresOn === m.expires_on) continue;
     createRecord(db, key, { pilotId, itemId: m.item_id, completedOn: m.completed_on, documentId: m.document_id, note: `Recalculated after ${reason} changed`, replacesId: m.id }, enteredBy);
     n++;

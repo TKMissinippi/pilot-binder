@@ -133,6 +133,7 @@ export async function overviewRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const a = g.allow(req, 'auditpack.export', { pilotId: id });
     g.allow(req, 'pilot.view', { pilotId: id });
+    if (!db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(id)) throw new HttpError(404, 'No such pilot');
     const q = z.object({ documents: z.enum(['0', '1']).default('1'), history: z.enum(['0', '1']).default('0') }).parse(req.query);
     const history = q.history === '1';
     const withDocs = q.documents === '1' && ctx.policy.can(a, 'document.view', { pilotId: id });

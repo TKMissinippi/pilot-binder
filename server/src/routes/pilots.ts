@@ -6,7 +6,7 @@ import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { offthread } from '../lib/offthread.js';
-import { guard, idParam, HttpError, contentDisposition } from './util.js';
+import { guard, idParam, HttpError, contentDisposition, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
@@ -26,7 +26,7 @@ import { SECTION_ORDER } from '../lib/sections.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { coursesFor } from '../integrations/aerostudies/enrolments.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 const ProfileBody = z.object({
   dob: isoDate.optional(), phone: z.string().max(40).optional(), email: z.string().email().max(200).or(z.literal('')).optional(),
   address: z.string().max(300).optional(), emergencyName: z.string().max(120).optional(), emergencyPhone: z.string().max(40).optional(),

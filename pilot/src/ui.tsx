@@ -10,7 +10,7 @@ export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}
 
 export function daysText(n: number | null | undefined) {
   if (n == null) return '';
-  if (n === 0) return 'Expires today';
+  if (n === 0) return 'Expired today'; // the date shown is the first day it is no longer valid (server: statusFor)
   if (n < 0) return `Expired ${-n} day${n === -1 ? '' : 's'} ago`;
   return `${n} day${n === 1 ? '' : 's'} left`;
 }
