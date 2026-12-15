@@ -169,16 +169,24 @@ function QuickShell({ title, anchor, onClose, keep, children }: { title: string;
     if (!el) return;
     const place = () => {
       if (matchMedia('(max-width: 640px)').matches || !anchor) return setPos({});
-      const w = el.offsetWidth, h = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, gap = 10;
+      // Big monitors zoom the whole page (styles.css), so screen pixels and the box's own pixels differ by that zoom.
+      const z = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight || 1 : 1;
+      const w = el.offsetWidth * z, h = el.scrollHeight * z, vw = window.innerWidth, vh = window.innerHeight, gap = 10;
       // Beside what was picked: to its right when there is room, else its left, else over the middle.
       const left = anchor.right + gap + w <= vw - 8 ? anchor.right + gap : anchor.left - gap - w >= 8 ? anchor.left - gap - w : Math.max(8, (vw - w) / 2);
-      setPos({ left, top: Math.max(8, Math.min(anchor.top, vh - h - 8)) });
+      // Level with it, moved up as far as it takes to fit; taller than the screen, it scrolls inside with Book it in view.
+      const top = Math.max(8, Math.min(anchor.top, vh - h - 8));
+      setPos({ left: left / z, top: top / z, maxHeight: (vh - top - 8) / z });
     };
     place();
+    // Its parts are watched too: once it is as tall as the screen allows, what grows inside no longer changes its size.
     const ro = new ResizeObserver(place);
     ro.observe(el);
+    for (const c of Array.from(el.children)) ro.observe(c);
+    const mo = new MutationObserver(() => { for (const c of Array.from(el.children)) ro.observe(c); place(); });
+    mo.observe(el, { childList: true });
     window.addEventListener('resize', place);
-    return () => { ro.disconnect(); window.removeEventListener('resize', place); };
+    return () => { ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', place); };
   }, [anchor]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();

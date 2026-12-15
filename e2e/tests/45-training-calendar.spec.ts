@@ -113,3 +113,32 @@ test('double-click a day to book it quickly, drag across days for several, doubl
   await expect(page.getByTestId('cal-save')).toHaveText('Save changes');
   expect(errors).toEqual([]);
 });
+
+test('on a big monitor the quick box fits the screen with Book it in view, and a tap in Week books that hour', async ({ browser }) => {
+  // Over 1700 px wide the whole page is zoomed (styles.css): the box was placed in unzoomed pixels and ran off the bottom.
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.setViewportSize({ width: 1920, height: 950 });
+  await page.goto('/calendar');
+  const day = today(0).slice(0, 8) + '23';
+  await page.getByTestId(`day-${day}`).dblclick({ position: { x: 10, y: 40 } });
+  const qc = page.getByTestId('quick-create');
+  await qc.getByLabel('Name, or find a training item').fill('BE20 Recurrent');
+  await qc.locator('.qc-found button').first().click();
+  await qc.getByRole('button', { name: '8 am' }).click();
+  await qc.getByRole('group', { name: 'Trainer' }).getByRole('button').first().click();
+  await qc.locator('.picker').getByRole('button', { name: '+ Add' }).click();
+  const box = (await qc.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(950);
+  await expect(qc.getByTestId('qc-save')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  const col = page.locator('.wk-col').nth(3);
+  const zoom = await col.evaluate((el) => el.getBoundingClientRect().height / (el as HTMLElement).offsetHeight);
+  expect(zoom).toBeGreaterThan(1.1);
+  const first = Number((await page.locator('.wk-hours span').first().textContent())!.match(/\d+/)![0]);
+  await col.dblclick({ position: { x: 20, y: (4 * 48 + 8) * zoom } }); // 4 hours and 10 minutes below the first hour
+  await expect(page.getByTestId('quick-create').locator('input[type=time]').first()).toHaveValue(`${String(first + 4).padStart(2, '0')}:00`);
+  expect(errors).toEqual([]);
+});
