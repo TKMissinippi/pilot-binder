@@ -10,7 +10,7 @@ import {
 } from '../lib/rotations.js';
 import { auditRest } from '../lib/rotationRest.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
-import { SearchError, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
+import { SearchError, lookupFlight, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const airport = z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use a 3-letter airport code, like YYZ.').transform((v) => v || null);
@@ -239,6 +239,22 @@ export async function rotationRoutes(app: FastifyInstance) {
         : await searchFlights(db, app.ctx.key, { from: s.airport, to: home, date });
       if (!r.cached) g.log(req, 'rotations.searched', 'roster_person', q.personId, { kind: q.kind, from: q.kind === 'in' ? home : s.airport, to: q.kind === 'in' ? s.airport : home, date, found: r.options.length });
       return { ...r, from: q.kind === 'in' ? home : s.airport, to: q.kind === 'in' ? s.airport : home, date };
+    } catch (e) {
+      if (e instanceof SearchError) throw new HttpError(400, e.message);
+      throw e;
+    }
+  });
+
+  /** Fills in a flight from its number and day: the times, and the connecting flights when it is the first of them. */
+  app.get('/rotations/flight', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const q = z.object({ flight: z.string().trim().min(2).max(10), date: isoDate, from: airport, to: airport }).parse(req.query);
+    if (!q.from || !q.to) throw new HttpError(400, 'Fill in where the flight leaves from and lands (3 letters each) first.');
+    try {
+      const legs = await lookupFlight(db, app.ctx.key, { flight: q.flight, from: q.from, to: q.to, date: q.date });
+      if (!legs) throw new HttpError(404, `${q.flight.toUpperCase()} from ${q.from} to ${q.to} on ${q.date} wasn't found on Google Flights. Check the number, the day and the airports, or fill it in by hand.`);
+      g.log(req, 'rotations.flight_looked_up', 'settings', 'rotations', { flight: q.flight, from: q.from, to: q.to, date: q.date, legs: legs.length });
+      return { legs };
     } catch (e) {
       if (e instanceof SearchError) throw new HttpError(400, e.message);
       throw e;

@@ -380,6 +380,14 @@ function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Data; task
     const x = await run(() => api.get<{ options: Option[]; cached: boolean }>(`/rotations/suggest?personId=${r.personId}&kind=${kind}&day=${kind === 'in' ? r.start : r.end}&from=${home}`));
     if (x) setFound(x);
   }
+  /** Fills a flight in from its number and day (one flight search): the times, and the connecting flight with it. */
+  async function fill(i: number) {
+    // An airport left blank is the person's own (typed above after the flight was added).
+    const l = { ...legs[i], from: legs[i].from || home, to: legs[i].to || home };
+    await saveHome();
+    const x = await run(() => api.get<{ legs: Option['legs'] }>(`/rotations/flight?flight=${encodeURIComponent(l.flight)}&date=${l.date}&from=${l.from}&to=${l.to}`));
+    if (x) setLegs([...legs.slice(0, i), ...x.legs.map((f) => ({ flight: f.flight, from: f.from, to: f.to, date: f.date, departs: f.departs, arrives: f.arrives })), ...legs.slice(i + 1)]);
+  }
   async function save() {
     await saveHome();
     const body = { personId: r.personId, kind, day: kind === 'in' ? r.start : r.end, status, legs: status === 'booked' ? legs.map((l) => ({ ...l, departs: l.departs || null, arrives: l.arrives || null })) : [], confirmation, note };
@@ -414,15 +422,17 @@ function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Data; task
           <div className="col" style={{ gap: 8 }}>
             {legs.map((l, i) => (
               <div key={i} className="rot-leg">
-                <label className="field"><span>Flight</span><input value={l.flight} placeholder="AC 8571" onChange={(e) => setLeg(i, { flight: e.target.value.toUpperCase() })} /></label>
+                <label className="field"><span>Flight</span><input value={l.flight} placeholder="AC 8571" onChange={(e) => setLeg(i, { flight: e.target.value.toUpperCase() })} data-testid="rot-leg-flight" /></label>
                 <label className="field"><span>From</span><input value={l.from} maxLength={3} onChange={(e) => setLeg(i, { from: e.target.value.toUpperCase() })} /></label>
                 <label className="field"><span>To</span><input value={l.to} maxLength={3} onChange={(e) => setLeg(i, { to: e.target.value.toUpperCase() })} /></label>
                 <label className="field"><span>Date</span><input type="date" value={l.date} onChange={(e) => setLeg(i, { date: e.target.value })} /></label>
                 <label className="field"><span>Leaves</span><input type="time" value={l.departs ?? ''} onChange={(e) => setLeg(i, { departs: e.target.value || null })} /></label>
                 <label className="field"><span>Lands</span><input type="time" value={l.arrives ?? ''} onChange={(e) => setLeg(i, { arrives: e.target.value || null })} /></label>
+                {data.searchReady && <button className="btn small" disabled={busy || l.flight.trim().length < 3 || !/^[A-Z]{3}$/.test(l.from || home) || !/^[A-Z]{3}$/.test(l.to || home) || !l.date} title="Fill in the times from the flight number and day" onClick={() => fill(i)} data-testid="rot-leg-fill">Fill in</button>}
                 {legs.length > 1 && <button className="btn small" aria-label="Remove this flight" onClick={() => setLegs(legs.filter((_, j) => j !== i))}>✕</button>}
               </div>
             ))}
+            {data.searchReady && <span className="tiny muted">Type the flight number and its day, then Fill in: the times (and a connecting flight) come from Google Flights.</span>}
             {legs.length < 4 && <div><button className="btn small" onClick={() => setLegs([...legs, { ...blank(), from: legs.at(-1)?.to ?? '', date: legs.at(-1)?.date ?? day }])}>+ Connecting flight</button></div>}
             <label className="field" style={{ maxWidth: 220 }}><span>Booking reference</span><input value={confirmation} onChange={(e) => setConfirmation(e.target.value.toUpperCase())} placeholder="From the travel agency" /></label>
           </div>

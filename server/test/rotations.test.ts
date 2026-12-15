@@ -237,6 +237,28 @@ describe('rotations', () => {
     expect((await admin.get(q)).body.error).toMatch(/key was refused/);
   });
 
+  it('fills in a flight from its number: the times, and the connecting flight with it', async () => {
+    const leg = (f: string, from: string, to: string, dep: string, arr: string) => ({ flight_number: f, airline: 'WestJet', departure_airport: { id: from, time: `2026-12-18 ${dep}` }, arrival_airport: { id: to, time: `2026-12-18 ${arr}` } });
+    let asked = '';
+    useSearchFetch((async (url: string) => {
+      asked = url;
+      return new Response(JSON.stringify({
+        best_flights: [{ flights: [leg('WS 539', 'YWG', 'YLW', '05:50', '07:55')], total_duration: 185, price: 300 }],
+        other_flights: [{ flights: [leg('WS 100', 'YWG', 'YYC', '18:00', '19:30'), leg('WS 3201', 'YYC', 'YLW', '21:00', '21:20')], total_duration: 260, price: 250 }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch);
+    const r = await admin.get('/api/rotations/flight?flight=ws539&date=2026-12-18&from=ywg&to=ylw');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.legs).toMatchObject([{ flight: 'WS 539', from: 'YWG', to: 'YLW', date: '2026-12-18', departs: '05:50', arrives: '07:55' }]);
+    // Late flights count too: there is no "land by" for a flight typed in.
+    expect(asked).not.toContain('outbound_times');
+    // The first of two connecting flights brings the second with it.
+    expect((await admin.get('/api/rotations/flight?flight=WS%20100&date=2026-12-18&from=YWG&to=YLW')).body.legs.map((l: any) => l.flight)).toEqual(['WS 100', 'WS 3201']);
+    const no = await admin.get('/api/rotations/flight?flight=AC%20999&date=2026-12-18&from=YWG&to=YLW');
+    expect(no.status).toBe(404);
+    expect(no.body.error).toMatch(/wasn't found on Google Flights/);
+  });
+
   it('keeps the duty codes the office sets', async () => {
     const s = (await admin.get('/api/rotations')).body.settings;
     expect(s.codes.find((c: any) => c.code === 'ZZZ')).toMatchObject({ kind: 'other' });
