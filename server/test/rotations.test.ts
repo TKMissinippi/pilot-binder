@@ -439,6 +439,25 @@ describe('training before a rotation', () => {
   });
 });
 
+describe('one reader for any itinerary', () => {
+  it('reads an airline email laid out its own way: labels, cities and codes', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const r = parseItinerary(['Your WestJet itinerary', 'Guest: Jordan Madeup', 'Booking code: WJ7Q2Z', 'Flight: WS 539',
+      'From: Winnipeg (YWG)', 'To: Kelowna (YLW)', 'Departs: Sat Dec 19, 2026 5:50 AM', 'Arrives: 7:55 AM', 'Seat 14C'].join('\n'), '2026-12-15');
+    expect(r.reference).toBe('WJ7Q2Z');
+    expect(r.legs).toEqual([{ flight: 'WS 539', from: 'YWG', to: 'YLW', date: '2026-12-19', departs: '05:50', arrives: '07:55' }]);
+  });
+  it('copes with what OCR makes of a page: a label split over two lines, a misread date, the times in either order', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    // Melon's page as OCR read it (made-up traveller): "Flights Number" split, the flight's own date garbled, and the
+    // arriving time written before the leaving one.
+    const r = parseItinerary(['Sam Fictional\'s Itinerary', 'Sat, Dec 5, 2026 9:20am', 'Flight 1', 'Vancouver to Winnipeg', 'Melon Confirmation: MELONX',
+      'Air Canada - Number 292 320', 'Flights | Equipment', 'Winnipeg ( (YWG -', 'Vancouver (YVR - Pp', 'sat, 3, 2026 2:07pm', 'Dec 2h 47m Sat, 9:20am'].join('\n'), '2026-12-01');
+    expect([r.passenger, r.reference]).toEqual(['Sam Fictional', 'MELONX']);
+    expect(r.legs).toEqual([{ flight: 'AC 292', from: 'YVR', to: 'YWG', date: '2026-12-05', departs: '09:20', arrives: '14:07' }]);
+  });
+});
+
 describe('reading the travel agency\'s trip PDF', () => {
   // The text of Corporate Traveller's "Trip to" PDF as it comes out (made-up traveller and numbers).
   const trip = [

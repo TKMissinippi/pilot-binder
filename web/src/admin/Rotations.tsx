@@ -838,8 +838,8 @@ function ItineraryForm({ data, onClose, onSaved }: { data: Data; onClose: () => 
         {err && <div className="flash err">{err}</div>}
         {!read ? (
           <>
-            <label className="field"><span>Melon itinerary</span><input type="file" accept=".ics,.pdf,.eml,.txt,.html,text/calendar,application/pdf" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} data-testid="rot-itin-file" />
-              <span className="hint">The calendar file (.ics) or the PDF. Name the file after the traveller, as Melon does ("itinerary hunter.ics").</span></label>
+            <label className="field"><span>Itinerary: PDF, photo or screenshot, calendar file, or email</span><input type="file" accept=".ics,.pdf,.eml,.txt,.html,.png,.jpg,.jpeg,text/calendar,application/pdf,image/png,image/jpeg" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} data-testid="rot-itin-file" />
+              <span className="hint">Any layout: Melon's, the travel agency's or the airline's. A photo or screenshot is read with the same text reader as the document library; check what it found before saving. A calendar file names nobody, so name it after the traveller ("itinerary hunter.ics").</span></label>
             <label className="field"><span>Or paste the itinerary email</span><textarea value={paste} onChange={(e) => setPaste(e.target.value)} /></label>
             {paste.trim() && <div><button className="btn" disabled={busy} onClick={async () => got(await run(() => api.post<ReadBack>('/rotations/itinerary', { text: paste })))}>Read it</button></div>}
           </>

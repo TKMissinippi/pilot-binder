@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Rotations: one itinerary reader for any layout, photos and screenshots too (Taiyo, 15 December).** Instead of knowing Melon's and the travel agency's layouts one by one, PTR now finds each flight number on the page and picks out its airports (codes or city names), day and times from around it, wherever they are. A photo or screenshot of an itinerary (PNG or JPEG), or a scanned PDF, is read with the same text reader (OCR) the document library already uses. You still check what it found before saving. Tried on every itinerary we have: Melon's PDF, the agency's PDF, Melon's calendar file, and pictures of both PDFs.
 ## 0.6.0 (15 December 2026)
 
 - **Fixed: the travel agency's own itinerary PDF wasn't read (found by Taiyo, 15 December).** Uploading Corporate Traveller's "Trip to ..." PDF (the one with "RESERVATION CODE" and "DEPARTURE: SATURDAY 19 DEC") said no flights were found: only Melon's layout was known. It is now read too: the traveller, the reservation code, and each flight with its airports, day and times.
