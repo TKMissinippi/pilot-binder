@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Calendar: the booking box fits the screen on wide monitors (found by Taiyo, 15 December).** On screens over 1700 px wide, where PTR shows everything a little larger, the box that opens when you double-click a day ran off the bottom, so Trainees and Book it could not be reached. It now fits the screen, scrolls inside, and Book it always shows. On those screens, tapping an hour in Week view also picks that hour, instead of one later.
+
 ## 0.6.1 (15 December 2026)
 
 - **Rotations: reminders for flights not booked yet (Taiyo, 15 December).** When someone's rotation is coming up and their flight in or home isn't booked, PTR reminds the people who book flights, in the app and by email: 14, 7, 3 and 1 days before the flight is needed, once each. A rotation added late is reminded straight away. Each person gets one email listing every flight that needs booking that day. In the app they are under Notifications, **Flights to book**. Booking the flight, or marking it not needed, clears its reminders. Under Rotations, Settings, **Flight reminders**: turn them off, pick the days, and remind every admin (the default) or only the people you pick. **Send today's reminders now** sends them without waiting for the morning.
