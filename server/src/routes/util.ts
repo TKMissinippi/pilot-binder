@@ -3,6 +3,12 @@ import type { AppContext } from '../context.js';
 import type { Action, Ctx, Actor } from '../security/permissions.js';
 import { requireActor, HttpError } from '../app.js';
 import { audit } from '../security/audit.js';
+import { z } from 'zod';
+import { parse } from '../rules/dates.js';
+
+/** A calendar date, YYYY-MM-DD, that exists: "2026-02-30" is refused here, not left to fail further in. */
+export const realDate = (message = 'That is not a real date.') => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message)
+  .refine((d) => { try { parse(d); return true; } catch { return false; } }, { message });
 
 export function guard(ctx: AppContext) {
   return {

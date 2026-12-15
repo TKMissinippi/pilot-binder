@@ -2,7 +2,7 @@
 // binder, what was found in it, correcting the split, and filing each document after checking it.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError, contentDisposition } from './util.js';
+import { guard, idParam, HttpError, contentDisposition, realDate } from './util.js';
 import { makeGate, within } from '../lib/pace.js';
 import { sniffMime } from '../lib/documents.js';
 import { pdfActiveContent } from '../lib/scan.js';
@@ -241,7 +241,7 @@ export async function backscanRoutes(app: FastifyInstance) {
     return reply.send(pdf);
   });
 
-  const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  const isoDate = realDate();
   app.post('/backscan/parts/:id/file', async (req) => {
     const a = g.allow(req, 'backscan.run');
     const partId = idParam(req);

@@ -2,7 +2,7 @@
 // rotation. Admins only.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, realDate } from './util.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
@@ -13,7 +13,7 @@ import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '..
 import { clearFlightReminders, remindFlights, remindedPeople } from '../lib/rotationReminders.js';
 import { SearchError, lookupFlight, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 const airport = z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use a 3-letter airport code, like YYZ.').transform((v) => v || null);
 
 export async function rotationRoutes(app: FastifyInstance) {

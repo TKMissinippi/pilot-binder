@@ -4,7 +4,7 @@
 // recalculated dates as corrections for someone to approve.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Flash, Loading, Modal, fmt, useAction, useLoad } from '../ui';
+import { Flash, Loading, Modal, fmt, todayIso, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, ValidityRule } from '../types';
 
 type Form = { name: string; countsFrom: 'completion' | 'issue'; n: number; unit: 'months' | 'years' | 'days'; ends: 'end_of_month' | 'same_day'; windowDays: number | null; lapseMonths: number };
@@ -115,7 +115,7 @@ function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: Val
 
 /** Test a date: the real engine, with the rule as saved, or as it is being edited. */
 function Tester({ rule, form }: { rule: ValidityRule | null; form: Form | null }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const [t, setT] = useState({ completedOn: today, previousExpiry: '', documentExpiry: '', dob: '1985-06-15', licenceType: 'CPL' });
   const [out, setOut] = useState<{ r?: ExpiryCalc; err?: string } | null>(null);
   const kind = rule?.fixed ?? 'recurrent';

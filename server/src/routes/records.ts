@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { loadText } from '../lib/doctext.js';
 import { suggest } from '../lib/suggest.js';
 import { today } from '../rules/dates.js';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, realDate } from './util.js';
 import { createRecord, previewExpiry, decideRecord, correctRecord, fixPendingDates, refreshPendingExpiry, expiryNow } from '../lib/records.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { mayOpenDocument } from '../lib/formFlow.js';
@@ -14,7 +14,7 @@ import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { officeForm, officePrefill, checkOffice, printForm, type OfficeForm } from '../lib/formOffice.js';
 import { nowIso } from '../db/db.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 const RecordBody = z.object({
   pilotId: z.number().int(), itemId: z.number().int(), completedOn: isoDate.nullable().optional(), documentExpiry: isoDate.nullable().optional(),
   documentId: z.number().int().nullable().optional(), note: z.string().max(1000).nullable().optional(),

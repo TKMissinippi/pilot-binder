@@ -4,14 +4,14 @@
 // training they are booked on in the PTR app (/my/calendar).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError, changesBetween } from './util.js';
+import { guard, idParam, HttpError, changesBetween, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { today } from '../rules/dates.js';
 import { bindersFor } from '../lib/binder.js';
 import type { Actor } from '../security/permissions.js';
 import { REMIND_CHOICES, loadEvent, loadEvents, makeCalendarNotices, saveEvent, setCancelled, type CalEvent, type EventInput } from '../lib/calendar.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date.');
+const isoDate = realDate('Choose a date.');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a time.');
 const text = (max: number) => z.string().trim().max(max).nullable().default(null).transform((v) => (v ? v : null));
 const Body = z.object({

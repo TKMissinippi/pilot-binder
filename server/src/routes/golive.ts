@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { guard, HttpError } from './util.js';
+import { guard, HttpError, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { goLiveItems, goLiveSummary, saveRecord, clearRecord, RECORDED, type KeyCopies } from '../lib/golive.js';
 import { getJson } from '../lib/backupRun.js';
@@ -13,7 +13,7 @@ import { keyFingerprint } from '../security/crypto.js';
 import { nowIso } from '../db/db.js';
 import { VERSION } from '../version.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 
 export async function goLiveRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
