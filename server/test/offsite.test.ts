@@ -366,7 +366,9 @@ describe('backups after a restore', () => {
     // and name: the lost document is put back, and the new one's file is kept aside, not deleted.
     const b2 = listSnapshots(i.backups)[1];
     const lostRef = (JSON.parse(fs.readFileSync(path.join(i.backups, 'snapshots', b2, 'manifest.json'), 'utf8')).docs as { id: number; ref: string }[]).find((d) => d.id === id)!.ref;
-    const newRef = (openDb(i.data).prepare('SELECT storage_ref FROM documents WHERE id = ?').get(id) as { storage_ref: string }).storage_ref;
+    const dbNow = openDb(i.data);
+    const newRef = (dbNow.prepare('SELECT storage_ref FROM documents WHERE id = ?').get(id) as { storage_ref: string }).storage_ref;
+    dbNow.close(); // an open database cannot be moved aside on Windows
     fs.copyFileSync(path.join(i.data, 'files', newRef), path.join(i.data, 'files', lostRef)); // another document's file in its place
     const r = restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b2 });
     const db3 = openDb(i.data);
