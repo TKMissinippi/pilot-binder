@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Rotations: the rest check flags only what the CARs actually say (Taiyo, 15 December).** It used to flag any work (training, a PPC, line indoc) on the grey protected days next to a rotation as a CARs problem. The CARs set no days off before or after a rotation: they ask for a run of days off every so often (medevac 3 days off in a row in every 17 days, CARs 700.119(1)(b); sked 5 in every 21, 700.29). So a short run of training next to a rotation is no longer flagged, and the red "!" on work on a grey day is gone; the grey days still show, as the office's planning. Training still counts as work, simulator included, because the CARs count any task the company assigns, training included, as duty (Transport Canada AC 700-047). So a long run is still flagged when it is too long, training or not: for example 4 days of sim and a PPC, 2 days off, then a 13-day rotation is 19 days without 3 days off in a row.
+
+## 0.5.0 (15 December 2026)
+
+Also has what was in 0.4.1.
+
 - **Rotations: the legend folds away (Taiyo, 14 December).** The codes and marks under the schedule are now behind "Legend": tap it to open, so the schedule gets the room.
 - **Rotations: a shorter Rest check (Taiyo, 14 December).** The Rest check was a wall of text. Now it lists people, each with a small strip of their month (work, days off, and the problem days in red) and one line per problem: what is wrong and the fix ("Only 1 day off between rotations, Thu Dec 17. Fix: Add 2 more days off"). Tap a problem for the full explanation, the CARs rule and a button to see it on the schedule. When a break that is too short also makes one long stretch of work, it is now one problem, not two, because a longer break fixes both; the counts on the tab and the dashboard follow. The rules are behind the "?" at the top.
 - **Rotations: travel home on protected days is fine (Taiyo, 14 December).** Flying to or from home (TVL) on the protected days off before or after a rotation is allowed, so the rest check doesn't count it as work.
