@@ -7,71 +7,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
-type Kind = 'duty' | 'extends' | 'off' | 'other';
-type RuleSet = 'medevac' | 'sked';
-interface Code { code: string; label: string; kind: Kind; color: string | null; rules: RuleSet | null }
-interface RestRule { days: number; window: number }
-interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule>; reminders: Reminders }
-/** Server: lib/rotationReminders.ts. people: who is reminded; null is every admin. */
-interface Reminders { on: boolean; days: number[]; people: number[] | null }
-/** Server: lib/rotationRest.ts. gap: too few days off around a rotation. window: too long without the days off in a row. */
-interface Finding { personId: number; name: string; rule: RuleSet; kind: 'window'; from: string; to: string; day: string; title: string; fix: string; says: string; ref: string }
-interface Rest { findings: Finding[]; protected: { personId: number; day: string; rule: RuleSet; conflict: boolean }[]; notes: string[] }
-interface Leg { flight: string; from: string; to: string; date: string; departs: string | null; arrives: string | null }
-interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: string; status: 'booked' | 'not_needed'; legs: Leg[]; confirmation: string | null; note: string | null; updatedAt: string; updatedBy: string | null }
-type State = 'booked' | 'late' | 'not_needed' | 'missing' | 'unknown' | 'not_ours';
-interface Check { state: State; needBy: string; says: string; booking: Booking | null }
-interface Rotation { personId: number; name: string; pilotId: number | null; group: string | null; homeAirport: string | null; booksFlights: boolean; start: string; end: string; codes: string[]; startsBefore: boolean; endsAfter: boolean; flyIn: Check; flyHome: Check }
-interface Person { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null; tags: string[] }
-interface Data {
-  month: string; months: string[]; today: string; first: string; last: string;
-  sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
-  settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
-  rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[]; rest: Rest;
-  staff: { id: number; name: string; email: string }[]; reminded: { id: number; name: string }[];
-}
-interface Task { r: Rotation; kind: 'in' | 'home'; c: Check }
-
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-const dayText = (d: string) => { const x = new Date(`${d}T12:00:00Z`); return `${DOW[x.getUTCDay()]} ${MONTHS[x.getUTCMonth()].slice(0, 3)} ${x.getUTCDate()}`; };
-const monthName = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
-const nextMonth = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; };
-const prevMonth = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, '0')}`; };
-const clock = (t: string | null) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-const hours = (min: number | null) => (min == null ? '' : `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`);
-const googleFlights = (from: string, to: string, date: string) => `https://www.google.com/travel/flights?q=${encodeURIComponent(`one way flights from ${from} to ${to} on ${date}`)}`;
-/** Black or white text, whichever reads on the code's colour. */
-const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#121A24' : '#fff'; };
-
-const RULE: Record<RuleSet, { name: string; ref: string }> = { medevac: { name: 'Medevac', ref: 'CARs 700.119' }, sked: { name: 'Sked / charter', ref: 'CARs 700.29' } };
-/** The codes in the order of the key: rotations by their rules, then what joins a rotation, days off, the rest. */
-function codeGroups(codes: Code[]): { title: string; codes: Code[] }[] {
-  const all = codes.filter((c) => c.code);
-  return [
-    { title: 'Medevac rotations', codes: all.filter((c) => c.kind === 'duty' && c.rules !== 'sked') },
-    { title: 'Sked and charter rotations', codes: all.filter((c) => c.kind === 'duty' && c.rules === 'sked') },
-    { title: 'Standby, extra days, training', codes: all.filter((c) => c.kind === 'extends') },
-    { title: 'Days off', codes: all.filter((c) => c.kind === 'off') },
-    { title: 'Other work', codes: all.filter((c) => c.kind === 'other') },
-  ].filter((g) => g.codes.length);
-}
-
-/** The office's own tags on a person (Air Canada only...), to remember when booking. */
-function Tags({ tags }: { tags?: string[] }) {
-  if (!tags?.length) return null;
-  return <span className="rot-tags">{tags.map((t) => <span key={t} className="rot-tag">{t}</span>)}</span>;
-}
-
-const BADGE: Record<State, { text: string; cls: string }> = {
-  missing: { text: 'Needs booking', cls: 'b-missing' },
-  late: { text: 'Check', cls: 'b-due30' },
-  booked: { text: 'Booked', cls: 'b-current' },
-  not_needed: { text: 'Not needed', cls: 'b-na' },
-  unknown: { text: 'Other month', cls: 'b-na' },
-  not_ours: { text: 'Not ours', cls: 'b-na' },
-};
+import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, hours, googleFlights, inkOn, RULE, codeGroups, Tags, BADGE, tasksOf } from './rotationShared';
+import type { Kind, RuleSet, Code, RestRule, Settings, Reminders, Finding, Rest, Leg, Booking, State, Check, Rotation, Person, Data, Task } from './rotationShared';
+import { ScheduleEditor } from './RotationEditor';
 
 export function Rotations() {
   const [month, setMonth] = useState<string | null>(null);
@@ -84,21 +22,11 @@ export function Rotations() {
   const [personOpen, setPersonOpen] = useState<Person | null>(null);
   const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const { err, run } = useAction();
 
   const data = d.data;
-  const tasks = useMemo(() => {
-    if (!data) return [];
-    const out: Task[] = [];
-    for (const r of data.rotations) {
-      if (!r.booksFlights) continue;
-      for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) {
-        if (c.needBy < data.first || c.needBy > data.last || c.state === 'not_ours') continue;
-        out.push({ r, kind, c });
-      }
-    }
-    return out.sort((a, b) => a.c.needBy.localeCompare(b.c.needBy) || a.r.name.localeCompare(b.r.name));
-  }, [data]);
+  const tasks = useMemo(() => (data ? tasksOf(data.rotations, data.first, data.last) : []), [data]);
   const todo = tasks.filter((t) => t.c.state === 'missing' || t.c.state === 'late');
   const shown = filter === 'todo' ? todo : filter === 'booked' ? tasks.filter((t) => t.c.state === 'booked' || t.c.state === 'not_needed') : tasks;
 
@@ -109,7 +37,7 @@ export function Rotations() {
     window.addEventListener('afterprint', after);
     window.print();
   }
-  function done(msg: string) { setFlash(msg); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
+  function done(msg: string) { setFlash(msg); setEditing(false); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
   if (!data) return <><h1>Rotations</h1><Loading error={d.error} /></>;
   const m = data.month;
 
@@ -119,7 +47,8 @@ export function Rotations() {
         <div className="row" style={{ gap: 8 }}><h1>Rotations</h1><Help label="About rotations">
           Import each month's pilots' schedule. Every rotation of the people you fly in (Crew travel) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard. Rest check looks at the days off around each rotation: {data.settings.rest.medevac.days} for medevac, {data.settings.rest.sked.days} for sked and charter.
         </Help></div>
-        <div className="row" style={{ gap: 8 }}>
+        {/* While the schedule is being changed, only the editor's own buttons show: nothing else can drop the changes. */}
+        <div className="row" style={{ gap: 8, display: editing ? 'none' : undefined }}>
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
           {data.sheet && <button className="btn" onClick={printSchedule} data-testid="rot-print">Print</button>}
           {data.sheet && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Crew travel</button>}
@@ -135,6 +64,8 @@ export function Rotations() {
           <p className="muted small" style={{ margin: 0 }}>Choose the schedule spreadsheet (one row per pilot, one column per day). You'll see who and what it found before anything is saved.</p>
           <div><button className="btn primary" onClick={() => setModal('import')}>Import schedule</button></div>
         </section>
+      ) : editing && data.sheet ? (
+        <ScheduleEditor key={m} data={data} onClose={() => setEditing(false)} onSaved={done} />
       ) : (
         <>
           <div className="row rot-bar">
@@ -200,7 +131,7 @@ export function Rotations() {
             <RestCheck data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
           ) : (
             <>
-              {data.sheet && <div className="row" style={{ gap: 8 }}><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button><span className="small muted">Tap a day to change it, or fill several days at once.</span>
+              {data.sheet && <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn small primary" onClick={() => { setFlash(null); setEditing(true); }} data-testid="rot-edit">Change schedule</button><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button><span className="small muted">Change schedule: move, swap, lengthen or fill in rotations, and see what it does before saving. Or tap one day for a quick change.</span>
                 {data.rest.findings.length > 0 && <button className="btn small danger" style={{ marginLeft: 'auto' }} onClick={() => setView('rest')}>{data.rest.findings.length} rest {data.rest.findings.length === 1 ? 'problem' : 'problems'}</button>}</div>}
               <Grid data={data} focus={focus} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
             </>

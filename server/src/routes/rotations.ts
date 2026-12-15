@@ -20,15 +20,28 @@ export async function rotationRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
   const g = guard(app.ctx);
 
-  app.get('/rotations', async (req) => {
-    g.allow(req, 'rotations.manage');
-    const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(req.query);
+  /** One month as the page shows it: the schedule, its rotations with their flights, and the rest check. */
+  function monthView(month: string | undefined) {
     const s = getRotationSettings(db);
     const { rotations, strays, months } = loadRotations(db, s);
     const now = today();
-    const month = q.month ?? (months.includes(now.slice(0, 7)) ? now.slice(0, 7) : months.at(-1) ?? now.slice(0, 7));
-    const first = `${month}-01`;
-    const last = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
+    const m = month ?? (months.includes(now.slice(0, 7)) ? now.slice(0, 7) : months.at(-1) ?? now.slice(0, 7));
+    const first = `${m}-01`;
+    const last = `${m}-${String(daysIn(m)).padStart(2, '0')}`;
+    return {
+      s, month: m, months, today: now, first, last,
+      // Rotations with a flight in or home this month, or on duty in it.
+      rotations: rotations.filter((r) => r.flyIn.needBy <= last && r.flyHome.needBy >= first),
+      strays,
+      // Days off under the CARs (lib/rotationRest.ts): what to look at this month, and the protected days to draw.
+      rest: auditRest(db, m, s),
+    };
+  }
+
+  app.get('/rotations', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(req.query);
+    const { s, month, months, today: now, first, last, rotations, strays, rest } = monthView(q.month);
     const row = db.prepare('SELECT title, groups, file, imported_at, u.name AS by_name FROM roster_months m LEFT JOIN users u ON u.id = m.imported_by WHERE month = ?').get(month) as any;
     const days = db.prepare('SELECT person_id AS personId, day, code FROM roster_days WHERE day BETWEEN ? AND ?').all(first, last);
     return {
@@ -36,11 +49,7 @@ export async function rotationRoutes(app: FastifyInstance) {
       sheet: row ? { title: row.title, groups: JSON.parse(row.groups), file: row.file, importedAt: row.imported_at, importedBy: row.by_name } : null,
       settings: s, searchReady: searchKeySet(db),
       people: loadPeople(db), days,
-      // Rotations with a flight in or home this month, or on duty in it.
-      rotations: rotations.filter((r) => r.flyIn.needBy <= last && r.flyHome.needBy >= first),
-      strays,
-      // Days off under the CARs (lib/rotationRest.ts): what to look at this month, and the protected days to draw.
-      rest: auditRest(db, month, s),
+      rotations, strays, rest,
       pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
       // Flight reminders (Rotation settings): the office staff who can be picked, and who is reminded now.
       staff: db.prepare(`SELECT id, name, email FROM users WHERE status = 'active' AND (role <> 'pilot' OR id IN (SELECT user_id FROM user_roles)) ORDER BY name`).all(),
@@ -155,6 +164,71 @@ export async function rotationRoutes(app: FastifyInstance) {
     db.transaction(() => { for (const d of days) { if (code) put.run(b.personId, d, code); else del.run(b.personId, d); } })();
     g.log(req, 'rotations.day_changed', 'roster_person', b.personId, { name: p.name, day: b.day, to, from: [...new Set(before)], code });
     return { ok: true, days: days.length };
+  });
+
+  /**
+   * The schedule editor (web: RotationEditor.tsx): many days changed in one go, across people, after moving, swapping,
+   * stretching or filling in rotations. preview: nothing is saved; the answer is what the month would become (its
+   * rotations and their flights, bookings left without a rotation, the rest check), to show before saving.
+   */
+  app.put('/rotations/days/batch', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({
+      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+      changes: z.array(z.object({ personId: z.number().int().positive(), day: isoDate, code: z.string().trim().max(12).nullable() })).max(4000),
+      preview: z.boolean().default(false),
+    }).parse(req.body);
+    if (!b.preview && !b.changes.length) throw new HttpError(400, 'Nothing was changed.');
+    const s = getRotationSettings(db);
+    const known = new Map(s.codes.map((c) => [c.code.toUpperCase(), c.code]));
+    const names = new Map<number, string>();
+    const months = new Set<string>();
+    // The last word on a day wins.
+    const want = new Map<string, { personId: number; day: string; code: string | null }>();
+    for (const c of b.changes) {
+      if (!names.has(c.personId)) {
+        const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(c.personId) as { name: string } | undefined;
+        if (!p) throw new HttpError(404, 'No such person on the schedule.');
+        names.set(c.personId, p.name);
+      }
+      const code = c.code ? known.get(cleanName(c.code).toUpperCase()) ?? null : null;
+      if (c.code && !code) throw new HttpError(400, 'Add that code under Duty codes first.');
+      months.add(c.day.slice(0, 7));
+      want.set(`${c.personId}|${c.day}`, { personId: c.personId, day: c.day, code });
+    }
+    for (const m of months) if (!db.prepare('SELECT 1 FROM roster_months WHERE month = ?').get(m)) throw new HttpError(400, 'Import or start that month first.');
+    const get = db.prepare('SELECT code FROM roster_days WHERE person_id = ? AND day = ?');
+    const put = db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?) ON CONFLICT(person_id, day) DO UPDATE SET code = excluded.code');
+    const del = db.prepare('DELETE FROM roster_days WHERE person_id = ? AND day = ?');
+    const changed = new Map<number, { day: string; from: string | null; to: string | null }[]>();
+    const apply = () => {
+      for (const c of [...want.values()].sort((x, y) => x.personId - y.personId || x.day.localeCompare(y.day))) {
+        const from = (get.get(c.personId, c.day) as { code: string } | undefined)?.code ?? null;
+        if (from === c.code) continue;
+        if (c.code) put.run(c.personId, c.day, c.code); else del.run(c.personId, c.day);
+        const l = changed.get(c.personId); const e = { day: c.day, from, to: c.code };
+        if (l) l.push(e); else changed.set(c.personId, [e]);
+      }
+    };
+    const view = () => { const v = monthView(b.month); return { rotations: v.rotations, strays: v.strays, rest: v.rest }; };
+    if (b.preview) {
+      // Applied, looked at, and undone: the transaction is rolled back by leaving it with an error.
+      const undo = new Error('preview');
+      let out: ReturnType<typeof view> | undefined;
+      try { db.transaction(() => { apply(); out = view(); throw undo; })(); } catch (e) { if (e !== undo) throw e; }
+      return { ...out!, days: [...changed.values()].reduce((n, l) => n + l.length, 0) };
+    }
+    db.transaction(apply)();
+    // One line in the audit log per person: runs of days that changed the same way ("Dec 6 to Dec 8: JR3 to nothing").
+    for (const [personId, list] of changed) {
+      const runs: { day: string; to: string; from: string | null; code: string | null }[] = [];
+      for (const c of list) {
+        const r = runs.at(-1);
+        if (r && addDays(r.to, 1) === c.day && r.from === c.from && r.code === c.to) r.to = c.day; else runs.push({ day: c.day, to: c.day, from: c.from, code: c.to });
+      }
+      g.log(req, 'rotations.schedule_changed', 'roster_person', personId, { name: names.get(personId), days: list.length, changes: runs.slice(0, 60) });
+    }
+    return { ok: true, days: [...changed.values()].reduce((n, l) => n + l.length, 0), people: changed.size };
   });
 
   /** Starts a month by hand, with last month's people, for a month the office has no spreadsheet for yet. */

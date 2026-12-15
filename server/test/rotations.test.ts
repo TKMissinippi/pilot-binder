@@ -714,3 +714,60 @@ describe('travel home on protected days', () => {
     } finally { await s.close(); }
   });
 });
+
+describe('changing the schedule: many days at once, looked at before saving', () => {
+  it('previews what a change does without saving it, then saves it all in one go', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      s.addUser('chief@x.ca', 'chief_pilot');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 10, ['CAPTAINS (B-200 MEDEVAC)',
+        ['Mo Mover', run(6, 18, 'JR3')], ['Sid Swapper', run(20, 24, 'YTH')]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const month = async () => (await a.get('/api/rotations?month=2027-10')).body;
+      const before = await month();
+      const mo = before.people.find((x: any) => x.name === 'Mo Mover'); const sid = before.people.find((x: any) => x.name === 'Sid Swapper');
+      await a.patch(`/api/rotations/people/${mo.id}`, { homeAirport: 'YYZ' });
+      await a.put('/api/rotations/bookings', { personId: mo.id, kind: 'in', day: '2027-10-06', status: 'booked', legs: [{ flight: 'AC 263', from: 'YYZ', to: 'YWG', date: '2027-10-05', departs: '08:00', arrives: '09:45' }] });
+
+      // Mo's rotation two days later and two days longer (15 days): the booked flight no longer fits, and it is too long.
+      const changes = [
+        { personId: mo.id, day: '2027-10-06', code: null }, { personId: mo.id, day: '2027-10-07', code: null },
+        ...[19, 20, 21, 22].map((d) => ({ personId: mo.id, day: `2027-10-${d}`, code: 'jr3' })),
+        // Sid's days given to nobody, and a day that stays as it is (not a change).
+        { personId: sid.id, day: '2027-10-24', code: null }, { personId: sid.id, day: '2027-10-20', code: 'YTH' },
+      ];
+      const pv = await a.put('/api/rotations/days/batch', { month: '2027-10', changes, preview: true });
+      expect(pv.status, JSON.stringify(pv.body)).toBe(200);
+      expect(pv.body.days).toBe(7);
+      expect(pv.body.rotations.find((r: any) => r.name === 'Mo Mover')).toMatchObject({ start: '2027-10-08', end: '2027-10-22' });
+      expect(pv.body.strays.map((x: any) => [x.name, x.kind, x.day])).toEqual([['Mo Mover', 'in', '2027-10-06']]);
+      expect(pv.body.rest.findings.map((f: any) => [f.name, f.title])).toEqual([['Mo Mover', '15 days without 3 days off in a row']]);
+      // Nothing was saved by looking.
+      const still = await month();
+      expect(still.days).toEqual(before.days);
+      expect(still.strays).toEqual([]);
+      expect(still.rest.findings).toEqual([]);
+      expect(s.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'rotations.schedule_changed'").get()).toEqual({ n: 0 });
+
+      // A code that isn't on the list, a month that isn't started, nothing to save, and a chief pilot: all refused, nothing half done.
+      expect((await a.put('/api/rotations/days/batch', { month: '2027-10', changes: [...changes, { personId: mo.id, day: '2027-10-25', code: 'NOPE' }] })).status).toBe(400);
+      expect((await a.put('/api/rotations/days/batch', { month: '2027-10', changes: [{ personId: mo.id, day: '2028-03-01', code: 'JR3' }] })).status).toBe(400);
+      expect((await a.put('/api/rotations/days/batch', { month: '2027-10', changes: [] })).status).toBe(400);
+      expect((await (await s.login('chief@x.ca')).put('/api/rotations/days/batch', { month: '2027-10', changes })).status).toBe(403);
+      expect((await month()).days).toEqual(before.days);
+
+      const saved = await a.put('/api/rotations/days/batch', { month: '2027-10', changes });
+      expect(saved.body).toMatchObject({ ok: true, days: 7, people: 2 });
+      const after = await month();
+      expect(after.rotations.find((r: any) => r.name === 'Mo Mover')).toMatchObject({ start: '2027-10-08', end: '2027-10-22' });
+      expect(after.rotations.find((r: any) => r.name === 'Sid Swapper')).toMatchObject({ start: '2027-10-20', end: '2027-10-23' });
+      expect(after.strays).toHaveLength(1);
+      // One line per person in the audit log, with the days that changed the same way joined up.
+      const log = s.db.prepare("SELECT detail FROM audit_log WHERE action = 'rotations.schedule_changed' ORDER BY id").all() as { detail: string }[];
+      expect(log).toHaveLength(2);
+      expect(JSON.parse(log[0].detail)).toMatchObject({ name: 'Mo Mover', days: 6, changes: [{ day: '2027-10-06', to: '2027-10-07', from: 'JR3', code: null }, { day: '2027-10-19', to: '2027-10-22', from: null, code: 'JR3' }] });
+    } finally { await s.close(); }
+  });
+});
