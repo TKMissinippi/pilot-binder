@@ -74,6 +74,17 @@ test('import a month, book a flight in, see what is left to book', async ({ brow
   await page.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(page.getByRole('button', { name: captain, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: new RegExp(`^${captain}, .*: JR3$`) })).toHaveCount(13);
+
+  // A tag to remember a preference: on the person, the schedule, and the booking.
+  await page.getByRole('button', { name: captain, exact: true }).click();
+  await page.getByTestId('rot-tag-input').fill('Air Canada only');
+  await page.getByTestId('rot-tag-add').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.rot-grid tr').filter({ hasText: captain }).locator('.rot-tag')).toHaveText('Air Canada only');
+  await page.getByRole('button', { name: 'Flights', exact: true }).click();
+  await page.getByRole('button', { name: /^All/ }).click();
+  await page.getByTestId('rot-row').filter({ hasText: captain }).first().click();
+  await expect(page.getByTestId('rot-booking-tags')).toContainText('Air Canada only');
   expect(errors).toEqual([]);
 });
 

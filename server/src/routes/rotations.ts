@@ -120,10 +120,12 @@ export async function rotationRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const before = db.prepare('SELECT * FROM roster_people WHERE id = ?').get(id) as any;
     if (!before) throw new HttpError(404, 'No such person on the schedule.');
-    const b = z.object({ homeAirport: airport.optional(), booksFlights: z.boolean().optional(), pilotId: z.number().int().positive().nullable().optional() }).parse(req.body);
+    const b = z.object({ homeAirport: airport.optional(), booksFlights: z.boolean().optional(), pilotId: z.number().int().positive().nullable().optional(), tags: z.array(z.string().trim().min(1).max(40)).max(12).optional() }).parse(req.body);
+    // Tags: once each, whatever the case ("air canada only" is "Air Canada only").
+    const tags = b.tags?.filter((t, i, all) => all.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
     if (b.pilotId != null && !db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(b.pilotId)) throw new HttpError(400, 'That person is not in PTR.');
     const next = { home_airport: b.homeAirport !== undefined ? b.homeAirport : before.home_airport, books_flights: b.booksFlights !== undefined ? (b.booksFlights ? 1 : 0) : before.books_flights, pilot_id: b.pilotId !== undefined ? b.pilotId : before.pilot_id };
-    db.prepare('UPDATE roster_people SET home_airport = ?, books_flights = ?, pilot_id = ? WHERE id = ?').run(next.home_airport, next.books_flights, next.pilot_id, id);
+    db.prepare('UPDATE roster_people SET home_airport = ?, books_flights = ?, pilot_id = ?, tags = ? WHERE id = ?').run(next.home_airport, next.books_flights, next.pilot_id, tags ? JSON.stringify(tags) : before.tags, id);
     g.log(req, 'rotations.person_changed', 'roster_person', id, { name: before.name, ...b });
     return { ok: true };
   });

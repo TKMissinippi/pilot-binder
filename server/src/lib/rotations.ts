@@ -260,12 +260,14 @@ export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<Par
 
 // ---------- people ----------
 
-export interface RosterPerson { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null }
+export interface RosterPerson { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null;
+  /** The office's notes on the person, as short tags: preferences to remember when booking (Air Canada only). */
+  tags: string[] }
 
 export function loadPeople(db: DB): RosterPerson[] {
-  return (db.prepare(`SELECT r.id, r.name, r.pilot_id, p.name AS pilot_name, r.home_airport, r.books_flights, r.grp FROM roster_people r
+  return (db.prepare(`SELECT r.id, r.name, r.pilot_id, p.name AS pilot_name, r.home_airport, r.books_flights, r.grp, r.tags FROM roster_people r
     LEFT JOIN pilots p ON p.id = r.pilot_id ORDER BY r.name`).all() as any[])
-    .map((r) => ({ id: r.id, name: r.name, pilotId: r.pilot_id, pilotName: r.pilot_name, homeAirport: r.home_airport, booksFlights: !!r.books_flights, group: r.grp }));
+    .map((r) => ({ id: r.id, name: r.name, pilotId: r.pilot_id, pilotName: r.pilot_name, homeAirport: r.home_airport, booksFlights: !!r.books_flights, group: r.grp, tags: JSON.parse(r.tags || '[]') as string[] }));
 }
 
 /** Medevac captains are the people the office books flights for (Taiyo, 14 Dec 2026). */
