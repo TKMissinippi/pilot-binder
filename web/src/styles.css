@@ -1020,7 +1020,7 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-rest-rule .field { width: 150px; }
 .rot-chip-head { text-transform: uppercase; letter-spacing: .03em; font-weight: 600; }
 .rot-need { line-height: 1.6; }
-.rot-leg { display: grid; grid-template-columns: 1.2fr .7fr .7fr 1.3fr 1fr 1fr auto; gap: 6px; align-items: end; }
+.rot-leg { display: grid; grid-template-columns: 1.2fr .7fr .7fr 1.3fr 1fr 1fr auto auto; gap: 6px; align-items: end; }
 .rot-leg .field { min-width: 0; }
 .rot-leg .field input { padding: 6px 8px; font-size: 15px; min-width: 0; width: 100%; }
 .rot-leg .field > span { font-size: 12px; }

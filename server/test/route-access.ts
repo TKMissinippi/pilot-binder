@@ -101,6 +101,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'PUT /api/rotations/settings',
     'PUT /api/rotations/search-key',
     'GET /api/rotations/suggest',
+    'GET /api/rotations/flight',
     'POST /api/rotations/itinerary',
     'GET /api/reading',
     'POST /api/reading',

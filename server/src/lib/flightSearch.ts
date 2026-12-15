@@ -37,10 +37,10 @@ const split = (t: string) => { const m = String(t ?? '').match(/(\d{4}-\d{2}-\d{
 
 /** Flights from → to on a day. arriveBy: the latest landing (date and HH:MM) for a flight in; those that land later
  *  are left out. A flight home has no limit. Best first: fewest stops, then shortest, then cheapest. */
-export async function searchFlights(db: DB, key: Buffer, q: { from: string; to: string; date: string; arriveBy?: { date: string; time: string } }): Promise<{ options: FlightOption[]; cached: boolean; searchedAt: string }> {
+export async function searchFlights(db: DB, key: Buffer, q: { from: string; to: string; date: string; arriveBy?: { date: string; time: string }; keepAll?: boolean }): Promise<{ options: FlightOption[]; cached: boolean; searchedAt: string }> {
   const apiKey = searchKey(db, key);
   if (!apiKey) throw new SearchError('Flight suggestions are not set up. An admin adds the SerpApi key under Rotations, Settings.');
-  const id = `${q.from}|${q.to}|${q.date}|${q.arriveBy?.date ?? ''}${q.arriveBy?.time ?? ''}`;
+  const id = `${q.from}|${q.to}|${q.date}|${q.arriveBy?.date ?? ''}${q.arriveBy?.time ?? ''}|${q.keepAll ? 'all' : ''}`;
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < KEEP_MS) return { options: hit.options, cached: true, searchedAt: new Date(hit.at).toISOString() };
   const params = new URLSearchParams({ engine: 'google_flights', departure_id: q.from, arrival_id: q.to, outbound_date: q.date, type: '2', currency: 'CAD', hl: 'en', gl: 'ca', api_key: apiKey });
@@ -74,10 +74,29 @@ export async function searchFlights(db: DB, key: Buffer, q: { from: string; to: 
     options.push({ legs, minutes: typeof o.total_duration === 'number' ? o.total_duration : null, price: typeof o.price === 'number' ? o.price : null, stops: legs.length - 1, fits });
   }
   options.sort((a, b) => Number(b.fits) - Number(a.fits) || a.stops - b.stops || (a.minutes ?? 1e9) - (b.minutes ?? 1e9) || (a.price ?? 1e9) - (b.price ?? 1e9));
-  const kept = options.filter((o) => o.fits).slice(0, 8);
+  const kept = options.filter((o) => o.fits).slice(0, q.keepAll ? 200 : 8);
   cache.set(id, { at: Date.now(), options: kept });
   return { options: kept, cached: false, searchedAt: new Date().toISOString() };
 }
 
 /** The day to search for a flight in: the day before the rotation starts. A flight home: the day after it ends. */
 export const searchDay = (kind: 'in' | 'home', day: string) => addDays(day, kind === 'in' ? -1 : 1);
+
+/** "ac292", "AC 0292" → "AC292": flight numbers compared the way people type them. */
+export const flightKey = (f: string) => { const x = f.toUpperCase().replace(/\s+/g, ''); const m = x.match(/^([A-Z0-9]{2})([A-Z]?)0*(\d+)$/); return m ? `${m[1]}${m[2]}${m[3]}` : x; };
+
+/**
+ * Fills in a flight from its number: searches the day's flights from → to (one search, kept six hours) and finds the
+ * one with that number. When it is the first of connecting flights to the destination, all of them come back, so
+ * each leg is filled. Null when Google Flights doesn't list it (sold out, already flown, another day or airport).
+ */
+export async function lookupFlight(db: DB, key: Buffer, q: { flight: string; from: string; to: string; date: string }): Promise<FlightOption['legs'] | null> {
+  const want = flightKey(q.flight);
+  const { options } = await searchFlights(db, key, { from: q.from, to: q.to, date: q.date, keepAll: true });
+  const direct = options.find((o) => o.legs.length === 1 && flightKey(o.legs[0].flight) === want);
+  if (direct) return direct.legs;
+  const first = options.filter((o) => flightKey(o.legs[0].flight) === want).sort((a, b) => a.stops - b.stops || (a.minutes ?? 1e9) - (b.minutes ?? 1e9))[0];
+  if (first) return first.legs;
+  for (const o of options) { const l = o.legs.find((x) => flightKey(x.flight) === want); if (l) return [l]; }
+  return null;
+}
