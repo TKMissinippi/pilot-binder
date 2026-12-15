@@ -282,6 +282,8 @@ function MonthGrid({ events, days, month, today, picked, canBook, held, onPick, 
 // ---------- Week ----------
 
 const HOUR = 48; // px for an hour, as .wk-col draws it
+/** An hour's height on screen: bigger than HOUR on big monitors, which zoom the whole page (styles.css). */
+const hourPx = (col: HTMLElement, r: DOMRect) => (col.offsetHeight ? (r.height / col.offsetHeight) * HOUR : HOUR);
 interface Slot { day: string; min: number }
 
 /** Bookings that overlap share the day's width side by side. */
@@ -314,8 +316,8 @@ function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit
   const col = (d: string) => ref.current?.querySelector<HTMLElement>(`.wk-col[data-day="${d}"]`) ?? null;
   const block = (a: Slot, b: Slot) => { const lo = Math.min(a.min, b.min); return { day: a.day, lo, hi: Math.min(h1 * 60, Math.max(a.min, b.min, lo + 30)) }; };
   function create(day: string, lo: number, hi: number) {
-    const r = col(day)?.getBoundingClientRect();
-    onCreate({ from: day, to: day, startTime: fromMin(lo), endTime: fromMin(hi), anchor: r ? new DOMRect(r.left, r.top + ((lo - h0 * 60) / 60) * HOUR, r.width, ((hi - lo) / 60) * HOUR) : null });
+    const c = col(day), r = c?.getBoundingClientRect(), px = c && r ? hourPx(c, r) : HOUR;
+    onCreate({ from: day, to: day, startTime: fromMin(lo), endTime: fromMin(hi), anchor: r ? new DOMRect(r.left, r.top + ((lo - h0 * 60) / 60) * px, r.width, ((hi - lo) / 60) * px) : null });
   }
   const slot = (x: number, y: number, snap: number, start: boolean): Slot | null => {
     const under = document.elementFromPoint(x, y);
@@ -324,7 +326,7 @@ function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit
     const el = start ? under?.closest<HTMLElement>('.wk-col') : dragDay.current ? col(dragDay.current) : null;
     if (!el || !ref.current?.contains(el)) return null;
     const r = el.getBoundingClientRect();
-    const min = h0 * 60 + Math.round((((y - r.top) / HOUR) * 60) / snap) * snap;
+    const min = h0 * 60 + Math.round((((y - r.top) / hourPx(el, r)) * 60) / snap) * snap;
     if (start) dragDay.current = el.dataset.day!;
     return { day: el.dataset.day!, min: Math.max(h0 * 60, Math.min(h1 * 60, min)) };
   };
@@ -368,7 +370,7 @@ function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit
             onClick={(x) => {
               if (!canBook || performance.now() - dragged.current < 60) return;
               const r = x.currentTarget.getBoundingClientRect();
-              const lo = Math.min(h1 * 60 - 60, h0 * 60 + Math.floor((((x.clientY - r.top) / HOUR) * 60) / 30) * 30); // the half hour that was tapped
+              const lo = Math.min(h1 * 60 - 60, h0 * 60 + Math.floor((((x.clientY - r.top) / hourPx(x.currentTarget, r)) * 60) / 30) * 30); // the half hour that was tapped
               tap(`c${d}`, () => create(d, lo, Math.min(h1 * 60, lo + 120)));
             }}>
             {lanes(timed.filter((e) => onDay(e, d))).map(({ e, start, end, lane, of }) => (
