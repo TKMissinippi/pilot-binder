@@ -93,6 +93,13 @@ export function Rotations() {
   const todo = tasks.filter((t) => t.c.state === 'missing' || t.c.state === 'late');
   const shown = filter === 'todo' ? todo : filter === 'booked' ? tasks.filter((t) => t.c.state === 'booked' || t.c.state === 'not_needed') : tasks;
 
+  /** Prints the month on its own: the schedule, the legend, every flight with its details, and the rest check. */
+  function printSchedule() {
+    document.body.classList.add('print-rot');
+    const after = () => { document.body.classList.remove('print-rot'); window.removeEventListener('afterprint', after); };
+    window.addEventListener('afterprint', after);
+    window.print();
+  }
   function done(msg: string) { setFlash(msg); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
   if (!data) return <><h1>Rotations</h1><Loading error={d.error} /></>;
   const m = data.month;
@@ -105,6 +112,7 @@ export function Rotations() {
         </Help></div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
+          {data.sheet && <button className="btn" onClick={printSchedule} data-testid="rot-print">Print</button>}
           {data.sheet && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Crew travel</button>}
           {data.months.length > 0 && <button className="btn" onClick={() => setModal('itinerary')} data-testid="rot-itinerary">Upload itinerary</button>}
           <button className="btn primary" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
@@ -190,6 +198,7 @@ export function Rotations() {
           )}
         </>
       )}
+      {data.sheet && <PrintSheet data={data} tasks={tasks} />}
       {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done}
         onDay={() => { const person = data.people.find((p) => p.id === open.r.personId); const day = open.c.needBy; if (person && day >= data.first && day <= data.last) { setOpen(null); setView('schedule'); setDayOpen({ person, day, code: data.days.find((x) => x.personId === person.id && x.day === day)?.code ?? null }); } }} />}
       {modal === 'import' && <ImportForm onClose={() => setModal(null)} onDone={(msg, mo) => { setMonth(mo); done(msg); }} />}
@@ -283,6 +292,91 @@ function RestCheck({ data, onShow }: { data: Data; onShow: (f: Finding) => void 
 
 /** The month as the spreadsheet shows it, with a plane on each travel day: green booked, red to book. The days off
  *  before and after each rotation are hatched grey; work on one of them is outlined red. */
+/**
+ * What Print prints (hidden on screen): the month's schedule as on the spreadsheet, the legend, every flight in and
+ * home with its flights, times and confirmation, and the rest check. Landscape, colours kept (styles.css, print-rot).
+ */
+function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
+  const days: string[] = [];
+  for (let x = data.first; x <= data.last; x = addDays(x, 1)) days.push(x);
+  const code = new Map(data.days.map((x) => [`${x.personId}|${x.day}`, x.code]));
+  const codes = new Map(data.settings.codes.map((c) => [c.code, c]));
+  const people = new Map(data.people.map((p) => [p.id, p]));
+  const prot = new Set(data.rest.protected.map((x) => `${x.personId}|${x.day}`));
+  const travel = new Map<string, Task>();
+  for (const r of data.rotations) if (r.booksFlights) for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) if (c.state !== 'not_ours' && c.state !== 'unknown') travel.set(`${r.personId}|${c.needBy}`, { r, kind, c });
+  const leg = (l: Leg) => `${l.flight} ${l.from}–${l.to} ${dayText(l.date)}${l.departs ? ` ${clock(l.departs)}` : ''}${l.arrives ? ` → ${clock(l.arrives)}` : ''}`;
+  const printed = new Date().toLocaleString('en-CA', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return (
+    <div className="rot-print" data-testid="rot-print-sheet">
+      <div className="rot-print-head"><b>Pilot schedule, {monthName(data.month)}</b><span>{data.sheet?.file ? `From ${data.sheet.file}. ` : ''}Printed {printed}</span></div>
+      <table className="rot-print-grid">
+        <thead><tr><th className="nm" />{days.map((x) => <th key={x}>{DOW[new Date(`${x}T12:00:00Z`).getUTCDay()][0]}<br />{Number(x.slice(8))}</th>)}</tr></thead>
+        <tbody>
+          {(data.sheet?.groups ?? []).map((g) => [
+            g.name ? <tr key={`g-${g.name}`} className="grp"><th className="nm" colSpan={days.length + 1}>{g.name}</th></tr> : null,
+            ...g.people.map((id) => {
+              const p = people.get(id);
+              if (!p) return null;
+              return (
+                <tr key={`${g.name}-${id}`}>
+                  <th className="nm">{p.name}{p.homeAirport ? <span className="base"> {p.homeAirport}</span> : null}</th>
+                  {days.map((x) => {
+                    const c = code.get(`${id}|${x}`) ?? null;
+                    const k = c ? codes.get(c) : undefined;
+                    const t = travel.get(`${id}|${x}`);
+                    const off = !c || k?.kind === 'off';
+                    return (
+                      <td key={x} className={!c && prot.has(`${id}|${x}`) ? 'prot' : undefined} style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}>
+                        {t && off ? <span className={`tv ${t.c.state}`}>{t.c.state === 'not_needed' ? 'No flight' : `✈${t.kind === 'in' ? 'In' : 'Home'}`}</span> : c ?? ''}
+                        {t && !off ? <span className={`tv ${t.c.state}`}>✈</span> : null}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            }),
+          ])}
+        </tbody>
+      </table>
+      <div className="rot-print-key">
+        {codeGroups(data.settings.codes).map((g) => (
+          <span key={g.title}><b>{g.title}:</b> {g.codes.map((c) => <span key={c.code} className="kc"><i style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</i> {c.label}</span>)}</span>
+        ))}
+        <span><b>Marks:</b> <span className="kc"><i className="prot">&nbsp;&nbsp;&nbsp;</i> Protected day off</span> <span className="kc"><i className="tv missing">✈</i> Flight to book</span> <span className="kc"><i className="tv booked">✈</i> Booked</span> <span className="kc"><i className="tv not_needed">No flight</i> Flight not needed</span> <span className="kc"><i className="tv late">✈</i> Check</span></span>
+      </div>
+      <h3>Flights, {monthName(data.month)}</h3>
+      {tasks.length ? (
+        <table className="rot-print-list">
+          <thead><tr><th>Needed by</th><th>Who</th><th>Way</th><th>Rotation</th><th>Status</th><th>Flights</th><th>Confirmation</th><th>Note</th></tr></thead>
+          <tbody>
+            {tasks.map((t) => {
+              const b = t.c.booking;
+              return (
+                <tr key={`${t.r.personId}-${t.kind}-${t.r.start}`}>
+                  <td>{dayText(t.c.needBy)}</td>
+                  <td><b>{t.r.name}</b></td>
+                  <td>{t.kind === 'in' ? `In${t.r.homeAirport ? `: ${t.r.homeAirport} → ${data.settings.airport}` : ''}` : `Home${t.r.homeAirport ? `: ${data.settings.airport} → ${t.r.homeAirport}` : ''}`}</td>
+                  <td>{t.r.codes.join(', ')} {dayText(t.r.start)} to {dayText(t.r.end)}</td>
+                  <td>{BADGE[t.c.state].text}</td>
+                  <td>{b?.legs.length ? b.legs.map((l, i) => <div key={i}>{leg(l)}</div>) : <span className="muted">{t.c.state === 'missing' ? 'Not booked yet' : ''}</span>}</td>
+                  <td>{b?.confirmation ?? ''}</td>
+                  <td>{b?.note ?? ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : <p>No flights to book this month.</p>}
+      <h3>Rest check</h3>
+      {data.rest.findings.length ? (
+        <ul className="rot-print-rest">{data.rest.findings.map((f) => <li key={`${f.personId}-${f.from}`}><b>{f.name}</b> ({RULE[f.rule].name.toLowerCase()}): {f.says} <span className="muted">{f.ref}</span></li>)}</ul>
+      ) : <p>Nothing to look at: everyone gets their days off.</p>}
+      <p className="muted">Days off only, not hours flown.{data.rest.notes.length ? ` ${data.rest.notes.join(' ')}` : ''}</p>
+    </div>
+  );
+}
+
 function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { personId: number; day: string } | null; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void }) {
   const days: string[] = [];
   for (let x = data.first; x <= data.last; x = addDays(x, 1)) days.push(x);
@@ -324,7 +418,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
                             title={pr && !c ? 'Protected day off' : undefined}
                             onClick={() => (t && off ? onTask(t) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${pr && !c ? ', protected day off' : ''}`}>
                             {t && off ? '' : c ?? ''}{t && (off
-                              ? <span className={`rot-travel ${t.c.state}`} aria-hidden="true">✈<br />{t.kind === 'in' ? 'In' : 'Home'}</span>
+                              ? <span className={`rot-travel ${t.c.state}`} aria-hidden="true">{t.c.state === 'not_needed' ? <>No<br />flight</> : <>✈<br />{t.kind === 'in' ? 'In' : 'Home'}</>}</span>
                               : <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>)}
                           </button>
                         </td>
@@ -345,7 +439,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
         ))}
         <div className="rot-key-row"><b>Marks</b>
           <span><span className="rot-code rot-prot">&nbsp;&nbsp;&nbsp;</span> Protected day off ({data.settings.rest.medevac.days} around a medevac rotation, {data.settings.rest.sked.days} around sked)</span>
-          <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel late key">✈</span> Check</span>
+          <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel not_needed key">No flight</span> Flight not needed</span><span><span className="rot-travel late key">✈</span> Check</span>
         </div>
       </div>
       </details>
