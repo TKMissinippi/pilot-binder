@@ -316,9 +316,43 @@ export function ScheduleEditor({ data, onClose, onSaved }: { data: Data; onClose
           <b className="rot-edit-title">Changing {monthName(data.month)}</b>
           <button className="btn small" onClick={undo} disabled={!at || busy} data-testid="rot-undo" title="Ctrl+Z">↶ Undo</button>
           <button className="btn small" onClick={redo} disabled={at >= steps.length || busy} data-testid="rot-redo" title="Ctrl+Y">↷ Redo</button>
-          <span className="small muted grow" data-testid="rot-edit-count" aria-live="polite">{changes.length ? `${at === 1 ? '1 change' : `${at} changes`}, not saved yet` : 'Nothing changed yet. Nothing is saved until you press Save.'}</span>
+          <button className="rot-impact-line grow" data-testid="rot-effects-open" aria-expanded={detail && list.length > 0} disabled={!list.length} onClick={() => setDetail(!detail)}>
+            <span className="rot-impact-pills" data-testid="rot-effects" aria-live="polite">
+              {list.length > 0 && (!effects ? <span className="small muted">Checking…</span> : (
+                <>
+                  {effects.fresh.length > 0 && <span className="rot-pill bad">{effects.fresh.length === 1 ? `Rest problem: ${effects.fresh[0].name}` : `${effects.fresh.length} rest problems`}</span>}
+                  {effects.adrift.length > 0 && <span className="rot-pill warn">{effects.adrift.length === 1 ? `Flight no longer fits: ${effects.adrift[0].name}` : `${effects.adrift.length} flights no longer fit`}</span>}
+                  {effects.toBook.length > 0 && <span className="rot-pill warn">{effects.toBook.length === 1 ? '1 flight to book' : `${effects.toBook.length} flights to book`}</span>}
+                  {effects.fixed.length > 0 && <span className="rot-pill ok">{effects.fixed.length === 1 ? `Rest problem fixed: ${effects.fixed[0].name}` : `${effects.fixed.length} rest problems fixed`}</span>}
+                  {effects.clear && <span className="rot-pill ok">No problems</span>}
+                </>
+              ))}
+            </span>
+            {list.length > 0 && <span className="rot-impact-more" data-testid="rot-edit-count">{at === 1 ? '1 change' : `${at} changes`} {detail ? '▴' : '▾'}</span>}
+          </button>
           <button className="btn small" onClick={() => (changes.length ? setLeaving(true) : onClose())} disabled={busy} data-testid="rot-edit-cancel">{changes.length ? 'Discard' : 'Done'}</button>
           <button className="btn small primary" onClick={save} disabled={!changes.length || busy} data-testid="rot-edit-save">{busy ? 'Saving…' : 'Save changes'}</button>
+          {detail && list.length > 0 && (
+            <div className="card rot-effects" data-testid="rot-effects-detail">
+              <div className="col">
+                <b className="tiny muted rot-chip-head">Your changes</b>
+                <ol className="rot-steps">{list.slice().reverse().map((s, i) => <li key={list.length - i} value={list.length - i}>{s.label}</li>)}</ol>
+              </div>
+              <div className="col" aria-live="polite">
+                <b className="tiny muted rot-chip-head">What this does</b>
+                {!effects ? <span className="small muted">Checking…</span> : (
+                  <>
+                    {effects.fresh.map((f) => <div key={`n${f.personId}${f.from}`} className="rot-effect bad"><b>{effects.hadOne.has(f.personId) ? 'Still a rest problem' : 'New rest problem'}: {f.name}.</b> {f.title}. {f.fix}.</div>)}
+                    {effects.adrift.map((s) => <div key={`s${s.id}`} className="rot-effect warn"><b>Flight no longer fits: {s.name}.</b> Flight {s.kind === 'in' ? 'in' : 'home'}, {dayText(s.day)}{s.legs[0]?.flight ? ` (${s.legs.map((l) => l.flight).filter(Boolean).join(' + ')})` : ''}. Rebook it.</div>)}
+                    {effects.toBook.length > 0 && <div className="rot-effect warn"><b>Flights to book:</b> {effects.toBook.map(({ t, was }) => `${t.r.name} ${t.kind === 'in' ? 'in by' : 'home'} ${dayText(t.c.needBy)}${was ? ` (was ${dayText(was)})` : ''}`).join('; ')}.</div>}
+                    {effects.fixed.map((f) => <div key={`f${f.personId}${f.from}`} className="rot-effect ok"><b>Fixed: {f.name}.</b> {f.title}.</div>)}
+                    {effects.clear && !effects.fixed.length && <div className="rot-effect ok">No problems.</div>}
+                    {effects.left > 0 && <span className="small muted">{effects.left === 1 ? '1 earlier rest problem remains.' : `${effects.left} earlier rest problems remain.`}</span>}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         {err && <div className="flash err">{err}</div>}
         <div className="rot-palette" role="group" aria-label="Codes">
@@ -328,13 +362,13 @@ export function ScheduleEditor({ data, onClose, onSaved }: { data: Data; onClose
         </div>
         {brush !== undefined ? (
           <div className="row rot-sel-bar painting" data-testid="rot-paint-bar">
-            <span className="grow"><b>Filling in {brush ?? 'empty days'}.</b> Tap a day, or drag across several.</span>
-            <button className="btn small" onClick={() => setBrush(undefined)}>Stop filling in</button>
+            <span className="grow"><b>{brush ? `Filling in ${brush}` : 'Clearing days'}</b></span>
+            <button className="btn small" onClick={() => setBrush(undefined)}>Stop</button>
           </div>
         ) : sel && selPerson ? (
           <div className="row rot-sel-bar" data-testid="rot-sel-bar">
             <span className="rot-sel-what" data-testid="rot-sel-what"><b>{name(bar!.personId)}</b> · {spanText(bar!.from, bar!.to)} · {nDays(between(bar!.from, bar!.to) + 1)}</span>
-            {selEmpty ? <span className="small muted grow">Empty. Tap a code above to fill {sel.from === sel.to ? 'it' : 'these days'} in, or pull the ends for more days.</span> : (
+            {selEmpty ? <span className="small muted grow">Tap a code to fill in.</span> : (
               <>
                 <span className="rot-nudge" role="group" aria-label="Move"><i>Move</i><button className="btn small" aria-label="Move a day earlier" onClick={() => nudge('all', -1)}>◀</button><button className="btn small" aria-label="Move a day later" onClick={() => nudge('all', 1)}>▶</button></span>
                 <span className="rot-nudge" role="group" aria-label="First day"><i>First day</i><button className="btn small" aria-label="Start a day earlier" onClick={() => nudge('a', -1)}>◀</button><button className="btn small" aria-label="Start a day later" onClick={() => nudge('a', 1)}>▶</button></span>
@@ -348,47 +382,9 @@ export function ScheduleEditor({ data, onClose, onSaved }: { data: Data; onClose
           </div>
         ) : (
           <div className="rot-sel-bar rot-how small" data-testid="rot-how">
-            <span><b>Move:</b> tap a rotation, then drag it to other days or onto another pilot.</span>
-            <span><b>Longer or shorter:</b> pull its ends.</span>
-            <span><b>Fill in:</b> tap a code above, then tap or drag across days.</span>
+            <span>Tap a rotation to move it</span><span>Pull its ends to resize</span><span>Tap a code to fill in days</span>
           </div>
         )}
-        <div className="rot-impact" data-testid="rot-effects">
-          <button className="rot-impact-line" aria-expanded={detail && list.length > 0} disabled={!list.length} onClick={() => setDetail(!detail)} data-testid="rot-effects-open">
-            {!list.length ? <span className="small muted">Every change is checked as you go: the rest rules, flights to book, and flights already booked.</span>
-              : !effects ? <span className="small muted">Checking…</span> : (
-                <>
-                  {effects.fresh.length > 0 && <span className="rot-pill bad">{effects.fresh.length === 1 ? `Rest problem: ${effects.fresh[0].name}` : `${effects.fresh.length} rest problems`}</span>}
-                  {effects.adrift.length > 0 && <span className="rot-pill warn">{effects.adrift.length === 1 ? `Booked flight no longer fits: ${effects.adrift[0].name}` : `${effects.adrift.length} booked flights no longer fit`}</span>}
-                  {effects.toBook.length > 0 && <span className="rot-pill warn">{effects.toBook.length === 1 ? '1 flight to book changes' : `${effects.toBook.length} flights to book change`}</span>}
-                  {effects.fixed.length > 0 && <span className="rot-pill ok">{effects.fixed.length === 1 ? `Rest problem fixed: ${effects.fixed[0].name}` : `${effects.fixed.length} rest problems fixed`}</span>}
-                  {effects.clear && <span className="rot-pill ok">No new rest problems, no flights to change</span>}
-                </>
-              )}
-            {list.length > 0 && <span className="rot-impact-more">{detail ? 'Hide details ▴' : 'Details ▾'}</span>}
-          </button>
-          {detail && list.length > 0 && (
-            <div className="card rot-effects" data-testid="rot-effects-detail">
-              <div className="col">
-                <b className="tiny muted rot-chip-head">Your changes</b>
-                <ol className="rot-steps">{list.slice().reverse().map((s, i) => <li key={list.length - i} value={list.length - i}>{s.label}</li>)}</ol>
-              </div>
-              <div className="col" aria-live="polite">
-                <b className="tiny muted rot-chip-head">What this does</b>
-                {!effects ? <span className="small muted">Checking…</span> : (
-                  <>
-                    {effects.fresh.map((f) => <div key={`n${f.personId}${f.from}`} className="rot-effect bad"><b>{effects.hadOne.has(f.personId) ? 'Still a rest problem' : 'New rest problem'}: {f.name}.</b> {f.title}. {f.fix}.</div>)}
-                    {effects.adrift.map((s) => <div key={`s${s.id}`} className="rot-effect warn"><b>Booked flight no longer fits: {s.name}.</b> The flight {s.kind === 'in' ? 'in' : 'home'} booked for the rotation {s.kind === 'in' ? 'starting' : 'ending'} {dayText(s.day)}{s.legs[0]?.flight ? ` (${s.legs.map((l) => l.flight).filter(Boolean).join(' + ')})` : ''} will need changing with the travel agency.</div>)}
-                    {effects.toBook.length > 0 && <div className="rot-effect warn"><b>Flights to book:</b> {effects.toBook.map(({ t, was }) => (was ? `${t.r.name}'s flight ${t.kind === 'in' ? 'in' : 'home'} moves from ${dayText(was)} to ${dayText(t.c.needBy)}` : `${t.r.name} needs a flight ${t.kind === 'in' ? 'in by' : 'home on'} ${dayText(t.c.needBy)}`)).join('; ')}.</div>}
-                    {effects.fixed.map((f) => <div key={`f${f.personId}${f.from}`} className="rot-effect ok"><b>Fixed: {f.name}.</b> {f.title} is no longer a problem.</div>)}
-                    {effects.clear && !effects.fixed.length && <div className="rot-effect ok">No new rest problems, and no flights to change.</div>}
-                    {effects.left > 0 && <span className="small muted">{effects.left === 1 ? '1 rest problem' : `${effects.left} rest problems`} from before {effects.left === 1 ? 'is' : 'are'} still there.</span>}
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
       </div>
 
       <section className="card rot-grid-card">
@@ -440,11 +436,10 @@ export function ScheduleEditor({ data, onClose, onSaved }: { data: Data; onClose
       </section>
 
       {ask && (
-        <Modal title={`${name(ask.toPerson)} already has something on these days`} onClose={() => setAsk(null)}>
+        <Modal title={`${name(ask.toPerson)} is busy these days`} onClose={() => setAsk(null)}>
           <div className="col">
-            <p className="small" style={{ margin: 0 }}>{name(ask.origin.personId)}'s {what(over, ask.origin)}, {spanText(ask.origin.from, ask.origin.to)}. {name(ask.toPerson)} has {what(over, { ...ask.origin, personId: ask.toPerson }, true)} on those days.</p>
-            <button className="btn primary" data-testid="rot-ask-swap" onClick={() => { swap(ask.origin, ask.toPerson); setAsk(null); }}>Swap: they trade these days</button>
-            <button className="btn" data-testid="rot-ask-give" onClick={() => { place(ask.origin, ask.toPerson, ask.origin.from, ask.origin.to); setAsk(null); }}>Give: {name(ask.toPerson)} takes them, and what they had is replaced</button>
+            <button className="btn primary" data-testid="rot-ask-swap" onClick={() => { swap(ask.origin, ask.toPerson); setAsk(null); }}>Swap</button>
+            <button className="btn" data-testid="rot-ask-give" onClick={() => { place(ask.origin, ask.toPerson, ask.origin.from, ask.origin.to); setAsk(null); }}>Give (replaces {name(ask.toPerson)}'s days)</button>
             <button className="btn" onClick={() => setAsk(null)}>Cancel</button>
           </div>
         </Modal>
@@ -456,7 +451,6 @@ export function ScheduleEditor({ data, onClose, onSaved }: { data: Data; onClose
       {leaving && (
         <Modal title={`Discard ${at === 1 ? 'this change' : `these ${at} changes`}?`} onClose={() => setLeaving(false)}>
           <div className="col">
-            <p className="small" style={{ margin: 0 }}>{monthName(data.month)} goes back to how it was saved.</p>
             <div className="row"><button className="btn danger" data-testid="rot-discard" onClick={onClose}>Discard</button><button className="btn" onClick={() => setLeaving(false)}>Keep changing</button></div>
           </div>
         </Modal>
@@ -471,9 +465,8 @@ function WhoWith({ groups, people, codes, sel, person, has, onClose, onSwap, onG
   has: (id: number) => string[]; onClose: () => void; onSwap: (id: number) => void; onGive: (id: number) => void;
 }) {
   return (
-    <Modal title={`${person.name}, ${spanText(sel.from, sel.to)}: who with?`} onClose={onClose}>
+    <Modal title={`${person.name}, ${spanText(sel.from, sel.to)}`} onClose={onClose}>
       <div className="col">
-        <span className="small muted">Swap: the two trade these days. Give: the other person takes them, and {person.name} is left free.</span>
         <div className="rot-who">
           {groups.map((g) => [
             g.name ? <div key={`g-${g.name}`} className="rot-who-group">{g.name}</div> : null,
@@ -483,7 +476,7 @@ function WhoWith({ groups, people, codes, sel, person, has, onClose, onSwap, onG
                 <div key={`${g.name}-${id}`} className="rot-who-row" data-testid="rot-who-row">
                   <span className="grow"><b>{people.get(id)!.name}</b> {theirs.length
                     ? theirs.map((c) => <span key={c} className="rot-code" style={{ background: codes.get(c)?.color ?? '#EEF0F3', color: inkOn(codes.get(c)?.color ?? null), marginLeft: 4 }}>{c}</span>)
-                    : <span className="small muted">free these days</span>}</span>
+                    : <span className="small muted">free</span>}</span>
                   {theirs.length > 0 && <button className="btn small" onClick={() => onSwap(id)}>Swap</button>}
                   <button className="btn small" onClick={() => onGive(id)}>Give</button>
                 </div>

@@ -131,7 +131,7 @@ export function Rotations() {
             <RestCheck data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
           ) : (
             <>
-              {data.sheet && <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn small primary" onClick={() => { setFlash(null); setEditing(true); }} data-testid="rot-edit">Change schedule</button><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button><span className="small muted">Change schedule: move, swap, lengthen or fill in rotations, and see what it does before saving. Or tap one day for a quick change.</span>
+              {data.sheet && <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn small primary" onClick={() => { setFlash(null); setEditing(true); }} data-testid="rot-edit">Change schedule</button><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button>
                 {data.rest.findings.length > 0 && <button className="btn small danger" style={{ marginLeft: 'auto' }} onClick={() => setView('rest')}>{data.rest.findings.length} rest {data.rest.findings.length === 1 ? 'problem' : 'problems'}</button>}</div>}
               <Grid data={data} focus={focus} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
             </>

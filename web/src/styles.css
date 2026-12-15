@@ -1303,9 +1303,15 @@ table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px;
 @media (max-width: 700px) {
   .rot-edit { padding-bottom: 200px; }
   .rot-edit-title { flex-basis: 100%; }
-  .rot-edit-bar [data-testid=rot-edit-count] { flex-basis: 100%; order: 5; }
   .rot-palette { flex-wrap: nowrap; overflow-x: auto; }
   .rot-palette-group { flex-wrap: nowrap; flex: none; }
   .rot-brush { height: 40px; min-width: 48px; font-size: 12px; }
   .rot-sel-bar:not(.rot-how) { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; border-radius: 14px 14px 0 0; border-width: 1px 0 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 24px rgba(15, 34, 51, .18); }
 }
+/* Fewer words: what the changes do sits in the top row, between Undo and Save. */
+.rot-edit-bar { position: relative; }
+.rot-edit-bar .rot-impact-line { width: auto; min-width: 0; border: 0; background: none; padding: 0 4px; min-height: 34px; }
+.rot-impact-pills { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.rot-edit-bar > .rot-effects { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 7; box-shadow: 0 12px 32px rgba(15, 34, 51, .22); max-height: 60vh; overflow-y: auto; }
+.rot-how { justify-content: center; gap: 4px 28px; }
+@media (max-width: 700px) { .rot-edit-bar .rot-impact-line { flex-basis: 100%; order: 5; } }
