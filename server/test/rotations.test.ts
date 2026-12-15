@@ -420,6 +420,26 @@ describe('remembering people from month to month', () => {
       expect(b.rotations.find((r: any) => r.name === 'Parker Shang')).toMatchObject({ homeAirport: 'YYZ', booksFlights: true });
     } finally { await s.close(); }
   });
+  it('keeps the office\'s tags on a person from month to month', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const imp = async (buf: Buffer) => { const p = await a.upload('/api/rotations/import/preview', buf, 's.xlsx'); await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} }); };
+      await imp(await sheet(2027, 4, ['CAPTAINS (B-200 MEDEVAC)', ['Tag Taylor', run(3, 9, 'YTH')]]));
+      const id = (await a.get('/api/rotations?month=2027-04')).body.people[0].id;
+      // Once each, whatever the case; a blank one or a long one is refused.
+      expect((await a.patch(`/api/rotations/people/${id}`, { tags: ['Air Canada only', ' air canada only', 'Window seat'] })).status).toBe(200);
+      expect((await a.patch(`/api/rotations/people/${id}`, { tags: [''] })).status).toBe(400);
+      expect((await a.patch(`/api/rotations/people/${id}`, { tags: ['x'.repeat(41)] })).status).toBe(400);
+      // Changing something else keeps them.
+      await a.patch(`/api/rotations/people/${id}`, { homeAirport: 'YYZ' });
+      await imp(await sheet(2027, 5, ['CAPTAINS (B-200 MEDEVAC)', ['Tag Taylor', run(3, 9, 'YTH')]]));
+      expect((await a.get('/api/rotations?month=2027-05')).body.people[0]).toMatchObject({ name: 'Tag Taylor', homeAirport: 'YYZ', tags: ['Air Canada only', 'Window seat'] });
+      await a.patch(`/api/rotations/people/${id}`, { tags: [] });
+      expect((await a.get('/api/rotations?month=2027-05')).body.people[0].tags).toEqual([]);
+    } finally { await s.close(); }
+  });
 });
 
 describe('training before a rotation', () => {
