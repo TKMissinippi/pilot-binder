@@ -328,7 +328,7 @@ function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
                     const off = !c || k?.kind === 'off';
                     return (
                       <td key={x} className={!c && prot.has(`${id}|${x}`) ? 'prot' : undefined} style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}>
-                        {t && off ? <span className={`tv ${t.c.state}`}>✈{t.kind === 'in' ? 'In' : 'Home'}</span> : c ?? ''}
+                        {t && off ? <span className={`tv ${t.c.state}`}>{t.c.state === 'not_needed' ? 'No flight' : `✈${t.kind === 'in' ? 'In' : 'Home'}`}</span> : c ?? ''}
                         {t && !off ? <span className={`tv ${t.c.state}`}>✈</span> : null}
                       </td>
                     );
@@ -343,7 +343,7 @@ function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
         {codeGroups(data.settings.codes).map((g) => (
           <span key={g.title}><b>{g.title}:</b> {g.codes.map((c) => <span key={c.code} className="kc"><i style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</i> {c.label}</span>)}</span>
         ))}
-        <span><b>Marks:</b> <span className="kc"><i className="prot">&nbsp;&nbsp;&nbsp;</i> Protected day off</span> <span className="kc"><i className="tv missing">✈</i> Flight to book</span> <span className="kc"><i className="tv booked">✈</i> Booked</span> <span className="kc"><i className="tv late">✈</i> Check</span></span>
+        <span><b>Marks:</b> <span className="kc"><i className="prot">&nbsp;&nbsp;&nbsp;</i> Protected day off</span> <span className="kc"><i className="tv missing">✈</i> Flight to book</span> <span className="kc"><i className="tv booked">✈</i> Booked</span> <span className="kc"><i className="tv not_needed">No flight</i> Flight not needed</span> <span className="kc"><i className="tv late">✈</i> Check</span></span>
       </div>
       <h3>Flights, {monthName(data.month)}</h3>
       {tasks.length ? (
@@ -418,7 +418,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
                             title={pr && !c ? 'Protected day off' : undefined}
                             onClick={() => (t && off ? onTask(t) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${pr && !c ? ', protected day off' : ''}`}>
                             {t && off ? '' : c ?? ''}{t && (off
-                              ? <span className={`rot-travel ${t.c.state}`} aria-hidden="true">✈<br />{t.kind === 'in' ? 'In' : 'Home'}</span>
+                              ? <span className={`rot-travel ${t.c.state}`} aria-hidden="true">{t.c.state === 'not_needed' ? <>No<br />flight</> : <>✈<br />{t.kind === 'in' ? 'In' : 'Home'}</>}</span>
                               : <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>)}
                           </button>
                         </td>
@@ -439,7 +439,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
         ))}
         <div className="rot-key-row"><b>Marks</b>
           <span><span className="rot-code rot-prot">&nbsp;&nbsp;&nbsp;</span> Protected day off ({data.settings.rest.medevac.days} around a medevac rotation, {data.settings.rest.sked.days} around sked)</span>
-          <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel late key">✈</span> Check</span>
+          <span><span className="rot-travel missing key">✈ In</span> Flight in to book</span><span><span className="rot-travel missing key">✈ Home</span> Flight home to book</span><span><span className="rot-travel booked key">✈</span> Booked</span><span><span className="rot-travel not_needed key">No flight</span> Flight not needed</span><span><span className="rot-travel late key">✈</span> Check</span>
         </div>
       </div>
       </details>

@@ -965,9 +965,11 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-travel { display: flex; flex-direction: column; align-items: center; justify-content: center; position: absolute; inset: 2px; border-radius: 4px; font-size: 9px; font-weight: 700; line-height: 1.1; border: 1.5px dashed currentColor; }
 .rot-travel.missing { color: var(--bad); background: #FDECEC; }
 .rot-travel.late { color: #9A5B00; background: #FFF4DC; }
-.rot-travel.booked, .rot-travel.not_needed { color: var(--ok); background: #E8F6EE; border-style: solid; }
+.rot-travel.booked { color: var(--ok); background: #E8F6EE; border-style: solid; }
+/* Flight not needed (the person drives, is already here...): grey, and no plane, so it doesn't read as booked. */
+.rot-travel.not_needed { color: #475467; background: #F2F4F7; border-style: solid; border-color: #D0D5DD; font-size: 8px; }
 .rot-travel.key { position: static; display: inline-flex; flex-direction: row; gap: 3px; padding: 1px 6px; font-size: 11px; }
-.rot-plane.missing { color: var(--bad); } .rot-plane.late { color: var(--warn); } .rot-plane.booked, .rot-plane.not_needed { color: var(--ok); }
+.rot-plane.missing { color: var(--bad); } .rot-plane.late { color: var(--warn); } .rot-plane.booked { color: var(--ok); } .rot-plane.not_needed { color: #98A2B3; }
 .rot-key .rot-plane { position: static; }
 .rot-key-box { border-top: 1px solid var(--line); }
 .rot-key-box > summary { padding: 8px 16px; cursor: pointer; color: var(--muted); list-style-position: inside; }
@@ -1217,7 +1219,7 @@ table.rot-print-grid { border-collapse: collapse; width: 100%; table-layout: fix
 .rot-print-grid tr { break-inside: avoid; }
 .rot-print .prot { background: repeating-linear-gradient(135deg, #D5D9DF 0 3px, #EEF0F3 3px 6px); }
 .rot-print .tv { font-size: 6.5px; font-weight: 700; }
-.rot-print .tv.missing { color: #B42318; } .rot-print .tv.late { color: #9A5B00; } .rot-print .tv.booked, .rot-print .tv.not_needed { color: #067647; }
+.rot-print .tv.missing { color: #B42318; } .rot-print .tv.late { color: #9A5B00; } .rot-print .tv.booked { color: #067647; } .rot-print .tv.not_needed { color: #475467; font-weight: 600; }
 .rot-print-grid td[style] .tv { background: #fff; border-radius: 2px; padding: 0 1px; margin-left: 1px; }
 .rot-print-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 5px; font-size: 8px; }
 .rot-print-key .kc { margin-right: 6px; white-space: nowrap; }
@@ -1227,3 +1229,4 @@ table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px;
 .rot-print-list th { color: #475467; font-weight: 600; }
 .rot-print-list tr { break-inside: avoid; }
 .rot-print-rest { margin: 0; padding-left: 14px; font-size: 8.5px; }
+.rot-print-grid td .tv.not_needed { display: block; white-space: normal; font-size: 5.5px; line-height: 1; }
