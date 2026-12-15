@@ -106,11 +106,65 @@ test('fly in a whole group, add someone mid-month and fill their days', async ({
   await page.getByTestId('rot-add-save').click();
   await page.getByRole('button', { name: new RegExp(`^${extra}, .* 20: nothing$`) }).click();
   await page.getByTestId('rot-day-to').selectOption(`${month}-24`);
-  await page.getByRole('button', { name: '550', exact: true }).click();
+  await page.getByRole('button', { name: '550: Citation', exact: true }).click();
   await expect(page.getByRole('button', { name: new RegExp(`^${extra}, .*: 550`) })).toHaveCount(5);
   await page.getByRole('button', { name: 'Flights', exact: true }).click();
   await page.getByRole('button', { name: /^All/ }).click();
   await expect(page.getByTestId('rot-row').filter({ hasText: extra })).toHaveCount(2); // in the jets group, so flown in
+  expect(errors).toEqual([]);
+});
+
+test('rest check: too few days off between rotations is flagged, and every legend code can be picked', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  const month = today(390).slice(0, 7);
+  const tired = uniq('Tired Captain');
+  const rested = uniq('Rested Captain');
+  // One day off between two medevac rotations (3 are needed); the other captain has a week off.
+  // (First officers: the office books no flights for them, so their days carry no flight in or home.)
+  const buf = await schedule(month, ['FIRST OFFICERS (B-200 Medevac)', [tired, 3, 10, 'YTH'], [tired, 12, 16, 'YTH'], [rested, 3, 10, 'JR3'], [rested, 18, 24, 'JR3']]);
+  await page.goto('/rotations');
+  await page.getByTestId('rot-import').click();
+  await page.getByTestId('rot-file').setInputFiles({ name: 'schedule.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf });
+  await page.getByTestId('rot-apply').click();
+  await expect(page.getByText(/Imported .*: 2 people/)).toBeVisible();
+
+  await page.getByTestId('rot-rest-tab').click();
+  const finding = page.getByTestId('rot-finding');
+  await expect(finding).toHaveCount(1);
+  // One line for the problem and its fix, under the person's name; the long explanation stays out of the list.
+  await expect(page.getByTestId('rot-rest-person')).toHaveCount(1);
+  await expect(page.getByTestId('rot-rest-person')).toContainText(tired);
+  await expect(finding).toContainText('Only 1 day off between rotations');
+  await expect(finding).toContainText('Fix: Add 2 more days off');
+  await expect(finding).not.toContainText('Medevac pilots must get');
+  await expect(page.getByTestId('rot-rest')).toContainText('Days off only, not hours flown');
+
+  // Tap it: the whole explanation and the rule. From there, the schedule, with the days too close to the other
+  // rotation marked, and the protected days greyed.
+  await finding.click();
+  const more = page.getByTestId('rot-finding-more');
+  await expect(more).toContainText(`${tired} has only 1 day off between one rotation ending`);
+  await expect(more).toContainText('Medevac pilots must get 3 full days off in a row before and after every rotation');
+  await expect(more).toContainText('Rule: CARs 700.119');
+  await more.getByRole('button', { name: 'Show on the schedule' }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`^${tired}, .*: YTH, on a protected day off$`) })).toHaveCount(4);
+  // 2 before the 3rd, 3 after the 10th, 3 before the 18th, 3 after the 24th.
+  await expect(page.getByRole('button', { name: new RegExp(`^${rested}, .*: nothing, protected day off$`) })).toHaveCount(11);
+  // The key lists every code, used this month or not.
+  await page.getByTestId('rot-key-open').click();
+  await expect(page.getByTestId('rot-key')).toContainText('Protected days off');
+  await expect(page.getByTestId('rot-key')).toContainText('Unavailable');
+  await expect(page.getByTestId('rot-key')).toContainText('Line indoc');
+
+  // Every legend entry can be picked for a day, and extra days extend the rotation: the rested captain works two more.
+  await page.getByRole('button', { name: new RegExp(`^${rested}, .* 11: nothing, protected day off$`) }).click();
+  for (const code of ['OFF: Protected days off', 'UNAV: Unavailable', 'INDOC: Line indoc', 'STBY: Standby between protected days', 'VAC: Vacation / time off'])
+    await expect(page.getByRole('button', { name: code, exact: true })).toBeVisible();
+  await page.getByTestId('rot-day-to').selectOption(`${month}-12`);
+  await page.getByRole('button', { name: 'EXT: Extra days', exact: true }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`^${rested}, .*: EXT$`) })).toHaveCount(2);
+  await page.getByRole('button', { name: rested, exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText(/\w+ \w+ 3 – \w+ \w+ 12/);   // one rotation, the 3rd to the 12th
   expect(errors).toEqual([]);
 });
 

@@ -8,6 +8,7 @@ import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
   loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
+import { auditRest } from '../lib/rotationRest.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
 import { SearchError, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
@@ -37,6 +38,8 @@ export async function rotationRoutes(app: FastifyInstance) {
       // Rotations with a flight in or home this month, or on duty in it.
       rotations: rotations.filter((r) => r.flyIn.needBy <= last && r.flyHome.needBy >= first),
       strays,
+      // Days off under the CARs (lib/rotationRest.ts): what to look at this month, and the protected days to draw.
+      rest: auditRest(db, month, s),
       pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
     };
   });

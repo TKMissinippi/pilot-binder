@@ -969,7 +969,57 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-travel.key { position: static; display: inline-flex; flex-direction: row; gap: 3px; padding: 1px 6px; font-size: 11px; }
 .rot-plane.missing { color: var(--bad); } .rot-plane.late { color: var(--warn); } .rot-plane.booked, .rot-plane.not_needed { color: var(--ok); }
 .rot-key .rot-plane { position: static; }
+.rot-key-box { border-top: 1px solid var(--line); }
+.rot-key-box > summary { padding: 8px 16px; cursor: pointer; color: var(--muted); list-style-position: inside; }
+.rot-key-box[open] > summary { color: var(--ink); }
 .rot-key { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--muted); }
+.rot-key-row { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; align-items: center; }
+.rot-key-row > b { min-width: 190px; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+/* Protected days off: hatched grey, as the office greys them on its spreadsheet. Work on one: outlined red. */
+.rot-prot { background: repeating-linear-gradient(135deg, #D5D9DF 0 4px, #EEF0F3 4px 8px) !important; }
+.rot-grid td.conflict { box-shadow: inset 0 0 0 2px var(--bad); position: relative; }
+.rot-grid td.conflict::after { content: '!'; position: absolute; top: 0; left: 1px; font-size: 9px; font-weight: 800; line-height: 1; color: #fff; background: var(--bad); padding: 1px 3px; border-radius: 0 0 4px 0; pointer-events: none; }
+.rot-conflict-key { background: #fff; color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
+.rot-grid tr.focus .rot-name { background: #FFF6E0; }
+.rot-grid td.focus { outline: 3px solid var(--accent); outline-offset: -1px; position: relative; z-index: 1; }
+.rot-flag { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 4px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }
+.rot-count { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; line-height: 18px; }
+.rot-dir.rot-warn { background: var(--bad-bg); color: var(--bad); font-weight: 800; }
+/* Rest check: one block per person, a line per problem, and a strip of the person's month. */
+.rest-top { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; }
+.rest-list { padding: 0; }
+.rest-person { border-top: 1px solid var(--line); padding: 8px 0 6px; }
+.rest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 4px 16px; }
+.rest-axis { padding-top: 10px; padding-bottom: 6px; }
+.rest-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rest-strip { display: flex; gap: 1px; width: 403px; max-width: 100%; flex: none; }
+.rest-strip i, .rest-legend i { flex: 1; height: 14px; border-radius: 2px; font-style: normal; }
+.rest-axis .rest-strip i { height: auto; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: visible; width: 0; }
+.rest-strip .w, .rest-legend .w { background: #8A96A8; }
+.rest-strip .o, .rest-legend .o { background: var(--soft); }
+.rest-strip .o.bad, .rest-legend .o.bad { background: var(--bad-bg); box-shadow: inset 0 0 0 1.5px var(--bad); }
+.rest-strip .w.bad, .rest-legend .w.bad { background: var(--bad); }
+.rest-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; min-height: 44px; padding: 6px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--ink); }
+.rest-item:hover, .rest-item[aria-expanded=true] { background: #F8F9FB; }
+.rest-item .chev { color: var(--muted); font-size: 16px; width: 16px; text-align: center; }
+.rest-when { margin-left: 6px; white-space: nowrap; }
+.rest-fix { color: var(--ok); }
+.rest-more { margin: 0 16px 8px 50px; padding: 10px 14px; border-left: 3px solid var(--bad); border-radius: 0 8px 8px 0; background: #F8F9FB; }
+.rest-more p { margin: 0 0 10px; max-width: 80ch; line-height: 1.45; }
+.rest-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.rest-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.rest-legend i { flex: none; width: 12px; height: 12px; display: inline-block; }
+@media (max-width: 760px) {
+  .rest-strip { width: 100%; }
+  .rest-axis > .grow { flex-basis: 100%; }
+  .rest-item .grow { flex-basis: calc(100% - 70px); }
+  .rest-fix { order: 3; flex-basis: 100%; padding-left: 34px; }
+  .rest-more { margin-left: 16px; }
+}
+.rot-rest-rule { gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.rot-rest-rule > b { width: 110px; padding-bottom: 10px; }
+.rot-rest-rule .field { width: 150px; }
+.rot-chip-head { text-transform: uppercase; letter-spacing: .03em; font-weight: 600; }
 .rot-need { line-height: 1.6; }
 .rot-leg { display: grid; grid-template-columns: 1.2fr .7fr .7fr 1.3fr 1fr 1fr auto; gap: 6px; align-items: end; }
 .rot-leg .field { min-width: 0; }
@@ -980,6 +1030,7 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
 .rot-codes-edit { display: flex; flex-direction: column; gap: 6px; }
 .rot-code-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .rot-code-row input:not([type=color]) { min-height: 36px; padding: 4px 8px; border: 1px solid #C9CFD8; border-radius: 6px; }
+.rot-code-row input.grow { flex: 1 1 100px; min-width: 100px; }
 .rot-code-row input[type=color] { width: 36px; height: 36px; padding: 2px; border: 1px solid #C9CFD8; border-radius: 6px; background: #fff; }
 .btn.disabled { opacity: .5; pointer-events: none; }
 @media (max-width: 640px) {
