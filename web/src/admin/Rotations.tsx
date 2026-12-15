@@ -20,7 +20,7 @@ interface Booking { id: number; personId: number; kind: 'in' | 'home'; day: stri
 type State = 'booked' | 'late' | 'not_needed' | 'missing' | 'unknown' | 'not_ours';
 interface Check { state: State; needBy: string; says: string; booking: Booking | null }
 interface Rotation { personId: number; name: string; pilotId: number | null; group: string | null; homeAirport: string | null; booksFlights: boolean; start: string; end: string; codes: string[]; startsBefore: boolean; endsAfter: boolean; flyIn: Check; flyHome: Check }
-interface Person { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null }
+interface Person { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null; tags: string[] }
 interface Data {
   month: string; months: string[]; today: string; first: string; last: string;
   sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
@@ -53,6 +53,12 @@ function codeGroups(codes: Code[]): { title: string; codes: Code[] }[] {
     { title: 'Days off', codes: all.filter((c) => c.kind === 'off') },
     { title: 'Other work', codes: all.filter((c) => c.kind === 'other') },
   ].filter((g) => g.codes.length);
+}
+
+/** The office's own tags on a person (Air Canada only...), to remember when booking. */
+function Tags({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
+  return <span className="rot-tags">{tags.map((t) => <span key={t} className="rot-tag">{t}</span>)}</span>;
 }
 
 const BADGE: Record<State, { text: string; cls: string }> = {
@@ -174,7 +180,7 @@ export function Rotations() {
                         <button className="rot-row" onClick={() => setOpen(t)} data-testid="rot-row">
                           <span className="rot-dir" aria-hidden="true">{t.kind === 'in' ? '↘' : '↗'}</span>
                           <span className="grow">
-                            <b>{t.r.name}</b>{t.r.homeAirport && <span className="rot-base">{t.r.homeAirport}</span>} <span className="small muted">{t.kind === 'in' ? 'in' : 'home'}{t.r.homeAirport ? ` · ${t.kind === 'in' ? `${t.r.homeAirport} → ${data.settings.airport}` : `${data.settings.airport} → ${t.r.homeAirport}`}` : ''}</span>
+                            <b>{t.r.name}</b>{t.r.homeAirport && <span className="rot-base">{t.r.homeAirport}</span>}<Tags tags={data.people.find((p) => p.id === t.r.personId)?.tags} /> <span className="small muted">{t.kind === 'in' ? 'in' : 'home'}{t.r.homeAirport ? ` · ${t.kind === 'in' ? `${t.r.homeAirport} → ${data.settings.airport}` : `${data.settings.airport} → ${t.r.homeAirport}`}` : ''}</span>
                             <span className="small muted rot-says">{t.c.says}</span>
                           </span>
                           <CodeChips codes={t.r.codes} all={data.settings.codes} />
@@ -320,7 +326,7 @@ function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
               if (!p) return null;
               return (
                 <tr key={`${g.name}-${id}`}>
-                  <th className="nm">{p.name}{p.homeAirport ? <span className="base"> {p.homeAirport}</span> : null}</th>
+                  <th className="nm">{p.name}{p.homeAirport ? <span className="base"> {p.homeAirport}</span> : null}{p.tags.length ? <span className="base"> · {p.tags.join(', ')}</span> : null}</th>
                   {days.map((x) => {
                     const c = code.get(`${id}|${x}`) ?? null;
                     const k = c ? codes.get(c) : undefined;
@@ -355,7 +361,7 @@ function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
               return (
                 <tr key={`${t.r.personId}-${t.kind}-${t.r.start}`}>
                   <td>{dayText(t.c.needBy)}</td>
-                  <td><b>{t.r.name}</b></td>
+                  <td><b>{t.r.name}</b>{(people.get(t.r.personId)?.tags.length ?? 0) > 0 && <div className="muted">{people.get(t.r.personId)!.tags.join(', ')}</div>}</td>
                   <td>{t.kind === 'in' ? `In${t.r.homeAirport ? `: ${t.r.homeAirport} → ${data.settings.airport}` : ''}` : `Home${t.r.homeAirport ? `: ${data.settings.airport} → ${t.r.homeAirport}` : ''}`}</td>
                   <td>{t.r.codes.join(', ')} {dayText(t.r.start)} to {dayText(t.r.end)}</td>
                   <td>{BADGE[t.c.state].text}</td>
@@ -404,7 +410,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
                 if (!p) return null;
                 return (
                   <tr key={`${g.name}-${id}`} className={focus?.personId === id ? 'focus' : undefined}>
-                    <th className="rot-name">{flagged.has(id) && <span className="rot-flag" title="Rest check: see the days outlined in red" aria-label="Rest problem">!</span>}<button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}{p.homeAirport && <span className="rot-base" title={`Flies from ${p.homeAirport}`}>{p.homeAirport}</span>}</th>
+                    <th className="rot-name">{flagged.has(id) && <span className="rot-flag" title="Rest check: see the days outlined in red" aria-label="Rest problem">!</span>}<button className="btn link" onClick={() => onPerson(p)}>{p.name}</button>{p.booksFlights && <span title="The office books this person's flights" aria-label="Flights booked by the office"> ✈</span>}{p.homeAirport && <span className="rot-base" title={`Flies from ${p.homeAirport}`}>{p.homeAirport}</span>}<Tags tags={p.tags} /></th>
                     {days.map((x) => {
                       const c = code.get(`${id}|${x}`) ?? null;
                       const k = c ? codes.get(c) : undefined;
@@ -455,6 +461,7 @@ function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Data; task
   const from = kind === 'in' ? home : s.airport;
   const to = kind === 'in' ? s.airport : home;
   const day = c.needBy;
+  const tags = data.people.find((p) => p.id === r.personId)?.tags ?? [];
   const blank = (): Leg => ({ flight: '', from, to, date: day, departs: null, arrives: null });
   const [status, setStatus] = useState<'booked' | 'not_needed'>(existing?.status ?? 'booked');
   const [legs, setLegs] = useState<Leg[]>(existing?.legs.length ? existing.legs : [blank()]);
@@ -498,6 +505,7 @@ function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Data; task
             ? <>Rotation starts <b>{dayText(r.start)} at 00:00</b>. Land in {s.airport} by <b>{clock(s.arriveBy)} {dayText(day)}</b>.</>
             : <>Rotation ends <b>{dayText(r.end)}</b>. Fly home <b>{dayText(day)}</b> or after.</>}
         </div>
+        {tags.length > 0 && <div className="row small" style={{ gap: 6 }} data-testid="rot-booking-tags"><b>Remember:</b><Tags tags={tags} /></div>}
         {c.state !== 'missing' && <div className={`flash ${c.state === 'late' ? 'warn' : 'ok'}`} style={{ padding: '8px 12px' }}>{c.says}</div>}
         {err && <div className="flash err">{err}</div>}
         <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
@@ -684,8 +692,13 @@ function PersonForm({ data, person, onClose, onSaved }: { data: Data; person: Pe
   const [home, setHome] = useState(person.homeAirport ?? '');
   const [books, setBooks] = useState(person.booksFlights);
   const [pilotId, setPilotId] = useState<number | null>(person.pilotId);
+  const [tags, setTags] = useState<string[]>(person.tags);
+  const [tag, setTag] = useState('');
   const { busy, err, run } = useAction();
   const rots = data.rotations.filter((r) => r.personId === person.id);
+  // Tags already used on someone, to pick from instead of typing them again.
+  const used = [...new Set(data.people.flatMap((p) => p.tags))].filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase())).sort();
+  const add = (t: string) => { const v = t.trim().slice(0, 40); if (v && !tags.some((x) => x.toLowerCase() === v.toLowerCase())) setTags([...tags, v]); setTag(''); };
   return (
     <Modal title={person.name} onClose={onClose}>
       <div className="col">
@@ -695,8 +708,17 @@ function PersonForm({ data, person, onClose, onSaved }: { data: Data; person: Pe
         <label className="field" style={{ width: 160 }}><span>Flies from</span><input value={home} maxLength={3} placeholder="YYZ" onChange={(e) => setHome(e.target.value.toUpperCase())} /></label>
         <label className="field"><span>Person in PTR</span><select value={pilotId ?? ''} onChange={(e) => setPilotId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">Not in PTR</option>{data.pilots.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <div className="col" style={{ gap: 6 }}>
+          <span className="field-label small"><b>Tags</b> <span className="muted">Notes to remember when booking, like "Air Canada only"</span></span>
+          {tags.length > 0 && <div className="chips">{tags.map((t) => <button key={t} className="chip on" onClick={() => setTags(tags.filter((x) => x !== t))} aria-label={`Remove the tag ${t}`}>{t} ✕</button>)}</div>}
+          <div className="row" style={{ gap: 6 }}>
+            <input value={tag} maxLength={40} placeholder="New tag" onChange={(e) => setTag(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(tag); } }} data-testid="rot-tag-input" style={{ flex: 1 }} />
+            <button className="btn small" disabled={!tag.trim() || tags.length >= 12} onClick={() => add(tag)} data-testid="rot-tag-add">Add</button>
+          </div>
+          {used.length > 0 && <div className="chips">{used.map((t) => <button key={t} className="chip" disabled={tags.length >= 12} onClick={() => add(t)}>+ {t}</button>)}</div>}
+        </div>
         {rots.length > 0 && <div className="small"><b>Rotations</b>{rots.map((r) => <div key={r.start}>{dayText(r.start)} – {dayText(r.end)} <CodeChips codes={r.codes} all={data.settings.codes} /></div>)}</div>}
-        <div className="row"><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.patch(`/rotations/people/${person.id}`, { homeAirport: home, booksFlights: books, pilotId }))) onSaved(`Saved: ${person.name}.`); }}>Save</button><button className="btn" onClick={onClose}>Cancel</button>
+        <div className="row"><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.patch(`/rotations/people/${person.id}`, { homeAirport: home, booksFlights: books, pilotId, tags }))) onSaved(`Saved: ${person.name}.`); }}>Save</button><button className="btn" onClick={onClose}>Cancel</button>
           {data.sheet?.groups.some((g) => g.people.includes(person.id)) && <button className="btn danger" style={{ marginLeft: 'auto' }} disabled={busy} onClick={async () => { if (await run(() => api.del(`/rotations/months/${data.month}/people/${person.id}`))) onSaved(`${person.name} taken off ${monthName(data.month)}.`); }}>Take off {monthName(data.month)}</button>}</div>
       </div>
     </Modal>
