@@ -439,6 +439,27 @@ describe('training before a rotation', () => {
   });
 });
 
+describe('reading the travel agency\'s trip PDF', () => {
+  // The text of Corporate Traveller's "Trip to" PDF as it comes out (made-up traveller and numbers).
+  const trip = [
+    '19 DEC 2026 02 JAN 2027 TRIP TO VANCOUVER BC, CANADA', 'PREPARED FOR Corporate Traveller', 'FICTIONAL/SAM', 'RESERVATION CODE TRIPXX',
+    'AIRLINE RESERVATION CODE ABC123 (AC)', 'DEPARTURE: SATURDAY 19 DEC Please verify flight times prior to', 'departure',
+    'AIR CANADA YWG YVR Aircraft:', 'AIRBUS INDUSTRIE', 'AC 293 WINNIPEG MB, VANCOUVER BC, CANADA', 'A320 JET', 'Duration: Distance (in 1163',
+    '3hr(s) 20min(s) Departing At: Arriving At: Miles):', '6:40am 8:00am Meals:', 'Status: Confirmed',
+    'DEPARTURE: SATURDAY 02 JAN Please verify flight times prior to', 'WESTJET YVR YWG Aircraft:', 'WS 102 VANCOUVER BC, WINNIPEG MB',
+    'Departing At: Arriving At:', '1:15pm 6:05pm', 'OTHER: TUESDAY 15 JUN', 'OTHER EWR', 'NEWARK, NJ', 'Status:', 'Confirmed',
+  ].join('\n');
+  it('reads each flight, the traveller and the reservation code, into the new year', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const r = parseItinerary(trip, '2026-12-15');
+    expect([r.passenger, r.reference]).toEqual(['Sam Fictional', 'TRIPXX']);
+    expect(r.legs).toEqual([
+      { flight: 'AC 293', from: 'YWG', to: 'YVR', date: '2026-12-19', departs: '06:40', arrives: '08:00' },
+      { flight: 'WS 102', from: 'YVR', to: 'YWG', date: '2027-01-02', departs: '13:15', arrives: '18:05' },
+    ]);
+  });
+});
+
 describe('reading a Melon PDF itinerary', () => {
   // The text of Melon's PDF as it comes out (made-up traveller and numbers): the leaving and arriving columns of
   // each flight are interleaved, and the second flight's arrival time comes before its departure.
