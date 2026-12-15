@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Rotations: print the month (Taiyo, 15 December).** A **Print** button at the top of Rotations prints the month on landscape pages: the schedule in its colours with the grey protected days and the flight marks, the legend, every flight in and home (who, the rotation, the status, and once booked the flight numbers, times and confirmation), and the rest check. Choose "Save as PDF" in the print window for a PDF.
 - **Rotations: the rest check flags only what the CARs actually say (Taiyo, 15 December).** It used to flag any work (training, a PPC, line indoc) on the grey protected days next to a rotation as a CARs problem. The CARs set no days off before or after a rotation: they ask for a run of days off every so often (medevac 3 days off in a row in every 17 days, CARs 700.119(1)(b); sked 5 in every 21, 700.29). So a short run of training next to a rotation is no longer flagged, and the red "!" on work on a grey day is gone; the grey days still show, as the office's planning. Training still counts as work, simulator included, because the CARs count any task the company assigns, training included, as duty (Transport Canada AC 700-047). So a long run is still flagged when it is too long, training or not: for example 4 days of sim and a PPC, 2 days off, then a 13-day rotation is 19 days without 3 days off in a row.
 
 ## 0.5.0 (15 December 2026)

@@ -1196,3 +1196,34 @@ table.rot-grid { border-collapse: collapse; font-size: 11px; width: 100%; }
   .field .stepper input { width: 136px; padding: 4px; }
   .timepick .chips { gap: 5px; } .timepick .chip { padding: 0 8px; }
 }
+/* Rotations, Print (Rotations.tsx PrintSheet): only the month's sheet, landscape, with its colours. */
+.rot-print { display: none; }
+@media print {
+  body.print-rot .main > *:not(.rot-print), body.print-rot .nav { display: none !important; }
+  body.print-rot .rot-print { display: block; font-size: 9px; color: #121A24; }
+  body.print-rot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html:has(body.print-rot), body.print-rot, body.print-rot .shell, body.print-rot .main { background: #fff !important; }
+}
+.rot-print-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.rot-print-head b { font-size: 14px; }
+.rot-print h3 { font-size: 12px; margin: 10px 0 4px; break-after: avoid; }
+.rot-print .muted { color: #667085; }
+table.rot-print-grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rot-print-grid th, .rot-print-grid td { border: 0.5px solid #C9CFD8; padding: 0; text-align: center; font-size: 7px; font-weight: 700; height: 13px; overflow: hidden; white-space: nowrap; }
+.rot-print-grid thead th { font-weight: 600; color: #475467; height: auto; padding: 1px 0; }
+.rot-print-grid .nm { width: 118px; text-align: left; padding: 0 3px; font-size: 8px; font-weight: 600; }
+.rot-print-grid .nm .base { font-weight: 400; color: #667085; font-size: 7px; }
+.rot-print-grid tr.grp th { background: #EEF0F3; color: #475467; font-size: 7px; text-transform: uppercase; padding: 1px 3px; }
+.rot-print-grid tr { break-inside: avoid; }
+.rot-print .prot { background: repeating-linear-gradient(135deg, #D5D9DF 0 3px, #EEF0F3 3px 6px); }
+.rot-print .tv { font-size: 6.5px; font-weight: 700; }
+.rot-print .tv.missing { color: #B42318; } .rot-print .tv.late { color: #9A5B00; } .rot-print .tv.booked, .rot-print .tv.not_needed { color: #067647; }
+.rot-print-grid td[style] .tv { background: #fff; border-radius: 2px; padding: 0 1px; margin-left: 1px; }
+.rot-print-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 5px; font-size: 8px; }
+.rot-print-key .kc { margin-right: 6px; white-space: nowrap; }
+.rot-print-key i { font-style: normal; display: inline-block; padding: 0 3px; border-radius: 2px; font-size: 7px; font-weight: 700; border: 0.5px solid rgba(0,0,0,.15); }
+table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px; }
+.rot-print-list th, .rot-print-list td { border-bottom: 0.5px solid #D0D5DD; padding: 2px 4px; text-align: left; vertical-align: top; }
+.rot-print-list th { color: #475467; font-weight: 600; }
+.rot-print-list tr { break-inside: avoid; }
+.rot-print-rest { margin: 0; padding-left: 14px; font-size: 8.5px; }

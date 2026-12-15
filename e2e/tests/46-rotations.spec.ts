@@ -166,6 +166,15 @@ test('rest check: too long without days off is flagged, and every legend code ca
   await expect(page.getByRole('button', { name: new RegExp(`^${rested}, .*: EXT$`) })).toHaveCount(2);
   await page.getByRole('button', { name: rested, exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText(/\w+ \w+ 3 – \w+ \w+ 12/);   // one rotation, the 3rd to the 12th
+  await page.keyboard.press('Escape');
+  // Print: the sheet it prints has the schedule, the legend, the flights and the rest check.
+  await expect(page.getByTestId('rot-print')).toBeVisible();
+  const sheet = page.getByTestId('rot-print-sheet');
+  await expect(sheet).toContainText(`Pilot schedule, `);
+  await expect(sheet).toContainText(tired);
+  await expect(sheet).toContainText('Protected day off');
+  await expect(sheet).toContainText('Rest check');
+  await expect(sheet).toContainText('18 days');
   expect(errors).toEqual([]);
 });
 
