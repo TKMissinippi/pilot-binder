@@ -56,8 +56,20 @@ export const RotationSettingsSchema = z.object({
   }).default({ on: true, days: [14, 7, 3, 1], people: null }),
   /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in.
    *  3: days off are their own kind, the legend's colour-only entries have codes, duty codes have a rule set. */
+  /** Who sees each group of the published schedule in the PTR app (Taiyo, 16 Dec: "the schedule depending on the
+   *  tag the employee has"). Keyed by the group's name in lower case; tag ids (jobs, aircraft, positions). A group
+   *  with no tags here is seen by everyone, as before; people on a group always see it. */
+  groupTags: z.record(z.string().max(120), z.array(z.number().int().positive()).max(40)).default({}),
   v: z.number().int().default(1),
 });
+
+/** Whether someone sees a group of the published schedule: they are on it, it is aimed at nobody in particular, or
+ *  they hold one of the tags it is aimed at. */
+export function seesGroup(s: Pick<RotationSettings, 'groupTags'>, group: string, onIt: boolean, tags: Set<number>): boolean {
+  if (onIt) return true;
+  const want = s.groupTags[group.trim().toLowerCase()] ?? [];
+  return want.length === 0 || want.some((t) => tags.has(t));
+}
 export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
 
 // The legend of the December 2026 schedule. Three of its entries are a cell colour with no code in the spreadsheet

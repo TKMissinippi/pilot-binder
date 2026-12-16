@@ -4,7 +4,7 @@ export type Kind = 'duty' | 'extends' | 'off' | 'other';
 export type RuleSet = 'medevac' | 'sked';
 export interface Code { code: string; label: string; kind: Kind; color: string | null; rules: RuleSet | null }
 export interface RestRule { days: number; window: number }
-export interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule>; reminders: Reminders }
+export interface Settings { codes: Code[]; airport: string; arriveBy: string; lookAheadDays: number; flyGroups: string[] | null; rest: Record<RuleSet, RestRule>; reminders: Reminders; groupTags?: Record<string, number[]> }
 /** Server: lib/rotationReminders.ts. people: who is reminded; null is every admin. */
 export interface Reminders { on: boolean; days: number[]; people: number[] | null }
 /** Server: lib/rotationRest.ts. gap: too few days off around a rotation. window: too long without the days off in a row. */
