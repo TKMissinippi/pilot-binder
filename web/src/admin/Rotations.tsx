@@ -80,13 +80,19 @@ export function Rotations() {
   const [focus, setFocus] = useState<{ personId: number; day: string } | null>(null);
   const [filter, setFilter] = useState<'todo' | 'booked' | 'all'>('todo');
   const [open, setOpen] = useState<Task | null>(null);
-  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | 'flyin' | 'addperson' | null>(null);
+  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | 'flyin' | 'addperson' | 'onboard' | null>(null);
   const [personOpen, setPersonOpen] = useState<Person | null>(null);
   const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const { err, run } = useAction();
 
   const data = d.data;
+  // People on this month's schedule who aren't in PTR yet (Add to PTR as pilots).
+  const notInPtr = useMemo(() => {
+    if (!data?.sheet) return 0;
+    const ids = new Set([...data.sheet.groups.flatMap((g) => g.people), ...data.days.map((x) => x.personId)]);
+    return data.people.filter((p) => ids.has(p.id) && p.pilotId == null).length;
+  }, [data]);
   const tasks = useMemo(() => {
     if (!data) return [];
     const out: Task[] = [];
@@ -123,6 +129,7 @@ export function Rotations() {
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
           {data.sheet && <button className="btn" onClick={printSchedule} data-testid="rot-print">Print</button>}
           {data.sheet && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Crew travel</button>}
+          {data.sheet && notInPtr > 0 && <button className="btn" onClick={() => setModal('onboard')} data-testid="rot-onboard">Add to PTR as pilots ({notInPtr})</button>}
           {data.months.length > 0 && <button className="btn" onClick={() => setModal('itinerary')} data-testid="rot-itinerary">Upload itinerary</button>}
           <button className="btn primary" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
         </div>
@@ -214,6 +221,7 @@ export function Rotations() {
       {modal === 'itinerary' && <ItineraryForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'flyin' && <FlyInForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'addperson' && <AddPersonForm data={data} onClose={() => setModal(null)} onSaved={done} />}
+      {modal === 'onboard' && <OnboardForm month={data.month} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'settings' && <SettingsForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {personOpen && <PersonForm data={data} person={personOpen} onClose={() => setPersonOpen(null)} onSaved={done} />}
       {dayOpen && <DayForm data={data} {...dayOpen} onClose={() => setDayOpen(null)} onSaved={done} />}
@@ -850,6 +858,72 @@ function FlyInForm({ data, onClose, onSaved }: { data: Data; onClose: () => void
 }
 
 /** Adds someone to this month mid-month: a person already on an earlier schedule, or a new name. */
+interface OnboardGroup { group: string | null; position: string | null; medevac: boolean; people: { id: number; name: string; match: { pilotId: number; name: string } | null }[] }
+interface OnboardChoice { include: boolean; linkTo: number | null; position: string; medevac: boolean }
+/** Everyone on the month's schedule who isn't in PTR yet, added as pilots with their name and position only: no
+ *  account, email, phone or anything personal (Taiyo, 16 Dec). Someone who may already be in PTR is linked instead. */
+function OnboardForm({ month, onClose, onSaved }: { month: string; onClose: () => void; onSaved: (m: string) => void }) {
+  const d = useLoad(() => api.get<{ positions: string[]; groups: OnboardGroup[] }>(`/rotations/onboard?month=${month}`), [month]);
+  const [pick, setPick] = useState<Record<number, OnboardChoice>>({});
+  const { busy, err, run } = useAction();
+  useEffect(() => {
+    if (!d.data) return;
+    const next: Record<number, OnboardChoice> = {};
+    for (const g of d.data.groups) for (const p of g.people) next[p.id] = { include: true, linkTo: p.match?.pilotId ?? null, position: g.position ?? '', medevac: g.medevac };
+    setPick(next);
+  }, [d.data]);
+  if (!d.data) return <Modal title="Add to PTR as pilots" onClose={onClose}><Loading error={d.error} /></Modal>;
+  const set = (id: number, c: Partial<OnboardChoice>) => setPick((x) => ({ ...x, [id]: { ...x[id], ...c } }));
+  const setGroup = (g: OnboardGroup, c: Partial<OnboardChoice>) => setPick((x) => { const y = { ...x }; for (const p of g.people) if (!y[p.id]?.linkTo) y[p.id] = { ...y[p.id], ...c }; return y; });
+  const chosen = Object.entries(pick).filter(([, c]) => c.include);
+  const missing = chosen.filter(([, c]) => !c.linkTo && !c.position).length;
+  const adding = chosen.filter(([, c]) => !c.linkTo).length;
+  async function save() {
+    const people = chosen.map(([id, c]) => ({ personId: Number(id), linkTo: c.linkTo, position: c.linkTo ? null : c.position, medevac: c.medevac }));
+    const r = await run(() => api.post<{ added: number; linked: number }>('/rotations/onboard', { people }));
+    if (r) onSaved(`Added ${r.added} pilot${r.added === 1 ? '' : 's'} to PTR${r.linked ? `, and linked ${r.linked} already in it` : ''}. Their binders are under Pilots, with no email or personal details.`);
+  }
+  const posSelect = (value: string, onChange: (v: string) => void, label: string) => (
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+      <option value="">Pick a position</option>{d.data!.positions.map((p) => <option key={p} value={p}>{p}</option>)}
+    </select>
+  );
+  return (
+    <Modal title="Add to PTR as pilots" onClose={onClose} wide>
+      <div className="col" data-testid="rot-onboard-form">
+        {err && <div className="flash err">{err}</div>}
+        <span className="small muted">Each person gets a binder in PTR with their name and position only: no sign-in, no email, no phone number and no personal details. Their requirements come from the position, as for any pilot. Add an email later on their binder if they should sign in.</span>
+        {!d.data.groups.length && <p className="muted">Everyone on this month's schedule is already in PTR.</p>}
+        {d.data.groups.map((g) => (
+          <div key={g.group ?? '-'} className="col rot-onboard-group">
+            <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+              <b className="grow">{g.group ?? 'Not in a group'}</b>
+              <span className="small muted">Everyone:</span>
+              {posSelect('', (v) => v && setGroup(g, { position: v }), `Position for everyone in ${g.group ?? 'no group'}`)}
+              <label className="check"><input type="checkbox" checked={g.people.every((p) => pick[p.id]?.medevac)} onChange={(e) => setGroup(g, { medevac: e.target.checked })} /> Medevac</label>
+            </div>
+            {g.people.map((p) => { const c = pick[p.id]; if (!c) return null; return (
+              <div key={p.id} className="row rot-onboard-row" data-testid="rot-onboard-row">
+                <label className="check grow"><input type="checkbox" checked={c.include} onChange={(e) => set(p.id, { include: e.target.checked })} aria-label={`Add ${p.name}`} /> {p.name}</label>
+                {p.match && <div className="seg" role="group" aria-label={`${p.name}: new or already in PTR`}>
+                  <button aria-pressed={c.linkTo != null} onClick={() => set(p.id, { linkTo: p.match!.pilotId })}>Same as {p.match.name}</button>
+                  <button aria-pressed={c.linkTo == null} onClick={() => set(p.id, { linkTo: null })}>New pilot</button>
+                </div>}
+                {c.linkTo == null && <>
+                  {posSelect(c.position, (v) => set(p.id, { position: v }), `Position of ${p.name}`)}
+                  <label className="check"><input type="checkbox" checked={c.medevac} onChange={(e) => set(p.id, { medevac: e.target.checked })} aria-label={`${p.name}: medevac`} /> Medevac</label>
+                </>}
+              </div>
+            ); })}
+          </div>
+        ))}
+        {missing > 0 && <span className="small" style={{ color: 'var(--bad)' }}>Pick a position for {missing} more {missing === 1 ? 'person' : 'people'}.</span>}
+        <div className="row"><button className="btn primary" disabled={busy || !chosen.length || missing > 0} onClick={save} data-testid="rot-onboard-save">{adding ? `Add ${adding} pilot${adding === 1 ? '' : 's'}` : 'Link them'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
 function AddPersonForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
   const inMonth = new Set((data.sheet?.groups ?? []).flatMap((g) => g.people));
   const others = data.people.filter((p) => !inMonth.has(p.id));

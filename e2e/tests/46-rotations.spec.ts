@@ -209,6 +209,28 @@ test('flight reminders: who is reminded and when, under Settings, and sent by ha
   expect(errors).toEqual([]);
 });
 
+test('add the schedule\'s people to PTR as pilots: a name and a position only', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  const month = today(330).slice(0, 7);
+  const captain = uniq('Onboard Captain');
+  const buf = await schedule(month, ['CAPTAINS (B-200 Medevac)', [captain, 6, 18, 'JR3']]);
+  await page.goto('/rotations');
+  await page.getByTestId('rot-import').click();
+  await page.getByTestId('rot-file').setInputFiles({ name: 'schedule.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf });
+  await page.getByTestId('rot-apply').click();
+  await expect(page.getByText(/Imported .*: 1 people/)).toBeVisible();
+  await page.getByTestId('rot-onboard').click();
+  const row = page.getByTestId('rot-onboard-row').filter({ hasText: captain });
+  await expect(row.getByRole('combobox')).toHaveValue('BE20 Captain');
+  await expect(row.getByRole('checkbox', { name: `${captain}: medevac` })).toBeChecked();
+  await page.getByTestId('rot-onboard-save').click();
+  await expect(page.getByText(/Added 1 pilot to PTR/)).toBeVisible();
+  await expect(page.getByTestId('rot-onboard')).toHaveCount(0);
+  await page.goto('/library');
+  await expect(page.getByText(captain)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('a chief pilot has no Rotations page', async ({ browser }) => {
   const { page, api } = await pageAs(browser, CHIEF);
   await page.goto('/');

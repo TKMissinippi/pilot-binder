@@ -1283,3 +1283,5 @@ table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px;
 @media (max-width: 640px) { .bsplit-start { flex-wrap: wrap; } .bsplit-start-text { flex-basis: calc(100% - 44px); } .bsplit-start .btn { margin-left: 40px; } }
 @media (max-width: 900px) { .bsplit-bar { margin: 0 -14px -48px; padding: 10px 14px; } .bsplit-bar .btn.primary { flex: 1 1 100%; order: -1; } .bsplit-keys { display: none; } }
 @media (hover: none) { .bsplit-keys { display: none; } }
+.rot-onboard-group { border-top: 1px solid var(--line, #e4e7ec); padding-top: 8px; gap: 4px; }
+.rot-onboard-row { gap: 10px; align-items: center; flex-wrap: wrap; padding-left: 8px; }
