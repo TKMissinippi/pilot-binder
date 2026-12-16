@@ -7,7 +7,7 @@
 import { DocLink } from '../DocViewer';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Status } from '../api';
-import { fmt, daysText, Loading, StatusBadge, STATUS_LABEL } from '../ui';
+import { fmt, fmtDay, daysText, Loading, StatusBadge, STATUS_LABEL } from '../ui';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 
@@ -212,7 +212,7 @@ function Leaf({ s, book, load, onItem }: { s: Sheet; book: Book; load: (id: numb
 
 function caption(s: Extract<Sheet, { kind: 'page' }>) {
   const d = s.doc;
-  if (!s.item) return [d.section ?? 'No section', d.uploadedAt ? `filed ${fmt(d.uploadedAt.slice(0, 10))}` : '', d.filename].filter(Boolean).join(' · ');
+  if (!s.item) return [d.section ?? 'No section', d.uploadedAt ? `filed ${fmtDay(d.uploadedAt)}` : '', d.filename].filter(Boolean).join(' · ');
   if (d.failed) return [d.template, d.completedOn ? `check of ${fmt(d.completedOn)}` : '', d.voided ? 'voided: filed wrong and replaced' : 'not passed: filed, the expiry did not change'].filter(Boolean).join(' · ');
   return [
     d.version ? `v${d.version}${d.current ? ', current' : ', replaced'}` : '',

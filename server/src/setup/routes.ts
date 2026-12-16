@@ -15,6 +15,7 @@ import { audit } from '../security/audit.js';
 import { getSettings } from '../lib/settings.js';
 import { graphMailer, makeMailer } from '../lib/mailer.js';
 import { SharePointStore } from '../storage/sharepoint.js';
+import { writeAndReadBack } from '../storage/writeTest.js';
 import { appTokenSource, type ClientCreds } from '../security/oauth.js';
 import { loadConfig, type Config, type GraphCredentials } from '../config.js';
 import {
@@ -709,9 +710,8 @@ async function storageWriteTest(store: SharePointStore, waitMs: number): Promise
     try {
       const c = await store.check();
       if (!c.ok) throw new Error(c.detail);
-      const body = Buffer.from(`PTR write test ${new Date().toISOString()}\n`);
-      const r = await store.put({ folder: ['_healthcheck'], filename: 'setup-write-test.txt', data: body, mime: 'text/plain' });
-      if (!(await store.get(r.ref)).equals(body)) return { ok: false, detail: 'SharePoint accepted a test file but gave back something different.' };
+      const r = await writeAndReadBack(store, 'setup-write-test.txt', 'PTR write test');
+      if (!r.ok) return { ok: false, detail: 'SharePoint accepted a test file but gave back something different.' };
       return { ok: true, detail: `Wrote and read back a test file in ${r.remotePath ?? 'the library'}.` };
     } catch (e) {
       const msg = (e as Error).message;

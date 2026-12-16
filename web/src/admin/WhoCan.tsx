@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Role } from '../api';
 import { navigate } from '../router';
-import { fmt, Loading, ROLE_LABEL, todayIso, useLoad } from '../ui';
+import { fmt, fmtDay, Loading, ROLE_LABEL, todayIso, useLoad } from '../ui';
 
 interface Cell { value: string | null; label: string; says: string; from: Role | null }
 interface Person { id: number; name: string; email: string; status: string; accessEndsAt: string | null; lastSignIn: string | null; roles: Role[]; fleets: string[]; active: boolean; can: Record<string, Cell> }
@@ -13,7 +13,7 @@ const NONE = new Set(['none', 'no', 'never']);
 
 function accessText(p: Person) {
   return p.roles.map((r) => (r === 'training_captain' && p.fleets.length ? `${ROLE_LABEL[r]} (${p.fleets.join(', ')})`
-    : r === 'auditor' && p.accessEndsAt ? `${ROLE_LABEL[r]} until ${fmt(p.accessEndsAt.slice(0, 10))}` : ROLE_LABEL[r])).join(', ');
+    : r === 'auditor' && p.accessEndsAt ? `${ROLE_LABEL[r]} until ${fmtDay(p.accessEndsAt)}` : ROLE_LABEL[r])).join(', ');
 }
 
 /** Who can do what: one row per person, one column per access rule, each cell the level their access gives them.

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate, usePath } from '../router';
 import type { Binder, FormTemplate, PilotRow } from '../types';
-import { Loading, errText, fmt, fmtTime, useAction, useLoad } from '../ui';
+import { Loading, errText, fmt, fmtDay, fmtTime, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
 import { CheckForm } from '../admin/CheckForm';
 import { flushOutbox, type Sent } from './outbox';
@@ -123,7 +123,7 @@ export function OfflineForms({ me }: { me: Me }) {
       {mine && v.unlocked && <OutboxList online />}
       {other && <div className="flash err">{other.userName} has forms on this iPad{v.count.total ? `, ${v.count.total} not sent yet. ${other.userName} must sign in here and send first.` : '. Saving yours replaces them.'}</div>}
       {kit && <section className="card off-saved" aria-label="Saved on this iPad">
-        <div><b>Saved on this iPad</b><div className="small muted">{kit.forms === 1 ? '1 form' : `${kit.forms} forms`} for {kit.pilots === 1 ? '1 pilot' : `${kit.pilots} pilots`} · until {fmt(kit.expiresAt.slice(0, 10))}</div></div>
+        <div><b>Saved on this iPad</b><div className="small muted">{kit.forms === 1 ? '1 form' : `${kit.forms} forms`} for {kit.pilots === 1 ? '1 pilot' : `${kit.pilots} pilots`} · until {fmtDay(kit.expiresAt)}</div></div>
         <div className="row">
           {!editing && <button className="btn small" onClick={() => { setEditing(true); setSaved(false); }}>Change</button>}
           <button className="btn small" onClick={() => { setSaved(false); void dropKit(); }}>Remove</button>

@@ -310,7 +310,16 @@ export function restoreBackup(o: { backupDir: string; dataDir: string; key: Buff
   for (const d of m.docs) {
     const dest = d.origin === 'files' ? path.join(o.dataDir, 'files', d.ref) : path.join(o.dataDir, d.origin, `${d.id}.pbe`);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    if (!fs.existsSync(dest)) { fs.copyFileSync(path.join(o.backupDir, d.file), dest); docs++; }
+    // A file already there is kept only if it is this document. After an earlier restore the database hands out
+    // again the ids the replaced data had used, so the file in this place can be another document's: it is moved
+    // aside with the replaced data (never deleted) and the backup's copy is put in its place.
+    if (fs.existsSync(dest)) {
+      if (sha256(fs.readFileSync(dest)) === d.sha256) continue;
+      const kept = path.join(aside, 'replaced-files', d.origin, d.origin === 'files' ? d.ref : `${d.id}.pbe`);
+      fs.mkdirSync(path.dirname(kept), { recursive: true });
+      fs.renameSync(dest, kept);
+    }
+    fs.copyFileSync(path.join(o.backupDir, d.file), dest); docs++;
   }
   // The server's own settings, for IT to compare with the new install (not applied: they hold secrets and paths).
   let settingsFile: string | null = null;

@@ -141,6 +141,7 @@ export function removalCheck(db: DB, p: Person, actorId: number): RemovalCheck |
   if (!archived) return { ...base, archived, archivedAt, onFile, mode: 'wait', availableOn: null, keepsName,
     why: `They have ${what} on file, which Transport Canada audits need. Archive them first: permanent delete opens ${keepMonths / 12 === Math.floor(keepMonths / 12) ? `${keepMonths / 12} years` : `${keepMonths} months`} after that.` };
   const opens = addMonths(archivedAt!, keepMonths);
+  // Both in UTC: the keeping period is counted from the archive timestamp's (UTC) day.
   if (opens > nowIso().slice(0, 10)) return { ...base, archived, archivedAt, onFile, mode: 'wait', availableOn: opens, keepsName,
     why: `They have ${what} on file, which Transport Canada audits need kept. Permanent delete opens on ${fmt(opens)}.` };
   return { ...base, archived, archivedAt, onFile, mode: 'erase', availableOn: null, keepsName,

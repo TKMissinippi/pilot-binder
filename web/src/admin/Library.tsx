@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { PilotRow, SyncChange, TagInfo } from '../types';
-import { fmt, fmtShort, Loading, Modal, useAction, useLoad, Flash, flashNext } from '../ui';
+import { fmt, fmtDay, fmtShort, Loading, Modal, useAction, useLoad, Flash, flashNext } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { isPilotJob, jobsOf, jobTags, plural } from '../tags';
 import { ItemCheck } from './Reports';
@@ -221,7 +221,7 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
                   <span className="muted small"> · {d.item ?? d.section ?? 'Unsorted'}{d.expires_on ? ` · expires ${fmt(d.expires_on)}` : ''}</span></div>
                 <DocLink className="btn small" href={`/api/documents/${d.id}`}>Open</DocLink>
               </div>
-              <div className="small">{d.filename} <span className="muted">· added {fmt(d.created_at.slice(0, 10))}</span></div>
+              <div className="small">{d.filename} <span className="muted">· added {fmtDay(d.created_at)}</span></div>
               {d.snippet && <div className="small muted snippet">{d.snippet}</div>}
             </div>
           ))}
