@@ -54,6 +54,12 @@ export function gradeSpec(f: FormField, grades: string[]): GradeSpec | null {
     if (ok('S') && ok('U') && !ok('1')) return { choices: SU, briefed: false, na: ok('N/A') };
     return null;
   }
+  // A plain box with no rule yet, in a column the form calls Mark, Grade or Rating (not Remarks): graded 1 to 4,
+  // or S and U when it says so. Only a narrow box: a mark, not a comment.
+  if (f.type === 'text' && !f.format && !f.pattern && (f.place?.w ?? 0) <= 60) {
+    const words = `${f.label} ${f.pdfName ?? ''}`;
+    if (/(^|[^a-z])(mark|grade|rating)(s)?([^a-z]|$)/i.test(words)) return { choices: /\bs\s*\/\s*u\b|satisf/i.test(words) ? SU : oneToFour(grades), briefed: false, na: false };
+  }
   const opts = f.options ?? [];
   if (f.type === 'select' && opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.trim().length > 0 && o.trim().length <= 3)) return { choices: opts.map((o) => ({ value: o, num: o })), briefed: false, na: false };
   return null;
@@ -116,11 +122,6 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
   const [width, setWidth] = useState(0);
   const [sheet, setSheet] = useState<string | null>(null);
   const [signing, setSigning] = useState<{ key: string; who: Who; label: string; placed: boolean; w: number; h: number } | null>(null);
-  const [grading, setGrading] = useState(false);
-  // The graded boxes of this step, page by page, as the form lists them.
-  const graded = useMemo(() => fields.filter((f) => (f.step ?? 0) === step && gradeSpec(f, grades))
-    .map((f, i) => ({ f, i })).sort((a, b) => (a.f.place?.page ?? 99) - (b.f.place?.page ?? 99) || a.i - b.i).map((x) => x.f), [fields, step, grades]);
-  const gradedDone = graded.filter((f) => String(data[f.key] ?? '').trim()).length;
   const onChange = (key: string, v: unknown) => onPatch(answerPatch(fields, key, v));
   /** A tap on a signature box: sign in the signing window; a signer who has signed puts the same signature in
    *  their next box with one tap; a tap on a signed box offers to sign again or take it out of that box. */
@@ -182,8 +183,7 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
         <button type="button" className="btn small" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>
           <span aria-hidden="true">{full ? '⤡' : '⤢'} {full ? (narrow ? 'Exit' : 'Exit full screen') : 'Full screen'}</span></button>
         <span className="grow" />
-        {graded.length > 0 && <button type="button" className="btn small fp-grade" disabled={locked} onClick={() => setGrading(true)} aria-label={`Grade: ${gradedDone} of ${graded.length} graded`}>
-          <span aria-hidden="true">Grade <span className="tiny">{gradedDone}/{graded.length}</span></span></button>}
+        <GradeButton fields={fields} step={step} grades={grades} data={data} errors={errors} onPatch={onPatch} disabled={locked} pages={pages} />
         {toolbar}
       </div>
       {full && fullNotice}
@@ -217,7 +217,6 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
           </div>
         );
       })()}
-      {grading && <GradeSheet fields={graded} grades={grades} data={data} errors={errors} pages={pages} onPatch={onPatch} onDone={() => setGrading(false)} />}
       {signing && <SignBox title={signing.label} who={names[signing.who]} current={signing.placed ? sigs[signing.who] ?? null : null} box={signing} onCancel={() => setSigning(null)}
         onRemove={() => { onSigned(signing.who, sigs[signing.who] ?? null, { [signing.key]: false }); setSigning(null); }}
         onUse={(png) => { onSigned(signing.who, png, { [signing.key]: true }); setSigning(null); }} />}
@@ -372,6 +371,25 @@ async function cropInk(dataUrl: string): Promise<string> {
   const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
   o.getContext('2d')!.drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
   return o.toDataURL('image/png');
+}
+
+/** The Grade button, wherever a form is filled in (on the page, as a list, at a later sign-off step): shown when the
+ *  step has grade boxes, with how many are done; it opens the list of them with large buttons. */
+export function GradeButton({ fields, step, grades, data, errors, onPatch, disabled, pages = 1 }: {
+  fields: FormField[]; step: number; grades: string[]; data: Record<string, unknown>; errors?: Map<string, string>;
+  onPatch: (p: Record<string, unknown>) => void; disabled?: boolean; pages?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  // The graded boxes of this step, page by page, as the form lists them.
+  const graded = useMemo(() => fields.filter((f) => (f.step ?? 0) === step && gradeSpec(f, grades))
+    .map((f, i) => ({ f, i })).sort((a, b) => (a.f.place?.page ?? 99) - (b.f.place?.page ?? 99) || a.i - b.i).map((x) => x.f), [fields, step, grades]);
+  if (!graded.length) return null;
+  const done = graded.filter((f) => String(data[f.key] ?? '').trim()).length;
+  return <>
+    <button type="button" className="btn small fp-grade" disabled={disabled} onClick={() => setOpen(true)} aria-label={`Grade: ${done} of ${graded.length} graded`}>
+      <span aria-hidden="true">Grade <span className="tiny">{done}/{graded.length}</span></span></button>
+    {open && <GradeSheet fields={graded} grades={grades} data={data} errors={errors ?? new Map()} pages={pages} onPatch={onPatch} onDone={() => setOpen(false)} />}
+  </>;
 }
 
 /** Every graded box of the form in one list, with large buttons: one tap a grade (tapping it again clears it), and

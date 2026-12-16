@@ -3,7 +3,7 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
-import { FormPage, answerPatch, signedBoxes, type Who } from './FormPage';
+import { FormPage, GradeButton, answerPatch, signedBoxes, type Who } from './FormPage';
 import { checkAnswers, formResult, hasOwnResult, isOffice, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 import { addToOutbox, kitKey, type Kit } from '../offline/vault';
 import { formDraft } from '../offline/drafts';
@@ -353,7 +353,11 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
               <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
             ))}
           </> : <>
-            {tpl.fromPdf && asList && <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => setAsList(false)}>Fill in on the form instead</button>}
+            <div className="row" style={{ gap: 8 }}>
+              {tpl.fromPdf && asList && <button type="button" className="btn link small" onClick={() => setAsList(false)}>Fill in on the form instead</button>}
+              <span className="grow" />
+              <GradeButton fields={tpl.fields} step={0} grades={t.data.grades} data={data} errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} onPatch={patch} disabled={busy} />
+            </div>
             {/* A box the PDF repeats elsewhere (copyOf) is filled in once, in its first place. */}
             {tpl.fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === 0).map((f) => (
               <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />

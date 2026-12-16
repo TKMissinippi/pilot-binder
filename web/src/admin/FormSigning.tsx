@@ -7,7 +7,7 @@ import { fmt, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, FormField } from '../types';
 import { FieldInput, SignaturePad, dateField, resultField, type SignatureHandle } from './CheckForm';
 import { formResult, hasOwnResult } from '../../../server/src/lib/formRules';
-import { answerPatch } from './FormPage';
+import { GradeButton, answerPatch } from './FormPage';
 
 interface Row { id: number; template: string; version: number; pilot: string; pilotId: number; step: number; stepName: string; steps: number; sentBack: string | null; startedAt: string; outside?: boolean }
 interface Sub {
@@ -145,6 +145,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
           return (
             <fieldset key={i} className="col" style={{ gap: 8, border: 0, padding: 0, margin: 0 }} aria-label={`Step ${i + 1}: ${x.name}`}>
               <legend className="small"><b>Step {i + 1}: {x.name}</b> {!editable && <span className="muted">{i < (step ?? sub.steps.length) ? '(signed, locked)' : '(to come)'}</span>}</legend>
+              {editable && <div className="row"><GradeButton fields={fields} step={i} grades={g.data!.grades} data={{ ...all, ...data }} onPatch={(p) => setData((d) => ({ ...d, ...p }))} /></div>}
               {list.map((f) => <FieldInput key={f.key} f={f} grades={g.data!.grades} value={editable ? data[f.key] : all[f.key]} readOnly={!editable} onChange={(v) => setData({ ...data, ...answerPatch(fields, f.key, v) })} />)}
             </fieldset>
           );
