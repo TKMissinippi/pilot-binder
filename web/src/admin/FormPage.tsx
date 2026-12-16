@@ -10,6 +10,11 @@
 // screen with Back and Next, and the page scrolls to keep that box in view. The page can be zoomed with the
 // buttons, or pinched as any web page.
 //
+// Grading: on a form with grade boxes (a grade, a 1 to 4 box, an S or U box, a short choice such as 1 2 3 4), the
+// Grade button opens one list of every graded item with large buttons, one tap each, instead of tapping each small
+// box on the page. Each tap goes on the form at once (and is kept with the draft); Done closes the list. Everything
+// else is filled in on the form itself.
+//
 // Full screen: the page fills the whole screen (and the browser goes full screen too where it can), so there is
 // more room to read and fill it in. Exit full screen, or Esc, brings back the page as it was.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -24,6 +29,25 @@ const whoOf = (f: FormField): Who => (f.signer === 'candidate' ? 'candidate' : '
 const typed = (f: FormField) => f.type === 'text' || f.type === 'textarea' || f.type === 'date' || f.type === 'select' || f.type === 'grade';
 const dateText = (f: FormField, v: unknown) => { const s = String(v ?? ''); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? formatDate(s, f.dateStyle && f.dateStyle !== 'long' ? f.dateStyle : 'dd/mm/yy') : s; };
 const hintOf = (f: FormField) => (f.type === 'date' ? `Type the date as ${f.dateStyle === 'dd/mm/yyyy' ? 'dd/mm/yyyy' : 'dd/mm/yy'}` : f.format ? `Format: ${FORMATS[f.format]?.hint}` : f.pattern && f.patternHint ? `Format: ${f.patternHint}` : '');
+
+/** The choices of a grade box, as buttons, or null when the box is not graded. A 1 to 4 box shows the company's
+ *  words for each grade under its number, when its grade list is numbered 1 to 4. */
+export interface GradeChoice { value: string; num: string; word?: string }
+export function gradeChoices(f: FormField, grades: string[]): GradeChoice[] | null {
+  if (f.copyOf || f.partOf || isOffice(f)) return null;
+  const split = (g: string) => { const [num, ...rest] = g.split(/\s+[–-]\s+/); return { num, word: rest.length ? rest.join(' – ') : undefined }; };
+  if (f.type === 'grade') return grades.map((g) => ({ value: g, ...split(g) }));
+  if (f.type === 'text' && f.format === 'grade4') {
+    const words = grades.length === 4 && grades.every((g, i) => split(g).num === String(i + 1)) ? grades.map((g) => split(g).word) : [];
+    return ['1', '2', '3', '4'].map((n, i) => ({ value: n, num: n, word: words[i] }));
+  }
+  if (f.type === 'text' && f.format === 'su') return [{ value: 'S', num: 'S', word: 'Satisfactory' }, { value: 'U', num: 'U', word: 'Unsatisfactory' }];
+  const opts = f.options ?? [];
+  if (f.type === 'select' && opts.length >= 2 && opts.length <= 6 && opts.every((o) => o.trim().length > 0 && o.trim().length <= 3)) return opts.map((o) => ({ value: o, num: o }));
+  return null;
+}
+/** Two choice lists are the same buttons. */
+const sameChoices = (a: GradeChoice[], b: GradeChoice[]) => a.length === b.length && a.every((c, i) => c.value === b[i].value);
 
 function useNarrow() {
   const q = '(max-width: 720px)';
@@ -76,6 +100,11 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
   const [width, setWidth] = useState(0);
   const [sheet, setSheet] = useState<string | null>(null);
   const [signing, setSigning] = useState<{ key: string; who: Who; label: string; placed: boolean; w: number; h: number } | null>(null);
+  const [grading, setGrading] = useState(false);
+  // The graded boxes of this step, page by page, as the form lists them.
+  const graded = useMemo(() => fields.filter((f) => (f.step ?? 0) === step && gradeChoices(f, grades))
+    .map((f, i) => ({ f, i })).sort((a, b) => (a.f.place?.page ?? 99) - (b.f.place?.page ?? 99) || a.i - b.i).map((x) => x.f), [fields, step, grades]);
+  const gradedDone = graded.filter((f) => String(data[f.key] ?? '').trim()).length;
   const onChange = (key: string, v: unknown) => onPatch(answerPatch(fields, key, v));
   /** A tap on a signature box: sign in the signing window; a signer who has signed puts the same signature in
    *  their next box with one tap; a tap on a signed box offers to sign again or take it out of that box. */
@@ -137,6 +166,8 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
         <button type="button" className="btn small" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>
           <span aria-hidden="true">{full ? '⤡' : '⤢'} {full ? (narrow ? 'Exit' : 'Exit full screen') : 'Full screen'}</span></button>
         <span className="grow" />
+        {graded.length > 0 && <button type="button" className="btn small fp-grade" disabled={locked} onClick={() => setGrading(true)} aria-label={`Grade: ${gradedDone} of ${graded.length} graded`}>
+          <span aria-hidden="true">Grade <span className="tiny">{gradedDone}/{graded.length}</span></span></button>}
         {toolbar}
       </div>
       {full && fullNotice}
@@ -170,6 +201,7 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
           </div>
         );
       })()}
+      {grading && <GradeSheet fields={graded} grades={grades} data={data} errors={errors} pages={pages} onPatch={onPatch} onDone={() => setGrading(false)} />}
       {signing && <SignBox title={signing.label} who={names[signing.who]} current={signing.placed ? sigs[signing.who] ?? null : null} box={signing} onCancel={() => setSigning(null)}
         onRemove={() => { onSigned(signing.who, sigs[signing.who] ?? null, { [signing.key]: false }); setSigning(null); }}
         onUse={(png) => { onSigned(signing.who, png, { [signing.key]: true }); setSigning(null); }} />}
@@ -324,4 +356,54 @@ async function cropInk(dataUrl: string): Promise<string> {
   const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
   o.getContext('2d')!.drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
   return o.toDataURL('image/png');
+}
+
+/** Every graded box of the form in one list, with large buttons: one tap a grade (tapping it again clears it).
+ *  Each tap is put on the form at once. "Fill the rest" sets every item not graded yet to one grade, when they all
+ *  take the same grades. */
+function GradeSheet({ fields, grades, data, errors, pages, onPatch, onDone }: {
+  fields: FormField[]; grades: string[]; data: Record<string, unknown>; errors: Map<string, string>; pages: number;
+  onPatch: (p: Record<string, unknown>) => void; onDone: () => void;
+}) {
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onDone(); }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = fields.map((f) => ({ f, choices: gradeChoices(f, grades)! }));
+  const value = (f: FormField) => String(data[f.key] ?? '').trim();
+  const done = rows.filter((r) => value(r.f)).length;
+  const empty = rows.filter((r) => !value(r.f));
+  const common = rows.length > 1 && rows.every((r) => sameChoices(r.choices, rows[0].choices)) ? rows[0].choices : null;
+  const set = (f: FormField, v: string) => onPatch({ [f.key]: value(f) === v ? '' : v });
+  return (
+    <div className="modal-back grade-back" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onDone(); }}>
+      <div className="modal grade-window" role="dialog" aria-modal="true" aria-label="Grades">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0 }}>Grades</h2>
+          <span className="small muted" data-testid="grade-count">{done} of {rows.length} graded</span>
+        </div>
+        <div className="grade-list">
+          {rows.map(({ f, choices }) => (
+            <div key={f.key} className="grade-row" data-key={f.key}>
+              <div className="grade-label"><b>{f.label}{f.required ? ' *' : ''}</b>{pages > 1 && f.place && <span className="tiny muted"> · page {f.place.page + 1}</span>}
+                {errors.get(f.key) && <div className="tiny" style={{ color: 'var(--bad)' }}>{errors.get(f.key)}</div>}</div>
+              <div className="grades" role="radiogroup" aria-label={f.label}>
+                {choices.map((c) => (
+                  <button key={c.value} type="button" role="radio" aria-checked={value(f) === c.value} aria-label={c.word ? `${c.num} – ${c.word}` : c.num}
+                    className={value(f) === c.value ? 'on' : ''} onClick={() => set(f, c.value)}>
+                    <b>{c.num}</b>{c.word && <span>{c.word}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="row grade-foot">
+          {common && empty.length > 0 && <span className="row small" style={{ gap: 6 }} aria-label="Fill the rest">
+            Fill the {empty.length} left with {common.map((c) => (
+              <button key={c.value} type="button" className="btn small" onClick={() => onPatch(Object.fromEntries(empty.map((r) => [r.f.key, c.value])))}>{c.num}</button>
+            ))}</span>}
+          <span className="grow" />
+          <button type="button" className="btn primary" onClick={onDone}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
 }

@@ -39,6 +39,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 | 28-form-layout | Staff changing a form in use: moving one of the PDF's own boxes, trying the form out with Validate, publishing version 2 with the changes listed and a note that is kept with the version |
 | 45-training-calendar | Booking training on a day by tapping (items, trainer, trainee, reminders), the trainer and trainee told, the trainee seeing it in the PTR app, a change and a cancellation with its reason reaching them; the phone month with dots and the tapped day's bookings |
 | 48-form-kept | A check form half filled in and signed, kept on the iPad when the page is closed: the banner's Continue brings it back with its signature and it files as usual, Start again empties it, it is sealed in the browser's storage, and the same with no signal behind the PIN |
+| 49-form-grading | The Grade button on a form with grade boxes: one list with large buttons per item and the company's words for each grade, tap again to clear, "Fill the rest", the grades landing in their boxes on the page and boxes typed on the page showing in the list |
 | 13-dashboard | Tile numbers against every binder, filtering, look-ahead, backup notes, training captain view, crew currency |
 | 14-settings | Switches, limits, partial changes, storage check, audit entries, audit log screen, every screen for every role |
 | 15-backup | Backup, trial restore, restore into an empty folder, encrypted copy, a damaged backup refused |
