@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { api, type Me } from '../api';
 import { navigate, usePath } from '../router';
 import { Flash, Help, Loading, Modal, StatusBadge, fmt, fmtShort, todayIso, useAction, useLoad } from '../ui';
-import { EventForm, QuickCreate, addDays, dayName, fromMin, hours, time, toMin, weekday, type CalEvent, type Draft, type Options, type Standing } from './CalendarForm';
+import { EventForm, QuickCreate, addDays, dayName, fromMin, hours, time, toMin, weekday, ScheduleNotes, type CalEvent, type Draft, type Options, type ResultLine, type ScheduleRun, type Standing } from './CalendarForm';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -124,6 +124,15 @@ export function Calendar({ me }: { me: Me }) {
   const [editing, setEditing] = useState<{ event?: CalEvent; draft?: Partial<Draft>; back?: boolean } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [tick, setTick] = useState(0); // a saved change re-reads the booking that is open
+  // "Book training" on the dashboard opens the form here with the pilot and the item already picked (/calendar?book=7&item=12).
+  const asked = path.match(/^\/calendar\?(.*)$/)?.[1];
+  useEffect(() => {
+    if (!asked) return;
+    const q = new URLSearchParams(asked);
+    const pilot = Number(q.get('book')), item = Number(q.get('item'));
+    if (pilot > 0) setEditing({ draft: { trainees: [pilot], items: item > 0 ? [item] : [] } });
+    history.replaceState(null, '', '/calendar');
+  }, [asked]);
 
   // The month grid runs Monday to Sunday, from the week the 1st falls in to the week the last day falls in.
   const first = `${month}-01`;
@@ -431,7 +440,7 @@ function ComingUp({ events, today, ...list }: { events: CalEvent[]; today: strin
 }
 
 function EventDetail({ id, me, onClose, onEdit, onChanged }: { id: number; me: Me; onClose: () => void; onEdit: (e: CalEvent) => void; onChanged: (m: string) => void }) {
-  const one = useLoad(() => api.get<{ event: CalEvent; standing: Standing[] }>(`/calendar/${id}`), [id]);
+  const one = useLoad(() => api.get<{ event: CalEvent; standing: Standing[]; results: ResultLine[]; schedule: ScheduleRun[]; today: string }>(`/calendar/${id}`), [id]);
   const act = useAction();
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
@@ -456,6 +465,7 @@ function EventDetail({ id, me, onClose, onEdit, onChanged }: { id: number; me: M
             <dt>Reminders</dt><dd>{remindText(e.remindDays)}</dd>
             {e.notes && <><dt>Notes</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{e.notes}</dd></>}
           </dl>
+          <ScheduleNotes runs={one.data!.schedule} names={new Map(e.trainees.map((t) => [t.pilotId, t.name]))} />
           <section>
             <h3>{e.trainees.length === 1 ? 'Trainee' : `Trainees (${e.trainees.length})`}{e.items.length ? ' and where they stand' : ''}</h3>
             {!e.trainees.length ? <p className="muted small">No trainee yet.</p> : (
@@ -475,6 +485,7 @@ function EventDetail({ id, me, onClose, onEdit, onChanged }: { id: number; me: M
             )}
             {!e.trainees.length && e.items.length > 0 && <p className="small">Covers: {e.items.map((i) => i.name).join(', ')}</p>}
           </section>
+          <Results e={e} lines={one.data!.results} today={one.data!.today} onDone={(m) => { one.reload(); onChanged(m); }} />
           <p className="tiny muted">Booked by {e.createdBy ?? 'unknown'}{e.updatedBy && e.updatedBy !== e.createdBy ? `, last changed by ${e.updatedBy}` : ''}.</p>
           {act.err && <div className="flash err">{act.err}</div>}
           {e.canEdit && (cancelling ? (
@@ -494,5 +505,59 @@ function EventDetail({ id, me, onClose, onEdit, onChanged }: { id: number; me: M
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Once the training's first day has come: tick who completed what, and a record for each goes to the approval queue
+ *  with the date, so it is not typed again in each binder. What is filed another way (a check form, a certificate
+ *  with its own date) links to where that is done; what is already entered says so. */
+function Results({ e, lines, today, onDone }: { e: CalEvent; lines: ResultLine[]; today: string; onDone: (m: string) => void }) {
+  const act = useAction();
+  const last = e.endsOn ?? e.startsOn;
+  const [on, setOn] = useState(last < today ? last : today);
+  const [ticked, setTicked] = useState<string[]>([]);
+  const shown = lines.filter((l) => l.state !== 'no');
+  if (!shown.length) return null;
+  const key = (l: { pilotId: number; itemId: number }) => `${l.pilotId}:${l.itemId}`;
+  const can = shown.filter((l) => l.state === 'can');
+  const picked = can.filter((l) => ticked.includes(key(l)));
+  const several = e.items.length > 1;
+  async function enter() {
+    const r = await act.run(() => api.post<{ entered: number }>(`/calendar/${e.id}/results`, { completedOn: on, entries: picked.map((l) => ({ pilotId: l.pilotId, itemId: l.itemId })) }));
+    if (r) { setTicked([]); onDone(`${r.entered} record${r.entered === 1 ? '' : 's'} entered. ${r.entered === 1 ? 'It is' : 'They are'} in the approval queue.`); }
+  }
+  return (
+    <section data-testid="cal-results">
+      <h3>Results</h3>
+      {can.length > 0 && <p className="small muted" style={{ margin: '2px 0 0' }}>Tick who completed it. Each record goes to the approval queue with the date, the same as one added in the binder.</p>}
+      <div className="cal-standing">
+        {e.trainees.map((t) => {
+          const mine = shown.filter((l) => l.pilotId === t.pilotId);
+          if (!mine.length) return null;
+          return (
+            <div key={t.pilotId} className="cal-stand-row">
+              <b className="cal-res-name">{t.name}</b>
+              <span className="chips">
+                {mine.map((l) => {
+                  const item = e.items.find((i) => i.id === l.itemId)?.name ?? '';
+                  const what = several ? `${item}: ` : '';
+                  if (l.state === 'can') return <label key={l.itemId} className="check small"><input type="checkbox" checked={ticked.includes(key(l))} onChange={(x) => setTicked(x.target.checked ? [...ticked, key(l)] : ticked.filter((k) => k !== key(l)))} /> {several ? item : 'Completed'}</label>;
+                  if (l.state === 'entered') return <span key={l.itemId} className="cal-item">{what}<span className={`badge ${l.recordStatus === 'pending' ? 'b-pending' : 'b-current'}`}>{l.recordStatus === 'pending' ? 'Entered, waiting for approval' : 'On file'}</span></span>;
+                  if (l.state === 'form') return <span key={l.itemId} className="cal-item">{what}<button className="btn link small" onClick={() => navigate(`/pilots/${l.pilotId}/check`)}>Sign the check form</button></span>;
+                  return <span key={l.itemId} className="cal-item">{what}<button className="btn link small" onClick={() => navigate(`/pilots/${l.pilotId}?item=${l.itemId}`)}>Add in the binder, with the certificate</button></span>;
+                })}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {can.length > 0 && (
+        <div className="row cal-res-foot">
+          <label className="field"><span>Completed on</span><input type="date" value={on} min={e.startsOn} max={today} onChange={(x) => setOn(x.target.value)} /></label>
+          {can.length > 1 && <button className="btn small" onClick={() => setTicked(picked.length === can.length ? [] : can.map(key))}>{picked.length === can.length ? 'Untick everyone' : 'Tick everyone'}</button>}
+          <button className="btn primary" disabled={!picked.length || !on || act.busy} onClick={enter} data-testid="cal-results-enter">{picked.length ? `Enter ${picked.length} record${picked.length === 1 ? '' : 's'}` : 'Enter records'}</button>
+        </div>
+      )}
+    </section>
   );
 }

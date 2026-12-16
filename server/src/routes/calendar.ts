@@ -9,7 +9,10 @@ import { requireActor } from '../app.js';
 import { today } from '../rules/dates.js';
 import { bindersFor } from '../lib/binder.js';
 import type { Actor } from '../security/permissions.js';
-import { REMIND_CHOICES, loadEvent, loadEvents, makeCalendarNotices, saveEvent, setCancelled, type CalEvent, type EventInput } from '../lib/calendar.js';
+import { REMIND_CHOICES, loadEvent, loadEvents, makeCalendarNotices, saveEvent, setCancelled, whenText, type CalEvent, type EventInput } from '../lib/calendar.js';
+import { hatFor } from '../security/permissions.js';
+import { createRecord } from '../lib/records.js';
+import { scheduleDuring } from '../lib/crossLinks.js';
 
 const isoDate = realDate('Choose a date.');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a time.');
@@ -58,6 +61,34 @@ export async function calendarRoutes(app: FastifyInstance) {
 
   const view = (a: Actor, e: CalEvent) => ({ ...e, canEdit: mayChange(a, e) });
 
+  /** The schedule (Rotations) is the office's: what it says about a trainee is shown only to those who run it. */
+  const scheduleFor = (a: Actor, pilotIds: number[], from: string, to: string) => (policy.can(a, 'rotations.manage') ? scheduleDuring(db, pilotIds, from, to) : []);
+
+  /** Entering the result of a booking, for each trainee and each item it covers, once its first day has come:
+   *  entered: a record dated on or after the booking is already there (waiting, or approved).
+   *  can: this person may enter it from here, with only the date. form: the item is filed by signing its check form.
+   *  certificate: its date is printed on a certificate, so it is entered in the binder with that.
+   *  no: not theirs to enter, or the item is not required of this trainee. */
+  type ResultState = 'entered' | 'can' | 'form' | 'certificate' | 'no';
+  function resultsFor(a: Actor, e: CalEvent, binders = bindersFor(db, e.trainees.map((t) => t.pilotId))) {
+    if (e.status !== 'booked' || e.startsOn > today() || !e.items.length) return [];
+    const rule = new Map((db.prepare(`SELECT id, rule FROM training_items WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(e.items.map((i) => i.id))) as { id: number; rule: string }[]).map((r) => [r.id, r.rule]));
+    const hasForm = new Set((db.prepare("SELECT item_id FROM form_templates WHERE status = 'published' AND item_id IN (SELECT value FROM json_each(?))").all(JSON.stringify(e.items.map((i) => i.id))) as { item_id: number }[]).map((r) => r.item_id));
+    const done = db.prepare(`SELECT id, status FROM records WHERE pilot_id = ? AND item_id = ? AND status IN ('pending','approved','superseded') AND completed_on >= ? ORDER BY id DESC LIMIT 1`);
+    return e.trainees.flatMap((t) => e.items.map((i) => {
+      const c = { pilotId: t.pilotId, itemId: i.id };
+      const base = { pilotId: t.pilotId, itemId: i.id, recordStatus: null as string | null };
+      if (!policy.can(a, 'record.view', c)) return { ...base, state: 'no' as ResultState };
+      const rec = done.get(t.pilotId, i.id, e.startsOn) as { id: number; status: string } | undefined;
+      if (rec) return { ...base, state: 'entered' as ResultState, recordStatus: rec.status === 'pending' ? 'pending' : 'approved' };
+      const b = binders.get(t.pilotId)?.find((x) => x.itemId === i.id);
+      if (!b || b.assignment !== 'active' || b.na || !policy.can(a, 'record.create', c) || hatFor(a, t.pilotId) === 'pilot') return { ...base, state: 'no' as ResultState };
+      if (hasForm.has(i.id)) return { ...base, state: 'form' as ResultState };
+      if (rule.get(i.id) === 'document' || rule.get(i.id) === 'medical') return { ...base, state: 'certificate' as ResultState };
+      return { ...base, state: 'can' as ResultState };
+    }));
+  }
+
   app.get('/calendar', async (req) => {
     const a = g.allow(req, 'calendar.view');
     const q = z.object({ from: isoDate, to: isoDate }).parse(req.query);
@@ -91,7 +122,46 @@ export async function calendarRoutes(app: FastifyInstance) {
         return { itemId: i.id, status: b ? (b.na ? 'na' : b.status) : null, expiresOn: b?.record?.expiresOn ?? null };
       }),
     }));
-    return { event: view(a, e), standing };
+    const last = e.endsOn ?? e.startsOn;
+    return { event: view(a, e), standing, results: resultsFor(a, e, binders), today: today(),
+      schedule: e.status === 'booked' && last >= today() ? scheduleFor(a, e.trainees.map((t) => t.pilotId), e.startsOn, last) : [] };
+  });
+
+  /** What the pilots' schedule says about these pilots on these days, for the booking form (office only: others get nothing). */
+  app.get('/calendar/schedule', async (req) => {
+    const a = g.allow(req, 'calendar.edit');
+    const q = z.object({ from: isoDate, to: isoDate, pilots: z.string().regex(/^\d+(,\d+){0,49}$/) }).parse(req.query);
+    if (q.to < q.from) throw new HttpError(400, 'The range ends before it starts.');
+    const ids = q.pilots.split(',').map(Number).filter((pilotId) => policy.can(a, 'calendar.edit', { pilotId }));
+    return { runs: scheduleFor(a, ids, q.from, q.to) };
+  });
+
+  /** The training is done: a record for each trainee and item ticked, with the day it was completed. Each goes to the
+   *  approval queue like a record typed in the binder, entered by this person, so the usual second look still applies. */
+  app.post('/calendar/:id/results', async (req) => {
+    const a = g.allow(req, 'calendar.view');
+    const id = idParam(req);
+    const e = loadEvent(db, id);
+    if (!e || !sees(a, e)) throw new HttpError(404, 'No such booking.');
+    const b = z.object({ completedOn: isoDate, entries: z.array(z.object({ pilotId: z.number().int().positive(), itemId: z.number().int().positive() })).min(1).max(200) }).parse(req.body);
+    if (e.status !== 'booked') throw new HttpError(400, 'This training is cancelled.');
+    if (b.completedOn > today()) throw new HttpError(400, 'The completed date cannot be in the future.');
+    if (b.completedOn < e.startsOn) throw new HttpError(400, `This training starts on ${whenText({ ...e, endsOn: null, startTime: null, endTime: null })}. For something done before then, add the record in the binder.`);
+    const state = new Map(resultsFor(a, e).map((r) => [`${r.pilotId}:${r.itemId}`, r.state]));
+    const seen = new Set<string>();
+    for (const x of b.entries) {
+      const k = `${x.pilotId}:${x.itemId}`;
+      const s = state.get(k);
+      if (seen.has(k)) throw new HttpError(400, 'The same trainee and item is listed twice.');
+      seen.add(k);
+      if (!s) throw new HttpError(400, 'That trainee or item is not on this booking.');
+      if (s === 'entered') throw new HttpError(409, 'One of these is already entered. Open the booking again.');
+      if (s !== 'can') throw new HttpError(403, 'One of these cannot be entered from the calendar.');
+    }
+    const note = `From the calendar: ${e.title}, ${whenText(e)}${e.trainer ? `, trainer ${e.trainer.name}` : ''}.`.slice(0, 1000);
+    const made = db.transaction(() => b.entries.map((x) => ({ ...x, ...createRecord(db, app.ctx.key, { pilotId: x.pilotId, itemId: x.itemId, completedOn: b.completedOn, note }, a.id) })))();
+    for (const m of made) g.log(req, 'record.created', 'record', m.id, { pilotId: m.pilotId, itemId: m.itemId, completedOn: b.completedOn, expiresOn: m.expiresOn, calendarEventId: id, booking: e.title });
+    return { entered: made.length, records: made.map((m) => ({ id: m.id, pilotId: m.pilotId, itemId: m.itemId, expiresOn: m.expiresOn })) };
   });
 
   app.post('/calendar', async (req) => {

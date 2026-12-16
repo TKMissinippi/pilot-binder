@@ -24,6 +24,7 @@ import { mayOpenDocument } from '../lib/formFlow.js';
 import { failedChecksFor } from '../lib/failedChecks.js';
 import { SECTION_ORDER } from '../lib/sections.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
+import { bookedTraining, bookedKey, seesBooking, type BookedFor } from '../lib/crossLinks.js';
 import { coursesFor } from '../integrations/aerostudies/enrolments.js';
 
 const isoDate = realDate();
@@ -198,7 +199,12 @@ export async function pilotRoutes(app: FastifyInstance) {
     // The binder itself is for staff. A pilot sees only how current they are, in My Binder (GET /my/binder).
     if (ctx.policy.currencyOnly(a, id)) throw new HttpError(403, 'Your binder is kept by the office. My Binder shows how current you are.');
     const p = pilotOr404(id);
-    const items = binderView(a, id);
+    // Training booked on the calendar for an item (lib/crossLinks.ts), as far as this person sees the booking.
+    const bookings = ctx.policy.can(a, 'calendar.view') ? bookedTraining(db, undefined, [id]) : new Map<string, BookedFor>();
+    const items = binderView(a, id).map((i) => {
+      const b = bookings.get(bookedKey(id, i.itemId));
+      return b && i.assignment === 'active' && seesBooking(a, b, id) ? { ...i, booked: { id: b.eventId, on: b.startsOn } } : i;
+    });
     // Every tag the pilot holds and how: given directly, combined from given tags, or implied by a position.
     const tags = tagSources(loadTagGraph(db), directTagIds(db, id));
     const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
