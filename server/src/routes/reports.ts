@@ -2,7 +2,7 @@
 // captain sees only their fleet's pilots and items, never medicals or passports (as on the dashboard).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, contentDisposition, HttpError } from './util.js';
+import { guard, contentDisposition, HttpError, realDate } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
 import { reportFromExport } from '../lib/trainingExport.js';
 import { offthread } from '../lib/offthread.js';
@@ -12,7 +12,7 @@ import { expiryReport, isAircraftTraining, isLeftOut, itemCheck, practicalLeftOu
 import { SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
 import { jobNamesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 
-const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const DATE = realDate();
 /** "1,2,3" (or repeated) to a list; empty means all. */
 const list = <T extends z.ZodTypeAny>(item: T) => z.preprocess((v) => (v == null || v === '' ? [] : (Array.isArray(v) ? v : String(v).split(',')).filter((x) => x !== '')), z.array(item).max(500));
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Role } from '../api';
 import { navigate } from '../router';
-import { fmt, Loading, ROLE_LABEL, useLoad } from '../ui';
+import { fmt, fmtDay, Loading, ROLE_LABEL, todayIso, useLoad } from '../ui';
 
 interface Cell { value: string | null; label: string; says: string; from: Role | null }
 interface Person { id: number; name: string; email: string; status: string; accessEndsAt: string | null; lastSignIn: string | null; roles: Role[]; fleets: string[]; active: boolean; can: Record<string, Cell> }
@@ -13,7 +13,7 @@ const NONE = new Set(['none', 'no', 'never']);
 
 function accessText(p: Person) {
   return p.roles.map((r) => (r === 'training_captain' && p.fleets.length ? `${ROLE_LABEL[r]} (${p.fleets.join(', ')})`
-    : r === 'auditor' && p.accessEndsAt ? `${ROLE_LABEL[r]} until ${fmt(p.accessEndsAt.slice(0, 10))}` : ROLE_LABEL[r])).join(', ');
+    : r === 'auditor' && p.accessEndsAt ? `${ROLE_LABEL[r]} until ${fmtDay(p.accessEndsAt)}` : ROLE_LABEL[r])).join(', ');
 }
 
 /** Who can do what: one row per person, one column per access rule, each cell the level their access gives them.
@@ -41,14 +41,14 @@ export function WhoCan() {
     const lines = [head, ...people.map((p) => [p.name, p.email, accessText(p), p.active ? 'Active' : 'Turned off or ended', ...r.rules.map((x) => p.can[x.key]?.label ?? '')])];
     const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `who-can-do-what-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    a.href = URL.createObjectURL(blob); a.download = `who-can-do-what-${todayIso()}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   return (
     <>
       <div className="row between no-print-gap">
-        <div><h1>Who can do what</h1><div className="muted small">As of {fmt(new Date().toISOString().slice(0, 10))}</div></div>
+        <div><h1>Who can do what</h1><div className="muted small">As of {fmt(todayIso())}</div></div>
         <div className="row no-print"><button className="btn" onClick={csv}>Download</button><button className="btn" onClick={() => window.print()}>Print</button></div>
       </div>
       <section className="card row no-print" style={{ flexWrap: 'wrap' }}>

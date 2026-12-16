@@ -17,55 +17,105 @@ import { parse, iso } from '../rules/dates.js';
 
 // ---------- duty codes and settings ----------
 
-/** duty: a day of a rotation. extends: standby and extra days, a rotation too, on their own or joined to one. other: its own thing. */
+/** The two sets of CARs fatigue rules: medevac (Part VII Division IV) and sked/charter (Division III). */
+export const RULE_SETS = ['medevac', 'sked'] as const;
+export type RuleSet = typeof RULE_SETS[number];
+
+/** duty: a day of a rotation. extends: standby and extra days, a rotation too, on their own or joined to one.
+ *  off: a day free from duty (protected days off, vacation, unavailable). other: its own thing, and not a day off.
+ *  rules: for a duty code, the fatigue rules its rotations fall under. */
 export const CodeSchema = z.object({
   code: z.string().trim().min(1).max(12),
   label: z.string().trim().max(60).default(''),
-  kind: z.enum(['duty', 'extends', 'other']),
+  kind: z.enum(['duty', 'extends', 'off', 'other']),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().default(null),
+  rules: z.enum(RULE_SETS).nullable().default(null),
 });
 export type DutyCode = z.infer<typeof CodeSchema>;
+
+/** days: protected days off before and after a rotation, and the days off in a row needed in every `window` days. */
+const RestRule = z.object({ days: z.number().int().min(1).max(14), window: z.number().int().min(7).max(45) })
+  .refine((r) => r.days < r.window, { message: 'The days off have to fit in the window.' });
+export const DEFAULT_REST = { medevac: { days: 3, window: 17 }, sked: { days: 5, window: 21 } };
 
 export const RotationSettingsSchema = z.object({
   codes: z.array(CodeSchema).max(80),
   airport: z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter airport code.').default('YWG'),
   arriveBy: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('14:00'),
   lookAheadDays: z.number().int().min(3).max(60).default(14),
+  /** The schedule's groups whose people the office flies in (new people in them start ticked). null: medevac captains. */
+  flyGroups: z.array(z.string().trim().max(120)).max(40).nullable().default(null),
+  /** Days off per rule set (lib/rotationRest.ts). Medevac: CARs 700.119(1)(b). Sked/charter: CARs 700.29(1)(d). */
+  rest: z.object({ medevac: RestRule.default(DEFAULT_REST.medevac), sked: RestRule.default(DEFAULT_REST.sked) }).default(DEFAULT_REST),
+  /** Reminders when a rotation's flight in or home isn't booked yet (lib/rotationReminders.ts), by email and in the
+   *  app, the chosen days before it is needed. people: who hears; null is every admin (they book the flights). */
+  reminders: z.object({
+    on: z.boolean().default(true),
+    days: z.array(z.number().int().min(0).max(60)).max(8).default([14, 7, 3, 1]).transform((d) => [...new Set(d)].sort((a, b) => b - a)),
+    people: z.array(z.number().int().positive()).max(50).nullable().default(null),
+  }).default({ on: true, days: [14, 7, 3, 1], people: null }),
+  /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in.
+   *  3: days off are their own kind, the legend's colour-only entries have codes, duty codes have a rule set. */
+  v: z.number().int().default(1),
 });
 export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
 
-// The legend of the December 2026 schedule.
+// The legend of the December 2026 schedule. Three of its entries are a cell colour with no code in the spreadsheet
+// (protected days off, unavailable, line indoc): they get a code here so they can be imported and picked.
 export const DEFAULT_CODES: DutyCode[] = [
-  { code: 'YTH', label: 'Thompson medevacs', kind: 'duty', color: '#00B050' },
-  { code: 'YTH2', label: 'Thompson 2nd medevacs', kind: 'duty', color: '#92D050' },
-  { code: 'JR3', label: 'The Pas medevacs', kind: 'duty', color: '#FFFF00' },
-  { code: 'JR3-2', label: 'The Pas 2nd crew', kind: 'duty', color: '#FF9933' },
-  { code: 'YNE', label: 'Norway House medevacs', kind: 'duty', color: '#FF0000' },
-  { code: 'YWG', label: 'Winnipeg extra medevac crew', kind: 'duty', color: '#8EA9DB' },
-  { code: 'YWG2', label: 'Winnipeg spare medevac crew', kind: 'duty', color: '#7030A0' },
-  { code: '550', label: 'Citation', kind: 'duty', color: '#FF6600' },
-  { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000' },
-  { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00' },
-  { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2' },
-  { code: 'TRN', label: 'Training', kind: 'other', color: '#00B0F0' },
-  { code: 'PPC', label: 'Pilot proficiency check', kind: 'other', color: '#00B0F0' },
-  { code: 'GS', label: 'Ground school', kind: 'other', color: '#00B0F0' },
-  { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: null },
-  { code: 'TVL', label: 'Travel', kind: 'other', color: '#808080' },
-  { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF' },
-  { code: 'NFFD', label: 'Not fit for duty', kind: 'other', color: null },
-  { code: 'VAC', label: 'Vacation / time off', kind: 'other', color: '#D9E2F3' },
+  { code: 'YTH', label: 'Thompson medevacs', kind: 'duty', color: '#00B050', rules: 'medevac' },
+  { code: 'YTH2', label: 'Thompson 2nd medevacs', kind: 'duty', color: '#92D050', rules: 'medevac' },
+  { code: 'JR3', label: 'The Pas medevacs', kind: 'duty', color: '#FFFF00', rules: 'medevac' },
+  { code: 'JR3-2', label: 'The Pas 2nd crew', kind: 'duty', color: '#FF9933', rules: 'medevac' },
+  { code: 'YNE', label: 'Norway House medevacs', kind: 'duty', color: '#FF0000', rules: 'medevac' },
+  { code: 'YWG', label: 'Winnipeg extra medevac crew', kind: 'duty', color: '#8EA9DB', rules: 'medevac' },
+  { code: 'YWG2', label: 'Winnipeg spare medevac crew', kind: 'duty', color: '#7030A0', rules: 'medevac' },
+  { code: '550', label: 'Citation', kind: 'duty', color: '#FF6600', rules: 'medevac' },
+  { code: 'Sched', label: 'Scheduled service', kind: 'duty', color: '#FFC000', rules: 'sked' },
+  { code: 'EXT', label: 'Extra days', kind: 'extends', color: '#00FF00', rules: null },
+  { code: 'STBY', label: 'Standby between protected days', kind: 'extends', color: '#F2F2F2', rules: null },
+  { code: 'TRN', label: 'Training', kind: 'extends', color: '#00B0F0', rules: null },
+  { code: 'PPC', label: 'Pilot proficiency check', kind: 'extends', color: '#00B0F0', rules: null },
+  { code: 'GS', label: 'Ground school', kind: 'extends', color: '#00B0F0', rules: null },
+  { code: 'OFF', label: 'Protected days off', kind: 'off', color: '#808080', rules: null },
+  { code: 'VAC', label: 'Vacation / time off', kind: 'off', color: '#D9E2F3', rules: null },
+  { code: 'UNAV', label: 'Unavailable', kind: 'off', color: '#000000', rules: null },
+  { code: 'NFFD', label: 'Not fit for duty', kind: 'off', color: '#F4B083', rules: null },
+  { code: 'INDOC', label: 'Line indoc', kind: 'other', color: '#CC3399', rules: null },
+  { code: 'GND', label: 'Ground support / flight line', kind: 'other', color: '#C5E0B3', rules: null },
+  { code: 'TVL', label: 'Travel to or from home', kind: 'off', color: '#808080', rules: null },
+  { code: 'CRW', label: 'Company related work', kind: 'other', color: '#6600FF', rules: null },
 ];
+const SETTINGS_V = 3;
+
+/** A duty code always has a rule set (medevac unless said otherwise); nothing else has one. */
+const withRules = (codes: DutyCode[]): DutyCode[] => codes.map((c) => ({ ...c, rules: c.kind === 'duty' ? c.rules ?? 'medevac' : null }));
 
 export function getRotationSettings(db: DB): RotationSettings {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'rotations'").get() as { value: string } | undefined;
   const parsed = RotationSettingsSchema.safeParse(row ? JSON.parse(row.value) : { codes: DEFAULT_CODES });
-  return parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+  const s = parsed.success ? parsed.data : RotationSettingsSchema.parse({ codes: DEFAULT_CODES });
+  // Settings saved before version 2 had training as "other": training is done in Winnipeg, so it needs a flight in
+  // the day before like a rotation (Taiyo, 14 Dec: ground school on the 27th, the flight was asked for on the 28th).
+  if (s.v < 2) s.codes = s.codes.map((c) => (['TRN', 'PPC', 'GS'].includes(c.code.toUpperCase()) && c.kind === 'other' ? { ...c, kind: 'extends' } : c));
+  // Before version 3 (Taiyo, 14 Dec: "you're not adding in all the legends"): the legend's colour-only entries had no
+  // code, days off were "other", and medevac and sked were not told apart. Every code of the legend is put back once.
+  if (s.v < 3) {
+    const def = new Map(DEFAULT_CODES.map((c) => [c.code.toUpperCase(), c]));
+    s.codes = s.codes.map((c) => {
+      const d = def.get(c.code.toUpperCase());
+      if (!d) return c;
+      return { ...c, kind: d.kind === 'off' && c.kind === 'other' ? 'off' : c.kind, color: c.color ?? d.color, rules: c.rules ?? (c.kind === 'duty' ? d.rules : null) };
+    });
+    const have = new Set(s.codes.map((c) => c.code.toUpperCase()));
+    s.codes.push(...DEFAULT_CODES.filter((c) => !have.has(c.code.toUpperCase())));
+  }
+  return { ...s, codes: withRules(s.codes), v: SETTINGS_V };
 }
 export function saveRotationSettings(db: DB, s: RotationSettings) {
-  const next = RotationSettingsSchema.parse(s);
+  const next = { ...RotationSettingsSchema.parse(s), v: SETTINGS_V };
   const seen = new Set<string>();
-  next.codes = next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  next.codes = withRules(next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }));
   db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
   return next;
 }
@@ -102,6 +152,24 @@ function cellDate(v: ExcelJS.CellValue): string | null {
   if (v && typeof v === 'object' && 'result' in v) return cellDate((v as ExcelJS.CellFormulaValue).result as ExcelJS.CellValue);
   return null;
 }
+
+/** A cell's fill, to tell the legend's colours apart: "808080", or "theme1" for a theme colour. White and no fill: ''. */
+function fillKey(c: ExcelJS.Cell): string {
+  const f = c.fill;
+  if (!f || f.type !== 'pattern' || f.pattern === 'none' || !f.fgColor) return '';
+  const g = f.fgColor as { argb?: string; theme?: number; tint?: number; indexed?: number };
+  const k = g.argb ? g.argb.slice(-6).toUpperCase() : g.theme != null ? `theme${g.theme}${g.tint ? `:${g.tint.toFixed(2)}` : ''}` : g.indexed != null ? `indexed${g.indexed}` : '';
+  return k === 'FFFFFF' || k === 'theme0' ? '' : k;
+}
+
+// The legend entries that are a colour with no code, by what the legend calls them, and the fills the office's
+// sheet uses for them when a sheet has no legend to read them from.
+const COLOUR_ONLY: { code: string; label: RegExp; fills: string[] }[] = [
+  { code: 'OFF', label: /protected/i, fills: ['808080'] },
+  { code: 'UNAV', label: /unavailable/i, fills: ['000000', 'theme1'] },
+  { code: 'INDOC', label: /indoc/i, fills: ['CC3399'] },
+];
+const labelKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 /** Reads the first sheet that has a row of dates (or of day numbers 1, 2, 3 ... under a title naming the month). */
 export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<ParsedSchedule> {
@@ -144,18 +212,22 @@ export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<Par
 
     const warnings: string[] = []; const groups: string[] = [];
     const people = new Map<string, SheetPerson>();
-    let group: string | null = null;
+    // Days with a fill colour and nothing typed: what they are is known once the key under the grid is read.
+    const filled = new Map<string, Record<string, string>>();
+    let group: string | null = null; let keyRow = 0;
     for (let r = header + 1; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
       const name = cleanName(cellText(row.getCell(nameCol).value));
-      const days: Record<string, string> = {};
+      const days: Record<string, string> = {}; const fills: Record<string, string> = {};
       for (const [i, d] of cols) {
-        const raw = cleanName(cellText(row.getCell(i).value));
+        const cell = row.getCell(i);
+        const raw = cleanName(cellText(cell.value));
         if (raw) days[d] = canon.get(raw.toUpperCase()) ?? raw.toUpperCase();
+        else { const f = fillKey(cell); if (f) fills[d] = f; }
       }
       const any = Object.keys(days).length > 0;
       // The key under the grid (codes with no name beside them) ends the list of people.
-      if (!name) { if (any) break; continue; }
+      if (!name) { if (any) { keyRow = r; break; } continue; }
       if (!any && row.getCell(nameCol).font?.bold) { group = name; if (!groups.includes(name)) groups.push(name); continue; }
       const key = nameKey(name);
       const p = people.get(key) ?? { name, group, days: {} };
@@ -164,6 +236,28 @@ export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<Par
         else p.days[d] = c;
       }
       people.set(key, p);
+      filled.set(key, { ...filled.get(key), ...fills });
+    }
+    // The key: a code, then "- what it means". An entry with no code is a colour only (protected days off,
+    // unavailable, line indoc): its colour is on the cell where the code would be, or on the words themselves.
+    const byFill = new Map<string, string>(); const inKey = new Set<string>();
+    for (let r = keyRow; keyRow && r <= ws.rowCount; r++) {
+      ws.getRow(r).eachCell((c, i) => {
+        const t = cleanName(cellText(c.value));
+        if (!t.startsWith('-') || i < 2 || cleanName(cellText(ws.getRow(r).getCell(i - 1).value))) return;
+        const label = t.replace(/^-\s*/, '');
+        const fill = fillKey(ws.getRow(r).getCell(i - 1)) || fillKey(c);
+        if (!label || !fill) return;
+        const code = codes.find((x) => x.label && labelKey(x.label) === labelKey(label))?.code ?? COLOUR_ONLY.find((x) => x.label.test(label))?.code;
+        if (!code) { warnings.push(`The key has a colour for "${label}" with no code. Add a code called "${label}" in Settings, then import again to read those days.`); return; }
+        byFill.set(fill, canon.get(code.toUpperCase()) ?? code);
+        inKey.add(code.toUpperCase());
+      });
+    }
+    for (const x of COLOUR_ONLY) if (!inKey.has(x.code)) for (const f of x.fills) if (!byFill.has(f)) byFill.set(f, canon.get(x.code) ?? x.code);
+    for (const [key, fills] of filled) {
+      const p = people.get(key)!;
+      for (const [d, f] of Object.entries(fills)) { const c = byFill.get(f); if (c && !p.days[d]) p.days[d] = c; }
     }
     const usedGroups = groups.filter((g) => [...people.values()].some((p) => p.group === g));
     return { title, month, people: [...people.values()], groups: usedGroups, warnings };
@@ -173,16 +267,19 @@ export async function parseSchedule(buf: Buffer, codes: DutyCode[]): Promise<Par
 
 // ---------- people ----------
 
-export interface RosterPerson { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null }
+export interface RosterPerson { id: number; name: string; pilotId: number | null; pilotName: string | null; homeAirport: string | null; booksFlights: boolean; group: string | null;
+  /** The office's notes on the person, as short tags: preferences to remember when booking (Air Canada only). */
+  tags: string[] }
 
 export function loadPeople(db: DB): RosterPerson[] {
-  return (db.prepare(`SELECT r.id, r.name, r.pilot_id, p.name AS pilot_name, r.home_airport, r.books_flights, r.grp FROM roster_people r
+  return (db.prepare(`SELECT r.id, r.name, r.pilot_id, p.name AS pilot_name, r.home_airport, r.books_flights, r.grp, r.tags FROM roster_people r
     LEFT JOIN pilots p ON p.id = r.pilot_id ORDER BY r.name`).all() as any[])
-    .map((r) => ({ id: r.id, name: r.name, pilotId: r.pilot_id, pilotName: r.pilot_name, homeAirport: r.home_airport, booksFlights: !!r.books_flights, group: r.grp }));
+    .map((r) => ({ id: r.id, name: r.name, pilotId: r.pilot_id, pilotName: r.pilot_name, homeAirport: r.home_airport, booksFlights: !!r.books_flights, group: r.grp, tags: JSON.parse(r.tags || '[]') as string[] }));
 }
 
 /** Medevac captains are the people the office books flights for (Taiyo, 14 Dec 2026). */
-export const booksByDefault = (group: string | null) => !!group && /captain/i.test(group) && /medevac/i.test(group);
+export const booksByDefault = (group: string | null, flyGroups: string[] | null = null) =>
+  !!group && (flyGroups ? flyGroups.some((g) => g.toLowerCase() === group.toLowerCase()) : /captain/i.test(group) && /medevac/i.test(group));
 
 /** The PTR person a name on the schedule most likely is: someone linked before, the same full name, or the only
  *  person whose first and last name (or, for one word, first or last name) match. */
@@ -217,6 +314,21 @@ export function takeSchedule(token: string, by: number) {
   return h;
 }
 
+/** The person already on an earlier schedule that a name on a new one means: the same name, or a short form that fits
+ *  only one person ("Parker" on one month, "Parker Shang" on the next). Their home airport and fly-in choice carry over. */
+export function findRosterPerson(db: DB, name: string): { id: number; name: string; pilot_id: number | null } | undefined {
+  const exact = db.prepare('SELECT id, name, pilot_id FROM roster_people WHERE name = ? COLLATE NOCASE').get(cleanName(name)) as { id: number; name: string; pilot_id: number | null } | undefined;
+  if (exact) return exact;
+  const words = nameKey(name).split(' ');
+  const all = db.prepare('SELECT id, name, pilot_id FROM roster_people').all() as { id: number; name: string; pilot_id: number | null }[];
+  const fits = all.filter((r) => {
+    const w = nameKey(r.name).split(' ');
+    if (words.length === 1) return w.length > 1 && (w[0] === words[0] || w.at(-1) === words[0]);
+    return w.length === 1 && (words[0] === w[0] || words.at(-1) === w[0]);
+  });
+  return fits.length === 1 ? fits[0] : undefined;
+}
+
 /** Saves one month: its days replace whatever that month held before. links: name on the sheet → PTR pilot (or null). */
 export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: number | null, links: Record<string, number | null>) {
   const now = new Date().toISOString();
@@ -224,14 +336,18 @@ export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: numbe
   const addPerson = db.prepare('INSERT INTO roster_people (name, pilot_id, books_flights, grp, created_at) VALUES (?, ?, ?, ?, ?)');
   const setPerson = db.prepare('UPDATE roster_people SET pilot_id = ?, grp = ? WHERE id = ?');
   const addDay = db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?)');
+  const flyGroups = getRotationSettings(db).flyGroups;
   return db.transaction(() => {
     const removed = db.prepare('DELETE FROM roster_days WHERE substr(day, 1, 7) = ?').run(p.month).changes;
     const order: { name: string; people: number[] }[] = [];
     let added = 0; let days = 0;
     for (const person of p.people) {
       const pilotId = Object.prototype.hasOwnProperty.call(links, person.name) ? links[person.name] : matchPilot(db, person.name).pilotId;
-      let row = getPerson.get(person.name) as { id: number; pilot_id: number | null } | undefined;
-      if (!row) { row = { id: Number(addPerson.run(person.name, pilotId, booksByDefault(person.group) ? 1 : 0, person.group, now).lastInsertRowid), pilot_id: pilotId }; added++; }
+      let row = findRosterPerson(db, person.name) as { id: number; pilot_id: number | null; name?: string } | undefined;
+      // A fuller name on the new sheet replaces the short one ("Parker" becomes "Parker Shang").
+      if (row?.name && row.name.toLowerCase() !== person.name.toLowerCase() && person.name.split(' ').length > row.name.split(' ').length
+        && !getPerson.get(person.name)) db.prepare('UPDATE roster_people SET name = ? WHERE id = ?').run(person.name, row.id);
+      if (!row) { row = { id: Number(addPerson.run(person.name, pilotId, booksByDefault(person.group, flyGroups) ? 1 : 0, person.group, now).lastInsertRowid), pilot_id: pilotId }; added++; }
       else setPerson.run(pilotId, person.group, row.id);
       for (const [d, c] of Object.entries(person.days)) { addDay.run(row.id, d, c); days++; }
       const g = person.group ?? '';
@@ -243,6 +359,56 @@ export function applySchedule(db: DB, p: ParsedSchedule, file: string, by: numbe
       ON CONFLICT(month) DO UPDATE SET title = excluded.title, groups = excluded.groups, file = excluded.file, imported_by = excluded.imported_by, imported_at = excluded.imported_at`)
       .run(p.month, p.title, JSON.stringify(order), file, by, now);
     return { month: p.month, people: p.people.length, newPeople: added, days, replacedDays: removed };
+  })();
+}
+
+type MonthGroups = { name: string; people: number[] }[];
+function monthGroups(db: DB, month: string): MonthGroups | null {
+  const r = db.prepare('SELECT groups FROM roster_months WHERE month = ?').get(month) as { groups: string } | undefined;
+  return r ? JSON.parse(r.groups) : null;
+}
+const saveGroups = (db: DB, month: string, groups: MonthGroups) => db.prepare('UPDATE roster_months SET groups = ? WHERE month = ?').run(JSON.stringify(groups), month);
+
+/** Starts a month without a spreadsheet, with the same people and groups as the month before it (no days yet). */
+export function startMonth(db: DB, month: string, by: number | null) {
+  if (monthGroups(db, month)) return { month, people: 0, created: false };
+  const prev = db.prepare('SELECT groups FROM roster_months WHERE month < ? ORDER BY month DESC LIMIT 1').get(month) as { groups: string } | undefined;
+  const groups: MonthGroups = prev ? JSON.parse(prev.groups) : [];
+  db.prepare('INSERT INTO roster_months (month, title, groups, file, imported_by, imported_at) VALUES (?, NULL, ?, NULL, ?, ?)').run(month, JSON.stringify(groups), by, new Date().toISOString());
+  return { month, people: groups.reduce((n, g) => n + g.people.length, 0), created: true };
+}
+
+/** Adds someone to a month of the schedule (mid-month extra flying): a person already known keeps their settings. */
+export function addToMonth(db: DB, month: string, name: string, group: string | null) {
+  const groups = monthGroups(db, month);
+  if (!groups) throw new Error('month');
+  const clean = cleanName(name);
+  let row = db.prepare('SELECT id, grp FROM roster_people WHERE name = ? COLLATE NOCASE').get(clean) as { id: number; grp: string | null } | undefined;
+  const g = group ?? row?.grp ?? '';
+  return db.transaction(() => {
+    if (!row) {
+      const { pilotId } = matchPilot(db, clean);
+      const id = Number(db.prepare('INSERT INTO roster_people (name, pilot_id, books_flights, grp, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(clean, pilotId, booksByDefault(g || null, getRotationSettings(db).flyGroups) ? 1 : 0, g || null, new Date().toISOString()).lastInsertRowid);
+      row = { id, grp: g || null };
+    }
+    for (const x of groups) x.people = x.people.filter((p) => p !== row!.id);
+    let o = groups.find((x) => x.name.toLowerCase() === g.toLowerCase());
+    if (!o) { o = { name: g, people: [] }; groups.push(o); }
+    o.people.push(row.id);
+    saveGroups(db, month, groups);
+    return { id: row.id, name: clean };
+  })();
+}
+
+/** Takes someone off one month: their days in it go, the person and their bookings stay. */
+export function removeFromMonth(db: DB, month: string, personId: number) {
+  const groups = monthGroups(db, month);
+  if (!groups) return 0;
+  return db.transaction(() => {
+    for (const x of groups) x.people = x.people.filter((p) => p !== personId);
+    saveGroups(db, month, groups.filter((x) => x.people.length || x.name));
+    return db.prepare('DELETE FROM roster_days WHERE person_id = ? AND substr(day, 1, 7) = ?').run(personId, month).changes;
   })();
 }
 

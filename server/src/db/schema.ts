@@ -706,4 +706,8 @@ export const MIGRATIONS: string[] = [
     UNIQUE (person_id, kind, day)
   );
   `,
+  // 37: Rotations: the office's own notes on a person, as short tags (Air Canada only, window seat): JSON ["..."].
+  `
+  ALTER TABLE roster_people ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+  `,
 ];

@@ -1,11 +1,12 @@
 // Admin tools > Go-live checklist (lib/golive.ts). Admins see and record everything; the chief pilot sees it and
 // can be the second person who checks the master key copies, so that check is never one person's word alone.
+import { today } from '../rules/dates.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { guard, HttpError } from './util.js';
+import { guard, HttpError, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { goLiveItems, goLiveSummary, saveRecord, clearRecord, RECORDED, type KeyCopies } from '../lib/golive.js';
 import { getJson } from '../lib/backupRun.js';
@@ -13,7 +14,7 @@ import { keyFingerprint } from '../security/crypto.js';
 import { nowIso } from '../db/db.js';
 import { VERSION } from '../version.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 
 export async function goLiveRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -45,7 +46,7 @@ export async function goLiveRoutes(app: FastifyInstance) {
       date: isoDate.optional(), note: z.string().trim().max(500).optional(),
       hours: z.number().min(0).max(240).optional(), company: z.string().trim().max(120).optional(), fixed: z.boolean().optional(),
     }).strict().parse(req.body ?? {});
-    if (b.date && b.date > nowIso().slice(0, 10)) throw new HttpError(400, 'That date is in the future.');
+    if (b.date && b.date > today()) throw new HttpError(400, 'That date is in the future.');
     if (id === 'pentest' && !b.company) throw new HttpError(400, 'Name the company that did the test.');
     if (id === 'pentest' && b.fixed == null) throw new HttpError(400, 'Say whether the serious findings are fixed.');
     saveRecord(db, id, { ...b, by: a.name, byId: a.id });

@@ -1,8 +1,9 @@
 // Dashboard (who and what expires on which day), crew currency, notifications and the audit pack.
 import { toBook } from '../lib/rotations.js';
+import { restToCheck } from '../lib/rotationRest.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError, contentDisposition } from './util.js';
+import { guard, idParam, HttpError, contentDisposition, realDate } from './util.js';
 import { bindersFor, currency, progressOf } from '../lib/binder.js';
 import { fliesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 import { today, daysBetween } from '../rules/dates.js';
@@ -37,7 +38,7 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   app.get('/dashboard', async (req) => {
     const a = g.allow(req, 'dashboard.view');
-    const q = z.object({ days: z.coerce.number().int().min(7).max(400).default(90), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    const q = z.object({ days: z.coerce.number().int().min(7).max(400).default(90), on: realDate().optional() }).parse(req.query);
     const on = q.on ?? today();
     const counts = { expired: 0, due30: 0, due60: 0, due90: 0, missing: 0, pending: 0, current: 0 };
     const upcoming: any[] = []; const missing: any[] = [];
@@ -82,8 +83,9 @@ export async function overviewRoutes(app: FastifyInstance) {
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
       // After a full restore: what was undone, for the admins to redo, until one of them marks it done.
       restore: admin ? openRestoreReport(db) : undefined,
-      // Rotations: flights the office still has to book in the next days (lib/rotations.ts).
-      rotations: ctx.policy.can(a, 'rotations.manage') ? toBook(db, today()) : undefined,
+      // Rotations: flights the office still has to book in the next days (lib/rotations.ts), and rest problems on
+      // the schedule from today on (lib/rotationRest.ts).
+      rotations: ctx.policy.can(a, 'rotations.manage') ? { ...toBook(db, today()), rest: restToCheck(db, today()) } : undefined,
       keyCopies: admin && !ctx.cfg.beta ? keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)) : undefined,
     };
   });
@@ -131,6 +133,7 @@ export async function overviewRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const a = g.allow(req, 'auditpack.export', { pilotId: id });
     g.allow(req, 'pilot.view', { pilotId: id });
+    if (!db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(id)) throw new HttpError(404, 'No such pilot');
     const q = z.object({ documents: z.enum(['0', '1']).default('1'), history: z.enum(['0', '1']).default('0') }).parse(req.query);
     const history = q.history === '1';
     const withDocs = q.documents === '1' && ctx.policy.can(a, 'document.view', { pilotId: id });

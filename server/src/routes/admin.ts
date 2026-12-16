@@ -8,7 +8,7 @@ import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance } from 'fastify';
 import { auditSentence, detailLines, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
-import { guard, idParam, HttpError, changesBetween } from './util.js';
+import { guard, idParam, HttpError, changesBetween, realDate } from './util.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions, releaseExpiredLocks } from '../security/auth.js';
 import { auditIntegrity } from '../lib/auditCheck.js';
@@ -40,7 +40,7 @@ const Role = z.enum(['admin', 'chief_pilot', 'training_captain', 'pilot', 'audit
 type Role = z.infer<typeof Role>;
 const ROLE_LABELS: Record<Role, string> = { admin: 'Admin', chief_pilot: 'Chief Pilot', training_captain: 'Training Captain', pilot: 'Staff', auditor: 'Auditor' };
 const Fleet = z.enum(FLEETS).nullable().optional();
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 
 export async function adminRoutes(app: FastifyInstance) {
   const ctx = app.ctx;
@@ -500,9 +500,9 @@ export async function adminRoutes(app: FastifyInstance) {
     // How long it lasts (Validity rules). Without it, the rule matching rule, months and strict is used.
     validityRuleId: z.number().int().optional(),
     // "New from": pilots who have not done it are not made Not ready by it before this date.
-    requiredFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    requiredFrom: realDate().nullable().optional(),
     // Who files it: null works it out from the item (lib/binder.ts defaultSuppliedBy).
-    suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
+    suppliedBy: z.enum(['pilot', 'office']).nullable().optional(),
     anyTags: z.array(z.number().int()).default([]), allTags: z.array(z.number().int()).default([]), alternates: z.array(z.number().int()).default([]),
   }).refine((b) => b.rule !== 'recurrent' || !!b.months, { message: 'A recurrent item needs a number of months', path: ['months'] });
 
@@ -513,12 +513,14 @@ export async function adminRoutes(app: FastifyInstance) {
     return db.transaction(() => {
       if (id == null) {
         id = Number(db.prepare('INSERT INTO training_items (name, section_id, rule, months, strict, essential, personal, manual_ref, notes, active, supplied_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy).lastInsertRowid);
+          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy ?? null).lastInsertRowid);
       } else {
         // Moved to another section: it has no place there yet, so it goes after the placed items (Binder layout).
         db.prepare('UPDATE training_items SET sort = NULL WHERE id = ? AND section_id <> ?').run(id, b.sectionId);
-        db.prepare('UPDATE training_items SET name=?, section_id=?, rule=?, months=?, strict=?, essential=?, personal=?, manual_ref=?, notes=?, active=?, supplied_by=? WHERE id=?')
-          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, b.suppliedBy, id);
+        db.prepare('UPDATE training_items SET name=?, section_id=?, rule=?, months=?, strict=?, essential=?, personal=?, manual_ref=?, notes=?, active=? WHERE id=?')
+          .run(b.name, b.sectionId, b.rule, b.months ?? null, +b.strict, +b.essential, +b.personal, b.manualRef ?? null, b.notes ?? null, +b.active, id);
+        // Who files it is only changed when sent: the recover screen (lib/recover.ts) does not send it.
+        if (b.suppliedBy !== undefined) db.prepare('UPDATE training_items SET supplied_by = ? WHERE id = ?').run(b.suppliedBy, id);
         for (const t of ['item_any_tags', 'item_all_tags', 'item_alternates']) db.prepare(`DELETE FROM ${t} WHERE item_id = ?`).run(id);
       }
       // Kind and description are only changed when sent, so older callers (the essential-certificates picker) keep them.
@@ -562,7 +564,7 @@ export async function adminRoutes(app: FastifyInstance) {
   // Kinds of item (Licence or permit, Medical...): admins can add their own and change the defaults a kind fills in.
   app.get('/item-kinds', async (req) => { g.allow(req, 'pilots.list'); return listKinds(db); });
   const KindBody = z.object({
-    name: z.string().trim().min(1).max(80), personal: z.boolean().nullable().default(null), suppliedBy: z.enum(['pilot', 'office']).nullable().default(null),
+    name: z.string().trim().min(1).max(80), personal: z.boolean().nullable().default(null), suppliedBy: z.enum(['pilot', 'office']).nullable().optional(),
     rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']).nullable().default(null), months: z.number().int().min(1).max(240).nullable().default(null),
   });
   app.post('/item-kinds', async (req) => {
@@ -665,9 +667,9 @@ export async function adminRoutes(app: FastifyInstance) {
     g.allow(req, 'pilots.list');
     const b = z.object({
       ruleId: z.number().int().optional(), rule: RuleBody.optional(),
-      completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), previousExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      documentExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), licenceType: z.enum(['ATPL', 'CPL', 'MPL', 'PPL']).default('CPL'), singlePilotPax: z.boolean().default(false),
+      completedOn: realDate().nullable().optional(), previousExpiry: realDate().nullable().optional(),
+      documentExpiry: realDate().nullable().optional(),
+      dob: realDate().nullable().optional(), licenceType: z.enum(['ATPL', 'CPL', 'MPL', 'PPL']).default('CPL'), singlePilotPax: z.boolean().default(false),
     }).parse(req.body);
     const saved = b.ruleId != null ? getRule(db, b.ruleId) : null;
     if (b.ruleId != null && !saved) throw new HttpError(404, 'No such rule');

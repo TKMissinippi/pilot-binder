@@ -4,7 +4,7 @@ import { offthread } from '../../lib/offthread.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
-import { guard, HttpError } from '../../routes/util.js';
+import { guard, HttpError, realDate } from '../../routes/util.js';
 import { nowIso } from '../../db/db.js';
 import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
@@ -13,7 +13,7 @@ import { SECTION_ORDER, ITEM_ORDER } from '../../lib/sections.js';
 import { enrol, withdraw, signInLink } from './enrolments.js';
 import { NEWEST, savePlan, versionSuggestions, masterSuggestions, masterPlan, setCourseItems, addLink, setPlace, planFor, courseForPilot, needFor } from './links.js';
 import { overview, candidates, assignMany, assignmentList, updateAssignment, remindNow, lateCount, planView, DEFAULT_REMIND, DEFAULT_LATE_EVERY, NO_EXPIRY_DAYS, SOON_DAYS } from './assignments.js';
-import { fmt } from '../../rules/dates.js';
+import { fmt, today } from '../../rules/dates.js';
 import { preview as stepPreview, apply as stepApply, rememberTypes, DOC_KINDS } from './keepInStep.js';
 import { getSettings } from '../../lib/settings.js';
 
@@ -283,7 +283,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (!c) throw new HttpError(404, 'AeroStudies is not set up.');
     const plan = planFor(db, c.id, itemId);
     const pilots = db.prepare("SELECT p.id, p.name FROM pilots p JOIN assignments a ON a.pilot_id = p.id AND a.item_id = ? AND a.status = 'active' WHERE p.status = 'active' ORDER BY p.name").all(itemId) as { id: number; name: string }[];
-    const day = new Date().toISOString().slice(0, 10);
+    const day = today();
     return { pilots: pilots.map((p) => {
       const n = needFor(db, p.id, itemId);
       const why = !n.held ? 'Never held it' : !n.expiresOn ? 'On file, no expiry' : n.expiresOn > day ? `Valid until ${fmt(n.expiresOn)}` : n.need === 'initial' ? `Expired ${fmt(n.expiresOn)}, past the lapse limit` : `Expired ${fmt(n.expiresOn)}`;
@@ -406,7 +406,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'settings.manage');
     const b = z.object({
       itemId: z.number().int().positive(), pilotIds: z.array(z.number().int().positive()).min(1).max(100),
-      due: z.discriminatedUnion('kind', [z.object({ kind: z.literal('expiry') }), z.object({ kind: z.literal('days'), days: z.number().int().min(1).max(730) }), z.object({ kind: z.literal('date'), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })]),
+      due: z.discriminatedUnion('kind', [z.object({ kind: z.literal('expiry') }), z.object({ kind: z.literal('days'), days: z.number().int().min(1).max(730) }), z.object({ kind: z.literal('date'), date: realDate() })]),
       tellNow: z.boolean().default(true), remindDays: z.array(z.number().int().min(0).max(365)).max(10).default(DEFAULT_REMIND), lateEvery: z.number().int().min(1).max(60).nullable().default(DEFAULT_LATE_EVERY),
     }).parse(req.body);
     const results = await plain(() => assignMany(deps(), { ...b, by: a.id }));
@@ -419,7 +419,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
   app.patch(`${base}/enrolments/:id`, async (req) => {
     g.allow(req, 'settings.manage');
     const id = z.coerce.number().int().positive().parse((req.params as any).id);
-    const b = z.object({ dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), remindDays: z.array(z.number().int().min(0).max(365)).max(10).optional(), lateEvery: z.number().int().min(1).max(60).nullable().optional() }).parse(req.body);
+    const b = z.object({ dueOn: realDate().nullable().optional(), remindDays: z.array(z.number().int().min(0).max(365)).max(10).optional(), lateEvery: z.number().int().min(1).max(60).nullable().optional() }).parse(req.body);
     await plain(async () => updateAssignment(db, id, b));
     g.log(req, 'aerostudies.deadline_changed', 'integration', id, b);
     return { ok: true };

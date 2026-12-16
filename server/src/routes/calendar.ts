@@ -1,17 +1,17 @@
-// Training calendar (lib/calendar.ts). Admins and chief pilots see every booking; a training captain sees the ones
-// they train on, are booked on, booked themselves, or that have a pilot on their aircraft; an auditor reads them all.
+// Training calendar (lib/calendar.ts). Admins and chief pilots see every booking, and an auditor reads them all; a
+// training captain sees only the ones they train on, are booked on, or booked themselves.
 // Booking and changing training follows the Access levels page ("Book training on the calendar"). Pilots see the
 // training they are booked on in the PTR app (/my/calendar).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError, changesBetween } from './util.js';
+import { guard, idParam, HttpError, changesBetween, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { today } from '../rules/dates.js';
 import { bindersFor } from '../lib/binder.js';
 import type { Actor } from '../security/permissions.js';
 import { REMIND_CHOICES, loadEvent, loadEvents, makeCalendarNotices, saveEvent, setCancelled, type CalEvent, type EventInput } from '../lib/calendar.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date.');
+const isoDate = realDate('Choose a date.');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a time.');
 const text = (max: number) => z.string().trim().max(max).nullable().default(null).transform((v) => (v ? v : null));
 const Body = z.object({
@@ -40,8 +40,9 @@ export async function calendarRoutes(app: FastifyInstance) {
     WHERE u.status = 'active' AND (u.role IN ('admin','chief_pilot','training_captain') OR r.role IN ('admin','chief_pilot','training_captain')) ORDER BY u.name`).all() as { id: number; name: string; role: string }[];
 
   const seesAll = (a: Actor) => a.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'auditor');
-  /** Whether this person sees this booking (beyond calendar.view, which every staff role has). */
-  const sees = (a: Actor, e: CalEvent) => seesAll(a) || e.trainer?.id === a.id || e.trainees.some((t) => t.pilotId === a.pilotId || policy.can(a, 'pilot.view', { pilotId: t.pilotId }));
+  /** Whether this person sees this booking (beyond calendar.view, which every staff role has). Admins, chief pilots and
+   *  auditors see every booking; anyone else only the ones they are on (trainer or trainee) or booked themselves. */
+  const sees = (a: Actor, e: CalEvent) => seesAll(a) || e.trainer?.id === a.id || e.createdById === a.id || (a.pilotId != null && e.trainees.some((t) => t.pilotId === a.pilotId));
   /** Whether they may book this: every trainee and every item it covers must be theirs to book. */
   const mayBook = (a: Actor, pilotIds: number[], itemIds: number[]) =>
     policy.can(a, 'calendar.edit') && pilotIds.every((pilotId) => policy.can(a, 'calendar.edit', { pilotId })) && itemIds.every((itemId) => policy.can(a, 'calendar.edit', { itemId }));

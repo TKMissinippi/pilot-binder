@@ -15,7 +15,9 @@ let pilot: Awaited<ReturnType<T['login']>>;
 
 /** A workbook laid out like the office's: a title, weekday letters, a row of dates, bold group rows, a name and a
  *  code per day, and the key under the grid. rows: [name, {day: code}] or a group name. */
-async function sheet(year: number, month: number, rows: (string | [string, Record<number, string>])[], o: { dayNumbers?: boolean } = {}) {
+/** A cell colour with nothing typed in it is written as '#RRGGBB' (or '#theme1'), as the office marks days off. */
+const fillOf = (c: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: c.startsWith('#theme') ? { theme: Number(c.slice(6)) } : { argb: `FF${c.slice(1)}` } } as ExcelJS.Fill);
+async function sheet(year: number, month: number, rows: (string | [string, Record<number, string>])[], o: { dayNumbers?: boolean; noKey?: boolean; offFill?: string } = {}) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Sheet1');
   const n = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -29,12 +31,20 @@ async function sheet(year: number, month: number, rows: (string | [string, Recor
   let r = 5;
   for (const row of rows) {
     if (typeof row === 'string') { ws.getCell(r, 1).value = row; ws.getCell(r, 1).font = { bold: true }; }
-    else { ws.getCell(r, 1).value = row[0]; for (const [d, c] of Object.entries(row[1])) ws.getCell(r, Number(d) + 1).value = /^\d+$/.test(c) ? Number(c) : c; }
+    else {
+      ws.getCell(r, 1).value = row[0];
+      for (const [d, c] of Object.entries(row[1])) { if (c.startsWith('#')) ws.getCell(r, Number(d) + 1).fill = fillOf(c); else ws.getCell(r, Number(d) + 1).value = /^\d+$/.test(c) ? Number(c) : c; }
+    }
     r++;
   }
   r += 2;
+  if (o.noKey) return Buffer.from(await wb.xlsx.writeBuffer());
   ws.getCell(r, 5).value = 'YTH'; ws.getCell(r, 6).value = '   - Thompson Medevacs';
   ws.getCell(r + 1, 5).value = 'JR3'; ws.getCell(r + 1, 6).value = '   - The Pas Medevacs';
+  // Three entries of the key are a colour with no code.
+  ws.getCell(r, 12).fill = fillOf(o.offFill ?? '#808080'); ws.getCell(r, 13).value = '- Protected days off';
+  ws.getCell(r + 1, 12).fill = fillOf('#theme1'); ws.getCell(r + 1, 13).value = '- Unavailable';
+  ws.getCell(r + 2, 12).fill = fillOf('#CC3399'); ws.getCell(r + 2, 13).value = '- Line Indoc';
   ws.getCell(r + 3, 1).value = 'Draft notes'; ws.getCell(r + 3, 1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -227,6 +237,28 @@ describe('rotations', () => {
     expect((await admin.get(q)).body.error).toMatch(/key was refused/);
   });
 
+  it('fills in a flight from its number: the times, and the connecting flight with it', async () => {
+    const leg = (f: string, from: string, to: string, dep: string, arr: string) => ({ flight_number: f, airline: 'WestJet', departure_airport: { id: from, time: `2026-12-18 ${dep}` }, arrival_airport: { id: to, time: `2026-12-18 ${arr}` } });
+    let asked = '';
+    useSearchFetch((async (url: string) => {
+      asked = url;
+      return new Response(JSON.stringify({
+        best_flights: [{ flights: [leg('WS 539', 'YWG', 'YLW', '05:50', '07:55')], total_duration: 185, price: 300 }],
+        other_flights: [{ flights: [leg('WS 100', 'YWG', 'YYC', '18:00', '19:30'), leg('WS 3201', 'YYC', 'YLW', '21:00', '21:20')], total_duration: 260, price: 250 }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch);
+    const r = await admin.get('/api/rotations/flight?flight=ws539&date=2026-12-18&from=ywg&to=ylw');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.legs).toMatchObject([{ flight: 'WS 539', from: 'YWG', to: 'YLW', date: '2026-12-18', departs: '05:50', arrives: '07:55' }]);
+    // Late flights count too: there is no "land by" for a flight typed in.
+    expect(asked).not.toContain('outbound_times');
+    // The first of two connecting flights brings the second with it.
+    expect((await admin.get('/api/rotations/flight?flight=WS%20100&date=2026-12-18&from=YWG&to=YLW')).body.legs.map((l: any) => l.flight)).toEqual(['WS 100', 'WS 3201']);
+    const no = await admin.get('/api/rotations/flight?flight=AC%20999&date=2026-12-18&from=YWG&to=YLW');
+    expect(no.status).toBe(404);
+    expect(no.body.error).toMatch(/wasn't found on Google Flights/);
+  });
+
   it('keeps the duty codes the office sets', async () => {
     const s = (await admin.get('/api/rotations')).body.settings;
     expect(s.codes.find((c: any) => c.code === 'ZZZ')).toMatchObject({ kind: 'other' });
@@ -319,6 +351,366 @@ describe('standby', () => {
       const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 2, ['CAPTAINS (B-200 Medevac)', ['Robin Standby', run(7, 19, 'STBY')]]), 's.xlsx');
       await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
       expect(lr(s.db).rotations.map((r) => [r.start, r.end, r.flyIn.state])).toEqual([['2027-02-07', '2027-02-19', 'missing']]);
+    } finally { await s.close(); }
+  });
+});
+
+describe('who we fly in, and changing the schedule mid-month', () => {
+  const feb = (name: string) => admin.get('/api/rotations?month=2027-02').then((r) => r.body);
+  it('flies in a whole group, such as the jets, and new people in it start ticked', async () => {
+    await importSheet(await sheet(2027, 2, ['CAPTAINS (B-200 MEDEVAC)', ['Kim Medevac', run(3, 16, 'YTH')], 'CITATION 550', ['Lee Jet', run(5, 12, '550')]]));
+    let b = await feb('Lee Jet');
+    const jet = b.people.find((p: any) => p.name === 'Lee Jet');
+    expect(jet.booksFlights).toBe(false);
+    const r = await admin.put('/api/rotations/fly-in', { groups: ['CAPTAINS (B-200 MEDEVAC)', 'CITATION 550'], people: b.people.map((p: any) => ({ id: p.id, booksFlights: p.booksFlights || p.id === jet.id, homeAirport: p.id === jet.id ? 'yyz' : undefined })) });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    b = await feb('Lee Jet');
+    expect(b.people.find((p: any) => p.name === 'Lee Jet')).toMatchObject({ booksFlights: true, homeAirport: 'YYZ' });
+    expect(b.settings.flyGroups).toEqual(['CAPTAINS (B-200 MEDEVAC)', 'CITATION 550']);
+    expect(b.rotations.find((x: any) => x.name === 'Lee Jet').flyIn.state).toBe('missing');
+    // Someone new in the jets' group, on the next import or added by hand, is flown in too.
+    const add = await admin.post('/api/rotations/months/2027-02/people', { name: 'Ray  Newjet', group: 'CITATION 550' });
+    expect(add.status, JSON.stringify(add.body)).toBe(200);
+    b = await feb('Ray Newjet');
+    expect(b.people.find((p: any) => p.name === 'Ray Newjet').booksFlights).toBe(true);
+    expect(b.sheet.groups.find((g: any) => g.name === 'CITATION 550').people).toContain(add.body.id);
+  });
+
+  it('fills several days at once, and takes someone off a month without losing them', async () => {
+    let b = await feb('Ray Newjet');
+    const ray = b.people.find((p: any) => p.name === 'Ray Newjet');
+    const r = await admin.put('/api/rotations/days', { personId: ray.id, day: '2027-02-20', to: '2027-02-26', code: '550' });
+    expect(r.body).toMatchObject({ ok: true, days: 7 });
+    b = await feb('Ray Newjet');
+    expect(b.days.filter((d: any) => d.personId === ray.id)).toHaveLength(7);
+    expect(b.rotations.find((x: any) => x.name === 'Ray Newjet')).toMatchObject({ start: '2027-02-20', end: '2027-02-26' });
+    expect((await admin.put('/api/rotations/days', { personId: ray.id, day: '2027-02-20', to: '2027-02-10', code: null })).status).toBe(400);
+    expect((await admin.del(`/api/rotations/months/2027-02/people/${ray.id}`)).body).toMatchObject({ days: 7 });
+    b = await feb('Ray Newjet');
+    expect(b.sheet.groups.flatMap((g: any) => g.people)).not.toContain(ray.id);
+    expect(b.people.some((p: any) => p.id === ray.id)).toBe(true);
+  });
+
+  it('starts a month by hand with last month\'s people when there is no spreadsheet yet', async () => {
+    expect((await admin.post('/api/rotations/months', { month: '2027-03' })).body).toMatchObject({ created: true });
+    expect((await admin.post('/api/rotations/months', { month: '2027-03' })).status).toBe(400);
+    const b = (await admin.get('/api/rotations?month=2027-03')).body;
+    expect(b.sheet.groups.map((g: any) => g.name)).toEqual(['CAPTAINS (B-200 MEDEVAC)', 'CITATION 550']);
+    const lee = b.people.find((p: any) => p.name === 'Lee Jet');
+    expect((await admin.put('/api/rotations/days', { personId: lee.id, day: '2027-03-02', to: '2027-03-08', code: '550' })).status).toBe(200);
+    expect((await admin.get('/api/rotations?month=2027-03')).body.rotations.find((x: any) => x.name === 'Lee Jet').flyIn).toMatchObject({ state: 'missing', needBy: '2027-03-01' });
+  });
+});
+
+describe('remembering people from month to month', () => {
+  it('keeps home airport and fly-in from the last schedule, also when the name is written shorter or longer', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const imp = async (buf: Buffer) => { const p = await a.upload('/api/rotations/import/preview', buf, 's.xlsx'); await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} }); return p.body; };
+      await imp(await sheet(2027, 4, ['CITATION 550', ['Parker', run(3, 9, '550')], ['Quinn Jetway', run(10, 16, '550')]]));
+      const april = (await a.get('/api/rotations?month=2027-04')).body;
+      for (const p of april.people) await a.patch(`/api/rotations/people/${p.id}`, { booksFlights: true, homeAirport: p.name === 'Parker' ? 'YYZ' : 'YVR' });
+      const may = await imp(await sheet(2027, 5, ['CITATION 550', ['Parker Shang', run(3, 9, '550')], ['Quinn Jetway', run(10, 16, '550')], ['New Person', run(1, 5, '550')]]));
+      expect(may.people.map((p: any) => [p.name, p.booksFlights, p.homeAirport, p.sameAs, p.isNew])).toEqual([
+        ['Parker Shang', true, 'YYZ', 'Parker', false], ['Quinn Jetway', true, 'YVR', null, false], ['New Person', false, null, null, true]]);
+      const b = (await a.get('/api/rotations?month=2027-05')).body;
+      expect(b.people.map((p: any) => p.name).sort()).toEqual(['New Person', 'Parker Shang', 'Quinn Jetway']);
+      expect(b.rotations.find((r: any) => r.name === 'Parker Shang')).toMatchObject({ homeAirport: 'YYZ', booksFlights: true });
+    } finally { await s.close(); }
+  });
+  it('keeps the office\'s tags on a person from month to month', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const imp = async (buf: Buffer) => { const p = await a.upload('/api/rotations/import/preview', buf, 's.xlsx'); await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} }); };
+      await imp(await sheet(2027, 4, ['CAPTAINS (B-200 MEDEVAC)', ['Tag Taylor', run(3, 9, 'YTH')]]));
+      const id = (await a.get('/api/rotations?month=2027-04')).body.people[0].id;
+      // Once each, whatever the case; a blank one or a long one is refused.
+      expect((await a.patch(`/api/rotations/people/${id}`, { tags: ['Air Canada only', ' air canada only', 'Window seat'] })).status).toBe(200);
+      expect((await a.patch(`/api/rotations/people/${id}`, { tags: [''] })).status).toBe(400);
+      expect((await a.patch(`/api/rotations/people/${id}`, { tags: ['x'.repeat(41)] })).status).toBe(400);
+      // Changing something else keeps them.
+      await a.patch(`/api/rotations/people/${id}`, { homeAirport: 'YYZ' });
+      await imp(await sheet(2027, 5, ['CAPTAINS (B-200 MEDEVAC)', ['Tag Taylor', run(3, 9, 'YTH')]]));
+      expect((await a.get('/api/rotations?month=2027-05')).body.people[0]).toMatchObject({ name: 'Tag Taylor', homeAirport: 'YYZ', tags: ['Air Canada only', 'Window seat'] });
+      await a.patch(`/api/rotations/people/${id}`, { tags: [] });
+      expect((await a.get('/api/rotations?month=2027-05')).body.people[0].tags).toEqual([]);
+    } finally { await s.close(); }
+  });
+});
+
+describe('training before a rotation', () => {
+  it('ground school and a PPC in Winnipeg start the rotation: the flight in is due the day before ground school', async () => {
+    const { loadRotations: lr, getRotationSettings, DEFAULT_CODES } = await import('../src/lib/rotations.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      // Settings saved before the fix had training as "other": they are put right when read.
+      s.db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?)").run(JSON.stringify({ codes: DEFAULT_CODES.map((c) => (['GS', 'PPC', 'TRN'].includes(c.code) ? { ...c, kind: 'other' } : c)) }));
+      expect(getRotationSettings(s.db).codes.find((c) => c.code === 'GS')!.kind).toBe('extends');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2026, 12, ['CAPTAINS (B-200 Medevac)', ['Robin Groundschool', { 27: 'GS', 28: 'PPC', 29: 'JR3-2', 30: 'JR3-2', 31: 'JR3-2' }]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      expect(lr(s.db).rotations.map((r) => [r.start, r.flyIn.needBy, r.flyIn.state])).toEqual([['2026-12-27', '2026-12-26', 'missing']]);
+    } finally { await s.close(); }
+  });
+});
+
+describe('one reader for any itinerary', () => {
+  it('reads an airline email laid out its own way: labels, cities and codes', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const r = parseItinerary(['Your WestJet itinerary', 'Guest: Jordan Madeup', 'Booking code: WJ7Q2Z', 'Flight: WS 539',
+      'From: Winnipeg (YWG)', 'To: Kelowna (YLW)', 'Departs: Sat Dec 19, 2026 5:50 AM', 'Arrives: 7:55 AM', 'Seat 14C'].join('\n'), '2026-12-15');
+    expect(r.reference).toBe('WJ7Q2Z');
+    expect(r.legs).toEqual([{ flight: 'WS 539', from: 'YWG', to: 'YLW', date: '2026-12-19', departs: '05:50', arrives: '07:55' }]);
+  });
+  it('copes with what OCR makes of a page: a label split over two lines, a misread date, the times in either order', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    // Melon's page as OCR read it (made-up traveller): "Flights Number" split, the flight's own date garbled, and the
+    // arriving time written before the leaving one.
+    const r = parseItinerary(['Sam Fictional\'s Itinerary', 'Sat, Dec 5, 2026 9:20am', 'Flight 1', 'Vancouver to Winnipeg', 'Melon Confirmation: MELONX',
+      'Air Canada - Number 292 320', 'Flights | Equipment', 'Winnipeg ( (YWG -', 'Vancouver (YVR - Pp', 'sat, 3, 2026 2:07pm', 'Dec 2h 47m Sat, 9:20am'].join('\n'), '2026-12-01');
+    expect([r.passenger, r.reference]).toEqual(['Sam Fictional', 'MELONX']);
+    expect(r.legs).toEqual([{ flight: 'AC 292', from: 'YVR', to: 'YWG', date: '2026-12-05', departs: '09:20', arrives: '14:07' }]);
+  });
+});
+
+describe('reading the travel agency\'s trip PDF', () => {
+  // The text of Corporate Traveller's "Trip to" PDF as it comes out (made-up traveller and numbers).
+  const trip = [
+    '19 DEC 2026 02 JAN 2027 TRIP TO VANCOUVER BC, CANADA', 'PREPARED FOR Corporate Traveller', 'FICTIONAL/SAM', 'RESERVATION CODE TRIPXX',
+    'AIRLINE RESERVATION CODE ABC123 (AC)', 'DEPARTURE: SATURDAY 19 DEC Please verify flight times prior to', 'departure',
+    'AIR CANADA YWG YVR Aircraft:', 'AIRBUS INDUSTRIE', 'AC 293 WINNIPEG MB, VANCOUVER BC, CANADA', 'A320 JET', 'Duration: Distance (in 1163',
+    '3hr(s) 20min(s) Departing At: Arriving At: Miles):', '6:40am 8:00am Meals:', 'Status: Confirmed',
+    'DEPARTURE: SATURDAY 02 JAN Please verify flight times prior to', 'WESTJET YVR YWG Aircraft:', 'WS 102 VANCOUVER BC, WINNIPEG MB',
+    'Departing At: Arriving At:', '1:15pm 6:05pm', 'OTHER: TUESDAY 15 JUN', 'OTHER EWR', 'NEWARK, NJ', 'Status:', 'Confirmed',
+  ].join('\n');
+  it('reads each flight, the traveller and the reservation code, into the new year', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const r = parseItinerary(trip, '2026-12-15');
+    expect([r.passenger, r.reference]).toEqual(['Sam Fictional', 'TRIPXX']);
+    expect(r.legs).toEqual([
+      { flight: 'AC 293', from: 'YWG', to: 'YVR', date: '2026-12-19', departs: '06:40', arrives: '08:00' },
+      { flight: 'WS 102', from: 'YVR', to: 'YWG', date: '2027-01-02', departs: '13:15', arrives: '18:05' },
+    ]);
+  });
+});
+
+describe('reading a Melon PDF itinerary', () => {
+  // The text of Melon's PDF as it comes out (made-up traveller and numbers): the leaving and arriving columns of
+  // each flight are interleaved, and the second flight's arrival time comes before its departure.
+  const melon = [
+    'Hello Taiyo,', 'Here’s Sam Fictional’s travel itinerary for their trip to Vancouver. Please note', 'that this is not a travel ticket.',
+    'Sam Fictional\'s Itinerary', 'Trip: Vancouver to Winnipeg', 'Saturday, December 5 - Saturday, December 19', 'FLIGHTS', 'YVR to YWG', 'Round-trip',
+    'Sat, Dec 5, 2026 9:20am', 'Flight 1', 'Vancouver to Winnipeg', 'Cabin: Economy (L)', 'Airline Confirmation: ABCDEF', 'Melon Confirmation: MELONX',
+    'E-ticket Number: 0000000000001', 'Air Canada - Flights Number 292 | Equipment 320', 'ECONOMY', 'Winnipeg (YWG -', 'Vancouver (YVR -', 'Winnipeg James',
+    'Vancouver International', 'Armstrong Richardson', 'Airport)', 'International Airport)', 'Sat, Dec 5, 2026 9:20am', '2h 47m Sat, Dec 5, 2026 2:07pm',
+    'Flight 2', 'Winnipeg to Vancouver', 'Airline Confirmation: GHIJKL', 'Melon Confirmation: MELONX', 'WestJet - Flights Number 297 | Equipment 320',
+    'Winnipeg (YWG -', 'Vancouver (YVR -', 'Sat, Dec 19, 2026 7:50pm', 'Sat, Dec 19, 2026 6:35pm 3h 15m', 'Name: Sam Fictional',
+  ].join('\n');
+  it('reads each flight, the traveller and the Melon confirmation', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const r = parseItinerary(melon, '2026-12-01');
+    expect([r.passenger, r.reference]).toEqual(['Sam Fictional', 'MELONX']);
+    expect(r.legs).toEqual([
+      { flight: 'AC 292', from: 'YVR', to: 'YWG', date: '2026-12-05', departs: '09:20', arrives: '14:07' },
+      { flight: 'WS 297', from: 'YWG', to: 'YVR', date: '2026-12-19', departs: '18:35', arrives: '19:50' },
+    ]);
+  });
+  it('fits the flights to the traveller\'s rotation through the upload', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2026, 12, ['CAPTAINS (B-200 Medevac)', ['Sam Fictional', run(6, 18, 'JR3')]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const r = await a.post('/api/rotations/itinerary', { text: melon, fileName: 'itinerary-638.pdf' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.proposals.map((x: any) => [x.name, x.kind, x.day, x.confirmation])).toEqual([['Sam Fictional', 'in', '2026-12-06', 'MELONX'], ['Sam Fictional', 'home', '2026-12-18', 'MELONX']]);
+    } finally { await s.close(); }
+  });
+});
+
+describe('every entry of the legend, and the rest check', () => {
+  let s: T; let a: Awaited<ReturnType<T['login']>>;
+  const imp = async (buf: Buffer) => { const p = await a.upload('/api/rotations/import/preview', buf, 's.xlsx'); expect(p.status, JSON.stringify(p.body)).toBe(200); const r = await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} }); expect(r.status, JSON.stringify(r.body)).toBe(200); return p.body; };
+  const month = async (m: string) => (await a.get(`/api/rotations?month=${m}`)).body;
+  const codesOf = (b: any, name: string) => { const id = b.people.find((p: any) => p.name === name).id; return Object.fromEntries(b.days.filter((d: any) => d.personId === id).map((d: any) => [Number(d.day.slice(8)), d.code])); };
+  const says = (b: any, name: string) => b.rest.findings.filter((f: any) => f.name === name).map((f: any) => f.says);
+  /** The short lines the page lists: the problem, and what to do. */
+  const lines = (b: any, name: string) => b.rest.findings.filter((f: any) => f.name === name).map((f: any) => `${f.title}. ${f.fix}.${f.also ? ` ${f.also}.` : ''}`);
+  beforeAll(async () => { s = await testApp(); s.addUser('admin@x.ca', 'admin'); a = await s.login('admin@x.ca'); });
+  afterAll(async () => { await s.close(); });
+
+  it('settings saved before get the new codes, days off as their own kind, and medevac or sked on each duty code', async () => {
+    const { getRotationSettings, DEFAULT_CODES } = await import('../src/lib/rotations.js');
+    const old = DEFAULT_CODES.filter((c) => !['OFF', 'UNAV', 'INDOC', 'TVL'].includes(c.code))
+      .map(({ rules: _r, ...c }) => ({ ...c, kind: c.kind === 'off' ? 'other' : c.kind, color: c.code === 'GND' ? null : c.color }));
+    s.db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?)").run(JSON.stringify({ codes: [...old, { code: 'HELI', label: 'Our own', kind: 'duty', color: null }], arriveBy: '13:00', v: 2 }));
+    const now = getRotationSettings(s.db);
+    const by = (c: string) => now.codes.find((x) => x.code === c);
+    expect(now).toMatchObject({ v: 3, arriveBy: '13:00', rest: { medevac: { days: 3, window: 17 }, sked: { days: 5, window: 21 } } });
+    expect(by('OFF')).toMatchObject({ kind: 'off', label: 'Protected days off' });
+    expect(by('UNAV')).toMatchObject({ kind: 'off' });
+    expect(by('INDOC')).toMatchObject({ kind: 'other' });
+    expect(by('TVL')).toBeTruthy();                                    // a code of the legend that had been lost
+    expect(by('VAC')!.kind).toBe('off');
+    expect(by('NFFD')!.kind).toBe('off');
+    expect(by('GND')!.color).toBe('#C5E0B3');
+    expect([by('YTH')!.rules, by('550')!.rules, by('Sched')!.rules, by('HELI')!.rules, by('EXT')!.rules]).toEqual(['medevac', 'medevac', 'sked', 'medevac', null]);
+    // Saved again, the office's own choices stay: nothing is put back a second time.
+    const r = await a.put('/api/rotations/settings', { ...now, codes: now.codes.filter((c) => c.code !== 'INDOC').map((c) => (c.code === 'HELI' ? { ...c, rules: 'sked' } : c)) });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = getRotationSettings(s.db);
+    expect(after.codes.some((c) => c.code === 'INDOC')).toBe(false);
+    expect(after.codes.find((c) => c.code === 'HELI')!.rules).toBe('sked');
+    s.db.prepare("DELETE FROM settings WHERE key = 'rotations'").run();
+  });
+
+  it('reads the days that are only a colour: protected days off, unavailable, line indoc', async () => {
+    // The key says protected days are A6A6A6 on this sheet, so 808080 with nothing typed means nothing here.
+    const p = await imp(await sheet(2027, 4, ['CAPTAINS (B-200 MEDEVAC)',
+      ['Pat Colours', { 1: '#A6A6A6', 2: '#A6A6A6', 3: '#A6A6A6', ...run(4, 16, 'YTH'), 17: '#A6A6A6', 20: '#theme1', 21: '#CC3399', 22: '#FFFFFF', 23: '#808080', 24: '#123456' }],
+      ['Alex Away', Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, '#theme1']))],
+    ], { offFill: '#A6A6A6' }));
+    expect(p.newCodes).toEqual([]);
+    expect(p.warnings).toEqual([]);
+    const b = await month('2027-04');
+    expect(codesOf(b, 'Pat Colours')).toEqual({ 1: 'OFF', 2: 'OFF', 3: 'OFF', ...run(4, 16, 'YTH'), 17: 'OFF', 20: 'UNAV', 21: 'INDOC' });
+    expect(Object.values(codesOf(b, 'Alex Away'))).toEqual(Array(30).fill('UNAV'));   // a row of colour only is still a person
+    expect(b.rotations.filter((r: any) => r.name === 'Pat Colours').map((r: any) => [r.start, r.end])).toEqual([['2027-04-04', '2027-04-16']]);
+    // Every code of the legend can be put on a day by hand.
+    const pat = b.people.find((x: any) => x.name === 'Pat Colours');
+    for (const code of ['OFF', 'UNAV', 'INDOC', 'STBY', 'EXT', 'TRN', 'GND', 'NFFD', 'CRW', 'VAC', 'TVL', 'YWG', 'YWG2', 'YTH2', 'JR3-2', 'Sched', '550'])
+      expect((await a.put('/api/rotations/days', { personId: pat.id, day: '2027-04-28', code })).status, code).toBe(200);
+    await a.put('/api/rotations/days', { personId: pat.id, day: '2027-04-28', code: null });
+  });
+
+  it('a sheet with no key still reads the office\'s usual colours', async () => {
+    await imp(await sheet(2027, 3, ['CAPTAINS (B-200 MEDEVAC)', ['Pat Colours', { 1: '#808080', 2: '#theme1', 3: '#CC3399', ...run(4, 10, 'JR3') }]], { noKey: true }));
+    expect(codesOf(await month('2027-03'), 'Pat Colours')).toEqual({ 1: 'OFF', 2: 'UNAV', 3: 'INDOC', ...run(4, 10, 'JR3') });
+  });
+
+  it('extra days (EXT) put after a rotation extend it: the flight home moves', async () => {
+    let b = await month('2027-04');
+    const pat = b.people.find((x: any) => x.name === 'Pat Colours');
+    await a.patch(`/api/rotations/people/${pat.id}`, { booksFlights: true, homeAirport: 'YYZ' });
+    expect((await month('2027-04')).rotations.find((r: any) => r.name === 'Pat Colours').flyHome).toMatchObject({ needBy: '2027-04-17', state: 'missing' });
+    // Two extra days over the protected day off the sheet had on the 17th.
+    expect((await a.put('/api/rotations/days', { personId: pat.id, day: '2027-04-17', to: '2027-04-18', code: 'ext' })).body).toMatchObject({ ok: true, days: 2 });
+    b = await month('2027-04');
+    expect(b.rotations.find((r: any) => r.name === 'Pat Colours')).toMatchObject({ start: '2027-04-04', end: '2027-04-18', codes: ['YTH', 'EXT'] });
+    expect(b.rotations.find((r: any) => r.name === 'Pat Colours').flyHome).toMatchObject({ needBy: '2027-04-19', state: 'missing' });
+    // The protected days move with it: the three days after the 18th, and UNAV on the 20th is a day off, not a conflict.
+    const prot = b.rest.protected.filter((x: any) => x.personId === pat.id).map((x: any) => [Number(x.day.slice(8)), x.conflict]).sort((x: any, y: any) => x[0] - y[0]);
+    expect(prot).toEqual([[1, false], [2, false], [3, false], [19, false], [20, false], [21, true]]);      // line indoc on the 21st is work
+    expect(says(b, 'Pat Colours')).toEqual(['Pat Colours works 18 days, Sun Apr 4 to Wed Apr 21, without 3 days off in a row. Medevac pilots can work at most 14 days before they must get 3 days off in a row, so they are rested. To fix it, give Pat Colours 3 days off in a row, starting on Sun Apr 18 at the latest.']);
+    // Line indoc on a protected day is not a problem by itself (the CARs set no days off around a rotation): only the long stretch is.
+    expect(lines(b, 'Pat Colours')).toEqual(['18 days without 3 days off in a row. Give 3 days off in a row, starting Sun Apr 18 or sooner.']);
+  });
+
+  it('checks the days off: 3 around a medevac rotation, 5 around a sked one', async () => {
+    await imp(await sheet(2027, 6, [
+      'CAPTAINS (B-200 MEDEVAC)',
+      ['Morgan Short', { ...run(3, 12, 'YTH'), ...run(14, 20, 'YTH') }],
+      ['Pat Rested', { 1: '#808080', 2: '#808080', 3: '#808080', ...run(4, 16, 'YTH'), 17: '#808080', 18: '#808080', 19: 'VAC', 20: 'NFFD', ...run(21, 24, 'STBY') }],
+      ['Dana Deskwork', { ...run(1, 8, 'JR3'), 10: 'CRW' }],
+      ['Edge Case', run(25, 29, 'YTH')],
+      'CAPTAINS (SKED/CHARTER)',
+      ['Sky Sked', { ...run(1, 10, 'Sched'), ...run(15, 24, 'Sched') }],
+      ['Sam Standby', { ...run(1, 5, 'STBY'), ...run(10, 12, 'STBY') }],
+    ]));
+    const b = await month('2027-06');
+    // Work next to a rotation is not a problem by itself: the CARs set no days off before or after a rotation, only a
+    // run of days off every so often. A break that is too short shows as the long stretch it makes.
+    expect(lines(b, 'Morgan Short')).toEqual(['18 days without 3 days off in a row. Give 3 days off in a row, starting Thu Jun 17 or sooner.']);
+    expect(b.rest.findings.find((f: any) => f.name === 'Morgan Short')).toMatchObject({ rule: 'medevac', kind: 'window', from: '2027-06-03', to: '2027-06-20', day: '2027-06-17' });
+    expect(says(b, 'Sky Sked')).toEqual([
+      'Sky Sked works 24 days, Tue Jun 1 to Thu Jun 24, without 5 days off in a row. Sked and charter pilots can work at most 16 days before they must get 5 days off in a row, so they are rested. To fix it, give Sky Sked 5 days off in a row, starting on Thu Jun 17 at the latest.',
+    ]);
+    // Short runs are fine even with short breaks: 12 days of standby with 4 off in the middle, company work 1 day after a rotation.
+    expect(says(b, 'Sam Standby')).toEqual([]);
+    expect(says(b, 'Dana Deskwork')).toEqual([]);
+    // A 13-day rotation with its 3 days off each side is fine. Vacation and not fit for duty are days off too.
+    expect(says(b, 'Pat Rested')).toEqual([]);
+    // The protected days are worked out whether or not the sheet marked them; the ones with work on them are marked.
+    const morgan = b.people.find((p: any) => p.name === 'Morgan Short').id;
+    const prot = (id: number) => b.rest.protected.filter((x: any) => x.personId === id).sort((x: any, y: any) => x.day.localeCompare(y.day)).map((x: any) => `${Number(x.day.slice(8))}${x.conflict ? '!' : ''}`).join(' ');
+    expect(prot(morgan)).toBe('1 2 11! 12! 13 14! 15! 21 22 23');
+    expect(prot(b.people.find((p: any) => p.name === 'Sky Sked').id)).toBe('10! 11 12 13 14 15! 25 26 27 28 29');
+    expect(b.rest.protected.find((x: any) => x.personId === morgan)).toMatchObject({ rule: 'medevac' });
+    // The months either side aren't imported: said, not flagged.
+    expect(says(b, 'Edge Case')).toEqual([]);
+    expect(b.rest.notes).toEqual(["May 2027 isn't imported yet, so days off running into it can't be checked.", "July 2027 isn't imported yet, so days off running into it can't be checked."]);
+  });
+
+  it('looks across the months once the next one is imported, and counts for the dashboard', async () => {
+    const { restToCheck } = await import('../src/lib/rotationRest.js');
+    const before = restToCheck(s.db, '2027-06-23');
+    await imp(await sheet(2027, 7, ['CAPTAINS (B-200 MEDEVAC)', ['Edge Case', run(1, 10, 'YTH')]]));
+    const line = 'Edge Case works 16 days, Fri Jun 25 to Sat Jul 10, without 3 days off in a row. Medevac pilots can work at most 14 days before they must get 3 days off in a row, so they are rested. To fix it, give Edge Case 3 days off in a row, starting on Fri Jul 9 at the latest.';
+    const june = await month('2027-06');
+    expect(says(june, 'Edge Case')).toContain(line);
+    expect(june.rest.notes).toEqual(["May 2027 isn't imported yet, so days off running into it can't be checked."]);
+    expect(says(await month('2027-07'), 'Edge Case')).toContain(line);
+    expect(restToCheck(s.db, '2027-06-23')).toBeGreaterThan(before);
+    expect(restToCheck(s.db, '2027-09-01')).toBe(0);                    // nothing from then on
+    expect(restToCheck(s.db, '2027-05-01')).toBe(0);                    // the first one starts in June, past the two weeks it looks ahead
+    expect(restToCheck(s.db, '2027-06-23')).toBe(2);                    // Sky Sked's long stretch (to the 24th), and Edge Case's
+    const o = await a.get('/api/dashboard');
+    expect(o.body.rotations).toMatchObject({ rest: expect.any(Number), days: 14 });
+  });
+
+  it('the days off needed are settings, per rule set', async () => {
+    const b = await month('2027-06');
+    const r = await a.put('/api/rotations/settings', { ...b.settings, rest: { medevac: { days: 1, window: 17 }, sked: { days: 4, window: 21 } } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = await month('2027-06');
+    expect(says(after, 'Morgan Short')).toEqual([]);
+    expect(says(after, 'Sky Sked')).toEqual([]);
+    expect((await a.put('/api/rotations/settings', { ...b.settings, rest: { medevac: { days: 20, window: 17 }, sked: b.settings.rest.sked } })).status).toBe(400);
+    // A duty code moved to the sked rules takes its rotations with it: 18 days is past the sked 16 too.
+    await a.put('/api/rotations/settings', { ...b.settings, codes: b.settings.codes.map((c: any) => (c.code === 'YTH' ? { ...c, rules: 'sked' } : c)) });
+    expect((await month('2027-06')).rest.findings.filter((f: any) => f.name === 'Morgan Short').map((f: any) => [f.rule, f.title])).toEqual([['sked', '18 days without 5 days off in a row']]);
+  });
+});
+
+describe('training next to a rotation', () => {
+  it('training on the protected days is fine; only a long stretch of work, training included, is a problem', async () => {
+    const { auditRest } = await import('../src/lib/rotationRest.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 9, ['CAPTAINS (B-200 MEDEVAC)',
+        ['Sim Sam', { ...run(1, 4, 'TRN'), 5: 'PPC', ...run(8, 20, 'YTH') }],
+        ['Long Lee', { ...run(1, 16, 'TRN') }]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const r = auditRest(s.db, '2027-09');
+      // Sim Sam: 5 days of training, 2 days off, a 13-day rotation: no 3 days off in a row in 20 days.
+      expect(r.findings.map((f) => [f.name, f.title])).toEqual([['Long Lee', '16 days without 3 days off in a row'], ['Sim Sam', '20 days without 3 days off in a row']]);
+      // With 3 days off before the rotation, it is fine, though the training is on the days the office protects.
+      await a.put('/api/rotations/days', { personId: r.findings.find((f) => f.name === 'Sim Sam')!.personId, day: '2027-09-05', code: null });
+      expect(auditRest(s.db, '2027-09').findings.map((f) => f.name)).toEqual(['Long Lee']);
+    } finally { await s.close(); }
+  });
+});
+
+describe('travel home on protected days', () => {
+  it('flying to or from home (TVL) on the protected days off is not a rest problem', async () => {
+    const { auditRest } = await import('../src/lib/rotationRest.js');
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 8, ['CAPTAINS (B-200 MEDEVAC)', ['Terry Traveller', { 5: 'TVL', ...run(6, 18, 'YTH'), 19: 'TVL' }]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const r = auditRest(s.db, '2027-08');
+      expect(r.findings).toEqual([]);
+      expect(r.protected.filter((d) => d.conflict)).toEqual([]);
     } finally { await s.close(); }
   });
 });

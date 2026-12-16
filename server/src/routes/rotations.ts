@@ -3,16 +3,18 @@
 import { offthread } from '../lib/offthread.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { guard, idParam, HttpError } from './util.js';
+import { guard, idParam, HttpError, realDate } from './util.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
-  loadRotations, matchPilot, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn,
+  loadRotations, matchPilot, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
+import { auditRest } from '../lib/rotationRest.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
-import { SearchError, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
+import { clearFlightReminders, remindFlights, remindedPeople } from '../lib/rotationReminders.js';
+import { SearchError, lookupFlight, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 const airport = z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use a 3-letter airport code, like YYZ.').transform((v) => v || null);
 
 export async function rotationRoutes(app: FastifyInstance) {
@@ -38,7 +40,12 @@ export async function rotationRoutes(app: FastifyInstance) {
       // Rotations with a flight in or home this month, or on duty in it.
       rotations: rotations.filter((r) => r.flyIn.needBy <= last && r.flyHome.needBy >= first),
       strays,
+      // Days off under the CARs (lib/rotationRest.ts): what to look at this month, and the protected days to draw.
+      rest: auditRest(db, month, s),
       pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
+      // Flight reminders (Rotation settings): the office staff who can be picked, and who is reminded now.
+      staff: db.prepare(`SELECT id, name, email FROM users WHERE status = 'active' AND (role <> 'pilot' OR id IN (SELECT user_id FROM user_roles)) ORDER BY name`).all(),
+      reminded: remindedPeople(db, s).map((u) => ({ id: u.id, name: u.name })),
     };
   });
 
@@ -58,9 +65,12 @@ export async function rotationRoutes(app: FastifyInstance) {
     const newCodes = [...new Set(parsed.people.flatMap((p) => Object.values(p.days)))].filter((c) => !knownCodes.has(c.toUpperCase())).sort();
     const existing = db.prepare('SELECT imported_at, file FROM roster_months WHERE month = ?').get(parsed.month) as { imported_at: string; file: string } | undefined;
     const people = parsed.people.map((p) => {
-      const m = matchPilot(db, p.name);
-      const known = db.prepare('SELECT books_flights FROM roster_people WHERE name = ? COLLATE NOCASE').get(p.name) as { books_flights: number } | undefined;
-      return { name: p.name, group: p.group, days: Object.keys(p.days).length, pilotId: m.pilotId, how: m.how, booksFlights: known ? !!known.books_flights : booksByDefault(p.group), isNew: !known };
+      const was = findRosterPerson(db, p.name);
+      const known = was ? db.prepare('SELECT name, pilot_id, books_flights, home_airport FROM roster_people WHERE id = ?').get(was.id) as { name: string; pilot_id: number | null; books_flights: number; home_airport: string | null } : undefined;
+      const m = known?.pilot_id ? { pilotId: known.pilot_id, how: 'linked' as const } : matchPilot(db, p.name);
+      return { name: p.name, group: p.group, days: Object.keys(p.days).length, pilotId: m.pilotId, how: m.how,
+        booksFlights: known ? !!known.books_flights : booksByDefault(p.group, s.flyGroups), homeAirport: known?.home_airport ?? null,
+        sameAs: known && known.name.toLowerCase() !== p.name.toLowerCase() ? known.name : null, isNew: !known };
     });
     g.log(req, 'rotations.previewed', 'roster_month', parsed.month, { file: file.filename, people: people.length });
     return {
@@ -94,6 +104,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(b.personId) as { name: string } | undefined;
     if (!p) throw new HttpError(404, 'No such person on the schedule.');
     saveBooking(db, a.id, b);
+    clearFlightReminders(db, b.personId, b.kind, b.day);
     g.log(req, 'rotations.booking_saved', 'roster_person', b.personId, { name: p.name, kind: b.kind, day: b.day, status: b.status, legs: b.legs.map((l) => `${l.flight} ${l.from}-${l.to} ${l.date} ${l.departs ?? ''}-${l.arrives ?? ''}`.trim()), note: b.note });
     return { ok: true };
   });
@@ -115,28 +126,101 @@ export async function rotationRoutes(app: FastifyInstance) {
     const id = idParam(req);
     const before = db.prepare('SELECT * FROM roster_people WHERE id = ?').get(id) as any;
     if (!before) throw new HttpError(404, 'No such person on the schedule.');
-    const b = z.object({ homeAirport: airport.optional(), booksFlights: z.boolean().optional(), pilotId: z.number().int().positive().nullable().optional() }).parse(req.body);
+    const b = z.object({ homeAirport: airport.optional(), booksFlights: z.boolean().optional(), pilotId: z.number().int().positive().nullable().optional(), tags: z.array(z.string().trim().min(1).max(40)).max(12).optional() }).parse(req.body);
+    // Tags: once each, whatever the case ("air canada only" is "Air Canada only").
+    const tags = b.tags?.filter((t, i, all) => all.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
     if (b.pilotId != null && !db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(b.pilotId)) throw new HttpError(400, 'That person is not in PTR.');
     const next = { home_airport: b.homeAirport !== undefined ? b.homeAirport : before.home_airport, books_flights: b.booksFlights !== undefined ? (b.booksFlights ? 1 : 0) : before.books_flights, pilot_id: b.pilotId !== undefined ? b.pilotId : before.pilot_id };
-    db.prepare('UPDATE roster_people SET home_airport = ?, books_flights = ?, pilot_id = ? WHERE id = ?').run(next.home_airport, next.books_flights, next.pilot_id, id);
+    db.prepare('UPDATE roster_people SET home_airport = ?, books_flights = ?, pilot_id = ?, tags = ? WHERE id = ?').run(next.home_airport, next.books_flights, next.pilot_id, tags ? JSON.stringify(tags) : before.tags, id);
     g.log(req, 'rotations.person_changed', 'roster_person', id, { name: before.name, ...b });
     return { ok: true };
   });
 
   app.put('/rotations/days', async (req) => {
     g.allow(req, 'rotations.manage');
-    const b = z.object({ personId: z.number().int().positive(), day: isoDate, code: z.string().trim().max(12).nullable() }).parse(req.body);
+    const b = z.object({ personId: z.number().int().positive(), day: isoDate, to: isoDate.optional(), code: z.string().trim().max(12).nullable() }).parse(req.body);
     const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(b.personId) as { name: string } | undefined;
     if (!p) throw new HttpError(404, 'No such person on the schedule.');
-    if (!db.prepare('SELECT 1 FROM roster_months WHERE month = ?').get(b.day.slice(0, 7))) throw new HttpError(400, 'Import that month first.');
-    const before = (db.prepare('SELECT code FROM roster_days WHERE person_id = ? AND day = ?').get(b.personId, b.day) as { code: string } | undefined)?.code ?? null;
+    const to = b.to ?? b.day;
+    if (to < b.day || addDays(b.day, 62) < to) throw new HttpError(400, 'Pick an end day on or after the first, within two months.');
+    const days: string[] = [];
+    for (let d = b.day; d <= to; d = addDays(d, 1)) days.push(d);
+    for (const m of new Set(days.map((d) => d.slice(0, 7)))) if (!db.prepare('SELECT 1 FROM roster_months WHERE month = ?').get(m)) throw new HttpError(400, 'Import or start that month first.');
     const s = getRotationSettings(db);
     const code = b.code ? (s.codes.find((c) => c.code.toUpperCase() === cleanName(b.code!).toUpperCase())?.code ?? null) : null;
     if (b.code && !code) throw new HttpError(400, 'Add that code under Duty codes first.');
-    if (code) db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?) ON CONFLICT(person_id, day) DO UPDATE SET code = excluded.code').run(b.personId, b.day, code);
-    else db.prepare('DELETE FROM roster_days WHERE person_id = ? AND day = ?').run(b.personId, b.day);
-    g.log(req, 'rotations.day_changed', 'roster_person', b.personId, { name: p.name, day: b.day, from: before, to: code });
-    return { ok: true };
+    const get = db.prepare('SELECT code FROM roster_days WHERE person_id = ? AND day = ?');
+    const put = db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?) ON CONFLICT(person_id, day) DO UPDATE SET code = excluded.code');
+    const del = db.prepare('DELETE FROM roster_days WHERE person_id = ? AND day = ?');
+    const before = days.map((d) => (get.get(b.personId, d) as { code: string } | undefined)?.code ?? null);
+    db.transaction(() => { for (const d of days) { if (code) put.run(b.personId, d, code); else del.run(b.personId, d); } })();
+    g.log(req, 'rotations.day_changed', 'roster_person', b.personId, { name: p.name, day: b.day, to, from: [...new Set(before)], code });
+    return { ok: true, days: days.length };
+  });
+
+  /** Starts a month by hand, with last month's people, for a month the office has no spreadsheet for yet. */
+  app.post('/rotations/months', async (req) => {
+    const a = g.allow(req, 'rotations.manage');
+    const b = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).parse(req.body);
+    const r = startMonth(db, b.month, a.id);
+    if (!r.created) throw new HttpError(400, 'That month is already on the schedule.');
+    g.log(req, 'rotations.month_started', 'roster_month', b.month, { people: r.people });
+    return r;
+  });
+
+  /** Adds someone to a month (extra flying mid-month). */
+  app.post('/rotations/months/:month/people', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const month = z.string().regex(/^\d{4}-\d{2}$/).parse((req.params as any).month);
+    const b = z.object({ name: z.string().trim().min(2).max(80), group: z.string().trim().max(120).nullable().default(null) }).parse(req.body);
+    let r;
+    try { r = addToMonth(db, month, b.name, b.group || null); } catch { throw new HttpError(400, 'Import or start that month first.'); }
+    g.log(req, 'rotations.person_added', 'roster_person', r.id, { name: r.name, month, group: b.group });
+    return r;
+  });
+
+  /** Takes someone off a month: their days in it go; the person and their bookings are kept. */
+  app.delete('/rotations/months/:month/people/:id', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const month = z.string().regex(/^\d{4}-\d{2}$/).parse((req.params as any).month);
+    const id = idParam(req);
+    const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(id) as { name: string } | undefined;
+    if (!p) throw new HttpError(404, 'No such person on the schedule.');
+    const days = removeFromMonth(db, month, id);
+    g.log(req, 'rotations.person_removed', 'roster_person', id, { name: p.name, month, days });
+    return { ok: true, days };
+  });
+
+  /** Who the office flies in: groups (new people in them start ticked) and each person. */
+  app.put('/rotations/fly-in', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({
+      groups: z.array(z.string().trim().max(120)).max(40),
+      people: z.array(z.object({ id: z.number().int().positive(), booksFlights: z.boolean(), homeAirport: airport.optional() })).max(500),
+    }).parse(req.body);
+    const s = getRotationSettings(db);
+    const set = db.prepare('UPDATE roster_people SET books_flights = ? WHERE id = ?');
+    const home = db.prepare('UPDATE roster_people SET home_airport = ? WHERE id = ?');
+    const changed: string[] = [];
+    db.transaction(() => {
+      saveRotationSettings(db, { ...s, flyGroups: b.groups });
+      for (const p of b.people) {
+        const was = db.prepare('SELECT name, books_flights, home_airport FROM roster_people WHERE id = ?').get(p.id) as { name: string; books_flights: number; home_airport: string | null } | undefined;
+        if (!was) continue;
+        if (!!was.books_flights !== p.booksFlights) { set.run(p.booksFlights ? 1 : 0, p.id); changed.push(`${was.name}: ${p.booksFlights ? 'fly in' : 'not flown in'}`); }
+        if (p.homeAirport !== undefined && p.homeAirport !== was.home_airport) { home.run(p.homeAirport, p.id); changed.push(`${was.name}: flies from ${p.homeAirport ?? 'nowhere set'}`); }
+      }
+    })();
+    g.log(req, 'rotations.fly_in_changed', 'settings', 'rotations', { groups: b.groups, changed });
+    return { ok: true, changed: changed.length };
+  });
+
+  // The flight reminders the server sends each morning, now. Safe to press again: nobody is told the same flight twice a stage.
+  app.post('/rotations/reminders/run', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const r = remindFlights(db, today(), app.ctx.cfg.publicUrl);
+    g.log(req, 'rotations.reminders_run', 'settings', 'rotations', r);
+    return r;
   });
 
   app.put('/rotations/settings', async (req) => {
@@ -171,6 +255,22 @@ export async function rotationRoutes(app: FastifyInstance) {
         : await searchFlights(db, app.ctx.key, { from: s.airport, to: home, date });
       if (!r.cached) g.log(req, 'rotations.searched', 'roster_person', q.personId, { kind: q.kind, from: q.kind === 'in' ? home : s.airport, to: q.kind === 'in' ? s.airport : home, date, found: r.options.length });
       return { ...r, from: q.kind === 'in' ? home : s.airport, to: q.kind === 'in' ? s.airport : home, date };
+    } catch (e) {
+      if (e instanceof SearchError) throw new HttpError(400, e.message);
+      throw e;
+    }
+  });
+
+  /** Fills in a flight from its number and day: the times, and the connecting flights when it is the first of them. */
+  app.get('/rotations/flight', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const q = z.object({ flight: z.string().trim().min(2).max(10), date: isoDate, from: airport, to: airport }).parse(req.query);
+    if (!q.from || !q.to) throw new HttpError(400, 'Fill in where the flight leaves from and lands (3 letters each) first.');
+    try {
+      const legs = await lookupFlight(db, app.ctx.key, { flight: q.flight, from: q.from, to: q.to, date: q.date });
+      if (!legs) throw new HttpError(404, `${q.flight.toUpperCase()} from ${q.from} to ${q.to} on ${q.date} wasn't found on Google Flights. Check the number, the day and the airports, or fill it in by hand.`);
+      g.log(req, 'rotations.flight_looked_up', 'settings', 'rotations', { flight: q.flight, from: q.from, to: q.to, date: q.date, legs: legs.length });
+      return { legs };
     } catch (e) {
       if (e instanceof SearchError) throw new HttpError(400, e.message);
       throw e;

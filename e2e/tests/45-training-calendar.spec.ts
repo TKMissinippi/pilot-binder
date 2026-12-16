@@ -78,3 +78,67 @@ test('on a phone the month shows dots, and a tapped day lists its bookings', asy
   await expect(page.locator('.cal-dayview')).toContainText(name);
   expect(errors).toEqual([]);
 });
+
+test('double-click a day to book it quickly, drag across days for several, double-click a booking to change it', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  // Days in the month shown, away from its edges so the drag stays inside it.
+  const first = `${today().slice(0, 7)}-09`, last = `${today().slice(0, 7)}-11`;
+  await page.goto('/calendar');
+  // Double-click: the quick box, booked with a name and a time chip.
+  const name = uniq('Quick ground school');
+  await page.getByTestId(`day-${first}`).dblclick();
+  const qc = page.getByTestId('quick-create');
+  await expect(qc).toBeVisible();
+  await qc.getByLabel('Name, or find a training item').fill(name);
+  await qc.getByRole('group', { name: 'Time' }).getByRole('button', { name: '9 am' }).click();
+  await qc.getByTestId('qc-save').click();
+  await expect(qc).toBeHidden();
+  const one = (await api.get(`/calendar?from=${first}&to=${first}`)).events.find((e: any) => e.title === name);
+  expect(one).toMatchObject({ startsOn: first, endsOn: null, startTime: '09:00' });
+  // Drag from the first day to the last: one booking over the three days.
+  const range = uniq('Three-day course');
+  const a = await page.getByTestId(`day-${first}`).boundingBox(), b = await page.getByTestId(`day-${last}`).boundingBox();
+  await page.mouse.move(a!.x + a!.width / 2, a!.y + a!.height - 8);
+  await page.mouse.down();
+  await page.mouse.move(b!.x + b!.width / 2, b!.y + b!.height - 8, { steps: 8 });
+  await page.mouse.up();
+  await expect(qc).toContainText('3 days');
+  await qc.getByLabel('Name, or find a training item').fill(range);
+  await qc.getByTestId('qc-save').click();
+  const many = (await api.get(`/calendar?from=${first}&to=${last}`)).events.find((e: any) => e.title === range);
+  expect(many).toMatchObject({ startsOn: first, endsOn: last });
+  // Double-click a booking: the full form to change it.
+  await page.getByTestId(`day-${first}`).getByText(name).dblclick();
+  await expect(page.getByTestId('cal-form')).toBeVisible();
+  await expect(page.getByTestId('cal-save')).toHaveText('Save changes');
+  expect(errors).toEqual([]);
+});
+
+test('on a big monitor the quick box fits the screen with Book it in view, and a tap in Week books that hour', async ({ browser }) => {
+  // Over 1700 px wide the whole page is zoomed (styles.css): the box was placed in unzoomed pixels and ran off the bottom.
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.setViewportSize({ width: 1920, height: 950 });
+  await page.goto('/calendar');
+  const day = today(0).slice(0, 8) + '23';
+  await page.getByTestId(`day-${day}`).dblclick({ position: { x: 10, y: 40 } });
+  const qc = page.getByTestId('quick-create');
+  await qc.getByLabel('Name, or find a training item').fill('BE20 Recurrent');
+  await qc.locator('.qc-found button').first().click();
+  await qc.getByRole('button', { name: '8 am' }).click();
+  await qc.getByRole('group', { name: 'Trainer' }).getByRole('button').first().click();
+  await qc.locator('.picker').getByRole('button', { name: '+ Add' }).click();
+  const box = (await qc.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(950);
+  await expect(qc.getByTestId('qc-save')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  const col = page.locator('.wk-col').nth(3);
+  const zoom = await col.evaluate((el) => el.getBoundingClientRect().height / (el as HTMLElement).offsetHeight);
+  expect(zoom).toBeGreaterThan(1.1);
+  const first = Number((await page.locator('.wk-hours span').first().textContent())!.match(/\d+/)![0]);
+  await col.dblclick({ position: { x: 20, y: (4 * 48 + 8) * zoom } }); // 4 hours and 10 minutes below the first hour
+  await expect(page.getByTestId('quick-create').locator('input[type=time]').first()).toHaveValue(`${String(first + 4).padStart(2, '0')}:00`);
+  expect(errors).toEqual([]);
+});

@@ -1,33 +1,19 @@
 // The Required reading reader, shared by the office app and the phone app (server/src/routes/reading.ts).
 // - Pages come from the server one at a time as pictures, never the PDF: nothing to download, print or copy.
-// - The reader's name and the time are laid across every page, so a screenshot shows who took it.
 // - The page is covered whenever the app is not in front (switching apps, another window, a snipping tool taking
 //   focus), and how long each page was on screen is sent as the reader leaves it.
 // - "I have read and understood" stays locked until every page has been seen; signing is with a finger or a mouse.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './reader.css';
 
 export interface ReaderApi { get: <T>(u: string) => Promise<T>; post: <T>(u: string, b?: unknown) => Promise<T> }
 interface Meta {
   revisionId: number; docId: number; title: string; rev: string; note: string | null; pages: number; mode: 'sign' | 'read'; kind: 'sign' | 'reference';
-  seen: number[]; seconds: number; dueOn: string | null; statement: string; reader: string; preview: boolean;
+  seen: number[]; seconds: number; lastPage: number | null; dueOn: string | null; statement: string; reader: string; preview: boolean;
 }
 export interface NextDoc { revisionId: number; title: string; rev: string }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const stamp = (d = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const errText = (e: unknown) => (e as Error)?.message ?? String(e);
-
-/** A faint diagonal "Name · date time", repeated, as a picture laid over the page. */
-function watermark(text: string) {
-  const esc = text.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]!));
-  // One line per tile, in the middle and wide enough that it is never cut at the tile's edge; rows are staggered.
-  const w = Math.max(360, Math.round(text.length * 9.5) + 60), h = Math.round(w * 0.62);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h * 2}"><g font-family="Helvetica, Arial, sans-serif" font-size="17" fill="rgba(15,34,51,0.16)" font-weight="600" text-anchor="middle">`
-    + `<text x="${w / 2}" y="${h / 2}" transform="rotate(-28 ${w / 2} ${h / 2})">${esc}</text>`
-    + `<text x="0" y="${h * 1.5}" transform="rotate(-28 0 ${h * 1.5})">${esc}</text><text x="${w}" y="${h * 1.5}" transform="rotate(-28 ${w} ${h * 1.5})">${esc}</text></g></svg>`;
-  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
-}
 
 export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   api: ReaderApi; revisionId: number; onClose: () => void;
@@ -40,10 +26,10 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [seen, setSeen] = useState<number[]>([]);
+  const [picking, setPicking] = useState(false);
   const [hidden, setHidden] = useState(document.visibilityState !== 'visible');
   const [step, setStep] = useState<'read' | 'sign' | 'done'>('read');
   const [done, setDone] = useState<{ signedAt: string; statement: string; next: NextDoc | null } | null>(null);
-  const [now, setNow] = useState(stamp());
   const [loaded, setLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
   const entered = useRef<{ page: number; at: number; acc: number } | null>(null);
@@ -54,14 +40,13 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     api.get<Meta>(`/reading/rev/${revisionId}`).then((m) => {
       if (!live) return;
       setMeta(m); setSeen(m.seen);
-      // Starts where they left off: the first page not yet seen.
+      // Opens where they left off: the page they were last on, or else the first page not yet seen.
       const first = Array.from({ length: m.pages }, (_, i) => i + 1).find((n) => !m.seen.includes(n));
-      setPage(first ?? 1);
+      setPage(m.lastPage && m.lastPage <= m.pages ? m.lastPage : first ?? 1);
     }, (e) => live && setError(errText(e)));
     return () => { live = false; };
   }, [api, revisionId]);
 
-  useEffect(() => { const t = setInterval(() => setNow(stamp()), 20_000); return () => clearInterval(t); }, []);
 
   /** Sends how long the current page was on screen (time while covered does not count). */
   const flush = useCallback(() => {
@@ -83,6 +68,23 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     if (page < meta.pages) { const im = new Image(); im.src = `/api/reading/rev/${revisionId}/page/${page + 1}`; }
     return () => flush();
   }, [page, meta, step, revisionId, flush]);
+
+  // A page counts as seen once it has been on screen a moment, without having to leave it: the only page of a memo,
+  // and the last page of any document, are never left before signing. Time on screen is also sent every 20 seconds.
+  const seenRef = useRef(seen);
+  seenRef.current = seen;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  useEffect(() => {
+    if (!meta || step !== 'read') return;
+    const t = setInterval(() => {
+      const e = entered.current;
+      if (!e || !loadedRef.current || hiddenRef.current || document.visibilityState !== 'visible') return;
+      const ms = e.acc + Date.now() - e.at;
+      if ((!seenRef.current.includes(e.page) && ms >= 1500) || ms >= 20_000) flush();
+    }, 500);
+    return () => clearInterval(t);
+  }, [meta, step, flush]);
 
   // Covered whenever the app is not in front; the time it is covered does not count as reading.
   useEffect(() => {
@@ -111,8 +113,6 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
       window.removeEventListener('pagehide', flush); window.removeEventListener('keydown', keys);
     };
   }, [flush, meta]);
-
-  const wm = useMemo(() => watermark(`${meta?.reader ?? ''} · ${now}`), [meta?.reader, now]);
 
   if (error) return <div className="rd-root"><div className="rd-top"><button className="rd-close" onClick={onClose}>‹ Close</button></div><div className="rd-msg rd-err">{error}</div></div>;
   if (!meta) return <div className="rd-root"><div className="rd-msg">Opening…</div></div>;
@@ -145,17 +145,17 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
       <div className="rd-top">
         <button className="rd-close" onClick={close}>‹ Close</button>
         <div className="rd-title">{meta.title}<span>{meta.rev}</span></div>
-        <div className="rd-pageno">Page {page} of {meta.pages}</div>
+        <button className="rd-pageno" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(!picking)}>Page {page} of {meta.pages} ▾</button>
       </div>
-      <div className="rd-band">{meta.preview ? 'Preview. Pages you open here are logged under your name.' : 'View only. Your name and the time are on every page.'}</div>
+      <div className="rd-band">{meta.preview ? 'Preview. Pages you open here are logged under your name.' : 'View only. Pages you open are logged under your name.'}</div>
       {meta.note && page === 1 && <div className="rd-note"><b>What changed:</b> {meta.note}</div>}
       <div className="rd-stage">
+        {picking && <PagePicker pages={meta.pages} page={page} seen={seen} onPick={(n) => { setPage(n); setPicking(false); }} onClose={() => setPicking(false)} />}
         <div className="rd-sheet">
           {!imgError && <img src={`/api/reading/rev/${revisionId}/page/${page}`} alt={`Page ${page} of ${meta.title}`} draggable={false}
             onLoad={() => setLoaded(true)} onError={() => setImgError(true)} className={loaded ? '' : 'rd-loading'} />}
           {!loaded && !imgError && <div className="rd-wait">Loading page {page}…</div>}
           {imgError && <div className="rd-wait">This page could not be shown. <button className="rd-link" onClick={() => { setImgError(false); setLoaded(false); }}>Try again</button></div>}
-          <div className="rd-wm" style={{ backgroundImage: wm }} aria-hidden="true" />
         </div>
         {hidden && <div className="rd-cover"><b>Paused</b><span>The page is hidden while the app is not in front.</span></div>}
       </div>
@@ -167,7 +167,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
         )}
         <div className="rd-nav">
           <button className="rd-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Back</button>
-          <span className="rd-count">{seen.length} of {meta.pages} pages seen</span>
+          <button className="rd-count rd-link" onClick={() => setPicking(true)}>{seen.length} of {meta.pages} pages seen</button>
           <button className="rd-btn rd-primary" disabled={page >= meta.pages} onClick={() => setPage(page + 1)}>Next page ›</button>
         </div>
         {meta.mode === 'sign' && (
@@ -248,6 +248,32 @@ function Pad({ ref }: { ref: React.Ref<{ data: () => string | null }> }) {
     <div className="rd-padwrap">
       <canvas ref={c} className="rd-pad" aria-label="Your signature" />
       <button type="button" className="rd-link" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+    </div>
+  );
+}
+
+/** Jump to any page: a number to type, and every page as a button, with the pages already seen ticked. */
+function PagePicker({ pages, page, seen, onPick, onClose }: { pages: number; page: number; seen: number[]; onPick: (n: number) => void; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const go = () => { const n = Math.round(Number(typed)); if (n >= 1 && n <= pages) onPick(n); };
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="rd-picker" role="dialog" aria-label="Go to a page">
+      <div className="rd-picker-top">
+        <form className="rd-goto" onSubmit={(e) => { e.preventDefault(); go(); }}>
+          <label htmlFor="rd-goto">Go to page</label>
+          <input id="rd-goto" type="number" inputMode="numeric" min={1} max={pages} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`1 to ${pages}`} />
+          <button className="rd-btn rd-primary" type="submit" disabled={!(Number(typed) >= 1 && Number(typed) <= pages)}>Go</button>
+        </form>
+        <button className="rd-btn" onClick={onClose}>Close</button>
+      </div>
+      <div className="rd-pages">
+        {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
+          <button key={n} className={`rd-pagebtn ${n === page ? 'on' : ''} ${seen.includes(n) ? 'seen' : ''}`} aria-current={n === page ? 'page' : undefined} onClick={() => onPick(n)}>
+            {n}{seen.includes(n) && <span aria-label="seen">✓</span>}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

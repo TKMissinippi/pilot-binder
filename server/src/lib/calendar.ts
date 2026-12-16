@@ -2,7 +2,7 @@
 // the trainer and the trainees (pilots from the binder) and the training items it covers, and chooses how many days
 // before it the trainer and trainees are reminded. Booking it, changing it and cancelling it are told to both, in
 // the app (and on phones with notifications on) and by email, sent by the approval notices' flush each minute.
-// Nobody is told about a change they made themselves.
+// Admins are told about every booking, change and cancellation too. Nobody is told about a change they made themselves.
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { today, fmt, daysBetween } from '../rules/dates.js';
@@ -20,7 +20,7 @@ export interface CalEvent {
   trainer: { id: number; name: string } | null;
   trainees: { pilotId: number; name: string; userId: number | null }[];
   items: { id: number; name: string }[];
-  createdBy: string | null; updatedBy: string | null; updatedAt: string;
+  createdBy: string | null; createdById: number | null; updatedBy: string | null; updatedAt: string;
 }
 
 export const REMIND_CHOICES = [0, 1, 2, 3, 7, 14, 30] as const;
@@ -40,7 +40,7 @@ export function loadEvents(db: DB, where = '1 = 1', args: unknown[] = []): CalEv
     trainer: r.trainer_id != null ? { id: r.trainer_id, name: r.trainer_name ?? 'Unknown' } : null,
     trainees: trainees.filter((t) => t.event_id === r.id).map((t) => ({ pilotId: t.pilot_id, name: t.name, userId: t.user_id })),
     items: items.filter((i) => i.event_id === r.id).map((i) => ({ id: i.id, name: i.name })),
-    createdBy: r.created_name, updatedBy: r.updated_name, updatedAt: r.updated_at,
+    createdBy: r.created_name, createdById: r.created_by, updatedBy: r.updated_name, updatedAt: r.updated_at,
   }));
 }
 export const loadEvent = (db: DB, id: number): CalEvent | undefined => loadEvents(db, 'e.id = ?', [id])[0];
@@ -156,6 +156,14 @@ export function makeCalendarNotices(db: DB, publicUrl?: string) {
     ins.run(p.id, p.email, 'email', subject.slice(0, 160), base ? `${body}\n\nOpen it: ${base}${link}` : body, `notice|email|${key}|${p.id}`, at, 'queued', link);
   }
   const you = (p: { as: 'trainer' | 'trainee' }) => (p.as === 'trainer' ? 'You are the trainer.' : 'You are booked as a trainee.');
+  const nameOf = (id: number) => (db.prepare('SELECT name FROM users WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'Someone';
+  /** Admins hear about every booking, change and cancellation (not the reminders), whoever made it: except the
+   *  admin who made it, and an admin already told as its trainer or trainee. */
+  function tellAdmins(e: CalEvent, by: number, key: string, subject: string, body: string, already: number[]) {
+    const admins = db.prepare(`SELECT DISTINCT u.id, u.email, u.status, u.role FROM users u LEFT JOIN user_roles r ON r.user_id = u.id
+      WHERE u.status = 'active' AND (u.role = 'admin' OR r.role = 'admin')`).all() as Omit<Person, 'pilot'>[];
+    for (const a of admins) if (a.id !== by && !already.includes(a.id)) tell({ ...a, pilot: false }, `${key}:admin`, subject, `${body}\n\n${details(e)}`, `/calendar/${e.id}`);
+  }
 
   /** A new booking: the trainer and trainees told, except whoever booked it. */
   function booked(e: CalEvent, by: number) {
@@ -164,6 +172,7 @@ export function makeCalendarNotices(db: DB, publicUrl?: string) {
       if (p.id === by) continue;
       tell(p, `cal:booked:${e.id}`, `Training booked: ${e.title}, ${fmt(e.startsOn)}`, `${e.title} is booked. ${you(p)}\n\n${details(e)}`, linkFor(p, e));
     }
+    tellAdmins(e, by, `cal:booked:${e.id}`, `Training booked: ${e.title}, ${fmt(e.startsOn)}`, `${nameOf(by)} booked ${e.title}.`, people(db, e).map((p) => p.id));
     return told - start;
   }
 
@@ -184,6 +193,7 @@ export function makeCalendarNotices(db: DB, publicUrl?: string) {
       if (p.id === by || now.some((n) => n.id === p.id)) continue;
       tell(p, `cal:off:${after.id}:${stamp}`, `No longer on: ${before.title}, ${fmt(before.startsOn)}`, `You are no longer ${p.as === 'trainer' ? 'the trainer' : 'a trainee'} on ${before.title} (${whenText(before)}).`, linkFor(p, after));
     }
+    tellAdmins(after, by, `cal:changed:${after.id}:${stamp}`, `Training changed: ${after.title}, ${fmt(after.startsOn)}`, `${nameOf(by)} changed ${after.title}.\n\n${lines.map((l) => `• ${l}`).join('\n')}`, [...now, ...was.values()].map((p) => p.id));
     return told - start;
   }
 
@@ -193,6 +203,7 @@ export function makeCalendarNotices(db: DB, publicUrl?: string) {
       if (p.id === by) continue;
       tell(p, `cal:cancelled:${e.id}:${e.updatedAt}`, `Training cancelled: ${e.title}, ${fmt(e.startsOn)}`, `${e.title} on ${whenText(e)} is cancelled.${reason ? `\nReason: ${reason}` : ''}`, linkFor(p, e));
     }
+    tellAdmins(e, by, `cal:cancelled:${e.id}:${e.updatedAt}`, `Training cancelled: ${e.title}, ${fmt(e.startsOn)}`, `${nameOf(by)} cancelled ${e.title}.${reason ? `\nReason: ${reason}` : ''}`, people(db, e).map((p) => p.id));
     return told - start;
   }
 
@@ -202,6 +213,7 @@ export function makeCalendarNotices(db: DB, publicUrl?: string) {
       if (p.id === by) continue;
       tell(p, `cal:restored:${e.id}:${e.updatedAt}`, `Training back on: ${e.title}, ${fmt(e.startsOn)}`, `${e.title} is booked again. ${you(p)}\n\n${details(e)}`, linkFor(p, e));
     }
+    tellAdmins(e, by, `cal:restored:${e.id}:${e.updatedAt}`, `Training back on: ${e.title}, ${fmt(e.startsOn)}`, `${nameOf(by)} booked ${e.title} again.`, people(db, e).map((p) => p.id));
     return told - start;
   }
 

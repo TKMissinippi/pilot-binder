@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Me, type Status } from '../api';
 import { navigate } from '../router';
-import { fmt, daysText, Loading, ProgressBar, useLoad } from '../ui';
+import { fmt, fmtDay, daysText, Loading, ProgressBar, useLoad } from '../ui';
 
 interface Dash {
   on: string; counts: Record<string, number>;
@@ -9,7 +9,7 @@ interface Dash {
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
   /** Binders with items still not done: one line per pilot instead of one per item. */
   progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
-  pendingProfile: number; pendingForYou: number; rotations?: { missing: number; late: number; days: number }; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
+  pendingProfile: number; pendingForYou: number; rotations?: { missing: number; late: number; days: number; rest?: number }; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
   restore?: RestoreReport | null;
 }
@@ -116,7 +116,7 @@ function RestoredNotice({ r }: { r: RestoreReport }) {
   const group = (title: string, why: string, items: RedoItem[], testid: string) => items.length > 0 && (
     <details data-testid={testid}>
       <summary><b>{title}</b> ({items.length}) <span className="muted small">{why}</span></summary>
-      <ul className="small" style={{ margin: '6px 0 0 18px' }}>{items.map((i, k) => <li key={k}><span className="muted">{fmt(i.at.slice(0, 10))}</span> {i.text}</li>)}</ul>
+      <ul className="small" style={{ margin: '6px 0 0 18px' }}>{items.map((i, k) => <li key={k}><span className="muted">{fmtDay(i.at)}</span> {i.text}</li>)}</ul>
     </details>
   );
   return (
@@ -153,6 +153,7 @@ function AdminAlerts({ d }: { d: Dash }) {
   if (d.pendingForYou) office.push({ text: `${d.pendingForYou} record${d.pendingForYou === 1 ? '' : 's'} for you to approve${others ? ` (${others} more waiting for someone else)` : ''}`, to: '/approvals' });
   else if (others) office.push({ text: `${others} record${others === 1 ? ' is' : 's are'} waiting for someone else to approve`, to: '/approvals' });
   if (d.rotations?.missing || d.rotations?.late) office.push({ text: [d.rotations.missing ? `${d.rotations.missing} rotation flight${d.rotations.missing === 1 ? '' : 's'} to book` : '', d.rotations.late ? `${d.rotations.late} to check` : ''].filter(Boolean).join(', ') + ` in the next ${d.rotations.days} days`, to: '/rotations' });
+  if (d.rotations?.rest) office.push({ text: `${d.rotations.rest} rest problem${d.rotations.rest === 1 ? '' : 's'} on the pilots' schedule in the next ${d.rotations.days} days (days off under the CARs)`, to: '/rotations' });
   if (d.pendingProfile) office.push({ text: `${d.pendingProfile} personal detail change${d.pendingProfile === 1 ? '' : 's'} to approve`, to: '/approvals' });
   let it = 0;
   if (d.storage?.issues) it++;

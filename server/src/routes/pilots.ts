@@ -1,12 +1,14 @@
 // Pilots: list, onboarding and offboarding, tags with auto-sync, binder view, personal profile, documents,
 // and the pilot's own phone screens (/my/...).
+import { today } from '../rules/dates.js';
+import { accessOf } from '../security/access.js';
 import { overdueBlockers, withReading } from '../lib/reading.js';
 import { accountReadyEmail } from '../lib/invites.js';
 import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { offthread } from '../lib/offthread.js';
-import { guard, idParam, HttpError, contentDisposition } from './util.js';
+import { guard, idParam, HttpError, contentDisposition, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { nowIso } from '../db/db.js';
 import { issueLink, revokeAllSessions } from '../security/auth.js';
@@ -26,7 +28,7 @@ import { SECTION_ORDER } from '../lib/sections.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { coursesFor } from '../integrations/aerostudies/enrolments.js';
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = realDate();
 const ProfileBody = z.object({
   dob: isoDate.optional(), phone: z.string().max(40).optional(), email: z.string().email().max(200).or(z.literal('')).optional(),
   address: z.string().max(300).optional(), emergencyName: z.string().max(120).optional(), emergencyPhone: z.string().max(40).optional(),
@@ -133,7 +135,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     if (existing) {
       const r = db.transaction(() => {
         const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')
-          .run(existing.id, b.name, folderName(db, b.name), b.licenceType, +b.singlePilotPax, b.onboardedAt ?? nowIso().slice(0, 10)).lastInsertRowid);
+          .run(existing.id, b.name, folderName(db, b.name), b.licenceType, +b.singlePilotPax, b.onboardedAt ?? today()).lastInsertRowid);
         if (b.dob) setProfile(db, key, pilotId, { dob: b.dob });
         setPilotTags(db, pilotId, b.tagIds);
         return { pilotId, assigned: applySync(db, pilotId, 'Onboarded').length };
@@ -144,7 +146,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     const r = db.transaction(() => {
       const userId = Number(db.prepare("INSERT INTO users (email, name, role) VALUES (?, ?, 'pilot')").run(b.email, b.name).lastInsertRowid);
       const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')
-        .run(userId, b.name, folderName(db, b.name), b.licenceType, +b.singlePilotPax, b.onboardedAt ?? nowIso().slice(0, 10)).lastInsertRowid);
+        .run(userId, b.name, folderName(db, b.name), b.licenceType, +b.singlePilotPax, b.onboardedAt ?? today()).lastInsertRowid);
       if (b.dob) setProfile(db, key, pilotId, { dob: b.dob });
       setPilotTags(db, pilotId, b.tagIds);
       const changes = applySync(db, pilotId, 'Onboarded');
@@ -168,10 +170,19 @@ export async function pilotRoutes(app: FastifyInstance) {
     const p = pilotOr404(id);
     if (p.status === 'offboarded') throw new HttpError(400, 'Already offboarded.');
     const b = z.object({ reason: z.string().min(1).max(500), date: isoDate.optional() }).parse(req.body);
+    // Offboarding turns the person's account off. For someone who also has office access that must never lock the
+    // office out: not your own account, and an admin's account only by another admin (a chief pilot
+    // set to offboard pilots could otherwise turn off an admin's sign-in).
+    if (p.user_id) {
+      const a = req.actor!;
+      const holds = accessOf(db, p.user_id).roles;
+      if (p.user_id === a.id) throw new HttpError(400, 'This is your own binder: offboarding it would turn off your own account. Ask another admin to do it.');
+      if (holds.includes('admin') && !a.roles.includes('admin')) throw new HttpError(403, 'This person has admin access, so only an admin can offboard them.');
+    }
     db.transaction(() => {
-      db.prepare("UPDATE pilots SET status = 'offboarded', offboarded_at = ? WHERE id = ?").run(b.date ?? nowIso().slice(0, 10), id);
+      db.prepare("UPDATE pilots SET status = 'offboarded', offboarded_at = ? WHERE id = ?").run(b.date ?? today(), id);
       if (p.user_id) { db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(p.user_id); revokeAllSessions(db, p.user_id); }
-      g.log(req, 'pilot.offboarded', 'pilot', id, { reason: b.reason, date: b.date ?? nowIso().slice(0, 10) }); // saved with the change
+      g.log(req, 'pilot.offboarded', 'pilot', id, { reason: b.reason, date: b.date ?? today() }); // saved with the change
     })();
     let archived = true;
     try { await ctx.docs.archivePilot(id); } catch (e) { archived = false; req.log.warn(e, 'archive folder move failed; will show in storage check'); }
@@ -182,6 +193,8 @@ export async function pilotRoutes(app: FastifyInstance) {
     g.allow(req, 'pilots.onboard');
     const id = idParam(req);
     const p = pilotOr404(id);
+    // Reinstating turns the account back on, so for someone with admin access it takes an admin (as offboarding does).
+    if (p.user_id && accessOf(db, p.user_id).roles.includes('admin') && !req.actor!.roles.includes('admin')) throw new HttpError(403, 'This person has admin access, so only an admin can reinstate them.');
     db.transaction(() => {
       db.prepare("UPDATE pilots SET status = 'active', offboarded_at = NULL WHERE id = ?").run(id);
       if (p.user_id) db.prepare("UPDATE users SET status = 'active' WHERE id = ? AND status = 'disabled'").run(p.user_id);

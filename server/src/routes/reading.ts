@@ -438,6 +438,8 @@ export async function readingRoutes(app: FastifyInstance) {
     const as = mode === 'sign' ? db.prepare('SELECT due_on FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(a.id, revId) as { due_on: string } : null;
     return {
       revisionId: r.id, docId: d.id, title: d.title, rev: r.rev, note: r.note, pages: r.pages, mode, kind: d.kind, seen: p.seen, seconds: p.seconds,
+      // The page they were last on, so the document opens there again.
+      lastPage: (db.prepare('SELECT page FROM reading_views WHERE user_id = ? AND revision_id = ? ORDER BY id DESC LIMIT 1').get(a.id, revId) as { page: number } | undefined)?.page ?? null,
       dueOn: as?.due_on ?? null, statement: statementFor(a.name, d.title, r.rev), reader: a.name, preview: mode === 'read' && d.kind === 'sign' && !db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NOT NULL').get(a.id, revId),
     };
   });
