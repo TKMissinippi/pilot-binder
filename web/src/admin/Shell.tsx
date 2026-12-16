@@ -37,7 +37,7 @@ import { ReadingPage, MyReading } from './Reading';
 import { Rotations } from './Rotations';
 import { Calendar } from './Calendar';
 import { Sent, needsYou, type SentEntry } from './Sent';
-import { OfflineForms, OutboxBanner } from '../offline/OfflineForms';
+import { DraftBanner, OfflineForms, OutboxBanner } from '../offline/OfflineForms';
 
 // The left menu holds the screens people use every day. Setup and records screens live on the
 // Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
@@ -216,6 +216,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
       </nav>
       <main className="main">
         <OutboxBanner me={me} />
+        <DraftBanner userId={me.id} mode="online" />
         {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
         {allowed && hub && hubTabs(hub).length > 1 && (
           <div className="chips hub-tabs no-print" role="tablist" aria-label={HUB_LABEL[hub]}>

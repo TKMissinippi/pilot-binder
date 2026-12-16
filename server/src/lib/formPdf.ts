@@ -15,7 +15,7 @@ import {
   type PDFField, type PDFFont, type PDFForm,
 } from 'pdf-lib';
 import { signerLabel, type FieldDef, type Signer } from './forms.js';
-import { boxText, dateOwner, datePartText, formatDate, isOffice, OFFICE_STEP } from './formRules.js';
+import { boxText, dateOwner, datePartText, formatDate, isOffice, OFFICE_STEP, tidyGrade } from './formRules.js';
 import { fmt } from '../rules/dates.js';
 import { drawBrand, embedLogo, localStamp, type Brand } from './branding.js';
 import { pdfActiveContent } from './scan.js';
@@ -273,7 +273,7 @@ export async function fillFormPdf(o: {
     if (f.datePart && f.place && !whole) { const own = dateOwner(o.fields, f); return datePartText(o.data[own.key], f.datePart, own.dateStyle && own.dateStyle !== 'long' ? own.dateStyle : 'dd/mm/yy'); }
     const v = o.data[f.key];
     if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-    return f.type === 'date' && v ? (f.dateStyle ? formatDate(String(v), f.dateStyle) : fmt(String(v))) : String(v ?? '');
+    return f.type === 'date' && v ? (f.dateStyle ? formatDate(String(v), f.dateStyle) : fmt(String(v))) : tidyGrade(f, String(v ?? ''));
   };
   const unplaced: FieldDef[] = [];
   // Dates go into the form's own day/month/year slots when it prints them ("__/__/__ (dd/mm/yr)"), in that style.

@@ -230,6 +230,17 @@ export function withImplicitRules<F extends RuleField>(fields: F[]): F[] {
 // ---------- How an answer sits in its box (the same on the screen and in the filed PDF) ----------
 /** One text size for the whole form, from its usual one-line box height, so a mark in a taller row is not bigger
  *  than the rest; a box too short for it gets a smaller size. Short boxes (a mark, initials) are centred. Points. */
+/** A grade as it is printed in its box: "b 3" is B3, "n/a" is N/A, "s" is S. Only in a box that checks its answer
+ *  (S or U, 1 to 4, or the form's own rule), and only for an answer shaped like a grade; anything else as typed. */
+export function tidyGrade(f: { type: FieldType; format?: string; pattern?: string }, v: string): string {
+  if (f.type !== 'text' || !(f.format === 'su' || f.format === 'grade4' || f.pattern)) return v;
+  const t = v.trim();
+  if (/^[bB]\s*[1-4]?$/.test(t)) return t.replace(/\s+/g, '').toUpperCase();
+  if (/^[nN]\s*\/?\s*[aA]$/.test(t)) return 'N/A';
+  if (/^[sSuU1-4]$/.test(t)) return t.toUpperCase();
+  return v;
+}
+
 export function boxText(fields: { type: FieldType; place?: { h: number; w: number } }[], f: { type: FieldType; place?: { h: number; w: number } }): { size: number; center: boolean; top: boolean } {
   const hs = fields.filter((x) => x.place && (x.type === 'text' || x.type === 'date')).map((x) => x.place!.h).sort((a, b) => a - b);
   const usual = hs.length ? hs[Math.floor(hs.length / 2)] : 14;

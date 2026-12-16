@@ -10,6 +10,7 @@ import { Loading } from './ui';
 import { Setup, isSetupPath } from './setup/Setup';
 import { OfflineApp } from './offline/OfflineForms';
 import { dropKit, lock, meta as offlineMeta } from './offline/vault';
+import { clearDrafts } from './offline/drafts';
 
 export function App() {
   const path = usePath();
@@ -40,8 +41,9 @@ export function App() {
 
   // The Sign out button also removes the check forms saved for use with no signal (never the signed ones waiting
   // to send); signing out after the idle time only locks them, so a kit saved at the office survives the drive out.
+  // Forms half filled in on this device go with the Sign out button too, and stay after the idle sign-out.
   const signOut = useCallback(async (pressed: boolean = true) => {
-    if (pressed === true) await dropKit(); else lock();
+    if (pressed === true) { await dropKit(); await clearDrafts(); } else lock();
     try { sessionStorage.setItem(SIGNED_OUT, '1'); } catch { /* private mode */ }
     await api.post('/auth/signout').catch(() => {});
     setMe(null);
