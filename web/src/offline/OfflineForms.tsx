@@ -9,13 +9,14 @@ import { navigate, usePath } from '../router';
 import type { Binder, FormTemplate, PilotRow } from '../types';
 import { Loading, errText, fmt, fmtTime, useAction, useLoad } from '../ui';
 import { openPdf } from '../pdf';
-import { CheckForm } from '../admin/CheckForm';
+import { CheckForm, type CheckDraft } from '../admin/CheckForm';
+import { formDraft, listDrafts, onDraftsChange, type DraftMode } from './drafts';
 import { flushOutbox, type Sent } from './outbox';
 import { ImportError, holdImport, readFilled } from './importPdf';
 import { appStored } from './stored';
 import {
   KIT_DAYS, PIN_RE, dropKit, isUnlocked, lock, meta, onVaultChange, outboxCount, pdfData, readKit, readOutbox, removeFromOutbox, saveKit, unlock,
-  type Kit, type Meta, type OutboxEntry,
+  kitKey, type Kit, type Meta, type OutboxEntry,
 } from './vault';
 
 /** Re-reads whenever the kit or the outbox changes. */
@@ -285,6 +286,44 @@ export function OutboxBanner({ me }: { me: Me }) {
   );
 }
 
+// ---------- Forms being filled in ----------
+/** Check forms this person started on this device and has not signed yet (offline/drafts.ts): after the app was
+ *  closed, the iPad turned off or the idle sign-out, they open again from here, as they were left. */
+export function DraftBanner({ userId, mode }: { userId: number; mode: DraftMode }) {
+  const path = usePath();
+  const [rows, setRows] = useState<{ pilotId: number; savedAt: string; form: string; pilot: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = async () => {
+      const list = await listDrafts(userId, mode);
+      const key = mode === 'offline' ? kitKey() : null;
+      const open = await Promise.all(list.map(async (d) => {
+        const x = await formDraft<CheckDraft>(mode, userId, d.pilotId, key).load();
+        return x ? { pilotId: d.pilotId, savedAt: d.savedAt, form: x.form, pilot: x.pilot } : null;
+      }));
+      if (live) setRows(open.filter((x) => !!x));
+    };
+    void read();
+    // While a form is open it is saved after every change: read again once it is left, not on each save.
+    const filling = /^\/(pilots\/\d+\/check|offline\/pilots\/\d+)$/.test(path);
+    const off = onDraftsChange(() => { if (!filling) void read(); });
+    return () => { live = false; off(); };
+  }, [userId, mode, path]);
+  const href = (pilotId: number) => (mode === 'offline' ? `/offline/pilots/${pilotId}` : `/pilots/${pilotId}/check`);
+  const shown = rows.filter((r) => path !== href(r.pilotId));
+  if (!shown.length) return null;
+  return (
+    <div className="col" style={{ gap: 6 }} data-testid="draft-banner">
+      {shown.map((r) => (
+        <div key={r.pilotId} className="flash warn" role="status">
+          <span>Not signed yet: <b>{r.form}</b> for {r.pilot}, kept {fmtTime(r.savedAt)}.</span>
+          <button className="btn small" onClick={() => navigate(href(r.pilotId))}>Continue</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ---------- No connection ----------
 /** The app opened with no connection to the office, on an iPad that holds a kit: the saved forms, and nothing else. */
 export function OfflineApp({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
@@ -327,6 +366,7 @@ export function OfflineApp({ retrying, onRetry }: { retrying: boolean; onRetry: 
         : !v.unlocked ? <PinUnlock m={m} what={m.kit ? `${m.kit.forms === 1 ? '1 form' : `${m.kit.forms} forms`} for ${m.kit.pilots === 1 ? '1 pilot' : `${m.kit.pilots} pilots`}` : 'Signed forms waiting to send'} />
         : pilotMatch && kit ? <CheckForm me={kit.kit.me} pilotId={Number(pilotMatch[1])} offline={kit} />
         : <>
+          {kit && <DraftBanner userId={kit.kit.me.id} mode="offline" />}
           <OutboxList online={false} />
           {m.kit && !kit && <Loading />}
           {kit && <section className="card col" aria-label="Pilots">

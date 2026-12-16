@@ -1,16 +1,25 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 import { FormPage, answerPatch, signedBoxes, type Who } from './FormPage';
 import { checkAnswers, formResult, hasOwnResult, isOffice, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
-import { addToOutbox, type Kit } from '../offline/vault';
+import { addToOutbox, kitKey, type Kit } from '../offline/vault';
+import { formDraft } from '../offline/drafts';
 import { ImportError, answersOf, holdImport, readFilled, signaturesOf, takeImport, DATE_FIELD, PASS_FIELD, FAIL_FIELD } from '../offline/importPdf';
 
 /** Filling in with no signal (web/src/offline): the forms, the pilot and the blank PDFs come from the iPad's saved
  *  kit, and Validate puts the signed form in the outbox instead of sending it. */
 export interface OfflineSource { kit: Kit; pdfs: Record<string, ArrayBuffer> }
+
+/** What is kept on the iPad while a check form is filled in (offline/drafts.ts), so switching apps, the iPad
+ *  sleeping or turned off, or the idle sign-out loses nothing. */
+type Imported = { name: string; clientId: string; filledAt: string; newer: boolean; found: number; pads: Partial<Record<Who, string>> };
+export interface CheckDraft {
+  tid: number; version: number; form: string; pilot: string; data: Record<string, unknown>; sigs: Partial<Record<Who, string | null>>;
+  pads: Partial<Record<Who, string | null>>; itemId: number | null; completedOn: string; result: 'pass' | 'fail'; asList: boolean; imp: Imported | null;
+}
 
 // The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question
 // (a choice, or Passed and Failed tick boxes). One copy of the code: server/src/lib/formRules.ts.
@@ -61,7 +70,14 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   const [asList, setAsList] = useState(false);
   // A form filled in outside PTR on a downloaded PDF, imported: its id (so it is filed once), when it was filled in,
   // and the signatures read from boxes that have no place on the page here (shown instead of a pad).
-  const [imp, setImp] = useState<{ name: string; clientId: string; filledAt: string; newer: boolean; found: number; pads: Partial<Record<Who, string>> } | null>(null);
+  const [imp, setImp] = useState<Imported | null>(null);
+  // Signatures drawn on the pads below the form (not in the form's own boxes), kept with the draft.
+  const [pads, setPads] = useState<Partial<Record<Who, string | null>>>({});
+  const [padsKey, setPadsKey] = useState(0);
+  // The draft kept on this iPad: read once when the screen opens, then saved as the form is filled in.
+  const draft = useMemo(() => formDraft<CheckDraft>(kit ? 'offline' : 'online', me.id, pilotId, kit ? kitKey() : null), [me.id, pilotId, !!kit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [ready, setReady] = useState(false);
+  const [restored, setRestored] = useState<{ savedAt: string; newer: boolean } | null>(null);
   const [impBusy, setImpBusy] = useState(false);
   const [impErr, setImpErr] = useState<string | null>(null);
   const tpl = t.data?.templates.find((x) => x.id === tid) ?? null;
@@ -87,25 +103,80 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   }, [pilotId, fileTo, date, res]);
   // Void and re-sign: the voided form's answers, filled in again on a fresh copy (signatures are not carried over).
   const [resigning, setResigning] = useState<string | null>(null);
+  // When the screen opens: a voided form to sign again, a file picked on another pilot's page for this pilot, or
+  // else the form this person was filling in for this pilot on this iPad, as they left it. Once only.
+  const started = useRef(false);
   useEffect(() => {
-    if (!t.data) return;
+    if (!t.data || !b.data || started.current) return;
+    started.current = true;
     const k = `pb.resign.${pilotId}`;
     const raw = sessionStorage.getItem(k);
-    if (!raw) return;
-    sessionStorage.removeItem(k);
-    try {
-      const r = JSON.parse(raw) as { templateId: number; answers: Record<string, unknown>; itemId: number | null; completedOn: string | null; result: 'pass' | 'fail' | null; from: string; on: string | null; newer?: boolean };
-      if (!t.data.templates.some((x) => x.id === r.templateId)) { setResigning(`${r.from} is no longer published, so it could not be opened again. Pick a form below.`); return; }
-      setTid(r.templateId); setData(r.answers ?? {}); setSigs({}); setProblems(null);
-      setItemId(r.itemId ?? t.data.templates.find((x) => x.id === r.templateId)?.item_id ?? null);
-      if (r.completedOn) setCompletedOn(r.completedOn);
-      if (r.result) setResult(r.result);
-      setResigning(`The voided form's answers are filled in again${r.on ? ` (check of ${fmt(r.on)})` : ''}. Fix what was wrong, then sign it again.${r.newer ? ' The form has a newer version since, so check every answer.' : ''}`);
-    } catch { /* nothing to restore */ }
-  }, [t.data, pilotId]);
-  // A file picked on another pilot's page, for this pilot.
-  useEffect(() => { if (t.data && b.data && !kit) { const f = takeImport(); if (f) void importFile(f); } }, [t.data, b.data]);
-  if (!t.data || !b.data) return <Loading error={t.error ?? b.error} />;
+    if (raw) {
+      sessionStorage.removeItem(k);
+      try {
+        const r = JSON.parse(raw) as { templateId: number; answers: Record<string, unknown>; itemId: number | null; completedOn: string | null; result: 'pass' | 'fail' | null; from: string; on: string | null; newer?: boolean };
+        if (!t.data.templates.some((x) => x.id === r.templateId)) setResigning(`${r.from} is no longer published, so it could not be opened again. Pick a form below.`);
+        else {
+          setTid(r.templateId); setData(r.answers ?? {}); setSigs({}); setProblems(null);
+          setItemId(r.itemId ?? t.data.templates.find((x) => x.id === r.templateId)?.item_id ?? null);
+          if (r.completedOn) setCompletedOn(r.completedOn);
+          if (r.result) setResult(r.result);
+          setResigning(`The voided form's answers are filled in again${r.on ? ` (check of ${fmt(r.on)})` : ''}. Fix what was wrong, then sign it again.${r.newer ? ' The form has a newer version since, so check every answer.' : ''}`);
+        }
+      } catch { /* nothing to restore */ }
+      setReady(true);
+      return;
+    }
+    const f = kit ? null : takeImport();
+    if (f) { void importFile(f).finally(() => setReady(true)); return; }
+    void draft.load().then((d) => {
+      const x = d && t.data!.templates.find((y) => y.id === d.tid);
+      if (d && !x) void draft.clear(); // the form is no longer published, or no longer in the kit
+      if (d && x) {
+        // A newer version of the form since: the answers come back, the signatures don't (they were for the old one).
+        const newer = x.version !== d.version;
+        const unsigned = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([key]) => !x.fields.some((y) => y.key === key && y.type === 'signature')));
+        setTid(d.tid); setData(newer ? unsigned(d.data) : d.data); setSigs(newer ? {} : d.sigs); setPads(newer ? {} : d.pads);
+        setItemId(d.itemId); setCompletedOn(d.completedOn); setResult(d.result); setAsList(d.asList);
+        setImp(d.imp ? (newer ? { ...d.imp, newer: true, pads: {} } : d.imp) : null);
+        setRestored({ savedAt: d.savedAt, newer });
+      }
+      setReady(true);
+    });
+  }, [t.data, b.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Saved a moment after each change, and at once when the iPad switches to another app, sleeps or closes the page.
+  const pending = useRef<CheckDraft | null | undefined>(undefined);
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const v = pending.current;
+    if (v === undefined) return;
+    pending.current = undefined;
+    void (v ? draft.save(v) : draft.clear());
+  };
+  const snapshot: CheckDraft | null = tpl && b.data ? { tid: tpl.id, version: tpl.version, form: tpl.name, pilot: b.data.name, data, sigs, pads, itemId, completedOn, result, asList, imp } : null;
+  useEffect(() => {
+    if (!ready) return;
+    if (done) { pending.current = undefined; void draft.clear(); return; }
+    pending.current = snapshot;
+    const h = setTimeout(() => flush.current(), 300);
+    return () => clearTimeout(h);
+  }, [ready, done, tid, data, sigs, pads, itemId, completedOn, result, asList, imp]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const now = () => flush.current();
+    const hidden = () => { if (document.visibilityState === 'hidden') now(); };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', now);
+    return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', now); now(); };
+  }, []);
+  /** Start again: the kept answers and signatures are removed, and the form is blank. */
+  function startAgain() {
+    pending.current = undefined;
+    void draft.clear();
+    setRestored(null); setPads({}); setPadsKey((n) => n + 1); setImp(null);
+    setCompletedOn(todayIso()); setResult('pass'); setAsList(false);
+    void pick(null);
+  }
+  if (!t.data || !b.data || !ready) return <Loading error={t.error ?? b.error} />;
   const items = b.data.sections.flatMap((s) => s.items).filter((i) => i.assignment === 'active');
   const itemName = items.find((i) => i.itemId === fileTo)?.name ?? null;
   const candidateBox = tpl?.fields.find((f) => f.type === 'signature' && f.signer === 'candidate' && (f.step ?? 0) === 0);
@@ -125,7 +196,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   ];
   // Picking a form fills in what it can by itself: the pilot's details, the examiner, today's date.
   async function pick(id: number | null) {
-    setTid(id); setData({}); setSigs({}); setProblems(null); setImp(null);
+    setTid(id); setData({}); setSigs({}); setProblems(null); setImp(null); setPads({}); setPadsKey((n) => n + 1);
     // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
@@ -171,7 +242,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     } finally { setImpBusy(false); }
   }
   /** A signature from a pad, or the one read from an imported form for that pad. */
-  const padSig = (who: Who) => (who === 'candidate' ? imp?.pads.candidate ?? candidate.current?.data() : imp?.pads.examiner ?? examiner.current?.data()) ?? null;
+  const padSig = (who: Who) => (who === 'candidate' ? imp?.pads.candidate ?? candidate.current?.data() ?? pads.candidate : imp?.pads.examiner ?? examiner.current?.data() ?? pads.examiner) ?? null;
 
   /** Every rule on the form, the signatures, and what filing needs: what Validate lists. */
   function findProblems(d: Record<string, unknown>, sg: Partial<Record<Who, string | null>>): Problem[] {
@@ -239,6 +310,10 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       <h1>Check form: {b.data.name}</h1>
       {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
       {resigning && <div className="flash ok" data-testid="resigning">{resigning}</div>}
+      {restored && tpl && <div className="flash ok" data-testid="draft-restored">
+        <span>Your answers{restored.newer ? '' : ' and signatures'} from {fmtTime(restored.savedAt)} were kept on this {kit ? 'iPad' : 'device'}.{restored.newer && ' The form has a newer version since, so check every answer and sign again.'}</span>
+        <button type="button" className="btn small" onClick={startAgain}>Start again</button>
+      </div>}
       {!kit && <ImportBar busy={impBusy} onFile={(f) => void importFile(f)} />}
       {impErr && <div className="flash err" role="alert" data-testid="import-error">{impErr}</div>}
       {imp && tpl && <div className="flash ok" data-testid="imported">
@@ -303,8 +378,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
             {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
           </div>
           {(padExaminer || padCandidate) && <div className={padExaminer && padCandidate ? 'split' : 'sign-one'}>
-            {padExaminer && <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span>{imp?.pads.examiner ? <ImportedSig png={imp.pads.examiner} label="Examiner signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, examiner: undefined } })} /> : <SignaturePad ref={examiner} label="Examiner signature" />}</div>}
-            {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span>{imp?.pads.candidate ? <ImportedSig png={imp.pads.candidate} label="Candidate signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, candidate: undefined } })} /> : <SignaturePad ref={candidate} label="Candidate signature" />}</div>}
+            {padExaminer && <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span>{imp?.pads.examiner ? <ImportedSig png={imp.pads.examiner} label="Examiner signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, examiner: undefined } })} /> : <SignaturePad key={`e${padsKey}`} ref={examiner} label="Examiner signature" initial={pads.examiner} onDraw={(png) => setPads((p) => ({ ...p, examiner: png }))} />}</div>}
+            {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span>{imp?.pads.candidate ? <ImportedSig png={imp.pads.candidate} label="Candidate signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, candidate: undefined } })} /> : <SignaturePad key={`c${padsKey}`} ref={candidate} label="Candidate signature" initial={pads.candidate} onDraw={(png) => setPads((p) => ({ ...p, candidate: png }))} />}</div>}
           </div>}
           {onPage ? <>
             {toFix}
@@ -421,15 +496,34 @@ export function GradePick({ label, grades, value, onChange, readOnly }: { label:
 }
 
 export interface SignatureHandle { data: () => string | null }
-export function SignaturePad({ ref, label }: { ref: React.Ref<SignatureHandle>; label: string }) {
+export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<SignatureHandle>; label: string; initial?: string | null; onDraw?: (png: string | null) => void }) {
   const c = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
+  // The signature as last drawn: shown again when the pad is made again (turned sideways, or a kept draft opened).
+  const last = useRef<string | null>(initial ?? null);
+  const told = useRef(onDraw);
+  told.current = onDraw;
   useEffect(() => {
     const el = c.current!;
     const g = el.getContext('2d')!;
     let down = false;
+    let live = true;
+    // Draws a kept signature back, centred, made smaller if the box is now smaller (never larger).
+    const paint = (png: string) => {
+      const im = new Image();
+      im.onload = () => {
+        if (!live || last.current !== png) return;
+        const r = el.getBoundingClientRect();
+        const w = im.width / devicePixelRatio, h = im.height / devicePixelRatio;
+        const k = Math.min(1, r.width / w, r.height / h);
+        g.drawImage(im, (r.width - w * k) / 2, (r.height - h * k) / 2, w * k, h * k);
+        drawn.current = true;
+      };
+      im.src = png;
+    };
     // The drawing surface matches the box's size on screen. When the box changes size (a tablet or phone turned
-    // sideways), it is made again and cleared: otherwise the ink lands away from the finger, or not at all.
+    // sideways), it is made again: otherwise the ink lands away from the finger, or not at all. What was signed is
+    // drawn back into it.
     let size = '';
     const fit = () => {
       const r = el.getBoundingClientRect();
@@ -438,6 +532,7 @@ export function SignaturePad({ ref, label }: { ref: React.Ref<SignatureHandle>; 
       el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
       g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
       down = false; drawn.current = false;
+      if (last.current) paint(last.current);
     };
     fit();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
@@ -445,16 +540,19 @@ export function SignaturePad({ ref, label }: { ref: React.Ref<SignatureHandle>; 
     const pt = (e: PointerEvent) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] as const; };
     const start = (e: PointerEvent) => { fit(); down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
     const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
-    const end = () => { down = false; };
+    const end = () => {
+      if (down && drawn.current) { last.current = el.toDataURL('image/png'); told.current?.(last.current); }
+      down = false;
+    };
     el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { ro?.disconnect(); el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
+    return () => { live = false; ro?.disconnect(); el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
   }, []);
   const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
   if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<SignatureHandle | null>).current = handle;
   return (
     <div className="col" style={{ gap: 4 }}>
       <canvas ref={c} className="sign" aria-label={label} />
-      <button type="button" className="btn link small" style={{ alignSelf: 'center' }} onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+      <button type="button" className="btn link small" style={{ alignSelf: 'center' }} onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; last.current = null; told.current?.(null); }}>Clear</button>
     </div>
   );
 }
