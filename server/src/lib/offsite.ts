@@ -155,7 +155,7 @@ export async function syncOffsite(t: OffsiteTarget, o: { backupDir: string; key:
 export interface Check { name: string; ok: boolean; detail: string }
 
 /** The newest off-site snapshot is complete, unedited and opens. Downloads only the manifest and the database. */
-export async function checkOffsite(t: OffsiteTarget, o: { backupDir: string; key: Buffer; scratchDir: string; nightlyOnly?: boolean }): Promise<{ ok: boolean; stamp: string | null; checks: Check[] }> {
+export async function checkOffsite(t: OffsiteTarget, o: { backupDir: string; key: Buffer; scratchDir: string; nightlyOnly?: boolean; upTo?: string | null }): Promise<{ ok: boolean; stamp: string | null; checks: Check[] }> {
   const checks: Check[] = [];
   const add = (name: string, ok: boolean, detail: string) => checks.push({ name, ok, detail });
   let stamp: string | null = null;
@@ -163,7 +163,9 @@ export async function checkOffsite(t: OffsiteTarget, o: { backupDir: string; key
     const remote = await t.list();
     stamp = remoteSnapshots(remote).at(-1) ?? null;
     if (!stamp) { add('off-site copy', false, `No snapshot in ${t.where} yet`); return { ok: false, stamp, checks }; }
-    const newestLocal = listSnapshots(o.backupDir).at(-1);
+    // upTo: the snapshot this run took and copied. One taken since by another run (the service's hourly snapshot while
+    // someone runs the backup command, a second apart) is that run's to copy, not a fault of this one.
+    const newestLocal = o.upTo ?? listSnapshots(o.backupDir).at(-1);
     add('up to date', !newestLocal || stamp >= newestLocal || !!o.nightlyOnly, newestLocal && stamp < newestLocal ? `Newest there is ${stamp}, but ${newestLocal} has been taken since` : `Newest there is ${stamp}`);
     const mf = `snapshots/${stamp}/manifest.json`;
     const m = parseManifest(await t.get(mf, remote.get(mf)!), o.key, stamp);
