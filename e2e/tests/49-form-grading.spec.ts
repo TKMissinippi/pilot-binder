@@ -21,6 +21,8 @@ test('the Grade button grades every item with large buttons and fills the boxes 
   const by = Object.fromEntries(tpl.fields.map((f: any) => [f.pdfName, f]));
   const rows = ['Flight planning', 'Take-off', 'Steep turns', 'Abnormals', 'Landings'];
   rows.forEach((r, i) => Object.assign(by[`row${i + 1}_mark`], { label: r, format: 'grade4', required: true }));
+  // The last row's mark box has no rule yet (a plain box): it is in the Mark column (row5_mark), so it is graded too.
+  Object.assign(by.row5_mark, { format: undefined, required: false });
   await admin.put(`/forms/templates/${up.body.id}`, { name, fields: tpl.fields });
   await admin.post(`/forms/templates/${up.body.id}/publish`);
 
@@ -168,4 +170,19 @@ test('the training forms grade by session with B and N/A, with no signal, and th
   await shot(page, '5-training-form-on-the-page');
   expect(errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to load resource|net::/.test(e))).toEqual([]);
   await ctx.setOffline(false);
+});
+
+// A form filled in as a list (the Line check, with its grade questions): the same Grade button, same big buttons.
+test('the Grade button on a form filled in as a list', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, TC);
+  const pid = await pilotId(api, 'Alex Gauthier');
+  await page.goto(`/pilots/${pid}/check`);
+  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'Line check' });
+  const btn = page.getByRole('button', { name: /^Grade: 0 of \d+ graded$/ });
+  await btn.click();
+  const sheet = page.getByRole('dialog', { name: 'Grades' });
+  await sheet.getByLabel('Fill the rest').getByRole('button', { name: '3', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  for (const g of await page.getByRole('radiogroup', { name: /\*$/ }).all()) await expect(g.getByRole('radio', { name: '3 – Standard' })).toHaveAttribute('aria-checked', 'true');
+  expect(errors).toEqual([]);
 });
