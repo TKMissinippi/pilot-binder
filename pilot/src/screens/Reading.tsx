@@ -1,7 +1,7 @@
 // Required reading on the phone: what the pilot must read and sign, manuals to open any time, and what they signed.
 // The reader itself is shared with the office app (web/src/reading/Reader.tsx).
 import { navigate } from '../router';
-import { Header, fmt, dueText } from '../ui';
+import { Header, fmt, dueText, fmtDay } from '../ui';
 
 export interface MyReading {
   toSign: { docId: number; revisionId: number; title: string; rev: string; note: string | null; pages: number; dueOn: string; daysLeft: number; overdue: boolean; seen: number }[];
@@ -60,7 +60,7 @@ export function ReadingScreen({ reading }: { reading: MyReading | null }) {
               <ul className="list">
                 {reading.signed.map((d) => (
                   <li key={d.revisionId}><button className="list-row" disabled={!d.canOpen} onClick={() => navigate(`/read/${d.revisionId}`)}>
-                    <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.rev} · signed {fmt(d.signedAt.slice(0, 10))}</span></span><span className="badge t-ok">✓ Signed</span>
+                    <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.rev} · signed {fmtDay(d.signedAt)}</span></span><span className="badge t-ok">✓ Signed</span>
                   </button></li>
                 ))}
               </ul>

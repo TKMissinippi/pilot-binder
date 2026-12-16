@@ -4,7 +4,7 @@ import { heldBack, heldWhy } from '../lib/mailer.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { offthread } from '../lib/offthread.js';
-import { guard, idParam, HttpError, contentDisposition } from './util.js';
+import { guard, idParam, HttpError, contentDisposition, realDate } from './util.js';
 import { requireActor } from '../app.js';
 import { audit } from '../security/audit.js';
 import { nowIso } from '../db/db.js';
@@ -500,7 +500,7 @@ export async function formRoutes(app: FastifyInstance) {
   app.post('/forms/submissions', { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
     const b = z.object({
       templateId: z.number().int(), version: z.number().int().optional(), pilotId: z.number().int(), itemId: z.number().int().nullable().optional(),
-      completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), result: z.enum(['pass', 'fail']).optional(),
+      completedOn: realDate('The date of the check is not a real date.').optional(), result: z.enum(['pass', 'fail']).optional(),
       data: z.record(z.string(), z.unknown()), examinerSignature: Sig, candidateSignature: Sig.nullable().optional(),
       // Filled in with no signal and sent later (web/src/offline/outbox.ts): the form's own id, made on the iPad, and
       // when it was signed there.

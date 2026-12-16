@@ -14,6 +14,7 @@
 //
 // Either way the audit log keeps one entry saying who permanently deleted whom, and when. An admin confirms with
 // their own password (or, with Microsoft sign-in and no password, their authenticator code).
+import { today } from '../rules/dates.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptText } from '../security/crypto.js';
@@ -141,7 +142,7 @@ export function removalCheck(db: DB, p: Person, actorId: number): RemovalCheck |
   if (!archived) return { ...base, archived, archivedAt, onFile, mode: 'wait', availableOn: null, keepsName,
     why: `They have ${what} on file, which Transport Canada audits need. Archive them first: permanent delete opens ${keepMonths / 12 === Math.floor(keepMonths / 12) ? `${keepMonths / 12} years` : `${keepMonths} months`} after that.` };
   const opens = addMonths(archivedAt!, keepMonths);
-  if (opens > nowIso().slice(0, 10)) return { ...base, archived, archivedAt, onFile, mode: 'wait', availableOn: opens, keepsName,
+  if (opens > today()) return { ...base, archived, archivedAt, onFile, mode: 'wait', availableOn: opens, keepsName,
     why: `They have ${what} on file, which Transport Canada audits need kept. Permanent delete opens on ${fmt(opens)}.` };
   return { ...base, archived, archivedAt, onFile, mode: 'erase', availableOn: null, keepsName,
     why: `The keeping period has passed. Their sign-in, personal details and stored files are deleted for good. ${pilot ? `Their ${what} stay as "Former pilot ${pilot.id}" for the records trail.` : 'Their access is removed.'}${keepsName ? ' Their name stays on the records they entered, signed or approved for others.' : ''}` };
