@@ -4,6 +4,7 @@ import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtTime, Flash, Help, Loading, useAction, useLoad, todayIso } from '../ui';
 import type { Section, TrainingItem } from '../types';
+import { BackscanSplit } from './BackscanSplit';
 
 interface Batch {
   id: number; filename: string; size: number; pages: number | null; read_pages: number; state: 'reading' | 'ready' | 'failed' | 'done';
@@ -119,7 +120,7 @@ function BatchList() {
       {err && <div className="flash err">{err}</div>}
       <div className="row" style={{ alignItems: 'stretch', gap: 20, flexWrap: 'wrap' }}>
         <section className="card col" style={{ flex: 1, minWidth: 320 }}>
-          <h2>1. Print separator sheets<Help>A pilot sheet goes on top of the binder, a section sheet in front of each section (listing what that pilot needs in it), and a break sheet between two documents in the same section.</Help></h2>
+          <h2>1. Print separator sheets <span className="small muted" style={{ fontWeight: 400 }}>(optional)</span><Help>A pilot sheet goes on top of the binder, a section sheet in front of each section (listing what that pilot needs in it), and a break sheet between two documents in the same section.</Help></h2>
           <label className="field"><span>Pilot</span>
             <select value={sheetPilot} onChange={(e) => setSheetPilot(e.target.value)} aria-label="Pilot for the sheets">
               <option value="">Break sheets only</option>
@@ -139,6 +140,7 @@ function BatchList() {
             </select>
           </label>
           <label className="field"><span>Scan <span className="hint">PDF, up to 300 MB · 2-sided</span></span><input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
+          <p className="small muted" style={{ margin: 0 }}><b>No separator sheets?</b> Put the whole stack through the copier and upload it as it is. Blank backs are left out, PTR marks where each new document seems to start, and you scroll through to split it and see which section each one would go in.</p>
           {busy && <div className="small muted">Uploading and checking…</div>}
         </section>
       </div>
@@ -189,6 +191,9 @@ function BatchPage({ id }: { id: number }) {
   const sections = useLoad(() => api.get<Section[]>('/sections'));
   const items = useLoad(() => api.get<TrainingItem[]>('/training'));
   const [flash, setFlash] = useState<string | null>(null);
+  // The screen where a scan is split into documents by hand. It opens by itself on a scan that came with no
+  // separator sheets (one long run of pages), until it has been saved or closed once.
+  const [splitting, setSplitting] = useState<boolean | null>(null);
   const { busy, err, run } = useAction();
   if (!d.data || !pilots.data || !sections.data || !items.data) return <Loading error={d.error ?? pilots.error ?? sections.error ?? items.error} />;
   const { batch, pages, parts } = d.data;
@@ -202,6 +207,11 @@ function BatchPage({ id }: { id: number }) {
   const leftOut = pages.filter((p) => (p.kind === 'blank' || p.kind === 'content') && !inPart.has(p.n));
   const separators = pages.filter((p) => p.kind === 'pilot' || p.kind === 'section' || p.kind === 'break');
   const canEdit = batch.state === 'ready';
+  const noSheets = separators.length === 0 && parts.length === 1 && proposed.length === 1 && proposed[0].pages.length > 1;
+  if (canEdit && (splitting ?? noSheets)) {
+    return <BackscanSplit batch={batch} pages={pages} parts={parts} sections={sections.data}
+      onSaved={(msg) => { setSplitting(false); setFlash(msg); d.reload(); window.scrollTo({ top: 0 }); }} onCancel={() => { setSplitting(false); window.scrollTo({ top: 0 }); }} />;
+  }
   /** The section sheet this document's section came from: the last separator before its first page, if a section sheet. */
   const sheetFor = (p: Part) => {
     const before = separators.filter((x) => x.pos < firstPos(p)).pop();
@@ -254,7 +264,12 @@ function BatchPage({ id }: { id: number }) {
           {canEdit && !parts.some((p) => p.state !== 'proposed') && <> <button className="btn small" disabled={busy} onClick={async () => { const ok = await run(() => api.put(`/backscan/${id}/pairing`, { confirmed: false })); if (ok) d.reload(); }}>Check the pairs again</button></>}
         </p>
       )}
-      {canEdit && proposed.length > 0 && <p className="small muted">Check each document, then file it. <span className="badge b-due30">Needs approval</span></p>}
+      {canEdit && proposed.length > 0 && (
+        <div className="row between" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <p className="small muted" style={{ margin: 0 }}>Check each document, then file it. <span className="badge b-due30">Needs approval</span></p>
+          <button className="btn" disabled={busy} onClick={() => setSplitting(true)} title="Scroll through the pages and mark where each document starts">Split the pages by hand</button>
+        </div>
+      )}
       <section aria-label="Documents to file" className="col" style={{ gap: 16 }}>
         {proposed.map((p, i) => (
           // Keyed by its pages (see below).
@@ -264,7 +279,7 @@ function BatchPage({ id }: { id: number }) {
             <h2 className="section-group" aria-label={`Section group: ${p.section ?? 'No section sheet'}`}>
               {p.section ? <>Section {p.section}</> : 'No section sheet'}
               <span className="small muted" style={{ fontWeight: 400 }}>
-                {' '}· {p.pilot ?? 'pilot not known'} · {sheetFor(p) ? `from the section sheet on page ${sheetFor(p)!.n}` : p.section ? 'section chosen by hand' : 'choose a section for each document, or rescan with a section sheet in front'}
+                {' '}· {p.pilot ?? 'pilot not known'} · {sheetFor(p) ? `from the section sheet on page ${sheetFor(p)!.n}` : p.section ? 'section chosen by hand' : 'the section is suggested from what was read on each document: check it before filing'}
               </span>
             </h2>
           )}

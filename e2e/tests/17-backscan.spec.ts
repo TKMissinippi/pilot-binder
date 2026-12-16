@@ -213,3 +213,81 @@ test('back-scanning is for administrators only', async ({ browser }) => {
   await go(page, '/approvals');
   await expect(page.getByRole('link', { name: 'Back-scan paper binders' })).toHaveCount(0);
 });
+
+test('a stack scanned with no separator sheets is split on screen, each document with a suggested section', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const id = await pilotId(api, 'Casey Nakamura');
+  const sections = await api.get<{ id: number; num: string; name: string }[]>('/sections');
+  const dg = sections.find((s) => s.num === '07')!;
+  // The stack: a scanned medical certificate, a two-page check report, a dangerous goods certificate and a letter.
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage((await doc.copyPages(await PDFDocument.load(SCAN), [0]))[0]);
+  for (const lines of [
+    ['Line check report', 'Page 1 of 2', 'A made-up report for testing.'],
+    ['Line check report', 'Page 2 of 2', 'Signed by a made-up check pilot.'],
+    ['DANGEROUS GOODS', 'Certificate of training', 'Completed 2025-02-10 by a made-up pilot.'],
+    ['A made-up letter with nothing to go by.'],
+  ]) { const pg = doc.addPage([612, 792]); lines.forEach((l, i) => pg.drawText(l, { x: 50, y: 730 - i * 26, size: i === 0 ? 18 : 12, font })); }
+
+  await go(page, '/backscan');
+  await page.getByLabel('Pilot for the scan').selectOption(String(id));
+  await page.getByLabel(/^Scan PDF/).setInputFiles({ name: 'whole stack.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  const row = page.getByRole('table', { name: 'Scans' }).getByRole('row', { name: /whole stack\.pdf/ });
+  await expect(row).toContainText('1 document to check and file', { timeout: 90_000 });
+  await row.getByRole('button', { name: 'Open' }).click();
+
+  // No sheets were found, so the scan opens ready to split: every page, large, in one long document.
+  await expect(page.getByRole('heading', { name: 'Split into documents' })).toBeVisible();
+  const bar = page.getByRole('region', { name: 'Save the split' });
+  await expect(bar).toContainText('1 document from 5 pages');
+  await expect(page.getByRole('list', { name: 'Pages of the scan' }).getByRole('listitem')).toHaveCount(5);
+  // The page is drawn large from the scan itself.
+  await expect(page.locator('.split-paper[data-state="ready"]').first()).toBeVisible({ timeout: 30_000 });
+
+  // PTR marks where a document seems to start (page 1 of 2, a heading), never the "page 2 of 2".
+  await expect(page.getByRole('status')).toContainText('PTR found 2 more places');
+  await expect(page.getByRole('button', { name: 'New document starts at page 2' })).toContainText('page 1 of 2');
+  await expect(page.getByRole('button', { name: 'New document starts at page 3' })).not.toContainText('Looks like');
+  await page.getByRole('button', { name: 'Split at all 2' }).click();
+  await expect(bar).toContainText('3 documents from 5 pages');
+  // The letter is cut off by hand, undone, and cut off again.
+  await page.getByRole('button', { name: 'New document starts at page 5' }).click();
+  await expect(bar).toContainText('4 documents');
+  await bar.getByRole('button', { name: 'Undo' }).click();
+  await expect(bar).toContainText('3 documents');
+  await page.getByRole('button', { name: 'New document starts at page 5' }).click();
+  // A page is left out and put back.
+  await page.getByRole('button', { name: 'Leave out page 3' }).click();
+  await expect(bar).toContainText('4 documents from 4 pages');
+  await page.getByRole('button', { name: 'Put page 3 back' }).click();
+  await expect(bar).toContainText('4 documents from 5 pages');
+
+  // Each document says what it looks like and where it would go, as soon as it is cut out.
+  await expect(page.getByRole('group', { name: 'Document 1' })).toContainText('Medical certificate');
+  await expect(page.getByRole('group', { name: 'Document 1' })).toContainText(/Suggested: section \d\d /);
+  await expect(page.getByRole('group', { name: 'Document 3' })).toContainText(`Suggested: section ${dg.num} ${dg.name}`);
+  await expect(page.getByRole('group', { name: 'Document 4' })).toContainText('No section suggested');
+  // Joining and splitting again from the document's own header.
+  await page.getByRole('button', { name: 'Join document 4 with the one above' }).click();
+  await expect(bar).toContainText('3 documents');
+  await page.getByRole('button', { name: 'New document starts at page 5' }).click();
+
+  // Nothing is saved until Done; then each document is checked and filed as before, the section filled in to check.
+  expect((await api.get<any>(`/backscan/${(await api.get<any>('/backscan')).batches[0].id}`)).parts).toHaveLength(1);
+  await bar.getByRole('button', { name: 'Done: check and file 4 documents' }).click();
+  await expect(page.getByText('Split into 4 documents.')).toBeVisible();
+  const docs = page.getByRole('region', { name: 'Documents to file' }).getByRole('article');
+  await expect(docs).toHaveCount(4);
+  await expect(docs.nth(0)).toContainText('Looks like: Medical certificate');
+  // The dangerous goods certificate is headed for section 07, by the item it looks like or by the section's name.
+  await expect(docs.nth(2)).toContainText(`${dg.num} ${dg.name}`);
+  // It can be opened again to change the split, and left without saving.
+  await page.getByRole('button', { name: 'Split the pages by hand' }).click();
+  await expect(page.getByRole('region', { name: 'Save the split' })).toContainText('4 documents from 5 pages');
+  await page.getByRole('region', { name: 'Save the split' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(docs).toHaveCount(4);
+  await api.ok('DELETE', `/backscan/${(await api.get<any>('/backscan')).batches[0].id}`);
+  expect(errors).toEqual([]);
+});
