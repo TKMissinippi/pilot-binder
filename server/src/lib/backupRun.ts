@@ -68,7 +68,7 @@ export async function runBackup(db: DB, cfg: Cfg, key: Buffer, kind: RunKind, o:
         const r = await syncOffsite(target, { backupDir: cfg.backupDir, key, keepDays, keepMonths, skipHourly: keepDays === 0 });
         Object.assign(t, { uploaded: r.uploaded.length, files: r.files, bytes: r.bytes, prunedSnapshots: r.prunedSnapshots, newest: r.newest });
         if (full) {
-          const c = await checkOffsite(target, { backupDir: cfg.backupDir, key, scratchDir, nightlyOnly: keepDays === 0 });
+          const c = await checkOffsite(target, { backupDir: cfg.backupDir, key, scratchDir, nightlyOnly: keepDays === 0, upTo: stamp });
           t.checks = c.checks; t.ok = c.ok;
           if (o.offsiteFull && c.ok) {
             const fc = await fullOffsiteRestoreTest(target, key, scratchDir);
