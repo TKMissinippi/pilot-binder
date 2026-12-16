@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Me, type Status } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtShort, daysText, Loading, ProgressBar, useLoad } from '../ui';
+import { fmt, fmtDay, fmtShort, daysText, Loading, ProgressBar, useLoad } from '../ui';
 
 /** Training booked on the calendar for this pilot and item, and whether this person may book it. */
 interface Linked { booked: { id: number; on: string } | null; canBook: boolean }
@@ -146,7 +146,7 @@ function RestoredNotice({ r }: { r: RestoreReport }) {
   const group = (title: string, why: string, items: RedoItem[], testid: string) => items.length > 0 && (
     <details data-testid={testid}>
       <summary><b>{title}</b> ({items.length}) <span className="muted small">{why}</span></summary>
-      <ul className="small" style={{ margin: '6px 0 0 18px' }}>{items.map((i, k) => <li key={k}><span className="muted">{fmt(i.at.slice(0, 10))}</span> {i.text}</li>)}</ul>
+      <ul className="small" style={{ margin: '6px 0 0 18px' }}>{items.map((i, k) => <li key={k}><span className="muted">{fmtDay(i.at)}</span> {i.text}</li>)}</ul>
     </details>
   );
   return (

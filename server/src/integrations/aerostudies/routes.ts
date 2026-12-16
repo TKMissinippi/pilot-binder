@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
-import { guard, HttpError } from '../../routes/util.js';
+import { guard, HttpError, realDate } from '../../routes/util.js';
 import { nowIso } from '../../db/db.js';
 import { ensureLmsSchema } from './schema.js';
 import { httpAdapter, loadAeroConfig, AeroError, type AeroAdapter } from './adapter.js';
@@ -405,7 +405,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'settings.manage');
     const b = z.object({
       itemId: z.number().int().positive(), pilotIds: z.array(z.number().int().positive()).min(1).max(100),
-      due: z.discriminatedUnion('kind', [z.object({ kind: z.literal('expiry') }), z.object({ kind: z.literal('days'), days: z.number().int().min(1).max(730) }), z.object({ kind: z.literal('date'), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })]),
+      due: z.discriminatedUnion('kind', [z.object({ kind: z.literal('expiry') }), z.object({ kind: z.literal('days'), days: z.number().int().min(1).max(730) }), z.object({ kind: z.literal('date'), date: realDate() })]),
       tellNow: z.boolean().default(true), remindDays: z.array(z.number().int().min(0).max(365)).max(10).default(DEFAULT_REMIND), lateEvery: z.number().int().min(1).max(60).nullable().default(DEFAULT_LATE_EVERY),
     }).parse(req.body);
     const results = await plain(() => assignMany(deps(), { ...b, by: a.id }));
@@ -418,7 +418,7 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
   app.patch(`${base}/enrolments/:id`, async (req) => {
     g.allow(req, 'settings.manage');
     const id = z.coerce.number().int().positive().parse((req.params as any).id);
-    const b = z.object({ dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), remindDays: z.array(z.number().int().min(0).max(365)).max(10).optional(), lateEvery: z.number().int().min(1).max(60).nullable().optional() }).parse(req.body);
+    const b = z.object({ dueOn: realDate().nullable().optional(), remindDays: z.array(z.number().int().min(0).max(365)).max(10).optional(), lateEvery: z.number().int().min(1).max(60).nullable().optional() }).parse(req.body);
     await plain(async () => updateAssignment(db, id, b));
     g.log(req, 'aerostudies.deadline_changed', 'integration', id, b);
     return { ok: true };

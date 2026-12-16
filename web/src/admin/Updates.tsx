@@ -3,7 +3,7 @@
 // back by itself if the new one does not start.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { fmt, fmtTime, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtDay, fmtTime, Loading, useAction, useLoad } from '../ui';
 
 type State = 'idle' | 'waiting' | 'downloading' | 'installing' | 'done' | 'rolledback' | 'failed';
 interface Data {
@@ -80,7 +80,7 @@ export function Updates() {
           )}
           {x.newer && latest && !x.request && !busyState && (
             <section className="card col" style={{ gap: 10 }} data-testid="newer">
-              <div><h2 style={{ margin: 0 }}>Version {latest.version} is ready</h2>{latest.publishedAt && <div className="tiny muted">Published {fmt(latest.publishedAt.slice(0, 10))}</div>}</div>
+              <div><h2 style={{ margin: 0 }}>Version {latest.version} is ready</h2>{latest.publishedAt && <div className="tiny muted">Published {fmtDay(latest.publishedAt)}</div>}</div>
               {latest.notes && <details open><summary className="small"><b>What changed</b></summary><div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{latest.notes}</div></details>}
               {!confirm ? (
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

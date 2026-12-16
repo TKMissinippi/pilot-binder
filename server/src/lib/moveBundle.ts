@@ -9,6 +9,7 @@
 //
 // The AeroStudies part waits until this server is connected: the first sync that lists courses applies it
 // (applyCarriedAero, called from integrations/aerostudies/sync.ts), then it is gone.
+import { today } from '../rules/dates.js';
 import { z } from 'zod';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
@@ -194,7 +195,7 @@ function importPerson(db: DB, key: Buffer, docs: Pick<Documents, 'stage'>, p: Pe
   if (existing) { res.binder = 'kept'; if (p.pilot.records.length) skipped.push(`${p.name} already has a binder here: their ${p.pilot.records.length} records from the file were not added.`); return res; }
   const pp = p.pilot;
   const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, licence_type, single_pilot_pax, onboarded_at) VALUES (?,?,?,?,?,?)')
-    .run(u.id, pp.name, folderName(db, pp.name), pp.licenceType, +pp.singlePilotPax, pp.onboardedAt ?? nowIso().slice(0, 10)).lastInsertRowid);
+    .run(u.id, pp.name, folderName(db, pp.name), pp.licenceType, +pp.singlePilotPax, pp.onboardedAt ?? today()).lastInsertRowid);
   res.binder = 'added';
   if (Object.keys(pp.profile).length) setProfile(db, key, pilotId, pp.profile);
   const tagIds: number[] = [];

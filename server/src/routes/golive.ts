@@ -1,5 +1,6 @@
 // Admin tools > Go-live checklist (lib/golive.ts). Admins see and record everything; the chief pilot sees it and
 // can be the second person who checks the master key copies, so that check is never one person's word alone.
+import { today } from '../rules/dates.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +46,7 @@ export async function goLiveRoutes(app: FastifyInstance) {
       date: isoDate.optional(), note: z.string().trim().max(500).optional(),
       hours: z.number().min(0).max(240).optional(), company: z.string().trim().max(120).optional(), fixed: z.boolean().optional(),
     }).strict().parse(req.body ?? {});
-    if (b.date && b.date > nowIso().slice(0, 10)) throw new HttpError(400, 'That date is in the future.');
+    if (b.date && b.date > today()) throw new HttpError(400, 'That date is in the future.');
     if (id === 'pentest' && !b.company) throw new HttpError(400, 'Name the company that did the test.');
     if (id === 'pentest' && b.fixed == null) throw new HttpError(400, 'Say whether the serious findings are fixed.');
     saveRecord(db, id, { ...b, by: a.name, byId: a.id });

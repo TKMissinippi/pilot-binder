@@ -2,7 +2,7 @@ import { DocLink } from '../DocViewer';
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, Flash, Help, Loading, useAction, useLoad, todayIso } from '../ui';
+import { fmt, fmtDay, fmtTime, Flash, Help, Loading, useAction, useLoad, todayIso } from '../ui';
 import type { Section, TrainingItem } from '../types';
 
 interface Batch {
@@ -76,7 +76,7 @@ function stateText(b: Batch) {
   if (b.state === 'ready' && b.duplex && !b.duplex.confirmed) return 'Check the fronts and backs are paired right';
   if (b.state === 'reading') return b.pages ? `Reading page ${b.read_pages} of ${b.pages}` : 'Waiting to be read';
   if (b.state === 'failed') return `Could not be read: ${b.last_error ?? 'unknown error'}`;
-  if (b.state === 'done') return `Finished: everything filed or skipped${b.kept_until ? `. The upload is kept until ${fmt(b.kept_until.slice(0, 10))}, so a skip can still be undone` : ''}`;
+  if (b.state === 'done') return `Finished: everything filed or skipped${b.kept_until ? `. The upload is kept until ${fmtDay(b.kept_until)}, so a skip can still be undone` : ''}`;
   return b.to_confirm ? `${b.to_confirm} document${b.to_confirm === 1 ? '' : 's'} to check and file` : 'Ready';
 }
 
