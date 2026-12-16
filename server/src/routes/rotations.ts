@@ -13,6 +13,11 @@ import { auditRest } from '../lib/rotationRest.js';
 import { dropDraft, dropDraftOf, loadDraft, saveDraft } from '../lib/rotationDraft.js';
 import { trainingToPlan } from '../lib/rotationTraining.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
+import { POSITION_TAGS } from '../lib/sections.js';
+import { tagsForPositions, seedTags } from '../lib/tags.js';
+import { folderName, setPilotTags } from '../lib/pilots.js';
+import { applySync } from '../lib/assignment.js';
+import { nowIso } from '../db/db.js';
 import { clearFlightReminders, remindFlights, remindedPeople } from '../lib/rotationReminders.js';
 import { SearchError, lookupFlight, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
 
@@ -155,6 +160,72 @@ export async function rotationRoutes(app: FastifyInstance) {
     db.prepare('DELETE FROM rotation_bookings WHERE id = ?').run(id);
     g.log(req, 'rotations.booking_removed', 'roster_person', b.person_id, { name: b.name, kind: b.kind, day: b.day });
     return { ok: true };
+  });
+
+  // ----- adding the schedule's people to PTR as pilots -----
+  // Taiyo, 16 Dec: everyone on the schedule onboarded as a pilot "in their names, no emails, no phone numbers, no
+  // personal information at all". A pilot with no account: a binder with a name and a position, nothing else.
+
+  /** Who on a month's schedule isn't in PTR yet, with the position their group suggests. */
+  app.get('/rotations/onboard', async (req) => {
+    g.allow(req, 'rotations.manage'); g.allow(req, 'pilots.onboard');
+    const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }).parse(req.query);
+    const row = db.prepare('SELECT groups FROM roster_months WHERE month = ?').get(q.month) as { groups: string } | undefined;
+    if (!row) throw new HttpError(404, 'That month is not on the schedule.');
+    const groups = JSON.parse(row.groups) as { name: string; people: number[] }[];
+    const people = new Map(loadPeople(db).map((p) => [p.id, p]));
+    const inMonth = new Set((db.prepare("SELECT DISTINCT person_id FROM roster_days WHERE day LIKE ?").all(`${q.month}-%`) as { person_id: number }[]).map((r) => r.person_id));
+    const seen = new Set<number>();
+    type Row = { id: number; name: string; match: { pilotId: number; name: string } | null };
+    const out: { group: string | null; position: string | null; medevac: boolean; people: Row[] }[] = [];
+    const pilotName = db.prepare('SELECT name FROM pilots WHERE id = ?');
+    const add = (group: string | null, ids: number[]) => {
+      const list = ids.map((id) => people.get(id)).filter((p): p is NonNullable<typeof p> => !!p && !seen.has(p.id) && p.pilotId == null);
+      list.forEach((p) => seen.add(p.id));
+      // Someone who may already be in PTR under the same or a similar name: offered to link instead of adding twice.
+      const rows = list.map((p): Row => { const m = matchPilot(db, p.name); return { id: p.id, name: p.name, match: m.pilotId != null ? { pilotId: m.pilotId, name: (pilotName.get(m.pilotId) as { name: string }).name } : null }; });
+      if (rows.length) out.push({ group, ...positionFor(group), people: rows });
+    };
+    for (const gr of groups) add(gr.name, gr.people);
+    add(null, [...inMonth]);
+    return { month: q.month, positions: POSITION_TAGS.map((p) => p.name), groups: out };
+  });
+
+  app.post('/rotations/onboard', async (req) => {
+    g.allow(req, 'rotations.manage'); g.allow(req, 'pilots.onboard');
+    const names = new Set<string>(POSITION_TAGS.map((p) => p.name));
+    const b = z.object({ people: z.array(z.object({
+      personId: z.number().int().positive(),
+      /** Link to this PTR pilot instead of adding a new one. */
+      linkTo: z.number().int().positive().nullable().default(null),
+      position: z.string().nullable().default(null),
+      medevac: z.boolean().default(false),
+    }).refine((x) => x.linkTo != null || (x.position != null && names.has(x.position)), { message: 'Pick a position for everyone being added.' })).min(1).max(200) }).parse(req.body);
+    seedTags(db);
+    const added: { personId: number; pilotId: number; name: string; assigned: number }[] = [];
+    const linked: { personId: number; pilotId: number; name: string }[] = [];
+    db.transaction(() => {
+      for (const x of b.people) {
+        const p = db.prepare('SELECT id, name, pilot_id FROM roster_people WHERE id = ?').get(x.personId) as { id: number; name: string; pilot_id: number | null } | undefined;
+        if (!p) throw new HttpError(404, 'Someone picked is no longer on the schedule.');
+        if (p.pilot_id != null) continue; // already linked to a PTR pilot
+        if (x.linkTo != null) {
+          if (!db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(x.linkTo)) throw new HttpError(400, 'That person is not in PTR.');
+          db.prepare('UPDATE roster_people SET pilot_id = ? WHERE id = ?').run(x.linkTo, p.id);
+          linked.push({ personId: p.id, pilotId: x.linkTo, name: p.name });
+          continue;
+        }
+        // A pilot with no account (user_id NULL): no email, no invite, no profile. Their name and position only.
+        const pilotId = Number(db.prepare('INSERT INTO pilots (user_id, name, folder, onboarded_at) VALUES (NULL, ?, ?, ?)').run(p.name, folderName(db, p.name), nowIso().slice(0, 10)).lastInsertRowid);
+        setPilotTags(db, pilotId, tagsForPositions(db, [x.position!], x.medevac ? ['Medevac'] : []));
+        const assigned = applySync(db, pilotId, 'Onboarded from the pilots schedule').length;
+        db.prepare('UPDATE roster_people SET pilot_id = ? WHERE id = ?').run(pilotId, p.id);
+        added.push({ personId: p.id, pilotId, name: p.name, assigned });
+      }
+    })();
+    for (const a of added) g.log(req, 'pilot.onboarded', 'pilot', a.pilotId, { from: 'pilots schedule', assigned: a.assigned, noAccount: true });
+    for (const l of linked) g.log(req, 'rotations.person_changed', 'roster_person', l.personId, { name: l.name, pilotId: l.pilotId });
+    return { added: added.length, linked: linked.length, people: added };
   });
 
   // ----- people, days, settings -----
@@ -447,4 +518,13 @@ export async function rotationRoutes(app: FastifyInstance) {
     g.log(req, 'rotations.itinerary_read', 'roster_person', proposals[0]?.personId ?? undefined, { passenger: it.passenger, reference: it.reference, flights: it.legs.map((l) => `${l.flight} ${l.from}-${l.to} ${l.date}`) });
     return { passenger: it.passenger, reference: it.reference, legs: it.legs, proposals, text: it.text.slice(0, 20_000), fileName };
   });
+}
+
+/** The position a schedule group suggests: "CAPTAINS (B-200 Medevac)" is a BE20 Captain with Medevac. Groups that
+ *  don't name the aircraft and the seat (Sked/Charter, Citation 550) suggest what they can, and the office picks. */
+export function positionFor(group: string | null): { position: string | null; medevac: boolean } {
+  const g = (group ?? '').toUpperCase();
+  const aircraft = /B-?200|BE-?20|KING ?AIR/.test(g) ? 'BE20' : /C-?208|CARAVAN/.test(g) ? 'C208B' : null;
+  const seat = /FIRST OFFICER|F\/O|\bFO\b/.test(g) ? 'F/O' : /CAPTAIN/.test(g) ? 'Captain' : null;
+  return { position: aircraft && seat ? `${aircraft} ${seat}` : null, medevac: /MEDEVAC|CITATION|550/.test(g) };
 }

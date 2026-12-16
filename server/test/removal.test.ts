@@ -11,8 +11,7 @@ let t: T;
 beforeEach(async () => { t = await testApp(); });
 afterEach(async () => { await t.close(); });
 
-// A day further back than n years: in the evening the UTC date is already tomorrow, and the office's "today" is not.
-const yearsAgo = (n: number) => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - n); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString(); };
+const yearsAgo = (n: number) => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - n); return d.toISOString(); };
 
 async function pilotWithApprovedRecord(approver = 'admin@x.ca') {
   const item = t.addItem('BE20 PPC', { section: '17', any: ['BE20 Captain'] });

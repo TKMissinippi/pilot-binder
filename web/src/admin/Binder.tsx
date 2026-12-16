@@ -231,6 +231,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
                 {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)}{['due30', 'due60', 'due90'].includes(i.status) ? '' : ` (${daysText(i.daysLeft)})`}</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : i.newDueBy ? <span data-testid="new-due">New, due by {fmt(i.newDueBy)}</span> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
               </div>
+              {i.booked && <div className="small" style={{ marginTop: 2 }}><button className="btn link small" data-testid="item-booked" onClick={() => navigate(`/calendar/${i.booked!.id}`)}>Training booked for {fmt(i.booked.on)}</button></div>}
               <FailedCheckLine item={i} canSeeDocuments={b.canSeeDocuments} />
             </div>
             <StatusBadge s={i.status} label={i.newDueBy ? 'New' : ['due30', 'due60', 'due90'].includes(i.status) && i.daysLeft != null ? (i.daysLeft === 0 ? 'Due today' : `Due in ${i.daysLeft} day${i.daysLeft === 1 ? '' : 's'}`) : undefined} />

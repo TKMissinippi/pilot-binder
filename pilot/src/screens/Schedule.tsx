@@ -33,7 +33,7 @@ export function myRuns(s: MySchedule) {
 }
 
 export function ScheduleScreen() {
-  const [month, setMonth] = useState<string | null>(null);
+  const [month, setMonth] = useState<string | null>(() => { const m = new URLSearchParams(location.search).get('month'); return m && /^\d{4}-\d{2}$/.test(m) ? m : null; });
   const { data, error, reload } = useLoad(() => api.get<MySchedule>(`/my/schedule${month ? `?month=${month}` : ''}`), [month]);
   const wrap = useRef<HTMLDivElement>(null);
   // Opens on today when the month has it.

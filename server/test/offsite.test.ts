@@ -129,6 +129,14 @@ describe('off-site copy to a folder', () => {
     expect((await syncOffsite(t, { backupDir: i.backups, key, keepDays: 90, keepMonths: 84 })).uploaded).toEqual([]);
     const c = await checkOffsite(t, { backupDir: i.backups, key, scratchDir: path.join(i.data, 'tmp') });
     expect(c.ok, JSON.stringify(c.checks)).toBe(true);
+    // Another run (the service's hourly snapshot) takes a snapshot a second after this run copied its own: this run's
+    // check still passes, since its snapshot is there. Checked without saying which snapshot, the newer one counts.
+    const mine = listSnapshots(i.backups).at(-1)!;
+    await sleepToNextSecond();
+    await backup(i);
+    expect((await checkOffsite(t, { backupDir: i.backups, key, scratchDir: path.join(i.data, 'tmp'), upTo: mine })).ok).toBe(true);
+    expect((await checkOffsite(t, { backupDir: i.backups, key, scratchDir: path.join(i.data, 'tmp') })).checks.find((x) => x.name === 'up to date')!.ok).toBe(false);
+    await syncOffsite(t, { backupDir: i.backups, key, keepDays: 90, keepMonths: 84 });
 
     // Damage there is caught: an edited database, a missing document copy.
     const newest = listSnapshots(i.backups).at(-1)!;
