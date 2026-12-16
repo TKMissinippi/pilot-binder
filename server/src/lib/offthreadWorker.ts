@@ -1,6 +1,8 @@
 // The other side of lib/offthread.ts: runs in a worker thread, with its own event loop, and does the heavy PDF work
-// it is sent. Only the jobs listed here can be run, and each takes plain data and gives plain data back. A job may
-// take a function as its last argument for progress: here it posts each piece back to the main thread.
+// it is sent. It also reads the spreadsheets people upload: a 20,000-row sheet takes about 150 MB while it is read,
+// which here goes back when the worker stops, and a sheet too big to read stops the worker, not the server.
+// Only the jobs listed here can be run, and each takes plain data and gives plain data back. A job may take a
+// function as its last argument for progress: here it posts each piece back to the main thread.
 import { parentPort } from 'node:worker_threads';
 import { readText, withTextLayer } from './doctext.js';
 import { fillFormPdf } from './formPdf.js';
@@ -9,6 +11,10 @@ import { detectPages } from './formDetect.js';
 import { readScanPages, joinScans } from './backscan.js';
 import { revive } from './offthread.js';
 import { readingPage } from './reading.js';
+import { parseTrainingExport } from './trainingExport.js';
+import { parseSchedule } from './rotations.js';
+import { parseWorkbook } from './importMaster.js';
+import { readMasterLinks } from '../integrations/aerostudies/links.js';
 
 export const JOBS = {
   readText: (data: Buffer, mime: string) => readText(data, mime),
@@ -19,13 +25,17 @@ export const JOBS = {
   joinScans: (fronts: Buffer, backs: Buffer) => joinScans(fronts, backs),
   readScanPages: (data: Buffer, o: Parameters<typeof readScanPages>[1], onPage: Parameters<typeof readScanPages>[2]) => readScanPages(data, o, onPage),
   readingPage: (pdf: Buffer, n: number) => readingPage(pdf, n),
+  parseTrainingExport: (xlsx: Buffer) => parseTrainingExport(xlsx),
+  parseSchedule: (xlsx: Buffer, codes: Parameters<typeof parseSchedule>[1]) => parseSchedule(xlsx, codes),
+  parseWorkbook: (xlsx: Buffer) => parseWorkbook(xlsx),
+  readMasterLinks: (xlsx: Buffer) => readMasterLinks(xlsx),
 };
 
 // Reading jobs open a whole PDF with pdf.js and decode its pages; they run one at a time, in the order they came, so
 // the memory they need does not add up when several come at once (a back-scan, a form and an upload together).
 // A back-scan is read in short runs of pages (lib/backscan.ts), so a long one does not hold the others up for long.
-// The quick jobs (text layer, filling a form) do not wait for them.
-const READING = new Set<keyof typeof JOBS>(['readText', 'detectPages', 'readScanPages', 'readingPage']);
+// Spreadsheets are read in turn too. The quick jobs (text layer, filling a form) do not wait for them.
+const READING = new Set<keyof typeof JOBS>(['readText', 'detectPages', 'readScanPages', 'readingPage', 'parseTrainingExport', 'parseSchedule', 'parseWorkbook', 'readMasterLinks']);
 let reading: Promise<unknown> = Promise.resolve();
 function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   const run = reading.then(fn);

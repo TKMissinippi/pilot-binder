@@ -1,12 +1,13 @@
 // Rotations (lib/rotations.ts): the pilots' schedule month by month, and the flights the office books for each
 // rotation. Admins only.
+import { offthread } from '../lib/offthread.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, realDate } from './util.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
-  loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
+  loadRotations, matchPilot, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
 import { auditRest } from '../lib/rotationRest.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
@@ -57,7 +58,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     const buf = await file.toBuffer();
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the schedule as an .xlsx workbook.');
     let parsed;
-    try { parsed = await parseSchedule(buf, getRotationSettings(db).codes); }
+    try { parsed = await offthread('parseSchedule', buf, getRotationSettings(db).codes); }
     catch (e) { throw new HttpError(400, e instanceof Error && /row of dates/.test(e.message) ? e.message : 'The workbook could not be read.'); }
     const s = getRotationSettings(db);
     const knownCodes = new Set(s.codes.map((c) => c.code.toUpperCase()));
