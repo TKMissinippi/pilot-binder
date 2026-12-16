@@ -1285,3 +1285,11 @@ table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px;
 @media (hover: none) { .bsplit-keys { display: none; } }
 .rot-onboard-group { border-top: 1px solid var(--line, #e4e7ec); padding-top: 8px; gap: 4px; }
 .rot-onboard-row { gap: 10px; align-items: center; flex-wrap: wrap; padding-left: 8px; }
+
+/* Links between features (lib/crossLinks.ts): the schedule note on a booking, and entering its results. */
+.cal-sched { align-items: flex-start; font-weight: 400; }
+.cal-sched ul { margin: 4px 0 0 18px; padding: 0; }
+.cal-res-name { min-width: 140px; }
+.cal-res-foot { gap: 10px; align-items: flex-end; margin-top: 10px; flex-wrap: wrap; }
+.cal-res-foot .field { min-width: 160px; }
+.btn.link.tiny { font-size: 12px; padding: 0; min-height: 0; }

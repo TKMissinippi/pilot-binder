@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { api, type Me, type Status } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtDay, daysText, Loading, ProgressBar, useLoad } from '../ui';
+import { fmt, fmtDay, fmtShort, daysText, Loading, ProgressBar, useLoad } from '../ui';
 
+/** Training booked on the calendar for this pilot and item, and whether this person may book it. */
+interface Linked { booked: { id: number; on: string } | null; canBook: boolean }
 interface Dash {
   on: string; counts: Record<string, number>;
-  upcoming: { date: string; days: number; pilotId: number; pilot: string; itemId: number; item: string; section: string; status: Status; pending: boolean; essential: boolean }[];
+  upcoming: ({ date: string; days: number; pilotId: number; pilot: string; itemId: number; item: string; section: string; status: Status; pending: boolean; essential: boolean } & Linked)[];
+  /** On the pilots' schedule to fly on or after the day something essential runs out (office only). */
+  dutyLapses?: ({ pilotId: number; pilot: string; itemId: number; item: string; expiresOn: string; day: string; code: string; label: string; pending: boolean } & Linked)[];
   missing: { pilotId: number; pilot: string; itemId: number; item: string; section: string; essential: boolean }[];
   /** Binders with items still not done: one line per pilot instead of one per item. */
   progress: { pilotId: number; pilot: string; total: number; done: number; waiting: number; todo: number; expired: number; na: number }[];
@@ -53,6 +57,24 @@ export function Dashboard({ me }: { me: Me }) {
       </div>
       {me.role === 'admin' && data.restore && <RestoredNotice r={data.restore} />}
       {me.role === 'admin' && <AdminAlerts d={data} />}
+      {data.dutyLapses && data.dutyLapses.length > 0 && (
+        <section className="card" style={{ borderLeft: '4px solid var(--bad)' }} data-testid="duty-lapses">
+          <h2 style={{ marginBottom: 2 }}>On the schedule to fly after something runs out</h2>
+          <p className="small muted" style={{ margin: '0 0 8px' }}>From the pilots’ schedule in Rotations and each binder. Renew it first, or change the schedule.</p>
+          <table className="list">
+            <tbody>
+              {data.dutyLapses.map((l) => (
+                <tr key={`${l.pilotId}-${l.itemId}`} className="click" onClick={() => navigate(`/pilots/${l.pilotId}?item=${l.itemId}`)}>
+                  <td><b>{l.pilot}</b></td>
+                  <td>{l.item}<div className="tiny" style={{ color: 'var(--bad)', fontWeight: 600 }}>{l.expiresOn <= data.on ? 'Expired' : 'Runs out'} {fmt(l.expiresOn)}</div>
+                    {l.pending && <div className="tiny" style={{ marginTop: 2, color: 'var(--info)' }}>Renewal waiting for approval</div>}<TrainingLink r={l} /></td>
+                  <td className="small">{l.label}{l.label !== l.code ? ` (${l.code})` : ''}<div className="tiny muted">{l.day <= data.on ? 'Today' : fmt(l.day)}</div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       <div className="kpis">
         {kpis.map(([k, label, n, sub]) => (
           <button key={k} className={`kpi ${win === k ? 'sel' : ''}`} onClick={() => setWin(k)} aria-pressed={win === k}>
@@ -71,7 +93,7 @@ export function Dashboard({ me }: { me: Me }) {
                   <tr key={`${r.pilotId}-${r.itemId}`} className="click" onClick={() => navigate(`/pilots/${r.pilotId}?item=${r.itemId}`)}>
                     {/* The date says it all: coloured by how soon, so a separate status column isn't needed. */}
                     <td style={{ whiteSpace: 'nowrap' }}>{r.date ? <>{fmt(r.date)}<div className="tiny" style={{ color: DAY_COLOUR[r.status] ?? 'var(--muted)', fontWeight: r.status === 'expired' || r.status === 'due30' ? 600 : 400 }}>{r.status === 'expired' ? `Expired ${daysText(r.days)}` : daysText(r.days)}</div></> : <span className="muted">Not done</span>}</td>
-                    <td>{r.pilot}</td><td>{r.item}{!r.essential && <div className="tiny muted">Not essential</div>}{r.pending && <div className="tiny" style={{ marginTop: 2, color: 'var(--info)' }}>Renewal waiting for approval</div>}</td><td className="small muted">{r.section}</td>
+                    <td>{r.pilot}</td><td>{r.item}{!r.essential && <div className="tiny muted">Not essential</div>}{r.pending && <div className="tiny" style={{ marginTop: 2, color: 'var(--info)' }}>Renewal waiting for approval</div>}<TrainingLink r={r} /></td><td className="small muted">{r.section}</td>
                   </tr>
                 ))}
               </tbody>
@@ -102,6 +124,14 @@ export function Dashboard({ me }: { me: Me }) {
       </section>
     </>
   );
+}
+
+/** Under an item that is expiring: the training already booked for it on the calendar, or a button to book it with
+ *  the pilot and the item filled in. Nothing for items nobody books (a medical, a passport). */
+function TrainingLink({ r }: { r: { pilotId: number; itemId: number; pending: boolean } & Linked }) {
+  if (r.booked) return <div className="tiny" style={{ marginTop: 2 }}><button className="btn link tiny" data-testid="training-booked" onClick={(e) => { e.stopPropagation(); navigate(`/calendar/${r.booked!.id}`); }}>Training booked {fmtShort(r.booked.on)}</button></div>;
+  if (!r.canBook || r.pending) return null;
+  return <div className="tiny" style={{ marginTop: 2 }}><button className="btn link tiny" data-testid="book-from-dashboard" onClick={(e) => { e.stopPropagation(); navigate(`/calendar?book=${r.pilotId}&item=${r.itemId}`); }}>Book training</button></div>;
 }
 
 const stampText = (s: string) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(9, 11)}:${s.slice(11, 13)} UTC`;

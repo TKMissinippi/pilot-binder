@@ -18,6 +18,7 @@ import { VERSION } from '../version.js';
 import { adminToolStatus } from '../lib/toolStatus.js';
 import { isNewer, readUpdates } from '../lib/updates.js';
 import { goLiveItems, goLiveSummary } from '../lib/golive.js';
+import { bookedTraining, bookedKey, seesBooking, lapsesOnDuty } from '../lib/crossLinks.js';
 
 /** The master key's stored copies: never confirmed, confirmed for an older key, or not checked for over a year. */
 function keyCopiesNote(c: { at: string; fingerprint: string; by: string; second?: unknown } | undefined, now: string): string | null {
@@ -47,6 +48,15 @@ export async function overviewRoutes(app: FastifyInstance) {
     const pilots = pilotsFor(a);
     const binders = bindersFor(db, pilots.map((p) => p.id), on);
     const captainItems = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
+    // Training already booked on the calendar for a pilot and item (lib/crossLinks.ts), and whether this person may
+    // book it: so a line that is expiring says "Training booked" instead of being arranged twice.
+    const bookings = ctx.policy.can(a, 'calendar.view') ? bookedTraining(db, today(), pilots.map((p) => p.id)) : new Map();
+    const mayBook = ctx.policy.can(a, 'calendar.edit');
+    const link = (pilotId: number, itemId: number) => {
+      const b = bookings.get(bookedKey(pilotId, itemId));
+      return { booked: b && seesBooking(a, b, pilotId) ? { id: b.eventId, on: b.startsOn } : null,
+        canBook: mayBook && ctx.policy.can(a, 'calendar.edit', { pilotId }) && ctx.policy.can(a, 'calendar.edit', { itemId }) };
+    };
     for (const p of pilots) {
       const captainSees = hatFor(a, p.id) === 'training_captain' ? captainItems : null; // their own binder counts in full
       const seen = binders.get(p.id)!.filter((i) => !captainSees || (!i.personal && captainSees(i.itemId)));
@@ -60,10 +70,10 @@ export async function overviewRoutes(app: FastifyInstance) {
         // A new item before its "New from" date is neither missing nor expiring: it is in the binders' progress only.
         if (i.status in counts && i.status !== 'pending' && !i.newDueBy) (counts as any)[i.status]++;
         counts.pending += i.pending;
-        if (i.status === 'missing') missing.push({ pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, essential: i.essential });
+        if (i.status === 'missing') missing.push({ pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, essential: i.essential, ...link(p.id, i.itemId) });
         const exp = i.record?.expiresOn;
         if (exp && daysBetween(on, exp) <= q.days) {
-          upcoming.push({ date: exp, days: daysBetween(on, exp), pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, status: i.status, pending: i.pending > 0, essential: i.essential });
+          upcoming.push({ date: exp, days: daysBetween(on, exp), pilotId: p.id, pilot: p.name, itemId: i.itemId, item: i.name, section: `${i.sectionNum} ${i.sectionName}`, status: i.status, pending: i.pending > 0, essential: i.essential, ...link(p.id, i.itemId) });
         }
       }
     }
@@ -86,6 +96,8 @@ export async function overviewRoutes(app: FastifyInstance) {
       // Rotations: flights the office still has to book in the next days (lib/rotations.ts), and rest problems on
       // the schedule from today on (lib/rotationRest.ts).
       rotations: ctx.policy.can(a, 'rotations.manage') ? { ...toBook(db, today()), rest: restToCheck(db, today()) } : undefined,
+      // Someone down to fly on the schedule on or after the day something essential of theirs runs out.
+      dutyLapses: ctx.policy.can(a, 'rotations.manage') ? lapsesOnDuty(db, today()).map((l) => ({ ...l, ...link(l.pilotId, l.itemId) })) : undefined,
       keyCopies: admin && !ctx.cfg.beta ? keyCopiesNote(getJson(db, 'key.copies'), keyFingerprint(ctx.key)) : undefined,
     };
   });

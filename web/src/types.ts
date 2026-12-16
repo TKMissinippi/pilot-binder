@@ -9,6 +9,8 @@ export interface TagInfo {
 export interface HeldTag { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; how: 'given' | 'combined' | 'implied'; components: string[] }
 
 export interface BinderItem {
+  /** Training booked on the calendar for this item (the next one), when this person sees the booking. */
+  booked?: { id: number; on: string };
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: string; months: number | null; strict: boolean;
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
