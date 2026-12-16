@@ -34,7 +34,7 @@ const nDays = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 const shortDay = (d: string) => dayText(d).slice(4);
 const BAND: Record<PlanItem['band'], string> = { expired: 'bad', d30: 'bad', d60: 'warn', d90: 'soon', later: 'soon' };
 
-export function SchedulePlanner({ data, onLeave }: { data: Data; onLeave: (msg: string | null) => void }) {
+export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave: (msg: string | null) => void; onAdd: () => void }) {
   const base = useMemo(() => new Map(data.days.map((x) => [key(x.personId, x.day), x.code])), [data.days]);
   const codes = useMemo(() => new Map(data.settings.codes.map((c) => [c.code, c])), [data.settings.codes]);
   const byUpper = useMemo(() => new Map(data.settings.codes.map((c) => [c.code.toUpperCase(), c.code])), [data.settings.codes]);
@@ -502,6 +502,7 @@ export function SchedulePlanner({ data, onLeave }: { data: Data; onLeave: (msg: 
           </button>
           <span className={`small rot-saved ${saving}`} data-testid="rot-saved" aria-live="polite">{saving === 'saved' ? (changes.length ? 'Draft saved' : '') : saving === 'saving' ? 'Saving…' : 'Not saved'}</span>
           {data.training.length > 0 && <button className={`btn small${train !== null ? ' on' : ''}`} onClick={() => setTrain(train === null ? 'all' : null)} data-testid="rot-train-open">Training{trainTodo > 0 && <b className="rot-count">{trainTodo}</b>}</button>}
+          <button className="btn small" onClick={onAdd} disabled={busy} data-testid="rot-plan-add">Add people</button>
           <button className="btn small" onClick={leave} disabled={busy} data-testid="rot-edit-done">Close</button>
           {changes.length > 0 && <button className="btn small danger" onClick={() => setModal('discard')} disabled={busy} data-testid="rot-edit-cancel">Discard</button>}
           <button className="btn small primary" onClick={() => setModal('publish')} disabled={!changes.length || busy} data-testid="rot-edit-save">Publish</button>
@@ -549,6 +550,7 @@ export function SchedulePlanner({ data, onLeave }: { data: Data; onLeave: (msg: 
         )}
       </div>
 
+      {rows.length === 0 && <div className="flash warn" data-testid="rot-plan-empty">Nobody is on {monthName(data.month)} yet. <button className="btn small primary" onClick={onAdd}>Add people</button></div>}
       <div className={`rot-plan${train !== null ? ' with-side' : ''}`}>
         <section className="card rot-grid-card">
           <div className="rot-grid-wrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}>

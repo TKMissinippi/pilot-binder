@@ -226,8 +226,8 @@ test('draft of a month: type codes like in Excel, move, fill, paste, swap, undo;
   await api.patch(`/rotations/people/${me.id}`, { homeAirport: 'YYZ' });
   await api.put('/rotations/bookings', { personId: me.id, kind: 'in', day: `${month}-06`, status: 'booked', legs: [{ flight: 'AC 263', from: 'YYZ', to: 'YWG', date: `${month}-05`, departs: '08:00', arrives: '09:45' }] });
   await page.reload();
-  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
-  await page.getByTestId('rot-edit').click();
+  // Build schedule, at the top of the page, opens the draft from any view.
+  await page.getByTestId('rot-build').click();
   const editor = page.getByTestId('rot-editor');
   const cell = (who: string, day: number) => editor.getByRole('button', { name: new RegExp(`^${who}, \\w+ \\w+ ${day}: `) });
   const has = (who: string, code: string) => editor.getByRole('button', { name: new RegExp(`^${who}, .*: ${code}\\b`) });
@@ -238,6 +238,13 @@ test('draft of a month: type codes like in Excel, move, fill, paste, swap, undo;
   };
   await expect(page.getByTestId('rot-edit-save')).toBeDisabled();
   await expect(page.getByTestId('rot-edit-count')).toHaveText('Same as published');
+
+  // Someone new is added without leaving the planner.
+  const added = uniq('Added Sample');
+  await page.getByTestId('rot-plan-add').click();
+  await page.getByTestId('rot-add-name').fill(added);
+  await page.getByTestId('rot-add-save').click();
+  await expect(cell(added, 1)).toHaveAccessibleName(/: nothing$/);
 
   // Like Excel: click a cell, type a code, Tab. Shift and the arrows pick more days, and one code fills them all.
   await cell(spare, 20).click();
