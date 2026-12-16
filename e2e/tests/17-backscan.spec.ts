@@ -244,7 +244,7 @@ test('a stack scanned with no separator sheets is split on screen, each document
   await expect(bar).toContainText('1 document from 5 pages');
   await expect(page.getByRole('list', { name: 'Pages of the scan' }).getByRole('listitem')).toHaveCount(5);
   // The page is drawn large from the scan itself.
-  await expect(page.locator('.split-paper[data-state="ready"]').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.bsplit-paper[data-state="ready"]').first()).toBeVisible({ timeout: 30_000 });
 
   // PTR marks where a document seems to start (page 1 of 2, a heading), never the "page 2 of 2".
   await expect(page.getByRole('status')).toContainText('PTR found 2 more places');

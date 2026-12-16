@@ -70,11 +70,11 @@ function BigPage({ batchId, page, width }: { batchId: number; page: SplitPage; w
     return () => { live = false; task?.cancel(); };
   }, [near, width, batchId, page.n]);
   return (
-    <div ref={box} className="split-paper" style={{ aspectRatio: String(ratio) }} data-state={state}>
-      {page.thumb && state !== 'ready' && <img className="split-standin" src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt="" loading="lazy"
+    <div ref={box} className="bsplit-paper" style={{ aspectRatio: String(ratio) }} data-state={state}>
+      {page.thumb && state !== 'ready' && <img className="bsplit-standin" src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt="" loading="lazy"
         onLoad={(e) => { const im = e.currentTarget; if (im.naturalWidth && im.naturalHeight) setRatio(im.naturalWidth / im.naturalHeight); }} />}
       <canvas ref={canvas} role="img" aria-label={`Page ${page.pos}`} style={{ visibility: state === 'ready' ? 'visible' : 'hidden' }} />
-      {state === 'error' && <div className="split-paper-note">This page could not be shown large. The small picture is all there is.</div>}
+      {state === 'error' && <div className="bsplit-paper-note">This page could not be shown large. The small picture is all there is.</div>}
     </div>
   );
 }
@@ -234,8 +234,8 @@ export function BackscanSplit(props: {
   if (!usable.length) return <section className="card"><p>There are no pages left to split in this scan.</p><button className="btn" onClick={props.onCancel}>Back</button></section>;
   const firstIn = usable.find((p) => !cut.out.has(p.n))?.n;
   return (
-    <div className="split" data-size={size}>
-      <div className="split-head">
+    <div className="bsplit" data-size={size}>
+      <div className="bsplit-head">
         <div>
           <a className="small" href={`/backscan/${batch.id}`} onClick={(e) => { e.preventDefault(); cancel(); }}>‹ Back to the scan</a>
           <h1>Split into documents</h1>
@@ -247,7 +247,7 @@ export function BackscanSplit(props: {
       </div>
       {err && <div className="flash err">{err}</div>}
       {open.length > 0 && (
-        <div className="split-hints" role="status">
+        <div className="bsplit-hints" role="status">
           <div><b>PTR found {plural(open.length, 'more place')} where a new document seems to start.</b> <span className="muted">Split at all of them, then scroll through and fix any it got wrong.</span></div>
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn small" onClick={() => goTo(open[0].n)}>Show the first</button>
@@ -255,8 +255,8 @@ export function BackscanSplit(props: {
           </div>
         </div>
       )}
-      <div className="split-body">
-        <div className="split-pages" role="list" aria-label="Pages of the scan" style={{ maxWidth: SIZES[size] }}>
+      <div className="bsplit-body">
+        <div className="bsplit-pages" role="list" aria-label="Pages of the scan" style={{ maxWidth: SIZES[size] }}>
           {usable.map((p) => {
             const out = cut.out.has(p.n);
             const di = docOf.get(p.n);
@@ -266,32 +266,32 @@ export function BackscanSplit(props: {
             const w = starts_ && d ? whereOf(d) : null;
             const hard = p.kind === 'content' && p.thumb && p.confidence != null && p.confidence < HARD_TO_READ;
             return (
-              <div key={p.n} role="listitem" className="split-item" ref={(el) => { if (el) els.current.set(p.n, el); else els.current.delete(p.n); }}>
+              <div key={p.n} role="listitem" className="bsplit-item" ref={(el) => { if (el) els.current.set(p.n, el); else els.current.delete(p.n); }}>
                 {!out && !starts_ && (
-                  <button type="button" className={`split-cut${hints.has(p.n) ? ' hint' : ''}`} onClick={() => toggleCut(p.n)} aria-label={`New document starts at page ${p.pos}`}>
-                    <span className="split-cut-line" />
-                    <span className="split-cut-pill"><Scissors /> {hints.has(p.n) ? <span>Looks like a new document. <span className="split-why">{hints.get(p.n)}.</span> Tap to split here</span> : 'New document starts here'}</span>
-                    <span className="split-cut-line" />
+                  <button type="button" className={`bsplit-cut${hints.has(p.n) ? ' hint' : ''}`} onClick={() => toggleCut(p.n)} aria-label={`New document starts at page ${p.pos}`}>
+                    <span className="bsplit-cut-line" />
+                    <span className="bsplit-cut-pill"><Scissors /> {hints.has(p.n) ? <span>Looks like a new document. <span className="bsplit-why">{hints.get(p.n)}.</span> Tap to split here</span> : 'New document starts here'}</span>
+                    <span className="bsplit-cut-line" />
                   </button>
                 )}
                 {!out && starts_ && d && (
-                  <div className="split-start" style={{ borderColor: colour }} aria-label={`Document ${di! + 1}`} role="group">
-                    <span className="split-num" style={{ background: colour }}>{di! + 1}</span>
-                    <div className="split-start-text">
-                      <div className="split-start-title">Document {di! + 1}{w?.title ? <>: <span>{w.title}</span></> : ''} <span className="muted small" style={{ fontWeight: 400 }}>· {plural(d.pages.length, 'page')}</span></div>
+                  <div className="bsplit-start" style={{ borderColor: colour }} aria-label={`Document ${di! + 1}`} role="group">
+                    <span className="bsplit-num" style={{ background: colour }}>{di! + 1}</span>
+                    <div className="bsplit-start-text">
+                      <div className="bsplit-start-title">Document {di! + 1}{w?.title ? <>: <span>{w.title}</span></> : ''} <span className="muted small" style={{ fontWeight: 400 }}>· {plural(d.pages.length, 'page')}</span></div>
                       <Where w={w} />
                     </div>
                     {p.n !== firstIn && <button type="button" className="btn small" onClick={() => toggleCut(p.n)} aria-label={`Join document ${di! + 1} with the one above`}>Join with the one above</button>}
                   </div>
                 )}
                 {out ? (
-                  <div className="split-out">
-                    {p.thumb ? <img src={`/api/backscan/${batch.id}/pages/${p.n}/thumb`} alt="" loading="lazy" /> : <span className="split-out-none" />}
+                  <div className="bsplit-out">
+                    {p.thumb ? <img src={`/api/backscan/${batch.id}/pages/${p.n}/thumb`} alt="" loading="lazy" /> : <span className="bsplit-out-none" />}
                     <span>Page {p.pos}{p.sheet ? ` (sheet ${p.sheet} ${p.side})` : ''} · <b>left out</b>{p.kind === 'blank' ? ': a blank back' : p.separator_back ? ': the back of a separator sheet' : ''}</span>
                     <button type="button" className="btn small" onClick={() => toggleOut(p.n)} aria-label={`Put page ${p.pos} back`}>Put back</button>
                   </div>
                 ) : (
-                  <figure className={`split-page${at === p.n ? ' at' : ''}`} style={{ '--doc': colour } as React.CSSProperties} onClick={() => setAt(p.n)}>
+                  <figure className={`bsplit-page${at === p.n ? ' at' : ''}`} style={{ '--doc': colour } as React.CSSProperties} onClick={() => setAt(p.n)}>
                     <BigPage batchId={batch.id} page={p} width={SIZES[size]} />
                     <figcaption>
                       <span><b>Page {p.pos}</b>{p.sheet ? ` · sheet ${p.sheet} ${p.side}` : ''} · {d!.pages.indexOf(p.n) + 1} of {d!.pages.length} in document {di! + 1}
@@ -303,9 +303,9 @@ export function BackscanSplit(props: {
               </div>
             );
           })}
-          <div className="split-end muted small">End of the scan.</div>
+          <div className="bsplit-end muted small">End of the scan.</div>
         </div>
-        <aside className="split-rail" aria-label="Documents so far">
+        <aside className="bsplit-rail" aria-label="Documents so far">
           <h2>{plural(docs.length, 'document')}</h2>
           <div className="muted small">{plural(usable.length - leftOut, 'page')}{leftOut ? ` · ${leftOut} left out` : ''}</div>
           <ol ref={rail}>
@@ -316,8 +316,8 @@ export function BackscanSplit(props: {
               return (
                 <li key={keyOf(d)}>
                   <button type="button" className={atDoc === i ? 'on' : ''} onClick={() => goTo(d.pages[0])}>
-                    <span className="split-num" style={{ background: COLOURS[i % COLOURS.length] }}>{i + 1}</span>
-                    <span className="split-rail-text">
+                    <span className="bsplit-num" style={{ background: COLOURS[i % COLOURS.length] }}>{i + 1}</span>
+                    <span className="bsplit-rail-text">
                       <b>{w.title ?? (w.known ? 'Nothing could be read' : 'Reading…')}</b>
                       <span className="muted">{first.pos === last.pos ? `Page ${first.pos}` : `Pages ${first.pos} to ${last.pos}`}{w.s?.pilot ? ` · ${w.s.pilot.name}` : ''}</span>
                       <Where w={w} short />
@@ -327,11 +327,11 @@ export function BackscanSplit(props: {
               );
             })}
           </ol>
-          <div className="split-keys tiny muted">Keys: <kbd>S</kbd> split at the page you are on · <kbd>X</kbd> leave it out · <kbd>J</kbd> <kbd>K</kbd> next, previous · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</div>
+          <div className="bsplit-keys tiny muted">Keys: <kbd>S</kbd> split at the page you are on · <kbd>X</kbd> leave it out · <kbd>J</kbd> <kbd>K</kbd> next, previous · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</div>
         </aside>
       </div>
-      <div className="split-bar" role="region" aria-label="Save the split">
-        <div className="split-bar-count"><b>{plural(docs.length, 'document')}</b> <span className="muted">from {plural(usable.length - leftOut, 'page')}</span></div>
+      <div className="bsplit-bar" role="region" aria-label="Save the split">
+        <div className="bsplit-bar-count"><b>{plural(docs.length, 'document')}</b> <span className="muted">from {plural(usable.length - leftOut, 'page')}</span></div>
         <button type="button" className="btn" disabled={busy || !past.length} onClick={undo}>Undo</button>
         <button type="button" className="btn" disabled={busy} onClick={cancel}>Cancel</button>
         <button type="button" className="btn primary" disabled={busy || !docs.length} onClick={save}>Done: check and file {plural(docs.length, 'document')}</button>
@@ -342,13 +342,13 @@ export function BackscanSplit(props: {
 
 /** Where a document would go, from what was read on it. */
 function Where({ w, short }: { w: { where: string | null; sure: boolean; known: boolean; s: Sug | null } | null; short?: boolean }) {
-  if (!w || !w.known) return <span className="split-where muted">Reading what it is…</span>;
+  if (!w || !w.known) return <span className="bsplit-where muted">Reading what it is…</span>;
   const s = w.s!;
   return (
-    <span className="split-where">
+    <span className="bsplit-where">
       {w.where
-        ? <span className={`split-goes${w.sure ? '' : ' guess'}`}>{w.sure ? 'Suggested' : 'A guess'}: section <b>{w.where}</b></span>
-        : <span className="split-goes none">{short ? 'No section suggested' : 'No section suggested: you choose it when filing'}</span>}
+        ? <span className={`bsplit-goes${w.sure ? '' : ' guess'}`}>{w.sure ? 'Suggested' : 'A guess'}: section <b>{w.where}</b></span>
+        : <span className="bsplit-goes none">{short ? 'No section suggested' : 'No section suggested: you choose it when filing'}</span>}
       {!short && s.pilot && <span className="muted"> · name on it: {s.pilot.name}</span>}
       {!short && s.expiry && <span className="muted"> · expiry {fmt(s.expiry.date)}</span>}
     </span>
