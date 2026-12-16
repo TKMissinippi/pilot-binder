@@ -1292,8 +1292,8 @@ table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px;
 .rot-impact > .rot-effects { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 7; box-shadow: 0 12px 32px rgba(15, 34, 51, .22); max-height: 60vh; overflow-y: auto; }
 .rot-edit .rot-grid td.today { box-shadow: none; }
 /* The whole month in view while it is rearranged: slimmer days, and the name without its tags. */
-.rot-edit .rot-grid thead th, .rot-edit .rot-cell { min-width: 30px; }
-.rot-edit .rot-grid .rot-name { min-width: 150px; }
+.rot-edit .rot-grid thead th, .rot-edit .rot-cell { min-width: 29px; }
+.rot-edit .rot-grid .rot-name { min-width: 140px; padding: 0 6px 0 8px; }
 .rot-edit .rot-group th { text-align: left; }
 .rot-edit .rot-group th > span { position: sticky; left: 10px; }
 .rot-sel-what { min-width: 330px; }
@@ -1315,3 +1315,61 @@ table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px;
 .rot-edit-bar > .rot-effects { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 7; box-shadow: 0 12px 32px rgba(15, 34, 51, .22); max-height: 60vh; overflow-y: auto; }
 .rot-how { justify-content: center; gap: 4px 28px; }
 @media (max-width: 700px) { .rot-edit-bar .rot-impact-line { flex-basis: 100%; order: 5; } }
+
+/* The planner (RotationEditor.tsx), like a spreadsheet: a block of cells is selected, with the active cell left clear. */
+.rot-edit td.sel { z-index: 2; background: none; }
+.rot-edit td.sel::after, .rot-edit td.ghost::after { border-width: 0; border-radius: 0 !important; border-style: solid; background: rgba(36, 87, 197, .14); }
+.rot-edit td.sel-t::after { border-top-width: 2px; } .rot-edit td.sel-b::after { border-bottom-width: 2px; }
+.rot-edit td.sel-a::after { border-left-width: 2px; } .rot-edit td.sel-z::after { border-right-width: 2px; }
+.rot-edit td.cur::after { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.rot-edit td.ghost::after { border-style: dashed; }
+.rot-edit.dragging td.sel::after { border-style: dashed; }
+.rot-edit td.sel .rot-cell { cursor: cell; touch-action: manipulation; }
+.rot-edit .rot-cell { cursor: cell; }
+.rot-grab { position: absolute; z-index: 4; background: var(--accent); box-shadow: 0 0 0 1.5px #fff; touch-action: none; }
+.rot-grab.move { top: -6px; left: -6px; width: 12px; height: 12px; border-radius: 6px; cursor: move; }
+.rot-grab.fill { bottom: -4px; right: -4px; width: 8px; height: 8px; cursor: crosshair; }
+.rot-edit .rot-handle { display: none; }
+@media (pointer: coarse) {
+  .rot-edit .rot-handle { display: block; }
+  .rot-grab.fill { display: none; }
+  .rot-grab.move { top: -13px; left: -13px; width: 24px; height: 24px; border-radius: 12px; }
+}
+.rot-type { position: absolute; left: -1px; top: -1px; z-index: 5; min-width: calc(100% + 2px); width: 58px; height: calc(100% + 2px); padding: 0 2px; border: 2px solid var(--accent); border-radius: 0; background: #fff; color: var(--ink); font-size: 11px; font-weight: 700; text-align: center; text-transform: uppercase; outline: none; }
+.rot-type.bad { border-color: var(--bad); background: var(--bad-bg); }
+.rot-train { margin-left: 5px; min-width: 17px; padding: 0 4px; border: 0; border-radius: 9px; font-size: 10.5px; font-weight: 700; line-height: 17px; cursor: pointer; vertical-align: 1px; }
+.rot-train.bad, .rot-pill.bad { background: var(--bad-bg); color: var(--bad); }
+.rot-train.warn { background: var(--warn-bg); color: #93370D; }
+.rot-train.soon, .rot-pill.soon { background: #FEF7C3; color: #854A0E; }
+.rot-train.done { background: var(--ok-bg); color: var(--ok); }
+.rot-due { position: absolute; top: 0; right: 0; width: 0; height: 0; border-style: solid; border-width: 0 10px 10px 0; border-color: transparent var(--bad) transparent transparent; z-index: 1; filter: drop-shadow(0 0 1px #fff); }
+.rot-due.warn { border-right-color: #DC6803; } .rot-due.soon { border-right-color: #CA8504; }
+.rot-plan { display: flex; gap: 14px; align-items: flex-start; }
+.rot-plan > .rot-grid-card { flex: 1 1 auto; min-width: 0; }
+.rot-side { flex: none; width: 310px; padding: 14px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 210px; max-height: calc(100vh - 230px); overflow-y: auto; }
+.rot-side-person { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 8px; border-top: 1px solid var(--soft); }
+.rot-side-person > .btn.link { color: var(--ink); }
+.rot-side-item { display: flex; flex-direction: column; gap: 4px; font-size: 13px; width: 100%; }
+.rot-side-item .chip { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.rot-side .rot-pill { min-height: 20px; font-size: 11px; padding: 0 8px; white-space: nowrap; }
+@media (max-width: 1250px) { .rot-side { position: fixed; top: 0; right: 0; bottom: 0; max-height: none; z-index: 9; border-radius: 0; box-shadow: -12px 0 32px rgba(15, 34, 51, .22); } }
+.rot-grid th.rot-sum, .rot-grid td.rot-sum { min-width: 36px; font-size: 11px; font-weight: 600; color: var(--muted); background: #fff; }
+.rot-cover td { height: 22px; font-size: 11px; color: var(--muted); }
+.rot-cover td.none { background: #FDECEC; color: var(--bad); font-weight: 700; }
+.rot-cover .rot-name { font-weight: 400; }
+.rot-saved { color: var(--muted); white-space: nowrap; }
+.rot-saved.error { color: var(--bad); font-weight: 600; }
+.btn.on { background: #E6EEFB; border-color: #B9CDF3; }
+ul.rot-steps { list-style: none; padding: 0; }
+.rot-how { text-align: center; }
+@media (min-width: 900px) {
+  .rot-edit-bar { flex-wrap: nowrap; }
+  .rot-edit-bar > * { flex: none; white-space: nowrap; }
+  .rot-edit-bar .rot-impact-line { flex: 1 1 0; flex-wrap: nowrap; overflow: hidden; }
+  .rot-impact-pills { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+  .rot-impact-pills .rot-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rot-impact-more { flex: none; margin-left: auto; }
+}
+.rot-edit .rot-grid thead th, .rot-edit .rot-cell { min-width: 28px; }
+.rot-edit .rot-grid .rot-name, .rot-edit .rot-grid .rot-name .btn.link { font-size: 13px; }
+.rot-edit .rot-grid th.rot-sum, .rot-edit .rot-grid td.rot-sum { min-width: 30px; }

@@ -9,7 +9,7 @@ import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 
 import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, hours, googleFlights, inkOn, RULE, codeGroups, Tags, BADGE, tasksOf } from './rotationShared';
 import type { Kind, RuleSet, Code, RestRule, Settings, Reminders, Finding, Rest, Leg, Booking, State, Check, Rotation, Person, Data, Task } from './rotationShared';
-import { ScheduleEditor } from './RotationEditor';
+import { SchedulePlanner } from './RotationEditor';
 
 export function Rotations() {
   const [month, setMonth] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function Rotations() {
     window.addEventListener('afterprint', after);
     window.print();
   }
-  function done(msg: string) { setFlash(msg); setEditing(false); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
+  function done(msg: string | null) { setFlash(msg); setEditing(false); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
   if (!data) return <><h1>Rotations</h1><Loading error={d.error} /></>;
   const m = data.month;
 
@@ -65,7 +65,7 @@ export function Rotations() {
           <div><button className="btn primary" onClick={() => setModal('import')}>Import schedule</button></div>
         </section>
       ) : editing && data.sheet ? (
-        <ScheduleEditor key={m} data={data} onClose={() => setEditing(false)} onSaved={done} />
+        <SchedulePlanner key={m} data={data} onLeave={(msg) => { setEditing(false); setFlash(msg); d.reload(); }} />
       ) : (
         <>
           <div className="row rot-bar">
@@ -81,7 +81,7 @@ export function Rotations() {
             </div>
             {data.sheet && <span className="small muted rot-src">From {data.sheet.file ?? 'the schedule'}, {new Date(data.sheet.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}</span>}
           </div>
-          {!data.sheet && <div className="flash warn">{monthName(m)} isn't imported yet. <button className="btn small" onClick={() => setModal('import')}>Import it</button> <button className="btn small" data-testid="rot-start-month" onClick={async () => { if (await run(() => api.post('/rotations/months', { month: m }))) { setView('schedule'); done(`${monthName(m)} started with last month's people. Tap a day to fill it in.`); } }}>Start it by hand</button></div>}
+          {!data.sheet && <div className="flash warn">{monthName(m)} isn't imported yet. <button className="btn small" onClick={() => setModal('import')}>Import it</button> <button className="btn small" data-testid="rot-start-month" onClick={async () => { if (await run(() => api.post('/rotations/months', { month: m }))) { setView('schedule'); done(null); setEditing(true); } }}>Start a draft</button></div>}
           {data.strays.length > 0 && (
             <section className="card col" style={{ borderLeft: '4px solid var(--warn)', gap: 8 }} data-testid="rot-strays">
               <b>{data.strays.length === 1 ? 'A booking no longer matches the schedule' : `${data.strays.length} bookings no longer match the schedule`}</b>
@@ -131,7 +131,7 @@ export function Rotations() {
             <RestCheck data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
           ) : (
             <>
-              {data.sheet && <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn small primary" onClick={() => { setFlash(null); setEditing(true); }} data-testid="rot-edit">Change schedule</button><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button>
+              {data.sheet && <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><div className="seg" role="group" aria-label="Published or draft"><button aria-pressed>Published</button><button aria-pressed={false} onClick={() => { setFlash(null); setEditing(true); }} data-testid="rot-edit">Draft{data.draft && <b className="rot-count" data-testid="rot-draft-count">{data.draft.changes.length}</b>}</button></div><button className="btn small" onClick={() => setModal('addperson')} data-testid="rot-add-person">+ Add person</button>
                 {data.rest.findings.length > 0 && <button className="btn small danger" style={{ marginLeft: 'auto' }} onClick={() => setView('rest')}>{data.rest.findings.length} rest {data.rest.findings.length === 1 ? 'problem' : 'problems'}</button>}</div>}
               <Grid data={data} focus={focus} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
             </>
@@ -507,7 +507,7 @@ function Suggestions({ options, kind, onUse }: { options: Option[]; kind: 'in' |
   );
 }
 
-interface Preview { token: string; month: string; title: string | null; groups: string[]; people: { name: string; group: string | null; days: number; pilotId: number | null; how: 'linked' | 'same' | 'guess' | 'none'; booksFlights: boolean; homeAirport: string | null; sameAs: string | null; isNew: boolean }[]; newCodes: string[]; warnings: string[]; replaces: { importedAt: string; file: string } | null; pilots: { id: number; name: string }[] }
+interface Preview { token: string; month: string; title: string | null; groups: string[]; people: { name: string; group: string | null; days: number; pilotId: number | null; how: 'linked' | 'same' | 'guess' | 'none'; booksFlights: boolean; homeAirport: string | null; sameAs: string | null; isNew: boolean }[]; newCodes: string[]; warnings: string[]; replaces: { importedAt: string; file: string; draft?: number } | null; pilots: { id: number; name: string }[] }
 
 function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (msg: string, month: string) => void }) {
   const [p, setP] = useState<Preview | null>(null);
@@ -531,7 +531,7 @@ function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
             <span className="hint">One row per pilot and a column per day, like the monthly Pilots Schedule. Importing a month again replaces its days; flights already booked are kept.</span></label>
         ) : (
           <>
-            <div><b>{p.title ?? monthName(p.month)}</b> <span className="small muted">· {p.people.length} people{p.replaces ? ` · replaces the one imported ${new Date(p.replaces.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}` : ''}</span></div>
+            <div><b>{p.title ?? monthName(p.month)}</b> <span className="small muted">· {p.people.length} people{p.replaces ? ` · replaces the one imported ${new Date(p.replaces.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}${p.replaces.draft ? ' and drops its draft' : ''}` : ''}</span></div>
             {p.warnings.length > 0 && <div className="flash warn"><ul style={{ margin: 0 }}>{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
             {p.newCodes.length > 0 && <div className="flash warn">New codes: {p.newCodes.join(', ')}. They'll be added as "not a rotation"; say what they mean in Settings.</div>}
             <table className="list">

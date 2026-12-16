@@ -22,7 +22,12 @@ export interface Data {
   settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
   rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[]; rest: Rest;
   staff: { id: number; name: string; email: string }[]; reminded: { id: number; name: string }[];
+  /** The planner's draft of this month: the days that differ from what is published. */
+  draft: { changes: { personId: number; day: string; code: string | null }[]; at: string | null; by: string | null } | null;
+  training: PlanItem[];
 }
+/** Server: lib/rotationTraining.ts. Practical training coming due for someone on the schedule. expiresOn: the first day it is no longer valid. */
+export interface PlanItem { personId: number; pilotId: number; itemId: number; item: string; expiresOn: string; days: number; band: 'expired' | 'd30' | 'd60' | 'd90' | 'later'; booked: string | null }
 export interface Task { r: Rotation; kind: 'in' | 'home'; c: Check }
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

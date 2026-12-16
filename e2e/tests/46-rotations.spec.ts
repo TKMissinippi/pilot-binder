@@ -209,7 +209,7 @@ test('flight reminders: who is reminded and when, under Settings, and sent by ha
   expect(errors).toEqual([]);
 });
 
-test('change schedule: move a rotation, pull its end, fill in, swap and give, undo, then save it all at once', async ({ browser }) => {
+test('draft of a month: type codes like in Excel, move, fill, paste, swap, undo; nothing changes until it is published', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const month = today(450).slice(0, 7);
   const mover = uniq('Mover Sample');
@@ -231,40 +231,62 @@ test('change schedule: move a rotation, pull its end, fill in, swap and give, un
   const editor = page.getByTestId('rot-editor');
   const cell = (who: string, day: number) => editor.getByRole('button', { name: new RegExp(`^${who}, \\w+ \\w+ ${day}: `) });
   const has = (who: string, code: string) => editor.getByRole('button', { name: new RegExp(`^${who}, .*: ${code}\\b`) });
-  const mid = async (l: ReturnType<typeof cell>) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
-  const dragTo = async (from: ReturnType<typeof cell> | ReturnType<typeof editor.locator>, to: ReturnType<typeof cell>) => {
-    const [x1, y1] = await mid(from as any); const [x2, y2] = await mid(to);
+  const dragTo = async (from: ReturnType<typeof editor.locator>, to: ReturnType<typeof cell>) => {
+    const f = (await from.boundingBox())!; const t = (await to.boundingBox())!;
+    const [x1, y1, x2, y2] = [f.x + f.width / 2, f.y + f.height / 2, t.x + t.width / 2, t.y + t.height / 2];
     await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 4 }); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up();
   };
   await expect(page.getByTestId('rot-edit-save')).toBeDisabled();
+  await expect(page.getByTestId('rot-edit-count')).toHaveText('Same as published');
 
-  // Tap the rotation: all 13 days are picked up. Drag it two days later.
-  await cell(mover, 10).click();
-  await expect(page.getByTestId('rot-sel-bar')).toContainText(/13 days/);
-  await dragTo(cell(mover, 10), cell(mover, 12));
+  // Like Excel: click a cell, type a code, Tab. Shift and the arrows pick more days, and one code fills them all.
+  await cell(spare, 20).click();
+  await page.keyboard.type('vac');
+  await page.keyboard.press('Tab');
+  await expect(cell(spare, 20)).toHaveAccessibleName(/: VAC, changed/);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.type('vac');
+  await page.keyboard.press('Enter');
+  await expect(has(spare, 'VAC')).toHaveCount(4);
+  // A code that isn't on the list isn't taken.
+  await cell(spare, 28).click();
+  await page.keyboard.type('zz');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('rot-type')).toHaveClass(/bad/);
+  await page.keyboard.press('Escape');
+  await expect(cell(spare, 28)).toHaveAccessibleName(/: nothing$/);
+  // Undo and redo.
+  await page.getByTestId('rot-undo').click();
+  await expect(has(spare, 'VAC')).toHaveCount(1);
+  await page.getByTestId('rot-redo').click();
+  await expect(has(spare, 'VAC')).toHaveCount(4);
+
+  // The draft is kept as you go, and the published month stays as it was.
+  await expect(page.getByTestId('rot-saved')).toHaveText('Draft saved');
+  await page.reload();
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`^${spare}, .*: VAC`) })).toHaveCount(0);
+  await expect(page.getByTestId('rot-draft-count')).toContainText('4');
+  await page.getByTestId('rot-edit').click();
+  await expect(has(spare, 'VAC')).toHaveCount(4);
+  await expect(page.getByTestId('rot-edit-count')).toContainText('4 days changed');
+
+  // Double-click a rotation: all 13 days are picked up. Move it two days later.
+  await cell(mover, 10).dblclick();
+  await expect(page.getByTestId('rot-sel-what')).toContainText('13 days');
+  await page.getByRole('button', { name: 'Move a day later' }).click();
+  await page.keyboard.press('Alt+ArrowRight');
   await expect(has(mover, 'JR3')).toHaveCount(13);
   await expect(cell(mover, 6)).toHaveAccessibleName(/: nothing, changed/);
   await expect(cell(mover, 20)).toHaveAccessibleName(/: JR3, changed/);
-  await expect(page.getByTestId('rot-edit-count')).toContainText('1 change');
   await expect(page.getByTestId('rot-effects')).toContainText(`Flight no longer fits: ${mover}`);
-  // The buttons do the same, and nudging the same block again stays one change.
-  await page.getByRole('button', { name: 'Move a day later' }).click();
-  await expect(cell(mover, 21)).toHaveAccessibleName(/: JR3/);
-  await expect(page.getByTestId('rot-edit-count')).toContainText('1 change');
   await page.getByTestId('rot-effects-open').click();
-  await expect(page.getByTestId('rot-effects-detail')).toContainText('moved 3 days later');
   await expect(page.getByTestId('rot-effects-detail')).toContainText('AC 263');
   await page.getByTestId('rot-effects-open').click();
-
-  // Undo puts it back, redo does it again.
-  await page.getByTestId('rot-undo').click();
-  await expect(cell(mover, 6)).toHaveAccessibleName(/: JR3/);
-  await expect(page.getByTestId('rot-edit-save')).toBeDisabled();
-  await page.getByTestId('rot-redo').click();
-  await expect(cell(mover, 21)).toHaveAccessibleName(/: JR3/);
-
-  // Pull the end two days longer: 15 days in a row is a rest problem, said before anything is saved.
-  await dragTo(editor.locator('.rot-handle.z'), cell(mover, 23));
+  // Two days longer is 15 days in a row: a rest problem, said before anything is published.
+  await page.getByRole('button', { name: 'End a day later' }).click();
+  await page.getByRole('button', { name: 'End a day later' }).click();
   await expect(has(mover, 'JR3')).toHaveCount(15);
   await expect(page.getByTestId('rot-effects')).toContainText(`Rest problem: ${mover}`);
   await page.getByRole('button', { name: 'End a day earlier' }).click();
@@ -272,50 +294,53 @@ test('change schedule: move a rotation, pull its end, fill in, swap and give, un
   await expect(has(mover, 'JR3')).toHaveCount(13);
   await expect(page.getByTestId('rot-effects')).not.toContainText('Rest problem');
 
-  // Fill in: pick a code, tap a day, drag across three more.
-  await page.keyboard.press('Escape');
-  await editor.getByRole('button', { name: 'VAC: Vacation / time off', exact: true }).click();
-  await expect(page.getByTestId('rot-paint-bar')).toContainText('Filling in VAC');
-  await cell(spare, 20).click();
-  await dragTo(cell(spare, 22), cell(spare, 24));
-  await expect(has(spare, 'VAC')).toHaveCount(4);
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
-
   // Give the other captain's days to the spare one from the list of people.
-  await cell(other, 12).click();
+  await cell(other, 12).dblclick();
   await page.getByTestId('rot-swap').click();
   const row = page.getByTestId('rot-who-row').filter({ hasText: spare });
   await expect(row).toContainText('free');
   await row.getByRole('button', { name: 'Give' }).click();
   await expect(has(spare, 'YTH')).toHaveCount(5);
   await expect(has(other, 'YTH')).toHaveCount(0);
-  // Drag them back onto the first captain's row (free days: it just moves). Onto days that are taken, it asks: swap.
-  await dragTo(cell(spare, 12), cell(other, 12));
+  // Drag them back by the handle (free days: it just moves). Onto days that are taken, it asks: swap.
+  await dragTo(editor.locator('.rot-grab.move'), cell(other, 10));
   await expect(has(other, 'YTH')).toHaveCount(5);
-  await dragTo(cell(other, 12), cell(mover, 12));
+  await dragTo(editor.locator('.rot-grab.move'), cell(mover, 10));
   await page.getByTestId('rot-ask-swap').click();
   await expect(has(mover, 'YTH')).toHaveCount(5);
   await expect(has(other, 'JR3')).toHaveCount(5);
-  await page.keyboard.press('Escape');
-  await cell(spare, 2).click();
-  await page.getByRole('button', { name: 'Move a day later' }).click(); // nothing dragged yet: by the button, to the 3rd
-  await expect(cell(spare, 3)).toHaveAccessibleName(/: TRN/);
 
-  // Nothing is saved until Save.
+  // Paste from Excel: the codes land from the picked cell on, and one that isn't on the list is said.
+  await cell(spare, 25).click();
+  await page.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'TRN\tNOPE\r\n'); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
+  await expect(cell(spare, 25)).toHaveAccessibleName(/: TRN, changed/);
+  await expect(page.getByTestId('rot-note')).toContainText('NOPE');
+  // Pull the small square at the corner to repeat it.
+  await cell(spare, 24).click();
+  await page.keyboard.press('ArrowRight');
+  await dragTo(editor.locator('.rot-grab.fill'), cell(spare, 27));
+  await expect(has(spare, 'TRN')).toHaveCount(4); // the 2nd, and the 25th to the 27th
+  // How many are on each rotation each day.
+  await expect(page.getByTestId('rot-cover')).toContainText('JR3');
+
+  // Nothing has changed for anyone until it is published.
   expect((await api.get(`/rotations?month=${month}`)).rotations.find((r: any) => r.name === mover)).toMatchObject({ start: `${month}-06`, end: `${month}-18` });
   await page.getByTestId('rot-edit-save').click();
-  await expect(page.getByText(/saved: \d+ days changed for 3 people/)).toBeVisible();
+  await page.getByTestId('rot-publish').click();
+  await expect(page.getByText(/published: \d+ days changed for 3 people/)).toBeVisible();
   await expect(page.getByTestId('rot-editor')).toHaveCount(0);
-  expect((await api.get(`/rotations?month=${month}`)).rotations.find((r: any) => r.name === mover)).toMatchObject({ start: `${month}-09`, end: `${month}-21` });
+  await expect(page.getByRole('button', { name: new RegExp(`^${mover}, .*: YTH`) })).toHaveCount(5);
+  expect((await api.get(`/rotations?month=${month}`)).rotations.find((r: any) => r.name === mover)).toMatchObject({ start: `${month}-08` });
   await expect(page.getByTestId('rot-strays')).toContainText(mover);
 
-  // Discard asks first, and leaves the month as it was saved.
+  // Discard asks first, and leaves the month as it was published.
   await page.getByTestId('rot-edit').click();
-  await cell(mover, 12).click();
+  await cell(mover, 16).dblclick();
   await page.getByTestId('rot-clear').click();
   await expect(has(mover, 'JR3')).toHaveCount(0);
   await page.getByTestId('rot-edit-cancel').click();
   await page.getByTestId('rot-discard').click();
+  await expect(page.getByText(/draft of .* was discarded/)).toBeVisible();
   await expect(page.getByRole('button', { name: new RegExp(`^${mover}, .*: JR3`) })).toHaveCount(8);
   expect(errors).toEqual([]);
 });

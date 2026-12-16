@@ -771,3 +771,80 @@ describe('changing the schedule: many days at once, looked at before saving', ()
     } finally { await s.close(); }
   });
 });
+
+describe('a draft of a month, and the training to plan', () => {
+  it('keeps a draft apart from the published month until it is published or discarded', async () => {
+    const s = await testApp();
+    try {
+      s.addUser('admin@x.ca', 'admin');
+      s.addUser('chief@x.ca', 'chief_pilot');
+      const a = await s.login('admin@x.ca');
+      const imp = async () => { const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 11, ['CAPTAINS (B-200 MEDEVAC)', ['Dee Drafter', run(6, 18, 'JR3')]]), 's.xlsx'); return { p: p.body, r: (await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} })).body }; };
+      await imp();
+      const month = async () => (await a.get('/api/rotations?month=2027-11')).body;
+      const dee = (await month()).people.find((x: any) => x.name === 'Dee Drafter');
+      expect((await month()).draft).toBeNull();
+
+      // The draft: the rotation two days later. Days of another month are not part of it; a code not on the list is refused.
+      const changes = [{ personId: dee.id, day: '2027-11-06', code: null }, { personId: dee.id, day: '2027-11-07', code: null }, { personId: dee.id, day: '2027-11-19', code: 'jr3' }, { personId: dee.id, day: '2027-11-20', code: 'JR3' }];
+      expect((await a.put('/api/rotations/draft', { month: '2027-11', changes: [...changes, { personId: dee.id, day: '2027-12-01', code: 'JR3' }] })).body).toMatchObject({ ok: true, days: 4 });
+      expect((await a.put('/api/rotations/draft', { month: '2027-11', changes: [{ personId: dee.id, day: '2027-11-21', code: 'NOPE' }] })).status).toBe(400);
+      expect((await (await s.login('chief@x.ca')).put('/api/rotations/draft', { month: '2027-11', changes })).status).toBe(403);
+      let b = await month();
+      expect(b.draft.changes).toEqual([{ personId: dee.id, day: '2027-11-06', code: null }, { personId: dee.id, day: '2027-11-07', code: null }, { personId: dee.id, day: '2027-11-19', code: 'JR3' }, { personId: dee.id, day: '2027-11-20', code: 'JR3' }]);
+      // Everything else still reads the published month.
+      expect(b.rotations.find((r: any) => r.name === 'Dee Drafter')).toMatchObject({ start: '2027-11-06', end: '2027-11-18' });
+
+      // Discarded: gone, and the month is as it was.
+      expect((await a.del('/api/rotations/draft?month=2027-11')).body).toMatchObject({ days: 4 });
+      expect((await month()).draft).toBeNull();
+      expect((await a.post('/api/rotations/draft/publish', { month: '2027-11' })).status).toBe(400);
+
+      // Saved again and published: the days are in the month, the draft is gone, and it is in the audit log.
+      await a.put('/api/rotations/draft', { month: '2027-11', changes });
+      expect((await a.post('/api/rotations/draft/publish', { month: '2027-11' })).body).toMatchObject({ ok: true, days: 4, people: 1 });
+      b = await month();
+      expect(b.draft).toBeNull();
+      expect(b.rotations.find((r: any) => r.name === 'Dee Drafter')).toMatchObject({ start: '2027-11-08', end: '2027-11-20' });
+      expect(s.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action IN ('rotations.draft_published', 'rotations.draft_discarded', 'rotations.schedule_changed')").get()).toEqual({ n: 3 });
+
+      // Importing the month's spreadsheet again replaces the month and drops a draft made on the old one.
+      await a.put('/api/rotations/draft', { month: '2027-11', changes: [{ personId: dee.id, day: '2027-11-25', code: 'VAC' }] });
+      const again = await imp();
+      expect(again.p.replaces.draft).toBe(1);
+      expect(again.r.draftDropped).toBe(1);
+      expect((await month()).draft).toBeNull();
+    } finally { await s.close(); }
+  });
+
+  it('lists the practical training coming due for the people on the schedule who are linked to PTR', async () => {
+    const { trainingToPlan } = await import('../src/lib/rotationTraining.js');
+    const s = await testApp();
+    try {
+      const admin = s.addUser('admin@x.ca', 'admin');
+      const ppc = s.addItem('BE20 PPC', { section: '15', months: 12, any: ['BE20'] });
+      const cpr = s.addItem('CPR / First Aid', { section: '02', months: 36, any: ['BE20'] });   // not practical training
+      const pat = s.addPilot('Pat Planner', ['BE20']);
+      const una = s.addPilot('Una Unscheduled', ['BE20']);                                      // not on the schedule
+      for (const p of [pat, una]) for (const i of [ppc, cpr]) {
+        s.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(p.pid, i);
+        s.db.prepare("INSERT INTO records (pilot_id, item_id, completed_on, expires_on, status, version, entered_by, created_at) VALUES (?, ?, '2026-01-01', '2027-02-20', 'approved', 1, ?, 'x')").run(p.pid, i, admin);
+      }
+      const a = await s.login('admin@x.ca');
+      const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 1, ['CAPTAINS (B-200 MEDEVAC)', ['Pat Planner', run(6, 18, 'JR3')], ['Nora Nolink', run(6, 18, 'YTH')]]), 's.xlsx');
+      await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} });
+      const plan = trainingToPlan(s.db, '2027-01-01', '2027-04-01');
+      expect(plan.map((x) => [x.item, x.expiresOn, x.days, x.band, x.booked])).toEqual([['BE20 PPC', '2027-02-20', 50, 'd60', null]]);
+      expect(plan[0].pilotId).toBe(pat.pid);
+      // Not yet in the window: nothing.
+      expect(trainingToPlan(s.db, '2027-01-01', '2027-02-01')).toEqual([]);
+      // Booked on the training calendar: said so.
+      const ev = s.db.prepare("INSERT INTO calendar_events (title, starts_on, booked_on, created_by, created_at, updated_by, updated_at) VALUES ('PPC', '2027-02-03', '2027-01-01', ?, 'x', ?, 'x')").run(admin, admin).lastInsertRowid;
+      s.db.prepare('INSERT INTO calendar_trainees (event_id, pilot_id) VALUES (?, ?)').run(ev, pat.pid);
+      s.db.prepare('INSERT INTO calendar_items (event_id, item_id) VALUES (?, ?)').run(ev, ppc);
+      expect(trainingToPlan(s.db, '2027-01-01', '2027-04-01')[0].booked).toBe('2027-02-03');
+      // And it comes with the month.
+      expect((await a.get('/api/rotations?month=2027-01')).body.training).toBeInstanceOf(Array);
+    } finally { await s.close(); }
+  });
+});

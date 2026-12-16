@@ -1,6 +1,6 @@
 // Rotations (lib/rotations.ts): the pilots' schedule month by month, and the flights the office books for each
 // rotation. Admins only.
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, realDate } from './util.js';
 import { today } from '../rules/dates.js';
@@ -9,6 +9,8 @@ import {
   loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
 import { auditRest } from '../lib/rotationRest.js';
+import { dropDraft, dropDraftOf, loadDraft, saveDraft } from '../lib/rotationDraft.js';
+import { trainingToPlan } from '../lib/rotationTraining.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
 import { clearFlightReminders, remindFlights, remindedPeople } from '../lib/rotationReminders.js';
 import { SearchError, lookupFlight, searchDay, searchFlights, searchKeySet, setSearchKey } from '../lib/flightSearch.js';
@@ -50,6 +52,10 @@ export async function rotationRoutes(app: FastifyInstance) {
       settings: s, searchReady: searchKeySet(db),
       people: loadPeople(db), days,
       rotations, strays, rest,
+      // The planner: the draft of this month (the days that differ from what is published), and the practical
+      // training coming due for the people on it, to fit in around their rotations.
+      draft: row ? loadDraft(db, month) : null,
+      training: trainingToPlan(db, now, addDays(last > now ? last : now, 60)),
       pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
       // Flight reminders (Rotation settings): the office staff who can be picked, and who is reminded now.
       staff: db.prepare(`SELECT id, name, email FROM users WHERE status = 'active' AND (role <> 'pilot' OR id IN (SELECT user_id FROM user_roles)) ORDER BY name`).all(),
@@ -83,7 +89,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     g.log(req, 'rotations.previewed', 'roster_month', parsed.month, { file: file.filename, people: people.length });
     return {
       token: holdSchedule(parsed, a.id, file.filename), month: parsed.month, title: parsed.title, groups: parsed.groups, people,
-      newCodes, warnings: parsed.warnings, replaces: existing ? { importedAt: existing.imported_at, file: existing.file } : null,
+      newCodes, warnings: parsed.warnings, replaces: existing ? { importedAt: existing.imported_at, file: existing.file, draft: loadDraft(db, parsed.month)?.changes.length ?? 0 } : null,
       pilots: db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all(),
     };
   });
@@ -100,8 +106,10 @@ export async function rotationRoutes(app: FastifyInstance) {
     const fresh = [...new Set(h.parsed.people.flatMap((p) => Object.values(p.days)))].filter((c) => !known.has(c.toUpperCase()));
     if (fresh.length) saveRotationSettings(db, { ...s, codes: [...s.codes, ...fresh.map((code) => CodeSchema.parse({ code, kind: 'other' }))] });
     const r = applySchedule(db, h.parsed, h.file, a.id, b.links);
-    g.log(req, 'rotations.imported', 'roster_month', r.month, { file: h.file, ...r, newCodes: fresh });
-    return { ...r, newCodes: fresh };
+    // A new spreadsheet replaces the month: a draft made on the old one no longer fits.
+    const draftDropped = dropDraft(db, r.month);
+    g.log(req, 'rotations.imported', 'roster_month', r.month, { file: h.file, ...r, newCodes: fresh, draftDropped });
+    return { ...r, newCodes: fresh, draftDropped };
   });
 
   // ----- bookings -----
@@ -167,25 +175,21 @@ export async function rotationRoutes(app: FastifyInstance) {
   });
 
   /**
-   * The schedule editor (web: RotationEditor.tsx): many days changed in one go, across people, after moving, swapping,
-   * stretching or filling in rotations. preview: nothing is saved; the answer is what the month would become (its
-   * rotations and their flights, bookings left without a rotation, the rest check), to show before saving.
+   * Many days changed in one go, across people: what the planner (web: RotationEditor.tsx) does when a draft is
+   * published. preview: nothing is saved; the answer is what the month would become (its rotations and their flights,
+   * bookings left without a rotation, the rest check), to show before publishing.
    */
-  app.put('/rotations/days/batch', async (req) => {
-    g.allow(req, 'rotations.manage');
-    const b = z.object({
-      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-      changes: z.array(z.object({ personId: z.number().int().positive(), day: isoDate, code: z.string().trim().max(12).nullable() })).max(4000),
-      preview: z.boolean().default(false),
-    }).parse(req.body);
-    if (!b.preview && !b.changes.length) throw new HttpError(400, 'Nothing was changed.');
+  type DayChange = { personId: number; day: string; code: string | null };
+  const dayChange = z.object({ personId: z.number().int().positive(), day: isoDate, code: z.string().trim().max(12).nullable() });
+  /** Checks the days asked for (people, codes, months) and gives them back with each code as the office spells it. */
+  function checked(changes: DayChange[]) {
     const s = getRotationSettings(db);
     const known = new Map(s.codes.map((c) => [c.code.toUpperCase(), c.code]));
     const names = new Map<number, string>();
     const months = new Set<string>();
     // The last word on a day wins.
-    const want = new Map<string, { personId: number; day: string; code: string | null }>();
-    for (const c of b.changes) {
+    const want = new Map<string, DayChange>();
+    for (const c of changes) {
       if (!names.has(c.personId)) {
         const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(c.personId) as { name: string } | undefined;
         if (!p) throw new HttpError(404, 'No such person on the schedule.');
@@ -197,12 +201,16 @@ export async function rotationRoutes(app: FastifyInstance) {
       want.set(`${c.personId}|${c.day}`, { personId: c.personId, day: c.day, code });
     }
     for (const m of months) if (!db.prepare('SELECT 1 FROM roster_months WHERE month = ?').get(m)) throw new HttpError(400, 'Import or start that month first.');
+    return { want: [...want.values()].sort((x, y) => x.personId - y.personId || x.day.localeCompare(y.day)), names };
+  }
+  function changeDays(req: FastifyRequest, month: string, changes: DayChange[], preview: boolean) {
+    const { want, names } = checked(changes);
     const get = db.prepare('SELECT code FROM roster_days WHERE person_id = ? AND day = ?');
     const put = db.prepare('INSERT INTO roster_days (person_id, day, code) VALUES (?, ?, ?) ON CONFLICT(person_id, day) DO UPDATE SET code = excluded.code');
     const del = db.prepare('DELETE FROM roster_days WHERE person_id = ? AND day = ?');
     const changed = new Map<number, { day: string; from: string | null; to: string | null }[]>();
     const apply = () => {
-      for (const c of [...want.values()].sort((x, y) => x.personId - y.personId || x.day.localeCompare(y.day))) {
+      for (const c of want) {
         const from = (get.get(c.personId, c.day) as { code: string } | undefined)?.code ?? null;
         if (from === c.code) continue;
         if (c.code) put.run(c.personId, c.day, c.code); else del.run(c.personId, c.day);
@@ -210,13 +218,13 @@ export async function rotationRoutes(app: FastifyInstance) {
         if (l) l.push(e); else changed.set(c.personId, [e]);
       }
     };
-    const view = () => { const v = monthView(b.month); return { rotations: v.rotations, strays: v.strays, rest: v.rest }; };
-    if (b.preview) {
+    const count = () => [...changed.values()].reduce((n, l) => n + l.length, 0);
+    if (preview) {
       // Applied, looked at, and undone: the transaction is rolled back by leaving it with an error.
       const undo = new Error('preview');
-      let out: ReturnType<typeof view> | undefined;
-      try { db.transaction(() => { apply(); out = view(); throw undo; })(); } catch (e) { if (e !== undo) throw e; }
-      return { ...out!, days: [...changed.values()].reduce((n, l) => n + l.length, 0) };
+      let out: { rotations: unknown; strays: unknown; rest: unknown } | undefined;
+      try { db.transaction(() => { apply(); const v = monthView(month); out = { rotations: v.rotations, strays: v.strays, rest: v.rest }; throw undo; })(); } catch (e) { if (e !== undo) throw e; }
+      return { ...out!, days: count() };
     }
     db.transaction(apply)();
     // One line in the audit log per person: runs of days that changed the same way ("Dec 6 to Dec 8: JR3 to nothing").
@@ -228,7 +236,47 @@ export async function rotationRoutes(app: FastifyInstance) {
       }
       g.log(req, 'rotations.schedule_changed', 'roster_person', personId, { name: names.get(personId), days: list.length, changes: runs.slice(0, 60) });
     }
-    return { ok: true, days: [...changed.values()].reduce((n, l) => n + l.length, 0), people: changed.size };
+    return { ok: true, days: count(), people: changed.size };
+  }
+  const monthOnly = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+  app.put('/rotations/days/batch', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({ month: monthOnly, changes: z.array(dayChange).max(4000), preview: z.boolean().default(false) }).parse(req.body);
+    if (!b.preview && !b.changes.length) throw new HttpError(400, 'Nothing was changed.');
+    return changeDays(req, b.month, b.changes, b.preview);
+  });
+
+  // ----- the draft of a month -----
+
+  /** Keeps the planner's work: the days of this month that differ from what is published. Nothing else reads it. */
+  app.put('/rotations/draft', async (req) => {
+    const a = g.allow(req, 'rotations.manage');
+    const b = z.object({ month: monthOnly, changes: z.array(dayChange).max(4000) }).parse(req.body);
+    const { want } = checked(b.changes.filter((c) => c.day.startsWith(b.month)));
+    if (!db.prepare('SELECT 1 FROM roster_months WHERE month = ?').get(b.month)) throw new HttpError(400, 'Import or start that month first.');
+    saveDraft(db, b.month, want, a.id);
+    return { ok: true, days: want.length };
+  });
+
+  app.delete('/rotations/draft', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const q = z.object({ month: monthOnly }).parse(req.query);
+    const days = dropDraft(db, q.month);
+    if (days) g.log(req, 'rotations.draft_discarded', 'roster_month', q.month, { days });
+    return { ok: true, days };
+  });
+
+  /** The draft becomes the schedule: its days are written into the month, and the draft is gone. */
+  app.post('/rotations/draft/publish', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({ month: monthOnly }).parse(req.body);
+    const d = loadDraft(db, b.month);
+    if (!d?.changes.length) throw new HttpError(400, 'There is no draft of that month to publish.');
+    const r = changeDays(req, b.month, d.changes, false) as { ok: boolean; days: number; people: number };
+    dropDraft(db, b.month);
+    g.log(req, 'rotations.draft_published', 'roster_month', b.month, { days: r.days, people: r.people });
+    return r;
   });
 
   /** Starts a month by hand, with last month's people, for a month the office has no spreadsheet for yet. */
@@ -260,6 +308,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     const p = db.prepare('SELECT name FROM roster_people WHERE id = ?').get(id) as { name: string } | undefined;
     if (!p) throw new HttpError(404, 'No such person on the schedule.');
     const days = removeFromMonth(db, month, id);
+    dropDraftOf(db, month, id);
     g.log(req, 'rotations.person_removed', 'roster_person', id, { name: p.name, month, days });
     return { ok: true, days };
   });
