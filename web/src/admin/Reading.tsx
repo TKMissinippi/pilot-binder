@@ -6,7 +6,7 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { TagInfo } from '../types';
 import { jobTags, plural } from '../tags';
-import { Flash, Loading, Modal, fmt, fmtTime, todayIso, useAction, useLoad } from '../ui';
+import { Flash, Loading, Modal, fmt, fmtDay, fmtTime, todayIso, useAction, useLoad } from '../ui';
 import { Reader } from '../reading/Reader';
 
 type Kind = 'sign' | 'reference';
@@ -114,7 +114,7 @@ function ReadingList({ canManage }: { canManage: boolean }) {
                   <DocIcon memo={!!rev?.memo} category={d.category} />
                   <div className="dl-main">
                     <b>{d.title}</b>
-                    <div className="small muted">{d.category ?? 'Other'}{rev ? ` · ${rev.rev} · ${rev.pages} page${rev.pages === 1 ? '' : 's'}` : ''}{d.publishedAt ? ` · ${fmt(d.publishedAt.slice(0, 10))}` : ''} · {audienceText(d.audience, tags.data).join(', ')}</div>
+                    <div className="small muted">{d.category ?? 'Other'}{rev ? ` · ${rev.rev} · ${rev.pages} page${rev.pages === 1 ? '' : 's'}` : ''}{d.publishedAt ? ` · ${fmtDay(d.publishedAt)}` : ''} · {audienceText(d.audience, tags.data).join(', ')}</div>
                   </div>
                   <div className="dl-state">
                     {d.status === 'archived' ? <span className="badge b-na">Archived</span>
@@ -463,7 +463,7 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
         <div className="row between" style={{ marginTop: 8, alignItems: 'flex-start' }}>
           <div>
             <h1>{d.title}</h1>
-            <div className="muted">{cur ? `${cur.rev} · ${cur.pages} pages` : ''}{d.current?.publishedAt ? ` · published ${fmt(d.current.publishedAt.slice(0, 10))}` : ' · not published yet'} · for {audienceText(d.audience, tags.data).join(', ')}{d.kind === 'sign' ? ` · due ${d.dueDays} days after a person gets it` : ' · library only'}</div>
+            <div className="muted">{cur ? `${cur.rev} · ${cur.pages} pages` : ''}{d.current?.publishedAt ? ` · published ${fmtDay(d.current.publishedAt)}` : ' · not published yet'} · for {audienceText(d.audience, tags.data).join(', ')}{d.kind === 'sign' ? ` · due ${d.dueDays} days after a person gets it` : ' · library only'}</div>
           </div>
           <div className="row">
             {cur && <button className="btn" onClick={() => setPreview(true)}>Read it</button>}
@@ -496,7 +496,7 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
                     {shown.map((p) => (
                       <tr key={p.userId} className="click" onClick={() => setPerson(p.userId)}>
                         <td><b>{p.name}</b></td>
-                        <td className="small">{fmt(p.assignedAt.slice(0, 10))}<div className="muted">due {fmt(p.dueOn)}</div></td>
+                        <td className="small">{fmtDay(p.assignedAt)}<div className="muted">due {fmt(p.dueOn)}</div></td>
                         <td className="small">{p.firstOpened ? fmtTime(p.firstOpened) : <span className="muted">Not yet</span>}</td>
                         <td className="small">{p.pagesSeen} of {p.pages}</td>
                         <td className="small">{p.seconds ? minutes(p.seconds) : '—'}{p.quick && <div><span className="badge b-due30" title="Under 5 seconds a page on average">Quick read</span></div>}</td>
@@ -525,7 +525,7 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
         <h2>Revisions</h2>
         {!d.revisions.length ? <div className="muted">Not published yet.</div> : (
           <table className="list"><thead><tr><th>Revision</th><th>Published</th><th>Pages</th><th>Everyone signed again</th><th>Signatures</th><th>What changed</th></tr></thead>
-            <tbody>{d.revisions.map((r) => <tr key={r.id}><td><b>{r.rev}</b></td><td className="small">{r.publishedAt ? fmt(r.publishedAt.slice(0, 10)) : '—'}</td><td className="small">{r.pages}</td><td className="small">{d.kind === 'reference' || r.id === d.revisions[d.revisions.length - 1].id ? '—' : r.resign ? 'Yes' : 'No, signatures kept'}</td><td className="small">{d.kind === 'reference' ? '—' : r.signed}</td><td className="small">{r.note ?? ''}</td></tr>)}</tbody>
+            <tbody>{d.revisions.map((r) => <tr key={r.id}><td><b>{r.rev}</b></td><td className="small">{r.publishedAt ? fmtDay(r.publishedAt) : '—'}</td><td className="small">{r.pages}</td><td className="small">{d.kind === 'reference' || r.id === d.revisions[d.revisions.length - 1].id ? '—' : r.resign ? 'Yes' : 'No, signatures kept'}</td><td className="small">{d.kind === 'reference' ? '—' : r.signed}</td><td className="small">{r.note ?? ''}</td></tr>)}</tbody>
           </table>
         )}
         {canManage && (
@@ -559,7 +559,7 @@ function PersonTimeline({ docId, userId, onClose }: { docId: number; userId: num
             {t.data.summary && (
               <div className="col" style={{ gap: 6 }}>
                 <span className={`badge ${STATE_CLASS[t.data.summary.state]}`} style={{ alignSelf: 'flex-start' }}>{STATE_LABEL[t.data.summary.state]}</span>
-                <div className="small">Got it {fmt(t.data.summary.assignedAt.slice(0, 10))}, due {fmt(t.data.summary.dueOn)}</div>
+                <div className="small">Got it {fmtDay(t.data.summary.assignedAt)}, due {fmt(t.data.summary.dueOn)}</div>
                 <div className="small">{t.data.summary.pagesSeen} of {t.data.summary.pages} pages seen{t.data.summary.seconds ? ` · ${minutes(t.data.summary.seconds)} reading` : ''}{t.data.summary.quick ? ' · quick read' : ''}</div>
               </div>
             )}
@@ -619,7 +619,7 @@ export function MyReading() {
       {m.signed.length > 0 && (
         <div className="card col">
           <h2>Signed by you</h2>
-          {m.signed.map((d) => <button key={`${d.revisionId}`} className="rd-item" disabled={!d.canOpen} onClick={() => setOpen(d.revisionId)}><span><b>{d.title}</b><br /><span className="small muted">{d.rev}</span></span><span className="badge b-current">Signed {fmt(d.signedAt.slice(0, 10))}</span></button>)}
+          {m.signed.map((d) => <button key={`${d.revisionId}`} className="rd-item" disabled={!d.canOpen} onClick={() => setOpen(d.revisionId)}><span><b>{d.title}</b><br /><span className="small muted">{d.rev}</span></span><span className="badge b-current">Signed {fmtDay(d.signedAt)}</span></button>)}
         </div>
       )}
       {open != null && <Reader api={api} revisionId={open} onClose={() => { setOpen(null); mine.reload(); }} onOpen={(r) => setOpen(r)} />}

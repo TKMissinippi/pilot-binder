@@ -31,12 +31,17 @@ export class LocalStore implements DocumentStore {
   }
   async archiveFolder(folder: string) {
     const from = this.resolve(folder);
-    const to = this.resolve(path.join('_Offboarded', folder));
+    // Offboarded before, reinstated and offboarded again: the earlier archive keeps its folder and this one gets
+    // "Name (2)", as SharePoint does (conflictBehavior rename). Without it the second move failed.
+    let name = folder;
+    for (let n = 2; fs.existsSync(this.resolve(path.join('_Offboarded', name))); n++) name = `${folder} (${n})`;
+    const to = this.resolve(path.join('_Offboarded', name));
     if (fs.existsSync(from)) {
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.renameSync(from, to);
     }
-    return (ref: string) => path.join('_Offboarded', ref);
+    // Files archived the first time already carry their _Offboarded path and are left as they are.
+    return (ref: string) => (ref.startsWith(`_Offboarded${path.sep}`) ? ref : path.join('_Offboarded', name, path.relative(folder, ref)));
   }
   async replace(ref: string, data: Buffer) {
     fs.writeFileSync(this.resolve(ref), data, { mode: 0o600 });

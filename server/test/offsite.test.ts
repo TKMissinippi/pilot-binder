@@ -322,8 +322,9 @@ describe('backups after a restore', () => {
     const db = openDb(i.data);
     const docs = makeDocuments({ db, dataDir: i.data, key, store: new LocalStore(i.data) });
     const file = Buffer.concat([Buffer.from('%PDF-1.4\nnew after restore\n'), crypto.randomBytes(1500)]);
-    const { id } = docs.stage({ pilotId: 1, sectionId: null, filename: 'new.pdf', data: file, uploadedBy: 1 });
-    await docs.flush(id);
+    const { id } = docs.stage({ pilotId: 1, sectionId: null, filename: 'lost.pdf', data: file, uploadedBy: 1 });
+    // Sent again under the same name as the lost one, whose file is still in the store: stored beside it.
+    expect(await docs.flush(id)).toBe(true);
     expect(id).toBe(lost.id); // the database hands the id out again
 
     await sleepToNextSecond();
@@ -341,6 +342,17 @@ describe('backups after a restore', () => {
     const m = JSON.parse(fs.readFileSync(path.join(i.backups, 'snapshots', b4.stamp, 'manifest.json'), 'utf8'));
     expect(m.docs.find((d: any) => d.id === id).file).toMatch(new RegExp(`^docs/${id}-[0-9a-f]{16}\\.pbe$`));
 
+    // The off-site copy (append-only, so nothing there is ever written twice) takes that copy too, and passes its check
+    // night after night.
+    fs.mkdirSync(path.join(path.dirname(i.backups), 'offsite'));
+    const far = new FolderTarget(path.join(path.dirname(i.backups), 'offsite'), true);
+    for (let n = 0; n < 2; n++) {
+      await syncOffsite(far, { backupDir: i.backups, key, keepDays: 0, keepMonths: 0 });
+      const c = await checkOffsite(far, { backupDir: i.backups, key, scratchDir: path.join(i.data, 'tmp') });
+      expect(c.ok, JSON.stringify(c.checks.filter((x) => !x.ok))).toBe(true);
+      if (n === 0) { await sleepToNextSecond(); await createBackup(db, { dataDir: i.data, backupDir: i.backups, key, storage: 'local', keepDays: 35 }); }
+    }
+
     // And a restore of that backup puts the new document back, not the lost one.
     db.close();
     fs.rmSync(path.join(i.data, 'files'), { recursive: true, force: true });
@@ -349,5 +361,21 @@ describe('backups after a restore', () => {
     const docs2 = makeDocuments({ db: db2, dataDir: i.data, key, store: new LocalStore(i.data) });
     expect(Buffer.compare((await docs2.read(id))!.data, file)).toBe(0);
     db2.close();
+
+    // Back to the data that had the lost document, with the new one's file still in its place under the same id
+    // and name: the lost document is put back, and the new one's file is kept aside, not deleted.
+    const b2 = listSnapshots(i.backups)[1];
+    const lostRef = (JSON.parse(fs.readFileSync(path.join(i.backups, 'snapshots', b2, 'manifest.json'), 'utf8')).docs as { id: number; ref: string }[]).find((d) => d.id === id)!.ref;
+    const dbNow = openDb(i.data);
+    const newRef = (dbNow.prepare('SELECT storage_ref FROM documents WHERE id = ?').get(id) as { storage_ref: string }).storage_ref;
+    dbNow.close(); // an open database cannot be moved aside on Windows
+    fs.copyFileSync(path.join(i.data, 'files', newRef), path.join(i.data, 'files', lostRef)); // another document's file in its place
+    const r = restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b2 });
+    const db3 = openDb(i.data);
+    const d3 = db3.prepare('SELECT storage_ref FROM documents WHERE id = ?').get(id) as { storage_ref: string };
+    const docs3 = makeDocuments({ db: db3, dataDir: i.data, key, store: new LocalStore(i.data) });
+    expect(Buffer.compare((await docs3.read(id))!.data, lost.file)).toBe(0);
+    expect(fs.existsSync(path.join(r.previousDataMovedTo, 'replaced-files', 'files', d3.storage_ref))).toBe(true);
+    db3.close();
   });
 });

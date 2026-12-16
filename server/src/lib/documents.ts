@@ -99,7 +99,15 @@ export function makeDocuments(deps: { db: DB; dataDir: string; key: Buffer; stor
       const plain = decryptBuffer(key, fs.readFileSync(stagedPath(id)));
       if (sha256(plain) !== d.sha256) throw new Error(`Staged document ${id} failed its integrity check`);
       const bytes = store.appEncrypts ? encryptBuffer(key, plain) : plain;
-      const res = await store.put({ folder: folderFor(d), filename: `${id}-${d.filename}`, data: bytes, mime: d.mime });
+      // The store never overwrites a file. After a restore the database hands out again the ids the replaced data
+      // had used, and that data's files are still in the store: a document sent again under the same name (the
+      // pilot resending what was lost) would find its place taken and wait in staging for ever. It is stored
+      // beside the old file, under a name of its own.
+      const put = (filename: string) => store.put({ folder: folderFor(d), filename, data: bytes, mime: d.mime });
+      const res = await put(`${id}-${d.filename}`).catch((e) => {
+        if ((e as { code?: string }).code !== 'EEXIST' && (e as { status?: number }).status !== 409) throw e;
+        return put(`${id}-${d.sha256.slice(0, 8)}-${d.filename}`);
+      });
       if (keepMirror) fs.renameSync(stagedPath(id), mirrorPath(id));
       db.prepare(`UPDATE documents SET state = 'stored', storage_ref = ?, remote_path = ?, remote_url = ?, encrypted = ?, stored_size = ?, mirrored = ?, stored_at = ?, last_error = NULL WHERE id = ?`)
         .run(res.ref, res.remotePath ?? null, res.url ?? null, store.appEncrypts ? 1 : 0, bytes.length, keepMirror ? 1 : 0, nowIso(), id);

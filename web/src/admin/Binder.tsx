@@ -6,7 +6,7 @@ import { navigate } from '../router';
 import type { Binder, BinderItem, ExpiryCalc, Holds, OtherDocument, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
 import { effectiveIds } from '../tags';
 import { RemoveModal } from './Remove';
-import { fmt, fmtTime, daysText, Flash, Help, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
+import { fmt, fmtDay, fmtTime, daysText, Flash, Help, takeFlash, flashNext, Loading, Modal, ProgressBar, StatusBadge, useAction, useLoad, todayIso, HowWorkedOut, fieldLabel } from '../ui';
 import { TagPicker } from '../TagPicker';
 import { BookView } from './Book';
 import { Approvals } from './Approvals';
@@ -225,8 +225,8 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
             <div className="grow" style={{ flex: '1 1 260px' }}>
               <div style={{ fontWeight: 600 }}>{b.canSeeDocuments && i.record?.documentId ? <DocLink className="item-name" href={`/api/documents/${i.record.documentId}`} title="Open the document">{i.name}</DocLink> : i.name}{!i.essential && <span className="tiny muted"> · not essential</span>}</div>
               {i.record?.viaAlternate && <div className="tiny muted">Met by {i.record.viaAlternate}</div>}
-              {i.assignment === 'archived' && <div className="small" style={{ marginTop: 4 }} data-testid="archived-since">No longer required{i.archivedAt ? ` since ${fmt(i.archivedAt.slice(0, 10))}` : ''}{i.archivedReason && /^Tags changed: /.test(i.archivedReason) ? ` (${i.archivedReason.replace(/^Tags changed: /, '')})` : ''}. Kept on file, nothing deleted.</div>}
-              {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmt(i.na.at.slice(0, 10))})</span></div>}
+              {i.assignment === 'archived' && <div className="small" style={{ marginTop: 4 }} data-testid="archived-since">No longer required{i.archivedAt ? ` since ${fmtDay(i.archivedAt)}` : ''}{i.archivedReason && /^Tags changed: /.test(i.archivedReason) ? ` (${i.archivedReason.replace(/^Tags changed: /, '')})` : ''}. Kept on file, nothing deleted.</div>}
+              {i.na && <div className="small" style={{ marginTop: 4 }}>Not applicable: {i.na.reason} <span className="tiny muted">({i.na.byName ?? 'an admin'}, {fmtDay(i.na.at)})</span></div>}
               <div className="small" style={{ marginTop: 4 }}>
                 {i.record ? <>Done {fmt(i.record.completedOn)} · {i.record.expiresOn ? (i.assignment === 'archived' ? <>{(i.daysLeft ?? 0) < 0 ? 'lapsed' : 'valid to'} {fmt(i.record.expiresOn)}</> : <>expires {fmt(i.record.expiresOn)}{['due30', 'due60', 'due90'].includes(i.status) ? '' : ` (${daysText(i.daysLeft)})`}</>) : 'no expiry'}{i.record.paper && ' · from the paper binder'}{i.record.lms && ` · from ${i.record.lms}`}</> : i.newDueBy ? <span data-testid="new-due">New, due by {fmt(i.newDueBy)}</span> : <span className="muted">No approved record</span>}
                 {i.pending > 0 && <span> · {i.pending} waiting for approval</span>}
@@ -392,7 +392,7 @@ function HistoryModal({ pilotId, item, canCorrect, onCorrect, onClose }: { pilot
           <table className="list" data-testid="history-failed-checks">
             <thead><tr><th>Date of check</th><th>Form</th><th>Signed by</th><th /></tr></thead>
             <tbody>{item.failedChecks.map((c) => (
-              <tr key={c.submissionId}><td>{fmt(c.completedOn)}</td><td>{c.template}<div className="tiny muted">{c.voided ? <>Voided by {c.voided.by ?? 'an admin'} {fmt(c.voided.at.slice(0, 10))}: {c.voided.reason}</> : 'Not passed'}</div></td><td className="small">{c.signedBy ?? '—'}{c.signedAt && <div className="tiny muted">{fmtTime(c.signedAt)}</div>}</td>
+              <tr key={c.submissionId}><td>{fmt(c.completedOn)}</td><td>{c.template}<div className="tiny muted">{c.voided ? <>Voided by {c.voided.by ?? 'an admin'} {fmtDay(c.voided.at)}: {c.voided.reason}</> : 'Not passed'}</div></td><td className="small">{c.signedBy ?? '—'}{c.signedAt && <div className="tiny muted">{fmtTime(c.signedAt)}</div>}</td>
                 <td>{c.documentId && <DocLink className="btn small" href={`/api/documents/${c.documentId}`}>View form</DocLink>}</td></tr>
             ))}</tbody>
           </table>
@@ -425,7 +425,7 @@ function OtherDocuments({ docs }: { docs: OtherDocument[] }) {
         <tbody>{docs.map((d) => (
           <tr key={d.id}>
             <td>{d.check ? <>{d.check.template}<div className="tiny"><span className="badge b-expired">{d.check.voided ? 'Voided' : 'Not passed'}</span> check of {fmt(d.check.completedOn)}{d.check.signedBy ? `, signed by ${d.check.signedBy}` : ''}</div></> : d.filename}</td>
-            <td className="small">{d.section ?? <span className="muted">No section</span>}</td><td className="small">{fmt(d.filedAt.slice(0, 10))}</td>
+            <td className="small">{d.section ?? <span className="muted">No section</span>}</td><td className="small">{fmtDay(d.filedAt)}</td>
             <td><DocLink className="btn small" href={`/api/documents/${d.id}`}>View</DocLink></td>
           </tr>
         ))}</tbody>
@@ -590,7 +590,7 @@ function Forms({ pilotId, isAdmin, active }: { pilotId: number; isAdmin: boolean
             if (s.waitingFor) return <tr key={s.id}><td>{s.template}</td>{where}<td>{fmt(s.completedOn)}</td><td><span className="badge b-pending">Waiting for {s.waitingFor}</span></td><td className="small muted">Not signed yet</td><td /></tr>;
             return (
               <tr key={s.id} style={s.voided_at ? { opacity: 0.75 } : undefined}>
-                <td>{s.template}{s.voided_at && <div className="tiny" data-testid="voided"><span className="badge b-expired">Voided</span> by {s.voided_by ?? 'an admin'} {fmt(s.voided_at.slice(0, 10))}: {s.void_reason}</div>}</td>{where}<td>{fmt(s.completedOn)}</td>
+                <td>{s.template}{s.voided_at && <div className="tiny" data-testid="voided"><span className="badge b-expired">Voided</span> by {s.voided_by ?? 'an admin'} {fmtDay(s.voided_at)}: {s.void_reason}</div>}</td>{where}<td>{fmt(s.completedOn)}</td>
                 <td>{s.result === 'pass' ? 'Pass' : <>Not passed<div className="tiny muted">Filed; expiry unchanged</div></>}</td>
                 <td>{s.signature_name}<div className="tiny muted">{fmtTime(s.signed_at)}</div></td>
                 <td className="row" style={{ gap: 6 }}>{s.document_id && <DocLink className="btn small" href={`/api/documents/${s.document_id}`}>View</DocLink>}
