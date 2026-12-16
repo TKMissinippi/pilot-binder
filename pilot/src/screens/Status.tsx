@@ -6,7 +6,7 @@ import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
 import { BookedTraining, type Booked } from './Booked';
 import { SentRow, doneKeys, needsYou } from './Sent';
-import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
+import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone, fmtDay } from '../ui';
 
 // What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
 // pilot sends their licence, medical and outside certificates; checks, company training and flight training are
@@ -154,7 +154,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], bo
                     <span className="row-title">{i.name}</span>
                     <span className="row-sub">
                       {i.expiresOn ? <>{(i.daysLeft ?? 0) < 0 ? 'Lapsed' : 'Valid to'} {fmt(i.expiresOn)}</> : i.completedOn ? <>Done {fmt(i.completedOn)}</> : 'Sent, waiting for approval'}
-                      {i.since && <> · not required since {fmt(i.since.slice(0, 10))}</>}
+                      {i.since && <> · not required since {fmtDay(i.since)}</>}
                     </span>
                   </span>
                   <Badge s="on_file" />

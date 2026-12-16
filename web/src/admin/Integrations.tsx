@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { navigate, usePath } from '../router';
-import { CopyForIt, fmt, fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
+import { CopyForIt, fmt, fmtDay, fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
 import { AeroCourses, type AeroItem, type Course, type Plan, type Suggestion } from './AeroCourses';
 import { CoursePill } from './Courses';
 import { KeepInStep } from './KeepInStep';
@@ -327,7 +327,7 @@ function History({ completions, busy, act }: { completions: Completion[]; busy: 
             <tr key={x.id}>
               <td><CoursePill name={x.course ?? x.module_id} /></td>
               <td className="small">{x.pilot_id ? <button className="btn link small" onClick={() => navigate(`/pilots/${x.pilot_id}`)}>{x.pilot}</button> : x.person ?? x.email ?? '—'}{x.pilot && x.person && x.person !== x.pilot && <div className="tiny muted">{x.person}</div>}</td>
-              <td className="small">{x.completed_at ? `Finished ${fmt(x.completed_at.slice(0, 10))}` : `${x.percent ?? 0}%`}</td>
+              <td className="small">{x.completed_at ? `Finished ${fmtDay(x.completed_at)}` : `${x.percent ?? 0}%`}</td>
               <td className="small"><span className={`badge ${STATE[x.state]?.[1] ?? ''}`}>{STATE[x.state]?.[0] ?? x.state}</span>{x.note && <div className="tiny muted">{x.note}</div>}</td>
               <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                 {x.state === 'waiting_course' && <button className="btn small" onClick={() => navigate(`/integrations/courses?show=unused&q=${encodeURIComponent(x.course ?? '')}`)}>Choose its item</button>}

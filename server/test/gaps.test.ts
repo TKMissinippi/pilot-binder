@@ -207,3 +207,75 @@ describe('working medicals out again', () => {
     expect(recalcMedicals(t.db, t.ctx.key, p.pid, 'test', adminId)).toBe(0);
   });
 });
+
+describe('offboarded, reinstated and offboarded again', () => {
+  it('every document still opens, from the first time away and the second', async () => {
+    const { p, licence } = await setup();
+    const admin = await t.login('admin@x.ca');
+    const pilot = await t.login(p.email);
+    const send = async () => {
+      const r = await pilot.upload('/api/my/submit', pdfBytes(), 'licence.pdf', { itemId: String(licence), documentExpiry: isoDaysFromNow(300) });
+      expect(r.status).toBe(200);
+      const id = (t.db.prepare('SELECT document_id FROM records WHERE id = ?').get(r.body.recordId) as { document_id: number }).document_id;
+      await t.ctx.docs.flush(id);
+      return id;
+    };
+    const first = await send();
+    expect((await admin.post(`/api/pilots/${p.pid}/offboard`, { reason: 'Season over' })).body.foldersMoved).toBe(true);
+    expect((await admin.post(`/api/pilots/${p.pid}/reinstate`, {})).status).toBe(200);
+    // Away again with nothing new filed: the files are already archived and stay where they are.
+    expect((await admin.post(`/api/pilots/${p.pid}/offboard`, { reason: 'Season over' })).body.foldersMoved).toBe(true);
+    expect((await t.ctx.docs.read(first))!.source).toBe('primary');
+    expect((await admin.post(`/api/pilots/${p.pid}/reinstate`, {})).status).toBe(200);
+    // And once more with a new document on file.
+    const pilot2 = await t.login(p.email);
+    const r = await pilot2.upload('/api/my/submit', pdfBytes(), 'licence.pdf', { itemId: String(licence), documentExpiry: isoDaysFromNow(400) });
+    expect(r.status).toBe(200);
+    const second = (t.db.prepare('SELECT document_id FROM records WHERE id = ?').get(r.body.recordId) as { document_id: number }).document_id;
+    await t.ctx.docs.flush(second);
+    expect((await admin.post(`/api/pilots/${p.pid}/offboard`, { reason: 'Left' })).body.foldersMoved).toBe(true);
+    for (const id of [first, second]) expect((await t.ctx.docs.read(id))!.source).toBe('primary');
+  });
+});
+
+describe('offboarding never locks the office out', () => {
+  it('not your own binder, and an admin only by another admin', async () => {
+    const { p } = await setup();
+    const adminId = (t.db.prepare("SELECT id FROM users WHERE email = 'admin@x.ca'").get() as { id: number }).id;
+    // The admin also flies: a binder on the same account.
+    const own = Number(t.db.prepare("INSERT INTO pilots (user_id, name, folder) VALUES (?, 'Admin Flyer', 'Admin_Flyer')").run(adminId).lastInsertRowid);
+    const admin = await t.login('admin@x.ca');
+    const chief = await t.login('chief@x.ca');
+    const mine = await admin.post(`/api/pilots/${own}/offboard`, { reason: 'Stopped flying' });
+    expect(mine.status).toBe(400);
+    expect(mine.body.error).toMatch(/your own binder/);
+    // A chief pilot (set to offboard pilots by default) cannot turn off an admin's account this way.
+    expect((await chief.post(`/api/pilots/${own}/offboard`, { reason: 'Stopped flying' })).status).toBe(403);
+    // Another admin can.
+    t.addUser('admin2@x.ca', 'admin');
+    const admin2 = await t.login('admin2@x.ca');
+    expect((await admin2.post(`/api/pilots/${own}/offboard`, { reason: 'Stopped flying' })).status).toBe(200);
+    expect((t.db.prepare('SELECT status FROM users WHERE id = ?').get(adminId) as { status: string }).status).toBe('disabled');
+    // Nor can a chief pilot turn that admin's account back on by reinstating the binder.
+    expect((await chief.post(`/api/pilots/${own}/reinstate`, {})).status).toBe(403);
+    expect((t.db.prepare('SELECT status FROM users WHERE id = ?').get(adminId) as { status: string }).status).toBe('disabled');
+    // An ordinary pilot is offboarded as before.
+    expect((await admin2.post(`/api/pilots/${p.pid}/offboard`, { reason: 'Left' })).status).toBe(200);
+  });
+});
+
+describe('putting a training item back from a backup', () => {
+  it('keeps who files it (the recover screen does not send it)', async () => {
+    const { ppc } = await setup();
+    const admin = await t.login('admin@x.ca');
+    const cur = (await admin.get('/api/training')).body.find((i: any) => i.id === ppc);
+    expect(cur.suppliedBy).toBe('office');
+    const body = { name: cur.name, sectionId: cur.section_id, rule: cur.rule, months: cur.months, strict: cur.strict, essential: cur.essential, personal: cur.personal, active: cur.active,
+      manualRef: cur.manual_ref, notes: 'changed back', anyTags: cur.anyTags, allTags: cur.allTags, alternates: cur.alternates };
+    expect((await admin.put(`/api/training/${ppc}`, body)).status).toBe(200);
+    expect((await admin.get('/api/training')).body.find((i: any) => i.id === ppc)).toMatchObject({ notes: 'changed back', suppliedBy: 'office' });
+    // Sent as "automatic", it is cleared.
+    expect((await admin.put(`/api/training/${ppc}`, { ...body, suppliedBy: null })).status).toBe(200);
+    expect((await admin.get('/api/training')).body.find((i: any) => i.id === ppc).suppliedBy).toBeNull();
+  });
+});

@@ -37,7 +37,7 @@ export interface OffsiteTarget {
   removeFile(rel: string, f: RemoteFile): Promise<void>;
 }
 
-const isBackupPath = (rel: string) => /^snapshots\/\d{8}-\d{6}\/(binder\.db\.pbe|settings\.pbe|manifest\.json)$/.test(rel) || /^docs\/\d+\.pbe$/.test(rel);
+const isBackupPath = (rel: string) => /^snapshots\/\d{8}-\d{6}\/(binder\.db\.pbe|settings\.pbe|manifest\.json)$/.test(rel) || /^docs\/\d+(-[0-9a-f]{16})?\.pbe$/.test(rel); // docs/<id>-<checksum>.pbe: an id used again after a restore (lib/backup.ts)
 
 export class FolderTarget implements OffsiteTarget {
   readonly name = 'folder' as const;
