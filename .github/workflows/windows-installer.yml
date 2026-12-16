@@ -1,6 +1,7 @@
 # Builds the Windows installer exactly as a release does, then uses it on clean Windows Servers (GitHub runners)
-# with the internet blocked for everything it installs. Runs on every pull request and every merge to main, so an
-# installer problem is caught before it merges rather than after.
+# with the internet blocked for everything it installs. Runs on every release (release.yml reuses this file), and on
+# a pull request that touches the installer, the updater, dependencies, setup, storage or backups, or that has the
+# "windows" label (see changes). Other pull requests skip it: Windows minutes count double on a private repository.
 #
 # Three jobs, so a hiccup in one stage can be re-run on its own ("Re-run failed jobs") without rebuilding:
 #   installer-build      the installer (and two test installers: an upgrade, and a deliberately broken upgrade)
@@ -11,12 +12,17 @@
 # The two test jobs run side by side on separate machines. release.yml reuses this file to build the release.
 name: Windows installer
 on:
-  push: { branches: [main] }
   pull_request:
+    types: [opened, synchronize, reopened, labeled]   # labeled: adding the "windows" label runs the Windows jobs
+  workflow_dispatch:
   workflow_call:
     inputs:
       version: { type: string, required: false, default: '' }
 permissions: { contents: read }
+# A newer push to the same pull request stops the older run instead of paying for both.
+concurrency:
+  group: win-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   NODE_WIN: v22.23.5
   WINSW_VERSION: v2.12.0
@@ -24,8 +30,35 @@ env:
   WINSW_SHA256: 05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da
   ROOT: D:\PilotBinder
 jobs:
+  # Which costly Windows jobs this pull request needs (private repository: Windows minutes count double against the
+  # free 2,000 a month). Windows jobs run when a pull request touches what they test, has the "windows" label, or
+  # comes through a release (release.yml) or a full run. A skipped job still satisfies the required checks.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.diff.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: diff
+        env:
+          FULL: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'windows') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$FULL" = "true" ]; then echo "windows=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Not a pull request (the weekly full run): Linux only.
+          if [ -z "$BASE" ]; then echo "windows=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "$BASE"...HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(deploy/windows/|scripts/|package(-lock)?\.json$|(server|web|pilot)/package\.json$|\.github/workflows/(windows-installer|release)\.yml$|server/src/(setup/|scripts/|storage/|lib/(updates|backup|backupRun|diskRoom|afterRestore|offthread)\.ts$))'; then
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+          fi
   build:
     name: installer-build
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults: { run: { shell: pwsh } }

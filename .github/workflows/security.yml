@@ -6,12 +6,15 @@
 # CodeQL code scanning needs GitHub Code Security on a private repository; see SECURITY.md for how to turn it on.
 name: Security
 on:
-  push: { branches: [main] }
   pull_request:
   schedule: [{ cron: "17 11 * * 1" }]   # Mondays, 05:17 Winnipeg time: catches new advisories on unchanged code
   workflow_dispatch:
   workflow_call:   # the scheduled full run (scheduled.yml) reuses these jobs
 permissions: { contents: read }
+# A newer push to the same pull request stops the older run instead of paying for both.
+concurrency:
+  group: sec-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   secrets:
     runs-on: ubuntu-latest

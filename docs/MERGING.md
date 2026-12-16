@@ -15,6 +15,17 @@ binder runs on Windows).
 4. **Features and behaviour changes need Taiyo's approval** to merge. Fix-only pull requests (tests, CI, build,
    install scripts) can merge once every check is green.
 
+## GitHub Actions minutes (private repository, 16 December 2026)
+
+The repository is private, so Actions has 2,000 free minutes a month and Windows minutes count double. To fit:
+
+- Checks run on pull requests only, not again on main after the merge (main only takes an up-to-date, green pull request).
+- `test-windows` and the three installer jobs run on a pull request only when it touches dependencies, the installer,
+  the updater, setup, storage, backups or scripts, or has the **windows** label. Otherwise they show as skipped,
+  which GitHub counts as passing. They always run on a release (release.yml runs every test before publishing).
+- A newer push to a pull request cancels the older run.
+- The scheduled full run is weekly (Sundays), Linux only, plus the stress test.
+
 ## What GitHub enforces on main
 
 Branch protection on `main` requires these checks to pass, on a branch that is up to date with main, before a

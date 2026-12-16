@@ -1,4 +1,4 @@
-# Every 12 hours on main: the whole test suite, the security checks and the multi-user stress test, as if the
+# Once a week on main (it was every 12 hours, which alone used more than the private repository's free minutes): the whole test suite, the security checks and the multi-user stress test, as if the
 # binder were in constant use. A failure opens an issue labelled scheduled-test-failure, which the build's
 # fix flow picks up (not assigned to anyone, so it sends no personal alert); a later passing run closes it. Every run adds a line to TEST-HISTORY.md on the test-history branch.
 #   tests      type checks, server and phone-app unit tests, build, production dependency audit   (ci.yml)
@@ -8,7 +8,7 @@
 # Run it by hand: Actions > Scheduled full test run > Run workflow.
 name: Scheduled full test run
 on:
-  schedule: [{ cron: "23 5,17 * * *" }]   # 05:23 and 17:23 UTC (11:23 pm and 11:23 am Winnipeg); within the free Actions minutes
+  schedule: [{ cron: "23 5 * * 0" }]   # Sundays 05:23 UTC (11:23 pm Saturday, Winnipeg)
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: scheduled-full-run, cancel-in-progress: false }

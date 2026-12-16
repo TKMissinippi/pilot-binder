@@ -26,8 +26,13 @@ jobs:
     uses: ./.github/workflows/windows-installer.yml
     with:
       version: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+  # Every test, Linux and Windows, on the released code: pull requests now run the Windows tests only when they touch
+  # Windows-sensitive files, so a release is where they always run.
+  tests:
+    uses: ./.github/workflows/ci.yml
+    with: { full: true }
   publish:
-    needs: build
+    needs: [build, tests]
     runs-on: windows-latest
     defaults: { run: { shell: pwsh } }
     steps:
