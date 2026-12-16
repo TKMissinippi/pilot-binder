@@ -9,7 +9,7 @@ import { pdfActiveContent } from '../lib/scan.js';
 import { safeName } from '../storage/types.js';
 import { separatorSheets, createBatch, removeBatch, unpackText, unpackThumb, BATCH_MAX_BYTES, parseDuplex, duplexSheets, separatorBacks, proposeParts, type Duplex } from '../lib/backscan.js';
 import { offthread } from '../lib/offthread.js';
-import { setParts, suggestionsFor, partPdf, filePart, skipPart, keptUntil } from '../lib/backscanFile.js';
+import { setParts, suggestionsFor, likelyStarts, partPdf, filePart, skipPart, keptUntil } from '../lib/backscanFile.js';
 import { today } from '../rules/dates.js';
 
 export async function backscanRoutes(app: FastifyInstance) {
@@ -18,6 +18,8 @@ export async function backscanRoutes(app: FastifyInstance) {
   const g = guard(ctx);
   const one = makeGate(1); // one large scan in memory at a time
 
+  const page = z.number().int().positive();
+  const idOrNull = z.number().int().positive().nullable();
   const csvIds = z.string().regex(/^\d+(,\d+)*$/).transform((s) => s.split(',').map(Number));
 
   app.get('/backscan/sheets', async (req, reply) => {
@@ -149,7 +151,7 @@ export async function backscanRoutes(app: FastifyInstance) {
       part.preview = first?.text_enc ? unpackText(key, first.text_enc).words.slice(0, 30).map((w) => w.t).join(' ') : '';
       if (part.state === 'proposed') {
         const s = suggestionsFor(db, key, id, part.pages, part.pilot_id, now, part.section_id);
-        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure, ...(s.item.noLongerRequired ? { noLongerRequired: true } : {}) } : null, sectionId: s.sectionId, otherSection: !!s.otherSection, pilot: s.pilot, expiry: s.expiry, issued: s.issued };
+        part.suggest = { item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure, ...(s.item.noLongerRequired ? { noLongerRequired: true } : {}) } : null, sectionId: s.sectionId, otherSection: !!s.otherSection, ...(s.sectionByName ? { sectionByName: true } : {}), pilot: s.pilot, expiry: s.expiry, issued: s.issued };
       }
     }
     g.log(req, 'backscan.viewed', 'backscan', id);
@@ -195,6 +197,59 @@ export async function backscanRoutes(app: FastifyInstance) {
     return reply.send(unpackThumb(key, r.thumb_enc));
   });
 
+  // One page of the scan as a PDF of its own: the large picture of it on the screen where a scan is split by hand.
+  app.get('/backscan/:id/pages/:n/pdf', async (req, reply) => {
+    g.allow(req, 'backscan.run');
+    const id = idParam(req);
+    const n = z.coerce.number().int().positive().parse((req.params as any).n);
+    const batch = batchOr404(id);
+    if (batch.state !== 'ready') throw new HttpError(409, batch.state === 'reading' ? 'The scan is still being read.' : 'This scan is finished.');
+    if (!db.prepare('SELECT 1 FROM backscan_pages WHERE batch_id = ? AND n = ?').get(id, n)) throw new HttpError(404, 'No such page');
+    const pdf = await partPdf(db, ctx.batches, id, [n]);
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', `inline; filename="paper-binder-${id}-page-${n}.pdf"`);
+    reply.header('cache-control', 'private, no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('content-security-policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'");
+    reply.header('cross-origin-resource-policy', 'same-origin');
+    return reply.send(pdf);
+  });
+
+  // Where a new document seems to start, for a stack scanned with no separator sheets: hints to accept or not.
+  app.get('/backscan/:id/starts', async (req) => {
+    g.allow(req, 'backscan.run');
+    const id = idParam(req);
+    const batch = batchOr404(id);
+    if (batch.state !== 'ready') throw new HttpError(409, batch.state === 'reading' ? 'The scan is still being read.' : 'This scan is finished.');
+    return { starts: likelyStarts(db, key, id) };
+  });
+
+  // What each group of pages looks like, before the split is saved: asked as the scan is split by hand, so every
+  // document shows where it would go as soon as it is cut out. Reads the text already read; changes nothing.
+  app.post('/backscan/:id/suggest', async (req) => {
+    g.allow(req, 'backscan.run');
+    const id = idParam(req);
+    const batch = batchOr404(id);
+    if (batch.state !== 'ready') throw new HttpError(409, batch.state === 'reading' ? 'The scan is still being read.' : 'This scan is finished.');
+    const b = z.object({ parts: z.array(z.object({ pages: z.array(page).min(1).max(2000), pilotId: idOrNull.optional(), sectionId: idOrNull.optional() })).max(500) }).parse(req.body);
+    const known = new Set((db.prepare('SELECT n FROM backscan_pages WHERE batch_id = ?').all(id) as { n: number }[]).map((r) => r.n));
+    const textOf = db.prepare('SELECT text_enc FROM backscan_pages WHERE batch_id = ? AND n = ?');
+    const now = today();
+    return {
+      parts: b.parts.map((p) => {
+        for (const n of p.pages) if (!known.has(n)) throw new HttpError(400, `There is no page ${n} in this scan.`);
+        const s = suggestionsFor(db, key, id, p.pages, p.pilotId ?? null, now, p.sectionId ?? null);
+        const first = textOf.get(id, p.pages[0]) as { text_enc: string | null } | undefined;
+        return {
+          pages: p.pages,
+          preview: first?.text_enc ? unpackText(key, first.text_enc).words.slice(0, 12).map((w) => w.t).join(' ') : '',
+          item: s.item ? { id: s.item.id, name: s.item.name, sure: s.item.sure } : null,
+          sectionId: s.sectionId, otherSection: !!s.otherSection, pilot: s.pilot, expiry: s.expiry, issued: s.issued,
+        };
+      }),
+    };
+  });
+
   // Throwing away a scan (a wrong file, or to scan it again). Not once any of its documents has been filed.
   app.delete('/backscan/:id', async (req) => {
     g.allow(req, 'backscan.run');
@@ -207,8 +262,6 @@ export async function backscanRoutes(app: FastifyInstance) {
   });
 
   // ---------- Confirming and filing ----------
-  const page = z.number().int().positive();
-  const idOrNull = z.number().int().positive().nullable();
   app.put('/backscan/:id/parts', async (req) => {
     g.allow(req, 'backscan.run');
     const id = idParam(req);

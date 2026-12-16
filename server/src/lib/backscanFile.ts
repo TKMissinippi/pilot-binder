@@ -17,10 +17,10 @@ import { nowIso } from '../db/db.js';
 import type { Documents } from './documents.js';
 import type { DocText, PageText } from './doctext.js';
 import { saveText } from './doctext.js';
-import { suggest, bestPilot, type Suggestions } from './suggest.js';
+import { suggest, bestPilot, bestItem, linesOf, type Suggestions } from './suggest.js';
 import { createRecord, previewExpiry, RecordError } from './records.js';
 import { safeName } from '../storage/types.js';
-import { unpackText, type BatchFiles } from './backscan.js';
+import { unpackText, pageOrder, parseDuplex, type BatchFiles } from './backscan.js';
 
 export class BackscanError extends Error { statusCode = 400; }
 
@@ -86,7 +86,7 @@ export function partText(db: DB, key: Buffer, batchId: number, pages: number[]):
  *  sectionId: the section its section sheet put it in. Items kept in that section are tried first; an item from
  *  another section is only a hint (never picked for you), since picking it would file the paper outside the section
  *  it was sorted into. */
-export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: number[], pilotId: number | null, today: string, sectionId: number | null = null): Suggestions & { sectionId: number | null; otherSection?: boolean; pilot: { id: number; name: string } | null } {
+export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: number[], pilotId: number | null, today: string, sectionId: number | null = null): Suggestions & { sectionId: number | null; otherSection?: boolean; sectionByName?: boolean; pilot: { id: number; name: string } | null } {
   type Row = { id: number; name: string; section_id: number };
   const text = partText(db, key, batchId, pages);
   const pilot = pilotId == null ? bestPilot(text, db.prepare("SELECT id, name FROM pilots WHERE status = 'active'").all() as { id: number; name: string }[]) : null;
@@ -111,16 +111,83 @@ export function suggestionsFor(db: DB, key: Buffer, batchId: number, pages: numb
     const item = { ...s.item, ...(pool.archived ? { noLongerRequired: true } : {}), ...(pool.other ? { sure: false } : {}) };
     return { ...s, item, sectionId: pool.rows.find((i) => i.id === s.item!.id)!.section_id, ...(pool.other ? { otherSection: true } : {}), pilot };
   }
-  return { ...(first ?? suggest(text, [], today)), item: null, sectionId: null, pilot };
+  // No item looks like it. With no section sheet either, a section whose own name is printed on it as a heading
+  // ("DANGEROUS GOODS" on a certificate) is suggested, so paper scanned with no sheets still lands near its place.
+  let byName: number | null = null;
+  if (sectionId == null) byName = sectionByName(db, text);
+  return { ...(first ?? suggest(text, [], today)), item: null, sectionId: byName, ...(byName != null ? { sectionByName: true } : {}), pilot };
+}
+
+/** The binder section whose name is printed on the document as a heading would be, when exactly one is. */
+export function sectionByName(db: DB, text: DocText): number | null {
+  const hit = bestItem(text, db.prepare('SELECT id, name FROM sections').all() as { id: number; name: string }[]);
+  return hit?.sure ? hit.id : null;
+}
+
+/** How many lines from the top of a page a heading is looked for in. */
+const HEADING_LINES = 6;
+const PAGE_OF = /\bpage\s*(\d{1,3})\s*(?:of|de|sur|\/)\s*(\d{1,3})\b/i;
+
+/** Pages where a new document seems to start, for a stack scanned with no separator sheets, each with the reason in
+ *  plain words: a heading that reads like a training item or a binder section, "page 1 of 3", a different pilot's
+ *  name from the page before, or paper of a different size. Only a hint, shown to be accepted or not: nothing is
+ *  split by it. A page that says "page 2 of 3" (or later) is never one. */
+export function likelyStarts(db: DB, key: Buffer, batchId: number): { n: number; why: string }[] {
+  const batch = db.prepare('SELECT pages AS total, duplex FROM backscan_batches WHERE id = ?').get(batchId) as { total: number | null; duplex: string | null } | undefined;
+  if (!batch) return [];
+  const rows = db.prepare('SELECT n, kind, text_enc FROM backscan_pages WHERE batch_id = ? ORDER BY n').all(batchId) as { n: number; kind: string; text_enc: string | null }[];
+  const byN = new Map(rows.map((r) => [r.n, r]));
+  const total = Math.max(batch.total ?? 0, rows.length ? rows[rows.length - 1].n : 0);
+  const names = [
+    ...(db.prepare('SELECT id, name FROM training_items WHERE active = 1').all() as { id: number; name: string }[]),
+    ...(db.prepare('SELECT -id AS id, name FROM sections').all() as { id: number; name: string }[]),
+  ];
+  const pilots = db.prepare("SELECT id, name FROM pilots WHERE status = 'active'").all() as { id: number; name: string }[];
+  const out: { n: number; why: string }[] = [];
+  type Prev = { w: number; h: number; pilotId: number | null; heading: number | null };
+  let prev = null as Prev | null;
+  let first = true;
+  for (const n of pageOrder(total, parseDuplex(batch.duplex))) {
+    const r = byN.get(n);
+    if (!r) continue;
+    if (SEPARATORS.has(r.kind)) { prev = null; first = true; continue; } // the page after a sheet starts one anyway
+    if (r.kind !== 'content' || !r.text_enc) continue;
+    const t = unpackText(key, r.text_enc);
+    const lines = linesOf({ pages: [t], confidence: null });
+    const pilot = bestPilot({ pages: [t], confidence: null }, pilots);
+    const pageOf = PAGE_OF.exec(lines.join(' '));
+    let why: string | null = null;
+    let heading: number | null = null;
+    if (pageOf && +pageOf[1] > 1 && +pageOf[1] <= +pageOf[2]) why = null; // a later page of something
+    else {
+      if (pageOf && +pageOf[1] === 1 && +pageOf[2] > 1) why = `It says “page 1 of ${+pageOf[2]}”`;
+      if (!why) {
+        // The top of the page only, each line as a word of its own, so the name must read as a heading there.
+        const top = { ...t, words: lines.slice(0, HEADING_LINES).map((line, i) => ({ t: line, x: 0, y: 10_000 - i * 20, w: 100, h: 10 })) } as PageText;
+        const hit = bestItem({ pages: [top], confidence: null }, names);
+        heading = hit?.sure ? hit.id : null;
+        // The same heading as the page before is a form that prints its name on every page, not a new document.
+        if (hit?.sure && heading !== prev?.heading) why = `Its heading reads “${hit.name}”`;
+      }
+      if (!why && pilot && prev?.pilotId != null && pilot.id !== prev.pilotId) why = `A different name is on it: ${pilot.name}`;
+      if (!why && prev && (Math.abs(t.w - prev.w) > 20 || Math.abs(t.h - prev.h) > 20)) why = 'The paper is a different size from the page before';
+    }
+    if (why && !first) out.push({ n, why });
+    first = false;
+    prev = { w: t.w, h: t.h, pilotId: pilot?.id ?? prev?.pilotId ?? null, heading: heading ?? (pageOf && +pageOf[1] > 1 ? prev?.heading ?? null : null) };
+  }
+  return out;
 }
 
 // The scan is loaded once and kept for a little while, since documents are usually filed one after another.
-let cached: { id: number; doc: PDFDocument; at: number } | null = null;
+// Kept by the file's own fingerprint as well as the scan's number: a scan thrown away and another uploaded straight
+// after can get the same number, and must never be given the first one's pages.
+let cached: { id: number; sha: string; doc: PDFDocument; at: number } | null = null;
 async function scanPdf(files: BatchFiles, id: number, sha: string): Promise<PDFDocument> {
-  if (cached?.id === id) { cached.at = Date.now(); return cached.doc; }
+  if (cached?.id === id && cached.sha === sha) { cached.at = Date.now(); return cached.doc; }
   cached = null;
   const doc = await PDFDocument.load(files.read(id, sha), { updateMetadata: false });
-  cached = { id, doc, at: Date.now() };
+  cached = { id, sha, doc, at: Date.now() };
   const t = setInterval(() => { if (!cached || Date.now() - cached.at > 120_000) { if (cached?.id === id) cached = null; clearInterval(t); } }, 30_000);
   t.unref();
   return doc;
