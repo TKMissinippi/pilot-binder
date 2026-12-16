@@ -94,6 +94,11 @@ export const RULES: Rule[] = [
       { value: 'fleet', label: 'Pilots on their aircraft', says: 'Can book and change training for pilots on their aircraft. Never medicals or other personal items.' },
       { value: 'all', label: 'Anyone', says: 'Can book and change training for any pilot.' }],
     roles: { admin: fixed('all', ADMIN_WHY), chief_pilot: { def: 'all', choices: ['none', 'all'] }, training_captain: { def: 'fleet', choices: ['none', 'fleet'] }, pilot: fixed('none', 'Fixed. Pilots see the training they are booked on in the PTR app.'), auditor: fixed('none', 'Fixed. An auditor only reads.') } },
+  { key: 'rotations', area: 'Running the binder', label: "Pilots' schedule (Rotations)",
+    options: [
+      { value: 'no', label: 'No', says: 'Has no Rotations page. As a pilot, still sees the published schedule in the PTR app.' },
+      { value: 'yes', label: 'Yes', says: "Can open Rotations: build and publish the pilots' schedule, and see the flights booked for it." }],
+    roles: { admin: fixed('yes', ADMIN_WHY), chief_pilot: { def: 'yes', choices: ['no', 'yes'] }, training_captain: fixed('no', 'Fixed. Pilots see the published schedule in the PTR app.'), pilot: fixed('no', 'Fixed. Pilots see the published schedule in the PTR app.'), auditor: fixed('no', 'Fixed. An auditor only reads.') } },
   { key: 'manage', area: 'Running the binder', label: 'Training setup',
     options: [
       { value: 'no', label: 'Admin only', says: 'Cannot change tags, training rules or reminders.' },

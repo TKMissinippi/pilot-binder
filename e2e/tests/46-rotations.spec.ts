@@ -1,7 +1,7 @@
 // Rotations: import a month's pilots' schedule (made-up names), see the medevac captains' flights to book, note a
 // booked flight that lands too late, fix it, and see the schedule grid. Admins only.
 import ExcelJS from 'exceljs';
-import { test, expect, ADMIN, CHIEF, pageAs, today, uniq } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotEmail, signIn, today, uniq } from '../lib';
 
 /** A schedule laid out like the office's: title, weekday letters, dates, bold group rows, a code per day. */
 async function schedule(month: string, rows: (string | [string, number, number, string])[]) {
@@ -345,9 +345,43 @@ test('draft of a month: type codes like in Excel, move, fill, paste, swap, undo;
   expect(errors).toEqual([]);
 });
 
-test('a chief pilot has no Rotations page', async ({ browser }) => {
+test('who sees it: the chief pilot has Rotations, a training captain does not, a pilot sees only the published schedule', async ({ browser }) => {
   const { page, api } = await pageAs(browser, CHIEF);
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Rotations' }).or(page.getByRole('button', { name: 'Rotations' }))).toHaveCount(0);
-  expect((await api.call('GET', '/rotations')).status).toBe(403);
+  await page.getByRole('link', { name: 'Rotations' }).or(page.getByRole('button', { name: 'Rotations' })).first().click();
+  await expect(page.getByRole('heading', { name: 'Rotations' })).toBeVisible();
+  expect((await api.call('GET', '/rotations')).status).toBe(200);
+  expect((await (await signIn(TC)).call('GET', '/rotations')).status).toBe(403);
+
+  // A month with a demo pilot on it, a flight booked, and a draft that is not published.
+  const admin = await signIn(ADMIN);
+  const month = today(700).slice(0, 7);
+  const X = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const a = await pageAs(browser, ADMIN);
+  await a.page.goto('/rotations');
+  await a.page.getByTestId('rot-import').click();
+  await a.page.getByTestId('rot-file').setInputFiles({ name: 'schedule.xlsx', mimeType: X, buffer: await schedule(month, ['CAPTAINS (B-200 Medevac)', ['Casey Nakamura', 6, 18, 'JR3']]) });
+  await a.page.getByTestId('rot-apply').click();
+  await expect(a.page.getByText(/Imported .*: 1 people/)).toBeVisible();
+  const me = (await admin.get(`/rotations?month=${month}`)).people.find((p: any) => p.name === 'Casey Nakamura');
+  await admin.patch(`/rotations/people/${me.id}`, { homeAirport: 'YYZ' });
+  await admin.put('/rotations/bookings', { personId: me.id, kind: 'in', day: `${month}-06`, status: 'booked', legs: [{ flight: 'AC 263', from: 'YYZ', to: 'YWG', date: `${month}-05`, departs: '08:00', arrives: '09:45' }] });
+  await admin.put('/rotations/draft', { month, changes: [{ personId: me.id, day: `${month}-25`, code: 'VAC' }] });
+
+  const pilot = await signIn(pilotEmail(6));
+  expect((await pilot.call('GET', '/rotations')).status).toBe(403);
+  const mine = await pilot.get(`/my/schedule?month=${month}`);
+  expect(mine.groups[0].people).toEqual([{ id: me.id, name: 'Casey Nakamura', me: true }]);
+  expect(mine.days).toHaveLength(13);
+  expect(JSON.stringify(mine)).not.toMatch(/AC 263|YYZ|VAC/);
+
+  // In the phone app: the schedule, their own days, nothing about flights.
+  const p = await pageAs(browser, pilotEmail(6));
+  await p.page.goto(`/pilot/schedule`);
+  await expect(p.page.getByTestId('schedule')).toBeVisible();
+  for (let i = 0; i < 30 && !(await p.page.getByText(new RegExp(`^\\w+ ${month.slice(0, 4)}$`)).first().innerText()).startsWith(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][Number(month.slice(5)) - 1]); i++) await p.page.getByRole('button', { name: 'Month after' }).click();
+  await expect(p.page.getByTestId('schedule-mine')).toContainText('JR3');
+  await expect(p.page.getByRole('cell', { name: /^Casey Nakamura, \w+ 6: JR3$/ })).toBeVisible();
+  await expect(p.page.getByTestId('schedule')).not.toContainText(/flight|✈/i);
+  expect(p.errors).toEqual([]);
 });

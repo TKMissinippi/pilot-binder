@@ -73,10 +73,15 @@ beforeAll(async () => {
 afterAll(async () => { useSearchFetch(fetch); await t.close(); });
 
 describe('rotations', () => {
-  it('is for admins only', async () => {
-    expect((await chief.get('/api/rotations')).status).toBe(403);
+  it('is for admins and the chief pilot (unless Access levels says no); pilots have no Rotations page', async () => {
     expect((await pilot.get('/api/rotations')).status).toBe(403);
     expect((await admin.get('/api/rotations')).status).toBe(200);
+    expect((await chief.get('/api/rotations')).status).toBe(200);
+    expect((await chief.get('/api/me')).body.can.rotations).toBe(true);
+    await admin.put('/api/access-levels/chief_pilot', { values: { rotations: 'no' } });
+    expect((await chief.get('/api/rotations')).status).toBe(403);
+    expect((await chief.get('/api/me')).body.can.rotations).toBe(false);
+    await admin.put('/api/access-levels/chief_pilot', { values: { rotations: 'yes' } });
   });
 
   it('reads the schedule: groups, people matched to PTR, codes, the key left out', async () => {
@@ -720,7 +725,7 @@ describe('changing the schedule: many days at once, looked at before saving', ()
     const s = await testApp();
     try {
       s.addUser('admin@x.ca', 'admin');
-      s.addUser('chief@x.ca', 'chief_pilot');
+      s.addUser('capt@x.ca', 'training_captain');
       const a = await s.login('admin@x.ca');
       const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 10, ['CAPTAINS (B-200 MEDEVAC)',
         ['Mo Mover', run(6, 18, 'JR3')], ['Sid Swapper', run(20, 24, 'YTH')]]), 's.xlsx');
@@ -755,7 +760,7 @@ describe('changing the schedule: many days at once, looked at before saving', ()
       expect((await a.put('/api/rotations/days/batch', { month: '2027-10', changes: [...changes, { personId: mo.id, day: '2027-10-25', code: 'NOPE' }] })).status).toBe(400);
       expect((await a.put('/api/rotations/days/batch', { month: '2027-10', changes: [{ personId: mo.id, day: '2028-03-01', code: 'JR3' }] })).status).toBe(400);
       expect((await a.put('/api/rotations/days/batch', { month: '2027-10', changes: [] })).status).toBe(400);
-      expect((await (await s.login('chief@x.ca')).put('/api/rotations/days/batch', { month: '2027-10', changes })).status).toBe(403);
+      expect((await (await s.login('capt@x.ca')).put('/api/rotations/days/batch', { month: '2027-10', changes })).status).toBe(403);
       expect((await month()).days).toEqual(before.days);
 
       const saved = await a.put('/api/rotations/days/batch', { month: '2027-10', changes });
@@ -777,7 +782,8 @@ describe('a draft of a month, and the training to plan', () => {
     const s = await testApp();
     try {
       s.addUser('admin@x.ca', 'admin');
-      s.addUser('chief@x.ca', 'chief_pilot');
+      s.addUser('capt@x.ca', 'training_captain');
+      const deePilot = s.addPilot('Dee Drafter', ['BE20']);
       const a = await s.login('admin@x.ca');
       const imp = async () => { const p = await a.upload('/api/rotations/import/preview', await sheet(2027, 11, ['CAPTAINS (B-200 MEDEVAC)', ['Dee Drafter', run(6, 18, 'JR3')]]), 's.xlsx'); return { p: p.body, r: (await a.post('/api/rotations/import/apply', { token: p.body.token, links: {} })).body }; };
       await imp();
@@ -789,11 +795,22 @@ describe('a draft of a month, and the training to plan', () => {
       const changes = [{ personId: dee.id, day: '2027-11-06', code: null }, { personId: dee.id, day: '2027-11-07', code: null }, { personId: dee.id, day: '2027-11-19', code: 'jr3' }, { personId: dee.id, day: '2027-11-20', code: 'JR3' }];
       expect((await a.put('/api/rotations/draft', { month: '2027-11', changes: [...changes, { personId: dee.id, day: '2027-12-01', code: 'JR3' }] })).body).toMatchObject({ ok: true, days: 4 });
       expect((await a.put('/api/rotations/draft', { month: '2027-11', changes: [{ personId: dee.id, day: '2027-11-21', code: 'NOPE' }] })).status).toBe(400);
-      expect((await (await s.login('chief@x.ca')).put('/api/rotations/draft', { month: '2027-11', changes })).status).toBe(403);
+      expect((await (await s.login('capt@x.ca')).put('/api/rotations/draft', { month: '2027-11', changes })).status).toBe(403);
       let b = await month();
       expect(b.draft.changes).toEqual([{ personId: dee.id, day: '2027-11-06', code: null }, { personId: dee.id, day: '2027-11-07', code: null }, { personId: dee.id, day: '2027-11-19', code: 'JR3' }, { personId: dee.id, day: '2027-11-20', code: 'JR3' }]);
       // Everything else still reads the published month.
       expect(b.rotations.find((r: any) => r.name === 'Dee Drafter')).toMatchObject({ start: '2027-11-06', end: '2027-11-18' });
+
+      // A pilot sees the published schedule and nothing else: no draft, no flights, no notes on people.
+      await a.patch(`/api/rotations/people/${dee.id}`, { pilotId: deePilot.pid, homeAirport: 'YYZ', tags: ['Window seat'] });
+      await a.put('/api/rotations/bookings', { personId: dee.id, kind: 'in', day: '2027-11-06', status: 'booked', legs: [{ flight: 'AC 263', from: 'YYZ', to: 'YWG', date: '2027-11-05', departs: '08:00', arrives: '09:45' }] });
+      const mine = await (await s.login('deedrafter@x.ca')).get('/api/my/schedule?month=2027-11');
+      expect(mine.status).toBe(200);
+      expect(mine.body.groups).toEqual([{ name: 'CAPTAINS (B-200 MEDEVAC)', people: [{ id: dee.id, name: 'Dee Drafter', me: true }] }]);
+      expect(mine.body.days.map((d: any) => d.day)).toEqual(Array.from({ length: 13 }, (_, i) => `2027-11-${String(i + 6).padStart(2, '0')}`));
+      expect(mine.body.codes.map((c: any) => c.code)).toEqual(['JR3']);
+      expect(JSON.stringify(mine.body)).not.toMatch(/AC 263|YYZ|Window seat|draft/);
+      expect((await (await s.login('deedrafter@x.ca')).get('/api/rotations?month=2027-11')).status).toBe(403);
 
       // Discarded: gone, and the month is as it was.
       expect((await a.del('/api/rotations/draft?month=2027-11')).body).toMatchObject({ days: 4 });

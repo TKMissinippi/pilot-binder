@@ -266,3 +266,21 @@ details.group[open] > summary::after { content: 'Hide ⌄'; }
 .booked[open] > summary .chev { transform: rotate(90deg); }
 .booked-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; padding: 0 14px 14px; font-size: 14px; }
 .booked-facts dt { color: var(--muted); } .booked-facts dd { margin: 0; }
+
+/* Schedule: the published pilots' schedule, read only (screens/Schedule.tsx). */
+.sched-month { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.sched-month b { min-width: 150px; text-align: center; }
+.sched-month .icon-btn:disabled { color: var(--line); }
+.sched-run { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.sched-code { display: inline-block; min-width: 38px; padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; text-align: center; border: 1px solid rgba(0,0,0,.12); }
+.sched-wrap { overflow-x: auto; margin: 0 -16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--card); -webkit-overflow-scrolling: touch; }
+.sched-grid { border-collapse: separate; border-spacing: 0; font-size: 10px; }
+.sched-grid thead th { padding: 4px 0; min-width: 30px; font-weight: 600; color: var(--muted); background: var(--card); font-size: 11px; }
+.sched-grid thead th.today { color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); border-radius: 4px; }
+.sched-grid td { min-width: 30px; height: 32px; text-align: center; font-weight: 700; border-right: 1px solid rgba(255,255,255,.5); border-bottom: 1px solid var(--bg); }
+.sched-grid .sched-name { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; padding: 0 8px 0 16px; white-space: nowrap; font-size: 13px; font-weight: 500; max-width: 132px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--line); }
+.sched-grid tr.me .sched-name { background: #EAF1FF; font-weight: 700; color: var(--accent); }
+.sched-grid tr.sched-group th { text-align: left; background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 700; padding: 0; height: 24px; }
+.sched-grid tr.sched-group th span { position: sticky; left: 16px; text-transform: uppercase; letter-spacing: .03em; }
+.sched-key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.sched-key > span { display: inline-flex; align-items: center; gap: 6px; }

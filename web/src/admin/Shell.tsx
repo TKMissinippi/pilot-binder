@@ -60,7 +60,7 @@ const ALL: Screen[] = [
   { path: '/reports', label: 'Expiry reports', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Expiry reports' },
   { path: '/currency', label: 'Crew currency', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Crew currency' },
   { path: '/reports/items', label: 'Check items', roles: ['admin', 'chief_pilot', 'training_captain', 'auditor'], hub: '/reports', tab: 'Check items' },
-  { path: '/rotations', label: 'Rotations', roles: ADMIN },
+  { path: '/rotations', label: 'Rotations', roles: ['admin', 'chief_pilot'] }, // and only if Access levels allows (me.can.rotations)
   { path: '/courses', label: 'Online courses', roles: ADMIN },
   { path: '/reading', label: 'Document library', roles: ['admin', 'chief_pilot', 'auditor'] },
   // Shown in the menu only while something is asked of them, or they have manuals to read (see `mine` below).
@@ -93,7 +93,7 @@ const TOOLS_PATH = '/admin-tools';
 
 export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const path = usePath().split('?')[0];
-  const screens = ALL.filter((n) => n.roles.includes(me.role));
+  const screens = ALL.filter((n) => n.roles.includes(me.role) && (n.path !== '/rotations' || me.can.rotations));
   const tools = screens.filter((n) => n.group);
   // My reading: what this person must read and sign, and manuals; Required reading: overdue signatures (office).
   const [mine, setMine] = useState<{ toSign: number; any: boolean }>({ toSign: 0, any: false });

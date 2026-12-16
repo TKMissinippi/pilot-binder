@@ -28,6 +28,8 @@ beforeAll(async () => {
   chiefId = t.addUser('chief@x.ca', 'chief_pilot');
   admin = await t.login('admin@x.ca');
   chief = await t.login('chief@x.ca');
+  // Here the chief pilot stands for someone who cannot open Rotations (Access levels: Pilots' schedule, No).
+  await admin.put('/api/access-levels/chief_pilot', { values: { rotations: 'no' } });
   // January by hand, with one captain on a JR3 rotation from the 10th to the 22nd, flying from Toronto.
   for (const month of ['2027-01', '2027-02']) expect((await admin.post('/api/rotations/months', { month })).status).toBe(200);
   const p = await admin.post('/api/rotations/months/2027-01/people', { name: 'Morgan Lefebvre', group: 'CAPTAINS (B-200 Medevac)' });

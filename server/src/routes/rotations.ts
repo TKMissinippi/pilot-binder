@@ -1,8 +1,9 @@
 // Rotations (lib/rotations.ts): the pilots' schedule month by month, and the flights the office books for each
-// rotation. Admins only.
+// rotation. Admins, and the chief pilot unless Access levels says no; pilots read the published schedule only.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, realDate } from './util.js';
+import { requireActor } from '../app.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
@@ -61,6 +62,27 @@ export async function rotationRoutes(app: FastifyInstance) {
       staff: db.prepare(`SELECT id, name, email FROM users WHERE status = 'active' AND (role <> 'pilot' OR id IN (SELECT user_id FROM user_roles)) ORDER BY name`).all(),
       reminded: remindedPeople(db, s).map((u) => ({ id: u.id, name: u.name })),
     };
+  });
+
+  /** The published schedule, for the pilots in the PTR app: who is on what, each day. Nothing else: no flights, no
+   *  notes on people, no draft. A pilot sees every row, as on the sheet the office used to send round. */
+  app.get('/my/schedule', async (req) => {
+    const a = requireActor(req);
+    if (a.pilotId == null && !app.ctx.policy.can(a, 'rotations.manage')) throw new HttpError(403, 'The schedule is for pilots.');
+    const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(req.query);
+    const months = (db.prepare('SELECT month FROM roster_months ORDER BY month').all() as { month: string }[]).map((r) => r.month);
+    const now = today();
+    const month = q.month ?? (months.includes(now.slice(0, 7)) ? now.slice(0, 7) : months.filter((m) => m > now.slice(0, 7))[0] ?? months.at(-1) ?? now.slice(0, 7));
+    const row = db.prepare('SELECT groups FROM roster_months WHERE month = ?').get(month) as { groups: string } | undefined;
+    if (!row) return { month, months, today: now, groups: [], days: [], codes: [] };
+    const first = `${month}-01`; const last = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
+    const people = new Map(loadPeople(db).map((p) => [p.id, p]));
+    const groups = (JSON.parse(row.groups) as { name: string; people: number[] }[]).map((g) => ({
+      name: g.name, people: g.people.filter((id) => people.has(id)).map((id) => ({ id, name: people.get(id)!.name, me: a.pilotId != null && people.get(id)!.pilotId === a.pilotId })),
+    })).filter((g) => g.people.length);
+    const days = db.prepare('SELECT person_id AS personId, day, code FROM roster_days WHERE day BETWEEN ? AND ?').all(first, last) as { personId: number; day: string; code: string }[];
+    const used = new Set(days.map((d) => d.code));
+    return { month, months, today: now, groups, days, codes: getRotationSettings(db).codes.filter((c) => used.has(c.code)).map((c) => ({ code: c.code, label: c.label, color: c.color, kind: c.kind })) };
   });
 
   // ----- import -----
