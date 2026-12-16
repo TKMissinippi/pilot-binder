@@ -1,5 +1,6 @@
 // Required reading on the phone: what the pilot must read and sign, manuals to open any time, and what they signed.
 // The reader itself is shared with the office app (web/src/reading/Reader.tsx).
+import { useState } from 'react';
 import { navigate } from '../router';
 import { Header, fmt, dueText, fmtDay } from '../ui';
 
@@ -7,6 +8,37 @@ export interface MyReading {
   toSign: { docId: number; revisionId: number; title: string; rev: string; note: string | null; pages: number; dueOn: string; daysLeft: number; overdue: boolean; seen: number }[];
   library: { docId: number; revisionId: number; title: string; rev: string; pages: number; category?: string | null }[];
   signed: { docId: number; revisionId: number; title: string; rev: string; pages: number; signedAt: string; canOpen: boolean }[];
+  /** The memo board: memos meant for this person, current (published) or past (archived), newest first. */
+  memos?: { docId: number; revisionId: number; title: string; rev: string; pages: number; publishedAt: string | null; current: boolean; state: 'sign' | 'signed' | 'read' }[];
+}
+
+const MEMO_BADGE = { sign: { cls: 't-warn', text: 'To sign' }, signed: { cls: 't-ok', text: '✓ Signed' }, read: { cls: 't-grey', text: 'Read only' } } as const;
+
+/** Memos for this person: Current (still in force) and Past (archived by the office), tap to read. */
+export function MemoBoard({ memos }: { memos: NonNullable<MyReading['memos']> }) {
+  const [past, setPast] = useState(false);
+  const shown = memos.filter((m) => m.current !== past);
+  const counts = { current: memos.filter((m) => m.current).length, past: memos.filter((m) => !m.current).length };
+  return (
+    <section className="group" data-testid="memo-board">
+      <h2>Memos</h2>
+      <div className="seg" role="group" aria-label="Current or past memos" style={{ marginBottom: 8 }}>
+        <button aria-pressed={!past} onClick={() => setPast(false)} data-testid="memos-current">Current ({counts.current})</button>
+        <button aria-pressed={past} onClick={() => setPast(true)} data-testid="memos-past">Past ({counts.past})</button>
+      </div>
+      {!shown.length ? <p className="muted small">{past ? 'No past memos.' : 'No current memos.'}</p> : (
+        <ul className="list">
+          {shown.map((m) => (
+            <li key={m.revisionId}><button className="list-row" onClick={() => navigate(`/read/${m.revisionId}`)}>
+              <span className="grow"><span className="row-title">{m.title}</span><span className="row-sub">{m.rev}{m.publishedAt ? ` · ${fmtDay(m.publishedAt)}` : ''}</span></span>
+              <span className={`badge ${MEMO_BADGE[m.state].cls}`}>{MEMO_BADGE[m.state].text}</span>
+              <span className="chev" aria-hidden="true">›</span>
+            </button></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 /** The "Documents to read" list, on the Status screen and at the top of the Library. */
@@ -35,18 +67,21 @@ export function ToRead({ list, title = 'Documents to read' }: { list: MyReading[
 }
 
 export function ReadingScreen({ reading }: { reading: MyReading | null }) {
+  // Memos have their own board above; the rest of the library is listed here.
+  const docs = reading ? reading.library.filter((d) => d.category !== 'Memo' || !reading.memos) : [];
   return (
     <div className="screen">
       <Header title="Library" />
       {!reading ? <div className="loading"><span className="spinner" /> Loading…</div> : (
         <>
           {reading.toSign.length ? <ToRead list={reading.toSign} title="To read and sign" /> : <div className="flash ok">Nothing to sign. You are up to date.</div>}
+          {reading.memos && reading.memos.length > 0 && <MemoBoard memos={reading.memos} />}
           <section className="group">
             <h2>Documents</h2>
             <p className="group-note">Open any time. Nothing to sign.</p>
-            {!reading.library.length ? <p className="muted small">None yet.</p> : (
+            {!docs.length ? <p className="muted small">None yet.</p> : (
               <ul className="list">
-                {reading.library.map((d) => (
+                {docs.map((d) => (
                   <li key={d.revisionId}><button className="list-row" onClick={() => navigate(`/read/${d.revisionId}`)}>
                     <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.category ? `${d.category} · ` : ''}{d.rev} · {d.pages} page{d.pages === 1 ? '' : 's'}</span></span><span className="chev" aria-hidden="true">›</span>
                   </button></li>

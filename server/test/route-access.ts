@@ -107,6 +107,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/rotations/months/:month/people',
     'DELETE /api/rotations/months/:month/people/:id',
     'PUT /api/rotations/fly-in',
+    'PUT /api/rotations/group-audience',
     'POST /api/rotations/reminders/run',
     'GET /api/rotations/onboard',
     'POST /api/rotations/onboard',

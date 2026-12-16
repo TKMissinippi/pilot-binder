@@ -10,6 +10,7 @@ import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
 import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, hours, googleFlights, inkOn, RULE, codeGroups, Tags, BADGE, tasksOf } from './rotationShared';
 import type { Kind, RuleSet, Code, RestRule, Settings, Reminders, Finding, Rest, Leg, Booking, State, Check, Rotation, Person, Data, Task } from './rotationShared';
 import { SchedulePlanner } from './RotationEditor';
+import type { TagInfo } from '../types';
 
 export function Rotations() {
   const [month, setMonth] = useState<string | null>(null);
@@ -18,7 +19,7 @@ export function Rotations() {
   const [focus, setFocus] = useState<{ personId: number; day: string } | null>(null);
   const [filter, setFilter] = useState<'todo' | 'booked' | 'all'>('todo');
   const [open, setOpen] = useState<Task | null>(null);
-  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | 'flyin' | 'addperson' | 'onboard' | null>(null);
+  const [modal, setModal] = useState<'import' | 'settings' | 'itinerary' | 'flyin' | 'audience' | 'addperson' | 'onboard' | null>(null);
   const [personOpen, setPersonOpen] = useState<Person | null>(null);
   const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -65,6 +66,7 @@ export function Rotations() {
           <button className="btn" onClick={() => setModal('settings')} data-testid="rot-settings">Settings</button>
           {data.sheet && <button className="btn" onClick={printSchedule} data-testid="rot-print">Print</button>}
           {data.sheet && <button className="btn" onClick={() => setModal('flyin')} data-testid="rot-flyin">Crew travel</button>}
+          {data.sheet && <button className="btn" onClick={() => setModal('audience')} data-testid="rot-audience">Who sees it</button>}
           {data.sheet && notInPtr > 0 && <button className="btn" onClick={() => setModal('onboard')} data-testid="rot-onboard">Add to PTR as pilots ({notInPtr})</button>}
           {data.months.length > 0 && <button className="btn" onClick={() => setModal('itinerary')} data-testid="rot-itinerary">Upload itinerary</button>}
           <button className="btn" onClick={() => setModal('import')} data-testid="rot-import">Import schedule</button>
@@ -159,6 +161,7 @@ export function Rotations() {
       {modal === 'import' && <ImportForm onClose={() => setModal(null)} onDone={(msg, mo) => { setMonth(mo); done(msg); }} />}
       {modal === 'itinerary' && <ItineraryForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'flyin' && <FlyInForm data={data} onClose={() => setModal(null)} onSaved={done} />}
+      {modal === 'audience' && <AudienceForm data={data} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'addperson' && <AddPersonForm data={data} onClose={() => setModal(null)} onSaved={editing ? () => { setModal(null); d.reload(); } : done} />}
       {modal === 'onboard' && <OnboardForm month={data.month} onClose={() => setModal(null)} onSaved={done} />}
       {modal === 'settings' && <SettingsForm data={data} onClose={() => setModal(null)} onSaved={done} />}
@@ -791,6 +794,41 @@ function FlyInForm({ data, onClose, onSaved }: { data: Data; onClose: () => void
           </section>
         ))}
         <div className="row"><button className="btn primary" disabled={busy} onClick={save} data-testid="rot-fly-save">Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Who sees each group of the published schedule in the PTR app: everyone, or only people with the jobs or aircraft
+ *  picked (Taiyo, 16 Dec). People on a group always see it, and the office always sees everything. */
+function AudienceForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
+  const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  const groups = (data.sheet?.groups ?? []).filter((g) => g.name && g.people.length);
+  const [pick, setPick] = useState<Record<string, number[]>>(() => Object.fromEntries(groups.map((g) => [g.name, data.settings.groupTags?.[g.name.toLowerCase()] ?? []])));
+  const { busy, err, run } = useAction();
+  if (!tags.data) return <Modal title="Who sees the schedule" onClose={onClose}><Loading error={tags.error} /></Modal>;
+  const order = ['Job', 'Aircraft', 'Position'];
+  const choices = tags.data.filter((t) => order.includes(t.category ?? '') || (t.kind === 'combined' && !t.category))
+    .sort((a, b) => order.indexOf(a.category ?? 'Position') - order.indexOf(b.category ?? 'Position') || a.name.localeCompare(b.name));
+  const toggle = (g: string, id: number) => setPick((x) => ({ ...x, [g]: x[g].includes(id) ? x[g].filter((y) => y !== id) : [...x[g], id] }));
+  async function save() {
+    const r = await run(() => api.put('/rotations/group-audience', { groups: groups.map((g) => ({ name: g.name, tags: pick[g.name] ?? [] })) }));
+    if (r) onSaved('Saved who sees each group of the schedule.');
+  }
+  return (
+    <Modal title="Who sees the schedule" onClose={onClose} wide>
+      <div className="col">
+        {err && <div className="flash err">{err}</div>}
+        <span className="small muted">For each group, pick who sees it in the PTR app. Nothing picked: everyone sees it. People on a group always see their own group, and the office sees everything.</span>
+        {groups.map((g) => (
+          <section key={g.name} className="rot-crew" data-testid="rot-audience-group">
+            <div className="rot-crew-head"><b>{g.name}</b><span className="small muted">{(pick[g.name] ?? []).length ? `Only ${choices.filter((t) => pick[g.name].includes(t.id)).map((t) => t.name).join(', ')}` : 'Everyone'}</span></div>
+            <div className="chips">
+              {choices.map((t) => <button type="button" key={t.id} className={`chip ${(pick[g.name] ?? []).includes(t.id) ? 'on' : ''}`} aria-pressed={(pick[g.name] ?? []).includes(t.id)} onClick={() => toggle(g.name, t.id)}>{t.name}</button>)}
+            </div>
+          </section>
+        ))}
+        <div className="row"><button className="btn primary" disabled={busy} onClick={save} data-testid="rot-audience-save">Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
       </div>
     </Modal>
   );

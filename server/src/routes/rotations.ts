@@ -7,14 +7,14 @@ import { requireActor } from '../app.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
-  loadRotations, matchPilot, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
+  loadRotations, matchPilot, seesGroup, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
 import { auditRest } from '../lib/rotationRest.js';
 import { dropDraft, dropDraftOf, loadDraft, saveDraft } from '../lib/rotationDraft.js';
 import { trainingToPlan } from '../lib/rotationTraining.js';
 import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
 import { POSITION_TAGS } from '../lib/sections.js';
-import { tagsForPositions, seedTags } from '../lib/tags.js';
+import { tagsForPositions, seedTags, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 import { folderName, setPilotTags } from '../lib/pilots.js';
 import { applySync } from '../lib/assignment.js';
 import { nowIso } from '../db/db.js';
@@ -82,12 +82,18 @@ export async function rotationRoutes(app: FastifyInstance) {
     if (!row) return { month, months, today: now, groups: [], days: [], codes: [] };
     const first = `${month}-01`; const last = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
     const people = new Map(loadPeople(db).map((p) => [p.id, p]));
+    // The office sees every group; everyone else the groups aimed at their jobs and aircraft, and any they are on.
+    const settings = getRotationSettings(db);
+    const office = app.ctx.policy.can(a, 'rotations.manage');
+    const myTags = a.pilotId != null ? pilotEffectiveTags(db, a.pilotId, loadTagGraph(db)) : new Set<number>();
     const groups = (JSON.parse(row.groups) as { name: string; people: number[] }[]).map((g) => ({
       name: g.name, people: g.people.filter((id) => people.has(id)).map((id) => ({ id, name: people.get(id)!.name, me: a.pilotId != null && people.get(id)!.pilotId === a.pilotId })),
-    })).filter((g) => g.people.length);
-    const days = db.prepare('SELECT person_id AS personId, day, code FROM roster_days WHERE day BETWEEN ? AND ?').all(first, last) as { personId: number; day: string; code: string }[];
+    })).filter((g) => g.people.length && (office || seesGroup(settings, g.name, g.people.some((p) => p.me), myTags)));
+    const shown = new Set(groups.flatMap((g) => g.people.map((p) => p.id)));
+    const days = (db.prepare('SELECT person_id AS personId, day, code FROM roster_days WHERE day BETWEEN ? AND ?').all(first, last) as { personId: number; day: string; code: string }[])
+      .filter((d) => shown.has(d.personId));
     const used = new Set(days.map((d) => d.code));
-    return { month, months, today: now, groups, days, codes: getRotationSettings(db).codes.filter((c) => used.has(c.code)).map((c) => ({ code: c.code, label: c.label, color: c.color, kind: c.kind })) };
+    return { month, months, today: now, groups, days, codes: settings.codes.filter((c) => used.has(c.code)).map((c) => ({ code: c.code, label: c.label, color: c.color, kind: c.kind })) };
   });
 
   // ----- import -----
@@ -438,10 +444,28 @@ export async function rotationRoutes(app: FastifyInstance) {
     return r;
   });
 
+  /** Who sees each group in the PTR app: [{ name, tags }], merged into the settings (groups not sent keep theirs). */
+  app.put('/rotations/group-audience', async (req) => {
+    g.allow(req, 'rotations.manage');
+    const b = z.object({ groups: z.array(z.object({ name: z.string().trim().max(120), tags: z.array(z.number().int().positive()).max(40) })).max(40) }).parse(req.body);
+    const known = new Set((db.prepare('SELECT id FROM tags').all() as { id: number }[]).map((t) => t.id));
+    const s = getRotationSettings(db);
+    const groupTags = { ...s.groupTags };
+    for (const x of b.groups) {
+      const tags = [...new Set(x.tags.filter((t) => known.has(t)))];
+      if (tags.length) groupTags[x.name.toLowerCase()] = tags; else delete groupTags[x.name.toLowerCase()];
+    }
+    saveRotationSettings(db, { ...s, groupTags });
+    g.log(req, 'rotations.group_audience_changed', 'settings', 'rotations', { before: s.groupTags, after: groupTags });
+    return { groupTags };
+  });
+
   app.put('/rotations/settings', async (req) => {
     g.allow(req, 'rotations.manage');
     const before = getRotationSettings(db);
-    const next = saveRotationSettings(db, RotationSettingsSchema.parse(req.body));
+    // Who sees each group is set on its own (PUT /rotations/group-audience): kept when the settings form leaves it out.
+    const body = req.body as { groupTags?: unknown } | null;
+    const next = saveRotationSettings(db, { ...RotationSettingsSchema.parse(req.body), ...(body && body.groupTags !== undefined ? {} : { groupTags: before.groupTags }) });
     g.log(req, 'rotations.settings_changed', 'settings', 'rotations', { before, after: next });
     return next;
   });

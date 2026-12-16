@@ -213,17 +213,43 @@ export function myReading(db: DB, userId: number, onDate = today()) {
     JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id
     WHERE a.user_id = ? AND a.signed_at IS NOT NULL ORDER BY a.signed_at DESC`).all(userId) as { doc_id: number; revision_id: number; signed_at: string; title: string; status: string; rev: string; pages: number }[])
     .map((s) => ({ docId: s.doc_id, revisionId: s.revision_id, title: s.title, rev: s.rev, pages: s.pages, signedAt: s.signed_at, canOpen: s.status === 'published' }));
-  return { toSign, library, signed };
+  // The memo board: every memo meant for this person (or once asked of them), current while published and past once
+  // archived, newest first. Past memos stay readable here, unlike archived manuals, which are replaced, not history.
+  const asked = new Set((db.prepare('SELECT DISTINCT doc_id FROM reading_assignments WHERE user_id = ?').all(userId) as { doc_id: number }[]).map((r) => r.doc_id));
+  const memos = (db.prepare("SELECT * FROM reading_docs WHERE category = 'Memo' AND status IN ('published','archived')").all() as DocRow[])
+    .filter((d) => asked.has(d.id) || (me && inAudience(me, parseAudience(d.audience))))
+    .map((d) => {
+      const r = currentRevision(db, d.id);
+      if (!r) return null;
+      const state: 'sign' | 'signed' | 'read' = toSign.some((x) => x.docId === d.id) && d.status === 'published' ? 'sign'
+        : db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND doc_id = ? AND signed_at IS NOT NULL').get(userId, d.id) ? 'signed' : 'read';
+      // A memo for signing that this person was never asked to sign (they joined after it was archived) is read only.
+      return { docId: d.id, revisionId: r.id, title: d.title, rev: r.rev, pages: r.pages, publishedAt: r.published_at, current: d.status === 'published', state };
+    })
+    .filter((x): x is NonNullable<typeof x> => !!x)
+    .sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? '') || b.docId - a.docId);
+  return { toSign, library, signed, memos };
+}
+
+/** Whether a memo (published or archived) is on this person's memo board: meant for them, or once asked of them. */
+export function onMemoBoard(db: DB, userId: number, doc: { id: number; category: string | null; status: string; audience: string }): boolean {
+  if (doc.category !== 'Memo' || (doc.status !== 'published' && doc.status !== 'archived')) return false;
+  if (db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND doc_id = ? LIMIT 1').get(userId, doc.id)) return true;
+  const me = people(db).find((p) => p.id === userId);
+  return !!me && inAudience(me, parseAudience(doc.audience));
 }
 
 /** Whether this person may open this revision's pages, and how: to read and sign it, to read it (reference, or a
  *  document they signed and that is still published), or not at all. Staff who manage reading preview anything. */
 export function accessTo(db: DB, userId: number, revisionId: number, staff: boolean): 'sign' | 'read' | null {
-  const r = db.prepare('SELECT r.*, d.status, d.kind, d.audience FROM reading_revisions r JOIN reading_docs d ON d.id = r.doc_id WHERE r.id = ?').get(revisionId) as (RevRow & { status: string; kind: string; audience: string }) | undefined;
+  const r = db.prepare('SELECT r.*, d.status, d.kind, d.audience, d.category FROM reading_revisions r JOIN reading_docs d ON d.id = r.doc_id WHERE r.id = ?').get(revisionId) as (RevRow & { status: string; kind: string; audience: string; category: string | null }) | undefined;
   if (!r) return null;
   const open = db.prepare('SELECT id FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(userId, revisionId);
   if (open && r.status === 'published') return 'sign';
   if (staff) return 'read';
+  // The memo board: a past (archived) memo's last revision stays readable by the people it was for.
+  if (r.status === 'archived' && r.published_at && currentRevision(db, r.doc_id)?.id === revisionId
+    && onMemoBoard(db, userId, { id: r.doc_id, category: r.category, status: r.status, audience: r.audience })) return 'read';
   if (r.status !== 'published' || !r.published_at) return null;
   const cur = currentRevision(db, r.doc_id);
   if (cur?.id !== revisionId) return null; // only the current revision is shown
