@@ -83,6 +83,8 @@ A step's `who` can instead be `candidate` (the pilot the form is about, from the
 
 Drafts (`web/src/offline/drafts.ts`): the check form screen keeps what is being filled in (answers, signatures in boxes and on pads, the item, date and result) in the browser's IndexedDB (`pb-drafts`), one draft per person, mode and pilot, saved 300 ms after a change and at once on `visibilitychange`/`pagehide`/unmount, so an iPad app switch, sleep, Safari discarding the page or the idle sign-out loses nothing. Drafts are AES-GCM sealed: offline ones with the kit's PIN key (removed with the kit), online ones with a non-extractable key made on the device. They are removed on signing/saving to send, Start again, the Sign out button, and after 14 days; `DraftBanner` lists them (Continue) on every page and on the offline app. Nothing is sent to the server until the form is signed.
 
+Grading (`web/src/admin/FormPage.tsx`, `gradeSpec` and `GradeSheet`): a box is a grade box when it is a `grade` field, a text box with format `grade4` or `su`, a short choice, or a text box whose own `pattern` accepts 1 to 4 (or S and U) and rejects other text; the pattern also tells whether it takes B (briefed, B3) and N/A, as the 11.x training forms do. The Grade button lists them with large buttons, by the column in the label ("…, session 2", "…, trip 3") when there are several, and writes each tap through `onPatch`, so it reaches the draft at once. On the filed PDF `formRules.tidyGrade` prints such answers one way (B3, N/A, S).
+
 ## Documents and SharePoint
 
 Writes go one way, through the app:

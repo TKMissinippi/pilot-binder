@@ -77,7 +77,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   // The draft kept on this iPad: read once when the screen opens, then saved as the form is filled in.
   const draft = useMemo(() => formDraft<CheckDraft>(kit ? 'offline' : 'online', me.id, pilotId, kit ? kitKey() : null), [me.id, pilotId, !!kit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [ready, setReady] = useState(false);
-  const [restored, setRestored] = useState<{ savedAt: string; newer: boolean } | null>(null);
+  const [restored, setRestored] = useState<{ savedAt: string; newer: boolean; signed: boolean } | null>(null);
   const [impBusy, setImpBusy] = useState(false);
   const [impErr, setImpErr] = useState<string | null>(null);
   const tpl = t.data?.templates.find((x) => x.id === tid) ?? null;
@@ -139,7 +139,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
         setTid(d.tid); setData(newer ? unsigned(d.data) : d.data); setSigs(newer ? {} : d.sigs); setPads(newer ? {} : d.pads);
         setItemId(d.itemId); setCompletedOn(d.completedOn); setResult(d.result); setAsList(d.asList);
         setImp(d.imp ? (newer ? { ...d.imp, newer: true, pads: {} } : d.imp) : null);
-        setRestored({ savedAt: d.savedAt, newer });
+        setRestored({ savedAt: d.savedAt, newer, signed: !newer && [...Object.values(d.sigs ?? {}), ...Object.values(d.pads ?? {})].some(Boolean) });
       }
       setReady(true);
     });
@@ -311,7 +311,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
       {resigning && <div className="flash ok" data-testid="resigning">{resigning}</div>}
       {restored && tpl && <div className="flash ok" data-testid="draft-restored">
-        <span>Your answers{restored.newer ? '' : ' and signatures'} from {fmtTime(restored.savedAt)} were kept on this {kit ? 'iPad' : 'device'}.{restored.newer && ' The form has a newer version since, so check every answer and sign again.'}</span>
+        <span>Your answers{restored.signed ? ' and signatures' : ''} from {fmtTime(restored.savedAt)} were kept on this {kit ? 'iPad' : 'device'}.{restored.newer && ' The form has a newer version since, so check every answer and sign again.'}</span>
         <button type="button" className="btn small" onClick={startAgain}>Start again</button>
       </div>}
       {!kit && <ImportBar busy={impBusy} onFile={(f) => void importFile(f)} />}
