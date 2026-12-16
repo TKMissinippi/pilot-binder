@@ -364,6 +364,11 @@ describe('the setup wizard, from the setup code to Finish', () => {
     expect(sp.body.ok).toBe(true);
     expect(entra.st.sitePerms[0]).toMatchObject({ roles: ['write'] });
     expect(graph.byPath('Pilot Binders/_healthcheck/setup-write-test.txt')).toBeTruthy();
+    // Pressed again (the test file from the first time is still there): it still passes.
+    await new Promise((r) => setTimeout(r, 5));
+    const again = await call('POST', '/api/setup/m365/sharepoint', { siteId: 'site1', siteName: 'Flight Ops', siteUrl: 'https://contoso.sharepoint.com/sites/FlightOps', driveId: 'drive1', driveName: 'Pilot Binders', root: 'Pilot Binders' });
+    expect(again.body.notes.join(' ')).not.toContain('something different');
+    expect(again.body.ok).toBe(true);
   });
 
   it('sets up email through Graph, gives the Exchange commands, and sends a test', async () => {

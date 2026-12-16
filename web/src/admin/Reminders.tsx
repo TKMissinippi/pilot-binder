@@ -296,7 +296,7 @@ function SentEmails({ log, error, onRetried }: { log: EmailLog | null; error: st
       </section>
       {sel && (
         <aside className="card" style={{ flex: '0 1 520px', padding: 12 }} aria-label="Email">
-          <div className="small" style={{ marginBottom: 8 }}><b>{sel.name ?? sel.recipient}</b> · {fmtShort(sel.created_at.slice(0, 10))}, {timeLabel(sel.created_at)}{sel.status === 'failed' && <span style={{ color: 'var(--bad)' }}> · not sent</span>}</div>
+          <div className="small" style={{ marginBottom: 8 }}><b>{sel.name ?? sel.recipient}</b> · {fmtShort(sel.created_at)}, {timeLabel(sel.created_at)}{sel.status === 'failed' && <span style={{ color: 'var(--bad)' }}> · not sent</span>}</div>
           <iframe title="The email" className="email-example" src={`/api/reminders/emails/${sel.id}/view`} sandbox="allow-popups allow-popups-to-escape-sandbox" />
         </aside>
       )}
