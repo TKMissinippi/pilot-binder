@@ -14,6 +14,7 @@ import { SignScreen } from './screens/Sign';
 import { SentDetail, SentScreen } from './screens/Sent';
 import { ReadingScreen, type MyReading } from './screens/Reading';
 import type { Booked } from './screens/Booked';
+import { ScheduleScreen, type MySchedule } from './screens/Schedule';
 import { Reader } from '../../web/src/reading/Reader';
 import { DocViewerHost } from '../../web/src/DocViewer';
 import './styles.css';
@@ -29,6 +30,7 @@ function App() {
   const [toSign, setToSign] = useState<FormToSign[]>([]);
   const [reading, setReading] = useState<MyReading | null>(null); // Required reading: to read and sign, manuals
   const [booked, setBooked] = useState<Booked[]>([]); // Training calendar: what they are booked on
+  const [sched, setSched] = useState<MySchedule | null>(null); // Rotations: the published schedule
   const [hasDraft, setHasDraft] = useState(false);
   // When there is no signal: the last dates this phone saw, and when.
   const [offlineSince, setOfflineSince] = useState<string | null>(null);
@@ -44,6 +46,7 @@ function App() {
       api.get<{ toSign: FormToSign[] }>('/forms/inbox').then((r) => setToSign(r.toSign), () => {});
       api.get<MyReading>('/my/reading').then(setReading, () => {});
       api.get<{ events: Booked[] }>('/my/calendar').then((r) => setBooked(r.events), () => {});
+      api.get<MySchedule>('/my/schedule').then(setSched, () => {});
       loadDraft(m.id).then((d) => setHasDraft(!!d));
       void syncPush(); // keeps reminders reaching this phone (push.ts)
     } catch (e) {
@@ -89,10 +92,11 @@ function App() {
   const signMatch = path.match(/^\/sign\/(\d+)/);
   const sentMatch = path.match(/^\/sent(?:\/([rc]\d+))?\/?$/);
   const scanItem = new URLSearchParams(location.search).get('item');
-  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
+  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} sched={sched} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
   let screen;
   if (readMatch) screen = <><ReadingScreen reading={reading} /><Reader api={api} revisionId={Number(readMatch[1])} onClose={() => { navigate('/my-reading', { replace: true }); void load(); }} onOpen={(r) => navigate(`/read/${r}`, { replace: true })} onSigned={() => void load()} key={readMatch[1]} /></>;
   else if (tab === 'reading') screen = <ReadingScreen reading={reading} />;
+  else if (path.startsWith('/schedule')) screen = <ScheduleScreen />;
   else if (signMatch) screen = <SignScreen id={Number(signMatch[1])} onDone={() => void load()} />;
   else if (sentMatch && split) {
     // Wide screens: everything sent on the left, the chosen one's result on the right.

@@ -5,6 +5,7 @@ import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
 import { BookedTraining, type Booked } from './Booked';
+import { myRuns, type MySchedule } from './Schedule';
 import { SentRow, doneKeys, needsYou } from './Sent';
 import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone, fmtDay } from '../ui';
 
@@ -27,7 +28,8 @@ const HEADLINE: Partial<Record<Status, string>> = {
   pending: 'Waiting for approval', due60: 'All current, renewals coming up', due90: 'All current', current: 'All current', on_file: 'All current', confirm: 'All current',
 };
 
-export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], sched = null, hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; sched?: MySchedule | null; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
   const showInstall = isIos() && !isStandalone() && !installHidden;
   // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
@@ -69,6 +71,16 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], bo
       )}
       {!offlineSince && <ToRead list={reading} />}
       {!offlineSince && <BookedTraining list={booked} />}
+      {!offlineSince && sched && sched.groups.length > 0 && (
+        <section className="group" data-testid="schedule-link">
+          <h2>Schedule</h2>
+          <ul className="list"><li><button className="list-row" onClick={() => navigate('/schedule')}>
+            <span className="grow"><span className="row-title">{MONTH[Number(sched.month.slice(5, 7)) - 1]} schedule</span>
+              <span className="row-sub">{myRuns(sched).filter((r) => r.to >= sched.today).slice(0, 2).map((r) => `${r.code} ${Number(r.from.slice(8))}${r.to !== r.from ? ` to ${Number(r.to.slice(8))}` : ''}`).join(' · ') || 'See who is on what'}</span></span>
+            <span className="chev" aria-hidden="true">›</span>
+          </button></li></ul>
+        </section>
+      )}
       {courses.length > 0 && (
         <section className="group" data-testid="courses-to-do">
           <h2>Courses to do <span className="muted">({courses.length})</span></h2>

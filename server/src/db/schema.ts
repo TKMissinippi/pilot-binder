@@ -710,4 +710,18 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE roster_people ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
   `,
+  // 38: Rotations: a draft of a month (lib/rotationDraft.ts). roster_draft_days holds only the days that differ from the
+  // published schedule (code NULL: the day is emptied), so the published month stays what everything else reads until
+  // the draft is published. draft_at, draft_by: when it was last changed and by whom.
+  `
+  CREATE TABLE roster_draft_days (
+    person_id INTEGER NOT NULL REFERENCES roster_people(id),
+    day TEXT NOT NULL,                     -- YYYY-MM-DD
+    code TEXT,                             -- null: nothing on the day
+    PRIMARY KEY (person_id, day)
+  );
+  CREATE INDEX roster_draft_days_day ON roster_draft_days(day);
+  ALTER TABLE roster_months ADD COLUMN draft_at TEXT;
+  ALTER TABLE roster_months ADD COLUMN draft_by INTEGER REFERENCES users(id);
+  `,
 ];

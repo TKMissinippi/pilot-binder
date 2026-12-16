@@ -74,6 +74,8 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'POST /api/my/courses/check',
     // Training calendar: the training this person is booked on or trains on.
     'GET /api/my/calendar',
+    // Rotations: the published schedule, for pilots. No flights, no draft.
+    'GET /api/my/schedule',
   ],
   // Office only: a pilot is refused (403).
   staff: [
@@ -97,6 +99,10 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'DELETE /api/rotations/bookings/:id',
     'PATCH /api/rotations/people/:id',
     'PUT /api/rotations/days',
+    'PUT /api/rotations/days/batch',
+    'PUT /api/rotations/draft',
+    'DELETE /api/rotations/draft',
+    'POST /api/rotations/draft/publish',
     'POST /api/rotations/months',
     'POST /api/rotations/months/:month/people',
     'DELETE /api/rotations/months/:month/people/:id',

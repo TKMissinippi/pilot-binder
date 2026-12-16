@@ -79,7 +79,7 @@ test('every admin screen opens without errors for every staff role that can see 
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
-    'chief@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports'],
+    'chief@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports', '/rotations'],
     'tc.be20@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports'],
     'auditor@demo.local': ['/', '/library', '/currency', '/reports'],
   };
