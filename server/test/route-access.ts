@@ -85,6 +85,9 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'PUT /api/calendar/:id',
     'POST /api/calendar/:id/cancel',
     'POST /api/calendar/:id/restore',
+    // Links (lib/crossLinks.ts): the schedule on a booking's days (office only), and a booking's results entered as records.
+    'GET /api/calendar/schedule',
+    'POST /api/calendar/:id/results',
     'POST /api/reading/audience',
     'POST /api/reading/upload', 'POST /api/reading/memo',
     'GET /api/rotations',

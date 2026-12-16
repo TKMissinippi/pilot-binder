@@ -12,6 +12,10 @@ export interface CalEvent {
   createdBy: string | null; updatedBy: string | null; updatedAt: string; canEdit: boolean;
 }
 export interface Options { trainers: { id: number; name: string; role: string }[]; pilots: { id: number; name: string }[]; items: { id: number; name: string; section: string }[]; remindChoices: number[] }
+/** What the pilots' schedule (Rotations) says about a trainee on the days of a booking. Sent only to the office. */
+export interface ScheduleRun { pilotId: number; from: string; to: string; code: string; label: string; kind: 'duty' | 'extends' | 'off' | 'other'; training: boolean }
+/** Entering the result of a booking (server routes/calendar.ts). */
+export interface ResultLine { pilotId: number; itemId: number; state: 'entered' | 'can' | 'form' | 'certificate' | 'no'; recordStatus: 'pending' | 'approved' | null }
 export interface Standing { pilotId: number; name: string; items: { itemId: number; status: Status | null; expiresOn: string | null }[] }
 
 export const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -158,6 +162,37 @@ function Picker({ label, hint, none, options, value, onChange, search }: { label
   );
 }
 
+/** A trainee who is down for something else on the pilots' schedule on these days: a rotation, vacation, days off.
+ *  Training days on the schedule (TRN, PPC, GS) are what the booking is, so they are not listed. */
+export function ScheduleNotes({ runs, names }: { runs: ScheduleRun[]; names: Map<number, string> }) {
+  const clash = runs.filter((r) => !r.training);
+  if (!clash.length) return null;
+  return (
+    <div className="flash warn cal-sched" data-testid="cal-schedule">
+      <div>
+        <b>On the pilots’ schedule these days</b>
+        <ul>
+          {clash.map((r) => <li key={`${r.pilotId}-${r.from}`}>{names.get(r.pilotId) ?? 'A trainee'}: {r.label}{r.label !== r.code ? ` (${r.code})` : ''}, {r.from === r.to ? fmtShort(r.from) : `${fmtShort(r.from)} – ${fmtShort(r.to)}`}</li>)}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** The same check while booking: looked up again whenever the days or the trainees change. */
+function OnSchedule({ d, o }: { d: Draft; o: Options }) {
+  const [runs, setRuns] = useState<ScheduleRun[]>([]);
+  const last = d.endsOn && d.endsOn > d.startsOn ? d.endsOn : d.startsOn;
+  const who = d.trainees.join(',');
+  useEffect(() => {
+    if (!who || !d.startsOn) { setRuns([]); return; }
+    let on = true;
+    api.get<{ runs: ScheduleRun[] }>(`/calendar/schedule?from=${d.startsOn}&to=${last}&pilots=${who}`).then((r) => on && setRuns(r.runs), () => on && setRuns([]));
+    return () => { on = false; };
+  }, [who, d.startsOn, last]);
+  return <ScheduleNotes runs={runs} names={new Map(o.pilots.map((p) => [p.id, p.name]))} />;
+}
+
 // ---------- Quick create ----------
 
 /** A small box beside the day (or block of time) it books; on a phone, a sheet from the bottom. */
@@ -232,6 +267,7 @@ export function QuickCreate({ o, init, anchor, onClose, onMore, onSaved }: { o: 
       <TimePick start={d.startTime} end={d.endTime} onChange={(startTime, endTime) => set({ startTime, endTime })} />
       <Trainer o={o} d={d} set={set} />
       <Picker label="Trainees" none="None yet." options={o.pilots.map((p) => ({ id: p.id, name: p.name }))} value={d.trainees} onChange={(trainees) => set({ trainees })} search="Find a pilot" />
+      <OnSchedule d={d} o={o} />
       {timesBad(d) && <div className="tiny" style={{ color: 'var(--bad)' }}>It ends before it starts.</div>}
       {act.err && <div className="flash err">{act.err}</div>}
       <div className="qc-foot">
@@ -272,6 +308,7 @@ function FormBody({ o, event, draft, onClose, onSaved }: { o: Options; event?: C
       <label className="field"><span>Where <span className="hint">optional</span></span><input value={d.place} onChange={(x) => set({ place: x.target.value })} maxLength={120} placeholder="e.g. YQD simulator, classroom" /></label>
       <Trainer o={o} d={d} set={set} />
       <Picker label="Trainees" hint="Onboarded pilots." none="No trainee picked." options={o.pilots.map((p) => ({ id: p.id, name: p.name }))} value={d.trainees} onChange={(trainees) => set({ trainees })} search="Find a pilot" />
+      <OnSchedule d={d} o={o} />
       <div className="field"><span>Remind the trainer and trainees</span>
         <div className="chips" role="group" aria-label="Reminders">
           {o.remindChoices.slice().sort((a, b) => b - a).map((n) => <button key={n} type="button" className={`chip ${d.remind.includes(n) ? 'on' : ''}`} aria-pressed={d.remind.includes(n)} onClick={() => set({ remind: d.remind.includes(n) ? d.remind.filter((x) => x !== n) : [...d.remind, n] })}>{n === 0 ? 'On the day' : `${n} day${n === 1 ? '' : 's'} before`}</button>)}
