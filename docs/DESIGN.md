@@ -22,6 +22,7 @@ One process serves the API (`/api/*`), the admin app and the pilot app, and runs
 |---|---|
 | `rules/` | Expiry engine: recurrent (TPM 2.8.1, 1st of month N+1; TPM 2.8.2, 90-day renewal window keeps the anniversary; 2.8.4, 24 months expired flags the initial course; checked item by item against TPM Chapter 10 in test/tpm.test.ts), strict months, age-based medical (CAR 404.04), date on document, initial, evidence, to confirm. Each result carries plain-language steps. |
 | `lib/tags.ts` | Tag model (below). |
+| `lib/departments.ts`, `web/src/admin/Departments.tsx` | Departments (Flight Operations, Medical, Maintenance, Administration): each is made of jobs (`department_jobs`, a job in one department at most), and a person's departments are those of the jobs they hold, never set by hand. A document's audience can be `departments` (`lib/reading.ts`); the lists label and filter by department. All changed in the app (Admin tools > Departments, `tags.manage`), audited. |
 | `lib/assignment.ts` | Works out which items each pilot needs from their tags; previews and applies the sync (assign, restore, archive). |
 | `lib/binder.ts` | A pilot's binder: items, current record, status, why it's required; crew currency. |
 | `lib/records.ts` | Records and versions; approval; corrections as new versions. |

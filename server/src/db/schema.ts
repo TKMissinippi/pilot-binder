@@ -1,4 +1,29 @@
 // The whole schema. Each migration runs once, in order, inside a transaction.
+/** The six jobs of migration 34, for a beta reset (which wipes them). Not run on an upgrade: a job an admin deleted
+ *  stays deleted. */
+export const FIRST_JOBS = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
+    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'), ('Flight Operations','independent','Job','#0e7490'),
+    ('Ramp Attendant','independent','Job','#0e7490'), ('Flight Follower','independent','Job','#0e7490'), ('Mechanic','independent','Job','#0e7490');
+`;
+/** The starting departments and the jobs added with them (migration 39, and a beta reset, which wipes them). A department is made of
+ *  jobs; a person's departments come from the jobs they hold. Never overwrites: a job or department already there,
+ *  or a job already placed in a department, is left as it is. */
+export const STAFF_SEED = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
+    ('CSR','independent','Job','#0e7490'), ('Training Records','independent','Job','#0e7490'), ('Technical Records','independent','Job','#0e7490'),
+    ('Stores','independent','Job','#0e7490'), ('HR','independent','Job','#0e7490'), ('Finance','independent','Job','#0e7490'),
+    ('Safety','independent','Job','#0e7490'), ('Quality Assurance','independent','Job','#0e7490'), ('Management','independent','Job','#0e7490');
+  INSERT OR IGNORE INTO departments (name, sort) VALUES ('Flight Operations', 1), ('Medical', 2), ('Maintenance', 3), ('Administration', 4);
+  INSERT OR IGNORE INTO department_jobs (job_id, department_id)
+    SELECT t.id, d.id FROM tags t JOIN departments d ON d.name = CASE
+      WHEN t.name IN ('Pilot','Ramp Attendant','Flight Follower','CSR','Training Records','Flight Operations') THEN 'Flight Operations'
+      WHEN t.name = 'Medic' THEN 'Medical'
+      WHEN t.name IN ('Mechanic','Technical Records','Stores') THEN 'Maintenance'
+      WHEN t.name IN ('HR','Finance','Safety','Quality Assurance','Management') THEN 'Administration' END
+    WHERE t.kind = 'independent' AND t.category = 'Job';
+`;
+
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -724,4 +749,16 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE roster_months ADD COLUMN draft_at TEXT;
   ALTER TABLE roster_months ADD COLUMN draft_by INTEGER REFERENCES users(id);
   `,
+  // 39: departments (lib/departments.ts, Admin tools > Departments). A department (Flight Operations, Medical,
+  // Maintenance, Administration) is made of jobs, and a job sits in one department at most. People are not put in a
+  // department: it follows from their jobs. Documents and memos can be for one or more departments
+  // (reading_docs.audience, kind 'departments'). Everything here is changed in the app, with no update.
+  `
+  CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, sort INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE department_jobs (
+    job_id INTEGER PRIMARY KEY REFERENCES tags(id) ON DELETE CASCADE,
+    department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE
+  );
+  CREATE INDEX department_jobs_department ON department_jobs(department_id);
+  ` + STAFF_SEED,
 ];

@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Departments, for the employee portal (Taiyo, 17 December).** The first step of the employee portal: the company's departments, set up and changed in PTR itself.
+  - **Admin tools > Departments.** Four departments to start with, each made of jobs: **Flight Operations** (Pilot, Ramp Attendant, Flight Follower, CSR, Training Records, Flight Operations), **Medical** (Medic), **Maintenance** (Mechanic, Stores, Technical Records) and **Administration** (HR, Finance, Safety, Quality Assurance, Management). The jobs that were missing (CSR, Stores, HR and the rest) are added; they carry no training until you set some.
+  - **Nobody is put in a department by hand.** A person is in a department because of their job, so onboarding stays as it is: pick the job. A pilot with a position (BE20 Captain) is in Flight Operations without being given anything.
+  - **Change it yourself, no update needed.** Add, rename or remove a department, add a job, or move a job to another department with the list beside it. Moving a job moves its people at once. A department that documents are still sent to can't be removed until those are changed, and removing one never takes a job or any training from anyone. Every change is in the audit log.
+  - **Send a memo or a document to a department.** Adding a document now offers **By department** next to Everyone, By job, By role and By tag, with the number of people in each.
+  - **Filter by department.** The Document library has a row of departments to narrow the list, and each document says who it is for. In the PTR app, each memo and document shows its department, and when a person's list holds more than one, chips let them narrow it. Admins see every department's documents, as before; staff still see only what was sent to them.
+
 - **Finding the boxes on a form: every training form now at 95% or more (Taiyo, 17 December).** Following the round below, each of the twelve training forms now matches the boxes set up by hand at least 95% of the time (97.7% overall, up from 96.1%). What changed:
   - Words on a page made on a computer are now placed by the width of each letter, not an average, so a typed blank ("Initial's: _______") starts where the underscores really are.
   - A grey (blocked-out) cell on a page made on a computer is no longer offered as a box.

@@ -290,3 +290,7 @@ details.group[open] > summary::after { content: 'Hide ⌄'; }
 .seg button { border: 0; background: none; padding: 8px 14px; min-height: 40px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+/* Filter chips (Library: by department). A row that wraps; the chosen one is filled. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; min-height: 36px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }

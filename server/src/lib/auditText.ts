@@ -21,6 +21,8 @@ const VERB: Record<string, string> = {
   'person.delete_not_confirmed': 'tried to permanently delete, with the wrong password or code,',
   'user.invited': 'invited', 'user.updated': 'changed the account of', 'user.unlocked': 'unlocked', 'user.password_reset_issued': 'issued a password reset link for',
   'user.two_step_reset': 'reset two-step sign-in for', 'user.sessions_revoked': 'signed {s} out of every device', 'user.admin_created': 'created the admin account',
+  'department.created': 'added the department', 'department.renamed': 'renamed the department', 'department.deleted': 'removed the department',
+  'department.job_moved': 'moved a job to another department:', 'department.job_added': 'added the job',
   'tag.created': 'created the tag', 'tag.updated': 'changed the tag', 'tag.deleted': 'deleted the tag', 'recover.tag_restored': 'brought back from a backup the tag',
   'training.created': 'created the training item', 'training.updated': 'changed the training item',
   'binder.layout_changed': 'changed the binder layout for every pilot', 'binder.layout_reset': 'put the binder layout back to the Training Master order for every pilot',

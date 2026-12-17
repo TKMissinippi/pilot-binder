@@ -32,6 +32,7 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   const admins = n(db, "SELECT COUNT(*) n FROM users u WHERE u.status IN ('active','invited','locked') AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'admin'))");
   out['/who-can'] = { text: `${plural(admins, 'person', 'people')} with admin access`, tone: null };
   const positions = n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined'");
+  out['/departments'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM departments'), 'department')} · ${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'independent' AND category = 'Job'"), 'job')}`, tone: null };
   out['/tags'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM tags'), 'tag')} · ${plural(positions, 'position')}`, tone: null };
 
   // Training
