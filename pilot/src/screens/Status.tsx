@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { BinderItem, FormToSign, MyBinder, Sent, Status } from '../api';
-import { isIos, isStandalone } from '../push';
+import { InstallCard } from '../../../web/src/install/InstallGuide';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
@@ -30,8 +30,6 @@ const HEADLINE: Partial<Record<Status, string>> = {
 
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], sched = null, hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; sched?: MySchedule | null; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
-  const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
-  const showInstall = isIos() && !isStandalone() && !installHidden;
   // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
   // approvals from the last two weeks. The whole list is one tap away.
   const done = doneKeys();
@@ -46,6 +44,7 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], bo
   return (
     <div className="screen">
       <div className="brand"><BrandLockup className="brand-logo" /></div>
+      {!offlineSince && <InstallCard app="My Binder" />}
       {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
       {hasDraft && !offlineSince && (
         <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
@@ -116,13 +115,6 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], bo
             {recent.map((e) => <li key={e.key}><SentRow e={e} /></li>)}
             <li><button className="list-row more" onClick={() => navigate('/sent')}><span className="grow">See everything you sent <span className="muted">({sent.length})</span></span><span className="chev" aria-hidden="true">›</span></button></li>
           </ul>
-        </section>
-      )}
-      {showInstall && (
-        <section className="card tip">
-          <h2>Add to Home Screen for reminders</h2>
-          <p className="small">Share <span aria-hidden="true">⎋</span> in Safari, then <b>Add to Home Screen</b>.</p>
-          <button className="btn small" onClick={() => { localStorage.setItem('pb.pilot.installTip', 'hidden'); setInstallHidden(true); }}>Got it</button>
         </section>
       )}
       {GROUPS.map((g) => {

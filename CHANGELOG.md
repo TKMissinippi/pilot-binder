@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Showing people where to tap to put PTR on their phone (Taiyo, 16 December).** Opened in a browser, the PTR app now has a card at the top of the first screen: **Put My Binder on your phone**, with a **Show me where to tap** button. It opens the steps for that exact phone and browser, with an arrow on the screen pointing at the button to tap first:
+  - **iPhone (Safari):** Share in the middle of the bottom bar, then Add to Home Screen. From iOS 26, ⋯ at the bottom right, then Share. **iPad:** Share at the top right.
+  - **Android (Chrome, Edge):** the card's button says **Install** and opens the phone's own Install window, one tap. If the phone doesn't offer that, the steps point at ⋮ at the top right, then Add to Home screen. Samsung Internet and Firefox get their own steps.
+  - **Computer:** Chrome and Edge get an Install button or the icon in the address bar; Safari on a Mac gets Add to Dock; Firefox is told it can't install apps.
+  - A page opened inside another app (Facebook, a mail app) is told to open it in Safari or Chrome first, because those can't add to the home screen.
+  - The card is not shown once the app runs from the home screen, and ✕ closes it for good on that phone. The steps stay under **My info**. Admins, the chief pilot and training captains get the same card on the Dashboard ("Put PTR on this computer"); auditors do not. It replaces the old one-line iPhone tip. Android is checked with Chrome's own "can this be installed" test on every build.
 - **PTR's records in SharePoint, for admins only (Taiyo, 17 December).** PTR's own database stays the master copy, and SharePoint now holds a readable copy of everything, kept up to date every night:
   - Documents were already there, in a folder for each pilot laid out by section, with people who left under _Offboarded. The full encrypted backup was already there too.
   - New: a **PTR Records** folder with Excel files of the **expiry dates** for every pilot, the **training history** (every record, who entered it and who approved it), **training bookings** (past and future), and the **audit log** in plain words, one file a month. Each column can be filtered, so "all medicals expiring in March" is two clicks. SharePoint keeps the earlier versions. Admin settings, Storage, shows when it was last made, with **Copy now**.
