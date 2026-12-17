@@ -49,7 +49,7 @@ describe('email through Microsoft Graph', () => {
 
 describe('junk risk of the SMTP sender', () => {
   it('flags a made-up sender', () => {
-    expect(junkRisk('PTR <no-reply@localhost>')).toMatch(/not a real address/);
+    expect(junkRisk('Missinippi Airways Portal <no-reply@localhost>')).toMatch(/not a real address/);
   });
   it('flags a sender on another domain than the login', () => {
     expect(junkRisk('PTR <ptr@missinippiair.ca>', 'someone@gmail.com')).toMatch(/junk/);
@@ -59,7 +59,7 @@ describe('junk risk of the SMTP sender', () => {
     expect(senderAddress('PTR <PTR@Missinippiair.ca>')).toBe('ptr@missinippiair.ca');
   });
   it('defaults the sender to the login mailbox', () => {
-    expect(defaultSmtpFrom('ptr@missinippiair.ca')).toBe('PTR <ptr@missinippiair.ca>');
-    expect(defaultSmtpFrom(undefined)).toBe('PTR <no-reply@localhost>');
+    expect(defaultSmtpFrom('ptr@missinippiair.ca')).toBe('Missinippi Airways Portal <ptr@missinippiair.ca>');
+    expect(defaultSmtpFrom(undefined)).toBe('Missinippi Airways Portal <no-reply@localhost>');
   });
 });
