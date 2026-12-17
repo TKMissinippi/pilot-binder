@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stepsFor, tourRole } from '../../web/src/tour/tour';
+import { stepsFor, tourRole } from '../../web/src/tour/steps';
 
 describe('the tour for each role', () => {
   it('pilots, training captains, the chief pilot and admins have one; auditors do not', () => {

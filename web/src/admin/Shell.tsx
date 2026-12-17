@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { InstallCard } from '../install/InstallGuide';
 import { TourHost, TourOffer, startTour } from '../tour/Tour';
-import { tourRole } from '../tour/tour';
+import { tourRole } from '../tour/steps';
 import { api, type Me } from '../api';
 import { navigate, usePath } from '../router';
 import { ROLE_LABEL, BrandLockup } from '../ui';

@@ -1,8 +1,8 @@
 // The tour itself (one small window at a time, with the thing it talks about lit up on the screen) and the card that
-// offers it. The steps are in tour.ts.
+// offers it. The steps are in steps.ts.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isStandalone } from '../install/install';
-import { markTourSeen, stepsFor, tourSeen, type TourRole, type TourStep } from './tour';
+import { markTourSeen, stepsFor, tourSeen, type TourRole, type TourStep } from './steps';
 import './tour.css';
 
 type Box = { top: number; left: number; width: number; height: number };
