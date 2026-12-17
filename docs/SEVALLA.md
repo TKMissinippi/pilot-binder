@@ -82,6 +82,7 @@ Documents in SharePoint (recommended from day one; without it they stay encrypte
 | `PB_SHAREPOINT_SITE_ID`, `PB_SHAREPOINT_DRIVE_ID` | From INSTALL.md, B |
 | `PB_SHAREPOINT_ROOT` | `Pilot Binders` |
 | `PB_OFFSITE_SHAREPOINT_FOLDER` | `Pilot Binder Backups` (the off-site backup copy) |
+| `PB_SHAREPOINT_RECORDS_FOLDER` | Leave unset: `PTR Records`, the readable records copy (docs/SHAREPOINT.md). The site must be admins only. |
 
 The same `PB_GRAPH_*` settings as above are used for SharePoint.
 

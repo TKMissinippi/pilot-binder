@@ -43,7 +43,7 @@ const VERB: Record<string, string> = {
 'system.restored': 'restored the whole system from the backup of',
   'update.requested': 'asked for the update to {s}', 'update.cancelled': 'cancelled the update to {s}', 'update.installed': 'installed the update to {s}', 'update.rolledback': 'tried the update to {s}; it did not start, so the previous version was put back', 'update.failed': 'could not install the update to {s}', 'restore.report_done': 'marked done the list of what a restore undid, from the backup of',
     'backup.offsite_failed': 'could not copy the backup off the server', 'backup.binders_exported': 'made a readable copy of every binder', 'recover.compared': 'compared the current data with a backup',
-  'storage.reconcile_run': 'checked document storage', 'storage.issue_resolved': 'marked a storage issue resolved', 'health.checked': 'ran the server health check',
+  'storage.reconcile_run': 'checked document storage', 'storage.records_copied': 'copied the records to SharePoint', 'storage.issue_resolved': 'marked a storage issue resolved', 'health.checked': 'ran the server health check',
   'mail.test': 'sent a test email', 'push.subscribed': 'turned on phone notifications', 'push.unsubscribed': 'turned off phone notifications', 'push.test': 'sent a test notification', 'push.sent': 'sent a phone notification',
   'security.malware_blocked': 'tried to upload a file the virus scan blocked', 'security.scan_failed': 'uploaded a file the virus scan could not check',
   'security.master_key_changed': 'changed the master key', 'beta.reset': 'reset the beta demo data',
