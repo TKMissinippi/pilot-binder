@@ -68,7 +68,7 @@ Email (needed for invites and reminders). Either Microsoft Graph, as on the comp
 
 | Name | Value |
 | --- | --- |
-| `PB_MAIL_FROM_GRAPH` | The PTR mailbox, e.g. `ptr@missinippiair.ca` |
+| `PB_MAIL_FROM_GRAPH` | The sending mailbox, `portal@missinippiair.ca` (shared mailbox, display name "Missinippi Airways Portal") |
 | `PB_GRAPH_TENANT_ID`, `PB_GRAPH_CLIENT_ID` | From the "Pilot Binder storage" app registration (INSTALL.md, B) |
 | `PB_GRAPH_CLIENT_SECRET` | Its client secret. Secret. |
 
