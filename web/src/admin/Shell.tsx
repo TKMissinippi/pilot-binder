@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { InstallCard } from '../install/InstallGuide';
 import { api, type Me } from '../api';
 import { navigate, usePath } from '../router';
 import { ROLE_LABEL, BrandLockup } from '../ui';
@@ -215,6 +216,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
       </nav>
       <main className="main">
+        {/* Installing is for the people who work in PTR every day, not an auditor's visit. */}
+        {path === '/' && me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'training_captain') && <InstallCard app="PTR" />}
         <OutboxBanner me={me} />
         <DraftBanner userId={me.id} mode="online" />
         {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
