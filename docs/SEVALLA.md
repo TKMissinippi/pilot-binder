@@ -115,11 +115,20 @@ and the proxy setting.
 As in MOVE-TO-SERVER.md: on the beta, **Admin tools > Training setup > Move to the real server > Download the move
 file**; on Sevalla, the same page > choose the file > **Import**. Delete the file afterwards.
 
-## 6. Your own address (optional)
+## 6. Your own address
 
-App > **Domains > Add domain**, e.g. `ptr.missinippiair.ca`, and add the DNS record Sevalla shows wherever
-missinippiair.ca's DNS is managed. Then set `PB_PUBLIC_URL` to `https://ptr.missinippiair.ca`, update the
-Microsoft redirect URI to match, and deploy again.
+The real PTR's address is `portal.missinippiair.ca` (added in Sevalla on 17 December 2026; the employee portal and
+training are the same app, so the name is neutral). App > **Domains > Add custom domain**, then add the records
+Sevalla shows wherever missinippiair.ca's DNS is managed:
+
+1. A **TXT** record, `_cf-custom-hostname.portal`, to prove the domain is ours. Its value is shown under
+   **Show DNS records**.
+2. Once that is verified, Sevalla shows the record that points the name at PTR (a CNAME). Add it too.
+
+Only when `https://portal.missinippiair.ca` loads PTR: set `PB_PUBLIC_URL` to `https://portal.missinippiair.ca`,
+update the Microsoft redirect URI to match, and deploy again. Then reconnect AeroStudies (**AeroStudies training >
+Register > Approve in AeroStudies**), because its return address is the public URL. Changing `PB_PUBLIC_URL` before
+the domain works breaks the links in PTR's emails and the AeroStudies connection.
 
 ## Updating
 

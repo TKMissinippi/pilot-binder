@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The real PTR's own address will be portal.missinippiair.ca (Taiyo, 17 December).** It's added in Sevalla and is waiting for IT's DNS records. The Sevalla guide now explains the two records, and why PTR's public address only changes once the new name loads.
 - **The real PTR on Sevalla shows its version (17 December).** The live system on Sevalla showed version 0.1.0 in Server health and update checks, because its build skipped the step the beta uses to name its version. It now shows the newest release plus "+main" (for example 0.6.1+main), the same as the beta, since both are built from main.
 - **Showing people where to tap to put PTR on their phone (Taiyo, 16 December).** Opened in a browser, the PTR app now has a card at the top of the first screen: **Put My Binder on your phone**, with a **Show me where to tap** button. It opens the steps for that exact phone and browser, with an arrow on the screen pointing at the button to tap first:
   - **iPhone (Safari):** Share in the middle of the bottom bar, then Add to Home Screen. From iOS 26, ⋯ at the bottom right, then Share. **iPad:** Share at the top right.
