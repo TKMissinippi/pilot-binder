@@ -17,6 +17,7 @@ import type { Booked } from './screens/Booked';
 import { ScheduleScreen, type MySchedule } from './screens/Schedule';
 import { Reader } from '../../web/src/reading/Reader';
 import { DocViewerHost } from '../../web/src/DocViewer';
+import { TourHost } from '../../web/src/tour/Tour';
 import './styles.css';
 
 function App() {
@@ -92,7 +93,7 @@ function App() {
   const signMatch = path.match(/^\/sign\/(\d+)/);
   const sentMatch = path.match(/^\/sent(?:\/([rc]\d+))?\/?$/);
   const scanItem = new URLSearchParams(location.search).get('item');
-  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} sched={sched} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
+  const statusScreen = (selected?: number) => <StatusScreen binder={binder} userId={me.pilotId === -1 ? null : me.id} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} sched={sched} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
   let screen;
   if (readMatch) screen = <><ReadingScreen reading={reading} /><Reader api={api} revisionId={Number(readMatch[1])} onClose={() => { navigate('/my-reading', { replace: true }); void load(); }} onOpen={(r) => navigate(`/read/${r}`, { replace: true })} onSigned={() => void load()} key={readMatch[1]} /></>;
   else if (tab === 'reading') screen = <ReadingScreen reading={reading} />;
@@ -134,9 +135,12 @@ function App() {
         <Tab on={tab === 'me'} to="/me" icon="me" label="My info" />
       </nav>
       <main>{screen}</main>
+      {me.pilotId !== -1 && <TourHost userId={me.id} role="pilot" home={goHome} />}
     </div>
   );
 }
+
+const goHome = () => navigate('/');
 
 /** Tab icons drawn as lines in the tab's own colour. Text symbols (◉ ⎙ 🔔 ☺) came out as mismatched colour emoji on
  * an iPhone, the ☺ as a face. */
@@ -150,7 +154,7 @@ const TAB_ICONS: Record<'status' | 'scan' | 'reading' | 'alerts' | 'me', ReactNo
 
 function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: keyof typeof TAB_ICONS; label: string; badge?: number }) {
   return (
-    <a href={`/pilot${to === '/' ? '/' : to}`} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
+    <a href={`/pilot${to === '/' ? '/' : to}`} data-tour={icon} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
       onClick={(e) => { e.preventDefault(); navigate(to); }}>
       <span className="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={on ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>{badge ? <i className="tab-badge">{badge > 9 ? '9+' : badge}</i> : null}</span>
       <span>{label}</span>

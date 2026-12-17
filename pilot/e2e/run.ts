@@ -373,6 +373,7 @@ const UA = {
   ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
   samsung: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36',
 };
+const STANDALONE = "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })";
 /** A signed-in browser that says it is the given device, on the status screen. */
 async function asDevice(o: { ua: string; viewport?: { width: number; height: number }; init?: string }) {
   const c = await browser.newContext({ ...phone, ...(o.viewport ? { viewport: o.viewport, screen: o.viewport } : {}), userAgent: o.ua, baseURL: base, storageState: await ctxA.storageState() });
@@ -476,7 +477,7 @@ await check('iPhone, iPad and Samsung: each gets its own steps and the arrow in 
 });
 
 await check('the install card is gone once the app runs from the home screen, stays closed after ✕, and My info keeps the steps', async () => {
-  const home = await asDevice({ ua: UA.iphone18, init: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+  const home = await asDevice({ ua: UA.iphone18, init: `${STANDALONE}; localStorage.setItem('pb.tour.${pilot.uid}', 'done');` });
   assert.equal(await home.p.getByTestId('install-card').count(), 0, 'no card in the installed app');
   await home.p.goto('/pilot/me');
   await home.p.getByRole('button', { name: 'Sign out' }).waitFor();
@@ -490,6 +491,78 @@ await check('the install card is gone once the app runs from the home screen, st
   await p.goto('/pilot/me');
   await p.getByTestId('install-card').getByRole('button', { name: 'Show me where to tap' }).click();
   await p.getByTestId('install-guide').waitFor();
+  await c.close();
+});
+
+// ---------- "Show me around": the tour of the phone app ----------
+/** The lit-up box sits on the thing the step is about. */
+async function litOn(p: Page, selector: string) {
+  await expect_poll(async () => {
+    const l = (await p.getByTestId('tour-light').boundingBox())!, t = (await p.locator(selector).first().boundingBox())!;
+    const near = (a: number, b: number) => Math.abs(a - b) <= 8; // the ring is 6px wider than the thing, less at the screen's edge
+    return near(l.x, t.x) && near(l.y, t.y) && near(l.x + l.width, t.x + t.width) && near(l.y + l.height, t.y + t.height);
+  }, `lit up: ${selector}`);
+}
+async function expect_poll(f: () => Promise<boolean>, what: string) {
+  for (let i = 0; i < 40; i++) { if (await f().catch(() => false)) return; await new Promise((r) => setTimeout(r, 100)); }
+  assert.fail(what);
+}
+
+await check('the tour starts by itself the first time the installed app is opened, points at each tab, and does not come back', async () => {
+  const { c, p } = await asDevice({ ua: UA.iphone18, init: STANDALONE });
+  const tour = p.getByTestId('tour');
+  await tour.getByText('Welcome to PTR').waitFor();
+  await tour.getByText('1 of 7').waitFor();
+  await shot(p, '45-tour-welcome');
+  const next = p.getByTestId('tour-next');
+  for (const [title, target] of [['Your status', '.hero-title'], ['Scan and send', '[data-tour=scan]'], ['After you send', '[data-tour=status]'], ['Library', '[data-tour=reading]'], ['Reminders', '[data-tour=alerts]'], ['My info', '[data-tour=me]']] as const) {
+    await next.click();
+    await tour.getByRole('heading', { name: title }).waitFor();
+    await litOn(p, target);
+    // The window never covers what it points at.
+    const card = (await tour.getByRole('dialog').boundingBox())!, light = (await p.getByTestId('tour-light').boundingBox())!;
+    assert.ok(card.y + card.height <= light.y || light.y + light.height <= card.y, `${title}: the window is clear of the lit-up part`);
+    assert.ok(card.y >= 0 && card.y + card.height <= p.viewportSize()!.height, `${title}: the window is on the screen`);
+    if (title === 'Your status') await shot(p, '46-tour-status');
+    if (title === 'Scan and send') await shot(p, '47-tour-scan');
+  }
+  await tour.getByRole('button', { name: 'Back' }).click();
+  await tour.getByRole('heading', { name: 'Reminders' }).waitFor();
+  await next.click();
+  await tour.getByRole('button', { name: 'Done' }).click();
+  await tour.waitFor({ state: 'detached' });
+  await p.reload();
+  await p.getByTestId('overall').waitFor();
+  assert.equal(await tour.count(), 0, 'seen once');
+  assert.equal(await p.getByTestId('tour-card').count(), 0, 'and not offered again');
+  // My info brings it back, starting from the first screen.
+  await p.goto('/pilot/me');
+  await p.getByRole('button', { name: 'Show me around' }).click();
+  await tour.getByText('Welcome to PTR').waitFor();
+  await next.click();
+  await litOn(p, '.hero-title');
+  await p.keyboard.press('Escape');
+  await tour.waitFor({ state: 'detached' });
+  await c.close();
+});
+
+await check('in a browser the tour is offered on a card once the install card is closed, and ✕ or Skip keeps it away', async () => {
+  const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
+  assert.equal(await p.getByTestId('tour').count(), 0, 'never jumps in front in a browser');
+  assert.equal(await p.getByTestId('tour-card').count(), 0, 'one card at a time');
+  await p.getByTestId('install-card').getByRole('button', { name: 'Hide this' }).click();
+  await p.reload();
+  const offer = p.getByTestId('tour-card');
+  await offer.getByText('New to PTR?').waitFor();
+  await noSidewaysScroll(p, 'status with the tour card');
+  await shot(p, '48-tour-card');
+  await offer.getByRole('button', { name: 'Show me around' }).click();
+  await p.getByTestId('tour').getByRole('button', { name: 'Skip' }).click();
+  await p.getByTestId('tour').waitFor({ state: 'detached' });
+  await offer.waitFor({ state: 'detached' });
+  await p.reload();
+  await p.getByTestId('overall').waitFor();
+  assert.equal(await offer.count(), 0);
   await c.close();
 });
 
@@ -682,7 +755,7 @@ await check('tab bar icons and labels are never cut off, on an iPhone home-scree
   let session: Awaited<ReturnType<BrowserContext['storageState']>> | undefined; // one sign-in: they are limited per minute
   for (const [name, vw, vh, sh] of [['16-pro-max', 440, 894, 956], ['15', 393, 793, 852], ['se', 375, 647, 667]] as const) {
     const c = await browser.newContext({ viewport: { width: vw, height: vh }, screen: { width: vw, height: sh }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base, storageState: session });
-    await c.addInitScript({ content: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+    await c.addInitScript({ content: `Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true }); localStorage.setItem('pb.tour.${pilot.uid}', 'done');` });
     const p = await c.newPage();
     if (session) await p.goto('/pilot/'); else { await signIn(p); }
     await p.getByTestId('overall').waitFor();

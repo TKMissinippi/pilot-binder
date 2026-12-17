@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { BinderItem, FormToSign, MyBinder, Sent, Status } from '../api';
 import { InstallCard } from '../../../web/src/install/InstallGuide';
+import { installHidden } from '../../../web/src/install/install';
+import { TourOffer } from '../../../web/src/tour/Tour';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
@@ -29,7 +31,7 @@ const HEADLINE: Partial<Record<Status, string>> = {
 };
 
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], sched = null, hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; sched?: MySchedule | null; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
+export function StatusScreen({ binder, userId = null, name, sent, toSign = [], reading = [], booked = [], sched = null, hasDraft, offlineSince, selected }: { binder: MyBinder; userId?: number | null; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; sched?: MySchedule | null; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
   // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
   // approvals from the last two weeks. The whole list is one tap away.
   const done = doneKeys();
@@ -45,6 +47,8 @@ export function StatusScreen({ binder, name, sent, toSign = [], reading = [], bo
     <div className="screen">
       <div className="brand"><BrandLockup className="brand-logo" /></div>
       {!offlineSince && <InstallCard app="My Binder" />}
+      {/* One card at a time: the tour is offered once the install card is out of the way (the installed app starts it by itself). */}
+      {userId != null && installHidden() && <TourOffer userId={userId} />}
       {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
       {hasDraft && !offlineSince && (
         <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
