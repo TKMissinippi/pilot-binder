@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **PTR's records in SharePoint, for admins only (Taiyo, 17 December).** PTR's own database stays the master copy, and SharePoint now holds a readable copy of everything, kept up to date every night:
+  - Documents were already there, in a folder for each pilot laid out by section, with people who left under _Offboarded. The full encrypted backup was already there too.
+  - New: a **PTR Records** folder with Excel files of the **expiry dates** for every pilot, the **training history** (every record, who entered it and who approved it), **training bookings** (past and future), and the **audit log** in plain words, one file a month. Each column can be filtered, so "all medicals expiring in March" is two clicks. SharePoint keeps the earlier versions. Admin settings, Storage, shows when it was last made, with **Copy now**.
+  - Admins only: Admin settings, Storage, lists who the binders and the records folder are shared with in SharePoint. If either is open to everyone in the company, or by a link anyone can use, it shows in red and the nightly email says so until IT removes it. `docs/SHAREPOINT.md` has the steps for IT to make the site admins-only.
 - **Finding the boxes on a form: every training form now at 95% or more (Taiyo, 17 December).** Following the round below, each of the twelve training forms now matches the boxes set up by hand at least 95% of the time (97.7% overall, up from 96.1%). What changed:
   - Words on a page made on a computer are now placed by the width of each letter, not an average, so a typed blank ("Initial's: _______") starts where the underscores really are.
   - A grey (blocked-out) cell on a page made on a computer is no longer offered as a box.

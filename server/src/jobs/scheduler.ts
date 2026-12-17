@@ -2,7 +2,8 @@
 // never runs it twice and a server that was off at the scheduled hour catches up when it comes back.
 //   every 5 min   send queued uploads to SharePoint
 //   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> off-site copy and
-//                 check (Sundays: full trial restore of the off-site copy) -> alert admins if needed
+//                 check (Sundays: full trial restore of the off-site copy) -> readable records copy in SharePoint
+//                 (lib/recordsCopy.ts) -> alert admins if needed
 //   hourly        database snapshot between nightly backups (Admin settings), copied off-site too
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
 //   hourly        retry reminder emails that failed (up to 4 tries in all); delete back-scans finished over 7 days ago
@@ -20,6 +21,8 @@ import { purgeFinished } from '../lib/backscanFile.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { makeCalendarNotices } from '../lib/calendar.js';
 import { remindFlights } from '../lib/rotationReminders.js';
+import { copyRecords } from '../lib/recordsCopy.js';
+import { SharePointStore } from '../storage/sharepoint.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -131,6 +134,15 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         problems.push(`The monthly binder PDFs could not be written to ${ctx.cfg.binderExportDir}: ${(e as Error).message}`);
         db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('binderExport.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ok: false, error: (e as Error).message }));
       }
+    }
+    // The readable records copy in SharePoint (expiry dates, training history, bookings, audit log).
+    if (ctx.cfg.recordsFolder && ctx.cfg.storage.kind === 'sharepoint') {
+      try {
+        const r = await copyRecords(db, new SharePointStore({ ...ctx.cfg.storage, rootFolder: ctx.cfg.recordsFolder, encryptFiles: false }), { tz: ctx.cfg.timezone, on: date });
+        log.info({ files: r.files.length, ok: r.ok }, 'records copy');
+        if (!r.ok) problems.push(`The records copy in SharePoint (${ctx.cfg.recordsFolder}) could not be written: ${r.error}. PTR tries again tomorrow night.`);
+        if (r.sharing?.wide.length) problems.push(`The records copy in SharePoint is shared more widely than the office's admins: ${r.sharing.wide.join(', ')}. Ask IT to remove that sharing (docs/SHAREPOINT.md).`);
+      } catch (e) { problems.push(`The records copy in SharePoint failed: ${(e as Error).message}`); }
     }
     const issues = openStorageIssues(db) as any[];
     if (issues.length) problems.push(`${issues.length} document storage issue(s) need a look (Admin settings > Storage).`);
