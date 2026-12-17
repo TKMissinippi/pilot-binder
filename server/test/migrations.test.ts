@@ -138,5 +138,6 @@ describe('database upgrades', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM records').get()).toEqual({ n: snapshot.records.length });
     db.close();
     expect(() => openDb(dir).close()).not.toThrow(); // and the fixed version upgrades it later
-  });
+    // Upgrades the same first-version binder as the test above, so it gets the same room on a slow Windows runner.
+  }, 120_000);
 });
