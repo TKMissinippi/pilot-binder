@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Finding the boxes on a form: every training form now at 95% or more (Taiyo, 17 December).** Following the round below, each of the twelve training forms now matches the boxes set up by hand at least 95% of the time (97.7% overall, up from 96.1%). What changed:
+  - Words on a page made on a computer are now placed by the width of each letter, not an average, so a typed blank ("Initial's: _______") starts where the underscores really are.
+  - A grey (blocked-out) cell on a page made on a computer is no longer offered as a box.
+  - A short blank inside a sentence ("Sectors flown as PF ____ as PNF ____") is found.
+  - A cell with a line to write on inside it ("I certify that ________ is competent") is answered on the line, not in the strip of room left around its words.
+  - The "Signature and Date" split puts the date a little further along, where it is usually written, and works when a scan reads "Signature" wrongly.
+  - On scans: underscores in a scan's hidden text, and a table line it read as an "I", no longer break a line in two or make it look like a heading. A line with its caption just under it ("Date ______" over "(dd/mm/yr)") is kept. Every empty grey box in a row of grey captions and boxes is found. The empty cells in a column of row numbers are not offered as boxes.
+  - A few boxes can't be found because nothing is printed there: the C208 and C550 tick boxes on the de-icing checklist (11.13) were added by hand where the form has no square.
+
 - **Finding the boxes on a form is more accurate, and no more boxes in the corner (Taiyo, 17 December).** Checked against the company's twelve training forms (11.7 to 11.19), with their boxes taken off: what PTR finds now matches the boxes that were set up by hand 96.1% of the time, up from 93.3%. The 704 record (11.18) went from 58% to 94%, and the GPS approach record (11.10) from 87% to 96%. What changed:
   - On a PDF that already had fillable fields (from Acrobat, for example), Find boxes added made-up boxes stacked in the page's bottom-left corner. Those are gone: fields already on the page are left out, as they always should have been.
   - Tick boxes that Word saved as little pictures of a square, or as a square from the Wingdings font, are now found (they were missed completely). A very small tick box gets a box big enough to tick.
