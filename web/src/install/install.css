@@ -1,0 +1,48 @@
+/* "Put it on your phone": the card and the steps window (InstallGuide.tsx). Its own colours and sizes, because it is
+   drawn inside two apps with different stylesheets (the admin app and the pilots' phone app). */
+.ig-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: #F5F9FF; border: 1px solid #D1E9FF; color: #121A24; font-size: 14px; line-height: 1.35; }
+main.main > .ig-card { margin-bottom: 16px; }
+.ig-card-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; min-width: 0; }
+.ig-card-text b { font-size: 15px; }
+.ig-card-text span { color: #5B6573; }
+.ig-card-btns { display: flex; align-items: center; gap: 4px; flex: none; }
+
+.ig-btn { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #2457C5; background: #2457C5; color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ig-btn:disabled { opacity: .6; }
+.ig-btn.ig-plain { background: #fff; color: #2457C5; border-color: #C9CFD8; width: 100%; }
+.ig-x { width: 44px; height: 44px; flex: none; border: 0; border-radius: 10px; background: none; color: #5B6573; font-size: 18px; line-height: 1; cursor: pointer; }
+.ig-ico { width: 22px; height: 22px; flex: none; vertical-align: -5px; color: #2457C5; }
+.ig-btn .ig-ico { color: inherit; }
+
+.ig-scrim { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 34, 51, .62); display: flex; align-items: center; justify-content: center; padding: 16px; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+/* The window keeps clear of the edge the arrow points at. */
+.ig-scrim.ig-at-bottom-center, .ig-scrim.ig-at-bottom-right { align-items: flex-start; padding-bottom: 120px; }
+.ig-scrim.ig-at-top-right { align-items: flex-end; padding-top: 120px; }
+.ig-sheet { width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; background: #fff; color: #121A24; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); font-size: 15px; line-height: 1.4; text-align: left; }
+.ig-head { display: flex; align-items: center; gap: 8px; }
+.ig-head h2 { flex: 1; margin: 0; font-size: 18px; line-height: 1.25; text-align: left; white-space: normal; }
+.ig-head .ig-x { margin: -8px -8px -8px 0; }
+.ig-one { display: flex; flex-direction: column; gap: 8px; }
+.ig-one .ig-btn { min-height: 52px; font-size: 16px; }
+.ig-sheet p { margin: 0; }
+.ig-or { font-weight: 600; margin-top: 6px !important; }
+.ig-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ig-steps li { display: flex; gap: 12px; align-items: flex-start; }
+.ig-num { width: 28px; height: 28px; flex: none; border-radius: 50%; background: #0F2233; color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.ig-step { display: flex; flex-direction: column; gap: 2px; padding-top: 3px; min-width: 0; }
+.ig-hint { color: #5B6573; font-size: 13px; }
+.ig-note { background: #F4F5F7; border-radius: 10px; padding: 10px 12px; color: #475467; font-size: 13px; }
+.ig-done { background: #DCF5E7; color: #05603A; border-radius: 10px; padding: 12px 14px; }
+
+/* The arrow: at the edge of the page, next to the browser's own button. */
+.ig-arrow { position: fixed; z-index: 1001; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #fff; font-weight: 700; font-size: 15px; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); animation: ig-bob 1.1s ease-in-out infinite; }
+.ig-arrow svg { width: 44px; height: 44px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); }
+.ig-at-bottom-center .ig-arrow { bottom: 10px; left: 50%; margin-left: -60px; width: 120px; }
+.ig-at-bottom-right .ig-arrow { bottom: 10px; right: 6px; align-items: flex-end; }
+.ig-at-top-right .ig-arrow { top: 10px; right: 6px; flex-direction: column-reverse; align-items: flex-end; }
+.ig-at-top-right .ig-arrow svg { transform: rotate(180deg); }
+@keyframes ig-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.ig-at-bottom-center .ig-arrow, .ig-at-bottom-right .ig-arrow { animation-name: ig-bob-down; }
+@keyframes ig-bob-down { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .ig-arrow { animation: none; } }
+@media print { .ig-card, .ig-scrim { display: none; } }

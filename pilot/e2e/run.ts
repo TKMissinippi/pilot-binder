@@ -366,6 +366,133 @@ await check('reminders reach a phone with notifications on (server push sweep)',
   assert.ok(pushed.some((p: any) => p.title === 'Passport expires in 90 days'));
 });
 
+// ---------- "Put it on your phone": the card and the steps for each kind of device ----------
+const UA = {
+  iphone18: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+  iphone26: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+  ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
+  samsung: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36',
+};
+/** A signed-in browser that says it is the given device, on the status screen. */
+async function asDevice(o: { ua: string; viewport?: { width: number; height: number }; init?: string }) {
+  const c = await browser.newContext({ ...phone, ...(o.viewport ? { viewport: o.viewport, screen: o.viewport } : {}), userAgent: o.ua, baseURL: base, storageState: await ctxA.storageState() });
+  if (o.init) await c.addInitScript({ content: o.init });
+  const p = await c.newPage();
+  await p.goto('/pilot/');
+  await p.getByTestId('overall').waitFor();
+  return { c, p };
+}
+/** The arrow sits in the named corner of the screen and the steps window does not cover it. */
+async function arrowAt(p: Page, where: 'top-right' | 'bottom-center' | 'bottom-right') {
+  const box = async (t: string) => { const b = (await p.getByTestId(t).boundingBox())!; return { l: b.x, r: b.x + b.width, t: b.y, b: b.y + b.height }; };
+  await p.evaluate(() => document.querySelectorAll('.ig-arrow').forEach((e) => { (e as HTMLElement).style.animation = 'none'; })); // measured standing still
+  const g = { a: await box('install-arrow'), s: await box('install-guide'), ...(await p.evaluate(() => ({ w: innerWidth, h: innerHeight }))) };
+  const cx = (g.a.l + g.a.r) / 2;
+  if (where === 'top-right') assert.ok(g.a.t < 40 && g.a.r > g.w - 20 && g.s.t >= g.a.b - 16, `arrow at the top right, steps below it: ${JSON.stringify(g)}`);
+  else {
+    assert.ok(g.a.b > g.h - 40 && g.s.b <= g.a.t + 16, `arrow at the bottom, steps above it: ${JSON.stringify(g)}`);
+    if (where === 'bottom-center') assert.ok(Math.abs(cx - g.w / 2) < 4, `arrow in the middle: ${cx} of ${g.w}`);
+    else assert.ok(g.a.r > g.w - 20, `arrow at the right: ${g.a.r} of ${g.w}`);
+  }
+  assert.ok(g.s.t >= 0 && g.s.b <= g.h, 'the whole steps window is on the screen');
+}
+
+await check('Android: the app passes Chrome\'s own "can this be installed" test', async () => {
+  // A normal (not private) browser window: Chrome never installs from a private one, and the test windows above are.
+  const c = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'pb-install-')), { ...phone, userAgent: devices['Pixel 7'].userAgent, baseURL: base, headless: !process.env.E2E_HEADED, executablePath: process.env.PB_E2E_CHROME || undefined });
+  await c.addCookies((await ctxA.storageState()).cookies);
+  const p = c.pages()[0] ?? await c.newPage();
+  await p.goto('/pilot/');
+  await p.getByTestId('overall').waitFor();
+  const cdp = await c.newCDPSession(p);
+  const m = await cdp.send('Page.getAppManifest');
+  assert.equal(JSON.stringify(m.errors), '[]');
+  assert.match(m.url, /\/pilot\/manifest\.webmanifest$/);
+  const r = await cdp.send('Page.getInstallabilityErrors');
+  assert.equal(JSON.stringify(r.installabilityErrors), '[]');
+  await c.close();
+});
+
+await check('Android Chrome: the card shows where to tap, and the Install button opens the phone\'s own Install window', async () => {
+  const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
+  const card = p.getByTestId('install-card');
+  await card.getByText('Put My Binder on your phone').waitFor();
+  await noSidewaysScroll(p, 'status with the install card');
+  await shot(p, '40-install-android-card');
+  // Before Chrome offers its Install window: the written steps, with the arrow at the ⋮ menu.
+  await card.getByRole('button', { name: 'Show me where to tap' }).click();
+  const guide = p.getByTestId('install-guide');
+  assert.equal(await guide.getAttribute('data-device'), 'android');
+  await guide.getByText('Tap ⋮ at the top right').waitFor();
+  await guide.getByText('Tap Add to Home screen.').waitFor();
+  await arrowAt(p, 'top-right');
+  await shot(p, '41-install-android-steps');
+  await p.keyboard.press('Escape');
+  await guide.waitFor({ state: 'detached' });
+  // Chrome offers it (the event a real Android phone sends): the card's button becomes Install and opens Chrome's own
+  // Install window straight away. Saying no there leaves the written steps; saying yes shows it is installed.
+  for (const outcome of ['dismissed', 'accepted']) {
+    await p.evaluate((outcome) => {
+      const w = window as unknown as { prompted: number; held: boolean };
+      const e = new Event('beforeinstallprompt', { cancelable: true }) as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+      e.prompt = async () => { w.prompted = (w.prompted ?? 0) + 1; };
+      e.userChoice = Promise.resolve({ outcome });
+      window.dispatchEvent(e);
+      w.held = e.defaultPrevented;
+    }, outcome);
+    assert.equal(await p.evaluate(() => (window as unknown as { held: boolean }).held), true, "Chrome's own small bar is held back for our button");
+    if (outcome === 'dismissed') await shot(p, '42-install-android-button');
+    await card.getByRole('button', { name: 'Install', exact: true }).click();
+    if (outcome === 'dismissed') {
+      await guide.getByText('Tap Add to Home screen.').waitFor();
+      await guide.getByText('Close for now').click();
+    }
+  }
+  await guide.getByText('My Binder is installed').waitFor();
+  assert.equal(await p.evaluate(() => (window as unknown as { prompted: number }).prompted), 2);
+  await shot(p, '43-install-android-done');
+  await guide.getByText('Close', { exact: true }).click();
+  await card.waitFor({ state: 'detached' });
+  await c.close();
+});
+
+await check('iPhone, iPad and Samsung: each gets its own steps and the arrow in the right place', async () => {
+  for (const [name, o, first, where] of [
+    ['iphone', { ua: UA.iphone18 }, 'Tap Share in the middle of the bar at the bottom', 'bottom-center'],
+    ['iphone-ios26', { ua: UA.iphone26 }, 'Tap ⋯ at the bottom right of the screen, then tap Share.', 'bottom-right'],
+    ['ipad', { ua: UA.ipad, viewport: { width: 744, height: 1133 }, init: "Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });" }, 'Tap Share at the top of the screen', 'top-right'],
+    ['samsung', { ua: UA.samsung }, 'Tap the three lines at the bottom right', 'bottom-right'],
+  ] as const) {
+    const { c, p } = await asDevice(o);
+    await p.getByTestId('install-show').click();
+    const guide = p.getByTestId('install-guide');
+    await guide.getByText(first).waitFor();
+    if (name !== 'samsung') await guide.getByText('Add to Home Screen.', { exact: false }).first().waitFor();
+    await arrowAt(p, where);
+    await noSidewaysScroll(p, `${name} install steps`);
+    await shot(p, `44-install-${name}`);
+    await c.close();
+  }
+});
+
+await check('the install card is gone once the app runs from the home screen, stays closed after ✕, and My info keeps the steps', async () => {
+  const home = await asDevice({ ua: UA.iphone18, init: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+  assert.equal(await home.p.getByTestId('install-card').count(), 0, 'no card in the installed app');
+  await home.p.goto('/pilot/me');
+  await home.p.getByRole('button', { name: 'Sign out' }).waitFor();
+  assert.equal(await home.p.getByTestId('install-card').count(), 0, 'nor in My info');
+  await home.c.close();
+  const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
+  await p.getByTestId('install-card').getByRole('button', { name: 'Hide this' }).click();
+  await p.reload();
+  await p.getByTestId('overall').waitFor();
+  assert.equal(await p.getByTestId('install-card').count(), 0, 'still closed after opening the app again');
+  await p.goto('/pilot/me');
+  await p.getByTestId('install-card').getByRole('button', { name: 'Show me where to tap' }).click();
+  await p.getByTestId('install-guide').waitFor();
+  await c.close();
+});
+
 await check('signing out removes the saved dates from the phone', async () => {
   await page.goto('/pilot/me');
   assert.ok(await page.evaluate(() => !!localStorage.getItem('pb.pilot.binder')));
