@@ -164,7 +164,7 @@ describe('reminders and demo data', () => {
     // One summary email per person, not one per item: the chief pilot gets a single roll-up.
     const to = mailer.sent.map((m) => m.to);
     expect(new Set(to).size).toBe(to.length);
-    const chief = mailer.sent.find((m) => m.subject.startsWith('PTR daily summary'))!;
+    const chief = mailer.sent.find((m) => m.subject.startsWith('Missinippi Airways Portal daily summary'))!;
     expect(chief.text).toMatch(/Coming due \(\d+\):/);
     expect(plan.filter((n) => n.channel === 'email' && n.to === chief.to).length).toBeGreaterThan(1);
     // Office-filed items never tell the pilot to upload anything.

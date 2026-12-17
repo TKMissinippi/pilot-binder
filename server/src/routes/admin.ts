@@ -148,7 +148,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const ready = kind === 'invite' ? accountReadyEmail(cfg, { name, email, link, pilot: false }) : null;
     if (ready) link = ready.link;
     if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up', link };
-    const subject = kind === 'invite' ? 'Your PTR account' : 'Reset your PTR password';
+    const subject = kind === 'invite' ? 'Your Missinippi Airways Portal account' : 'Reset your portal password';
     const body = ready ? ready.text
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
     try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})`, link }; }
@@ -258,8 +258,8 @@ export async function adminRoutes(app: FastifyInstance) {
     if (id !== a.id) revokeAllSessions(db, id);
     g.log(req, 'user.email_changed', 'user', id, { changes: changesBetween({ email: u.email }, { email }) });
     if (ctx.mailer.enabled) {
-      const body = `Hello ${u.name},\n\nThe email you sign in to PTR with was changed from ${u.email} to ${email}. Sign in with the new address from now on; your password stays the same.\n\nIf you did not expect this, tell your administrator.`;
-      for (const to of [u.email, email]) await ctx.mailer.send(to, 'Your PTR sign-in email changed', body).catch(() => {});
+      const body = `Hello ${u.name},\n\nThe email you sign in to the portal with was changed from ${u.email} to ${email}. Sign in with the new address from now on; your password stays the same.\n\nIf you did not expect this, tell your administrator.`;
+      for (const to of [u.email, email]) await ctx.mailer.send(to, 'Your portal sign-in email changed', body).catch(() => {});
     }
     return { ok: true, changed: true, signedOut: id !== a.id };
   });
