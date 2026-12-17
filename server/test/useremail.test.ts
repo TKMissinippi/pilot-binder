@@ -24,7 +24,7 @@ describe('changing a sign-in email', () => {
     expect((await old.get('/api/my/binder')).status).toBe(401);
     await expect(t.login('ann.test@x.ca')).rejects.toThrow();
     expect((await (await t.login('ann.able@x.ca')).get('/api/my/binder')).status).toBe(200);
-    expect(t.mailer.sent.filter((m) => m.subject === 'Your PTR sign-in email changed').map((m) => m.to).sort()).toEqual(['ann.able@x.ca', 'ann.test@x.ca']);
+    expect(t.mailer.sent.filter((m) => m.subject === 'Your portal sign-in email changed').map((m) => m.to).sort()).toEqual(['ann.able@x.ca', 'ann.test@x.ca']);
     expect(t.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'user.email_changed'").get()).toEqual({ n: 1 });
   });
 

@@ -100,7 +100,7 @@ function loadGraphCreds(what: string): GraphCredentials {
 }
 
 /** The SMTP sender when PB_SMTP_FROM is not set: "PTR <the sign-in mailbox>", or a placeholder without one. */
-export const defaultSmtpFrom = (user?: string) => (user && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(user.trim()) ? `PTR <${user.trim()}>` : 'PTR <no-reply@localhost>');
+export const defaultSmtpFrom = (user?: string) => (user && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(user.trim()) ? `Missinippi Airways Portal <${user.trim()}>` : 'Missinippi Airways Portal <no-reply@localhost>');
 
 /** PB_MAIL_FROM_GRAPH: the mailbox reminders are sent from, through Graph sendMail (no SMTP password). */
 function loadGraphMail(): Config['graphMail'] {

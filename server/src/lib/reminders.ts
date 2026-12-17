@@ -28,7 +28,7 @@ export interface PlannedNotice {
 }
 
 /** What to do next, by who files the item. Office-filed checks never tell the pilot to upload anything. */
-const TODO = { pilot: 'Send it through the PTR app once you have it.', office: 'The office books and files this one.' };
+const TODO = { pilot: 'Send it through the My Binder app once you have it.', office: 'The office books and files this one.' };
 const OLD_MESSAGES: [string, number][] = [
   ['{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through PTR.', 0],
   ['{item} has been added to your requirements ({section}). Upload it when you have it.', 2],
@@ -181,12 +181,12 @@ export function buildSummaries(notices: PlannedNotice[], onDate = today(), baseU
     for (const [h, l] of groups) {
       if (!l.length) continue;
       lines.push(`${h} (${l.length}):`, ...l.map((x) => bullet(x, staff)));
-      if (h === 'For you to send') lines.push(`Send them through the PTR app${base ? `: ${base}/pilot/` : '.'}`);
+      if (h === 'For you to send') lines.push(`Send them through the My Binder app${base ? `: ${base}/pilot/` : '.'}`);
       lines.push('');
     }
     if (staff && base) lines.push(`Open the dashboard: ${base}/`);
     out.push({ userId, to: first.to, name: first.recipientName, role: first.recipientRole, items,
-      subject: `PTR${staff ? ' daily summary' : ''}: ${counts.join(', ')}`, body: lines.join('\n').trim() });
+      subject: `Missinippi Airways Portal${staff ? ' daily summary' : ''}: ${counts.join(', ')}`, body: lines.join('\n').trim() });
   }
   return out.sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
 }
@@ -240,7 +240,7 @@ export async function runReminders(db: DB, mailer: Mailer, onDate = today(), bas
 export async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: string, body: string) {
   try {
     if (!mailer.enabled) throw new Error('Email not configured');
-    await mailer.send(to, subject, `${body}\n\n— PTR`);
+    await mailer.send(to, subject, `${body}\n\n— Missinippi Airways Portal`);
     // 'demo': the beta keeps the message in its outbox and delivers nothing, so it is never shown as sent.
     db.prepare("UPDATE notifications SET status = ?, sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(heldBack(mailer, to) ? 'demo' : 'sent', nowIso(), id);
     return true;
