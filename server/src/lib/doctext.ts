@@ -20,7 +20,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-import { PDFDocument, PDFName, PDFNumber, PDFOperator, StandardFonts, TextRenderingMode, beginText, endText, popGraphicsState, pushGraphicsState, setFontAndSize, setTextMatrix, setTextRenderingMode, showText } from 'pdf-lib';
+import { PDFDocument, StandardFontEmbedder, PDFName, PDFNumber, PDFOperator, StandardFonts, TextRenderingMode, beginText, endText, popGraphicsState, pushGraphicsState, setFontAndSize, setTextMatrix, setTextRenderingMode, showText } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
@@ -213,7 +213,7 @@ export type PageImages = PageImage[] & { undecoded: number; scans: number; sourc
 export interface ImagesOptions { scansOnly?: boolean; annotations?: boolean }
 /** A straight drawn line, from (x0, y0) to (x1, y1) in page points; boxes are four of them. */
 export interface Line { x0: number; y0: number; x1: number; y1: number }
-export interface Shapes { lines: Line[] }
+export interface Shapes { lines: Line[]; /** Areas filled in grey or a colour (a shaded heading, a blocked-out cell), in page points. */ fills: { x: number; y: number; w: number; h: number }[] }
 export interface PdfPage {
   n: number; total: number; w: number; h: number;
   /** The words of a page that has its own text (made on a computer), or null for a scanned page. */
@@ -240,12 +240,15 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
       const [x0, y0, x1, y1] = page.view;
       const pw = x1 - x0, ph = y1 - y0;
       const tc = await page.getTextContent();
-      const items = tc.items.filter((i: any) => typeof i.str === 'string') as { str: string; transform: number[]; width: number; height: number }[];
+      const items = tc.items.filter((i: any) => typeof i.str === 'string') as { str: string; transform: number[]; width: number; height: number; fontName?: string }[];
       const chars = items.reduce((s, i) => s + i.str.replace(/\s/g, '').length, 0);
       const textWords: Word[] = [];
       for (const it of items) {
-        const len = it.str.length || 1;
-        for (const m of it.str.matchAll(/\S+/g)) textWords.push({ t: m[0], x: it.transform[4] + (it.width * m.index!) / len, y: it.transform[5], w: (it.width * m[0].length) / len, h: it.height || Math.abs(it.transform[3]) });
+        // Where each word lies along its run of text: by the widths of its letters in a font like the one used (an
+        // "i" is a third as wide as an "m", an underscore half the type size), not one letter's average width each.
+        const at = glyphOffsets(it.str, (tc.styles as any)?.[it.fontName ?? '']?.fontFamily), all = at[at.length - 1] || 1;
+        const along = (k: number) => (it.width * at[k]) / all;
+        for (const m of it.str.matchAll(/\S+/g)) textWords.push({ t: m[0], x: it.transform[4] + along(m.index!), y: it.transform[5], w: along(m.index! + m[0].length) - along(m.index!), h: it.height || Math.abs(it.transform[3]) });
       }
       const pdfWords = chars >= MIN_PDF_CHARS ? textWords : null;
       let opsP: Promise<any> | null = null;
@@ -256,6 +259,10 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
         let ctm: M = [1, 0, 0, 1, 0, 0];
         const stack: M[] = [];
         const lines: Line[] = [];
+        const fills: Shapes['fills'] = [];
+        // The fill colour as a grey (0 black, 1 white), kept and restored with the placement.
+        let tint = 0;
+        const tints: number[] = [];
         const FILLS = new Set([O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]);
         // A fillable field or a comment drawn over the page (an annotation) is not the form's own drawing: it is left
         // out, as it is from the picture of the page. (Its drawing also comes without its place on the page, so its
@@ -266,16 +273,20 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           if (fn === O.beginAnnotation) { note++; continue; }
           if (fn === O.endAnnotation) { note = Math.max(0, note - 1); continue; }
           if (note) continue;
-          if (fn === O.save) stack.push(ctm);
-          else if (fn === O.restore) ctm = stack.pop() ?? ctm;
+          if (fn === O.save) { stack.push(ctm); tints.push(tint); }
+          else if (fn === O.restore) { ctm = stack.pop() ?? ctm; tint = tints.pop() ?? tint; }
           else if (fn === O.transform) ctm = mul(ctm, args as M);
+          else if (fn === O.setFillRGBColor && typeof args?.[0] === 'string' && /^#[0-9a-f]{6}$/i.test(args[0])) { const c = parseInt(args[0].slice(1), 16); tint = (0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255)) / 255; }
           // A drawing kept as a reusable piece (a form XObject: how Word and many form tools write tables) has its own
           // placement, which pdf.js keeps on the "begin" step. Without it those lines land in the wrong place.
           else if (fn === O.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(args?.[0]) || ArrayBuffer.isView(args?.[0])) ctm = mul(ctm, Array.from(args[0] as ArrayLike<number>) as M); }
           else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
-          else if (fn === O.constructPath && args[0] !== O.endPath) lines.push(...pathLines(args[1]?.[0], ctm, FILLS.has(args[0])));
+          else if (fn === O.constructPath && args[0] !== O.endPath) {
+            lines.push(...pathLines(args[1]?.[0], ctm, FILLS.has(args[0])));
+            if (FILLS.has(args[0]) && tint > 0.35 && tint < 0.97 && fills.length < 5000) for (const r of pathRects(args[1]?.[0], ctm)) if (r.w >= 4 && r.h >= 4) fills.push(r);
+          }
         }
-        return { lines };
+        return { lines, fills };
       };
       const squares = async () => {
         const ops = await opList();
@@ -434,6 +445,45 @@ function emptySquare(obj: any): [number, number, number, number] | null {
   for (let y = y0 + t + 1; y <= y1 - t - 1; y++) for (let x = x0 + t + 1; x <= x1 - t - 1; x++) { all++; if (dark(x, y)) inner++; }
   if (!all || inner / all > 0.05) return null;
   return [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h];
+}
+
+const FONT_LIKE = { serif: StandardFonts.TimesRoman, monospace: StandardFonts.Courier, 'sans-serif': StandardFonts.Helvetica } as const;
+const glyphWidth = new Map<string, number>();
+/** The distance from the start of a run of text to each of its letters (and its end), in a standard font like its
+ *  own (pdf.js says only whether the font is serif, sans-serif or monospace), at one point. */
+export function glyphOffsets(t: string, family?: string): number[] {
+  const font = FONT_LIKE[family as keyof typeof FONT_LIKE] ?? StandardFonts.Helvetica;
+  const out = [0];
+  for (const ch of t) {
+    const k = font + ch;
+    let w = glyphWidth.get(k);
+    if (w == null) {
+      try { w = StandardFontEmbedder.for(font as any).widthOfTextAtSize(ch, 1); } catch { w = 0.5; }
+      if (!(w > 0)) w = ch.trim() ? 0.5 : 0.25;
+      glyphWidth.set(k, w);
+    }
+    for (let i = 0; i < ch.length; i++) out.push(out[out.length - 1] + (i === ch.length - 1 ? w : 0)); // (index by UTF-16 unit, as matchAll does)
+  }
+  return out;
+}
+
+/** The bounds of each part of a path drawn straight (a filled box), in page points. */
+function pathRects(data: ArrayLike<number> | undefined, ctm: M): { x: number; y: number; w: number; h: number }[] {
+  const out: { x: number; y: number; w: number; h: number }[] = [];
+  if (!data) return out;
+  let pts: number[][] = [];
+  const close = () => { if (pts.length >= 3) { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); out.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }); } pts = []; };
+  for (let k = 0; k < data.length;) {
+    const op = data[k++];
+    if (op === 0) { close(); pts.push(apply(ctm, data[k], data[k + 1])); k += 2; }
+    else if (op === 1) { pts.push(apply(ctm, data[k], data[k + 1])); k += 2; }
+    else if (op === 2) { pts.push(apply(ctm, data[k + 4], data[k + 5])); k += 6; }
+    else if (op === 3) { pts.push(apply(ctm, data[k + 2], data[k + 3])); k += 4; }
+    else if (op === 4) continue;
+    else break;
+  }
+  close();
+  return out;
 }
 
 function pathLines(data: ArrayLike<number> | undefined, ctm: M, filled: boolean): Line[] {
