@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Show me around: a short tour of PTR for your role (Taiyo, 17 December).** A one-minute walkthrough that lights up the real buttons on the screen, one at a time, with Next, Back and Skip.
+  - **Pilots** (the PTR app): your status and what the colours mean, Scan and send, what happens after you send, Library, Reminders, My info.
+  - **Training captains, the chief pilot and admins** (the office app): only the screens that person has. A training captain gets Dashboard, Library, Approval queue, Calendar and Reports; the chief pilot also gets Rotations and the Document library; an admin also gets Online courses and Admin tools. On a phone, where the menu is folded, it lights up Menu and says so.
+  - **Auditors get no tour.**
+  - It starts by itself the first time someone opens the app from their home screen. In a browser it never jumps in front: a card offers it ("New to PTR? Show me around") on the first screen, once the install card is out of the way in the PTR app. It is shown once per person on each device, and can be seen again from **My info** (pilots) or **Show me around** at the bottom of the menu (office).
+
 - **Showing people where to tap to put PTR on their phone (Taiyo, 16 December).** Opened in a browser, the PTR app now has a card at the top of the first screen: **Put My Binder on your phone**, with a **Show me where to tap** button. It opens the steps for that exact phone and browser, with an arrow on the screen pointing at the button to tap first:
   - **iPhone (Safari):** Share in the middle of the bottom bar, then Add to Home Screen. From iOS 26, ⋯ at the bottom right, then Share. **iPad:** Share at the top right.
   - **Android (Chrome, Edge):** the card's button says **Install** and opens the phone's own Install window, one tap. If the phone doesn't offer that, the steps point at ⋮ at the top right, then Add to Home screen. Samsung Internet and Firefox get their own steps.

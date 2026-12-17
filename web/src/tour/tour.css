@@ -1,0 +1,29 @@
+/* "Show me around" (Tour.tsx). Its own colours and sizes: it is drawn inside both apps. */
+.tr-layer { position: fixed; inset: 0; z-index: 1000; }
+.tr-layer.tr-dim { background: rgba(15, 34, 51, .62); }
+/* The lit-up thing: a ring around it, and its huge shadow darkens everything else. */
+.tr-light { position: fixed; border-radius: 12px; box-shadow: 0 0 0 3px #fff, 0 0 0 200vmax rgba(15, 34, 51, .62); pointer-events: none; transition: top .2s, left .2s, width .2s, height .2s; }
+.tr-card { position: fixed; left: 50%; transform: translateX(-50%); width: calc(100% - 32px); max-width: 440px; max-height: calc(100% - 32px); overflow-y: auto; background: #fff; color: #121A24; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); font-size: 15px; line-height: 1.45; text-align: left; }
+.tr-card.tr-mid { top: 50%; transform: translate(-50%, -50%); }
+.tr-card.tr-side { transform: none; width: 400px; }
+.tr-card.tr-top { top: max(16px, env(safe-area-inset-top)); }
+.tr-card.tr-bottom { bottom: max(16px, env(safe-area-inset-bottom)); }
+.tr-card h2 { margin: 0; font-size: 19px; line-height: 1.25; text-align: left; white-space: normal; }
+.tr-card p { margin: 0; }
+.tr-count { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #5B6573; }
+.tr-hint { font-size: 13px; color: #5B6573; }
+.tr-btns { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tr-grow { flex: 1; }
+.tr-btn { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #C9CFD8; background: #fff; color: #2457C5; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.tr-btn.tr-main { background: #2457C5; border-color: #2457C5; color: #fff; min-width: 88px; }
+.tr-btn.tr-quiet { border-color: transparent; color: #5B6573; font-weight: 400; padding: 0 8px; }
+.tr-x { width: 44px; height: 44px; flex: none; border: 0; border-radius: 10px; background: none; color: #5B6573; font-size: 18px; line-height: 1; cursor: pointer; }
+
+.tr-offer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: #F5F9FF; border: 1px solid #D1E9FF; color: #121A24; font-size: 14px; line-height: 1.35; }
+main.main > .tr-offer { margin-bottom: 16px; }
+.tr-offer-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; min-width: 0; }
+.tr-offer-text b { font-size: 15px; }
+.tr-offer-text span { color: #5B6573; }
+.tr-offer-btns { display: flex; align-items: center; gap: 4px; flex: none; }
+@media (prefers-reduced-motion: reduce) { .tr-light { transition: none; } }
+@media print { .tr-layer, .tr-offer { display: none; } }

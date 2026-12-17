@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { InstallCard } from '../install/InstallGuide';
+import { TourHost, TourOffer, startTour } from '../tour/Tour';
+import { tourRole } from '../tour/tour';
 import { api, type Me } from '../api';
 import { navigate, usePath } from '../router';
 import { ROLE_LABEL, BrandLockup } from '../ui';
@@ -92,6 +94,8 @@ const ALL: Screen[] = [
 const TOOLS_PATH = '/admin-tools';
 
 
+const goHome = () => navigate('/');
+
 export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const path = usePath().split('?')[0];
   const screens = ALL.filter((n) => n.roles.includes(me.role) && (n.path !== '/rotations' || me.can.rotations));
@@ -128,6 +132,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const [lateCourses, setLateCourses] = useState(0);
   // On a phone the menu folds into one "Menu" button, so a page starts at the top of the screen.
   const [menuOpen, setMenuOpen] = useState(false);
+  const role = tourRole(me.role);
   useEffect(() => { setMenuOpen(false); }, [path]);
   useEffect(() => {
     if (me.role === 'auditor') return;
@@ -202,22 +207,25 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         </div>
         <div className="nav-items" id="main-menu">
           {nav.map((n) => (
-            <button key={n.path} className={((n.hub ? hub === n.hub : lit === n.path) ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={(n.hub ? hub === n.hub : lit === n.path) ? 'page' : undefined} onClick={() => navigate(n.path)}>
+            <button key={n.path} data-tour={n.hub ?? n.path} className={((n.hub ? hub === n.hub : lit === n.path) ? 'on' : '') + (n.path === TOOLS_PATH ? ' tools' : '')} aria-current={(n.hub ? hub === n.hub : lit === n.path) ? 'page' : undefined} onClick={() => navigate(n.path)}>
               <span>{n.label}</span>{n.hub === '/approvals' && approvalsCount > 0 && <span className="count" data-testid="approvals-count">{approvalsCount}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/reading' && readingLate > 0 && <span className="count back" title="Overdue signatures">{readingLate} late</span>}{n.path === '/my-reading' && mine.toSign > 0 && <span className="count">{mine.toSign}</span>}
             </button>
           ))}
+          {role && <button className="nav-tour" onClick={startTour}><span>Show me around</span></button>}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>
         </div>
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>
           <div style={{ color: 'var(--nav-ink)' }}>{me.name}</div>
           <div>{me.roles.filter((r) => r !== 'pilot' || me.roles.length === 1).map((r) => ROLE_LABEL[r] + (r === 'training_captain' && me.fleets.length ? ` · ${me.fleets.join(', ')}` : '')).join(', ')}</div>
-          {me.pilotId != null && <a href="/pilot/" style={{ color: 'var(--nav-muted)', display: 'block', padding: '6px 0' }}>My own binder (pilot app)</a>}
+          {me.pilotId != null && <a href="/pilot/" data-tour="own-binder" style={{ color: 'var(--nav-muted)', display: 'block', padding: '6px 0' }}>My own binder (pilot app)</a>}
+          {role && <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline', display: 'block' }} onClick={startTour}>Show me around</button>}
           <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline' }} onClick={onSignOut}>Sign out</button>
         </div>
       </nav>
       <main className="main">
         {/* Installing is for the people who work in PTR every day, not an auditor's visit. */}
         {path === '/' && me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'training_captain') && <InstallCard app="PTR" />}
+        {path === '/' && role && <TourOffer userId={me.id} />}
         <OutboxBanner me={me} />
         <DraftBanner userId={me.id} mode="online" />
         {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
@@ -232,6 +240,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         )}
         {allowed ? page : <div className="flash err">This page is for admins only.</div>}
       </main>
+      {/* The tour for this person's role; auditors have none. */}
+      <TourHost userId={me.id} role={role} home={goHome} />
     </div>
   );
 }
