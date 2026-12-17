@@ -4,6 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **PTR's records in SharePoint, for admins only (Taiyo, 17 December).** PTR's own database stays the master copy, and SharePoint now holds a readable copy of everything, kept up to date every night:
+  - Documents were already there, in a folder for each pilot laid out by section, with people who left under _Offboarded. The full encrypted backup was already there too.
+  - New: a **PTR Records** folder with Excel files of the **expiry dates** for every pilot, the **training history** (every record, who entered it and who approved it), **training bookings** (past and future), and the **audit log** in plain words, one file a month. Each column can be filtered, so "all medicals expiring in March" is two clicks. SharePoint keeps the earlier versions. Admin settings, Storage, shows when it was last made, with **Copy now**.
+  - Admins only: Admin settings, Storage, lists who the binders and the records folder are shared with in SharePoint. If either is open to everyone in the company, or by a link anyone can use, it shows in red and the nightly email says so until IT removes it. `docs/SHAREPOINT.md` has the steps for IT to make the site admins-only.
 - **Departments, for the employee portal (Taiyo, 17 December).** The first step of the employee portal: the company's departments, set up and changed in PTR itself.
   - **Admin tools > Departments.** Four departments to start with, each made of jobs: **Flight Operations** (Pilot, Ramp Attendant, Flight Follower, CSR, Training Records, Flight Operations), **Medical** (Medic), **Maintenance** (Mechanic, Stores, Technical Records) and **Administration** (HR, Finance, Safety, Quality Assurance, Management). The jobs that were missing (CSR, Stores, HR and the rest) are added; they carry no training until you set some.
   - **Nobody is put in a department by hand.** A person is in a department because of their job, so onboarding stays as it is: pick the job. A pilot with a position (BE20 Captain) is in Flight Operations without being given anything.

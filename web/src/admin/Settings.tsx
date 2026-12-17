@@ -5,7 +5,8 @@ import { api, type Me } from '../api';
 import { fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
 
 interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; emailApproversQueue: boolean; emailSendersResults: boolean }
-interface Storage { kind: string; check: { ok: boolean; detail?: string }; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
+interface Sharing { who: string[]; wide: string[] }
+interface Storage { kind: string; check: { ok: boolean; detail?: string }; sharing?: Sharing | null; recordsCopy?: { folder: string; last: { at: string; ok: boolean; files: string[]; error?: string; sharing: Sharing | null } | null } | null; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
 type Tone = 'warn' | 'bad' | null;
 type K = keyof S;
@@ -169,6 +170,11 @@ export function Settings({ path }: { me: Me; path: string }) {
                 <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
                 <div className="small">{textLine(st.data.text)}
                   {st.data.text.failed.length > 0 && <> <button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</div>
+                {st.data.kind === 'sharepoint' && <SharingLine label="Binder library" s={st.data.sharing} />}
+                {st.data.recordsCopy && <div className="small">Records copy in SharePoint ("{st.data.recordsCopy.folder}": expiry dates, training history, bookings and audit log, every night) · {
+                  !st.data.recordsCopy.last ? 'not made yet' : st.data.recordsCopy.last.ok ? `last made ${fmtTime(st.data.recordsCopy.last.at)}` : <span style={{ color: 'var(--bad)' }}>failed {fmtTime(st.data.recordsCopy.last.at)}: {st.data.recordsCopy.last.error}</span>}
+                  {' '}<button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ ok: boolean; error?: string }>('/storage/records-copy')); if (r) { setFlash(r.ok ? 'Records copied to SharePoint.' : `The records copy failed: ${r.error}`); st.reload(); } }}>Copy now</button>
+                  {st.data.recordsCopy.last && <SharingLine label="Records folder" s={st.data.recordsCopy.last.sharing} />}</div>}
                 {st.data.stuck.length > 0 && <div className="flash err">{st.data.stuck.length} documents keep failing to copy: {st.data.stuck.map((x) => `${x.filename} (${x.last_error})`).join('; ')}</div>}
                 {st.data.issues.length > 0 && (
                   <table className="list"><thead><tr><th>Issue</th><th>Document</th><th>Found</th><th /></tr></thead>
@@ -187,6 +193,13 @@ export function Settings({ path }: { me: Me; path: string }) {
       </div>
     </div>
   );
+}
+
+/** Who a SharePoint folder is shared with: it should be the office's admins only (docs/SHAREPOINT.md). */
+function SharingLine({ label, s }: { label: string; s: Sharing | null | undefined }) {
+  if (!s) return <div className="small muted">{label}: PTR can't see who it is shared with. Check in SharePoint that only the office's admins can open it.</div>;
+  return <div className="small">{label} shared with: {s.who.join(', ') || 'nobody listed'}
+    {s.wide.length > 0 && <div className="flash err">Shared more widely than the office's admins ({s.wide.join(', ')}). Ask IT to remove that sharing.</div>}</div>;
 }
 
 function NumberField({ text, label, unit, value, min, max, onSave }: { text: React.ReactNode; label: string; unit: string; value: number; min: number; max: number; onSave: (v: number) => void }) {

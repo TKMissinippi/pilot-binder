@@ -100,6 +100,8 @@ Writes go one way, through the app:
 
 The database is the source of truth for which documents exist; SharePoint is where people and auditors can see them; the server copy and backups are the safety net.
 
+**Records copy** (`lib/recordsCopy.ts`): each night, after the backup, readable Excel files of the expiry dates, training history, training bookings and the audit log (a file a month; a finished month is not written again) are written over the last ones in `PTR Records` (`PB_SHAREPOINT_RECORDS_FOLDER`), its own folder beside the binders, with `conflictBehavior=replace` so SharePoint keeps versions. Nothing is read back. `SharePointStore.sharing()` lists who the folder and the binder library are shared with; sharing with everyone or a company-wide or anyone link is flagged in Admin settings and in the nightly email. docs/SHAREPOINT.md.
+
 ## Data protection
 
 See SECURITY.md. In short: field-level AES-256-GCM for personal data and secrets, file-level for the server copy and backups, argon2id for passwords, a SHA-256 hash chain over the audit log, and permissions checked on every request.

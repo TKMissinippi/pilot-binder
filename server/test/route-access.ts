@@ -209,6 +209,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
     'GET /api/audit/verify',
     'GET /api/storage',
     'POST /api/storage/reconcile',
+    'POST /api/storage/records-copy',
     'POST /api/storage/text/retry',
     'POST /api/storage/issues/:id/resolve',
     'GET /api/pilots',

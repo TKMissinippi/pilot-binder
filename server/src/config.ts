@@ -10,6 +10,7 @@ export interface Config {
   backupDir: string;        // nightly backups land here (ideally another disk)
   offsite: OffsiteConfig[]; // second copies of every backup, away from this server (lib/offsite.ts)
   binderExportDir?: string; // monthly readable PDF of every binder, for when the app is down (lib/binderExport.ts)
+  recordsFolder?: string;   // SharePoint folder for the nightly readable records copy (lib/recordsCopy.ts); SharePoint storage only
   port: number;
   host: string;
   publicUrl: string;        // https://binder.example.local, used in emails and cookies
@@ -150,6 +151,26 @@ function loadOffsite(storage: StorageConfig, dataDir: string, backupDir: string)
     out.push({ kind: 'sharepoint', graph: storage.graph, siteId: storage.siteId, driveId, folder, keepDays, keepMonths });
   }
   return out;
+}
+
+/** PB_SHAREPOINT_RECORDS_FOLDER: the readable records copy in SharePoint (lib/recordsCopy.ts). On by default with
+ *  SharePoint storage ("PTR Records", in the same library); "off" turns it off. In the beta only when named, as a test folder. */
+function loadRecordsFolder(cfg: Config): string | undefined {
+  const v = env('PB_SHAREPOINT_RECORDS_FOLDER')?.replace(/^\/+|\/+$/g, '');
+  if (v?.toLowerCase() === 'off') return undefined;
+  if (cfg.storage.kind !== 'sharepoint') {
+    if (v) throw new Error('PB_SHAREPOINT_RECORDS_FOLDER uses the SharePoint storage connection: set PB_STORAGE=sharepoint, or remove it.');
+    return undefined;
+  }
+  if (process.env.PB_BETA === 'true') {
+    if (!v) return undefined;
+    if (!/\b(beta|test)\b/i.test(v)) throw new Error('In the beta, PB_SHAREPOINT_RECORDS_FOLDER must name a test folder with "beta" or "test" in its name.');
+  }
+  const folder = v || 'PTR Records';
+  const under = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  if (under(folder, cfg.storage.rootFolder)) throw new Error('PB_SHAREPOINT_RECORDS_FOLDER must be its own folder, not inside the binder folder (PB_SHAREPOINT_ROOT) or around it.');
+  for (const o of cfg.offsite) if (o.kind === 'sharepoint' && o.driveId === cfg.storage.driveId && under(folder, o.folder)) throw new Error('PB_SHAREPOINT_RECORDS_FOLDER must be its own folder, not the off-site backup folder (PB_OFFSITE_SHAREPOINT_FOLDER).');
+  return folder;
 }
 
 function loadEntra(publicUrl: string): EntraConfig | undefined {
@@ -300,6 +321,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   };
   if (!('entra' in overrides)) cfg.entra = loadEntra(cfg.publicUrl);
   if (!overrides.offsite) cfg.offsite = loadOffsite(cfg.storage, cfg.dataDir, cfg.backupDir);
+  if (!('recordsFolder' in overrides)) cfg.recordsFolder = loadRecordsFolder(cfg);
   if (!overrides.authModes) {
     const modes = (env('PB_AUTH_MODES') ?? (cfg.entra ? 'entra,local' : 'local')).split(',').map((m) => m.trim());
     cfg.authModes = modes.filter((m): m is 'local' | 'entra' => m === 'local' || m === 'entra');
