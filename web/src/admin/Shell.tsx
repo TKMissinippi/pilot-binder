@@ -15,6 +15,7 @@ import { Training } from './Training';
 import { Integrations } from './Integrations';
 import { Courses } from './Courses';
 import { Tags } from './Tags';
+import { Departments } from './Departments';
 import { Requirements } from './Requirements';
 import { ValidityRules } from './ValidityRules';
 import { BinderLayout } from './BinderLayout';
@@ -72,6 +73,7 @@ const ALL: Screen[] = [
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access' },
   { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access' },
   { path: '/who-can', label: 'Who can do what', roles: ADMIN, group: 'People and access' },
+  { path: '/departments', label: 'Departments', roles: ADMIN, group: 'People and access' },
   { path: '/tags', label: 'Tags and positions', roles: ADMIN, group: 'People and access' },
   { path: '/requirements', label: 'What each tag requires', roles: ADMIN, group: 'Training' },
   { path: '/training', label: 'Licences, certificates and training', roles: ADMIN, group: 'Training' },
@@ -167,6 +169,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/training': page = <Training />; break;
     case '/integrations': page = <Integrations path={path} />; break;
     case '/courses': page = <Courses path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
+    case '/departments': page = <Departments />; break;
     case '/tags': page = <Tags />; break;
     case '/requirements': page = <Requirements />; break;
     case '/binder-layout': page = <BinderLayout />; break;

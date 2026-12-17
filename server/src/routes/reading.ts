@@ -23,11 +23,13 @@ import {
 } from '../lib/reading.js';
 
 const Audience = z.object({
-  kind: z.enum(['everyone', 'roles', 'tags']),
+  kind: z.enum(['everyone', 'roles', 'tags', 'departments']),
   roles: z.array(z.enum(AUDIENCE_ROLES as [string, ...string[]])).max(10).default([]),
   tags: z.array(z.number().int().positive()).max(200).default([]),
+  departments: z.array(z.number().int().positive()).max(50).default([]),
 }).refine((a) => a.kind !== 'roles' || a.roles.length > 0, 'Choose at least one role.')
-  .refine((a) => a.kind !== 'tags' || a.tags.length > 0, 'Choose at least one tag.');
+  .refine((a) => a.kind !== 'tags' || a.tags.length > 0, 'Choose at least one tag.')
+  .refine((a) => a.kind !== 'departments' || a.departments.length > 0, 'Choose at least one department.');
 const Settings = z.object({
   title: z.string().trim().min(1).max(160),
   kind: z.enum(['sign', 'reference']),
@@ -93,7 +95,7 @@ export async function readingRoutes(app: FastifyInstance) {
   app.post('/reading/audience', async (req) => {
     g.allow(req, 'reading.manage');
     const a = Audience.parse(req.body);
-    const list = people(db).filter((p) => inAudience(p, { kind: a.kind, roles: a.roles as any, tags: a.tags }));
+    const list = people(db).filter((p) => inAudience(p, { kind: a.kind, roles: a.roles as any, tags: a.tags, departments: a.departments }));
     return { count: list.length, names: list.map((p) => p.name) };
   });
 

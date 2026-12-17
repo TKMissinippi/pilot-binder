@@ -98,7 +98,8 @@ describe('database upgrades', () => {
       // Migration 33 adds the six jobs (Pilot, Medic, ...) as new tags; every tag that was there is kept as it was.
       const all = db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all() as Record<string, unknown>[];
       const now = t === 'tags' ? all.filter((r) => r.category !== 'Job' || rows.some((w: any) => w.id === r.id)) : all;
-      if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Medic', 'Flight Operations', 'Ramp Attendant', 'Flight Follower', 'Mechanic']);
+      if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Medic', 'Flight Operations', 'Ramp Attendant', 'Flight Follower', 'Mechanic',
+        'CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management']); // 34, then 39 with the departments
       expect(now.length, t).toBe(rows.length);
       now.forEach((r, i) => {
         const was = rows[i] as Record<string, unknown>;
@@ -137,5 +138,6 @@ describe('database upgrades', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM records').get()).toEqual({ n: snapshot.records.length });
     db.close();
     expect(() => openDb(dir).close()).not.toThrow(); // and the fixed version upgrades it later
-  });
+    // Upgrades the same first-version binder as the test above, so it gets the same room on a slow Windows runner.
+  }, 120_000);
 });

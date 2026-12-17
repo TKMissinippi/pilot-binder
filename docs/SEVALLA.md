@@ -68,7 +68,7 @@ Email (needed for invites and reminders). Either Microsoft Graph, as on the comp
 
 | Name | Value |
 | --- | --- |
-| `PB_MAIL_FROM_GRAPH` | The PTR mailbox, e.g. `ptr@missinippiair.ca` |
+| `PB_MAIL_FROM_GRAPH` | The sending mailbox, `portal@missinippiair.ca` (shared mailbox, display name "Missinippi Airways Portal") |
 | `PB_GRAPH_TENANT_ID`, `PB_GRAPH_CLIENT_ID` | From the "Pilot Binder storage" app registration (INSTALL.md, B) |
 | `PB_GRAPH_CLIENT_SECRET` | Its client secret. Secret. |
 
@@ -115,11 +115,46 @@ and the proxy setting.
 As in MOVE-TO-SERVER.md: on the beta, **Admin tools > Training setup > Move to the real server > Download the move
 file**; on Sevalla, the same page > choose the file > **Import**. Delete the file afterwards.
 
-## 6. Your own address (optional)
+## 6. Your own address
 
-App > **Domains > Add domain**, e.g. `ptr.missinippiair.ca`, and add the DNS record Sevalla shows wherever
-missinippiair.ca's DNS is managed. Then set `PB_PUBLIC_URL` to `https://ptr.missinippiair.ca`, update the
-Microsoft redirect URI to match, and deploy again.
+The real PTR's address is `portal.missinippiair.ca` (added in Sevalla on 17 December 2026; the employee portal and
+training are the same app, so the name is neutral). App > **Domains > Add custom domain**, then add the records
+Sevalla shows wherever missinippiair.ca's DNS is managed:
+
+1. A **TXT** record, `_cf-custom-hostname.portal`, to prove the domain is ours. Its value is shown under
+   **Show DNS records**.
+2. Once that is verified, Sevalla shows the record that points the name at PTR (a CNAME). Add it too.
+
+Only when `https://portal.missinippiair.ca` loads PTR: set `PB_PUBLIC_URL` to `https://portal.missinippiair.ca`,
+update the Microsoft redirect URI to match, and deploy again. Then reconnect AeroStudies (**AeroStudies training >
+Register > Approve in AeroStudies**), because its return address is the public URL. Changing `PB_PUBLIC_URL` before
+the domain works breaks the links in PTR's emails and the AeroStudies connection.
+
+## 7. Keep it running and watched (free)
+
+Sevalla extras worth having. None of them costs anything.
+
+1. **Restart if it freezes.** App > **Processes** > web > **Health checks**: a **liveness** check, path `/healthz`,
+   port 8080, initial delay 60 seconds. If PTR stops answering, Sevalla restarts it. (A readiness check adds
+   nothing here: an app with a disk is down for a moment on every deploy anyway.)
+2. **Hibernation off.** App > **Settings** > **Hibernation**: off. PTR's backups, off-site copies and reminder
+   emails run inside the app, so they stop while it sleeps.
+3. **An alert when it is down.** Sevalla does not email anyone when an app stops. Use an outside uptime service
+   (UptimeRobot's free plan is enough) with two checks every 5 minutes, emailing the admins:
+   - `<PB_PUBLIC_URL>/healthz`: PTR is answering.
+   - `<PB_PUBLIC_URL>/healthz/backup`: answers 503 when backups are late, failed their check, or are not copied
+     off-site. It shows only times and short codes, nothing about the data.
+4. **A spending alert.** Company > **Usage** > **Add alert**: budget about US$40, at 80% and 100%, to the admins.
+5. **Not one person's account.** Company > **Users**: a second **Company owner**, and two-step sign-in for everyone
+   on the account. If the only owner is locked out, nobody can deploy, restore or pay.
+6. **Your own address**: step 6.
+7. **Claude can look, read-only.** Sevalla's Claude connector (docs.sevalla.com, AI agents), signed in with the
+   **Company viewer** role, lets Claude read PTR's logs and deploys without changing anything.
+
+Leave these off or unused: **CDN and edge caching** (cached copies sit on Cloudflare outside Canada, and edge
+caching can serve one person's page to another), **object storage** (no Canada location), a **managed database**
+(PTR uses its own database file), **IP allowlists** (pilots sign in from anywhere), **cron jobs** (PTR schedules its
+own work, and cron jobs can't reach the disk) and **more than one instance** (an app with a disk runs one copy).
 
 ## Updating
 
