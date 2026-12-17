@@ -10,7 +10,15 @@ import { Flash, Loading, Modal, fmt, fmtDay, fmtTime, todayIso, useAction, useLo
 import { Reader } from '../reading/Reader';
 
 type Kind = 'sign' | 'reference';
-interface Audience { kind: 'everyone' | 'roles' | 'tags'; roles: string[]; tags: number[] }
+interface Audience { kind: 'everyone' | 'roles' | 'tags' | 'departments'; roles: string[]; tags: number[]; departments?: number[] }
+interface DeptInfo { id: number; name: string; people: number; jobs: { id: number; name: string }[] }
+interface Depts { departments: DeptInfo[] }
+/** The departments a document is for: the ones picked, or the departments of the jobs picked. */
+function docDepartments(a: Audience, depts: DeptInfo[]): number[] {
+  if (a.kind === 'departments') return a.departments ?? [];
+  if (a.kind === 'tags') return depts.filter((d) => d.jobs.some((j) => a.tags.includes(j.id))).map((d) => d.id);
+  return [];
+}
 interface MemoText { to: string; from: string; body: string }
 interface Rev { id: number; rev: string; note: string | null; pages: number; resign: boolean; publishedAt: string | null; filename: string | null; memo: MemoText | null }
 interface DocSettings { id: number; title: string; kind: Kind; audience: Audience; dueDays: number; remindBefore: number[]; remindEvery: number | null; tellChief: boolean; notCurrent: boolean; status: 'draft' | 'published' | 'archived'; category: Category | null }
@@ -26,8 +34,9 @@ const STATE_CLASS: Record<State, string> = { signed: 'b-current', reading: 'b-pe
 export const minutes = (s: number) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const daysFrom = (d: string) => Math.round((Date.parse(`${d}T12:00:00`) - Date.now()) / 86_400_000);
 
-function audienceText(a: Audience, tags: TagInfo[] | null) {
+function audienceText(a: Audience, tags: TagInfo[] | null, depts?: DeptInfo[] | null) {
   if (a.kind === 'everyone') return ['Everyone'];
+  if (a.kind === 'departments') return (a.departments ?? []).map((id) => depts?.find((d) => d.id === id)?.name ?? '…');
   if (a.kind === 'roles') return a.roles.map((r) => ROLES.find((x) => x[0] === r)?.[1] ?? r);
   return a.tags.map((id) => tags?.find((t) => t.id === id)?.name ?? '…');
 }
@@ -61,8 +70,10 @@ type View = 'all' | 'sign' | 'overdue' | 'library' | 'draft' | 'archived';
 function ReadingList({ canManage }: { canManage: boolean }) {
   const list = useLoad(() => api.get<ListResp>('/reading'));
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  const depts = useLoad(() => api.get<Depts>('/departments'));
   const [view, setView] = useState<View>('all');
   const [cat, setCat] = useState<Category | ''>('');
+  const [dept, setDept] = useState<number | null>(null);
   const [q, setQ] = useState('');
   if (!list.data) return <Loading error={list.error} />;
   const all = list.data.docs;
@@ -75,10 +86,13 @@ function ReadingList({ canManage }: { canManage: boolean }) {
     archived: (d) => d.status === 'archived',
   };
   const inView = all.filter(is[view]);
-  const shown = inView.filter((d) => (!cat || (d.category ?? 'Other') === cat) && (!q || d.title.toLowerCase().includes(q.toLowerCase())));
+  const allDepts = depts.data?.departments ?? [];
+  const deptsOf = (d: DocRow) => docDepartments(d.audience, allDepts);
+  const usedDepts = allDepts.filter((x) => inView.some((d) => deptsOf(d).includes(x.id)));
+  const shown = inView.filter((d) => (!cat || (d.category ?? 'Other') === cat) && (dept == null || deptsOf(d).includes(dept)) && (!q || d.title.toLowerCase().includes(q.toLowerCase())));
   const t = list.data.totals;
   const tile = (k: View, n: number, label: string, tone = '') => (
-    <button key={k} className={`dl-tile ${tone} ${view === k ? 'on' : ''}`} aria-pressed={view === k} onClick={() => { setView(k); setCat(''); }}>
+    <button key={k} className={`dl-tile ${tone} ${view === k ? 'on' : ''}`} aria-pressed={view === k} onClick={() => { setView(k); setCat(''); setDept(null); }}>
       <b>{n}</b><span>{label}</span>
     </button>
   );
@@ -104,6 +118,12 @@ function ReadingList({ canManage }: { canManage: boolean }) {
           </div>
           <div className="field" style={{ minWidth: 240 }}><input placeholder="Search documents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search documents" /></div>
         </div>
+        {usedDepts.length > 0 && (
+          <div className="chips" role="group" aria-label="Department">
+            <button className={`chip ${dept == null ? 'on' : ''}`} aria-pressed={dept == null} onClick={() => setDept(null)}>All departments</button>
+            {usedDepts.map((x) => <button key={x.id} className={`chip ${dept === x.id ? 'on' : ''}`} aria-pressed={dept === x.id} onClick={() => setDept(dept === x.id ? null : x.id)}>{x.name} <span className="muted">{inView.filter((d) => deptsOf(d).includes(x.id)).length}</span></button>)}
+          </div>
+        )}
         {!shown.length ? <div className="muted">{all.length ? 'Nothing here.' : canManage ? 'The library is empty. Add a document or write a memo.' : 'The library is empty.'}</div> : (
           <div className="dl-list">
             {shown.map((d) => {
@@ -114,7 +134,7 @@ function ReadingList({ canManage }: { canManage: boolean }) {
                   <DocIcon memo={!!rev?.memo} category={d.category} />
                   <div className="dl-main">
                     <b>{d.title}</b>
-                    <div className="small muted">{d.category ?? 'Other'}{rev ? ` · ${rev.rev} · ${rev.pages} page${rev.pages === 1 ? '' : 's'}` : ''}{d.publishedAt ? ` · ${fmtDay(d.publishedAt)}` : ''} · {audienceText(d.audience, tags.data).join(', ')}</div>
+                    <div className="small muted">{d.category ?? 'Other'}{rev ? ` · ${rev.rev} · ${rev.pages} page${rev.pages === 1 ? '' : 's'}` : ''}{d.publishedAt ? ` · ${fmtDay(d.publishedAt)}` : ''} · {audienceText(d.audience, tags.data, allDepts).join(', ')}</div>
                   </div>
                   <div className="dl-state">
                     {d.status === 'archived' ? <span className="badge b-na">Archived</span>
@@ -197,6 +217,7 @@ function MemoPaper({ title, rev, memo }: { title: string; rev: string; memo: Mem
 function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean }) {
   const existing = useLoad(() => (id ? api.get<DocDetail>(`/reading/${id}`) : Promise.resolve(null)), [id]);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  const depts = useLoad(() => api.get<Depts>('/departments'));
   const [byJob, setByJob] = useState<boolean | null>(null); // By job or By tag, when the audience is tags
   const requireIt = !!id && !revision && new URLSearchParams(location.search).get('require') === '1';
   const [s, setS] = useState<Omit<DocSettings, 'id' | 'status'>>({ title: '', kind: 'sign', audience: { kind: 'everyone', roles: [], tags: [] }, dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true, category: null });
@@ -266,6 +287,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
   const setAud = (a: Partial<Audience>) => setS({ ...s, audience: { ...s.audience, ...a } });
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   // By job is a tag audience made only of jobs (Medic, Mechanic...); By tag offers every other tag.
+  const deptList = depts.data?.departments ?? [];
   const jobs = jobTags(tags.data ?? []);
   const jobIds = new Set(jobs.map((j) => j.id));
   const jobMode = s.audience.kind === 'tags' && (byJob ?? (jobs.length > 0 && s.audience.tags.length > 0 && s.audience.tags.every((t) => jobIds.has(t))));
@@ -361,11 +383,12 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
             <section className="card col">
               <h2><span className="step-n">{n()}</span> {sign ? 'Who must read it' : 'Who can see it'}</h2>
               <div className="seg">
-                {(['everyone', ...(jobs.length ? ['jobs'] as const : []), 'roles', 'tags'] as const).map((k) => <button key={k} className={mode === k ? 'on' : ''} aria-pressed={mode === k}
+                {(['everyone', ...(deptList.length ? ['departments'] as const : []), ...(jobs.length ? ['jobs'] as const : []), 'roles', 'tags'] as const).map((k) => <button key={k} className={mode === k ? 'on' : ''} aria-pressed={mode === k}
                   onClick={() => { if (k === 'jobs' || k === 'tags') { setByJob(k === 'jobs'); setAud({ kind: 'tags', tags: s.audience.tags.filter((t) => jobIds.has(t) === (k === 'jobs')) }); } else setAud({ kind: k }); }}>
-                  {k === 'everyone' ? 'Everyone' : k === 'jobs' ? 'By job' : k === 'roles' ? 'By role' : 'By tag'}</button>)}
+                  {k === 'everyone' ? 'Everyone' : k === 'departments' ? 'By department' : k === 'jobs' ? 'By job' : k === 'roles' ? 'By role' : 'By tag'}</button>)}
               </div>
               {s.audience.kind === 'roles' && <div className="chips">{ROLES.map(([r, l]) => <button key={r} className={`chip ${s.audience.roles.includes(r) ? 'on' : ''}`} aria-pressed={s.audience.roles.includes(r)} onClick={() => setAud({ roles: toggle(s.audience.roles, r) })}>{l}</button>)}</div>}
+              {mode === 'departments' && <div className="chips" role="group" aria-label="Departments">{deptList.map((x) => { const on = (s.audience.departments ?? []).includes(x.id); return <button key={x.id} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setAud({ departments: toggle(s.audience.departments ?? [], x.id) })}>{x.name} <span className="muted">{x.people}</span></button>; })}</div>}
               {mode === 'jobs' && <div className="chips" role="group" aria-label="Jobs">{jobs.map((t) => <button key={t.id} className={`chip ${s.audience.tags.includes(t.id) ? 'on' : ''}`} aria-pressed={s.audience.tags.includes(t.id)} onClick={() => setAud({ tags: toggle(s.audience.tags, t.id) })}>{plural(t.name)}</button>)}</div>}
               {mode === 'tags' && (tags.data ? cats.map((c) => (
                 <div key={c} className="dl-line"><span className="dl-label">{c}</span>
@@ -440,6 +463,7 @@ function Choice({ on, onClick, title, text }: { on: boolean; onClick: () => void
 function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: Me }) {
   const doc = useLoad(() => api.get<DocDetail>(`/reading/${id}`), [id]);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  const depts = useLoad(() => api.get<Depts>('/departments'));
   const [filter, setFilter] = useState<'all' | State>('all');
   const [q, setQ] = useState('');
   const [person, setPerson] = useState<number | null>(null);
@@ -463,7 +487,7 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
         <div className="row between" style={{ marginTop: 8, alignItems: 'flex-start' }}>
           <div>
             <h1>{d.title}</h1>
-            <div className="muted">{cur ? `${cur.rev} · ${cur.pages} pages` : ''}{d.current?.publishedAt ? ` · published ${fmtDay(d.current.publishedAt)}` : ' · not published yet'} · for {audienceText(d.audience, tags.data).join(', ')}{d.kind === 'sign' ? ` · due ${d.dueDays} days after a person gets it` : ' · library only'}</div>
+            <div className="muted">{cur ? `${cur.rev} · ${cur.pages} pages` : ''}{d.current?.publishedAt ? ` · published ${fmtDay(d.current.publishedAt)}` : ' · not published yet'} · for {audienceText(d.audience, tags.data, depts.data?.departments).join(', ')}{d.kind === 'sign' ? ` · due ${d.dueDays} days after a person gets it` : ' · library only'}</div>
           </div>
           <div className="row">
             {cur && <button className="btn" onClick={() => setPreview(true)}>Read it</button>}

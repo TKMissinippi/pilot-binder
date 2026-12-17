@@ -8,6 +8,7 @@
 // reach real records or accounts. Opt-in exceptions: PB_BETA_ALLOW_M365 (a Microsoft 365 test setup) and
 // PB_BETA_ALLOW_EMAIL (real invite emails for people onboarded with a real address; demo addresses stay in the outbox).
 import crypto from 'node:crypto';
+import { seedStaff } from '../lib/departments.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -98,6 +99,7 @@ function emptyDir(dir: string) {
 
 async function seed(ctx: AppContext) {
   seedDefaults(ctx.db);
+  seedStaff(ctx.db); // jobs and departments come from migrations, which a reset wipes
   await seedDemo(ctx.db, ctx.key);
   await addSampleDocuments(ctx);
   await addSampleReading(ctx.db, ctx.key);
