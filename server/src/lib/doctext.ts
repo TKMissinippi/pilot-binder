@@ -222,6 +222,8 @@ export interface PdfPage {
   textWords: Word[];
   /** The page's straight lines and boxes drawn as vector graphics, in page points (form fields, lib/formDetect.ts). */
   shapes: () => Promise<Shapes>;
+  /** Tick boxes printed as small pictures of an empty square (how Word saves a "☐" from some fonts), in page points. */
+  squares: () => Promise<{ x: number; y: number; w: number; h: number }[]>;
   /** The page drawn as one greyscale picture, as a viewer shows it (see images() in eachPdfPage). */
   images: (o?: ImagesOptions) => Promise<PageImages>;
 }
@@ -255,8 +257,15 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
         const stack: M[] = [];
         const lines: Line[] = [];
         const FILLS = new Set([O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]);
+        // A fillable field or a comment drawn over the page (an annotation) is not the form's own drawing: it is left
+        // out, as it is from the picture of the page. (Its drawing also comes without its place on the page, so its
+        // lines would land in the page's corner as boxes that are not there.)
+        let note = 0;
         for (let i = 0; i < ops.fnArray.length && lines.length < 20_000; i++) {
           const fn = ops.fnArray[i], args = ops.argsArray[i];
+          if (fn === O.beginAnnotation) { note++; continue; }
+          if (fn === O.endAnnotation) { note = Math.max(0, note - 1); continue; }
+          if (note) continue;
           if (fn === O.save) stack.push(ctm);
           else if (fn === O.restore) ctm = stack.pop() ?? ctm;
           else if (fn === O.transform) ctm = mul(ctm, args as M);
@@ -267,6 +276,36 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           else if (fn === O.constructPath && args[0] !== O.endPath) lines.push(...pathLines(args[1]?.[0], ctm, FILLS.has(args[0])));
         }
         return { lines };
+      };
+      const squares = async () => {
+        const ops = await opList();
+        const O = lib.OPS;
+        let ctm: M = [1, 0, 0, 1, 0, 0];
+        const stack: M[] = [];
+        let note = 0;
+        const small: { id: string; ctm: M }[] = [];
+        for (let i = 0; i < ops.fnArray.length; i++) {
+          const fn = ops.fnArray[i], args = ops.argsArray[i];
+          if (fn === O.beginAnnotation) note++;
+          else if (fn === O.endAnnotation) note = Math.max(0, note - 1);
+          else if (note) continue;
+          else if (fn === O.save) stack.push(ctm);
+          else if (fn === O.restore) ctm = stack.pop() ?? ctm;
+          else if (fn === O.transform) ctm = mul(ctm, args as M);
+          else if (fn === O.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(args?.[0]) || ArrayBuffer.isView(args?.[0])) ctm = mul(ctm, Array.from(args[0] as ArrayLike<number>) as M); }
+          else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
+          else if (fn === O.paintImageXObject && Math.abs(ctm[1]) < 0.01 && Math.abs(ctm[2]) < 0.01 && Math.abs(ctm[0]) <= 24 && Math.abs(ctm[3]) <= 24 && Math.abs(ctm[0]) >= 3 && Math.abs(ctm[3]) >= 3) small.push({ id: args[0], ctm });
+        }
+        const out: { x: number; y: number; w: number; h: number }[] = [];
+        const looks = new Map<string, [number, number, number, number] | null>();
+        for (const im of small.slice(0, 2000)) {
+          if (!looks.has(im.id)) looks.set(im.id, emptySquare(await getObj(page, im.id).catch(() => null)));
+          const sq = looks.get(im.id);
+          if (!sq) continue;
+          const [ax, ay] = apply(im.ctm, sq[0], 1 - sq[3]), [bx, by] = apply(im.ctm, sq[2], 1 - sq[1]);
+          out.push({ x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) });
+        }
+        return out;
       };
       // A scanned page is read from one picture of the whole page, drawn by pdf.js (the PDF reader in Firefox) the
       // way a viewer shows it: every image, mask, layer, colour space, rotation and drawn shape included. Reading
@@ -354,7 +393,7 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
           await letGo();
         }
       };
-      const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, images });
+      const go = await fn({ n, total, w: pw, h: ph, pdfWords, textWords, shapes, squares, images });
       page.cleanup();
       if (drew) await letGo();
       if (go === false) break;
@@ -367,6 +406,36 @@ export async function eachPdfPage(data: Buffer, fn: (p: PdfPage) => Promise<void
 
 /** The straight lines of one drawn path (pdf.js path data: 0 move, 1 line, 2 curve, 3 quadratic curve, 4 close).
  *  A filled shape counts only when it is a thin bar, which is how many forms draw their lines. */
+/** Whether a small picture is an empty square (a tick box), and where it lies in the picture: the share of its
+ *  width and height, from its top-left corner. Its four sides are drawn and its middle is clear. */
+function emptySquare(obj: any): [number, number, number, number] | null {
+  const w = obj?.width, h = obj?.height, data = obj?.data as Uint8Array | Uint8ClampedArray | undefined;
+  if (!data || !w || !h || w * h > 250_000 || w < 4 || h < 4) return null;
+  const n = data.length / (w * h);
+  const dark = (x: number, y: number) => {
+    if (obj.kind === 1) { const row = Math.ceil(w / 8); return !((data[y * row + (x >> 3)] >> (7 - (x & 7))) & 1); }
+    const k = (y * w + x) * (n >= 4 ? 4 : n >= 3 ? 3 : 1);
+    if (n >= 4 && data[k + 3] < 128) return false;
+    return (n >= 3 ? (data[k] + data[k + 1] + data[k + 2]) / 3 : data[k]) < 128;
+  };
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (dark(x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  if (x1 < 0 || bw < 4 || bh < 4 || bw > bh * 1.6 || bh > bw * 1.6) return null;
+  // Each side: the share of its row or column of the outline that is drawn, allowing for a line a few dots thick.
+  const t = Math.max(1, Math.round(Math.min(bw, bh) * 0.2));
+  const side = (horiz: boolean, at: number, dir: number) => {
+    let on = 0; const len = horiz ? bw : bh;
+    for (let i = 0; i < len; i++) { let hit = false; for (let d = 0; d < t && !hit; d++) hit = horiz ? dark(x0 + i, at + dir * d) : dark(at + dir * d, y0 + i); if (hit) on++; }
+    return on / len;
+  };
+  if (Math.min(side(true, y0, 1), side(true, y1, -1), side(false, x0, 1), side(false, x1, -1)) < 0.8) return null;
+  let inner = 0, all = 0;
+  for (let y = y0 + t + 1; y <= y1 - t - 1; y++) for (let x = x0 + t + 1; x <= x1 - t - 1; x++) { all++; if (dark(x, y)) inner++; }
+  if (!all || inner / all > 0.05) return null;
+  return [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h];
+}
+
 function pathLines(data: ArrayLike<number> | undefined, ctm: M, filled: boolean): Line[] {
   if (!data) return [];
   const out: Line[] = [];
