@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The first admin's set-password link survives restarts (Taiyo, 18 December).** On the live portal, every restart before the first password was set (an update, a settings change) made a new link and silently killed the one already printed, so Taiyo's link stopped working overnight. A start now keeps the link while it still works, and makes a new one only once it has expired (after 7 days).
 - **Older AeroStudies certificates that are still current now come into the binder (Taiyo, 18 December).** Before, a course finished more than 30 days before AeroStudies was connected was always left out, even when the certificate was still good. Now it is filed (into the approval queue, or as approved if that switch is on) as long as it still counts: the pilot and the course's training item are known, it hasn't expired by the binder's own rule, and nothing newer for that item is already on file. Expired ones, and older ones with something newer, are still left out, with a note saying which, and can still be put back by hand. This also picks up ones already left out on a running system at its next sync.
 
 - **Show me around: a short tour of PTR for your role (Taiyo, 17 December).** A one-minute walkthrough that lights up the real buttons on the screen, one at a time, with Next, Back and Skip.
