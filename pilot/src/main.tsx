@@ -135,12 +135,13 @@ function App() {
         <Tab on={tab === 'me'} to="/me" icon="me" label="My info" />
       </nav>
       <main>{screen}</main>
-      {me.pilotId !== -1 && <TourHost userId={me.id} role="pilot" home={goHome} />}
+      {me.pilotId !== -1 && <TourHost role="pilot" seen={!!me.tourSeen} onSeen={tourSeen} home={goHome} />}
     </div>
   );
 }
 
 const goHome = () => navigate('/');
+const tourSeen = () => { void api.post('/me/tour-seen').catch(() => { /* it plays once more next time: harmless */ }); };
 
 /** Tab icons drawn as lines in the tab's own colour. Text symbols (◉ ⎙ 🔔 ☺) came out as mismatched colour emoji on
  * an iPhone, the ☺ as a face. */

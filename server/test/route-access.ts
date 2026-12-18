@@ -30,6 +30,7 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
   pilot: [
     'GET /api/me',
     'GET /api/me/sessions',
+    'POST /api/me/tour-seen',
     'GET /api/pilots/:id',
     'GET /api/pilots/:id/items/:itemId/history',
     'GET /api/pilots/:id/profile',

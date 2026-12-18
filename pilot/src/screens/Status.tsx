@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import type { BinderItem, FormToSign, MyBinder, Sent, Status } from '../api';
 import { InstallCard } from '../../../web/src/install/InstallGuide';
-import { installHidden } from '../../../web/src/install/install';
-import { TourOffer } from '../../../web/src/tour/Tour';
 import { navigate } from '../router';
 import { FormsToSign } from './Sign';
 import { ToRead, type MyReading } from './Reading';
@@ -47,8 +45,6 @@ export function StatusScreen({ binder, userId = null, name, sent, toSign = [], r
     <div className="screen">
       <div className="brand"><BrandLockup className="brand-logo" /></div>
       {!offlineSince && <InstallCard app="My Binder" />}
-      {/* One card at a time: the tour is offered once the install card is out of the way (the installed app starts it by itself). */}
-      {userId != null && installHidden() && <TourOffer userId={userId} />}
       {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
       {hasDraft && !offlineSince && (
         <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>

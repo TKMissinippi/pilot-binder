@@ -102,10 +102,12 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/me', async (req) => {
     const a = requireActor(req);
     const s = getSettings(db);
-    const u = db.prepare('SELECT email, totp_enabled FROM users WHERE id = ?').get(a.id) as { email: string; totp_enabled: number };
+    const u = db.prepare('SELECT email, totp_enabled, tour_seen_at FROM users WHERE id = ?').get(a.id) as { email: string; totp_enabled: number; tour_seen_at: string | null };
     const unread = (db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND channel = \'app\' AND read_at IS NULL').get(a.id) as { n: number }).n;
     return {
       ...a, email: u.email, twoStep: !!u.totp_enabled, unread,
+      // New to PTR: the tour plays by itself, once (web/src/tour/Tour.tsx).
+      tourSeen: !!u.tour_seen_at,
       // What the screens offer; every one is checked again on the server when used.
       can: { onboard: app.ctx.policy.can(a, 'pilots.onboard'), approveProfile: app.ctx.policy.can(a, 'pilot.approveProfile'), approveOwnEntries: app.ctx.policy.approvesOwnEntries(a), bookTraining: app.ctx.policy.can(a, 'calendar.edit'), rotations: app.ctx.policy.can(a, 'rotations.manage') },
       settings: { idleMinutes: s.idleMinutes, pilotsCanSeeDocs: s.pilotsCanSeeDocs, pilotsCanUpload: s.pilotsCanUpload, pilotsCanEditProfile: s.pilotsCanEditProfile,
@@ -135,6 +137,13 @@ export async function authRoutes(app: FastifyInstance) {
       }
     });
   }
+
+  // The tour has been shown (finished, skipped or closed): it does not play by itself again, on any device.
+  app.post('/me/tour-seen', async (req) => {
+    const a = requireActor(req);
+    db.prepare('UPDATE users SET tour_seen_at = ? WHERE id = ? AND tour_seen_at IS NULL').run(new Date().toISOString(), a.id);
+    return { ok: true };
+  });
 
   // Sessions of the signed-in user (to see and end other devices).
   app.get('/me/sessions', async (req) => {

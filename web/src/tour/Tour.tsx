@@ -1,8 +1,7 @@
 // The tour itself (one small window at a time, with the thing it talks about lit up on the screen) and the card that
 // offers it. The steps are in steps.ts.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { isStandalone } from '../install/install';
-import { markTourSeen, stepsFor, tourSeen, type TourRole, type TourStep } from './steps';
+import { stepsFor, type TourRole, type TourStep } from './steps';
 import './tour.css';
 
 type Box = { top: number; left: number; width: number; height: number };
@@ -111,42 +110,16 @@ export function Tour({ role, onClose }: { role: TourRole; onClose: () => void })
   );
 }
 
-const START = 'pb-tour-start', SEEN = 'pb-tour-seen';
-/** Replays the tour from anywhere (My info, the foot of the menu). */
-export const startTour = () => window.dispatchEvent(new Event(START));
-
 /**
- * Holds the tour for the signed-in person. It starts by itself the first time they open the installed app (from the
- * home screen); in a browser it is offered by <TourOffer> instead, so nothing jumps in front of someone mid-task.
+ * Plays the tour by itself for someone new to PTR, the first time they open either app (in a browser or from the
+ * home screen), once. There is no link to play it again (Taiyo, 18 Dec 2026). `seen` comes from the server (/me),
+ * so it is once per person, not per device; `onSeen` tells the server when it is finished, skipped or closed.
  * `home` goes to the first screen, where the things the tour points at are.
  */
-export function TourHost({ userId, role, home }: { userId: number; role: TourRole | null; home: () => void }) {
-  const [open, setOpen] = useState(() => role != null && isStandalone() && !tourSeen(userId));
-  useEffect(() => {
-    const f = () => { home(); setOpen(true); };
-    window.addEventListener(START, f);
-    return () => window.removeEventListener(START, f);
-  }, [home]);
-  const close = useCallback(() => { markTourSeen(userId); window.dispatchEvent(new Event(SEEN)); setOpen(false); }, [userId]);
+export function TourHost({ role, seen, onSeen, home }: { role: TourRole | null; seen: boolean; onSeen: () => void; home: () => void }) {
+  const [open, setOpen] = useState(false);
+  // First to the first screen, then the tour, so its steps are worked out on the screen they point at.
+  useEffect(() => { if (role != null && !seen) { home(); setOpen(true); } }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only as the app opens
+  const close = useCallback(() => { onSeen(); setOpen(false); }, [onSeen]);
   return open && role ? <Tour role={role} onClose={close} /> : null;
-}
-
-/** The card that offers the tour to someone who has not seen it. ✕ (or taking the tour) closes it for good. */
-export function TourOffer({ userId }: { userId: number }) {
-  const [seen, setSeen] = useState(() => tourSeen(userId));
-  useEffect(() => {
-    const f = () => setSeen(true);
-    window.addEventListener(SEEN, f);
-    return () => window.removeEventListener(SEEN, f);
-  }, []);
-  if (seen || isStandalone()) return null; // the installed app has started the tour by itself
-  return (
-    <section className="tr-offer" data-testid="tour-card" aria-label="Tour of PTR">
-      <div className="tr-offer-text"><b>New to PTR?</b><span>A one-minute look at where everything is.</span></div>
-      <div className="tr-offer-btns">
-        <button className="tr-btn tr-main" onClick={startTour}>Show me around</button>
-        <button className="tr-x" aria-label="No thanks" onClick={() => { markTourSeen(userId); setSeen(true); }}>✕</button>
-      </div>
-    </section>
-  );
 }

@@ -20,6 +20,8 @@ const real = (db.prepare("SELECT COUNT(*) n FROM pilots").get() as { n: number }
 if (real && !process.argv.includes('--force')) { console.error('There are already pilots in this database. Use --force only on a throwaway copy.'); process.exit(1); }
 const r = await seedDemo(db, cfg.masterKey);
 addSampleCalendar(db); // a few training bookings on the calendar
+// The demo people have been around: the tour does not jump in front of them (people added later are new and get it).
+db.prepare('UPDATE users SET tour_seen_at = ? WHERE tour_seen_at IS NULL').run(new Date().toISOString());
 if (!process.argv.includes('--no-documents')) {
   const docs = makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store: makeStore(cfg) });
   const d = await addSampleDocuments({ db, key: cfg.masterKey, docs });

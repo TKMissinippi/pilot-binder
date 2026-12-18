@@ -4,11 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
-- **Show me around now points at what it talks about (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
+- **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
+  - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
   - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.
   - **PTR app:** "Your status" lights up the whole status box, not just its headline; "After you send" points at the waiting count instead of the Status tab.
-  - The last step points at Show me around in the menu, so people see where to find it again.
-  - **iPad upright (office app):** Show me around and Sign out were missing from the menu at that width; they are now at its end.
+  - **iPad upright (office app):** Sign out was missing from the menu at that width; it is now at its end.
 
 - **Library shelved by department and position, one Citation, and staff jobs that combine (Taiyo, 18 December).**
   - **Library:** people are now shelved like the company. A row of departments (only the ones with someone in them, so Flight Operations for now), then that department's jobs, then, for pilots, a row of positions (BE20 Captain, C550 F/O... and Not rated yet). The list is shelved the same way under headings: each pilot position, pilots not rated yet, then Ramp Attendants, Flight Followers and the other jobs. Everyone sits on one shelf, most urgent first. Search, the quick filters, More filters and saved views work as before.

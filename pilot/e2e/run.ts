@@ -41,6 +41,8 @@ const cfg = loadConfig({ dataDir: dir, backupDir: path.join(dir, 'backups'), mas
 const db = openDb(dir);
 const ctx = makeContext(cfg, { db, mailer: memoryMailer(), store: new LocalStore(dir) });
 const demo = await seedDemo(db, cfg.masterKey);
+// The demo people have used PTR before: the first-time tour plays only where a check makes someone new (newToPtr).
+db.prepare('UPDATE users SET tour_seen_at = ?').run(new Date().toISOString());
 const app = await buildApp(ctx, { logger: false, webDir: path.join(root, 'web/dist'), pilotDir: path.join(root, 'pilot/dist') });
 const pushed: unknown[] = [];
 app.push.setSender(async (_s, payload) => { pushed.push(JSON.parse(payload)); return { statusCode: 201 }; });
@@ -48,6 +50,8 @@ await app.listen({ port, host: '127.0.0.1' });
 
 const PILOT = 'pilot1@demo.local';
 const pilot = db.prepare('SELECT u.id AS uid, p.id AS pid, p.name FROM users u JOIN pilots p ON p.user_id = u.id WHERE u.email = ?').get(PILOT) as { uid: number; pid: number; name: string };
+/** Makes the pilot someone who has never seen the tour, so it plays by itself on their next open. */
+const newToPtr = () => db.prepare('UPDATE users SET tour_seen_at = NULL WHERE id = ?').run(pilot.uid);
 
 // ---------- Tiny runner ----------
 let failed = 0;
@@ -477,7 +481,7 @@ await check('iPhone, iPad and Samsung: each gets its own steps and the arrow in 
 });
 
 await check('the install card is gone once the app runs from the home screen, stays closed after ✕, and My info keeps the steps', async () => {
-  const home = await asDevice({ ua: UA.iphone18, init: `${STANDALONE}; localStorage.setItem('pb.tour.${pilot.uid}', 'done');` });
+  const home = await asDevice({ ua: UA.iphone18, init: STANDALONE });
   assert.equal(await home.p.getByTestId('install-card').count(), 0, 'no card in the installed app');
   await home.p.goto('/pilot/me');
   await home.p.getByRole('button', { name: 'Sign out' }).waitFor();
@@ -509,6 +513,7 @@ async function expect_poll(f: () => Promise<boolean>, what: string) {
 }
 
 await check('the tour starts by itself the first time the installed app is opened, points at each tab, and does not come back', async () => {
+  newToPtr();
   const { c, p } = await asDevice({ ua: UA.iphone18, init: STANDALONE });
   const tour = p.getByTestId('tour');
   await tour.getByText('Welcome to PTR').waitFor();
@@ -534,36 +539,29 @@ await check('the tour starts by itself the first time the installed app is opene
   await p.reload();
   await p.getByTestId('overall').waitFor();
   assert.equal(await tour.count(), 0, 'seen once');
-  assert.equal(await p.getByTestId('tour-card').count(), 0, 'and not offered again');
-  // My info brings it back, starting from the first screen.
+  // No way to play it again: it is only for someone new (Taiyo, 18 Dec 2026).
   await p.goto('/pilot/me');
-  await p.getByRole('button', { name: 'Show me around' }).click();
-  await tour.getByText('Welcome to PTR').waitFor();
-  await next.click();
-  await litOn(p, '[data-tour=overall]');
-  await p.keyboard.press('Escape');
-  await tour.waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Sign out' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Show me around' }).count(), 0, 'no Show me around in My info');
   await c.close();
 });
 
-await check('in a browser the tour is offered on a card once the install card is closed, and ✕ or Skip keeps it away', async () => {
+await check('in a browser too, someone new gets the tour by itself; Skip ends it for good, on every device', async () => {
+  newToPtr();
   const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
-  assert.equal(await p.getByTestId('tour').count(), 0, 'never jumps in front in a browser');
-  assert.equal(await p.getByTestId('tour-card').count(), 0, 'one card at a time');
-  await p.getByTestId('install-card').getByRole('button', { name: 'Hide this' }).click();
-  await p.reload();
-  const offer = p.getByTestId('tour-card');
-  await offer.getByText('New to PTR?').waitFor();
-  await noSidewaysScroll(p, 'status with the tour card');
-  await shot(p, '48-tour-card');
-  await offer.getByRole('button', { name: 'Show me around' }).click();
-  await p.getByTestId('tour').getByRole('button', { name: 'Skip' }).click();
-  await p.getByTestId('tour').waitFor({ state: 'detached' });
-  await offer.waitFor({ state: 'detached' });
+  const tour = p.getByTestId('tour');
+  await tour.getByText('Welcome to PTR').waitFor();
+  await tour.getByRole('button', { name: 'Skip' }).click();
+  await tour.waitFor({ state: 'detached' });
   await p.reload();
   await p.getByTestId('overall').waitFor();
-  assert.equal(await offer.count(), 0);
+  assert.equal(await tour.count(), 0, 'not again');
   await c.close();
+  const other = await asDevice({ ua: UA.iphone18, init: STANDALONE });
+  await other.p.getByTestId('overall').waitFor();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await other.p.getByTestId('tour').count(), 0, 'nor on another device');
+  await other.c.close();
 });
 
 await check('signing out removes the saved dates from the phone', async () => {
@@ -755,7 +753,7 @@ await check('tab bar icons and labels are never cut off, on an iPhone home-scree
   let session: Awaited<ReturnType<BrowserContext['storageState']>> | undefined; // one sign-in: they are limited per minute
   for (const [name, vw, vh, sh] of [['16-pro-max', 440, 894, 956], ['15', 393, 793, 852], ['se', 375, 647, 667]] as const) {
     const c = await browser.newContext({ viewport: { width: vw, height: vh }, screen: { width: vw, height: sh }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base, storageState: session });
-    await c.addInitScript({ content: `Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true }); localStorage.setItem('pb.tour.${pilot.uid}', 'done');` });
+    await c.addInitScript({ content: `Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true });` });
     const p = await c.newPage();
     if (session) await p.goto('/pilot/'); else { await signIn(p); }
     await p.getByTestId('overall').waitFor();
