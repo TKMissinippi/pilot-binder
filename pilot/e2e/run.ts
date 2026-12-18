@@ -515,7 +515,7 @@ await check('the tour starts by itself the first time the installed app is opene
   await tour.getByText('1 of 7').waitFor();
   await shot(p, '45-tour-welcome');
   const next = p.getByTestId('tour-next');
-  for (const [title, target] of [['Your status', '.hero-title'], ['Scan and send', '[data-tour=scan]'], ['After you send', '[data-tour=status]'], ['Library', '[data-tour=reading]'], ['Reminders', '[data-tour=alerts]'], ['My info', '[data-tour=me]']] as const) {
+  for (const [title, target] of [['Your status', '[data-tour=overall]'], ['Scan and send', '[data-tour=scan]'], ['After you send', '[data-tour=waiting]'], ['Library', '[data-tour=reading]'], ['Reminders', '[data-tour=alerts]'], ['My info', '[data-tour=me]']] as const) {
     await next.click();
     await tour.getByRole('heading', { name: title }).waitFor();
     await litOn(p, target);
@@ -540,7 +540,7 @@ await check('the tour starts by itself the first time the installed app is opene
   await p.getByRole('button', { name: 'Show me around' }).click();
   await tour.getByText('Welcome to PTR').waitFor();
   await next.click();
-  await litOn(p, '.hero-title');
+  await litOn(p, '[data-tour=overall]');
   await p.keyboard.press('Escape');
   await tour.waitFor({ state: 'detached' });
   await c.close();
