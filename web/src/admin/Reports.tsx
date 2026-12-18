@@ -124,7 +124,7 @@ function LeftOut({ names, canEdit, onSaved }: { names: string[]; canEdit: boolea
       {canEdit && <button type="button" className="btn link small" style={{ marginLeft: 6 }} onClick={() => { setText(names.join('\n')); setError(''); setOpen(true); }}>Change</button>}
       {open && (
         <Modal title="Leave people out of Practical training" onClose={() => setOpen(false)}>
-          <p className="small muted">One name per line. They are left out of this report and of reports made from an Excel file.</p>
+          <p className="small muted">One name per line. They are left out of this report and of reports made from a Skyline file.</p>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} style={{ width: '100%' }} aria-label="Names to leave out" />
           {error && <p className="small bad" role="alert">{error}</p>}
           <div className="row" style={{ marginTop: 12 }}><button type="button" className="btn primary" onClick={save}>Save</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></div>
@@ -134,33 +134,51 @@ function LeftOut({ names, canEdit, onSaved }: { names: string[]; canEdit: boolea
   );
 }
 
-/** A training report from another system (.xlsx) made into the same printed report, with the look-ahead and Report
- *  choice on the page. The server keeps nothing from the file. */
+/** A training report from another system made into the same printed report, with the look-ahead and Report choice on
+ *  the page: Skyline's Pilot Training Report as an Excel file, or a Skyline report as a PDF (scanned or not). A PDF is
+ *  read on the server, which can take minutes for a long scan, so the page asks how far it has got until it is ready.
+ *  The server keeps nothing from the file. */
 function FromExport({ qs }: { qs: string }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const failed = async (res: Response) => { const d = await res.json().catch(() => null); return new Error(d?.error ?? `Could not make the report (${res.status}).`); };
+  async function download(res: Response) {
+    const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob()); a.download = name ? decodeURIComponent(name) : 'Training to plan.pdf'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   async function send(f: File) {
-    setBusy(true); setError('');
+    setBusy('Making report…'); setError('');
     try {
       const fd = new FormData(); fd.append('file', f);
       const res = await fetch(`/api/reports/expiry/import.pdf?${qs}`, { method: 'POST', credentials: 'same-origin', headers: { 'x-pb-request': '1' }, body: fd });
-      if (!res.ok) { const d = await res.json().catch(() => null); throw new Error(d?.error ?? `Could not make the report (${res.status}).`); }
-      const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1];
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(await res.blob()); a.download = name ? decodeURIComponent(name) : 'Training to plan.pdf'; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+      if (!res.ok) throw await failed(res);
+      if (res.status !== 202) { await download(res); return; }
+      const { job } = (await res.json()) as { job: string };
+      setBusy('Reading the PDF…');
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const p = await fetch(`/api/reports/expiry/import/${job}`, { credentials: 'same-origin', headers: { 'x-pb-request': '1' } });
+        if (!p.ok) throw await failed(p);
+        if ((p.headers.get('content-type') ?? '').includes('application/pdf')) { await download(p); return; }
+        const { done, total } = (await p.json()) as { done: number; total: number };
+        setBusy(total ? `Reading page ${Math.min(done + 1, total)} of ${total}…` : 'Reading the PDF…');
+      }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   }
   return (
     <span className="row" style={{ gap: 4 }}>
       <label className={`btn ${busy ? 'disabled' : ''}`} data-testid="from-export">
-        {busy ? 'Making report…' : 'Report from Excel file'}
-        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden disabled={busy}
+        {busy || 'Report from Skyline file'}
+        <input type="file" accept=".xlsx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden disabled={!!busy}
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send(f); }} />
       </label>
-      <Help label="About reports from an Excel file">
-        Only supports Skyline training reports (the Pilot Training Report, .xlsx). Pick the file and the report downloads as a PDF,
-        using the look-ahead and the Report choice (All training or Practical training) on this page. Nothing from the file is saved in PTR.
+      <Help label="About reports from a Skyline file">
+        Works with Skyline&apos;s Pilot Training Report (Excel or PDF) and Crew License Report by Pilot (PDF). A PDF can be a paper
+        copy scanned in: PTR reads it, which takes about a minute for every ten pages. Pick the file and the report downloads as a PDF,
+        using the look-ahead and the Report choice (All training or Practical training) on this page. Anything Skyline marks other than
+        Ok (Pending, Expired...) is always listed, by pilot. Nothing from the file is saved in PTR.
       </Help>
       {error && <span className="small bad" role="alert">{error}</span>}
     </span>

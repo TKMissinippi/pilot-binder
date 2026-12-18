@@ -4,7 +4,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, contentDisposition, HttpError, realDate } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
-import { parseTrainingExport, reportFromExport } from '../lib/trainingExport.js';
+import { parseTrainingExport, reportFromExport, type ExportRow } from '../lib/trainingExport.js';
+import { rowsFromText } from '../lib/trainingReportPdf.js';
+import { offthread } from '../lib/offthread.js';
+import crypto from 'node:crypto';
 import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { expiryReport, isAircraftTraining, isLeftOut, itemCheck, practicalLeftOut, setPracticalLeftOut, type Sees } from '../lib/reports.js';
@@ -77,25 +80,71 @@ export async function reportRoutes(app: FastifyInstance) {
     return reply.send(Buffer.from(pdf));
   });
 
-  // A training report exported from another system (only Skyline's Pilot Training Report, .xlsx) made into the same
-  // printed report, with the look-ahead and Report choice of the page. Nothing from the file is kept.
+  // A training report from another system made into the same printed report, with the look-ahead and Report choice
+  // of the page. Skyline's Pilot Training Report as an Excel export, or a Skyline report as a PDF: printed and scanned
+  // (read by OCR on this server) or saved straight to PDF (lib/trainingReportPdf.ts). Nothing from the file is kept.
+  // An Excel file answers with the PDF at once. A PDF can take minutes to read (a minute or so for every ten scanned
+  // pages), longer than a web request may stay open, so it answers 202 with a job, asked after until it is ready.
+  type ScanJob = { owner: number; done: number; total: number; started: number; pdf?: Buffer; name?: string; error?: string };
+  const scanJobs = new Map<string, ScanJob>();
+  const JOB_KEPT_MS = 30 * 60_000;
+  const forget = () => { for (const [id, j] of scanJobs) if (Date.now() - j.started > JOB_KEPT_MS) scanJobs.delete(id); };
+
+  const makeReport = async (a: Actor, q: z.infer<typeof expiryQuery>, rows: ExportRow[], from: string) => {
+    const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical', leftOut: practicalLeftOut(db) });
+    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: {}, allSections: true, allPilots: true,
+      expired: q.expired === '1', missing: r.missing.length > 0, practical: q.preset === 'practical', items: new Set([...r.rows, ...r.missing].map((x) => x.itemId)).size, source: from });
+    return { pdf: Buffer.from(pdf), name: `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on} (from export).pdf` };
+  };
+
   app.post('/reports/expiry/import.pdf', async (req, reply) => {
     const a = g.allow(req, 'dashboard.view');
     const q = expiryQuery.parse(req.query);
     const file = await req.file();
     if (!file) throw new HttpError(400, 'No file was sent.');
     const buf = await file.toBuffer();
-    if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file.');
+    const fileName = file.filename || 'Training report';
+    if (buf.subarray(0, 1024).includes('%PDF')) {
+      forget();
+      if ([...scanJobs.values()].filter((j) => !j.pdf && !j.error).length >= 3) throw new HttpError(429, 'Other reports are being read right now. Try again in a few minutes.');
+      const id = crypto.randomUUID();
+      const job: ScanJob = { owner: a.id, done: 0, total: 0, started: Date.now() };
+      scanJobs.set(id, job);
+      void (async () => {
+        try {
+          const text = await offthread('readTextProgress', buf, 'application/pdf', (p) => { job.done = p.done; job.total = p.total; });
+          const rows = rowsFromText(text);
+          const scanned = text.pages.some((p) => p.source === 'ocr');
+          Object.assign(job, await makeReport(a, q, rows, `${fileName} (${scanned ? 'scanned report, read by PTR' : 'report PDF'}, ${text.pages.length} page${text.pages.length === 1 ? '' : 's'}, ${rows.length} rows)`));
+          g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry-import', days: q.days, rows: rows.length, pages: text.pages.length, scanned, preset: q.preset || undefined });
+        } catch (e) {
+          job.error = (e as Error).message || 'The PDF could not be read.';
+        }
+      })();
+      return reply.code(202).send({ job: id });
+    }
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file or a PDF.');
     let rows;
     try { rows = await parseTrainingExport(buf); } catch (e) { throw new HttpError(400, (e as Error).message); }
-    const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical', leftOut: practicalLeftOut(db) });
-    const source = `${file.filename || 'Training report'} (training export, ${rows.length} rows)`;
-    const pdf = await buildExpiryPdf(db, r, { generatedBy: a.name, dataDir: ctx.cfg.dataDir, sectionNames: {}, allSections: true, allPilots: true,
-      expired: q.expired === '1', missing: false, practical: q.preset === 'practical', items: new Set(r.rows.map((x) => x.itemId)).size, source });
+    const out = await makeReport(a, q, rows, `${fileName} (training export, ${rows.length} rows)`);
     g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry-import', days: q.days, rows: rows.length, preset: q.preset || undefined });
     reply.header('content-type', 'application/pdf');
-    reply.header('content-disposition', contentDisposition('attachment', `${q.preset === 'practical' ? 'Practical training' : 'Training'} to plan ${q.days} days ${r.on} (from export).pdf`));
-    return reply.send(Buffer.from(pdf));
+    reply.header('content-disposition', contentDisposition('attachment', out.name));
+    return reply.send(out.pdf);
+  });
+
+  // How far a PDF report has been read: { done, total } while reading, then the report itself (once).
+  app.get('/reports/expiry/import/:job', async (req, reply) => {
+    const a = g.allow(req, 'dashboard.view');
+    const { job: id } = z.object({ job: z.string().uuid() }).parse(req.params);
+    const job = scanJobs.get(id);
+    if (!job || job.owner !== a.id) throw new HttpError(404, 'This report is no longer here. Pick the file again.');
+    if (job.error) { scanJobs.delete(id); throw new HttpError(400, job.error); }
+    if (!job.pdf) return { done: job.done, total: job.total };
+    scanJobs.delete(id);
+    reply.header('content-type', 'application/pdf');
+    reply.header('content-disposition', contentDisposition('attachment', job.name!));
+    return reply.send(job.pdf);
   });
 
   // Who is left out of the Practical training report (office staff the chief pilot doesn't train), by name.

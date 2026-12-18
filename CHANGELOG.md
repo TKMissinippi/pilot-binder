@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports from Skyline PDFs, scanned ones included (Taiyo, 18 December).** On the Reports page, the button is now **Report from Skyline file** and takes a PDF as well as the Excel file. A paper report scanned in, with no text in it yet, is read by PTR itself (the same reading it does for scanned documents, on this server), then turned into the usual Training to plan report.
+  - **Two Skyline reports are understood:** the Pilot Training Report and the **Crew License Report by Pilot** (one pilot after another, with each licence's Status). A pilot's name read a little differently on their second page ("Van Chen" for "Ivan Chen") still counts as the same pilot.
+  - **Anything Skyline marks other than Ok** (Pending, Urgent, Critical, Remind, Expired) is always in the report, whatever its date: in its 30/60/90 band or Already expired when it has a next date, otherwise under Not done yet, each marked "Pending in Skyline" and so on. Ok items are listed only when they fall within the look-ahead, as before.
+  - **A long scan takes a few minutes** (Taiyo's 62-page report took about three and a half), so it is read in the background and the button shows "Reading page 12 of 62…" until the report downloads.
+  - Handwriting on the paper (circles, "Why?") can spoil the row it crosses: that row may come out with a stray word or be missed. Nothing from the file is kept.
+
 - **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
   - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
   - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.
