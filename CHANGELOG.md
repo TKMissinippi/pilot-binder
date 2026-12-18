@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Older AeroStudies certificates that are still current now come into the binder (Taiyo, 18 December).** Before, a course finished more than 30 days before AeroStudies was connected was always left out, even when the certificate was still good. Now it is filed (into the approval queue, or as approved if that switch is on) as long as it still counts: the pilot and the course's training item are known, it hasn't expired by the binder's own rule, and nothing newer for that item is already on file. Expired ones, and older ones with something newer, are still left out, with a note saying which, and can still be put back by hand. This also picks up ones already left out on a running system at its next sync.
+
 - **Show me around: a short tour of PTR for your role (Taiyo, 17 December).** A one-minute walkthrough that lights up the real buttons on the screen, one at a time, with Next, Back and Skip.
   - **Pilots** (the PTR app): your status and what the colours mean, Scan and send, what happens after you send, Library, Reminders, My info.
   - **Training captains, the chief pilot and admins** (the office app): only the screens that person has. A training captain gets Dashboard, Library, Approval queue, Calendar and Reports; the chief pilot also gets Rotations and the Document library; an admin also gets Online courses and Admin tools. On a phone, where the menu is folded, it lights up Menu and says so.

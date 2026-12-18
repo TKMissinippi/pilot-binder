@@ -128,6 +128,30 @@ describe('AeroStudies connection', () => {
     expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item)).toEqual({ n: 2 });
   });
 
+  it('still files an older course that is still current, but not one that has expired or has something newer', async () => {
+    const { t, aero, pilot, other, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: daysAgo(400) }); // 24-month item: still current
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: daysAgo(500) }); // older than that one
+    done(aero, { user: '88', email: 'bob@x.ca', module: '501', at: daysAgo(1200) }); // expired
+    await connect(admin, { recent: true });
+    // Before the course is matched to an item, they wait as left out, and are looked at again once it is.
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(0);
+    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    const ann = t.db.prepare('SELECT completed_on, status FROM records WHERE pilot_id = ? AND item_id = ?').all(pilot.pid, item) as any[];
+    expect(ann).toHaveLength(1); // the newer of Ann's two (the binder's day, in its own time zone)
+    expect(ann[0].status).toBe('approved');
+    expect(ann[0].completed_on > daysAgo(450).slice(0, 10)).toBe(true);
+    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ?').get(other.pid)).toEqual({ n: 0 });
+    const notes = (t.db.prepare("SELECT note FROM lms_completions WHERE state = 'skipped' ORDER BY completed_at").all() as any[]).map((r) => r.note);
+    expect(notes[0]).toMatch(/expired/);
+    expect(notes[1]).toMatch(/something newer/);
+    // Nothing changes on the next sync.
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(0);
+  });
+
   it('reads nobody\'s training until an admin matches a person whose e-mail matches no pilot', async () => {
     const { t, aero, other, item, admin } = await setup();
     aero.courses = [{ id: '501', name: 'DG' }];

@@ -16,7 +16,7 @@ import { nowIso } from '../../db/db.js';
 import { encryptJson, decryptJson, sha256, randomToken } from '../../security/crypto.js';
 import { audit } from '../../security/audit.js';
 import type { Documents } from '../../lib/documents.js';
-import { createRecord, decideRecord, RecordError } from '../../lib/records.js';
+import { createRecord, decideRecord, previewExpiry, RecordError } from '../../lib/records.js';
 import { getProfile, type PilotRow } from '../../lib/pilots.js';
 import { safeName } from '../../storage/types.js';
 import { today, fmt } from '../../rules/dates.js';
@@ -242,6 +242,7 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     });
     const cursor = recordSeen(db, c.id, list, c.connected_at) ?? c.cursor;
     matchPeople(db, d.key, c.id);
+    bringBackStillCurrent(d, c.id);
     let filed = await fileWaiting(d, c, (f) => withRetry(f), Object.fromEntries(list.map((x) => [x.key, x])));
     // Courses the binder enrolled people in, checked one by one.
     filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
@@ -283,8 +284,8 @@ function recordPeople(db: DB, connectionId: number, list: AeroPerson[]) {
 }
 
 /** Stores what AeroStudies listed. Returns the latest completion time seen. A course finished more than 30 days before
- *  AeroStudies was connected is history the binder already has some other way: it is listed but left out (an admin
- *  can put it back), so connecting does not fill the approval queue with a year of old certificates. */
+ *  AeroStudies was connected starts out left out, so connecting does not fill the approval queue with a year of old
+ *  certificates; bringBackStillCurrent then files the ones that still count (an admin can put any of them back). */
 function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connectedAt: string | null = null): string | null {
   const oldBefore = connectedAt ? new Date(Date.parse(connectedAt) - 30 * 86_400_000).toISOString() : null;
   const now = nowIso();
@@ -310,11 +311,53 @@ function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connec
       if (prev) update.run(x.key, x.percent, x.completedAt ?? null, state, now, prev.id);
       else if (state !== 'in_progress' && oldBefore && x.completedAt && x.completedAt < oldBefore) {
         const id = insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt, 'skipped', now, now).lastInsertRowid;
-        db.prepare('UPDATE lms_completions SET note = ? WHERE id = ?').run('Finished more than 30 days before AeroStudies was connected, so left out. Put it back to file it.', id);
+        db.prepare('UPDATE lms_completions SET note = ? WHERE id = ?').run(OLD_NOTE, id);
       } else insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt ?? null, state, now, now);
     }
   })();
   return latest;
+}
+
+/** The note on a course left out for its age. Rows still carrying it are looked at again on each sync. */
+const OLD_NOTE = 'Finished more than 30 days before AeroStudies was connected, so left out. Put it back to file it.';
+
+/** An older course that still counts is filed after all: AeroStudies is often the only place a pilot's current
+ *  certificate is, before anyone has added it to the binder. One is brought back when the pilot is known, the course
+ *  is matched to a training item, nothing newer for that item is on file or came from AeroStudies, and the expiry the
+ *  binder's own rule gives it is today or later (or it has none). One that has expired, or has something newer, stays
+ *  left out with a note saying so. One whose pilot or training item is not known yet is looked at again next sync. */
+export function bringBackStillCurrent(d: Pick<AeroDeps, 'db' | 'key'>, connectionId: number): number {
+  const { db, key } = d;
+  const rows = db.prepare(`SELECT x.id, x.lms_user_id, x.module_id, x.completed_at, pp.pilot_id
+    FROM lms_completions x
+    JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id
+    JOIN pilots p ON p.id = pp.pilot_id AND p.status = 'active'
+    WHERE x.connection_id = ? AND x.state = 'skipped' AND x.note = ? AND x.completed_at IS NOT NULL`).all(connectionId, OLD_NOTE) as { id: number; lms_user_id: string; module_id: string; completed_at: string; pilot_id: number }[];
+  const on = today();
+  const set = db.prepare('UPDATE lms_completions SET state = ?, note = ?, updated_at = ? WHERE id = ?');
+  // Something newer for the item: a record in the binder, or another course from AeroStudies counted for the item.
+  const newerRecord = db.prepare("SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND completed_on >= ? AND status IN ('pending','approved') LIMIT 1");
+  const newerCourse = db.prepare(`SELECT 1 FROM lms_completions y JOIN lms_course_items l ON l.connection_id = y.connection_id AND l.module_id = y.module_id
+    WHERE y.connection_id = ? AND y.lms_user_id = ? AND l.item_id = ? AND y.id <> ? AND y.completed_at > ? AND y.state <> 'in_progress' LIMIT 1`);
+  let back = 0;
+  for (const r of rows) {
+    const target = itemsToFile(db, connectionId, r.module_id, r.pilot_id);
+    if (!target.items.length) continue; // not matched to an item yet: next sync
+    const completedOn = today(new Date(r.completed_at));
+    let current = false, newer = false;
+    let expired: string | null = null;
+    for (const itemId of target.items) {
+      if (newerRecord.get(r.pilot_id, itemId, completedOn) || newerCourse.get(connectionId, r.lms_user_id, itemId, r.id, r.completed_at)) { newer = true; continue; }
+      let exp: string | null;
+      try { exp = previewExpiry(db, key, { pilotId: r.pilot_id, itemId, completedOn }).expiresOn; } catch { continue; }
+      if (!exp || exp >= on) current = true;
+      else if (!expired || exp > expired) expired = exp;
+    }
+    if (current) { set.run('waiting_course', null, nowIso(), r.id); back++; }
+    else if (expired) set.run('skipped', `Finished more than 30 days before AeroStudies was connected, and it expired ${fmt(expired)}, so left out. Put it back to file it as history.`, nowIso(), r.id);
+    else if (newer) set.run('skipped', 'Finished more than 30 days before AeroStudies was connected, and something newer is on file, so left out. Put it back to file it as history.', nowIso(), r.id);
+  }
+  return back;
 }
 
 interface WaitingRow { id: number; ext_key: string; lms_user_id: string; module_id: string; completed_at: string; attempts: number; pilot_id: number | null; links: number; course: string | null; person: string | null; email: string | null; pilot_status: string | null }
