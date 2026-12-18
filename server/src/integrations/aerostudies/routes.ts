@@ -72,14 +72,15 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     const items = db.prepare(`SELECT i.id, i.name, s.num AS section, i.rule, i.months FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.active = 1 ORDER BY ${SECTION_ORDER()}, ${ITEM_ORDER()}`).all();
     const pilots = db.prepare(`SELECT p.id, p.name FROM pilots p WHERE p.status = 'active' ORDER BY p.name`).all();
     if (!c) return { setup, connection: null, courses: [], plans: [], suggestions: [], people: [], completions: [], enrolments: [], items, pilots };
-    // Published courses, and archived ones only while something still counts on them. Each with the items it counts
+    // Published courses, and archived ones while something still counts on them or someone finished them. Each with the items it counts
     // for, and for which of those it is the one a pilot is given (the newest), when an item has more than one course.
     const links = db.prepare(`SELECT l.module_id, l.item_id FROM lms_course_items l JOIN lms_courses k ON k.connection_id = l.connection_id AND k.module_id = l.module_id
       WHERE l.connection_id = ? ORDER BY ${NEWEST}`).all(c.id) as { module_id: string; item_id: number }[];
     const courses = (db.prepare(`SELECT k.module_id, k.name, k.status, k.number, k.created_on, k.active,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'filed') AS filed,
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state = 'waiting_course') AS waiting
-      FROM lms_courses k WHERE k.connection_id = ? AND (k.active = 1 OR EXISTS (SELECT 1 FROM lms_course_items l WHERE l.connection_id = k.connection_id AND l.module_id = k.module_id))
+      FROM lms_courses k WHERE k.connection_id = ? AND (k.active = 1 OR EXISTS (SELECT 1 FROM lms_course_items l WHERE l.connection_id = k.connection_id AND l.module_id = k.module_id)
+        OR EXISTS (SELECT 1 FROM lms_completions x WHERE x.connection_id = k.connection_id AND x.module_id = k.module_id AND x.state <> 'in_progress'))
       ORDER BY k.active DESC, k.name`).all(c.id) as { module_id: string; active: number }[]).map((k) => ({ ...k, item_ids: links.filter((l) => l.module_id === k.module_id).map((l) => l.item_id) }));
     // The course plan of each item that has courses: which comes first, and what follows each (links.ts). In plan
     // order: the first course, then the ones it leads to, then any others. given: a pilot can be given it (false: a
