@@ -8,7 +8,7 @@ import { fmt, fmtDay, fmtTime, Loading, useAction, useLoad } from '../ui';
 type State = 'idle' | 'waiting' | 'downloading' | 'installing' | 'done' | 'rolledback' | 'failed';
 interface Data {
   installed: string; hosted: boolean; present: boolean; newer: boolean; checkAsked: boolean;
-  available: { checkedAt: string; source: string; latest: { version: string; publishedAt?: string; notes?: string } | null; error?: string } | null;
+  available: { checkedAt: string; source: string; latest: { version: string; publishedAt?: string; notes?: string } | null; error?: string; installBlocked?: string } | null;
   status: { state: State; version?: string; from?: string; message?: string; at: string; finishedAt?: string } | null;
   request: { version: string; when: 'now' | 'tonight'; requestedBy: string; requestedAt: string } | null;
 }
@@ -82,7 +82,9 @@ export function Updates() {
             <section className="card col" style={{ gap: 10 }} data-testid="newer">
               <div><h2 style={{ margin: 0 }}>Version {latest.version} is ready</h2>{latest.publishedAt && <div className="tiny muted">Published {fmtDay(latest.publishedAt)}</div>}</div>
               {latest.notes && <details open><summary className="small"><b>What changed</b></summary><div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{latest.notes}</div></details>}
-              {!confirm ? (
+              {x.available?.installBlocked ? (
+                <p className="small" style={{ margin: 0 }} data-testid="install-blocked">{x.available.installBlocked}</p>
+              ) : !confirm ? (
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <button className="btn primary" disabled={busy} onClick={() => setConfirm(true)}>Install now</button>
                   <button className="btn" disabled={busy} onClick={() => ask('tonight')}>Install tonight</button>

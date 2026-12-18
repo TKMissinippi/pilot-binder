@@ -47,6 +47,7 @@ export async function updateRoutes(app: FastifyInstance) {
     const b = z.object({ version: z.string().regex(VERSION_RE), when: z.enum(['now', 'tonight']) }).strict().parse(req.body ?? {});
     const u = readUpdates(dataDir);
     if (!u.present) throw new HttpError(409, 'This server has no updater. IT installs new versions here.');
+    if (u.available?.installBlocked) throw new HttpError(409, u.available.installBlocked);
     if (u.status && BUSY.has(u.status.state)) throw new HttpError(409, `An update to ${u.status.version} is already under way.`);
     if (u.available?.latest?.version !== b.version) throw new HttpError(409, `Version ${b.version} is not the newest published version. Check again.`);
     if (!isNewer(b.version, VERSION)) throw new HttpError(409, `Version ${VERSION} is installed, which is not older than ${b.version}.`);

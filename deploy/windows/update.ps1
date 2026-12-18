@@ -18,7 +18,15 @@
 #   GitHub (default): the repository's Releases page. For a private repository, a read-only key (a GitHub
 #     fine-grained token with "Contents: read" on that one repository) is kept encrypted for this machine in
 #     <Root>\updater\key.bin (pb.cmd update-key). Test versions (pre-releases) are never offered.
-#   A folder: IT copies PilotBinder-Setup-<version>.exe and its .sha256 there (for a server with no internet).
+#   A folder: IT copies PilotBinder-Setup-<version>.exe and its .sha256 there (for a server with no internet, or so
+#     that IT reviews each release by hand before it can be installed).
+#
+# Installing straight from GitHub (IT security review, Dec 2026): the SHA-256 comes from the same release as the
+# installer, so on its own it only proves the download was not damaged, not who made it. A release found on GitHub
+# is therefore only installed if it is signed by the code-signing certificate IT pinned on this server
+# (pb.cmd update-source --publisher <thumbprint>), whose key is not kept in GitHub. Without a pinned publisher,
+# the app shows new versions but cannot install them: IT installs them by hand, or copies each reviewed installer
+# into the release folder. pb.cmd update-source --allow-unsigned-github turns this off, on IT's own decision.
 #
 # By hand (PowerShell as administrator):  .\pb.cmd update            check and install the newest version now
 #                                         .\pb.cmd update --check    only check, and say what is available
@@ -129,9 +137,22 @@ function Latest {
   return [pscustomobject]@{ version = $v; publishedAt = $r.published_at; notes = $notes; source = 'GitHub'; exe = $exe.url; sha = $sha.url; remote = $true }
 }
 
+# Why a version found at the source may not be installed from the app, or $null when it may.
+function Install-Blocked {
+  $s = Settings
+  if ($s.folder -or $s.allowUnsignedGithub) { return $null }
+  if (-not $s.publisher) { return 'Installing from the app is off on this server until IT pins the code-signing certificate releases are signed with (pb.cmd update-source --publisher). Until then IT installs new versions by hand, or copies each one it has reviewed into the release folder.' }
+  return $null
+}
+
+# The certificate thumbprints IT pinned, upper case without spaces.
+function Publishers { @((Settings).publisher) | Where-Object { $_ } | ForEach-Object { ([string]$_ -replace '\s', '').ToUpper() } }
+
 function Check {
   $installed = Installed
   $out = [ordered]@{ checkedAt = NowIso; installed = $installed; source = $(if ((Settings).folder) { 'the release folder' } else { 'GitHub' }); latest = $null }
+  $blocked = Install-Blocked
+  if ($blocked) { $out.installBlocked = $blocked }
   try {
     $l = Latest
     if ($l) { $out.latest = [ordered]@{ version = $l.version; publishedAt = $l.publishedAt; notes = $l.notes } }
@@ -156,6 +177,8 @@ function Install([string]$version, [string]$by) {
   $base = @{ version = $version; from = $installed; requestedBy = $by }
   $fail = { param($m) Log "ERROR: $m"; Status 'failed' ($base + @{ message = $m; finishedAt = (NowIso) }); return 1 }
   if ($version -notmatch $VersionRe) { return (& $fail "'$version' is not a version.") }
+  $blocked = Install-Blocked
+  if ($blocked) { return (& $fail $blocked) }
   if (-not (Is-Newer $version $installed)) { return (& $fail "Version $installed is installed, which is not older than $version.") }
   Status 'downloading' $base
   try { $l = Latest } catch { return (& $fail $_.Exception.Message) }
@@ -175,8 +198,15 @@ function Install([string]$version, [string]$by) {
   if ($want -ne $got) { return (& $fail "The downloaded installer does not match its published SHA-256, so it was not run.") }
   Log "SHA-256 checked: $got"
   $sig = Get-AuthenticodeSignature $exe
-  if ((Settings).requireSigned -and $sig.Status -ne 'Valid') { return (& $fail "The installer is not signed by a trusted publisher ($($sig.Status)), and this server requires it.") }
-  if ($sig.Status -eq 'Valid') { Log "Signed by $($sig.SignerCertificate.Subject)." }
+  $s = Settings
+  if ($s.requireSigned -and $sig.Status -ne 'Valid') { return (& $fail "The installer is not signed by a trusted publisher ($($sig.Status)), and this server requires it.") }
+  $pinned = @(Publishers)
+  if (($l.remote -and -not $s.allowUnsignedGithub) -or $pinned.Count -gt 0) {
+    if ($sig.Status -ne 'Valid') { return (& $fail "The installer is not signed by a trusted publisher ($($sig.Status)), so it was not run.") }
+    $thumb = ([string]$sig.SignerCertificate.Thumbprint).ToUpper()
+    if ($pinned -notcontains $thumb) { return (& $fail "The installer is signed by $($sig.SignerCertificate.Subject) ($thumb), which is not the publisher pinned on this server, so it was not run.") }
+  }
+  if ($sig.Status -eq 'Valid') { Log "Signed by $($sig.SignerCertificate.Subject) ($($sig.SignerCertificate.Thumbprint))." }
 
   Status 'installing' $base
   Log "Installing $version over $installed (the installer takes a backup first and puts $installed back if $version does not start)."

@@ -21,6 +21,10 @@ services:
         sync: false
       - key: PB_MASTER_KEY
         generateValue: true
+      # The demo accounts' password, made by Render so the one in the public repository opens nothing here. Shown on
+      # /beta/help once past the access code.
+      - key: PB_DEMO_PASSWORD
+        generateValue: true
       # Optional, for testing the real AeroStudies connection (docs/AEROSTUDIES.md): add PB_AEROSTUDIES_API_ID on the
       # service's Environment page in Render (and PB_AEROSTUDIES_URL if your Ascent address is not
       # https://ascent.aerostudies.com). Remove them to switch it off again.

@@ -48,7 +48,7 @@ console.log(`memory at the start: ${atStart.now.toFixed(0)} MB`);
 let r = await fetch(`${base}/beta/access`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `code=${encodeURIComponent(code)}&next=%2F` });
 const gate = cookieOf(r, '__Host-pb_beta');
 const H = { cookie: gate, 'x-pb-request': '1' };
-r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@demo.local', password: 'Demo-binder-2026!' }) });
+r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@demo.local', password: process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!' }) });
 const S = { ...H, cookie: `${gate}; ${cookieOf(r, '__Host-pb_session')}` };
 check(r.ok, 'the demo admin signs in');
 const pilots = await (await fetch(`${base}/api/pilots`, { headers: S })).json();
