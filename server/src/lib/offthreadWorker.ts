@@ -12,6 +12,8 @@ import { readingPage } from './reading.js';
 
 export const JOBS = {
   readText: (data: Buffer, mime: string) => readText(data, mime),
+  // The same, saying how far it has got: a long scanned report read for the Reports page.
+  readTextProgress: (data: Buffer, mime: string, onPage: (p: { done: number; total: number }) => void) => readText(data, mime, (done, total) => onPage({ done, total })),
   withTextLayer: (pdf: Buffer, text: Parameters<typeof withTextLayer>[1]) => withTextLayer(pdf, text),
   fillFormPdf: (o: Parameters<typeof fillFormPdf>[0]) => fillFormPdf(o),
   detectPages: (pdf: Buffer) => detectPages(pdf),
@@ -25,7 +27,7 @@ export const JOBS = {
 // the memory they need does not add up when several come at once (a back-scan, a form and an upload together).
 // A back-scan is read in short runs of pages (lib/backscan.ts), so a long one does not hold the others up for long.
 // The quick jobs (text layer, filling a form) do not wait for them.
-const READING = new Set<keyof typeof JOBS>(['readText', 'detectPages', 'readScanPages', 'readingPage']);
+const READING = new Set<keyof typeof JOBS>(['readText', 'readTextProgress', 'detectPages', 'readScanPages', 'readingPage']);
 let reading: Promise<unknown> = Promise.resolve();
 function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   const run = reading.then(fn);
