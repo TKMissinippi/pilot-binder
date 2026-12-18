@@ -44,6 +44,6 @@ npm test                          # server tests
 npm run test:e2e                  # browser tests of every function (see e2e/README.md)
 ```
 
-Demo sign-ins: `admin@demo.local`, `chief@demo.local`, `tc.be20@demo.local`, `auditor@demo.local`, `pilot1@demo.local` … `pilot13@demo.local` (10 to 13 are Flight Operations staff who are not only pilots), password `Demo-binder-2026!`.
+Demo sign-ins: `admin@demo.local`, `chief@demo.local`, `tc.be20@demo.local`, `auditor@demo.local`, `pilot1@demo.local` … `pilot13@demo.local` (10 to 13 are Flight Operations staff who are not only pilots). On your own computer their password is `DEMO_PASSWORD` in `server/src/lib/demo.ts`; the hosted beta has its own secret one, shown on its help page once past the access code.
 
 The Training Master workbook contains real names and is never committed (`*.xlsx` is ignored). Import it in the app (Import spreadsheet) or with `npm run import-master`.

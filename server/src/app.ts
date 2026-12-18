@@ -2,6 +2,7 @@
 //   rate limit -> security headers -> CSRF check (state-changing requests) -> session lookup
 //   -> the route's own permission check (permissions.ts) -> zod validation -> audit entry.
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { INLINE_CSS_HASHES, SIGN_DOOR_CSS } from './lib/inlineCss.js';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -84,7 +85,10 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
-        defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'", "'unsafe-inline'"],
+        defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'"],
+        // Style sheets only from this site; inline style="" attributes (React's layout props) are still allowed,
+        // but an injected <style> element is not (IT security review, Dec 2026).
+        styleSrcElem: ["'self'", ...INLINE_CSS_HASHES], styleSrcAttr: ["'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], fontSrc: ["'self'"], objectSrc: ["'none'"],
         frameSrc: ["'self'", 'blob:'], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'", 'https://login.microsoftonline.com'],
         workerSrc: ["'self'"], manifestSrc: ["'self'"],
@@ -239,7 +243,7 @@ export function signDoorAllows(method: string, url: string): boolean {
 }
 
 const SIGN_DOOR_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PTR</title>'
-  + '<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 1em;color:#1f2a37}</style></head>'
+  + `<style>${SIGN_DOOR_CSS}</style></head>`
   + '<body><h1 style="font-size:1.3em">This address is only for signing links</h1><p>Open the link from the email you were sent. If it does not work, ask the person who sent it for a new one.</p></body></html>';
 
 /** Wraps a route handler so what it does before it first waits is one transaction (see buildApp). */

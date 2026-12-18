@@ -43,7 +43,7 @@ const BLOCKS: Partial<Record<SectionId, Block[]>> = {
     { title: 'Passwords', rows: [
       { kind: 'switch', k: 'selfServiceReset', label: 'Let people reset their own password by email' },
       { kind: 'number', k: 'minPasswordLength', label: 'Shortest password', min: 10, max: 128, unit: 'characters' },
-      { kind: 'number', k: 'maxFailedAttempts', label: 'Lock after failed sign-ins', min: 3, max: 20, unit: 'tries' },
+      { kind: 'number', k: 'maxFailedAttempts', label: 'Wrong passwords allowed from one place', min: 3, max: 20, unit: 'tries' },
     ] },
     { title: 'Sessions', rows: [
       { kind: 'number', k: 'idleMinutes', label: 'Sign out after idle', min: 5, max: 240, unit: 'minutes' },

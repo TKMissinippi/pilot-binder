@@ -35,27 +35,33 @@ describe('sign-in', () => {
     expect(me.json()).toMatchObject({ role: 'admin', twoStep: true });
   });
 
-  it('locks the account after too many wrong passwords and gives the same message for unknown emails', async () => {
+  it('stops the guessing address after too many wrong passwords, gives the same message for unknown emails, and keeps the owner in', async () => {
     t.addUser('p@x.ca', 'pilot');
-    const tryPw = (email: string, password: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email, password } });
+    const tryPw = (email: string, password: string, ip = '203.0.113.7') => t.app.inject({ method: 'POST', url: '/api/auth/signin', remoteAddress: ip, headers: { 'x-pb-request': '1' }, payload: { email, password } });
     const unknown = await tryPw('nobody@x.ca', 'whatever');
     for (let i = 0; i < 5; i++) expect((await tryPw('p@x.ca', 'wrong password')).json().error).toBe(unknown.json().error);
-    expect((await tryPw('p@x.ca', PW)).statusCode).toBe(401); // locked now, even with the right password
-    expect((t.db.prepare("SELECT status FROM users WHERE email = 'p@x.ca'").get() as any).status).toBe('locked');
+    const blocked = await tryPw('p@x.ca', PW); // that address is stopped now, even with the right password
+    expect(blocked.statusCode).toBe(401);
+    expect(blocked.json().error).toBe(unknown.json().error);
+    // Someone who only knows the email address no longer locks its owner out: the account stays open elsewhere.
+    expect((t.db.prepare("SELECT status FROM users WHERE email = 'p@x.ca'").get() as any).status).toBe('active');
+    expect((await tryPw('p@x.ca', PW, '198.51.100.20')).statusCode).toBe(200);
   });
 
-  it('opens a locked account again by itself after 15 minutes, so a stranger cannot keep an admin out', async () => {
+  it('locks the whole account when the guessing is spread over many addresses, and opens it again after 15 minutes', async () => {
     t.addUser('boss@x.ca', 'admin');
-    const tryPw = (password: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email: 'boss@x.ca', password } });
-    for (let i = 0; i < 5; i++) await tryPw('a stranger guessing');
-    expect((await tryPw(PW)).statusCode).toBe(401);
+    const tryPw = (password: string, ip: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', remoteAddress: ip, headers: { 'x-pb-request': '1' }, payload: { email: 'boss@x.ca', password } });
+    // 4 tries from each of 5 addresses: no address reaches its own limit, but 20 in a row locks the account.
+    for (let a = 1; a <= 5; a++) for (let i = 0; i < 4; i++) await tryPw('a stranger guessing', `203.0.113.${a}`);
+    expect((t.db.prepare("SELECT status FROM users WHERE email = 'boss@x.ca'").get() as any).status).toBe('locked');
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(401);
     // 14 minutes later: still locked. 16 minutes later: open, and the right password works.
-    const ageLock = (min: number) => t.db.prepare("UPDATE audit_log SET at = ? WHERE action = 'auth.locked'").run(new Date(Date.now() - min * 60_000).toISOString());
+    const ageLog = (min: number) => t.db.prepare("UPDATE audit_log SET at = ? WHERE action IN ('auth.locked', 'auth.signin_failed')").run(new Date(Date.now() - min * 60_000).toISOString());
     t.db.exec('DROP TRIGGER IF EXISTS audit_no_update');
-    ageLock(14);
-    expect((await tryPw(PW)).statusCode).toBe(401);
-    ageLock(16);
-    expect((await tryPw(PW)).statusCode).toBe(200);
+    ageLog(14);
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(401);
+    ageLog(16);
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(200);
     const u = t.db.prepare("SELECT status, failed_attempts FROM users WHERE email = 'boss@x.ca'").get() as any;
     expect(u).toEqual({ status: 'active', failed_attempts: 0 });
     expect(t.db.prepare("SELECT 1 FROM audit_log WHERE action = 'auth.lock_expired'").get()).toBeTruthy();
