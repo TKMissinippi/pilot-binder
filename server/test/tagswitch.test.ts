@@ -14,7 +14,7 @@ import { AEROMED_PILOT_2026 } from '../src/lib/catalogUpdates.js';
 
 const KEY = Buffer.alloc(32, 7);
 const TODAY = '2026-12-05';
-const POSITIONS = ['BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O'];
+const POSITIONS = ['BE20 Captain', 'BE20 F/O', 'C550 Captain', 'C550 F/O', 'C208B Captain', 'C208B F/O'];
 const isPosition = (t: string) => POSITIONS.includes(t);
 
 function world() {
@@ -60,10 +60,10 @@ const records = (w: W, pid: number) => w.db.prepare('SELECT * FROM records WHERE
 const positionsHeld = (w: W, pid: number) => positionsOf(loadTagGraph(w.db), pilotEffectiveTags(w.db, pid)).map((t) => t.name).sort();
 const count = (w: W, table: string) => (w.db.prepare(`SELECT COUNT(*) n FROM ${table}`).get() as { n: number }).n;
 
-// 32 single-position sets (each position alone, with Medevac, with Right seat, with both) and four dual sets.
+// 24 single-position sets (each position alone, with Medevac, with Right seat, with both) and four dual sets.
 const SETS: string[][] = [
   ...POSITIONS.flatMap((p) => [[p], [p, 'Medevac'], [p, 'Right seat'], [p, 'Medevac', 'Right seat']]),
-  ['BE20 F/O', 'C550 Garmin F/O'], ['BE20 Captain', 'C550 Garmin F/O'], ['BE20 Captain', 'C208B F/O'], ['C550 Proline Captain', 'C208B Captain'],
+  ['BE20 F/O', 'C550 F/O'], ['BE20 Captain', 'C550 F/O'], ['BE20 Captain', 'C208B F/O'], ['C550 Captain', 'C208B Captain'],
 ];
 const label = (s: string[]) => s.join(' + ');
 
@@ -76,7 +76,7 @@ describe('tag switches keep what the pilot holds (every pair of tag sets)', () =
       const before = active(w, pid);
       // One pending record on an item every position shares, one on an item only this fleet has, and one N/A mark.
       const shared = w.item('CRM certificate');
-      const own = [...before].find((id) => !requiredItemIds(w.db, pid, tagIdsFor(w, ['C550 Proline F/O'])).has(id) || !requiredItemIds(w.db, pid, tagIdsFor(w, ['BE20 F/O'])).has(id))!;
+      const own = [...before].find((id) => !requiredItemIds(w.db, pid, tagIdsFor(w, ['C550 F/O'])).has(id) || !requiredItemIds(w.db, pid, tagIdsFor(w, ['BE20 F/O'])).has(id))!;
       const pendShared = createRecord(w.db, KEY, { pilotId: pid, itemId: shared, completedOn: '2026-11-30' }, w.clerk).id;
       const pendOwn = createRecord(w.db, KEY, { pilotId: pid, itemId: own, completedOn: '2026-11-30' }, w.clerk).id;
       const naItem = w.item('Thompson AVOP');
@@ -133,21 +133,21 @@ describe('tag switches keep what the pilot holds (every pair of tag sets)', () =
 
 describe('named switches (counts from the Training Master)', () => {
   const S: [string, string[], string[], number, number, number][] = [
-    ['S1 King Air captain to C550 Garmin F/O', ['BE20 Captain'], ['C550 Garmin F/O'], 50, 16, 17],
-    ['S2 with Medevac kept', ['BE20 Captain', 'Medevac'], ['C550 Garmin F/O', 'Medevac'], 59, 16, 17],
-    ['S3 Medevac removed', ['BE20 Captain', 'Medevac'], ['C550 Garmin F/O'], 50, 16, 26],
-    ['S4 right seat, captain to F/O', ['BE20 Captain', 'Right seat'], ['C550 Garmin F/O', 'Right seat'], 50, 16, 18],
-    ['S5 right seat, captain to captain', ['BE20 Captain', 'Right seat'], ['C550 Garmin Captain', 'Right seat'], 50, 17, 18],
+    ['S1 King Air captain to C550 F/O', ['BE20 Captain'], ['C550 F/O'], 50, 16, 17],
+    ['S2 with Medevac kept', ['BE20 Captain', 'Medevac'], ['C550 F/O', 'Medevac'], 59, 16, 17],
+    ['S3 Medevac removed', ['BE20 Captain', 'Medevac'], ['C550 F/O'], 50, 16, 26],
+    ['S4 right seat, captain to F/O', ['BE20 Captain', 'Right seat'], ['C550 F/O', 'Right seat'], 50, 16, 18],
+    ['S5 right seat, captain to captain', ['BE20 Captain', 'Right seat'], ['C550 Captain', 'Right seat'], 50, 17, 18],
     ['S6 seat change', ['BE20 Captain'], ['BE20 F/O'], 67, 0, 0],
     ['S7 seat change with right seat', ['BE20 Captain', 'Right seat'], ['BE20 F/O', 'Right seat'], 67, 0, 1],
-    ['S8 avionics change', ['C550 Garmin Captain', 'Right seat'], ['C550 Proline Captain', 'Right seat'], 67, 0, 0],
+    ['S8 avionics change', ['C550 Captain', 'Garmin', 'Right seat'], ['C550 Captain', 'Pro Line', 'Right seat'], 67, 0, 0],
     ['S9 to Caravan captain', ['BE20 Captain'], ['C208B Captain'], 52, 15, 15],
     ['S10 Caravan captain to King Air F/O', ['C208B Captain'], ['BE20 F/O'], 52, 15, 15],
-    ['S11 jet captain to Caravan F/O', ['C550 Proline Captain'], ['C208B F/O'], 50, 17, 16],
-    ['S12 add a second position, other seat', ['BE20 Captain'], ['BE20 Captain', 'C550 Garmin F/O'], 67, 16, 0],
-    ['S13 drop the first position', ['BE20 Captain', 'C550 Garmin F/O'], ['C550 Garmin F/O'], 66, 0, 17],
+    ['S11 jet captain to Caravan F/O', ['C550 Captain'], ['C208B F/O'], 50, 17, 16],
+    ['S12 add a second position, other seat', ['BE20 Captain'], ['BE20 Captain', 'C550 F/O'], 67, 16, 0],
+    ['S13 drop the first position', ['BE20 Captain', 'C550 F/O'], ['C550 F/O'], 66, 0, 17],
     ['S15 Medevac removed only', ['BE20 Captain', 'Medevac'], ['BE20 Captain'], 67, 0, 9],
-    ['S16 Medevac added', ['C550 Garmin F/O'], ['C550 Garmin F/O', 'Medevac'], 66, 9, 0],
+    ['S16 Medevac added', ['C550 F/O'], ['C550 F/O', 'Medevac'], 66, 9, 0],
     ['S17 every tag removed', ['BE20 Captain'], [], 0, 0, 67],
   ];
   for (const [name, A, B, stay, added, gone] of S) {
@@ -168,18 +168,18 @@ describe('named switches (counts from the Training Master)', () => {
   }
   it('S12 then S13 ends where S1 does, and the stored tags are loose parts again', () => {
     const w = world();
-    const direct = pilotWith(w, ['BE20 Captain']); setTags(w, direct, ['C550 Garmin F/O']);
-    const viaDual = pilotWith(w, ['BE20 Captain']); setTags(w, viaDual, ['BE20 Captain', 'C550 Garmin F/O']); setTags(w, viaDual, ['C550 Garmin F/O']);
+    const direct = pilotWith(w, ['BE20 Captain']); setTags(w, direct, ['C550 F/O']);
+    const viaDual = pilotWith(w, ['BE20 Captain']); setTags(w, viaDual, ['BE20 Captain', 'C550 F/O']); setTags(w, viaDual, ['C550 F/O']);
     expect([...active(w, viaDual)].sort()).toEqual([...active(w, direct)].sort());
     const names = (pid: number) => (w.db.prepare('SELECT t.name FROM pilot_tags p JOIN tags t ON t.id = p.tag_id WHERE p.pilot_id = ? ORDER BY t.name').all(pid) as { name: string }[]).map((r) => r.name);
-    expect(names(viaDual)).toEqual(['C550 Garmin', 'F/O']);
+    expect(names(viaDual)).toEqual(['C550', 'F/O']);
   });
   it('S16 a respirator already on file counts at once when Medevac is added', () => {
     const w = world();
-    const pid = pilotWith(w, ['C550 Garmin F/O']);
+    const pid = pilotWith(w, ['C550 F/O']);
     const r = createRecord(w.db, KEY, { pilotId: pid, itemId: w.item('Respirator'), completedOn: '2026-06-01' }, w.clerk);
     decideRecord(w.db, r.id, w.boss, true);
-    setTags(w, pid, ['C550 Garmin F/O', 'Medevac']);
+    setTags(w, pid, ['C550 F/O', 'Medevac']);
     expect(binderFor(w.db, pid, TODAY).find((i) => i.name === 'Respirator')).toMatchObject({ assignment: 'active', status: 'current' });
   });
 });
@@ -187,12 +187,12 @@ describe('named switches (counts from the Training Master)', () => {
 describe('restoring an item', () => {
   it('counts from the restore, so an item needed again and not done gets a new "New requirement" notice', () => {
     const w = world();
-    const pid = pilotWith(w, ['C550 Garmin F/O']);
+    const pid = pilotWith(w, ['C550 F/O']);
     const item = w.item('Respirator');
-    setTags(w, pid, ['C550 Garmin F/O', 'Medevac']);
+    setTags(w, pid, ['C550 F/O', 'Medevac']);
     w.db.prepare("UPDATE assignments SET assigned_at = '2025-01-01T00:00:00.000Z' WHERE pilot_id = ? AND item_id = ?").run(pid, item);
-    setTags(w, pid, ['C550 Garmin F/O']);
-    const changes = setTags(w, pid, ['C550 Garmin F/O', 'Medevac']);
+    setTags(w, pid, ['C550 F/O']);
+    const changes = setTags(w, pid, ['C550 F/O', 'Medevac']);
     expect(changes.find((c) => c.itemId === item)?.change).toBe('restored');
     const row = w.db.prepare('SELECT status, assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ?').get(pid, item) as { status: string; assigned_at: string };
     expect(row.status).toBe('active');
@@ -200,7 +200,7 @@ describe('restoring an item', () => {
   });
 });
 
-describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', () => {
+describe('the tag editor over the API (King Air captain to C550 F/O)', () => {
   async function app() {
     const { testApp } = await import('./helpers/app.js');
     const t = await testApp();
@@ -226,9 +226,9 @@ describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', ()
     approve(item('BE20 Technical Ground School'), '2026-06-01');
     approve(item('Respirator'), '2026-06-01');
     approve(item('C550 Technical Ground School'), '2025-03-01'); // from an earlier time on the jet: on file, expired now
-    const to = ids(t, ['C550 Garmin', 'F/O', 'Medevac']);
+    const to = ids(t, ['C550', 'F/O', 'Medevac']);
     const pv = (await a.post(`/api/pilots/${p.pid}/tags/switch-preview`, { tagIds: to })).body;
-    expect(pv).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], extrasAdded: [], extrasRemoved: [], reason: 'Tags changed: BE20 Captain to C550 Garmin F/O' });
+    expect(pv).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 F/O'], extrasAdded: [], extrasRemoved: [], reason: 'Tags changed: BE20 Captain to C550 F/O' });
     expect(pv.stays.count).toBe(59);
     expect(pv.added).toHaveLength(16);
     expect(pv.added.find((x: any) => x.itemName === 'C550 Technical Ground School')).toMatchObject({ holds: 'expired', expiresOn: expect.any(String) });
@@ -238,15 +238,15 @@ describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', ()
     // The preview wrote nothing.
     expect(t.db.prepare("SELECT COUNT(*) n FROM assignments WHERE pilot_id = ? AND status = 'archived'").get(p.pid)).toEqual({ n: 0 });
 
-    const put = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: to, positions: ['C550 Garmin F/O'] });
+    const put = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: to, positions: ['C550 F/O'] });
     expect(put.status).toBe(200);
     expect(put.body.summary).toMatchObject({ stays: { count: 59 }, reason: pv.reason });
     const b = (await a.get(`/api/pilots/${p.pid}`)).body;
     const be20 = b.sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'BE20 Technical Ground School');
-    expect(be20).toMatchObject({ assignment: 'archived', status: 'on_file', archivedReason: 'Tags changed: BE20 Captain to C550 Garmin F/O', record: { expiresOn: expect.any(String) } });
+    expect(be20).toMatchObject({ assignment: 'archived', status: 'on_file', archivedReason: 'Tags changed: BE20 Captain to C550 F/O', record: { expiresOn: expect.any(String) } });
     expect(b.sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'Respirator')).toMatchObject({ assignment: 'active', status: 'current' });
     const log = t.db.prepare("SELECT detail FROM audit_log WHERE action = 'pilot.tags_changed' ORDER BY id DESC").get() as { detail: string };
-    expect(JSON.parse(log.detail)).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 Garmin F/O'], stay: 59, added: 16, archived: 17 });
+    expect(JSON.parse(log.detail)).toMatchObject({ positionsBefore: ['BE20 Captain'], positionsAfter: ['C550 F/O'], stay: 59, added: 16, archived: 17 });
     // The pilot's own app keeps the BE20 record, read-only.
     const pilot = await t.login(p.email);
     const my = (await pilot.get('/api/my/binder')).body;
@@ -257,16 +257,16 @@ describe('the tag editor over the API (King Air captain to C550 Garmin F/O)', ()
 
   it('refuses tags that would make positions the office did not pick, and stores mixed seats as positions', async () => {
     const { t, a, p } = await app();
-    const cross = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['BE20', 'Captain', 'C550 Garmin', 'F/O']), positions: ['BE20 Captain', 'C550 Garmin F/O'] });
+    const cross = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['BE20', 'Captain', 'C550', 'F/O']), positions: ['BE20 Captain', 'C550 F/O'] });
     expect(cross.status).toBe(409);
     expect(cross.body.error).toContain('BE20 F/O');
-    const ok = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['BE20 Captain', 'C550 Garmin F/O', 'Medevac']), positions: ['BE20 Captain', 'C550 Garmin F/O'] });
+    const ok = await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['BE20 Captain', 'C550 F/O', 'Medevac']), positions: ['BE20 Captain', 'C550 F/O'] });
     expect(ok.status).toBe(200);
     const stored = () => (t.db.prepare('SELECT t.name FROM pilot_tags p JOIN tags t ON t.id = p.tag_id WHERE p.pilot_id = ? ORDER BY t.name').all(p.pid) as { name: string }[]).map((r) => r.name);
-    expect(stored()).toEqual(['BE20 Captain', 'C550 Garmin F/O', 'Medevac']);
+    expect(stored()).toEqual(['BE20 Captain', 'C550 F/O', 'Medevac']);
     // Dropping one position: back to loose parts, like any one-position pilot.
-    await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['C550 Garmin F/O', 'Medevac']), positions: ['C550 Garmin F/O'] });
-    expect(stored()).toEqual(['C550 Garmin', 'F/O', 'Medevac']);
+    await a.put(`/api/pilots/${p.pid}/tags`, { tagIds: ids(t, ['C550 F/O', 'Medevac']), positions: ['C550 F/O'] });
+    expect(stored()).toEqual(['C550', 'F/O', 'Medevac']);
     await t.close();
   });
 });

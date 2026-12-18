@@ -8,7 +8,7 @@ runs on Missinippi's own server (INSTALL.md).
 - Every page shows a red **BETA – demo data** banner.
 - An **access code** is needed before anything else, then the normal sign-in with a demo account.
 - Demo accounts (password `Demo-binder-2026!`): `admin@demo.local`, `chief@demo.local`, `tc.be20@demo.local`,
-  `auditor@demo.local`, and pilots `pilot1@demo.local` to `pilot9@demo.local`. `/beta/help` lists them with
+  `auditor@demo.local`, and pilots `pilot1@demo.local` to `pilot9@demo.local` (and Flight Operations staff `pilot10` to `pilot13`). `/beta/help` lists them with
   things to try.
 - Made-up pilots, dates and sample PDF certificates marked DEMO. Seeded on first start.
 - **Reset:** the demo admin opens `/beta/reset` (or the link in the banner). Everything is wiped and seeded again,

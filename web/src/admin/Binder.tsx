@@ -504,7 +504,7 @@ function TagsModal({ pilotId, given, onClose, onDone }: { pilotId: number; given
       {ambiguous && (
         <div className="card col" data-testid="which-positions" style={{ gap: 8, borderColor: 'var(--warn)' }}>
           <b>Which positions does this pilot hold?</b>
-          <span className="small muted">Two aircraft and both seats are ticked. Pick the positions they actually fly, for example BE20 Captain and C550 Garmin F/O.</span>
+          <span className="small muted">Two aircraft and both seats are ticked. Pick the positions they actually fly, for example BE20 Captain and C550 F/O.</span>
           <div className="chips">{candidates.map((t) => (
             <button type="button" key={t.id} className={`chip ${picked.includes(t.id) ? 'on' : ''}`} aria-pressed={picked.includes(t.id)} onClick={() => setPicked(picked.includes(t.id) ? picked.filter((x) => x !== t.id) : [...picked, t.id])}>{t.name}</button>
           ))}</div>
