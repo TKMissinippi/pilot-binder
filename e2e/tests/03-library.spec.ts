@@ -204,6 +204,7 @@ test('shelves: Flight Operations, then the pilots by position and each other job
   const be20 = page.getByRole('region', { name: 'BE20 Captain' });
   await expect(be20.getByRole('heading', { name: /^BE20 Captain/ })).toBeVisible();
   await expect(page.locator('.pilot-row')).toHaveCount(all.length);
+  await page.screenshot({ path: '.state/library-all.png', fullPage: true });
   // The Citation is one aircraft; the avionics show beside the position.
   await expect(page.getByRole('region', { name: 'C550 Captain' }).locator('.pilot-row', { hasText: 'Sam Okafor' })).toContainText('C550 Captain · Garmin');
   // Picking Flight Operations keeps the jobs of that department only.

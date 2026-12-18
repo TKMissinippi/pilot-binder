@@ -178,8 +178,9 @@ export function Library({ me }: { me: Me }) {
         {jobs.length > 0 && pilots.data && (
           <div className="chips job-chips" role="group" aria-label="Job">
             <button className={`chip ${!f.job ? 'on' : ''}`} aria-pressed={!f.job} onClick={() => set({ job: '', pos: '' })}>{f.dept ? `All of ${f.dept}` : 'All staff'} ({pilots.data.filter((p) => !f.dept || deptTest(p, f.dept)).length})</button>
-            {deptJobs.map((j) => { const n = pilots.data!.filter((p) => jobTest(p, j)).length; return (
-              <button key={j} className={`chip ${f.job === j ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.job === j} onClick={() => set({ job: f.job === j ? '' : j, pos: '' })}>{plural(j)} ({n})</button>); })}
+            {/* Jobs with someone in them (and Pilots, always): the others appear as people are given them. */}
+            {deptJobs.map((j) => { const n = pilots.data!.filter((p) => jobTest(p, j)).length; return n || isPilotJob(j) || f.job === j ? (
+              <button key={j} className={`chip ${f.job === j ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.job === j} onClick={() => set({ job: f.job === j ? '' : j, pos: '' })}>{plural(j)} ({n})</button>) : null; })}
             {!f.dept && pilots.data.some((p) => jobTest(p, NONE)) && <button className={`chip ${f.job === NONE ? 'on' : ''}`} aria-pressed={f.job === NONE} onClick={() => set({ job: f.job === NONE ? '' : NONE, pos: '' })}>No job set ({pilots.data.filter((p) => jobTest(p, NONE)).length})</button>}
           </div>
         )}
