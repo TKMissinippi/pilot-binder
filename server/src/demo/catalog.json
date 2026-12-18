@@ -96,7 +96,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -130,7 +131,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -147,7 +149,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -181,7 +184,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -198,7 +202,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -215,7 +220,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -232,7 +238,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -471,7 +478,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -505,7 +513,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -522,7 +531,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -573,7 +583,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -605,6 +616,18 @@
 "personal": false
 },
 {
+"name": "Flight Following course certificate",
+"section": "04",
+"rule": "recurrent",
+"months": 12,
+"strict": false,
+"any": [
+"Flight Ops Staff"
+],
+"all": [],
+"personal": false
+},
+{
 "name": "Surface Contamination course certificate",
 "section": "05",
 "rule": "recurrent",
@@ -616,7 +639,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -779,7 +803,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -990,7 +1015,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false
@@ -1600,7 +1626,8 @@
 "C550 Captain",
 "C550 F/O",
 "C208B Captain",
-"C208B F/O"
+"C208B F/O",
+"Flight Ops Staff"
 ],
 "all": [],
 "personal": false

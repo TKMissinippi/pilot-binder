@@ -72,6 +72,6 @@ describe('catalog update: one CRM certificate item', () => {
     expect(db.prepare('SELECT name, active FROM training_items WHERE id = ?').get(initial)).toEqual({ name: CRM_INITIAL, active: 0 });
     expect(active(db, pid)).toEqual([CRM_CERTIFICATE]);
     applyCatalogUpdates(db); // once
-    expect(db.prepare('SELECT COUNT(*) n FROM training_items').get()).toEqual({ n: 2 });
+    expect(db.prepare("SELECT COUNT(*) n FROM training_items WHERE name <> 'Flight Following course certificate'").get()).toEqual({ n: 2 }); // the Flight Ops Staff update adds that one
   });
 });

@@ -34,7 +34,7 @@ export function positionsText(tags: TagInfo[], given: number[]): string[] {
 
 export const categoryOrder = (c: string | null) => ['Job', 'Aircraft', 'Seat', 'Avionics', 'Position', 'Department', 'Qualification', 'Base'].indexOf(c ?? '') + 1 || 99;
 
-// Jobs (Pilot, Medic, Flight Operations, Ramp Attendant, Flight Follower, Mechanic...): independent tags in the Job
+// Jobs (Pilot, Ramp Attendant, Flight Follower, Flight Ops Staff...): independent tags in the Job
 // category. Anyone with a position (BE20 Captain) is a pilot whether or not they were given the Pilot tag.
 export const isPilotJob = (name: string) => name.toLowerCase() === 'pilot';
 /** The jobs, Pilot first, then A to Z. */
