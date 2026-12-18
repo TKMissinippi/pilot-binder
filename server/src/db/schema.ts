@@ -1,9 +1,9 @@
 // The whole schema. Each migration runs once, in order, inside a transaction.
-/** The six jobs of migration 34, for a beta reset (which wipes them). Not run on an upgrade: a job an admin deleted
+/** The jobs of migration 34 (less Flight Operations, removed by 40), for a beta reset (which wipes them). Not run on an upgrade: a job an admin deleted
  *  stays deleted. */
 export const FIRST_JOBS = `
   INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
-    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'), ('Flight Operations','independent','Job','#0e7490'),
+    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'),
     ('Ramp Attendant','independent','Job','#0e7490'), ('Flight Follower','independent','Job','#0e7490'), ('Mechanic','independent','Job','#0e7490');
 `;
 /** The starting departments and the jobs added with them (migration 39, and a beta reset, which wipes them). A department is made of
@@ -819,5 +819,18 @@ export const MIGRATIONS: string[] = [
   UPDATE tags SET name = 'C550' || substr(name, 12)
     WHERE name IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O')
       AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550' || substr(tags.name, 12));
+  -- The "Flight Operations" job (Taiyo, 18 Dec 2026): Flight Operations is the department, made of Pilot, Ramp
+  -- Attendant, Flight Follower and the rest, so the job of the same name goes. Only when nothing uses it: nobody holds
+  -- it, no item, combined tag, reminder or document is aimed at it. Otherwise it is kept, for an admin to sort out.
+  DELETE FROM department_jobs WHERE job_id IN (SELECT id FROM tags t WHERE t.name = 'Flight Operations' AND t.kind = 'independent' AND t.category = 'Job'
+    AND NOT EXISTS (SELECT 1 FROM pilot_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM item_any_tags x WHERE x.tag_id = t.id)
+    AND NOT EXISTS (SELECT 1 FROM item_all_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_components x WHERE x.tag_id = t.id OR x.component_id = t.id)
+    AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (t.name, CAST(t.id AS TEXT)))
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = t.id));
+  DELETE FROM tags WHERE name = 'Flight Operations' AND kind = 'independent' AND category = 'Job'
+    AND NOT EXISTS (SELECT 1 FROM pilot_tags x WHERE x.tag_id = tags.id) AND NOT EXISTS (SELECT 1 FROM item_any_tags x WHERE x.tag_id = tags.id)
+    AND NOT EXISTS (SELECT 1 FROM item_all_tags x WHERE x.tag_id = tags.id) AND NOT EXISTS (SELECT 1 FROM tag_components x WHERE x.tag_id = tags.id OR x.component_id = tags.id)
+    AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (tags.name, CAST(tags.id AS TEXT)))
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = tags.id);
   ` + JOB_COMBOS,
 ];

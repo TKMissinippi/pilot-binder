@@ -45,6 +45,6 @@ it('a position brings the Pilot job; jobs reach reading, currency, reports and c
 
   // What each tag requires lists the jobs first, marked as jobs.
   const scopes = (await a.get('/api/tags/requirements')).body.scopes as any[];
-  expect(scopes.filter((s) => s.job).map((s) => s.label)).toEqual(['CSR', 'Finance', 'Flight Follower', 'Flight Operations', 'HR', 'Management', 'Mechanic', 'Medic', 'Pilot', 'Quality Assurance', 'Ramp Attendant', 'Safety', 'Stores', 'Technical Records', 'Training Records']);
+  expect(scopes.filter((s) => s.job).map((s) => s.label)).toEqual(['CSR', 'Finance', 'Flight Follower', 'HR', 'Management', 'Mechanic', 'Medic', 'Pilot', 'Quality Assurance', 'Ramp Attendant', 'Safety', 'Stores', 'Technical Records', 'Training Records']);
   await t.close();
 });

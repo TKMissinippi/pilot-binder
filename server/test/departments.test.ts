@@ -44,7 +44,7 @@ describe('departments', () => {
   it('start with four departments made of jobs, and people counted through their jobs', async () => {
     const v = await view();
     expect(v.departments.map((d) => d.name)).toEqual(['Flight Operations', 'Medical', 'Maintenance', 'Administration']);
-    expect(v.departments[0].jobs.map((j) => j.name)).toEqual(['CSR', 'Flight Follower', 'Flight Operations', 'Pilot', 'Ramp Attendant', 'Training Records']);
+    expect(v.departments[0].jobs.map((j) => j.name)).toEqual(['CSR', 'Flight Follower', 'Pilot', 'Ramp Attendant', 'Training Records']);
     expect(v.departments[2].jobs.map((j) => j.name)).toEqual(['Mechanic', 'Stores', 'Technical Records']);
     expect(v.departments[3].jobs.map((j) => j.name)).toEqual(['Finance', 'HR', 'Management', 'Quality Assurance', 'Safety']);
     expect(v.unplaced).toEqual([]);
@@ -103,7 +103,7 @@ describe('departments', () => {
     await resetBeta(t.ctx, 'test');
     const n = (sql: string) => (t.db.prepare(sql).get() as { n: number }).n;
     expect(n('SELECT COUNT(*) n FROM departments')).toBe(4);
-    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(17); // 15 jobs and the two combined jobs
-    expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(15);
+    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(16); // 14 jobs and the two combined jobs
+    expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(14);
   });
 });
