@@ -29,6 +29,10 @@ const memosOf = async (who: typeof pilot) => ((await who.get('/api/my/reading'))
 
 beforeAll(async () => {
   t = await testApp();
+  // PTR starts with Flight Operations only; two more departments, made in the app, to test with.
+  t.db.exec(`INSERT INTO departments (name, sort) VALUES ('Medical', 2), ('Maintenance', 3);
+    INSERT INTO tags (name, kind, category, color) VALUES ('Medic', 'independent', 'Job', '#0e7490'), ('Stores', 'independent', 'Job', '#0e7490');
+    INSERT INTO department_jobs (job_id, department_id) SELECT t.id, d.id FROM tags t JOIN departments d ON (t.name = 'Medic' AND d.name = 'Medical') OR (t.name = 'Stores' AND d.name = 'Maintenance');`);
   t.addUser('admin@x.ca', 'admin');
   t.addPilot('Pat Flyer', ['BE20', 'Captain']);
   t.addPilot('Mo Medic', ['Medic']);
@@ -41,15 +45,14 @@ beforeAll(async () => {
 afterAll(async () => { await t.close(); });
 
 describe('departments', () => {
-  it('start with four departments made of jobs, and people counted through their jobs', async () => {
+  it('Flight Operations is made of its four jobs, and people are counted through their jobs', async () => {
     const v = await view();
-    expect(v.departments.map((d) => d.name)).toEqual(['Flight Operations', 'Medical', 'Maintenance', 'Administration']);
-    expect(v.departments[0].jobs.map((j) => j.name)).toEqual(['CSR', 'Flight Follower', 'Pilot', 'Ramp Attendant', 'Training Records']);
-    expect(v.departments[2].jobs.map((j) => j.name)).toEqual(['Mechanic', 'Stores', 'Technical Records']);
-    expect(v.departments[3].jobs.map((j) => j.name)).toEqual(['Finance', 'HR', 'Management', 'Quality Assurance', 'Safety']);
+    expect(v.departments.map((d) => d.name)).toEqual(['Flight Operations', 'Medical', 'Maintenance']);
+    expect(v.departments[0].jobs.map((j) => j.name)).toEqual(['Flight Follower', 'Flight Ops Staff', 'Pilot', 'Ramp Attendant']);
+    expect(v.departments[2].jobs.map((j) => j.name)).toEqual(['Stores']);
     expect(v.unplaced).toEqual([]);
     // A BE20 Captain was never given the Pilot job, and still counts in Flight Operations.
-    expect(v.departments.map((d) => d.people)).toEqual([1, 1, 1, 0]);
+    expect(v.departments.map((d) => d.people)).toEqual([1, 1, 1]);
   });
 
   it('a memo for a department reaches its people only, labelled with the department', async () => {
@@ -99,11 +102,11 @@ describe('departments', () => {
     expect((await dept('Medical')).jobs.map((j) => j.name)).toEqual(['Medic']);
   });
 
-  it('a beta reset puts the jobs and departments back', async () => {
+  it('a beta reset puts Flight Operations and its four jobs back', async () => {
     await resetBeta(t.ctx, 'test');
     const n = (sql: string) => (t.db.prepare(sql).get() as { n: number }).n;
-    expect(n('SELECT COUNT(*) n FROM departments')).toBe(4);
-    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(16); // 14 jobs and the two combined jobs
-    expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(14);
+    expect(n('SELECT COUNT(*) n FROM departments')).toBe(1);
+    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(6); // 4 jobs and the two combined jobs
+    expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(4);
   });
 });

@@ -102,7 +102,7 @@ export function Requirements() {
       {err && <div className="flash err">{err}</div>}
       <div className="panes">
         <nav className="card sec-list" style={{ padding: 10 }} aria-label="Tags">
-          {/* Jobs (Medic, Mechanic...) get their own heading after Everyone; they work like any other extra. */}
+          {/* Jobs (Pilot, Ramp Attendant...) get their own heading after Everyone; they work like any other extra. */}
           {([['all', false], ['job', true], ['aircraft', false], ['seat', false], ['position', false], ['extra', false]] as [Scope['kind'] | 'job', boolean][]).map(([k, job]) => {
             const ss = data.scopes.filter((s) => (job ? s.kind === 'extra' && s.job : s.kind === k && !s.job));
             return ss.length ? (

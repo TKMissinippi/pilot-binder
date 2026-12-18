@@ -6,7 +6,7 @@
 // Everything is changed in the app; nothing here needs an update.
 import type { DB } from '../db/db.js';
 import { loadTagGraph, pilotEffectiveTags, type TagGraph } from './tags.js';
-import { FIRST_JOBS, JOB_COMBOS, STAFF_SEED } from '../db/schema.js';
+import { FIRST_JOBS, FLIGHT_OPS_ONLY, JOB_COMBOS, STAFF_SEED } from '../db/schema.js';
 
 export interface Department { id: number; name: string; sort: number }
 
@@ -112,4 +112,4 @@ export function addJob(db: DB, name: string, departmentId: number | null): numbe
 }
 
 /** Puts the starting jobs and departments back (a beta reset wipes them). */
-export const seedStaff = (db: DB) => { db.exec(FIRST_JOBS); db.exec(STAFF_SEED); db.exec(JOB_COMBOS); };
+export const seedStaff = (db: DB) => { db.exec(FIRST_JOBS); db.exec(STAFF_SEED); db.exec(JOB_COMBOS); db.exec(FLIGHT_OPS_ONLY); };
