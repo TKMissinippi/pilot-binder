@@ -1,6 +1,6 @@
 // Cirro-style tags.
 //
-//   independent tag   given to a pilot: BE20, C550 Garmin, Captain, F/O, Medevac, Right seat…
+//   independent tag   given to a pilot: BE20, C550, Captain, F/O, Garmin, Medevac, Right seat…
 //   combined tag      made of other tags: "BE20 Captain" = BE20 + Captain
 //
 // A pilot's EFFECTIVE tags, which drive training assignment, fleet scope, currency and reminders:
@@ -13,7 +13,7 @@
 // Step 3 never feeds back into step 2. That is what lets a pilot be given "C208B Captain" and "BE20 F/O"
 // directly without the binder inventing "C208B F/O" and "BE20 Captain" from the loose parts.
 import type { DB } from '../db/db.js';
-import { AIRCRAFT_TAGS, SEAT_TAGS, POSITION_TAGS, EXTRA_TAGS } from './sections.js';
+import { AIRCRAFT_TAGS, SEAT_TAGS, POSITION_TAGS, EXTRA_TAGS, AVIONICS_TAGS } from './sections.js';
 
 export interface TagRow { id: number; name: string; kind: 'independent' | 'combined'; category: string | null; color: string | null; fleet: string | null; single_pilot_pax: number }
 
@@ -31,6 +31,15 @@ export type TagGraph = ReturnType<typeof loadTagGraph>;
 export function pilotJobId(g: TagGraph): number | null {
   for (const t of g.tags.values()) if (t.kind === 'independent' && t.category === 'Job' && t.name.toLowerCase() === 'pilot') return t.id;
   return null;
+}
+
+/** The "any" tags an item really has for this person. An item every position needs ("All pilots") is a pilot item:
+ *  a pilot who is not rated on any aircraft yet (the Pilot job and no position) still needs it (Taiyo, 18 Dec 2026),
+ *  so the Pilot job counts as one of its "any" tags. */
+export function pilotItemAny(g: TagGraph): (any: number[]) => number[] {
+  const positions = [...g.tags.values()].filter((t) => t.kind === 'combined' && t.category === 'Position').map((t) => t.id);
+  const pilot = pilotJobId(g);
+  return (any) => (pilot != null && positions.length > 0 && !any.includes(pilot) && positions.every((p) => any.includes(p)) ? [...any, pilot] : any);
 }
 
 /** The jobs a person holds (Pilot, Medic...), from their effective tags. */
@@ -155,7 +164,8 @@ export function tagsForPositions(db: DB, positionNames: string[], extra: string[
   return [...out];
 }
 
-/** The starting set: aircraft, seats, Medevac, Right seat, and the eight positions they combine into. Safe to rerun. */
+/** The starting set: aircraft, seats, Medevac, Right seat, the Garmin and Pro Line add-ons, and the six positions
+ *  they combine into. Safe to rerun. */
 export function seedTags(db: DB) {
   const ins = db.prepare('INSERT OR IGNORE INTO tags (name, kind, category, fleet, color) VALUES (?, ?, ?, ?, ?)');
   const colours: Record<string, string> = { BE20: '#2f6fd6', C550: '#7a4fd0', C208B: '#1f9a6b' };
@@ -165,6 +175,7 @@ export function seedTags(db: DB) {
     for (const s of SEAT_TAGS) ins.run(s, 'independent', 'Seat', null, '#475467');
     ins.run(EXTRA_TAGS[0], 'independent', 'Department', null, '#d1453b');
     ins.run(EXTRA_TAGS[1], 'independent', 'Qualification', null, '#c08a1e');
+    for (const a of AVIONICS_TAGS) ins.run(a, 'independent', 'Avionics', null, colours.C550);
     for (const p of POSITION_TAGS) {
       const fresh = ins.run(p.name, 'combined', 'Position', p.fleet, colours[p.fleet]).changes > 0;
       if (fresh) for (const c of [p.aircraft, p.seat]) db.prepare('INSERT OR IGNORE INTO tag_components (tag_id, component_id) VALUES (?, ?)').run(id(p.name), id(c));

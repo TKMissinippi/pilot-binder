@@ -32,7 +32,7 @@ export function positionsText(tags: TagInfo[], given: number[]): string[] {
     given.includes(t.id) ? `${t.name} (set directly)` : `${t.name} (from ${t.components.map(name).join(' + ')})`);
 }
 
-export const categoryOrder = (c: string | null) => ['Job', 'Aircraft', 'Seat', 'Position', 'Department', 'Qualification', 'Base'].indexOf(c ?? '') + 1 || 99;
+export const categoryOrder = (c: string | null) => ['Job', 'Aircraft', 'Seat', 'Avionics', 'Position', 'Department', 'Qualification', 'Base'].indexOf(c ?? '') + 1 || 99;
 
 // Jobs (Pilot, Medic, Flight Operations, Ramp Attendant, Flight Follower, Mechanic...): independent tags in the Job
 // category. Anyone with a position (BE20 Captain) is a pilot whether or not they were given the Pilot tag.

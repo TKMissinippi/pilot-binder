@@ -97,9 +97,13 @@ describe('database upgrades', () => {
     for (const [t, rows] of Object.entries(snapshot)) {
       // Migration 33 adds the six jobs (Pilot, Medic, ...) as new tags; every tag that was there is kept as it was.
       const all = db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all() as Record<string, unknown>[];
-      const now = t === 'tags' ? all.filter((r) => r.category !== 'Job' || rows.some((w: any) => w.id === r.id)) : all;
+      // Migration 40 adds the combined jobs (Pilot + Ramp Attendant...), made of two jobs each.
+      const combos = new Set((db.prepare("SELECT id FROM tags WHERE kind = 'combined' AND category = 'Job'").all() as { id: number }[]).map((r) => r.id));
+      const now = t === 'tags' ? all.filter((r) => r.category !== 'Job' || rows.some((w: any) => w.id === r.id))
+        : t === 'tag_components' ? all.filter((r) => !combos.has(r.tag_id as number)) : all;
       if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Medic', 'Flight Operations', 'Ramp Attendant', 'Flight Follower', 'Mechanic',
-        'CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management']); // 34, then 39 with the departments
+        'CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management',
+        'Pilot + Flight Follower', 'Pilot + Ramp Attendant']); // 34, then 39 with the departments, then 40's combined jobs
       expect(now.length, t).toBe(rows.length);
       now.forEach((r, i) => {
         const was = rows[i] as Record<string, unknown>;
@@ -140,4 +144,51 @@ describe('database upgrades', () => {
     expect(() => openDb(dir).close()).not.toThrow(); // and the fixed version upgrades it later
     // Upgrades the same first-version binder as the test above, so it gets the same room on a slow Windows runner.
   }, 120_000);
+
+  it('40: one C550 with Garmin and Pro Line add-ons; everyone keeps what they had and Proline requirements are added to C550', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-mig-'));
+    dirs.push(dir);
+    const db = new Database(path.join(dir, 'binder.db'));
+    db.pragma('foreign_keys = ON');
+    db.exec('CREATE TABLE schema_version (v INTEGER NOT NULL); INSERT INTO schema_version VALUES (0);');
+    for (const m of MIGRATIONS.slice(0, 39)) db.exec(m);
+    db.prepare('UPDATE schema_version SET v = 39').run();
+    for (const s of SECTIONS) db.prepare('INSERT OR IGNORE INTO sections (num, name) VALUES (?, ?)').run(s.num, s.name);
+    const ins = (sql: string, ...a: unknown[]) => Number(db.prepare(sql).run(...a).lastInsertRowid);
+    const tag = (name: string, kind: string, category: string, fleet: string | null) => ins('INSERT INTO tags (name, kind, category, fleet) VALUES (?, ?, ?, ?)', name, kind, category, fleet);
+    const capt = tag('Captain', 'independent', 'Seat', null), fo = tag('F/O', 'independent', 'Seat', null);
+    const garmin = tag('C550 Garmin', 'independent', 'Aircraft', 'C550'), proline = tag('C550 Proline', 'independent', 'Aircraft', 'C550');
+    const pos: Record<string, number> = {};
+    for (const [a, aid] of [['C550 Garmin', garmin], ['C550 Proline', proline]] as const) for (const [s, sid] of [['Captain', capt], ['F/O', fo]] as const) {
+      pos[`${a} ${s}`] = tag(`${a} ${s}`, 'combined', 'Position', 'C550');
+      ins('INSERT INTO tag_components VALUES (?, ?), (?, ?)', pos[`${a} ${s}`], aid, pos[`${a} ${s}`], sid);
+    }
+    const pilot = (name: string, ...tags: number[]) => { const id = ins("INSERT INTO pilots (name, folder) VALUES (?, ?)", name, name); for (const t of tags) ins('INSERT INTO pilot_tags VALUES (?, ?)', id, t); return id; };
+    const g = pilot('Gar Min', garmin, capt), p = pilot('Pro Line', proline, fo), direct = pilot('Direct Pro', pos['C550 Proline Captain']);
+    const item = (name: string, ...any: number[]) => { const id = ins("INSERT INTO training_items (name, section_id, rule) VALUES (?, (SELECT id FROM sections WHERE num = '17'), 'initial')", name); for (const t of any) ins('INSERT INTO item_any_tags VALUES (?, ?)', id, t); return id; };
+    const ppc = item('C550 PPC', pos['C550 Garmin Captain'], pos['C550 Garmin F/O'], pos['C550 Proline Captain'], pos['C550 Proline F/O']);
+    const proOnly = item('Pro Line 21 course', pos['C550 Proline F/O']);
+    ins("INSERT INTO reminder_rules (name, scope_type, scope_value, recipients, channels, message) VALUES ('Jets', 'tag', 'C550 Proline Captain', '[]', '[]', 'x')");
+    db.close();
+
+    const up = openDb(dir);
+    expect(up.pragma('foreign_key_check')).toEqual([]);
+    const names = (sql: string, ...a: unknown[]) => (up.prepare(sql).all(...a) as { name: string }[]).map((r) => r.name).sort();
+    expect(names("SELECT name FROM tags WHERE name LIKE 'C550%'")).toEqual(['C550', 'C550 Captain', 'C550 F/O']);
+    // Renamed, not replaced: the Garmin tags keep their ids.
+    expect(up.prepare("SELECT id FROM tags WHERE name = 'C550'").get()).toEqual({ id: garmin });
+    expect(names("SELECT name FROM tags WHERE category = 'Avionics'")).toEqual(['Garmin', 'Pro Line']);
+    const held = (id: number) => names('SELECT t.name FROM pilot_tags x JOIN tags t ON t.id = x.tag_id WHERE x.pilot_id = ?', id);
+    expect(held(g)).toEqual(['C550', 'Captain', 'Garmin']);
+    expect(held(p)).toEqual(['C550', 'F/O', 'Pro Line']);
+    expect(held(direct)).toEqual(['C550 Captain', 'Pro Line']);
+    const any = (id: number) => names('SELECT t.name FROM item_any_tags x JOIN tags t ON t.id = x.tag_id WHERE x.item_id = ?', id);
+    expect(any(ppc)).toEqual(['C550 Captain', 'C550 F/O']);
+    expect(any(proOnly)).toEqual(['C550 F/O']); // never taken from anyone
+    expect(names('SELECT t.name FROM tag_components x JOIN tags t ON t.id = x.component_id WHERE x.tag_id = (SELECT id FROM tags WHERE name = ?)', 'C550 Captain')).toEqual(['C550', 'Captain']);
+    expect(up.prepare("SELECT scope_value FROM reminder_rules WHERE name = 'Jets'").get()).toEqual({ scope_value: 'C550 Captain' });
+    // The combined jobs, made of their two jobs.
+    expect(names("SELECT t.name FROM tag_components x JOIN tags t ON t.id = x.component_id WHERE x.tag_id = (SELECT id FROM tags WHERE name = 'Pilot + Ramp Attendant')")).toEqual(['Pilot', 'Ramp Attendant']);
+    up.close();
+  });
 });

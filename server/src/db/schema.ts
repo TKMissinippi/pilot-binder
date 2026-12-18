@@ -24,6 +24,18 @@ export const STAFF_SEED = `
     WHERE t.kind = 'independent' AND t.category = 'Job';
 `;
 
+/** Combined jobs (Taiyo, 18 Dec 2026): a pilot who also works the ramp or flight follows holds both jobs, and also
+ *  gets the combined tag, which can carry anything only such a person needs. Never overwrites. */
+export const JOB_COMBOS = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color)
+    SELECT 'Pilot + ' || j.name, 'combined', 'Job', '#0e7490' FROM tags j
+    WHERE j.kind = 'independent' AND j.category = 'Job' AND j.name IN ('Ramp Attendant', 'Flight Follower')
+      AND EXISTS (SELECT 1 FROM tags p WHERE p.kind = 'independent' AND p.category = 'Job' AND p.name = 'Pilot');
+  INSERT OR IGNORE INTO tag_components (tag_id, component_id)
+    SELECT c.id, j.id FROM tags c JOIN tags j ON j.kind = 'independent' AND j.category = 'Job' AND j.name IN ('Pilot', substr(c.name, 9))
+    WHERE c.kind = 'combined' AND c.category = 'Job' AND c.name IN ('Pilot + Ramp Attendant', 'Pilot + Flight Follower');
+`;
+
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -761,4 +773,51 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX department_jobs_department ON department_jobs(department_id);
   ` + STAFF_SEED,
+  // 40: one Citation (Taiyo, 18 Dec 2026). The C550 Garmin and C550 Proline aircraft had the same requirements, so they
+  // become one C550 aircraft (C550 Captain, C550 F/O), and the avionics become add-on tags, Garmin and Pro Line
+  // (category Avionics), for anything only one of them needs. Done before seedTags runs, so the new names are not
+  // seeded first. Everyone keeps what they had: a Garmin pilot gets C550 + Garmin, a Proline pilot C550 + Pro Line.
+  // Proline's requirements are added to C550's (never taken away), and the Garmin tags are renamed, so their ids,
+  // the reminders and documents aimed at them, and every pilot's history stay as they were. Then the combined jobs.
+  `
+  INSERT OR IGNORE INTO tags (name, kind, category, color)
+    SELECT 'Garmin', 'independent', 'Avionics', '#7a4fd0' WHERE EXISTS (SELECT 1 FROM tags WHERE name LIKE 'C550 Garmin%' OR name LIKE 'C550 Proline%')
+    UNION ALL SELECT 'Pro Line', 'independent', 'Avionics', '#7a4fd0' WHERE EXISTS (SELECT 1 FROM tags WHERE name LIKE 'C550 Garmin%' OR name LIKE 'C550 Proline%');
+  INSERT OR IGNORE INTO pilot_tags (pilot_id, tag_id)
+    SELECT pt.pilot_id, a.id FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id
+      JOIN tags a ON a.name = CASE WHEN t.name IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O') THEN 'Garmin'
+                                   WHEN t.name IN ('C550 Proline', 'C550 Proline Captain', 'C550 Proline F/O') THEN 'Pro Line' END;
+  -- An install that had only the Proline tags: they take the Garmin names, then go on as below.
+  UPDATE tags SET name = 'C550 Garmin' || substr(name, 13)
+    WHERE name IN ('C550 Proline', 'C550 Proline Captain', 'C550 Proline F/O')
+      AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550 Garmin' || substr(tags.name, 13));
+  CREATE TEMP TABLE c550_merge AS
+    SELECT o.id AS old_id, n.id AS new_id FROM tags o JOIN tags n ON n.name = 'C550 Garmin' || substr(o.name, 13)
+    WHERE o.name IN ('C550 Proline', 'C550 Proline Captain', 'C550 Proline F/O');
+  INSERT OR IGNORE INTO pilot_tags (pilot_id, tag_id) SELECT x.pilot_id, m.new_id FROM pilot_tags x JOIN c550_merge m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) SELECT x.item_id, m.new_id FROM item_any_tags x JOIN c550_merge m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO item_all_tags (item_id, tag_id) SELECT x.item_id, m.new_id FROM item_all_tags x JOIN c550_merge m ON m.old_id = x.tag_id;
+  -- Other combined tags made with a Proline tag (by an admin) are made with the C550 one instead.
+  INSERT OR IGNORE INTO tag_components (tag_id, component_id)
+    SELECT x.tag_id, m.new_id FROM tag_components x JOIN c550_merge m ON m.old_id = x.component_id WHERE x.tag_id NOT IN (SELECT old_id FROM c550_merge);
+  UPDATE reminder_rules SET scope_value = (SELECT 'C550 Garmin' || substr(t.name, 13) FROM tags t JOIN c550_merge m ON m.old_id = t.id WHERE t.name = reminder_rules.scope_value OR CAST(t.id AS TEXT) = reminder_rules.scope_value)
+    WHERE scope_type = 'tag' AND EXISTS (SELECT 1 FROM tags t JOIN c550_merge m ON m.old_id = t.id WHERE t.name = reminder_rules.scope_value OR CAST(t.id AS TEXT) = reminder_rules.scope_value);
+  UPDATE reading_docs SET audience = json_set(audience, '$.tags', (SELECT json_group_array(v) FROM (SELECT DISTINCT COALESCE(m.new_id, j.value) AS v FROM json_each(reading_docs.audience, '$.tags') j LEFT JOIN c550_merge m ON m.old_id = j.value)))
+    WHERE json_valid(audience) AND json_type(audience, '$.tags') = 'array'
+      AND EXISTS (SELECT 1 FROM json_each(reading_docs.audience, '$.tags') j JOIN c550_merge m ON m.old_id = j.value);
+  DELETE FROM tag_components WHERE tag_id IN (SELECT old_id FROM c550_merge) OR component_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM pilot_tags WHERE tag_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM item_any_tags WHERE tag_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM item_all_tags WHERE tag_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM department_jobs WHERE job_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM tags WHERE id IN (SELECT old_id FROM c550_merge);
+  DROP TABLE c550_merge;
+  -- The Garmin tags become the C550 ones (unless an admin already made a tag of that name).
+  UPDATE reminder_rules SET scope_value = 'C550' || substr(scope_value, 12)
+    WHERE scope_type = 'tag' AND scope_value IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O')
+      AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550' || substr(reminder_rules.scope_value, 12));
+  UPDATE tags SET name = 'C550' || substr(name, 12)
+    WHERE name IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O')
+      AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550' || substr(tags.name, 12));
+  ` + JOB_COMBOS,
 ];

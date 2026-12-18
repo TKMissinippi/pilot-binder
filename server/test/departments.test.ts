@@ -103,7 +103,7 @@ describe('departments', () => {
     await resetBeta(t.ctx, 'test');
     const n = (sql: string) => (t.db.prepare(sql).get() as { n: number }).n;
     expect(n('SELECT COUNT(*) n FROM departments')).toBe(4);
-    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(15);
+    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(17); // 15 jobs and the two combined jobs
     expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(15);
   });
 });

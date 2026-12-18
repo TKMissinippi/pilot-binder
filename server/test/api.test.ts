@@ -109,10 +109,10 @@ describe('permissions on the server', () => {
     t.addUser('admin@x.ca', 'admin'); t.addUser('admin2@x.ca', 'admin'); t.addUser('chief@x.ca', 'chief_pilot');
     t.addUser('tc@x.ca', 'training_captain', 'BE20'); t.addUser('tc550@x.ca', 'training_captain', 'C550'); t.addUser('aud@x.ca', 'auditor');
     ppc = t.addItem('BE20 PPC', { any: ['BE20 Captain', 'BE20 F/O'] });
-    med = t.addItem('Medical certificate', { section: '03', rule: 'document', any: ['BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain'], personal: true });
-    c550 = t.addItem('C550 PPC', { section: '17', any: ['C550 Garmin Captain'] });
+    med = t.addItem('Medical certificate', { section: '03', rule: 'document', any: ['BE20 Captain', 'BE20 F/O', 'C550 Captain'], personal: true });
+    c550 = t.addItem('C550 PPC', { section: '17', any: ['C550 Captain'] });
     p1 = t.addPilot('Pat One', ['BE20 Captain']);
-    p2 = t.addPilot('Lee Two', ['C550 Garmin Captain']);
+    p2 = t.addPilot('Lee Two', ['C550 Captain']);
     t.ctx.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) SELECT p.id, i.id, 'active', 'x' FROM pilots p, training_items i WHERE (p.id = ? AND i.id IN (?, ?)) OR (p.id = ? AND i.id IN (?, ?))").run(p1.pid, ppc, med, p2.pid, med, c550);
   });
 
@@ -199,9 +199,9 @@ describe('permissions on the server', () => {
 
   it('changing tags auto-assigns and archives training, and every change is in an intact audit log', async () => {
     const admin = await t.login('admin@x.ca');
-    const prev = await admin.post(`/api/pilots/${p1.pid}/tags/preview`, { tagIds: [t.tagId('C550 Garmin Captain')] });
+    const prev = await admin.post(`/api/pilots/${p1.pid}/tags/preview`, { tagIds: [t.tagId('C550 Captain')] });
     expect(prev.body.map((c: any) => `${c.change}:${c.itemName}`).sort()).toEqual(['archived:BE20 PPC', 'assigned:C550 PPC']);
-    const r = await admin.put(`/api/pilots/${p1.pid}/tags`, { tagIds: [t.tagId('C550 Garmin Captain')] });
+    const r = await admin.put(`/api/pilots/${p1.pid}/tags`, { tagIds: [t.tagId('C550 Captain')] });
     expect(r.body.changes).toHaveLength(2);
     const binder = await admin.get(`/api/pilots/${p1.pid}`);
     const items = binder.body.sections.flatMap((s: any) => s.items);

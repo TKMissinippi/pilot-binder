@@ -78,16 +78,23 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
 
 test('most urgent first, then by name when asked', async ({ browser }) => {
   const { page } = await pageAs(browser, ADMIN);
+  // Each shelf (a position, a job) is in its own order.
   await page.goto('/library?sort=name&more=1');
-  const names = await page.locator('.pilot-row span[style*="font-weight: 600"]').allTextContents();
-  expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  await expect(page.locator('.shelf').first()).toBeVisible();
+  for (const shelf of await page.locator('.shelf').all()) {
+    const names = await shelf.locator('.pilot-row span[style*="font-weight: 600"]').allTextContents();
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  }
   await go(page, '/library');
   await page.reload();
-  const badges = await page.locator('.pilot-row .end .badge').allTextContents();
-  // A pilot who can't fly never sits below one who is ready.
-  const firstReady = badges.findIndex((b) => /^Ready/.test(b));
-  if (badges.some((b) => /Can't fly/.test(b))) expect(badges[0]).toMatch(/Can't fly/);
-  if (firstReady >= 0) expect(badges.slice(firstReady).some((b) => /Can't fly/.test(b))).toBe(false);
+  await expect(page.locator('.shelf').first()).toBeVisible();
+  for (const shelf of await page.locator('.shelf').all()) {
+    const badges = await shelf.locator('.pilot-row .end .badge').allTextContents();
+    // A pilot who can't fly never sits below one who is ready.
+    const firstReady = badges.findIndex((b) => /^Ready/.test(b));
+    if (badges.some((b) => /Can't fly/.test(b))) expect(badges[0]).toMatch(/Can't fly|Not ready/);
+    if (firstReady >= 0) expect(badges.slice(firstReady).some((b) => /Can't fly/.test(b))).toBe(false);
+  }
 });
 
 test('a training captain only sees their own fleet in the library', async ({ browser }) => {
@@ -184,3 +191,35 @@ test("the pilot page says why they can't fly, and keeps one pilot's approvals, s
   await expect(page.getByRole('button', { name: 'Remove…' })).toHaveClass(/danger/);
   expect(errors).toEqual([]);
 });
+
+test('shelves: Flight Operations, then the pilots by position and each other job; positions narrow the pilots', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const all = await api.get<any[]>('/pilots');
+  await page.goto('/library');
+  // Departments with someone in them only: everyone in the demo is a pilot, in Flight Operations.
+  const depts = page.getByRole('group', { name: 'Department' });
+  await expect(depts.getByRole('button', { name: `Flight Operations (${all.length})` })).toBeVisible();
+  await expect(depts.getByRole('button', { name: /^Medical/ })).toHaveCount(0);
+  // One shelf per position, each person once.
+  const be20 = page.getByRole('region', { name: 'BE20 Captain' });
+  await expect(be20.getByRole('heading', { name: /^BE20 Captain/ })).toBeVisible();
+  await expect(page.locator('.pilot-row')).toHaveCount(all.length);
+  // The Citation is one aircraft; the avionics show beside the position.
+  await expect(page.getByRole('region', { name: 'C550 Captain' }).locator('.pilot-row', { hasText: 'Sam Okafor' })).toContainText('C550 Captain · Garmin');
+  // Picking Flight Operations keeps the jobs of that department only.
+  await depts.getByRole('button', { name: /^Flight Operations/ }).click();
+  await expect(page).toHaveURL(/dept=Flight\+Operations/);
+  const jobs = page.getByRole('group', { name: 'Job' });
+  await expect(jobs.getByRole('button', { name: /^Ramp Attendants/ })).toBeVisible();
+  await expect(jobs.getByRole('button', { name: /^Mechanics/ })).toHaveCount(0);
+  // Pilots, then one position.
+  await jobs.getByRole('button', { name: /^Pilots/ }).click();
+  const positions = page.getByRole('group', { name: 'Position' });
+  const c550 = all.filter((p) => p.positions.includes('C550 Captain'));
+  await positions.getByRole('button', { name: `C550 Captain (${c550.length})` }).click();
+  await expect(page).toHaveURL(/pos=C550\+Captain/);
+  await expect(page.locator('.pilot-row')).toHaveCount(c550.length);
+  await page.screenshot({ path: '.state/library-shelves.png', fullPage: true });
+  expect(errors).toEqual([]);
+});
+
