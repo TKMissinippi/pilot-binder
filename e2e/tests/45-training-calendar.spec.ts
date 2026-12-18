@@ -134,7 +134,8 @@ test('on a big monitor the quick box fits the screen with Book it in view, and a
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Week', exact: true }).click();
-  const col = page.locator('.wk-col').nth(3);
+  // A day with nothing booked: the demo's sample bookings (6 days from today) and the tests' own would catch the tap.
+  const col = page.locator('.wk-col').filter({ hasNotText: /\S/ }).first();
   const zoom = await col.evaluate((el) => el.getBoundingClientRect().height / (el as HTMLElement).offsetHeight);
   expect(zoom).toBeGreaterThan(1.1);
   const first = Number((await page.locator('.wk-hours span').first().textContent())!.match(/\d+/)![0]);

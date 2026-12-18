@@ -18,7 +18,7 @@ export interface BinderItem {
   /** Who files it: the pilot sends it, or the office / a training captain does. */
   by: 'pilot' | 'office';
   na: null | { reason: string; at: string; byName: string | null };
-  /** No longer required: since when and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
+  /** No longer required: since when and why ("Tags changed: BE20 Captain to C550 F/O"). */
   archivedAt?: string | null; archivedReason?: string | null;
   /** A new item not done yet, required from this date. */
   newDueBy?: string;

@@ -17,13 +17,13 @@ const names = (b: any) => b.body.sections.flatMap((s: any) => s.items.map((i: an
 beforeEach(async () => {
   t = await testApp();
   adminId = t.addUser('admin@x.ca', 'admin'); chiefId = t.addUser('chief@x.ca', 'chief_pilot');
-  const all = ['BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C208B Captain'];
+  const all = ['BE20 Captain', 'BE20 F/O', 'C550 Captain', 'C208B Captain'];
   ppc = t.addItem('BE20 PPC', { any: ['BE20 Captain', 'BE20 F/O'] });
   med = t.addItem('Medical certificate', { section: '03', rule: 'document', any: all, personal: true });
-  c550 = t.addItem('C550 PPC', { section: '17', any: ['C550 Garmin Captain'] });
+  c550 = t.addItem('C550 PPC', { section: '17', any: ['C550 Captain'] });
   van = t.addItem('C208B PPC', { section: '17', any: ['C208B Captain'] });
   p1 = t.addPilot('Pat One', ['BE20 Captain']);
-  p2 = t.addPilot('Lee Two', ['C550 Garmin Captain']);
+  p2 = t.addPilot('Lee Two', ['C550 Captain']);
   p3 = t.addPilot('Van Three', ['C208B Captain']);
   const assign = t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')");
   for (const [p, items] of [[p1.pid, [ppc, med]], [p2.pid, [c550, med]], [p3.pid, [van, med]]] as [number, number[]][]) for (const i of items) assign.run(p, i);

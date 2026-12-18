@@ -8,12 +8,17 @@ import { TagPicker } from '../TagPicker';
 import { isPilotJob, jobsOf, jobTags, plural } from '../tags';
 import { ItemCheck } from './Reports';
 
-// The library starts simple: a short list of staff, most urgent first, with one line on what needs doing.
-// A row of jobs (Pilots, Medics, Mechanics...) narrows it to one job; quick filters cover the everyday questions;
-// "More filters" holds the rest; any view can be saved.
+// The library is shelved like the company: each department (Flight Operations for now), then inside it the pilots by
+// position (BE20 Captain, C550 F/O, pilots not rated yet) and each other job (Ramp Attendants, Flight Followers...).
+// Everyone sits on one shelf, the first that fits them, most urgent first. A row of departments, a row of jobs and,
+// for pilots, a row of positions narrow it; quick filters cover the everyday questions; "More filters" holds the rest;
+// any view can be saved.
 type Quick = 'all' | 'cantfly' | 'approve' | 'due30';
-interface Filters { q: string; job: string; quick: Quick; aircraft: string; seat: string; tag: string; section: string; show: 'active' | 'offboarded' | 'all'; sort: 'urgent' | 'name' }
-const EMPTY: Filters = { q: '', job: '', quick: 'all', aircraft: '', seat: '', tag: '', section: '', show: 'active', sort: 'urgent' };
+interface Filters { q: string; dept: string; job: string; pos: string; quick: Quick; aircraft: string; seat: string; tag: string; section: string; show: 'active' | 'offboarded' | 'all'; sort: 'urgent' | 'name' }
+const EMPTY: Filters = { q: '', dept: '', job: '', pos: '', quick: 'all', aircraft: '', seat: '', tag: '', section: '', show: 'active', sort: 'urgent' };
+interface DeptView { departments: { id: number; name: string; jobs: { id: number; name: string }[] }[] }
+/** The position chip for pilots who hold the Pilot job but no aircraft yet. */
+const UNRATED = '-';
 // "Can't fly" when only pilots are shown; "Not ready" once other jobs are in the list.
 const QUICK: [Quick, string][] = [['all', 'Everyone'], ['cantfly', 'Not ready'], ['approve', 'Has something to approve'], ['due30', 'Due in 30 days']];
 /** Can't fly first (the same rule as Crew currency), then Ready with an essential item running out, then the rest. */
@@ -42,6 +47,8 @@ export function Library({ me }: { me: Me }) {
   const [more, setMore] = useState(() => !!(readUrl().aircraft || readUrl().seat || readUrl().tag || readUrl().section || readUrl().show !== 'active'));
   const pilots = useLoad(() => api.get<PilotRow[]>(`/pilots?status=${f.show}`), [f.show]);
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
+  // Departments are made of jobs (Admin tools > Departments). Without them (no access) the shelves are just the jobs.
+  const depts = useLoad(() => api.get<DeptView>('/departments').catch(() => ({ departments: [] })));
   const [onboarding, setOnboarding] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ name: string; f: Filters }[]>(() => { try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; } });
@@ -57,12 +64,21 @@ export function Library({ me }: { me: Me }) {
   const aircraft = t.filter((x) => x.kind === 'independent' && x.category === 'Aircraft').map((x) => x.name);
   const seats = t.filter((x) => x.kind === 'independent' && x.category === 'Seat').map((x) => x.name);
   const others = t.filter((x) => x.kind === 'independent' && x.category !== 'Aircraft' && x.category !== 'Seat').map((x) => x.name);
-  const positions = t.filter((x) => x.kind === 'combined').map((x) => x.name);
+  const positions = t.filter((x) => x.kind === 'combined' && x.category === 'Position').map((x) => x.name);
+  // Add-ons shown beside a pilot's position: Garmin or Pro Line on the C550.
+  const avionicsTags = t.filter((x) => x.kind === 'independent' && x.category === 'Avionics').map((x) => x.name);
+  const combos = t.filter((x) => x.kind === 'combined' && x.category !== 'Position').map((x) => x.name);
   const jobs = jobTags(t).map((x) => x.name);
   const pilotsOnly = !!f.job && isPilotJob(f.job);
   // Someone with no job and no position yet (set before jobs existed): shown as a chip so they can be sorted out.
   const NONE = '-';
   const jobTest = (p: PilotRow, j: string) => { const held = jobsOf(p, jobs); return j === NONE ? held.length === 0 : held.includes(j); };
+  // Departments, in their own order, and the department of each job.
+  const deptList = depts.data?.departments ?? [];
+  const deptOfJob = new Map(deptList.flatMap((d) => d.jobs.map((j) => [j.name.toLowerCase(), d.name] as const)));
+  const deptTest = (p: PilotRow, d: string) => jobsOf(p, jobs).some((j) => deptOfJob.get(j.toLowerCase()) === d);
+  const deptJobs = f.dept ? jobs.filter((j) => deptOfJob.get(j.toLowerCase()) === f.dept) : jobs;
+  const posTest = (p: PilotRow, pos: string) => (pos === UNRATED ? p.positions.length === 0 : p.positions.includes(pos));
   const sections = useMemo(() => [...new Set((pilots.data ?? []).flatMap((p) => p.attention))].sort(), [pilots.data]);
 
   const list = useMemo(() => {
@@ -70,14 +86,45 @@ export function Library({ me }: { me: Me }) {
     const has = (p: PilotRow, n: string) => p.effectiveTags.includes(n);
     return (pilots.data ?? []).filter((p) =>
       (!q || p.name.toLowerCase().includes(q)) &&
+      (!f.dept || deptTest(p, f.dept)) &&
       (!f.job || jobTest(p, f.job)) &&
+      (!f.pos || !pilotsOnly || posTest(p, f.pos)) &&
       (quickTest[f.quick] ?? quickTest.all)(p) &&
       (!f.aircraft || has(p, f.aircraft)) &&
       (!f.seat || (f.aircraft ? positions.includes(`${f.aircraft} ${f.seat}`) ? has(p, `${f.aircraft} ${f.seat}`) : has(p, f.seat) : has(p, f.seat))) &&
       (!f.tag || has(p, f.tag)) &&
       (!f.section || p.attention.includes(f.section)))
       .sort((a, b) => f.sort === 'name' ? a.name.localeCompare(b.name) : rank(a) - rank(b) || URGENCY.indexOf(a.overall) - URGENCY.indexOf(b.overall) || (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999) || a.name.localeCompare(b.name));
-  }, [pilots.data, f, positions, jobs]);
+  }, [pilots.data, f, positions, jobs, deptList]);
+
+  // The shelves. Each person sits on the first that fits: their first department (in its order), then Pilot before
+  // other jobs, and a pilot on their first position. Narrowed to one job other than Pilot, or one position, there is
+  // one shelf and no heading.
+  const shelves = useMemo(() => {
+    const out: { key: string; dept: string | null; label: string; people: PilotRow[] }[] = [];
+    const add = (key: string, dept: string | null, label: string, p: PilotRow) => {
+      let s = out.find((x) => x.key === key);
+      if (!s) out.push((s = { key, dept, label, people: [] }));
+      s.people.push(p);
+    };
+    const flat = (f.job && !pilotsOnly) || (pilotsOnly && f.pos);
+    const deptRank = (d: string | null) => (d == null ? 999 : deptList.findIndex((x) => x.name === d));
+    for (const p of list) {
+      if (flat) { add('all', null, '', p); continue; }
+      const held = jobsOf(p, jobs).filter((j) => !f.dept || deptOfJob.get(j.toLowerCase()) === f.dept);
+      // First department, then Pilot first, then A to Z (jobsOf keeps the jobs' order: Pilot first).
+      const job = [...held].sort((a, b) => deptRank(deptOfJob.get(a.toLowerCase()) ?? null) - deptRank(deptOfJob.get(b.toLowerCase()) ?? null))[0];
+      if (!job) { add('none', null, 'No job set', p); continue; }
+      const dept = deptOfJob.get(job.toLowerCase()) ?? (deptList.length ? 'Other jobs' : null);
+      if (isPilotJob(job) || pilotsOnly) {
+        const pos = positions.find((x) => p.positions.includes(x)) ?? p.positions[0];
+        add(`pos:${pos ?? UNRATED}`, dept, pos ?? 'Pilots not rated yet', p);
+      } else add(`job:${job}`, dept, plural(job), p);
+    }
+    const order = (k: string) => k === 'none' ? 1e6 : k.startsWith('pos:') ? (k === `pos:${UNRATED}` ? 500 : positions.indexOf(k.slice(4)) + (positions.includes(k.slice(4)) ? 0 : 400)) : 1000 + jobs.indexOf(k.slice(4));
+    return out.sort((a, b) => deptRank(a.dept) - deptRank(b.dept) || order(a.key) - order(b.key) || a.label.localeCompare(b.label));
+  }, [list, f.job, f.pos, f.dept, pilotsOnly, jobs, positions, deptList]);
+  const showDeptHeads = !f.dept && new Set(shelves.map((s) => s.dept)).size > 1;
 
   const active: [keyof Filters, string][] = [];
   if (f.aircraft) active.push(['aircraft', f.aircraft]);
@@ -115,17 +162,34 @@ export function Library({ me }: { me: Me }) {
           </label>
           <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer filters' : 'More filters'}{active.length > 0 && !more ? ` (${active.length})` : ''}</button>
           {saved.length > 0 && (
-            <select className="btn" aria-label="Saved views" value="" onChange={(e) => { const s = saved.find((x) => x.name === e.target.value); if (s) { setF(s.f); setMore(!!(s.f.aircraft || s.f.seat || s.f.tag || s.f.section || s.f.show !== 'active')); } }}>
+            <select className="btn" aria-label="Saved views" value="" onChange={(e) => { const s = saved.find((x) => x.name === e.target.value); if (s) { setF({ ...EMPTY, ...s.f }); setMore(!!(s.f.aircraft || s.f.seat || s.f.tag || s.f.section || s.f.show !== 'active')); } }}>
               <option value="">Saved views…</option>{saved.map((s) => <option key={s.name}>{s.name}</option>)}
             </select>
           )}
         </div>
+        {deptList.length > 0 && pilots.data && (
+          // Only departments with someone in them: Flight Operations for now, the others as people join them.
+          <div className="chips job-chips" role="group" aria-label="Department">
+            <button className={`chip ${!f.dept ? 'on' : ''}`} aria-pressed={!f.dept} onClick={() => set({ dept: '', job: '', pos: '' })}>All departments</button>
+            {deptList.map((d) => { const n = pilots.data!.filter((p) => deptTest(p, d.name)).length; return n || f.dept === d.name ? (
+              <button key={d.id} className={`chip ${f.dept === d.name ? 'on' : ''}`} aria-pressed={f.dept === d.name} onClick={() => set({ dept: f.dept === d.name ? '' : d.name, job: '', pos: '' })}>{d.name} ({n})</button>) : null; })}
+          </div>
+        )}
         {jobs.length > 0 && pilots.data && (
           <div className="chips job-chips" role="group" aria-label="Job">
-            <button className={`chip ${!f.job ? 'on' : ''}`} aria-pressed={!f.job} onClick={() => set({ job: '' })}>All staff ({pilots.data.length})</button>
-            {jobs.map((j) => { const n = pilots.data!.filter((p) => jobTest(p, j)).length; return (
-              <button key={j} className={`chip ${f.job === j ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.job === j} onClick={() => set({ job: f.job === j ? '' : j })}>{plural(j)} ({n})</button>); })}
-            {pilots.data.some((p) => jobTest(p, NONE)) && <button className={`chip ${f.job === NONE ? 'on' : ''}`} aria-pressed={f.job === NONE} onClick={() => set({ job: f.job === NONE ? '' : NONE })}>No job set ({pilots.data.filter((p) => jobTest(p, NONE)).length})</button>}
+            <button className={`chip ${!f.job ? 'on' : ''}`} aria-pressed={!f.job} onClick={() => set({ job: '', pos: '' })}>{f.dept ? `All of ${f.dept}` : 'All staff'} ({pilots.data.filter((p) => !f.dept || deptTest(p, f.dept)).length})</button>
+            {/* Jobs with someone in them (and Pilots, always): the others appear as people are given them. */}
+            {deptJobs.map((j) => { const n = pilots.data!.filter((p) => jobTest(p, j)).length; return n || isPilotJob(j) || f.job === j ? (
+              <button key={j} className={`chip ${f.job === j ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.job === j} onClick={() => set({ job: f.job === j ? '' : j, pos: '' })}>{plural(j)} ({n})</button>) : null; })}
+            {!f.dept && pilots.data.some((p) => jobTest(p, NONE)) && <button className={`chip ${f.job === NONE ? 'on' : ''}`} aria-pressed={f.job === NONE} onClick={() => set({ job: f.job === NONE ? '' : NONE, pos: '' })}>No job set ({pilots.data.filter((p) => jobTest(p, NONE)).length})</button>}
+          </div>
+        )}
+        {pilotsOnly && pilots.data && (
+          <div className="chips job-chips" role="group" aria-label="Position">
+            {positions.map((x) => { const n = pilots.data!.filter((p) => p.positions.includes(x)).length; return (
+              <button key={x} className={`chip ${f.pos === x ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.pos === x} onClick={() => set({ pos: f.pos === x ? '' : x })}>{x} ({n})</button>); })}
+            {(() => { const n = pilots.data!.filter((p) => jobTest(p, f.job) && posTest(p, UNRATED)).length; return n || f.pos === UNRATED ? (
+              <button className={`chip ${f.pos === UNRATED ? 'on' : ''}`} aria-pressed={f.pos === UNRATED} onClick={() => set({ pos: f.pos === UNRATED ? '' : UNRATED })}>Not rated yet ({n})</button>) : null; })()}
           </div>
         )}
         <div className="chips" role="group" aria-label="Quick filters">
@@ -140,7 +204,7 @@ export function Library({ me }: { me: Me }) {
             </label>
             <Select label="Aircraft" value={f.aircraft} onChange={(v) => set({ aircraft: v })} options={aircraft} any="Any aircraft" />
             <Select label="Seat" value={f.seat} onChange={(v) => set({ seat: v })} options={seats} any="Any seat" />
-            <Select label="Other tag" value={f.tag} onChange={(v) => set({ tag: v })} options={[...others, ...positions]} any="Any tag" />
+            <Select label="Other tag" value={f.tag} onChange={(v) => set({ tag: v })} options={[...others, ...positions, ...combos]} any="Any tag" />
             <Select label="Something to do in" value={f.section} onChange={(v) => set({ section: v })} options={sections} any="Any section" />
             <label className="field"><span className="small">Show</span>
               <select value={f.show} onChange={(e) => set({ show: e.target.value as Filters['show'] })}><option value="active">Active staff</option><option value="offboarded">Offboarded (archive)</option><option value="all">Both</option></select>
@@ -171,7 +235,13 @@ export function Library({ me }: { me: Me }) {
           <>
             <div className="small muted" style={{ padding: '8px 8px 10px' }} aria-live="polite">Showing {list.length} of {pilots.data.length} {f.show === 'offboarded' ? 'offboarded ' : ''}{f.job && f.job !== NONE ? plural(f.job).toLowerCase() : 'staff'}</div>
             {list.length === 0 && <p className="muted" style={{ padding: 8 }}>Nobody matches. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></p>}
-            {list.map((p) => <PilotLine key={p.id} p={p} jobs={jobsOf(p, jobs)} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
+            {shelves.map((sh, i) => (
+              <div key={sh.key} className="shelf" role={sh.label ? 'region' : undefined} aria-label={sh.label ? `${sh.dept ? `${sh.dept}: ` : ''}${sh.label}` : undefined}>
+                {showDeptHeads && sh.dept && sh.dept !== shelves[i - 1]?.dept && <h2 className="shelf-dept">{sh.dept}</h2>}
+                {sh.label && <h3 className="shelf-head">{sh.label} <span className="muted">· {sh.people.length}</span></h3>}
+                {sh.people.map((p) => <PilotLine key={p.id} p={p} jobs={jobsOf(p, jobs)} avionics={p.effectiveTags.filter((n) => avionicsTags.includes(n))} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
+              </div>
+            ))}
             {saved.length > 0 && (
               <div className="tiny muted" style={{ padding: 8 }}>Saved views on this device: {saved.map((s) => <span key={s.name}>{s.name} <button className="btn link tiny" onClick={() => removeView(s.name)}>remove</button>{' · '}</span>)}</div>
             )}
@@ -232,13 +302,13 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
 }
 
 /** One line per person: tick box, who, their job, and whether they can fly (or work) today. */
-function PilotLine({ p, jobs, ticked, onTick }: { p: PilotRow; jobs: string[]; ticked: boolean; onTick: (on: boolean) => void }) {
+function PilotLine({ p, jobs, avionics, ticked, onTick }: { p: PilotRow; jobs: string[]; avionics: string[]; ticked: boolean; onTick: (on: boolean) => void }) {
   const c = p.counts;
   const on = p.progress ? `${p.progress.done} of ${p.progress.total} on file` : '';
   const flies = p.positions.length > 0 || jobs.some(isPilotJob);
   // A pilot's line names their positions (BE20 Captain); everyone else's names their jobs. A pilot with another job
   // as well shows both: "BE20 F/O · Ramp Attendant".
-  const what = [p.positions.join(' and ') || (flies ? 'Pilot, no position yet' : ''), ...jobs.filter((j) => !isPilotJob(j))].filter(Boolean).join(' · ') || 'No job yet';
+  const what = [p.positions.join(' and ') || (flies ? 'Pilot, not rated on an aircraft yet' : ''), ...avionics, ...jobs.filter((j) => !isPilotJob(j))].filter(Boolean).join(' · ') || 'No job yet';
   const sub = [what, on].filter(Boolean).join(' · ');
   const cantFly = p.cantFly ?? [];
   let end: ReactNode;
@@ -279,7 +349,7 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
   // With jobs set up, licence and aircraft only show for a pilot. Without any (an install whose jobs were all
   // deleted), the dialog works as it always did.
   const flies = !jobs.length || jobs.some((j) => isPilotJob(j.name) && jobIds.includes(j.id));
-  const flying = new Set(tags.filter((t) => ['Aircraft', 'Seat'].includes(t.category ?? '') || t.kind === 'combined' && t.category === 'Position').map((t) => t.id));
+  const flying = new Set(tags.filter((t) => ['Aircraft', 'Seat', 'Avionics'].includes(t.category ?? '') || t.kind === 'combined' && t.category === 'Position').map((t) => t.id));
   const allTags = [...jobIds, ...tagIds.filter((id) => flies || !flying.has(id))];
   const [preview, setPreview] = useState<SyncChange[] | null>(null);
   const { busy, err, run } = useAction();
