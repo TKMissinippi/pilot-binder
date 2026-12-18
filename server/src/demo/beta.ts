@@ -27,7 +27,7 @@ export const BETA_LOGINS = [
   { email: 'chief@demo.local', role: 'Chief Pilot', what: 'all pilots, approvals, dashboard, audit packs' },
   { email: 'tc.be20@demo.local', role: 'Training Captain (BE20)', what: 'training records for BE20 pilots only, no medical or identity documents' },
   { email: 'auditor@demo.local', role: 'Auditor', what: 'read-only view for an inspection' },
-  { email: 'pilot1@demo.local', role: 'Pilot (pilot1 to pilot9)', what: 'the phone and iPad app: own expiry dates, sending documents, notifications' },
+  { email: 'pilot1@demo.local', role: 'Pilot (pilot1 to pilot9; pilot10 to pilot13 are other Flight Operations staff)', what: 'the phone and iPad app: own expiry dates, sending documents, notifications' },
 ];
 
 const GATE_COOKIE = (secure: boolean) => (secure ? '__Host-pb_beta' : 'pb_beta');

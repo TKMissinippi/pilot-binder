@@ -12,7 +12,7 @@ import { linkRules } from './validityRules.js';
 import { carsEssential } from './cars.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
-import { POSITION_TAGS } from './sections.js';
+import { OLD_C550, POSITION_TAGS } from './sections.js';
 import { folderName, setPilotTags } from './pilots.js';
 import { seedTags, tagsForPositions } from './tags.js';
 import { syncAllPilots } from './assignment.js';
@@ -94,14 +94,18 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
     if (!h) out.warnings.push('Role requirements: header row with "PTR section" not found.');
     else {
       const c = (n: string) => h.cols.get(n);
-      const missing = ['Licence', 'Validity', 'Months', 'Rule', ...positions].filter((n) => !c(n));
+      // A workbook with the old split Citation columns (C550 Garmin Captain, C550 Proline Captain): a row counts for
+      // C550 Captain when either column is marked (their requirements were the same).
+      const oldCols = (p: string) => Object.keys(OLD_C550).filter((o) => OLD_C550[o].position === p && c(o));
+      const mark = (row: ExcelJS.Row, p: string) => c(p) ? text(val(row, c(p))) : oldCols(p).map((o) => text(val(row, c(o)))).find((m) => m && m !== '0') ?? '';
+      const missing = ['Licence', 'Validity', 'Months', 'Rule', ...positions].filter((n) => !c(n) && !oldCols(n).length);
       if (missing.length) out.warnings.push(`Role requirements: missing columns ${missing.join(', ')}.`);
       for (let r = h.row + 1; r <= rr.rowCount; r++) {
         const row = rr.getRow(r);
         const section = text(val(row, 1));
         const name = text(val(row, c('Licence') ?? 2));
         if (!section || !name || section === 'PTR section') continue;
-        const marks = positions.map((p) => text(val(row, c(p) ?? 0)));
+        const marks = positions.map((p) => mark(row, p));
         if (marks.every((m) => !m || m === '0')) continue;
         const ruleText = text(val(row, c('Rule') ?? 5));
         const validity = text(val(row, c('Validity') ?? 3));
@@ -172,7 +176,10 @@ export async function parseWorkbook(buf: Buffer): Promise<Parsed> {
       if (!name) continue;
       const status = text(val(row, ph.cols.get('Crew status') ?? 0));
       if (status && !/active/i.test(status)) continue;
-      const tags = positions.filter((p) => ['✓', '1', 'yes', 'x'].includes(text(val(row, ph.cols.get(p) ?? 0)).toLowerCase()));
+      const yes = (col: string) => ['✓', '1', 'yes', 'x'].includes(text(val(row, ph.cols.get(col) ?? 0)).toLowerCase());
+      const tags = positions.filter(yes);
+      // Old split Citation columns: the C550 position, and Garmin or Pro Line as an add-on.
+      for (const [col, to] of Object.entries(OLD_C550)) if (yes(col)) for (const t of [to.position, to.avionics]) if (!tags.includes(t)) tags.push(t);
       if (/medevac/i.test(text(val(row, ph.cols.get('Department') ?? 0)))) tags.push('Medevac');
       if (['✓', '1', 'yes', 'x'].includes(text(val(row, ph.cols.get('Right seat') ?? 0)).toLowerCase())) tags.push('Right seat');
       const email = text(val(row, ph.cols.get('Email') ?? 0)) || undefined;
@@ -226,7 +233,7 @@ export function previewImport(db: DB, p: Parsed) {
     const exAny = tagNames('item_any_tags'), exAll = tagNames('item_all_tags');
     const fileAny = [...it.any].sort(), fileAll = [...it.all].sort();
     if (exAny.join('|') !== fileAny.join('|') || exAll.join('|') !== fileAll.join('|')) {
-      const words = (any: string[], all: string[]) => `${any.length === 8 ? 'all pilots' : any.join(', ') || 'nobody'}${all.length ? ` with ${all.join(' + ')}` : ''}`;
+      const words = (any: string[], all: string[]) => `${any.length === POSITION_TAGS.length ? 'all pilots' : any.join(', ') || 'nobody'}${all.length ? ` with ${all.join(' + ')}` : ''}`;
       ch.push(`who needs it ${words(exAny, exAll)} → ${words(fileAny, fileAll)}`);
     }
     ch.length ? items.update.push({ name: it.name, changes: ch }) : items.unchanged++;

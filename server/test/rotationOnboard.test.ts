@@ -44,7 +44,7 @@ describe('adding the schedule to PTR as pilots', () => {
     const caps = r.body.groups.find((g: any) => g.group === 'CAPTAINS (B-200 Medevac)');
     expect(caps).toMatchObject({ position: 'BE20 Captain', medevac: true });
     expect(caps.people.map((p: any) => [p.name, p.match?.name ?? null])).toEqual([['Avery Tremblay', null], ['Jordan Okoye', 'Jordan Okoye']]);
-    expect(r.body.positions).toContain('C550 Garmin Captain');
+    expect(r.body.positions).toContain('C550 Captain');
   });
 
   it('adds them with a name and a position only, and links the one already in PTR', async () => {
