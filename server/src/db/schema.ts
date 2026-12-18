@@ -36,6 +36,51 @@ export const JOB_COMBOS = `
     WHERE c.kind = 'combined' AND c.category = 'Job' AND c.name IN ('Pilot + Ramp Attendant', 'Pilot + Flight Follower');
 `;
 
+/** Flight Operations only, for now (Taiyo, 18 Dec 2026): the jobs tracked are Pilot, Ramp Attendant, Flight Follower
+ *  and Flight Ops Staff (the office staff). The office jobs (CSR, Training Records, HR...) fold into Flight Ops Staff:
+ *  whoever held one holds Flight Ops Staff, and anything aimed at one (items, combined tags, reminders, documents) is
+ *  aimed at Flight Ops Staff. Medic and Mechanic go only where nothing uses them. Then the departments left with no
+ *  job and no document go, so Flight Operations is the one department. A department or job can be added back in the
+ *  app at any time. Run by migration 42 and on a beta reset. */
+export const FLIGHT_OPS_ONLY = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES ('Flight Ops Staff', 'independent', 'Job', '#0e7490');
+  INSERT OR IGNORE INTO department_jobs (job_id, department_id)
+    SELECT t.id, d.id FROM tags t JOIN departments d ON d.name = 'Flight Operations' WHERE t.name = 'Flight Ops Staff' AND t.kind = 'independent' AND t.category = 'Job';
+  CREATE TEMP TABLE job_fold AS
+    SELECT o.id AS old_id, n.id AS new_id FROM tags o JOIN tags n ON n.name = 'Flight Ops Staff' AND n.kind = 'independent' AND n.category = 'Job'
+    WHERE o.kind = 'independent' AND o.category = 'Job'
+      AND o.name IN ('CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management', 'Flight Operations');
+  INSERT OR IGNORE INTO pilot_tags (pilot_id, tag_id) SELECT x.pilot_id, m.new_id FROM pilot_tags x JOIN job_fold m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) SELECT x.item_id, m.new_id FROM item_any_tags x JOIN job_fold m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO item_all_tags (item_id, tag_id) SELECT x.item_id, m.new_id FROM item_all_tags x JOIN job_fold m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO tag_components (tag_id, component_id)
+    SELECT x.tag_id, m.new_id FROM tag_components x JOIN job_fold m ON m.old_id = x.component_id WHERE x.tag_id NOT IN (SELECT old_id FROM job_fold);
+  UPDATE reminder_rules SET scope_value = 'Flight Ops Staff'
+    WHERE scope_type = 'tag' AND EXISTS (SELECT 1 FROM tags t JOIN job_fold m ON m.old_id = t.id WHERE reminder_rules.scope_value IN (t.name, CAST(t.id AS TEXT)));
+  UPDATE reading_docs SET audience = json_set(audience, '$.tags', (SELECT json_group_array(v) FROM (SELECT DISTINCT COALESCE(m.new_id, j.value) AS v FROM json_each(reading_docs.audience, '$.tags') j LEFT JOIN job_fold m ON m.old_id = j.value)))
+    WHERE json_valid(audience) AND json_type(audience, '$.tags') = 'array'
+      AND EXISTS (SELECT 1 FROM json_each(reading_docs.audience, '$.tags') j JOIN job_fold m ON m.old_id = j.value);
+  DELETE FROM tag_components WHERE tag_id IN (SELECT old_id FROM job_fold) OR component_id IN (SELECT old_id FROM job_fold);
+  DELETE FROM pilot_tags WHERE tag_id IN (SELECT old_id FROM job_fold);
+  DELETE FROM item_any_tags WHERE tag_id IN (SELECT old_id FROM job_fold);
+  DELETE FROM item_all_tags WHERE tag_id IN (SELECT old_id FROM job_fold);
+  DELETE FROM department_jobs WHERE job_id IN (SELECT old_id FROM job_fold);
+  DELETE FROM tags WHERE id IN (SELECT old_id FROM job_fold);
+  DROP TABLE job_fold;
+  CREATE TEMP TABLE job_drop AS
+    SELECT t.id FROM tags t WHERE t.kind = 'independent' AND t.category = 'Job' AND t.name IN ('Medic', 'Mechanic')
+      AND NOT EXISTS (SELECT 1 FROM pilot_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM item_any_tags x WHERE x.tag_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM item_all_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_components x WHERE x.tag_id = t.id OR x.component_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (t.name, CAST(t.id AS TEXT)))
+      AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = t.id);
+  DELETE FROM department_jobs WHERE job_id IN (SELECT id FROM job_drop);
+  DELETE FROM tags WHERE id IN (SELECT id FROM job_drop);
+  DROP TABLE job_drop;
+  DELETE FROM departments WHERE name <> 'Flight Operations'
+    AND NOT EXISTS (SELECT 1 FROM department_jobs j WHERE j.department_id = departments.id)
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.departments') x WHERE json_valid(d.audience) AND x.value = departments.id);
+`;
+
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -839,4 +884,6 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN tour_seen_at TEXT;
   UPDATE users SET tour_seen_at = last_login_at WHERE last_login_at IS NOT NULL;
   `,
+  // 42: Flight Operations only, for now (FLIGHT_OPS_ONLY above).
+  FLIGHT_OPS_ONLY,
 ];

@@ -286,7 +286,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
   const count = who?.count ?? 0;
   const setAud = (a: Partial<Audience>) => setS({ ...s, audience: { ...s.audience, ...a } });
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  // By job is a tag audience made only of jobs (Medic, Mechanic...); By tag offers every other tag.
+  // By job is a tag audience made only of jobs (Ramp Attendant, Flight Ops Staff...); By tag offers every other tag.
   const deptList = depts.data?.departments ?? [];
   const jobs = jobTags(tags.data ?? []);
   const jobIds = new Set(jobs.map((j) => j.id));

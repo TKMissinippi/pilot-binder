@@ -34,13 +34,13 @@ export function positionsText(tags: TagInfo[], given: number[]): string[] {
 
 export const categoryOrder = (c: string | null) => ['Job', 'Aircraft', 'Seat', 'Avionics', 'Position', 'Department', 'Qualification', 'Base'].indexOf(c ?? '') + 1 || 99;
 
-// Jobs (Pilot, Medic, Flight Operations, Ramp Attendant, Flight Follower, Mechanic...): independent tags in the Job
+// Jobs (Pilot, Ramp Attendant, Flight Follower, Flight Ops Staff...): independent tags in the Job
 // category. Anyone with a position (BE20 Captain) is a pilot whether or not they were given the Pilot tag.
 export const isPilotJob = (name: string) => name.toLowerCase() === 'pilot';
 /** The jobs, Pilot first, then A to Z. */
 export const jobTags = (tags: TagInfo[]) => tags.filter((t) => t.kind === 'independent' && t.category === 'Job')
   .sort((a, b) => +isPilotJob(b.name) - +isPilotJob(a.name) || a.name.localeCompare(b.name));
-/** "Mechanics", "Ramp Attendants". A job named for its work, not the person (HR, Safety, Flight Operations), stays as it is. */
+/** "Mechanics", "Ramp Attendants". A job named for its work or a group (Flight Ops Staff, HR), stays as it is. */
 export const plural = (name: string) => (/(pilot|medic|attendant|follower|mechanic|csr|agent|engineer|dispatcher|officer|manager|coordinator|clerk|captain|instructor)$/i.test(name) ? `${name}s` : name);
 export function jobsOf(p: { effectiveTags: string[]; positions: string[] }, jobs: string[]): string[] {
   const held = jobs.filter((j) => p.effectiveTags.some((t) => t.toLowerCase() === j.toLowerCase()));

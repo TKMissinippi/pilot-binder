@@ -310,7 +310,7 @@ export function Reports() {
             <span className="rp-label">People</span>
             <div className="grow">
               {o.pilots.length > 12 && <input type="search" className="rp-search" placeholder="Find someone" value={pilotQ} onChange={(e) => setPilotQ(e.target.value)} aria-label="Find someone" />}
-              {/* One tap picks everyone with that job (Pilots, Medics...); tap people below to fine-tune. */}
+              {/* One tap picks everyone with that job (Pilots, Ramp Attendants...); tap people below to fine-tune. */}
               {jobs.length > 1 && <div className="chips job-chips" role="group" aria-label="Job" style={{ marginBottom: 8 }}>
                 {jobs.map(([j, ids]) => { const on = !!pilots && pilots.length === ids.length && ids.every((id) => pilots.includes(id)); return (
                   <button key={j} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setPilots(on ? null : ids)}>{jobPlural(j)} ({ids.length})</button>); })}

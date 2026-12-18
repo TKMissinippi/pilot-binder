@@ -101,9 +101,8 @@ describe('database upgrades', () => {
       const combos = new Set((db.prepare("SELECT id FROM tags WHERE kind = 'combined' AND category = 'Job'").all() as { id: number }[]).map((r) => r.id));
       const now = t === 'tags' ? all.filter((r) => r.category !== 'Job' || rows.some((w: any) => w.id === r.id))
         : t === 'tag_components' ? all.filter((r) => !combos.has(r.tag_id as number)) : all;
-      if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Medic', 'Ramp Attendant', 'Flight Follower', 'Mechanic',
-        'CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management',
-        'Pilot + Flight Follower', 'Pilot + Ramp Attendant']); // 34, then 39 with the departments, then 40: the Flight Operations job goes, the combined jobs come
+      if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Ramp Attendant', 'Flight Follower',
+        'Pilot + Flight Follower', 'Pilot + Ramp Attendant', 'Flight Ops Staff']); // 34 and 39 add jobs, 40 combines two with Pilot, 42 keeps Flight Operations' four
       expect(now.length, t).toBe(rows.length);
       now.forEach((r, i) => {
         const was = rows[i] as Record<string, unknown>;
@@ -191,4 +190,40 @@ describe('database upgrades', () => {
     expect(names("SELECT t.name FROM tag_components x JOIN tags t ON t.id = x.component_id WHERE x.tag_id = (SELECT id FROM tags WHERE name = 'Pilot + Ramp Attendant')")).toEqual(['Pilot', 'Ramp Attendant']);
     up.close();
   });
+
+  it('42: Flight Operations only; office jobs fold into Flight Ops Staff, a job someone holds is kept, empty departments go', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-mig-'));
+    dirs.push(dir);
+    const db = new Database(path.join(dir, 'binder.db'));
+    db.pragma('foreign_keys = ON');
+    db.exec('CREATE TABLE schema_version (v INTEGER NOT NULL); INSERT INTO schema_version VALUES (0);');
+    for (const m of MIGRATIONS.slice(0, 41)) db.exec(m);
+    db.prepare('UPDATE schema_version SET v = 41').run();
+    for (const s of SECTIONS) db.prepare('INSERT OR IGNORE INTO sections (num, name) VALUES (?, ?)').run(s.num, s.name);
+    const ins = (sql: string, ...a: unknown[]) => Number(db.prepare(sql).run(...a).lastInsertRowid);
+    const tag = (n: string) => (db.prepare('SELECT id FROM tags WHERE name = ?').get(n) as { id: number }).id;
+    const csr = ins("INSERT INTO pilots (name, folder) VALUES ('Desk One', 'Desk One')");
+    const mech = ins("INSERT INTO pilots (name, folder) VALUES ('Wrench One', 'Wrench One')");
+    ins('INSERT INTO pilot_tags VALUES (?, ?)', csr, tag('CSR'));
+    ins('INSERT INTO pilot_tags VALUES (?, ?)', mech, tag('Mechanic'));
+    const whmis = ins("INSERT INTO training_items (name, section_id, rule) VALUES ('WHMIS', (SELECT id FROM sections WHERE num = '02'), 'initial')");
+    ins('INSERT INTO item_any_tags VALUES (?, ?)', whmis, tag('Training Records'));
+    ins("INSERT INTO reminder_rules (name, scope_type, scope_value, recipients, channels, message) VALUES ('Office', 'tag', 'HR', '[]', '[]', 'x')");
+    db.close();
+
+    const up = openDb(dir);
+    expect(up.pragma('foreign_key_check')).toEqual([]);
+    const names = (sql: string, ...a: unknown[]) => (up.prepare(sql).all(...a) as { name: string }[]).map((r) => r.name).sort();
+    expect(names("SELECT name FROM tags WHERE kind = 'independent' AND category = 'Job'")).toEqual(['Flight Follower', 'Flight Ops Staff', 'Mechanic', 'Pilot', 'Ramp Attendant']);
+    const held = (id: number) => names('SELECT t.name FROM pilot_tags x JOIN tags t ON t.id = x.tag_id WHERE x.pilot_id = ?', id);
+    expect(held(csr)).toEqual(['Flight Ops Staff']);
+    expect(held(mech)).toEqual(['Mechanic']); // someone holds it: kept, for an admin to sort out
+    expect(names('SELECT t.name FROM item_any_tags x JOIN tags t ON t.id = x.tag_id WHERE x.item_id = ?', whmis)).toEqual(['Flight Ops Staff']);
+    expect(up.prepare("SELECT scope_value FROM reminder_rules WHERE name = 'Office'").get()).toEqual({ scope_value: 'Flight Ops Staff' });
+    // Maintenance keeps the Mechanic job, so it stays; Medical and Administration are empty and go.
+    expect(names('SELECT name FROM departments')).toEqual(['Flight Operations', 'Maintenance']);
+    expect(names("SELECT t.name FROM department_jobs j JOIN tags t ON t.id = j.job_id JOIN departments d ON d.id = j.department_id WHERE d.name = 'Flight Operations'")).toEqual(['Flight Follower', 'Flight Ops Staff', 'Pilot', 'Ramp Attendant']);
+    up.close();
+  });
 });
+
