@@ -736,7 +736,7 @@ await check('the tab bar is sized like a phone\'s own: about 49pt, never more th
     assert.ok(nav.height <= 51 && nav.height <= vh * 0.12, `${name}: bar ${nav.height}px tall on a ${vh}px screen`);
     // As on an iPhone with a home bar (Chromium has no safe area): 49pt of buttons plus 34pt for the home bar.
     await tabsFit(p, name);
-    await p.addStyleTag({ content: ':root { --safe-b: 34px; }' });
+    await p.evaluate(() => document.documentElement.style.setProperty('--safe-b', '34px')); // the CSP refuses an injected <style>
     await shot(p, `19-tabs-${name}-home-bar`);
     await tabsFit(p, `${name} with home bar`);
     const withBar = (await p.locator('nav.tabs').boundingBox())!;
@@ -759,7 +759,7 @@ await check('tab bar icons and labels are never cut off, on an iPhone home-scree
     await p.getByTestId('overall').waitFor();
     session ??= await c.storageState();
     // Chromium has no safe area: give the bar the iPhone's 34pt home bar, as iOS's env() would.
-    await p.addStyleTag({ content: ':root { --home-bar: 34px; }' });
+    await p.evaluate(() => document.documentElement.style.setProperty('--home-bar', '34px')); // the CSP refuses an injected <style>
     await p.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<div role="note" style="background:#b42318;color:#fff;padding:6px 12px">BETA – demo data</div>'));
     const body = await p.evaluate(() => document.body.getBoundingClientRect().bottom);
     assert.ok(body <= vh + 0.5, `${name}: page not stretched past the viewport (${body} > ${vh})`);
