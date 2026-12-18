@@ -169,6 +169,13 @@ try {
   await page.getByRole('button', { name: 'Turn on and sign in' }).click();
   await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
 
+  step('The first-time tour plays by itself for the new admin; Skip');
+  const tour = page.getByTestId('tour');
+  await tour.getByText('Welcome to PTR').waitFor();
+  await shot('tour');
+  await tour.getByRole('button', { name: 'Skip' }).click();
+  await tour.waitFor({ state: 'detached' });
+
   step('Server health');
   await page.getByRole('button', { name: 'Admin tools', exact: true }).click();
   await page.getByRole('button', { name: /^Server health/ }).click();

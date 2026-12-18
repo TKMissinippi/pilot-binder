@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { api, type Me, type Profile } from '../api';
 import { InstallCard } from '../../../web/src/install/InstallGuide';
-import { startTour } from '../../../web/src/tour/Tour';
 import { Header, Loading, errText, fmt, useLoad } from '../ui';
 
 const LICENCES = ['ATPL', 'CPL', 'MPL', 'PPL'];
@@ -93,7 +92,6 @@ export function ProfileScreen({ me, onSignOut }: { me: Me; onSignOut: () => void
         </form>
       )}
       {!canEdit && <p className="muted small">To change your details, contact the office.</p>}
-      <button className="btn block" onClick={startTour}>Show me around</button>
       <InstallCard app="My Binder" always />
       <button className="btn block danger" onClick={onSignOut}>Sign out</button>
     </div>

@@ -833,4 +833,10 @@ export const MIGRATIONS: string[] = [
     AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (tags.name, CAST(tags.id AS TEXT)))
     AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = tags.id);
   ` + JOB_COMBOS,
+  // "Show me around" plays by itself only for someone new to PTR (Taiyo, 18 Dec 2026), once per person whichever
+  // device they first open it on. Everyone who has already signed in counts as having seen it.
+  `
+  ALTER TABLE users ADD COLUMN tour_seen_at TEXT;
+  UPDATE users SET tour_seen_at = last_login_at WHERE last_login_at IS NOT NULL;
+  `,
 ];
