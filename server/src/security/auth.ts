@@ -5,6 +5,7 @@ import { randomToken, sha256, encryptText, decryptText } from './crypto.js';
 import { matchTotp, newTotpSecret } from './totp.js';
 import { getSettings } from '../lib/settings.js';
 import { audit } from './audit.js';
+import { COMMON_PASSWORDS } from './commonPasswords.js';
 import type { Actor, Role } from './permissions.js';
 
 // argon2id with OWASP-recommended parameters (19 MiB, 2 passes) or stronger.
@@ -20,9 +21,27 @@ export function passwordProblems(pw: string, minLen: number): string | null {
   if (pw.length < minLen) return `Use at least ${minLen} characters.`;
   if (pw.length > 256) return 'That password is too long.';
   if (/^(.)\1+$/.test(pw)) return 'Use something less predictable.';
-  if (['password', 'pilotbinder', 'missinippi', '123456789'].some((w) => pw.toLowerCase().includes(w))) return 'Avoid common words and the company or app name.';
+  const lower = pw.toLowerCase();
+  if (COMPANY_WORDS.some((w) => lower.includes(w) || unLeet(lower).includes(w))) return 'Avoid common words and the company or app name.';
+  if (isCommonPassword(lower)) return 'That password is on a list of common passwords. Pick something less predictable.';
   return null;
 }
+
+// Names anyone would guess at this company, refused anywhere in a password.
+const COMPANY_WORDS = ['password', 'pilotbinder', 'missinippi', 'ptr2026', '123456789', 'qwertyuiop', 'abcdefghij'];
+
+let common: Set<string> | null = null;
+/** A password from the common list, as it is or with digits and symbols added before or after a common word
+ *  ("Sunshine2026!", "!!Welcome1"), or with its letters in the common list once the year is taken off. */
+export function isCommonPassword(lower: string): boolean {
+  common ??= new Set(COMMON_PASSWORDS.split('\n').filter(Boolean));
+  if (common.has(lower)) return true;
+  const core = lower.replace(/^[^a-z@$]+/, '').replace(/[^a-z]+$/, '');
+  return core.length >= 5 && (common.has(core) || common.has(unLeet(core)));
+}
+
+/** "p@ssw0rd" read as "password". */
+const unLeet = (s: string) => s.replace(/@/g, 'a').replace(/0/g, 'o').replace(/\$/g, 's').replace(/3/g, 'e').replace(/1/g, 'i');
 
 export interface UserRow {
   id: number; email: string; name: string; role: Role; fleet: string | null; status: string;
@@ -41,6 +60,19 @@ export const needsTwoStep = (db: DB, role: Role) => {
  *  someone who only knows an email address cannot keep a person (an admin included) out until an admin unlocks
  *  them. An admin can still unlock it at once, and every lock is still a security alert. */
 export const LOCK_MINUTES = 15;
+
+/** Wrong passwords are counted per address first (IT security review, Dec 2026): after maxFailedAttempts wrong
+ *  passwords from one address in LOCK_MINUTES, that address gets no further tries at that account for a while, but
+ *  the person signing in from anywhere else is not affected. So someone who only knows an email address can no
+ *  longer lock its owner out. The whole account is only locked after this many times maxFailedAttempts wrong
+ *  passwords in a row from any mix of addresses (guessing spread over many machines), as before for 15 minutes. */
+export const ACCOUNT_LOCK_FACTOR = 4;
+
+function recentWrongPasswordsFrom(db: DB, userId: number, ip: string | undefined): number {
+  const since = new Date(Date.now() - LOCK_MINUTES * 60_000).toISOString();
+  return (db.prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'auth.signin_failed' AND actor_id = ? AND ip IS ? AND at > ?
+    AND detail LIKE '%"why":"wrong password"%'`).get(userId, ip ?? null, since) as { n: number }).n;
+}
 
 /** Opens accounts whose lock has run its time (counted from their last auth.locked entry in the audit log, which
  *  is append-only). Returns how many were opened. */
@@ -74,9 +106,12 @@ export async function signInPassword(db: DB, key: Buffer, email: string, passwor
   if (u.status === 'locked') throw fail('locked');
   if (u.status === 'disabled') throw fail('disabled');
   if (u.access_expires_at && u.access_expires_at < nowIso()) throw fail('access expired');
+  // Too many wrong passwords from this address lately: refused without looking at the password, so the guessing
+  // stops here, and the account itself stays open for its owner elsewhere.
+  if (recentWrongPasswordsFrom(db, u.id, meta.ip) >= s.maxFailedAttempts) throw fail('too many from this address');
   if (!ok) {
     const attempts = u.failed_attempts + 1;
-    const lock = attempts >= s.maxFailedAttempts;
+    const lock = attempts >= s.maxFailedAttempts * ACCOUNT_LOCK_FACTOR;
     // The count, the lock and their audit entries are saved together (the password check above waited).
     throw db.transaction(() => {
       db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
