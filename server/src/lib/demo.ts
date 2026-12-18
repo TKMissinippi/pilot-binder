@@ -32,6 +32,7 @@ const PILOTS: [string, string[], string][] = [
   ['Pat Linklater', ['Ramp Attendant'], '1994-08-21'],
   ['Robin Bear', ['Flight Follower'], '1988-10-02'],
   ['Quinn Harper', ['C208B F/O', 'Ramp Attendant'], '1997-01-30'],
+  ['Kerry Spence', ['Flight Ops Staff'], '1990-04-18'],
 ];
 
 function rng(seed: number) { return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); }

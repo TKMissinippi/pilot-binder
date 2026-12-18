@@ -12,6 +12,8 @@ it('a position brings the Pilot job; jobs reach reading, currency, reports and c
   await seedDemo(t.db, t.ctx.key);
   t.addUser('boss@x.ca', 'admin');
   const a = await t.login('boss@x.ca');
+  const added = (await a.post('/api/departments/jobs', { name: 'Mechanic', departmentId: null })).body.id as number; // jobs outside flight ops are added by the office
+  expect(added).toBeGreaterThan(0);
   const g = loadTagGraph(t.db);
   const id = (n: string) => [...g.tags.values()].find((x) => x.name === n)!.id;
   expect(jobNamesOf(g, effectiveTags(g, [id('BE20'), id('Captain')]))).toEqual(['Pilot']);
@@ -45,6 +47,6 @@ it('a position brings the Pilot job; jobs reach reading, currency, reports and c
 
   // What each tag requires lists the jobs first, marked as jobs.
   const scopes = (await a.get('/api/tags/requirements')).body.scopes as any[];
-  expect(scopes.filter((s) => s.job).map((s) => s.label)).toEqual(['CSR', 'Finance', 'Flight Follower', 'HR', 'Management', 'Mechanic', 'Medic', 'Pilot', 'Quality Assurance', 'Ramp Attendant', 'Safety', 'Stores', 'Technical Records', 'Training Records']);
+  expect(scopes.filter((s) => s.job).map((s) => s.label)).toEqual(['Flight Follower', 'Flight Ops Staff', 'Mechanic', 'Pilot', 'Ramp Attendant']);
   await t.close();
 });

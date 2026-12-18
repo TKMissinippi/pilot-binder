@@ -101,9 +101,8 @@ describe('database upgrades', () => {
       const combos = new Set((db.prepare("SELECT id FROM tags WHERE kind = 'combined' AND category = 'Job'").all() as { id: number }[]).map((r) => r.id));
       const now = t === 'tags' ? all.filter((r) => r.category !== 'Job' || rows.some((w: any) => w.id === r.id))
         : t === 'tag_components' ? all.filter((r) => !combos.has(r.tag_id as number)) : all;
-      if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Medic', 'Ramp Attendant', 'Flight Follower', 'Mechanic',
-        'CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management',
-        'Pilot + Flight Follower', 'Pilot + Ramp Attendant']); // 34, then 39 with the departments, then 40: the Flight Operations job goes, the combined jobs come
+      if (t === 'tags') expect(all.filter((r) => r.category === 'Job').map((r) => r.name)).toEqual(['Pilot', 'Ramp Attendant', 'Flight Follower',
+        'Pilot + Flight Follower', 'Pilot + Ramp Attendant', 'Flight Ops Staff']); // 34, then 39 with the departments, then 40: the Flight Operations job goes, the combined jobs come; 42: flight ops jobs only, Flight Ops Staff added
       expect(now.length, t).toBe(rows.length);
       now.forEach((r, i) => {
         const was = rows[i] as Record<string, unknown>;
