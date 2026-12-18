@@ -32,8 +32,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
       - name: Set the version
         id: version
@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Get-FileHash "release\PilotBinder-Setup-$env:VERSION.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  PilotBinder-Setup-$env:VERSION.exe" } | Set-Content "release\PilotBinder-Setup-$env:VERSION.exe.sha256"
           Get-Item release\*.exe | Format-Table Name, Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-installer
           path: |
@@ -89,7 +89,7 @@ jobs:
             if ($LASTEXITCODE) { throw "Inno Setup could not build the $($t.v) test installer." }
           }
           Get-Item kit\*.exe | Format-Table Name, Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: installer-test-kit, path: kit/*.exe, retention-days: 3 }
 
   # ---------------- Install, set up, upgrade and roll back, on a clean offline server ----------------
@@ -102,10 +102,10 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: installer-test-kit, path: kit }
       - uses: ./.github/actions/offline-install
       - name: Check the service, its account, the folder permissions and that it is offline
@@ -218,7 +218,7 @@ jobs:
           Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-install-test-upgrade
           path: |
@@ -236,12 +236,12 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: installer-test-kit, path: kit }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: windows-installer, path: release }
       - uses: ./.github/actions/offline-install
       - name: Walk the setup wizard in a browser
@@ -338,7 +338,7 @@ jobs:
           Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-install-test-uninstall
           path: |

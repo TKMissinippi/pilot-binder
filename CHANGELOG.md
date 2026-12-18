@@ -4,6 +4,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **CI actions pinned to exact versions (IT security review, 18 December).** Every GitHub Action the build and release use is now fixed to one exact, reviewed version (its commit), not a version name that its owner could move. Dependabot keeps them up to date with a pull request each month, as before.
 - **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
   - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
   - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.
