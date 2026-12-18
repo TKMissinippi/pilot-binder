@@ -97,9 +97,12 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   files them straight in as approved instead. A course already in the binder from AeroStudies for the same pilot,
   item and day is not filed again. If the certificate can't be fetched, it is tried again on each sync and, after 5
   tries, the record is filed without it and its note says so. Every filing is in the audit log (`aerostudies.filed`).
-- **No flood of old certificates:** a course finished more than 30 days before AeroStudies was first connected is
-  listed but left out ("Finished more than 30 days before AeroStudies was connected"). An admin can **Put back** any
-  of them. Approving again later does not move that line.
+- **No flood of old certificates, but current ones still come in:** a course finished more than 30 days before
+  AeroStudies was first connected is filed only if it still counts: the pilot and the course's training item are
+  known, nothing newer for that item is on file or came from AeroStudies, and the binder's own rule gives it an expiry
+  of today or later (or none). One that has expired, or has something newer, is listed but left out, and its note says
+  which. One whose pilot or item isn't matched yet is looked at again on each sync. An admin can **Put back** any of
+  them. Approving again later does not move that line.
 - **Tokens left:** the page shows AeroStudies' token inventory (`/tokens/inventory`), read after an assignment and
   otherwise every half hour. The binder never requests tokens.
 - **Callbacks (instant):** AeroStudies POSTs `{ Action: { type, method }, Data }` to the callback address when
