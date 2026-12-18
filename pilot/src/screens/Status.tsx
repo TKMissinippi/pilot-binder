@@ -53,7 +53,7 @@ export function StatusScreen({ binder, userId = null, name, sent, toSign = [], r
       {hasDraft && !offlineSince && (
         <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
       )}
-      <section className={`hero t-${tone(binder.overall)}`} style={{ marginTop: 0 }} aria-label="Overall status">
+      <section className={`hero t-${tone(binder.overall)}`} style={{ marginTop: 0 }} aria-label="Overall status" data-tour="overall">
         <div className="hero-hi">Hi {name.split(' ')[0]}</div>
         <div className="hero-title" data-testid="overall">{binder.readingOverdue?.length && !items.some((i) => i.status === 'expired') ? 'A document is overdue' : HEADLINE[binder.overall] ?? STATUS_LABEL[binder.overall]}</div>
         {binder.readingOverdue?.length ? <div className="hero-next">Read and sign <b>{binder.readingOverdue.join(', ')}</b> to be current again.</div> : null}
@@ -63,7 +63,7 @@ export function StatusScreen({ binder, userId = null, name, sent, toSign = [], r
           <span><b>{n((i) => i.status === 'expired')}</b> expired</span>
           <span><b>{n((i) => i.status === 'missing' && !office(i))}</b> to send</span>
           <span><b>{n((i) => i.status === 'due30')}</b> due in 30 days</span>
-          <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
+          <span data-tour="waiting"><b>{n((i) => i.pending > 0)}</b> waiting</span>
           {courses.length > 0 && <span><b>{courses.length}</b> course{courses.length === 1 ? '' : 's'} to do</span>}
         </div>
       </section>

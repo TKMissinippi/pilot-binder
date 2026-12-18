@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Show me around now points at what it talks about (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
+  - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.
+  - **PTR app:** "Your status" lights up the whole status box, not just its headline; "After you send" points at the waiting count instead of the Status tab.
+  - The last step points at Show me around in the menu, so people see where to find it again.
+  - **iPad upright (office app):** Show me around and Sign out were missing from the menu at that width; they are now at its end.
+
 - **Older AeroStudies certificates that are still current now come into the binder (Taiyo, 18 December).** Before, a course finished more than 30 days before AeroStudies was connected was always left out, even when the certificate was still good. Now it is filed (into the approval queue, or as approved if that switch is on) as long as it still counts: the pilot and the course's training item are known, it hasn't expired by the binder's own rule, and nothing newer for that item is already on file. Expired ones, and older ones with something newer, are still left out, with a note saying which, and can still be put back by hand. This also picks up ones already left out on a running system at its next sync.
 
 - **Show me around: a short tour of PTR for your role (Taiyo, 17 December).** A one-minute walkthrough that lights up the real buttons on the screen, one at a time, with Next, Back and Skip.

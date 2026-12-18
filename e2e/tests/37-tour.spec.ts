@@ -1,6 +1,7 @@
-// "Show me around": the office app's tour is made for the person's role, points at their own menu, is offered once on
-// the Dashboard, and can be replayed from the foot of the menu. Auditors have none.
-import { test, expect, ADMIN, AUDITOR, CHIEF, TC, pageAs } from '../lib';
+// "Show me around": a tour made for the person's role (the office app's and the PTR app's), lighting up the real button or
+// menu entry each step is about with the window beside it, offered once on the Dashboard, replayable from the menu.
+// Auditors have none.
+import { test, expect, ADMIN, AUDITOR, CHIEF, TC, pageAs, pilotEmail } from '../lib';
 import type { Page } from '@playwright/test';
 
 /** Walks the tour from its first window to Done and returns the titles it showed. */
@@ -78,21 +79,66 @@ test('a training captain and the chief pilot get only their own screens; an audi
   await expect(a.page.getByRole('button', { name: 'Show me around' })).toHaveCount(0);
 });
 
-test('on a phone the office menu is folded, so the tour lights up Menu and says so', async ({ browser }) => {
+/** The lit-up ring sits on the element, and the window sits next to it without covering it and points at it. */
+async function pointsAt(page: Page, target: import('@playwright/test').Locator) {
+  const light = (await page.getByTestId('tour-light').boundingBox())!, el = (await target.boundingBox())!;
+  expect(Math.abs(light.x + light.width / 2 - (el.x + el.width / 2))).toBeLessThan(8);
+  expect(Math.abs(light.y + light.height / 2 - (el.y + el.height / 2))).toBeLessThan(8);
+  const card = (await page.getByTestId('tour').getByRole('dialog').boundingBox())!;
+  expect(card.x >= light.x + light.width || card.x + card.width <= light.x || card.y >= light.y + light.height || card.y + card.height <= light.y).toBe(true);
+  // The arrow on the window is over (or beside) the lit-up thing.
+  const arrow = (await page.getByTestId('tour-arrow').boundingBox())!;
+  const ax = arrow.x + arrow.width / 2, ay = arrow.y + arrow.height / 2;
+  expect((ax >= light.x && ax <= light.x + light.width) || (ay >= light.y && ay <= light.y + light.height)).toBe(true);
+  const vp = page.viewportSize()!;
+  expect(card.x).toBeGreaterThanOrEqual(0);
+  expect(card.x + card.width).toBeLessThanOrEqual(vp.width);
+}
+
+test('on a phone the tour opens the office menu and lights up each real entry, then closes the menu again', async ({ browser }) => {
   const { page } = await pageAs(browser, ADMIN);
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto('/');
   await page.getByTestId('tour-card').getByRole('button', { name: 'Show me around' }).click();
-  await page.getByTestId('tour-next').click();
-  await page.getByTestId('tour-next').click();
   const tour = page.getByTestId('tour');
-  await expect(tour.getByRole('heading')).toHaveText('Library');
-  await expect(tour).toContainText('under Menu');
-  const light = (await page.getByTestId('tour-light').boundingBox())!, menu = (await page.getByTestId('menu-btn').boundingBox())!;
-  expect(Math.abs(light.x + light.width / 2 - (menu.x + menu.width / 2))).toBeLessThan(8);
-  const card = (await tour.getByRole('dialog').boundingBox())!;
-  expect(card.y).toBeGreaterThanOrEqual(light.y + light.height);
-  expect(card.x).toBeGreaterThanOrEqual(0);
-  expect(card.x + card.width).toBeLessThanOrEqual(390);
+  const menu = page.locator('#main-menu');
+  for (const name of ['Dashboard', 'Library', 'Approval queue']) {
+    await page.getByTestId('tour-next').click();
+    await expect(tour.getByRole('heading')).toHaveText(name);
+    await expect(page.getByTestId('menu-btn')).toHaveAttribute('aria-expanded', 'true');
+    await expect(async () => pointsAt(page, menu.getByRole('button', { name: new RegExp(`^${name}`) }))).toPass();
+  }
   await page.screenshot({ path: test.info().outputPath('tour-admin-phone.png') });
+  await page.keyboard.press('Escape');
+  await expect(tour).toHaveCount(0);
+  await expect(page.getByTestId('menu-btn')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the PTR app tour, on a phone and an iPad, points at the status box, the waiting count and each tab', async ({ browser }) => {
+  for (const vp of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+    const { page, errors } = await pageAs(browser, pilotEmail(1));
+    await page.setViewportSize(vp);
+    await page.goto('/pilot/me');
+    await page.getByRole('button', { name: 'Show me around' }).click(); // from My info: it goes to the first screen
+    const tour = page.getByTestId('tour');
+    await expect(tour).toContainText('Welcome to PTR');
+    const tabs = page.getByRole('navigation', { name: 'Main' });
+    const want: [string, import('@playwright/test').Locator][] = [
+      ['Your status', page.getByRole('region', { name: 'Overall status' })],
+      ['Scan and send', tabs.getByRole('link', { name: 'Scan' })],
+      ['After you send', page.locator('[data-tour=waiting]')],
+      ['Library', tabs.getByRole('link', { name: 'Library' })],
+      ['Reminders', tabs.getByRole('link', { name: 'Reminders' })],
+      ['My info', tabs.getByRole('link', { name: 'My info' })],
+    ];
+    for (const [title, el] of want) {
+      await page.getByTestId('tour-next').click();
+      await expect(tour.getByRole('heading')).toHaveText(title);
+      await expect(async () => pointsAt(page, el)).toPass();
+    }
+    await page.screenshot({ path: test.info().outputPath(`tour-pilot-${vp.width}.png`) });
+    await page.getByTestId('tour-next').click();
+    await expect(tour).toHaveCount(0);
+    expect(errors).toEqual([]);
+  }
 });

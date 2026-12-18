@@ -1,19 +1,48 @@
 // The tour itself (one small window at a time, with the thing it talks about lit up on the screen) and the card that
 // offers it. The steps are in steps.ts.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { isStandalone } from '../install/install';
 import { markTourSeen, stepsFor, tourSeen, type TourRole, type TourStep } from './steps';
 import './tour.css';
 
 type Box = { top: number; left: number; width: number; height: number };
+/** Where the window goes and where its arrow points: beside the thing (arrow on its left edge), under it (arrow on
+ *  top), over it (arrow underneath), or in the middle with no arrow when the step points at nothing. */
+type Place = { side: 'mid' | 'right' | 'below' | 'above'; style: CSSProperties; arrow?: number };
 const shown = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-/** The step's target as it is on the screen now. On a phone the office menu is folded: then the Menu button stands in. */
-function find(step: TourStep): { el: Element; folded: boolean } | null {
+const menuBtn = () => { const m = document.querySelector<HTMLButtonElement>('.menu-btn'); return m && shown(m) ? m : null; };
+
+/**
+ * The step's target as it is on the screen now. On a phone the office menu is folded away behind its Menu button:
+ * the tour opens the menu so the real entry can be lit up (and closes it again at the end, Tour below).
+ */
+function find(step: TourStep, opened: { current: boolean }): Element | null {
   if (!step.target) return null;
   const el = [...document.querySelectorAll(step.target)].find(shown);
-  if (el) return { el, folded: false };
-  const menu = document.querySelector('.menu-btn');
-  return menu && shown(menu) ? { el: menu, folded: true } : null;
+  if (el) return el;
+  const menu = menuBtn();
+  if (menu && menu.getAttribute('aria-expanded') !== 'true' && document.querySelector(step.target)) { menu.click(); opened.current = true; }
+  return null;
+}
+
+const GAP = 14, EDGE = 12;
+function placeFor(box: Box | null): Place {
+  if (!box) return { side: 'mid', style: {} };
+  const vw = innerWidth, vh = innerHeight;
+  const w = Math.min(vw - 2 * EDGE, 400);
+  const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+  // A menu down the left side (the office app on a computer, the PTR app's tabs on an iPad): right beside the entry.
+  if (box.left + box.width < vw * 0.4 && vw - (box.left + box.width) - GAP - EDGE >= w) {
+    const top = Math.max(EDGE, Math.min(cy - 60, vh - 300));
+    return { side: 'right', style: { left: box.left + box.width + GAP, top, width: w }, arrow: Math.max(16, Math.min(cy - top, 260)) };
+  }
+  // Otherwise straight under it or straight over it, whichever has more room, with the arrow over the thing itself.
+  const left = Math.max(EDGE, Math.min(cx - w / 2, vw - w - EDGE));
+  const arrow = Math.max(20, Math.min(cx - left, w - 20));
+  const below = vh - (box.top + box.height), above = box.top;
+  if (Math.max(below, above) < 190) return { side: 'mid', style: {} }; // the thing fills the screen: the window goes over it
+  if (below >= above) return { side: 'below', style: { left, width: w, top: box.top + box.height + GAP}, arrow };
+  return { side: 'above', style: { left, width: w, bottom: vh - box.top + GAP}, arrow };
 }
 
 export function Tour({ role, onClose }: { role: TourRole; onClose: () => void }) {
@@ -23,30 +52,33 @@ export function Tour({ role, onClose }: { role: TourRole; onClose: () => void })
   useLayoutEffect(() => { setSteps(stepsFor(role).filter((s) => !s.target || document.querySelector(s.target))); }, [role]);
   const [n, setN] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
-  const [folded, setFolded] = useState(false);
   const next = useRef<HTMLButtonElement>(null);
+  const opened = useRef(false); // the tour opened the phone menu, so it closes it again
   const step = steps[Math.min(n, steps.length - 1)];
   const last = n >= steps.length - 1;
 
   const measure = useCallback(() => {
-    const f = find(step);
-    if (!f) { setBox(null); setFolded(false); return; }
-    const r = f.el.getBoundingClientRect();
-    // Off the screen (further down a list): bring it into view, and measure again once it has moved.
-    if (r.bottom < 0 || r.top > innerHeight) f.el.scrollIntoView({ block: 'center' });
-    const q = f.el.getBoundingClientRect();
+    const el = find(step, opened);
+    if (!el) { setBox(null); return; }
+    const r = el.getBoundingClientRect();
+    // Off the screen (further down a list, or under the tab bar): bring it into view first.
+    if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: 'center' });
+    const q = el.getBoundingClientRect();
     const pad = 6;
     // A ring a little wider than the thing, kept on the screen (a tab at the edge has no room on that side).
     const top = Math.max(4, q.top - pad), left = Math.max(4, q.left - pad);
     setBox({ top, left, width: Math.min(innerWidth - 4, q.right + pad) - left, height: Math.min(innerHeight - 4, q.bottom + pad) - top });
-    setFolded(f.folded);
   }, [step]);
   useLayoutEffect(() => {
     measure();
-    const t = window.setTimeout(measure, 300); // after a scroll or the menu settling
+    // Again as the screen settles: the menu opening, a scroll, a list still loading.
+    const ts = [60, 200, 450].map((ms) => window.setTimeout(measure, ms));
     window.addEventListener('resize', measure);
-    return () => { window.clearTimeout(t); window.removeEventListener('resize', measure); };
+    window.addEventListener('scroll', measure, true); // scrolling happens inside <main>, and scroll does not bubble
+    return () => { ts.forEach((t) => window.clearTimeout(t)); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); };
   }, [measure]);
+  // Leaves the screen as it found it: a menu the tour opened is closed again.
+  useEffect(() => () => { if (opened.current && menuBtn()?.getAttribute('aria-expanded') === 'true') menuBtn()?.click(); }, []);
   useEffect(() => { next.current?.focus(); }, [n]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -58,20 +90,16 @@ export function Tour({ role, onClose }: { role: TourRole; onClose: () => void })
     return () => window.removeEventListener('keydown', key);
   }, [onClose, steps.length]);
 
-  // The window keeps clear of what it points at: top of the screen when that is low, bottom when it is high.
-  // On a wide screen the menu is down the left side, so the window sits right beside the entry it is about.
-  const wide = innerWidth > 860;
-  const beside = !!box && wide && box.left + box.width < innerWidth * 0.4;
-  const place = !box ? 'mid' : beside ? 'side' : wide ? 'mid' : box.top > innerHeight - (box.top + box.height) ? 'top' : 'bottom'; // on a phone: the side with more room
-  const at = beside && box ? { left: box.left + box.width + 20, top: Math.max(16, Math.min(box.top, innerHeight - 340)) } : undefined;
+  const place = placeFor(box);
+  const arrowAt: CSSProperties | undefined = place.arrow == null ? undefined : place.side === 'right' ? { top: place.arrow } : { left: place.arrow };
   return (
     <div className={`tr-layer${box ? '' : ' tr-dim'}`} data-testid="tour">
       {box && <div className="tr-light" style={box} data-testid="tour-light" />}
-      <div className={`tr-card tr-${place}`} style={at} role="dialog" aria-modal="true" aria-labelledby="tr-title">
+      <div className={`tr-card tr-${place.side}`} style={place.style} role="dialog" aria-modal="true" aria-labelledby="tr-title" data-testid="tour-card-window">
+        {arrowAt && <i className="tr-arrow" style={arrowAt} aria-hidden="true" data-testid="tour-arrow" />}
         <div className="tr-count" aria-hidden="true">{n + 1} of {steps.length}</div>
         <h2 id="tr-title">{step.title}</h2>
         <p>{step.text}</p>
-        {folded && <p className="tr-hint">On a phone it is under <b>Menu</b>, lit up here.</p>}
         <div className="tr-btns">
           {!last && <button className="tr-btn tr-quiet" onClick={onClose}>Skip</button>}
           <span className="tr-grow" />

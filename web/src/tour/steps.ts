@@ -8,9 +8,9 @@ export type TourStep = { title: string; text: string; target?: string; only?: To
 
 const PILOT: TourStep[] = [
   { title: 'Welcome to PTR', text: 'This is your own training record: every licence, medical, certificate and course, with the day each one runs out. Here is a one-minute look around.' },
-  { title: 'Your status', target: '.hero-title', text: 'Green means everything is current. Amber means something is due soon. Red means something has expired or is missing. The lists below show each item: tap one to see its date and what renews it.' },
-  { title: 'Scan and send', target: '[data-tour=scan]', text: 'Got a new medical, licence or certificate? Take a photo of it here, or pick a PDF. It goes to the office to be checked.' },
-  { title: 'After you send', target: '[data-tour=status]', text: 'What you sent shows on the first screen as Waiting until the office approves it. If it is sent back, you see the reason and a button to send it again.' },
+  { title: 'Your status', target: '[data-tour=overall]', text: 'This box says how you stand. Green means everything is current, amber means something is due soon, red means something has expired or is missing. Below it, every item is listed: tap one to see its date and what renews it.' },
+  { title: 'Scan and send', target: '[data-tour=scan]', text: 'Got a new medical, licence or certificate? Tap Scan to take a photo of it, or pick a PDF. It goes to the office to be checked.' },
+  { title: 'After you send', target: '[data-tour=waiting]', text: 'What you sent is counted here as waiting until the office approves it. If it is sent back, a red note on this screen tells you why, with a button to send it again.' },
   { title: 'Library', target: '[data-tour=reading]', text: 'Memos to read and sign, and the company manuals. A number on this tab means something is waiting for your signature.' },
   { title: 'Reminders', target: '[data-tour=alerts]', text: 'PTR reminds you before something runs out, and tells you when the office has answered.' },
   { title: 'My info', target: '[data-tour=me]', text: 'Your details, and the switch that lets reminders reach this phone. You can see this tour again from here any time.' },
@@ -29,7 +29,7 @@ const OFFICE: TourStep[] = [
   { title: 'Document library', target: '[data-tour="/reading"]', text: 'Memos and manuals people must read and sign, and who has not signed yet.' },
   { title: 'Admin tools', target: '[data-tour="/admin-tools"]', text: 'Setting PTR up: users and what each may do, what each job requires, reminders, getting paper records in, backups and updates.' },
   { title: 'Your own binder', target: '[data-tour=own-binder]', text: 'You have a training record of your own too. This opens it, the same way the pilots see theirs.' },
-  { title: 'That is it', text: 'You can see this tour again any time: Show me around, at the bottom of the menu.' },
+  { title: 'That is it', target: '[data-tour=replay]', text: 'You can see this tour again any time from Show me around, here in the menu.' },
 ];
 
 /** The steps for a role, before the ones whose target is missing on this screen are dropped (Tour.tsx). */

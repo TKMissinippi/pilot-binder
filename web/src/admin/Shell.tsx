@@ -214,14 +214,14 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
               <span>{n.label}</span>{n.hub === '/approvals' && approvalsCount > 0 && <span className="count" data-testid="approvals-count">{approvalsCount}</span>}{n.path === '/courses' && lateCourses > 0 && <span className="count back" title="Past their deadline">{lateCourses} late</span>}{n.path === '/reading' && readingLate > 0 && <span className="count back" title="Overdue signatures">{readingLate} late</span>}{n.path === '/my-reading' && mine.toSign > 0 && <span className="count">{mine.toSign}</span>}
             </button>
           ))}
-          {role && <button className="nav-tour" onClick={startTour}><span>Show me around</span></button>}
+          {role && <button className="nav-tour" data-tour="replay" onClick={startTour}><span>Show me around</span></button>}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>
         </div>
         <div className="foot" style={{ marginTop: 'auto', padding: '16px 8px 0', fontSize: 13, color: 'var(--nav-muted)' }}>
           <div style={{ color: 'var(--nav-ink)' }}>{me.name}</div>
           <div>{me.roles.filter((r) => r !== 'pilot' || me.roles.length === 1).map((r) => ROLE_LABEL[r] + (r === 'training_captain' && me.fleets.length ? ` · ${me.fleets.join(', ')}` : '')).join(', ')}</div>
           {me.pilotId != null && <a href="/pilot/" data-tour="own-binder" style={{ color: 'var(--nav-muted)', display: 'block', padding: '6px 0' }}>My own binder (pilot app)</a>}
-          {role && <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline', display: 'block' }} onClick={startTour}>Show me around</button>}
+          {role && <button data-tour="replay" style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline', display: 'block' }} onClick={startTour}>Show me around</button>}
           <button style={{ padding: 0, minHeight: 32, color: 'var(--nav-muted)', textDecoration: 'underline' }} onClick={onSignOut}>Sign out</button>
         </div>
       </nav>

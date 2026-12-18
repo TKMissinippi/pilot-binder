@@ -59,6 +59,8 @@ table.list tr.click { cursor: pointer; } table.list tr.click:hover td { backgrou
   .nav { width: auto; height: auto; position: static; flex-direction: row; flex-wrap: wrap; padding: 10px; }
   .nav .brand { padding: 0 8px; width: 100%; } .nav .foot { display: none; }
   .main { padding: 16px 14px 48px; }
+  /* The foot of the menu is hidden here, so Show me around and Sign out sit at the end of the menu (iPad upright). */
+  .nav .nav-signout, .nav .nav-tour { display: flex; color: var(--nav-muted); }
 }
 .modal-back { position: fixed; inset: 0; background: rgba(15, 34, 51, .45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; overflow: auto; z-index: 20; }
 .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 640px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
