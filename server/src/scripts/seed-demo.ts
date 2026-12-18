@@ -28,6 +28,6 @@ if (!process.argv.includes('--no-documents')) {
   if (rd.documents) console.log(`${rd.documents} sample Required reading documents added.`);
   console.log(`${d.documents} sample documents added (marked SAMPLE). The server reads their text in the background after it starts.`);
 }
-console.log(`Demo data ready: ${r.pilots} pilots. Sign in as admin@demo.local, chief@demo.local, tc.be20@demo.local, auditor@demo.local or pilot1..9@demo.local with password ${r.password}`);
+console.log(`Demo data ready: ${r.pilots} staff. Sign in as admin@demo.local, chief@demo.local, tc.be20@demo.local, auditor@demo.local or pilot1..13@demo.local with password ${r.password}`);
 console.log('Two-step sign-in for staff is OFF in this demo. Turn it on in Admin settings before any real use.');
 db.close();
