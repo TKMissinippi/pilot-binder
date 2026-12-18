@@ -23,6 +23,7 @@ export interface NewRecord {
   documentId?: number | null; note?: string | null; formSubmissionId?: number | null;
   overrideExpiry?: string | null; overrideReason?: string | null;
   replacesId?: number | null;   // a correction: the approved record it replaces, which is not its own "previous expiry"
+  backfill?: boolean;           // an older record filed late: it renews the record before it in time, not the latest
 }
 
 /** The expiry a record would get. A completion date in the future is refused unless this is only a what-if
@@ -39,6 +40,8 @@ export function previewExpiry(db: DB, key: Buffer, r: NewRecord, o: { whatIf?: b
   // record it corrects, never the record itself.
   const prev = (r.replacesId
     ? db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status IN ('approved','superseded') AND id < ? ORDER BY id DESC LIMIT 1`).get(r.pilotId, r.itemId, r.replacesId)
+    : r.backfill
+    ? db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status IN ('approved','superseded') AND completed_on < ? ORDER BY completed_on DESC LIMIT 1`).get(r.pilotId, r.itemId, r.completedOn ?? '')
     : db.prepare(`SELECT expires_on FROM records WHERE pilot_id = ? AND item_id = ? AND status = 'approved' ORDER BY COALESCE(expires_on,'9999') DESC LIMIT 1`).get(r.pilotId, r.itemId)
   ) as { expires_on: string | null } | undefined;
   // Set by hand on the pilot, or from a tag such as C208B Captain.

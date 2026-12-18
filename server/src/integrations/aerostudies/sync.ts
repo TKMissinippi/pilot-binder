@@ -240,9 +240,8 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
       listNote = e.message.slice(0, 500);
       return [] as AeroCompletion[];
     });
-    const cursor = recordSeen(db, c.id, list, c.connected_at) ?? c.cursor;
+    const cursor = recordSeen(db, c.id, list) ?? c.cursor;
     matchPeople(db, d.key, c.id);
-    bringBackStillCurrent(d, c.id);
     let filed = await fileWaiting(d, c, (f) => withRetry(f), Object.fromEntries(list.map((x) => [x.key, x])));
     // Courses the binder enrolled people in, checked one by one.
     filed += await checkEnrolments(d, currentConnection(db)!, (f) => withRetry(f));
@@ -283,16 +282,18 @@ function recordPeople(db: DB, connectionId: number, list: AeroPerson[]) {
   db.transaction(() => { for (const p of list) up.run(connectionId, p.id, p.email, p.name, now); })();
 }
 
-/** Stores what AeroStudies listed. Returns the latest completion time seen. A course finished more than 30 days before
- *  AeroStudies was connected starts out left out, so connecting does not fill the approval queue with a year of old
- *  certificates; bringBackStillCurrent then files the ones that still count (an admin can put any of them back). */
-function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connectedAt: string | null = null): string | null {
-  const oldBefore = connectedAt ? new Date(Date.parse(connectedAt) - 30 * 86_400_000).toISOString() : null;
+/** Stores what AeroStudies listed. Returns the latest completion time seen. A course AeroStudies no longer lists (taken
+ *  down or replaced) is added to the course list as no longer published, so it can still be matched to its training
+ *  item and its certificates filed. Older courses are sorted when they are filed (see pastReason). */
+function recordSeen(db: DB, connectionId: number, list: AeroCompletion[]): string | null {
   const now = nowIso();
   let latest: string | null = null;
   db.transaction(() => {
+    // Left out for their age by an earlier version: they are filed now, as current or as history.
+    db.prepare("UPDATE lms_completions SET state = 'waiting_course', note = NULL, updated_at = ? WHERE connection_id = ? AND state = 'skipped' AND note LIKE 'Finished more than 30 days before AeroStudies was connected%'").run(now, connectionId);
     const person = db.prepare(`INSERT INTO lms_people (connection_id, lms_user_id, email, name, seen_at) VALUES (?,?,?,?,?)
       ON CONFLICT(connection_id, lms_user_id) DO UPDATE SET email = COALESCE(excluded.email, email), name = COALESCE(excluded.name, name), seen_at = excluded.seen_at`);
+    const course = db.prepare('INSERT OR IGNORE INTO lms_courses (connection_id, module_id, name, active, seen_at) VALUES (?,?,?,0,?)');
     const find = db.prepare('SELECT id, state FROM lms_completions WHERE connection_id = ? AND ext_key = ?');
     // The same course still open for this person: a finished one takes that row over rather than adding another.
     const open = db.prepare("SELECT id FROM lms_completions WHERE connection_id = ? AND lms_user_id = ? AND module_id = ? AND state = 'in_progress' ORDER BY id DESC LIMIT 1");
@@ -300,6 +301,7 @@ function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connec
     const update = db.prepare("UPDATE lms_completions SET ext_key = ?, percent = ?, completed_at = ?, state = CASE WHEN ? = 'in_progress' THEN 'in_progress' ELSE CASE WHEN state = 'in_progress' THEN 'waiting_course' ELSE state END END, updated_at = ? WHERE id = ?");
     for (const x of list) {
       person.run(connectionId, x.lmsUserId, x.email?.trim() || null, x.name ?? null, now);
+      course.run(connectionId, x.moduleId, x.moduleName?.trim() || `Course ${x.moduleId}`, now);
       if (x.completedAt && (!latest || x.completedAt > latest)) latest = x.completedAt;
       const state = x.percent >= 100 && x.completedAt ? 'waiting_course' : 'in_progress';
       const row = find.get(connectionId, x.key) as { id: number; state: string } | undefined;
@@ -309,55 +311,25 @@ function recordSeen(db: DB, connectionId: number, list: AeroCompletion[], connec
       }
       const prev = state !== 'in_progress' ? (open.get(connectionId, x.lmsUserId, x.moduleId) as { id: number } | undefined) : undefined;
       if (prev) update.run(x.key, x.percent, x.completedAt ?? null, state, now, prev.id);
-      else if (state !== 'in_progress' && oldBefore && x.completedAt && x.completedAt < oldBefore) {
-        const id = insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt, 'skipped', now, now).lastInsertRowid;
-        db.prepare('UPDATE lms_completions SET note = ? WHERE id = ?').run(OLD_NOTE, id);
-      } else insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt ?? null, state, now, now);
+      else insert.run(connectionId, x.key, x.lmsUserId, x.moduleId, x.percent, x.completedAt ?? null, state, now, now);
     }
   })();
   return latest;
 }
 
-/** The note on a course left out for its age. Rows still carrying it are looked at again on each sync. */
-const OLD_NOTE = 'Finished more than 30 days before AeroStudies was connected, so left out. Put it back to file it.';
-
-/** An older course that still counts is filed after all: AeroStudies is often the only place a pilot's current
- *  certificate is, before anyone has added it to the binder. One is brought back when the pilot is known, the course
- *  is matched to a training item, nothing newer for that item is on file or came from AeroStudies, and the expiry the
- *  binder's own rule gives it is today or later (or it has none). One that has expired, or has something newer, stays
- *  left out with a note saying so. One whose pilot or training item is not known yet is looked at again next sync. */
-export function bringBackStillCurrent(d: Pick<AeroDeps, 'db' | 'key'>, connectionId: number): number {
-  const { db, key } = d;
-  const rows = db.prepare(`SELECT x.id, x.lms_user_id, x.module_id, x.completed_at, pp.pilot_id
-    FROM lms_completions x
-    JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id
-    JOIN pilots p ON p.id = pp.pilot_id AND p.status = 'active'
-    WHERE x.connection_id = ? AND x.state = 'skipped' AND x.note = ? AND x.completed_at IS NOT NULL`).all(connectionId, OLD_NOTE) as { id: number; lms_user_id: string; module_id: string; completed_at: string; pilot_id: number }[];
-  const on = today();
-  const set = db.prepare('UPDATE lms_completions SET state = ?, note = ?, updated_at = ? WHERE id = ?');
-  // Something newer for the item: a record in the binder, or another course from AeroStudies counted for the item.
-  const newerRecord = db.prepare("SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND completed_on >= ? AND status IN ('pending','approved') LIMIT 1");
-  const newerCourse = db.prepare(`SELECT 1 FROM lms_completions y JOIN lms_course_items l ON l.connection_id = y.connection_id AND l.module_id = y.module_id
-    WHERE y.connection_id = ? AND y.lms_user_id = ? AND l.item_id = ? AND y.id <> ? AND y.completed_at > ? AND y.state <> 'in_progress' LIMIT 1`);
-  let back = 0;
-  for (const r of rows) {
-    const target = itemsToFile(db, connectionId, r.module_id, r.pilot_id);
-    if (!target.items.length) continue; // not matched to an item yet: next sync
-    const completedOn = today(new Date(r.completed_at));
-    let current = false, newer = false;
-    let expired: string | null = null;
-    for (const itemId of target.items) {
-      if (newerRecord.get(r.pilot_id, itemId, completedOn) || newerCourse.get(connectionId, r.lms_user_id, itemId, r.id, r.completed_at)) { newer = true; continue; }
-      let exp: string | null;
-      try { exp = previewExpiry(db, key, { pilotId: r.pilot_id, itemId, completedOn }).expiresOn; } catch { continue; }
-      if (!exp || exp >= on) current = true;
-      else if (!expired || exp > expired) expired = exp;
-    }
-    if (current) { set.run('waiting_course', null, nowIso(), r.id); back++; }
-    else if (expired) set.run('skipped', `Finished more than 30 days before AeroStudies was connected, and it expired ${fmt(expired)}, so left out. Put it back to file it as history.`, nowIso(), r.id);
-    else if (newer) set.run('skipped', 'Finished more than 30 days before AeroStudies was connected, and something newer is on file, so left out. Put it back to file it as history.', nowIso(), r.id);
-  }
-  return back;
+/** Why an older course (finished more than 30 days before AeroStudies was connected) is filed as history rather than
+ *  as the pilot's current record: it has expired by the binder's own rule, or something newer for the item is in the
+ *  binder or came from AeroStudies. Null when it still counts: then it is filed like any other. Transport Canada wants
+ *  to see when each course was done and how long it was valid, so history keeps both dates. */
+export function pastReason(db: DB, key: Buffer, c: Pick<ConnectionRow, 'id' | 'connected_at'>, r: { id: number; lms_user_id: string; completed_at: string; pilot_id: number }, itemId: number): string | null {
+  if (!c.connected_at || r.completed_at >= new Date(Date.parse(c.connected_at) - 30 * 86_400_000).toISOString()) return null;
+  const completedOn = today(new Date(r.completed_at));
+  if (db.prepare("SELECT 1 FROM records WHERE pilot_id = ? AND item_id = ? AND completed_on > ? AND status IN ('pending','approved')").get(r.pilot_id, itemId, completedOn)) return 'a newer record is on file';
+  if (db.prepare(`SELECT 1 FROM lms_completions y JOIN lms_course_items l ON l.connection_id = y.connection_id AND l.module_id = y.module_id
+    WHERE y.connection_id = ? AND y.lms_user_id = ? AND l.item_id = ? AND y.id <> ? AND y.completed_at > ? AND y.state <> 'in_progress'`).get(c.id, r.lms_user_id, itemId, r.id, r.completed_at)) return 'a newer course from AeroStudies counts for it';
+  let exp: string | null;
+  try { exp = previewExpiry(db, key, { pilotId: r.pilot_id, itemId, completedOn, backfill: true }).expiresOn; } catch { return null; }
+  return exp && exp < today() ? `it expired ${fmt(exp)}` : null;
 }
 
 interface WaitingRow { id: number; ext_key: string; lms_user_id: string; module_id: string; completed_at: string; attempts: number; pilot_id: number | null; links: number; course: string | null; person: string | null; email: string | null; pilot_status: string | null }
@@ -400,8 +372,9 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, run: <T>(f: (t: AeroTo
       certNote = ` The certificate could not be fetched after ${tries} tries; download it from AeroStudies and add it to the record.`;
     }
 
+    const history = Object.fromEntries(target.items.map((i) => [i, pastReason(db, key, c, { ...r, pilot_id: r.pilot_id! }, i)]));
     try {
-      const res = db.transaction(() => fileAll(d, c, { ...r, items: target.items }, pdf, certNote, (res, itemId) => { // the records and their audit entries are saved together
+      const res = db.transaction(() => fileAll(d, c, { ...r, items: target.items, history }, pdf, certNote, (res, itemId) => { // the records and their audit entries are saved together
         audit(db, { actorLabel: SYSTEM, action: 'aerostudies.filed', entity: 'record', entityId: res.recordId, detail: { pilotId: r.pilot_id, itemId, module: r.module_id, completedOn: res.completedOn, status: res.status, documentId: res.documentId } });
       }, (first, note) => {
         db.prepare("UPDATE lms_completions SET state = 'filed', note = ?, record_id = ?, document_id = ?, updated_at = ? WHERE id = ?").run(note, first.recordId, first.documentId, nowIso(), r.id);
@@ -417,15 +390,15 @@ async function fileWaiting(d: AeroDeps, c: ConnectionRow, run: <T>(f: (t: AeroTo
 }
 
 /** What filing needs to know about one finished course (from the completions list, or an enrolment). */
-export type ToFile = Pick<WaitingRow, 'pilot_id' | 'completed_at' | 'course' | 'module_id'> & { item_id: number };
+export type ToFile = Pick<WaitingRow, 'pilot_id' | 'completed_at' | 'course' | 'module_id'> & { item_id: number; history?: string | null };
 
 type Filed = ReturnType<typeof fileOne>;
 
 /** Files one finished course against each item it counts for (one record each, with the same certificate). Call it
  *  inside a transaction. each() runs for every record, done() once with the first record and a note for them all. */
-export function fileAll(d: AeroDeps, c: ConnectionRow, r: Omit<ToFile, 'item_id'> & { items: number[] }, pdf: Buffer | null, certNote: string,
+export function fileAll(d: AeroDeps, c: ConnectionRow, r: Omit<ToFile, 'item_id' | 'history'> & { items: number[]; history?: Record<number, string | null> }, pdf: Buffer | null, certNote: string,
   each: (res: Filed, itemId: number) => void, done: (first: Filed, note: string) => void) {
-  const all = r.items.map((itemId) => { const res = fileOne(d, c, { ...r, item_id: itemId }, pdf, certNote); each(res, itemId); return { res, itemId }; });
+  const all = r.items.map((itemId) => { const res = fileOne(d, c, { ...r, item_id: itemId, history: r.history?.[itemId] ?? null }, pdf, certNote); each(res, itemId); return { res, itemId }; });
   const note = all.length === 1 ? all[0].res.note : all.map(({ res, itemId }) => `${(d.db.prepare('SELECT name FROM training_items WHERE id = ?').get(itemId) as { name: string }).name}: ${res.note}`).join(' ');
   done(all[0].res, note);
   return { first: all[0].res, documentIds: all.map((x) => x.res.documentId).filter((x): x is number => x != null) };
@@ -455,10 +428,18 @@ export function fileOne(d: AeroDeps, c: ConnectionRow, r: ToFile, pdf: Buffer | 
     // Already in the binder or the queue for that day (entered by hand, or sent twice by AeroStudies): not again.
     const same = db.prepare("SELECT id, status FROM records WHERE pilot_id = ? AND item_id = ? AND completed_on = ? AND source = 'aerostudies' AND status IN ('pending','approved','superseded') ORDER BY id DESC LIMIT 1").get(r.pilot_id, r.item_id, completedOn) as { id: number; status: string } | undefined;
     if (same) return { recordId: same.id, documentId: null, status: same.status, completedOn, note: 'Already in the binder from AeroStudies for that day.' };
-    const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: enteredBy }) : null;
-    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${kindNote}${certNote}` }, enteredBy);
+    const by = r.history ? c.created_by : enteredBy;
+    const doc = pdf ? docs.stage({ pilotId: r.pilot_id!, sectionId: item.section_id, filename: safeName(`${item.name} - AeroStudies certificate.pdf`), data: pdf, uploadedBy: by }) : null;
+    const rec = createRecord(db, key, { pilotId: r.pilot_id!, itemId: r.item_id!, completedOn, documentId: doc?.id ?? null, backfill: !!r.history, note: `From AeroStudies: ${r.course ?? r.module_id}, finished ${when}.${r.history ? '' : kindNote}${certNote}` }, by);
     db.prepare("UPDATE records SET source = 'aerostudies' WHERE id = ?").run(rec.id);
     db.prepare('INSERT OR REPLACE INTO lms_record_courses (record_id, module_id) VALUES (?,?)').run(rec.id, r.module_id);
+    if (r.history) {
+      // An older course that no longer counts: straight into the item's history (never the queue, never the current
+      // record), with the day it was done and the day it ran out.
+      db.prepare("UPDATE records SET status = 'superseded', decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?")
+        .run(c.created_by, nowIso(), `Filed as history from AeroStudies: finished before AeroStudies was connected, and ${r.history}.`, rec.id);
+      return { recordId: rec.id, documentId: doc?.id ?? null, status: 'superseded', completedOn, note: `Filed as history (${r.history})${rec.expiresOn ? `, valid to ${fmt(rec.expiresOn)}` : ', no expiry'}.${certNote}` };
+    }
     let status = 'pending';
     if (approve) status = decideRecord(db, rec.id, enteredBy, true, 'Filed from AeroStudies: the course was finished there and the certificate is attached', { imported: true }).status;
     const note = `${status === 'pending' ? 'In the approval queue' : status === 'superseded' ? 'Filed as history (a newer record is on file)' : 'Filed'}${rec.expiresOn ? `, expires ${fmt(rec.expiresOn)}` : ', no expiry'}.${wrong ? ' Check: the pilot needed the first course, and this is a later one.' : ''}${certNote}`;

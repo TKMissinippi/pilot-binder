@@ -110,25 +110,7 @@ describe('AeroStudies connection', () => {
     expect(aero.calls.filter((c) => c.startsWith('listCompletions')).at(-1)).toBe('listCompletions since 2026-11-26');
   });
 
-  it('leaves out courses finished long before AeroStudies was connected, until an admin puts one back', async () => {
-    const { t, aero, pilot, item, admin } = await setup();
-    aero.courses = [{ id: '501', name: 'DG' }];
-    const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
-    const recent = new Date(Date.now() - 5 * 86_400_000).toISOString();
-    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: old });
-    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: recent });
-    await connect(admin, { recent: true });
-    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
-    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
-    const page = (await admin.get('/api/integrations/aerostudies')).body;
-    const skipped = page.completions.find((x: any) => x.state === 'skipped');
-    expect(skipped.note).toMatch(/30 days before/);
-    expect((await admin.post(`/api/integrations/aerostudies/completions/${skipped.id}/skip`, { skip: false })).status).toBe(200);
-    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND item_id = ?').get(pilot.pid, item)).toEqual({ n: 2 });
-  });
-
-  it('still files an older course that is still current, but not one that has expired or has something newer', async () => {
+  it('files older courses too: current ones as usual, expired or outdated ones as history with both dates', async () => {
     const { t, aero, pilot, other, item, admin } = await setup();
     aero.courses = [{ id: '501', name: 'DG' }];
     const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
@@ -136,20 +118,47 @@ describe('AeroStudies connection', () => {
     done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: daysAgo(500) }); // older than that one
     done(aero, { user: '88', email: 'bob@x.ca', module: '501', at: daysAgo(1200) }); // expired
     await connect(admin, { recent: true });
-    // Before the course is matched to an item, they wait as left out, and are looked at again once it is.
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(0); // the course is not matched yet
+    await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(3);
+    const ann = t.db.prepare('SELECT completed_on, expires_on, status, decision_note FROM records WHERE pilot_id = ? AND item_id = ? ORDER BY completed_on').all(pilot.pid, item) as any[];
+    expect(ann.map((r) => r.status)).toEqual(['superseded', 'approved']);
+    expect(ann[0].decision_note).toMatch(/newer course from AeroStudies/);
+    expect(ann[0].expires_on).toBeTruthy();
+    const bob = t.db.prepare('SELECT completed_on, expires_on, status, decision_note FROM records WHERE pilot_id = ?').all(other.pid) as any[];
+    expect(bob).toHaveLength(1);
+    expect(bob[0]).toMatchObject({ status: 'superseded' });
+    expect(bob[0].expires_on < bob[0].completed_on.replace(/^\d{4}/, (y: string) => String(+y + 3))).toBe(true);
+    expect(bob[0].decision_note).toMatch(/expired/);
+    // Nothing is left waiting, and the next sync changes nothing.
+    expect(t.db.prepare("SELECT COUNT(*) n FROM lms_completions WHERE state <> 'filed'").get()).toEqual({ n: 0 });
     expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(0);
+  });
+
+  it('never puts an older expired course in the approval queue, and keeps courses AeroStudies no longer lists', async () => {
+    const { t, aero, pilot, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    aero.completions.push({ key: 't:old', lmsUserId: '77', email: 'ann@x.ca', name: 'Ann', moduleId: '420', moduleName: 'DG 2022 (retired)', percent: 100, completedAt: daysAgo(1100) });
+    await connect(admin, { queue: true, recent: true });
+    await admin.post('/api/integrations/aerostudies/sync');
+    const course = (await admin.get('/api/integrations/aerostudies')).body.courses.find((k: any) => k.module_id === '420');
+    expect(course).toMatchObject({ name: 'DG 2022 (retired)', active: 0 });
+    expect((await admin.put('/api/integrations/aerostudies/courses/420', { itemId: item })).status).toBe(200);
+    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
+    expect(t.db.prepare('SELECT status FROM records WHERE pilot_id = ? AND item_id = ?').all(pilot.pid, item)).toEqual([{ status: 'superseded' }]);
+  });
+
+  it('files courses an earlier version left out for their age', async () => {
+    const { t, aero, pilot, item, admin } = await setup();
+    aero.courses = [{ id: '501', name: 'DG' }];
+    done(aero, { user: '77', email: 'ann@x.ca', module: '501', at: new Date(Date.now() - 200 * 86_400_000).toISOString() });
+    await connect(admin, { recent: true });
+    await admin.post('/api/integrations/aerostudies/sync');
+    t.db.prepare("UPDATE lms_completions SET state = 'skipped', note = 'Finished more than 30 days before AeroStudies was connected, so left out. Put it back to file it.'").run();
     await admin.put('/api/integrations/aerostudies/courses/501', { itemId: item });
     expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(1);
-    const ann = t.db.prepare('SELECT completed_on, status FROM records WHERE pilot_id = ? AND item_id = ?').all(pilot.pid, item) as any[];
-    expect(ann).toHaveLength(1); // the newer of Ann's two (the binder's day, in its own time zone)
-    expect(ann[0].status).toBe('approved');
-    expect(ann[0].completed_on > daysAgo(450).slice(0, 10)).toBe(true);
-    expect(t.db.prepare('SELECT COUNT(*) n FROM records WHERE pilot_id = ?').get(other.pid)).toEqual({ n: 0 });
-    const notes = (t.db.prepare("SELECT note FROM lms_completions WHERE state = 'skipped' ORDER BY completed_at").all() as any[]).map((r) => r.note);
-    expect(notes[0]).toMatch(/expired/);
-    expect(notes[1]).toMatch(/something newer/);
-    // Nothing changes on the next sync.
-    expect((await admin.post('/api/integrations/aerostudies/sync')).body.filed).toBe(0);
+    expect(t.db.prepare('SELECT status FROM records WHERE pilot_id = ? AND item_id = ?').all(pilot.pid, item)).toEqual([{ status: 'approved' }]);
   });
 
   it('reads nobody\'s training until an admin matches a person whose e-mail matches no pilot', async () => {
