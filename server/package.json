@@ -28,20 +28,20 @@
     "find-sharepoint": "node dist/scripts/find-sharepoint.js"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.2.1",
-    "@fastify/multipart": "^10.1.9",
+    "@fastify/multipart": "^10.1.10",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
-    "argon2": "^0.45.2",
+    "argon2": "^0.45.3",
     "better-sqlite3": "^13.2.0",
     "exceljs": "^4.4.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "jsqr": "1.4.0",
     "jszip": "^3.10.2",
-    "nodemailer": "^10.6.3",
+    "nodemailer": "^10.6.7",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
@@ -51,13 +51,13 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
     "@types/web-push": "^3.6.4",
     "@vitest/coverage-v8": "^5.1.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
