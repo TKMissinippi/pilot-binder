@@ -13,7 +13,7 @@ const PILOT: TourStep[] = [
   { title: 'After you send', target: '[data-tour=waiting]', text: 'What you sent is counted here as waiting until the office approves it. If it is sent back, a red note on this screen tells you why, with a button to send it again.' },
   { title: 'Something to read', target: '[data-tour=status]', text: 'When a memo or manual needs your signature it shows on this screen, and this tab carries a number.' },
   { title: 'Reminders', target: '[data-tour=alerts]', text: 'PTR reminds you before something runs out, and tells you when the office has answered.' },
-  { title: 'My info', target: '[data-tour=me]', text: 'Your details, and the way to the staff portal: the crew schedule, memos and manuals.' },
+  { title: 'My info', target: '[data-tour=me]', text: 'Your details, the crew schedule, and the company\'s memos and manuals.' },
 ];
 
 const OFFICE: TourStep[] = [
@@ -27,7 +27,7 @@ const OFFICE: TourStep[] = [
   { title: 'Reports', target: '[data-tour="/reports"]', text: 'Expiry reports to plan training ahead, and Crew currency: who is legal to fly today.' },
   { title: 'Online courses', target: '[data-tour="/courses"]', text: 'AeroStudies courses: assign them, and see who is late.' },
   { title: 'Required reading', target: '[data-tour="/reading"]', text: 'What people must read and sign, and who has not signed yet.' },
-  { title: 'Staff portal', target: '[data-tour="/staff-portal"]', text: 'The crew schedule, and memos and manuals with nothing to sign. They are not training records, so they have their own page.' },
+  { title: 'Crew schedule', target: '[data-tour="/rotations"]', text: 'The month\'s schedule: build it, publish it, and book the rotation flights.' },
   { title: 'Admin tools', target: '[data-tour="/admin-tools"]', text: 'Setting PTR up: users and what each may do, what each job requires, reminders, getting paper records in, backups and updates.' },
   { title: 'Your own binder', target: '[data-tour=own-binder]', text: 'You have a training record of your own too. This opens it, the same way the pilots see theirs.' },
   { title: 'That is it', text: 'That is all there is to it. Pick any screen from the menu to get started.' },

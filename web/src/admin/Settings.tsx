@@ -222,13 +222,13 @@ function NumberField({ text, label, unit, value, min, max, onSave }: { text: Rea
     </label>
   );
 }
-/** Where the staff portal on the company website is. PTR's Staff portal page and the phone app link to it. */
+/** Where the staff portal on the company website is. PTR's menu and the phone app link back to it. */
 function PortalAddress({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
   return (
     <form className="col" onSubmit={(e) => { e.preventDefault(); onSave(v.trim()); }}>
       <label className="field"><span>Web address</span><input type="url" value={v} placeholder="https://missinippiair.ca/portal" onChange={(e) => setV(e.target.value)} />
-        <span className="hint">People reach it from PTR's Staff portal page and from My info on the phone. Leave it empty until the portal is online.</span></label>
+        <span className="hint">People sign in there and pick PTR. With the address here, PTR's menu and My info on the phone have a link back to it.</span></label>
       <div><button className="btn primary" disabled={v.trim() === value}>Save</button></div>
     </form>
   );

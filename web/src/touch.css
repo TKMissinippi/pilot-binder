@@ -10,7 +10,7 @@
 button, a, summary, [role=button], input[type=checkbox] { -webkit-tap-highlight-color: transparent; }
 
 /* What a press lights up: --px and --py are where it was pressed (touch.ts). */
-:where(.btn, .chip, .kpi, .tool-row, .portal-row, .set-nav button, .nav button, .tabs button, .tabs a, .seg button, .list-row, .icon-btn, .sent-tile, .dl-tile) { position: relative; }
+:where(.btn, .chip, .kpi, .tool-row, .set-nav button, .nav button, .tabs button, .tabs a, .seg button, .list-row, .icon-btn, .sent-tile, .dl-tile) { position: relative; }
 :where(.btn, .chip, .kpi, .tool-row, .set-nav button, .nav button, .tabs button, .tabs a, .seg button, .list-row, .icon-btn, .sent-tile, .dl-tile):not(:disabled)::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .5s ease-out;
   background: radial-gradient(circle at var(--px, 50%) var(--py, 50%), currentColor 0, transparent 85%);

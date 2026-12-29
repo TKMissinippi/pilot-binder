@@ -1,5 +1,5 @@
-// The menu's Find box, the Dashboard's "When things run out" bars, and the staff portal page: the crew schedule and
-// memos with nothing to sign are reached there, not from the menu.
+// The menu's Find box, the Dashboard's "When things run out" bars, and the link back to the staff portal
+// on the company website, once its address is set.
 import { expect, test } from '@playwright/test';
 import { ADMIN, CHIEF, TC, pageAs, pilotEmail, signIn } from '../lib';
 
@@ -47,7 +47,7 @@ test('Dashboard: picking a bar lists what runs out then, and the list goes back 
   expect(errors).toEqual([]);
 });
 
-test('the staff portal page holds the schedule and memos, and links to the portal once its address is set', async ({ browser }) => {
+test('the menu and the phone link back to the staff portal only once its address is set', async ({ browser }) => {
   const admin = await signIn(ADMIN);
   // Only a secure web address, and only an admin sets it.
   expect((await admin.call('PATCH', '/settings', { staffPortalUrl: 'javascript:alert(1)' })).status).toBe(400);
@@ -55,23 +55,21 @@ test('the staff portal page holds the schedule and memos, and links to the porta
   expect((await (await signIn(CHIEF)).call('PATCH', '/settings', { staffPortalUrl: 'https://portal.example/' })).status).toBe(403);
 
   const { page, errors } = await pageAs(browser, ADMIN);
-  await page.goto('/staff-portal');
-  await page.getByRole('button', { name: /^Memos and manuals/ }).click();
-  await expect(page.getByRole('heading', { name: 'Memos and manuals' })).toBeVisible();
-  await page.getByRole('button', { name: '‹ Staff portal' }).click();
-  await page.getByRole('button', { name: "Add the portal's address" }).click();
+  await page.goto('/settings/portal');
+  await expect(page.getByRole('heading', { name: 'Staff portal' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Back to the staff portal/ })).toHaveCount(0);
   await page.getByLabel('Web address').fill('https://portal.example/staff');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect.poll(async () => (await admin.get('/me')).settings.staffPortalUrl).toBe('https://portal.example/staff');
-  await page.goto('/staff-portal');
-  await expect(page.getByRole('link', { name: /Open the staff portal/ })).toHaveAttribute('href', 'https://portal.example/staff');
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /Back to the staff portal/ })).toHaveAttribute('href', 'https://portal.example/staff');
   expect(errors).toEqual([]);
 
-  // On the phone: under My info, with the way back.
+  // On the phone: under My info.
   const p = await pageAs(browser, pilotEmail(6));
   await p.page.setViewportSize({ width: 390, height: 844 });
   await p.page.goto('/pilot/me');
-  await expect(p.page.getByRole('link', { name: /Open the staff portal/ })).toHaveAttribute('href', 'https://portal.example/staff');
+  await expect(p.page.getByRole('link', { name: /Back to the staff portal/ })).toHaveAttribute('href', 'https://portal.example/staff');
   await p.page.getByRole('button', { name: /Memos and manuals/ }).or(p.page.getByRole('link', { name: /Memos and manuals/ })).click();
   await expect(p.page.getByRole('heading', { name: 'Memos and manuals' })).toBeVisible();
   expect(p.errors).toEqual([]);

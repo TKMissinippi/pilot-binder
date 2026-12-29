@@ -68,7 +68,7 @@ test('a new admin gets the tour by itself the first time, covering their whole m
   await expect(async () => pointsAt(page, page.locator('[data-tour="/"]'))).toPass();
   await page.getByRole('button', { name: 'Back' }).click();
   const titles = await walk(page);
-  expect(titles).toEqual(['Welcome to PTR', 'Dashboard', 'Binders', 'Approvals', 'Check forms', 'Calendar', 'Reports', 'Online courses', 'Required reading', 'Staff portal', 'Admin tools', 'That is it']);
+  expect(titles).toEqual(['Welcome to PTR', 'Dashboard', 'Binders', 'Approvals', 'Check forms', 'Calendar', 'Reports', 'Online courses', 'Required reading', 'Crew schedule', 'Admin tools', 'That is it']);
   // No link to play it again, anywhere.
   await expect(page.getByRole('button', { name: 'Show me around' })).toHaveCount(0);
   await page.reload();
@@ -106,14 +106,14 @@ test('a new training captain and chief pilot get only their own screens; an audi
   await expect(tc.page.getByTestId('tour')).toContainText('your aircraft');
   await tc.page.getByRole('button', { name: 'Back' }).click();
   const tcTitles = await walk(tc.page);
-  for (const t of ['Dashboard', 'Binders', 'Approvals', 'Check forms', 'Reports', 'Staff portal']) expect(tcTitles).toContain(t);
-  for (const t of ['Online courses', 'Admin tools', 'Required reading']) expect(tcTitles).not.toContain(t);
+  for (const t of ['Dashboard', 'Binders', 'Approvals', 'Check forms', 'Reports']) expect(tcTitles).toContain(t);
+  for (const t of ['Online courses', 'Admin tools', 'Required reading', 'Crew schedule']) expect(tcTitles).not.toContain(t);
 
   const chief = await asNew(browser, await newPerson({ role: 'chief_pilot' }));
   await chief.page.goto('/');
   await expect(chief.page.getByTestId('tour')).toContainText('Welcome to PTR');
   const chiefTitles = await walk(chief.page);
-  for (const t of ['Required reading', 'Staff portal']) expect(chiefTitles).toContain(t);
+  for (const t of ['Required reading', 'Crew schedule']) expect(chiefTitles).toContain(t);
   for (const t of ['Online courses', 'Admin tools']) expect(chiefTitles).not.toContain(t);
 
   const a = await pageAs(browser, AUDITOR, undefined, { tour: true });

@@ -41,7 +41,7 @@ function audienceText(a: Audience, tags: TagInfo[] | null, depts?: DeptInfo[] | 
   return a.tags.map((id) => tags?.find((t) => t.id === id)?.name ?? '…');
 }
 
-/** `library`: the reference side (Memos and manuals, opened from the staff portal): nothing to sign, so not a training
+/** `library`: the reference side (Memos and manuals, under Company in the menu): nothing to sign, so not a training
  *  record. Without it: Required reading, what people must read and sign, which is one. */
 export function ReadingPage({ me, path, library = false }: { me: Me; path: string; library?: boolean }) {
   const canManage = me.roles.includes('admin') || me.roles.includes('chief_pilot');

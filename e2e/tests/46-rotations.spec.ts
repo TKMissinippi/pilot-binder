@@ -377,8 +377,7 @@ test('add the schedule\'s people to PTR as pilots: a name and a position only', 
 test('who sees it: the chief pilot has the crew schedule, a training captain does not, a pilot sees only the published schedule', async ({ browser }) => {
   const { page, api } = await pageAs(browser, CHIEF);
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Staff portal' }).click();
-  await page.getByRole('button', { name: /^Crew schedule/ }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Crew schedule' }).click();
   await expect(page.getByRole('heading', { name: 'Crew schedule' })).toBeVisible();
   expect((await api.call('GET', '/rotations')).status).toBe(200);
   expect((await (await signIn(TC)).call('GET', '/rotations')).status).toBe(403);

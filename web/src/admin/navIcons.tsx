@@ -9,7 +9,6 @@ const D: Record<string, string> = {
   '/reports': 'M4 20h16M7 16v-5M12 16V5M17 16V9',
   '/calendar': 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1M4 10h16M8 3v4M16 3v4',
   '/courses': 'M4 5h16v11H4zM9 20h6M12 16v4M10.5 8.2v4.6l4-2.3z',
-  '/staff-portal': 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   '/admin-tools': 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4M9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4',
   '/go-live': 'M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9',
 };

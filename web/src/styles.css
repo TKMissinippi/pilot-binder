@@ -1484,8 +1484,8 @@ ul.rot-steps { list-style: none; padding: 0; }
 .shelf-head { font-size: 13px; font-weight: 600; margin: 14px 8px 4px; color: #474E68; text-transform: none; }
 .shelf-head .muted { font-weight: 400; }
 
-/* Staff portal page and the menu's icons on it. */
-.tool-row.portal-row { grid-template-columns: 36px minmax(0, 1fr) 16px; min-height: 76px; } .tool-list > .portal-row:first-child { border-top: 0; } .portal-row .nav-icon { color: var(--accent); }
+/* The way back to the company's staff portal, once its address is set. */
+.nav-portal { padding: 10px 10px 0; border-top: 1px solid var(--line); color: var(--link); font-size: 14px; font-weight: 500; text-decoration: none; } .nav-portal:hover { text-decoration: underline; }
 /* Binders: what narrows the list down its left side, the people beside it. On a tablet or phone it goes on top. */
 @media (min-width: 1100px) {
   .binders { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 24px; align-items: start; }

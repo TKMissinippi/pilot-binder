@@ -40,7 +40,6 @@ import { Notices } from './Notices';
 import { ReadingPage, MyReading } from './Reading';
 import { Rotations } from './Rotations';
 import { Calendar } from './Calendar';
-import { StaffPortal } from './StaffPortal';
 import { NavIcon } from './navIcons';
 import { FindBox } from './FindBox';
 import { Sent, needsYou, type SentEntry } from './Sent';
@@ -52,12 +51,13 @@ import { DraftBanner, OfflineForms, OutboxBanner } from '../offline/OfflineForms
 // page, and its menu entry (Admin tools) and permissions work like any other screen.
 export const GROUPS = ['People and access', 'Training', 'Getting records in', 'System'] as const;
 type Group = (typeof GROUPS)[number];
-// Screens that are not training records (the crew schedule, memos and manuals) are staff portal material: they are
-// opened from the company's staff portal, or from the Staff portal page here, and are not in the menu.
+// The staff portal is on the company website: people sign in there and pick PTR. The crew schedule, and memos and
+// manuals with nothing to sign, are not training records: they have their own heading, apart from the records, and the
+// portal's tiles can open them directly (/rotations, /documents, /pilot/schedule).
 // A screen with a hub is not in the menu itself: it is a tab of that menu entry (Approvals, Check forms, Reports).
 type Hub = '/approvals' | '/signing' | '/reports';
-type Day = 'Today' | 'Records' | 'Training';
-interface Screen { path: string; label: string; roles: string[]; day?: Day; group?: Group; hub?: Hub; tab?: string; portal?: boolean }
+type Day = 'Today' | 'Records' | 'Training' | 'Company';
+interface Screen { path: string; label: string; roles: string[]; day?: Day; group?: Group; hub?: Hub; tab?: string }
 const ADMIN = ['admin'];
 const OFFICE = ['admin', 'chief_pilot', 'training_captain'], EVERY = [...OFFICE, 'auditor'];
 const ALL: Screen[] = [
@@ -76,8 +76,8 @@ const ALL: Screen[] = [
   { path: '/courses', label: 'Online courses', roles: ADMIN, day: 'Training' },
   // Shown in the menu only while something is waiting to be read and signed (see `mine` below).
   { path: '/my-reading', label: 'My reading', roles: OFFICE, day: 'Today' },
-  { path: '/rotations', label: 'Crew schedule', roles: ['admin', 'chief_pilot'], portal: true }, // and only if Access levels allows (me.can.rotations)
-  { path: '/documents', label: 'Memos and manuals', roles: ['admin', 'chief_pilot', 'auditor'], portal: true },
+  { path: '/rotations', label: 'Crew schedule', roles: ['admin', 'chief_pilot'], day: 'Company' }, // and only if Access levels allows (me.can.rotations)
+  { path: '/documents', label: 'Memos and manuals', roles: ['admin', 'chief_pilot', 'auditor'], day: 'Company' },
   { path: '/reminders', label: 'Reminders', roles: ADMIN, group: 'Training' },
   { path: '/users', label: 'Users and access', roles: ADMIN, group: 'People and access' },
   { path: '/access-levels', label: 'Access levels', roles: ADMIN, group: 'People and access' },
@@ -103,8 +103,7 @@ const ALL: Screen[] = [
   { path: '/health', label: 'Server health', roles: ADMIN, group: 'System' },
 ];
 const TOOLS_PATH = '/admin-tools';
-const PORTAL_PATH = '/staff-portal';
-const DAYS: Day[] = ['Today', 'Records', 'Training'];
+const DAYS: readonly Day[] = ['Today', 'Records', 'Training', 'Company'];
 
 
 const goHome = () => navigate('/');
@@ -122,13 +121,14 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const hubTabs = (h: Hub) => screens.filter((n) => n.hub === h);
   const nav: { path: string; label: string; hub?: Hub; day?: Day }[] = [];
   for (const n of screens) {
-    if (n.group || n.portal) continue;
+    if (n.group) continue;
     if (n.hub) { if (!nav.some((x) => x.hub === n.hub)) { const first = hubTabs(n.hub)[0]; nav.push({ path: first.path, label: HUB_LABEL[n.hub], hub: n.hub, day: n.day }); } continue; }
     if (n.path === '/my-reading' && !mine.toSign) continue;
     nav.push(n);
   }
-  // Screens with no heading (the chief pilot's go-live checklist) and the two doors out sit at the end.
-  nav.push({ path: PORTAL_PATH, label: 'Staff portal' });
+  // Someone who doesn't manage the company's memos and manuals still reads them.
+  if (me.role === 'training_captain' && !mine.toSign) nav.push({ path: '/my-reading', label: 'Memos and manuals', day: 'Company' });
+  // Screens with no heading (the chief pilot's go-live checklist) and Admin tools sit at the end.
   if (tools.length) nav.push({ path: TOOLS_PATH, label: 'Admin tools' });
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
@@ -164,7 +164,6 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const active = section === '/pilots' ? '/library' : section;
   const hub = screens.find((n) => n.path === active)?.hub;
   const isTool = tools.some((t) => t.path === active);
-  const isPortal = screens.some((n) => n.path === active && n.portal) || (active === '/my-reading' && !mine.toSign);
   const pilotMatch = path.match(/^\/pilots\/(\d+)(\/check)?$/);
 
   let page;
@@ -177,7 +176,6 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/approvals': page = <Approvals me={me} />; break;
     case '/reading': page = <ReadingPage me={me} path={path} key="required" />; break;
     case '/documents': page = <ReadingPage me={me} path={path} library key="library" />; break;
-    case PORTAL_PATH: page = <StaffPortal me={me} schedule={screens.some((n) => n.path === '/rotations')} library={screens.some((n) => n.path === '/documents')} />; break;
     case '/my-reading': page = <MyReading />; break;
     case '/notices': page = <Notices onRead={() => void countUnread()} />; break;
     case '/currency': page = <Currency />; break;
@@ -211,8 +209,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     case '/updates': page = <Updates />; break;
     default: page = <Dashboard me={me} />;
   }
-  const allowed = screens.some((n) => n.path === active) || active === PORTAL_PATH || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
-  const lit = isTool ? TOOLS_PATH : isPortal ? PORTAL_PATH : active;
+  const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
+  const lit = isTool ? TOOLS_PATH : active;
   const tabCount: Record<string, number> = { '/approvals': waiting, '/signing': toSign, '/sent': sentBack };
   const count: Record<string, { n: number; text?: string; late?: boolean; id?: string; title?: string }> = {
     '/approvals': { n: waiting + sentBack, id: 'approvals-count' },
@@ -245,12 +243,13 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
           </button>
         </div>
         <div className="nav-items" id="main-menu">
-          <FindBox screens={[...nav, ...screens.filter((n) => n.group || n.portal || (n.hub && n.path !== n.hub))]} onFinding={setFinding} />
+          <FindBox screens={[...nav, ...screens.filter((n) => n.group || (n.hub && n.path !== n.hub))]} onFinding={setFinding} />
           {!finding && DAYS.map((d) => {
             const list = nav.filter((n) => n.day === d);
             return list.length > 0 && <div key={d} className="nav-group" role="group" aria-label={d}><div className="nav-head" aria-hidden="true">{d}</div>{list.map(entry)}</div>;
           })}
-          {!finding && <div className="nav-group nav-more">{nav.filter((n) => !n.day).map(entry)}</div>}
+          {!finding && nav.some((n) => !n.day) && <div className="nav-group nav-more">{nav.filter((n) => !n.day).map(entry)}</div>}
+          {me.settings.staffPortalUrl && <a className="nav-portal" href={me.settings.staffPortalUrl}>‹ Back to the staff portal</a>}
           <button className="nav-signout" onClick={onSignOut}><span>Sign out</span></button>
         </div>
         <div className="foot" >
@@ -266,7 +265,6 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         <OutboxBanner me={me} />
         <DraftBanner userId={me.id} mode="online" />
         {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
-        {allowed && isPortal && <button className="btn link tools-back" onClick={() => navigate(PORTAL_PATH)}>‹ Staff portal</button>}
         {allowed && hub && hubTabs(hub).length > 1 && (
           <div className="tabs hub-tabs no-print" role="tablist" aria-label={HUB_LABEL[hub]}>
             {hubTabs(hub).map((t) => (
