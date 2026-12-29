@@ -40,7 +40,7 @@ export function Currency() {
           <thead><tr><th>Pilot</th><th>Today</th><th>Missing or expired</th><th>Next to expire</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.pilotId} className="click" onClick={() => navigate(`/pilots/${r.pilotId}`)}>
-              <td><button type="button" className="item-name" onClick={(e) => { e.stopPropagation(); navigate(`/pilots/${r.pilotId}`); }}>{r.name}</button><div className="small muted">{r.positions.join(', ') || 'No position'}</div></td>
+              <td><button type="button" className="rp-name" onClick={(e) => { e.stopPropagation(); navigate(`/pilots/${r.pilotId}`); }}>{r.name}</button><div className="small muted">{r.positions.join(', ') || 'No position'}</div></td>
               <td><span className={`badge ${isReady(r) ? 'b-current' : 'b-expired'}`}>{isReady(r) ? 'Ready' : 'Not ready'}</span></td>
               <td className={isReady(r) ? 'empty' : ''}>{r.blockers.map((b, i) => <div key={i} className="rp-why"><span>{b.item}</span><small>{WHY[b.status] ?? b.status}</small></div>)}</td>
               <td className={r.nextLapse ? '' : 'empty'}>{r.nextLapse && <><span className="rp-only-phone small muted">Next to expire: </span>{r.nextLapse.item}<div className="small muted">{fmt(r.nextLapse.on)}, {daysText(r.nextLapse.daysLeft)}</div></>}</td>

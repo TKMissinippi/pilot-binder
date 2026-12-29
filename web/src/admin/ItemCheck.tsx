@@ -83,7 +83,7 @@ export function ItemCheck() {
               <tbody>
                 {rows.map((x) => (
                   <tr key={x.pilotId}>
-                    <td className="who"><button className="item-name" onClick={() => navigate(`/pilots/${x.pilotId}`)}>{x.pilot}</button></td>
+                    <td className="who"><button className="rp-name" onClick={() => navigate(`/pilots/${x.pilotId}`)}>{x.pilot}</button></td>
                     {r.data!.items.map((i) => {
                       const c = x.cells[i.id];
                       if (c.standing === 'not_required') return <td key={i.id} className="small muted">Not required</td>;

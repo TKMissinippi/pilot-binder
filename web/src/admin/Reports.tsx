@@ -199,7 +199,7 @@ function Group({ g, by }: { g: Entry[]; by: View }) {
   return (
     <section className="rp-group" data-testid={`plan-${by}`}>
       <div className="rp-group-head">
-        <h3>{by === 'person' ? <button type="button" className="item-name" onClick={() => navigate(`/pilots/${head.pilotId}`)}>{title}</button> : title}</h3>
+        <h3>{by === 'person' ? <button type="button" className="rp-name" onClick={() => navigate(`/pilots/${head.pilotId}`)}>{title}</button> : title}</h3>
         <span className="small muted">{by === 'training' ? head.section : plural(g.length, 'item')}</span>
       </div>
       <ul>
