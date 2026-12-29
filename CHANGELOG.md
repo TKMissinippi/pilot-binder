@@ -63,6 +63,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **The crew schedule, and memos and manuals with nothing to sign, are apart from the training records (Taiyo, 28 December).** They have their own heading, **Company**, in the menu, and are under My info on the phone. The staff portal is on the website: people sign in there and pick PTR. Its tiles can also open these pages directly. They stay on the company server because they name staff. Anything people must read and sign is under **Required reading**, as audit evidence. Old links still work.
 - **A link back to the staff portal:** enter its web address in Admin settings, Staff portal, and PTR's menu and the phone app link back to it.
 
+- **The training calendar, redone inside (Taiyo, 28 December).**
+  - **Month:** training over several days is one bar across those days. Today's or the picked day's training sits beside the month, with what is coming up under it. Point at a day and press **+** to book on it.
+  - **Week:** press an empty hour to book it. A line shows the time now.
+  - **List** (was Coming up): by week, with the time, training, trainer and trainees in columns.
+  - **A booking** opens at once in a panel at the side, or from the bottom on a phone. Once the day has come, a tick beside each trainee's item enters the result, instead of a second list below.
+  - **Booking:** fits on one screen on a computer. Trainees and training items are found by typing in the box, the trainer is picked from a list, and the time is **All day** or **Set hours**.
+  - Only my training and Show cancelled moved under **Filter**. The how-to lines under the calendar are gone.
+
 - **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
   - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
   - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.

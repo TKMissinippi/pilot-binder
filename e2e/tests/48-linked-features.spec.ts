@@ -13,8 +13,8 @@ test('book from the dashboard, see it booked, and enter the result from the book
   // Book training from the line: the form opens with the pilot and the item in it.
   await page.goto(`/calendar?book=${line.pilotId}&item=${line.itemId}`);
   const form = page.getByTestId('cal-form');
-  await expect(form.locator('.picker').first()).toContainText(line.item);
-  await expect(form.locator('.picker').nth(1)).toContainText(line.pilot);
+  await expect(form.getByTestId('pick-items')).toContainText(line.item);
+  await expect(form.getByTestId('pick-trainees')).toContainText(line.pilot);
   await form.getByLabel('Name').fill(name);
   await form.locator('input[type=date]').first().fill(today(1));
   await form.getByTestId('cal-save').click();
@@ -39,15 +39,15 @@ test('book from the dashboard, see it booked, and enter the result from the book
   if (state === 'can') {
     await results.locator('input[type=checkbox]').check();
     await results.getByTestId('cal-results-enter').click();
-    await expect(page.locator('.flash.ok')).toContainText('1 record entered');
-    await expect(results).toContainText('Entered, waiting for approval');
+    await expect(page.locator('.flash.ok')).toContainText('1 record sent for approval');
+    await expect(results).toContainText('Waiting for approval');
     const queued = (await api.get('/approvals')).find((r: any) => r.pilot_id === line.pilotId && r.item_id === line.itemId && /^From the calendar: /.test(r.note ?? ''));
     expect(queued).toBeTruthy();
     // Tidy up: sent back, so later counts are as they were.
     await api.post(`/records/${queued.id}/decide`, { approve: false, note: 'Browser test' });
   } else {
     // Filed another way (a check form, or a certificate with its own date): the booking links to where.
-    await expect(results.getByRole('button')).toBeVisible();
+    await expect(results.getByRole('button', { name: /Sign check form|Add certificate/ })).toBeVisible();
   }
   await api.post(`/calendar/${past.event.id}/cancel`, {});
   expect(errors).toEqual([]);
