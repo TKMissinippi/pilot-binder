@@ -79,7 +79,7 @@ test('a phone submission is approved from the queue; sending back needs a note t
   await expect(phone.page.getByTestId('sent-detail')).toContainText('Not filed');
   // The status screen says so at the top, and the list groups what needs the pilot, what waits and what was approved.
   await phone.page.goto('/pilot/');
-  await expect(phone.page.getByTestId('sent-back-alert')).toContainText(`${b.name} was sent back`);
+  await expect(phone.page.getByTestId('sent-back-alert')).toContainText(b.name);
   await phone.page.goto('/pilot/sent');
   await expect(phone.page.getByTestId('sent-needs')).toContainText(b.name);
   await expect(phone.page.getByTestId('sent-approved')).toContainText(a.name);

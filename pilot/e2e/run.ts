@@ -138,29 +138,44 @@ await check('opening the app signed out goes to the sign-in page, and signing in
   await shot(page, '01-status');
 });
 
-await check('status screen shows the same items and dates as the server', async () => {
+await check('the Binder tab shows the same items and dates as the server', async () => {
   const binder = await (await page.request.get('/api/my/binder')).json();
   assert.ok(binder.items.length > 0, 'demo pilot has items');
-  const rows = page.locator('.list-row');
+  await page.getByRole('link', { name: 'Binder' }).click();
+  await page.getByTestId('binder').waitFor();
+  const rows = page.locator('.item-row');
   assert.equal(await rows.count(), binder.items.length);
   const soonest = binder.items.find((i: any) => i.expiresOn);
-  if (soonest) await page.getByText(soonest.name, { exact: true }).first().waitFor();
+  // Find: narrows to the item by name, and says so when nothing matches.
+  if (soonest) { await page.getByLabel('Find an item').fill(soonest.name); await page.getByText(soonest.name, { exact: true }).first().waitFor({ state: 'visible' }); }
+  await page.getByLabel('Find an item').fill('zzzz');
+  await page.getByText('No item by that name').waitFor();
+  await page.getByLabel('Find an item').fill('');
+  // A number on the status card opens the binder on just those.
+  await page.getByRole('link', { name: 'Status' }).click();
+  await page.locator('.hero-counts').getByRole('button', { name: /Missing/ }).click();
+  await page.waitForURL(/binder\?show=missing/);
+  assert.equal(await rows.count(), binder.items.filter((i: any) => i.status === 'missing').length, 'only the missing ones');
+  await noSidewaysScroll(page, 'binder');
+  await shot(page, '01b-binder-missing');
   assert.equal(await page.locator('a[href*="/documents/"], iframe, embed').count(), 0, 'no documents shown to pilots');
 });
 
 await check('item detail opens, explains the date and goes back', async () => {
-  await page.locator('.list-row:visible').first().click();
+  await page.locator('.item-row:visible').first().click();
   await page.waitForURL(/\/pilot\/item\/\d+/);
   await page.getByText('Renews', { exact: true }).waitFor();
   await shot(page, '02-item');
   await page.getByRole('button', { name: 'Back' }).click();
-  await page.waitForURL(`${base}/pilot/`);
+  await page.waitForURL(/binder\?show=missing/);
+  assert.equal(await page.getByRole('button', { name: /^Missing/ }).getAttribute('aria-pressed'), 'true', 'Back returns to the same list');
 });
 
-await check('"Current" starts folded; an office-filed item offers nothing to send', async () => {
-  const current = page.locator('details.group', { hasText: 'Current' }).last();
+await check('binder sections start folded; an office-filed item offers nothing to send', async () => {
+  await page.goto('/pilot/binder');
+  const current = page.locator('details.sec').first();
   await current.waitFor();
-  assert.equal(await current.getAttribute('open'), null, 'Current group starts collapsed');
+  assert.equal(await current.getAttribute('open'), null, 'a section starts collapsed');
   await current.locator('summary').click();
   assert.notEqual(await current.getAttribute('open'), null, 'tapping opens it');
   await current.locator('summary').click();
@@ -224,7 +239,7 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
   await page.getByRole('button', { name: 'Use page' }).click();
   await page.getByText('2 pages').waitFor();
   await shot(page, '07-pages');
-  await page.getByRole('button', { name: 'Next: choose what this is' }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   // Only what the pilot sends is offered: no checks or training the office files.
   const offered = await page.getByTestId('item-select').locator('option').evaluateAll((os) => os.map((o) => Number((o as HTMLOptionElement).value)).filter(Boolean));
   const officeIds = binder.items.filter((i: any) => i.by === 'office').map((i: any) => i.itemId);
@@ -236,7 +251,7 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
   await page.getByTestId('preview-date').waitFor();
   await shot(page, '08-send');
   await page.getByRole('button', { name: 'Send for approval' }).click();
-  await page.getByRole('heading', { name: 'Sent. Waiting for approval.' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor({ timeout: 30_000 });
   await shot(page, '09-sent');
   // On the server: a pending record with a 2-page PDF in the document store.
   const rec = db.prepare("SELECT id, document_id, status FROM records WHERE pilot_id = ? AND item_id = ? ORDER BY id DESC LIMIT 1").get(pilot.pid, recurrentItem.itemId) as any;
@@ -250,8 +265,8 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
 });
 
 await check('the sent item shows as waiting for approval, and the admin approval queue has it', async () => {
-  await page.getByRole('button', { name: 'Back to my status' }).click();
-  await page.getByText('sent, waiting for approval').first().waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByTestId('sent-summary').locator('[data-result=waiting]').first().waitFor();
   const queue = db.prepare("SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND status = 'pending'").get(pilot.pid) as { n: number };
   assert.ok(queue.n >= 1);
 });
@@ -263,8 +278,8 @@ await check('an unsent scan survives closing the app, and is offered again', asy
   await page.getByText('1 page', { exact: true }).waitFor();
   await page.waitForTimeout(300); // saved in the background
   await page.goto('/pilot/');
-  await page.getByText('You have a scan that was not sent yet').click();
-  await page.getByText('saved on this phone and have not been sent yet').waitFor();
+  await page.getByTestId('unsent').click();
+  await page.getByText('Not sent yet. Saved on this phone.').waitFor();
   await page.getByText('1 page', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Remove page 1' }).click(); // leave nothing behind for the next checks
   await page.waitForTimeout(300);
@@ -275,7 +290,7 @@ await check('a rejected document shows the reason and a way to send it again', a
   const admin = db.prepare("SELECT id FROM users WHERE email = 'admin@demo.local'").get() as { id: number };
   db.prepare("UPDATE records SET status = 'rejected', decided_by = ?, decided_at = ?, decision_note = 'Page 2 is blurry, please rescan' WHERE id = ?").run(admin.id, nowIso(), rec.id);
   await page.goto('/pilot/');
-  // Said at the top of the status screen; one tap opens the result with the reviewer's reason and what to do.
+  // Said at the top of the To do list; one tap opens the result with the reviewer's reason and what to do.
   await page.getByTestId('sent-back-alert').click();
   await page.waitForURL(new RegExp(`/pilot/sent/r${rec.id}$`));
   await page.getByTestId('sent-result').getByText('Sent back').waitFor();
@@ -288,7 +303,7 @@ await check('a rejected document shows the reason and a way to send it again', a
   await noSidewaysScroll(page, 'sent list');
   await shot(page, '11c-sent-list');
   await page.getByTestId('sent-needs').locator('.list-row').first().click();
-  await page.getByRole('button', { name: 'Scan and send it again' }).click();
+  await page.getByRole('button', { name: 'Scan and send again' }).click();
   await page.waitForURL(/\/pilot\/scan\?item=\d+/);
 });
 
@@ -298,13 +313,13 @@ await check('with no signal, the app still opens and shows the last dates it saw
   await page.waitForTimeout(1500); // service worker caches the app files
   await ctxA.setOffline(true);
   await page.reload();
-  await page.getByText(/No connection\. Showing your dates as of/).waitFor({ timeout: 10_000 });
+  await page.getByText(/Offline\. Dates from/).waitFor({ timeout: 10_000 });
   assert.ok(await page.locator('.brand img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), 'logo shows offline');
   await shot(page, '12-offline');
   await ctxA.setOffline(false);
   await page.reload();
   await page.getByTestId('overall').waitFor();
-  assert.equal(await page.getByText(/No connection/).count(), 0);
+  assert.equal(await page.getByText(/Offline\./).count(), 0);
 });
 
 await check('a PDF file can be sent instead of scanning', async () => {
@@ -321,7 +336,7 @@ await check('a PDF file can be sent instead of scanning', async () => {
   // The red message goes away once the date is entered.
   assert.equal(await page.getByText('Enter the date completed shown on the document.').count(), 0, 'missing-date message cleared');
   await page.getByRole('button', { name: 'Send for approval' }).click();
-  await page.getByRole('heading', { name: 'Sent. Waiting for approval.' }).waitFor();
+  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();
 });
 
 await check('"Scan another document" starts with nothing chosen, so the next one is not sent as the same item', async () => {
@@ -363,12 +378,12 @@ await check('reminders: unread badge, open one, mark all read', async () => {
   add.run(pilot.uid, 'Medical expires in 30 days', 'Your medical expires on Jan 3, 2027. Book your exam.', `e2e-1-${Date.now()}`, nowIso());
   add.run(pilot.uid, 'PPC due in 60 days', 'Your PPC expires on Feb 2, 2027.', `e2e-2-${Date.now()}`, nowIso());
   await page.goto('/pilot/');
-  await page.locator('.tab-badge').waitFor();
+  await page.locator('[data-tour=alerts] .tab-badge').waitFor();
   await page.getByRole('link', { name: /Reminders/ }).click();
   await page.getByText('Medical expires in 30 days').click();
   await page.getByRole('button', { name: 'Mark all read' }).click();
   await page.waitForFunction(() => !document.querySelector('.notices li.unread'));
-  await page.waitForFunction(() => !document.querySelector('.tab-badge'));
+  await page.waitForFunction(() => !document.querySelector('[data-tour=alerts] .tab-badge'));
   await page.getByTestId('push-state').waitFor();
   await shot(page, '11-reminders');
 });
@@ -623,7 +638,9 @@ await check('iPad mini portrait: side navigation, wide readable screens, nothing
   assert.ok(main.width > 560, `content uses the width (${main.width}px)`);
   await noSidewaysScroll(t, 'status');
   await shot(t, 'ipad-01-status-portrait');
-  await t.locator('.list-row:not([data-result]):not(.more)').first().click();
+  await t.getByRole('link', { name: 'Binder' }).click();
+  await t.locator('details.sec > summary').first().click();
+  await t.locator('.item-row:visible').first().click();
   await t.getByText('Renews', { exact: true }).waitFor();
   await noSidewaysScroll(t, 'item');
   await shot(t, 'ipad-02-item-portrait');
@@ -641,10 +658,12 @@ await check('iPad mini landscape: the list and the chosen item side by side, and
   await t.setViewportSize({ width: 1133, height: 744 });
   await t.goto('/pilot/');
   await t.getByTestId('overall').waitFor();
-  // Nothing chosen yet: the list has the whole width, with no empty half.
-  await t.locator('.split.solo').waitFor();
-  assert.equal(await t.locator('.split-detail').isVisible(), false);
-  const first = t.locator('.list-row:not([data-result]):not(.more)').first();
+  // Status uses the whole width; the binder is a list with the chosen item beside it.
+  assert.equal(await t.locator('.split').count(), 0);
+  await t.getByRole('link', { name: 'Binder' }).click();
+  await t.locator('.split-empty').waitFor();
+  await t.locator('details.sec > summary').first().click();
+  const first = t.locator('.item-row:visible').first();
   const name = (await first.locator('.row-title').textContent())!;
   await first.click();
   await t.waitForURL(/\/pilot\/item\/\d+/);
@@ -726,7 +745,7 @@ async function tabsFit(p: Page, where: string) {
     };
   })()`) as { vh: number; nav: Box; tabs: { label: string; icon: Box; text: Box; svg: boolean }[] };
   assert.ok(r.nav.bottom <= r.vh + 0.5, `${where}: bar ends inside the drawn screen (${r.nav.bottom} > ${r.vh})`);
-  assert.equal(r.tabs.length, 4, `${where}: four tabs`);
+  assert.equal(r.tabs.length, 5, `${where}: five tabs`);
   for (const t of r.tabs) {
     assert.ok(t.svg, `${where}: ${t.label} icon is drawn, not a text symbol that iOS turns into an emoji`);
     for (const [what, b] of [['icon', t.icon], ['label', t.text]] as const) {

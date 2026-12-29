@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
+  - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
+  - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
+  - **An item:** how much of its time is left as a bar, then the facts. *Scan and send* stays at the bottom of the screen.
+  - **Scan:** the camera first, with what is needed from you below it. Likely documents are one tap when saying what was scanned.
+  - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
+  - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
+  - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
