@@ -133,7 +133,7 @@ function Combo({ label, options, value, onChange, find, testId, text, onText, au
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const picked = value.map((id) => options.find((o) => o.id === id)).filter(Boolean) as Choice[];
   const list = free && !words.length ? [] : options.filter((o) => !value.includes(o.id) && words.every((w) => `${o.name} ${o.sub ?? ''}`.toLowerCase().includes(w))).slice(0, free ? 5 : 80);
-  const add = (o: Choice) => { onChange([...value, o.id]); (onText ?? setTyped)(''); setAt(-1); input.current?.focus(); };
+  const add = (o: Choice) => { onChange([...value, o.id]); (onText ?? setTyped)(''); setAt(-1); input.current?.focus(); setOpen(false); };
   const keys = (e: ReactKeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setAt((x) => Math.max(-1, Math.min(list.length - 1, x + (e.key === 'ArrowDown' ? 1 : -1)))); }
     else if (e.key === 'Enter') { e.preventDefault(); const o = list[at] ?? (!free && words.length ? list[0] : undefined); if (o) add(o); else onEnter?.(); }
