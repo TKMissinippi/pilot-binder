@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports redone inside (Taiyo, 28 December).** Expiry reports, Crew currency and Check items.
+  - **Expiry reports:** the filters are one short bar at the top (All or Practical training, 30/60/90 days, People, Sections, Training), so the list starts on the first screen. One list replaces the cards, by training, person or month, with the days left in colour. **Preview** shows the printed report before it is downloaded. Back from a binder returns to the same choices.
+  - **Convert Skyline report** has its own window: pick or drop the file, choose the period and the training, download the PDF.
+  - **Crew currency:** people who are not ready come first, with each missing or expired item on its own line. Filter by fleet, ready or not ready, and print the list.
+  - **Check items:** the names stay in view while the items scroll sideways, and each group shows its count.
+  - Spreadsheets now open in Excel with accented names spelled correctly.
+
 - **Approvals and back-scan rebuilt inside (Taiyo, 28 December).**
   - **Approvals:** the queue is grouped by person, with a mark on anything whose date does not match its document or has no document. The record opens beside its document, with the dates to check next to it. Approve and Send back stay in view, and the next record opens by itself. On a phone the list and the record each get the whole screen.
   - **What the document says** is shown under each date: the same, or the date it shows instead.
