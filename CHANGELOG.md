@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Dashboard, Notifications and Reminders: faults found by using every screen (29 December).**
+  - **Dashboard:** pressing Back from an item returns to the list as it was left. On a phone, pressing a count or a bar goes to its list, which was off the screen. A backup that failed counted as two items for IT.
+  - **Notifications:** an item picked by two reminders is one line, not two. A morning with many expiry reminders no longer pushes older approvals and sent back notices out of the inbox. Pressing Back returns to Expiry reminders. A message the office wrote itself is now shown.
+  - **Reminders, Today:** the counts by email and in the app are what each person was sent that day. Before, both were added together under email, and reminders from earlier days were counted again.
+  - **Reminders, changing one:** the days box can be cleared and typed in. A reminder for new items starts with its own message, not one about an expiry date. The browser's Back button returns to the list. A switch that could not be saved goes back.
+  - **Sent emails:** on a phone, pressing an email goes to it. The beta no longer says emails were sent when they stayed in its outbox. *Try again* counts the last 7 days, which is what it sends.
+  - The drop-down lists are easier to press on an iPad.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
