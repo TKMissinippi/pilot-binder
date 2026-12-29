@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Approvals and back-scan rebuilt inside (Taiyo, 28 December).**
+  - **Approvals:** the queue is grouped by person, with a mark on anything whose date does not match its document or has no document. The record opens beside its document, with the dates to check next to it. Approve and Send back stay in view, and the next record opens by itself. On a phone the list and the record each get the whole screen.
+  - **What the document says** is shown under each date: the same, or the date it shows instead.
+  - **Documents show every page inside the screen,** on an iPad too.
+  - **Sent by you:** one list grouped by result, without the repeated boxes.
+  - **Back-scan:** drop the PDF on the page or choose it, and see how far the reading is. Each document's page is shown large enough to read beside what it will be filed as.
+  - **Questions before deleting or skipping** are PTR's own windows, not the browser's. Wording is shorter on every one of these screens.
 - **Dashboard, Notifications and Reminders laid out again (Taiyo, 28 December).**
   - **Dashboard:** what runs out is listed under its date, or under each person, with one button to book the training. "Essential only" leaves out the rest. Press a count to see what is behind it, and again to go back. The bars show how much of each week is essential. Down the side: what is waiting for you, how many pilots are ready to fly today, and the binders with the most left to do.
   - **To do is for everyone who approves,** not admins only: the chief pilot and training captains see their own numbers.
