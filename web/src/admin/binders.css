@@ -67,7 +67,7 @@
 .bd-id .avatar { width: 52px; height: 52px; border-radius: 26px; font-size: 18px; flex: none; }
 .bd-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .bd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; font-size: 14px; }
 .bd-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
-.bd-more::after { content: ''; width: 7px; height: 7px; margin: -4px 0 0 2px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+.bd-more::before { content: ''; order: 1; width: 7px; height: 7px; margin: -4px 0 0 2px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
 .bd-file { grid-column: 1 / -1; } .bd-file .progress { flex-direction: row-reverse; align-items: center; gap: 14px; } .bd-file .progress-bar { flex: 1; } .bd-file .progress-text { white-space: nowrap; }
 .todo-strip { grid-column: 1 / -1; list-style: none; margin: 0 -20px -20px; padding: 4px 20px; border-top: 1px solid var(--line); }
 .todo-strip li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 0; font-size: 14px; } .todo-strip li + li { border-top: 1px solid var(--soft); }
