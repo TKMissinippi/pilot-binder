@@ -4,6 +4,8 @@ import { navigate } from '../router';
 import type { PilotRow, TagInfo, TrainingItem } from '../types';
 import { Flash, Loading, useAction, useLoad, fmt, fmtShort } from '../ui';
 import { jobTags } from '../tags';
+import { NavIcon } from './navIcons';
+import './reminders.css';
 
 // Reminders: what goes out (one table), Today (who gets what this morning) and Sent emails (grouped by
 // morning, with the email itself beside the list). Each person still gets one email a morning, and nobody
@@ -34,10 +36,10 @@ const list = (xs: string[]) => xs.join(', ');
 function whenText(r: Rule) {
   if (r.scope_type === 'assigned') return 'Next morning';
   const before = r.days_before.filter((d) => d > 0).sort((a, b) => b - a);
-  const parts = [before.length ? `${before.join(', ')} days before` : '', r.days_before.includes(0) ? 'expiry day' : ''].filter(Boolean);
+  const parts = [before.length ? `${before.join(', ')} days before` : '', r.days_before.includes(0) ? 'on the day' : ''].filter(Boolean);
   const late = r.overdue_every_days ? `every ${r.overdue_every_days} days` : '';
-  if (!parts.length) return late ? `Every ${r.overdue_every_days} days` : '';
-  return [parts.join(' · '), late && `then ${late}`].filter(Boolean).join(' · ');
+  if (!parts.length) return late ? `Every ${r.overdue_every_days} days once expired` : '';
+  return [parts.join(' and '), late && `then ${late}`].filter(Boolean).join(', ');
 }
 
 export function Reminders({ path = '/reminders' }: { path?: string }) {
@@ -63,34 +65,39 @@ export function Reminders({ path = '/reminders' }: { path?: string }) {
   if (edit) return <ChangeReminder rule={edit} onClose={() => setEdit(null)} onSaved={(m) => { setEdit(null); setFlash(m); rules.reload(); }} />;
   const s = settings.data;
 
+  const TABS: [typeof tab, string, string][] = [['rules', 'Reminders', '/reminders'], ['today', 'Today', '/reminders/today'], ['sent', 'Sent emails', '/reminders/sent']];
   return (
-    <>
+    <div className="rem">
       <div className="row between">
         <h1>Reminders</h1>
-        <div className="row" style={{ gap: 8 }}>
-          {s && <label className="small muted row" style={{ gap: 6 }}>Daily at
-            <select aria-label="Send reminders at" value={s.reminderHour} disabled={busy} onChange={(e) => saveSetting({ reminderHour: Number(e.target.value) })}>
-              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
-            </select></label>}
-          <button className="btn" disabled={busy} onClick={sendNow}>Send now</button>
-          <button className="btn primary" onClick={() => setEdit({ ...BLANK })}>New reminder</button>
-        </div>
+        <button className="btn primary" onClick={() => setEdit({ ...BLANK })}>New reminder</button>
       </div>
       {emails.data && !emails.data.configured && !emails.data.demo && (
         <div className="flash warn" data-testid="email-warning"><span><b>Email isn't set up.</b> Ask IT.</span><button className="btn small" onClick={() => navigate('/health')}>Server health</button></div>
       )}
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      <div><div className="seg" role="tablist" aria-label="Reminders" style={{ margin: '8px 0' }}>
-        <button role="tab" aria-selected={tab === 'rules'} aria-pressed={tab === 'rules'} onClick={() => navigate('/reminders')}>Reminders</button>
-        <button role="tab" aria-selected={tab === 'today'} aria-pressed={tab === 'today'} onClick={() => navigate('/reminders/today')}>Today</button>
-        <button role="tab" aria-selected={tab === 'sent'} aria-pressed={tab === 'sent'} onClick={() => navigate('/reminders/sent')}>Sent emails{notSent > 0 && <span className="count back" style={{ marginLeft: 6 }}>{notSent} not sent</span>}</button>
-      </div></div>
+      <div className="tabs" role="tablist" aria-label="Reminders">
+        {TABS.map(([t, label, to]) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => navigate(to)}>
+            {label}{t === 'sent' && notSent > 0 && <span className="badge b-expired">{notSent} not sent</span>}
+          </button>
+        ))}
+      </div>
+      {tab !== 'sent' && s && (
+        <div className="rem-daily">
+          <label>Sent every day at
+            <select aria-label="Send reminders at" value={s.reminderHour} disabled={busy} onChange={(e) => saveSetting({ reminderHour: Number(e.target.value) })}>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+            </select></label>
+          <button className="btn small" disabled={busy} onClick={sendNow}>Send now</button>
+        </div>
+      )}
       {tab === 'rules' && <RuleTable rules={rules.data} settings={s} busy={busy} onOpen={(r) => setEdit({ ...r })}
         onSwitch={async (r, on) => { if (await run(() => api.put(`/reminders/${r.id}`, bodyOf({ ...r, active: on })))) rules.reload(); }} onSetting={saveSetting} />}
       {tab === 'today' && <Today />}
       {tab === 'sent' && <SentEmails log={emails.data} error={emails.error} onRetried={(m) => { setFlash(m); emails.reload(); }} />}
-    </>
+    </div>
   );
 }
 
@@ -105,9 +112,9 @@ function RuleTable({ rules, settings, busy, onOpen, onSwitch, onSetting }: { rul
   const on = (k: string, v: boolean) => over[k] ?? v;
   const flipTo = (k: string, v: boolean, f: () => void) => { setOver({ ...over, [k]: v }); f(); };
   return (
-    <section className="card" style={{ padding: '8px 16px' }}>
+    <section className="card rem-card">
       <table className="list rules-table">
-        <thead><tr><th>Reminder</th><th>When</th><th>To</th><th>By</th><th><span className="sr">On</span></th></tr></thead>
+        <thead><tr><th>Reminder</th><th>When</th><th>To</th><th>By</th><th>On</th></tr></thead>
         <tbody>
           {rules.map((r) => (
             <tr key={r.id} className="click" onClick={() => onOpen(r)}>
@@ -126,8 +133,8 @@ function RuleTable({ rules, settings, busy, onOpen, onSwitch, onSetting }: { rul
           </>}
           {courses.data?.connected && cd && (
             <tr className="click" onClick={() => navigate('/courses')}><td><b>Online course due</b></td>
-              <td className="small">{cd.remindDays.length ? `${cd.remindDays.join(', ')} days before` : ''}{cd.lateEvery ? ` · every ${cd.lateEvery} days late` : ''}</td>
-              <td className="small">Pilot · Chief pilot if late</td><td className="small">Email, App</td><td className="small"><button className="btn link small">Online courses</button></td></tr>
+              <td className="small">{cd.remindDays.length ? `${cd.remindDays.join(', ')} days before` : ''}{cd.lateEvery ? `, then every ${cd.lateEvery} days` : ''}</td>
+              <td className="small">Pilot, and Chief pilot if late</td><td className="small">Email, App</td><td className="small"><button className="btn link small">Change</button></td></tr>
           )}
         </tbody>
       </table>
@@ -162,15 +169,15 @@ function ChangeReminder({ rule, onClose, onSaved }: { rule: Partial<Rule>; onClo
   const bad = (k: string) => (tried && missing === k ? { outline: '2px solid var(--bad)', outlineOffset: 2, borderRadius: 8 } : undefined);
   const emailSrc = `/api/reminders/example-email?${new URLSearchParams({ pilot: ex.pilot, item: ex.item, kind: isNew ? 'new' : 'due', staff: (r.recipients ?? []).includes('pilot') ? '0' : '1', ...(isNew ? {} : { on: ex.on, days: String(ex.days) }) })}`;
   return (
-    <>
-      <button className="btn link" onClick={onClose}>‹ Reminders</button>
+    <div className="rem">
+      <button className="btn link rem-back" onClick={onClose}>‹ Reminders</button>
       <div className="row between">
         <h1>{rule.id ? rule.name : 'New reminder'}</h1>
         <label className="row small" style={{ gap: 8 }}>On<input type="checkbox" role="switch" className="switch" aria-label="On" checked={!!r.active} onChange={(e) => set({ active: e.target.checked })} /></label>
       </div>
       {err && <div className="flash err">{err}</div>}
       <div className="panes form-ex">
-        <section className="card col reminder-form" style={{ flex: '1 1 600px', gap: 14 }}>
+        <section className="card reminder-form">
           <label className="field"><span>Name</span><input value={r.name ?? ''} onChange={(e) => set({ name: e.target.value })} style={bad('name')} /></label>
           <div className="split">
             <label className="field"><span>For</span><select value={r.scope_type} onChange={(e) => set({ scope_type: e.target.value, scope_value: null })}>{FOR.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -179,15 +186,14 @@ function ChangeReminder({ rule, onClose, onSaved }: { rule: Partial<Rule>; onClo
             {r.scope_type === 'rule' && <label className="field"><span>Kind</span><select style={bad('for')} value={r.scope_value ?? ''} onChange={(e) => set({ scope_value: e.target.value })}><option value="">Pick one</option>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
           </div>
           {!isNew && (
-            <div style={bad('when')}><div className="form-label">When</div>
+            <div style={bad('when')}><div className="form-label">Days before it expires</div>
               <div className="when-line" role="group" aria-label="Days before expiry">
                 {DAYS.map((d) => { const on = r.days_before!.includes(d); return (
-                  <button key={d} type="button" className={`when-dot ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => set({ days_before: flip(r.days_before!, d) })}>
-                    <i aria-hidden>{on ? '✓' : ''}</i><span>{d === 0 ? 'Expiry day' : d}</span></button>); })}
-                <span className="when-late">
-                  <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={!!r.overdue_every_days} onChange={(e) => set({ overdue_every_days: e.target.checked ? 7 : null })} />Overdue: every</label>
-                  <input type="number" aria-label="Days between overdue reminders" min={1} max={90} value={r.overdue_every_days ?? 7} disabled={!r.overdue_every_days} onChange={(e) => set({ overdue_every_days: Number(e.target.value) || 1 })} style={{ width: 56 }} /> <span className="small">days</span>
-                </span>
+                  <button key={d} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => set({ days_before: flip(r.days_before!, d) })}>{d === 0 ? 'On the day' : d}</button>); })}
+              </div>
+              <div className="rem-late">
+                  <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={!!r.overdue_every_days} onChange={(e) => set({ overdue_every_days: e.target.checked ? 7 : null })} />Once expired, every</label>
+                  <input type="number" aria-label="Days between overdue reminders" min={1} max={90} value={r.overdue_every_days ?? 7} disabled={!r.overdue_every_days} onChange={(e) => set({ overdue_every_days: Number(e.target.value) || 1 })} /><span className="small">days</span>
               </div>
             </div>
           )}
@@ -198,21 +204,23 @@ function ChangeReminder({ rule, onClose, onSaved }: { rule: Partial<Rule>; onClo
             <div className="row" style={{ gap: 16, ...bad('by') }}>{BY.map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={r.channels!.includes(k)} onChange={() => set({ channels: flip(r.channels!, k) })} />{l}</label>)}</div>
           </div>
           <div className="field"><label htmlFor="rem-msg">Message</label>
-            <input id="rem-msg" value={msg} onChange={(e) => setMsg(e.target.value)} style={bad('msg')} />
+            <textarea id="rem-msg" rows={3} value={msg} onChange={(e) => setMsg(e.target.value.replace(/\n/g, ' '))} style={bad('msg')} />
             <div className="chips" style={{ marginTop: 6 }} aria-label="Add a word">{WORDS.map(([, w]) => <button key={w} type="button" className="chip small" onClick={() => setMsg((m) => `${m.trimEnd()} [${w}]`)}>+ {w}</button>)}</div>
           </div>
-          <div className="row"><button className="btn primary" disabled={busy} onClick={save}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
+          <div className="rem-save"><button className="btn primary" disabled={busy} onClick={save}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
         </section>
-        <aside className="col" style={{ flex: '0 1 440px', gap: 10 }} aria-label="Example">
-          <div className="tiny muted" style={{ fontWeight: 600, textTransform: 'uppercase' }}>Example · in the app</div>
-          <div className="card small" data-testid="app-example" style={{ margin: 0 }}>🔔 {example}</div>
-          {(r.channels ?? []).includes('email') && <>
-            <div className="tiny muted" style={{ fontWeight: 600, textTransform: 'uppercase' }}>Example · email</div>
+        <aside className="rem-example" aria-label="Example">
+          {(r.channels ?? []).includes('app') && <div>
+            <h2>In the app</h2>
+            <div className="card rem-note" data-testid="app-example"><NavIcon path="/notices" /><span>{example}</span></div>
+          </div>}
+          {(r.channels ?? []).includes('email') && <div>
+            <h2>Email</h2>
             <iframe key={emailSrc} title="Example email" className="email-example" src={emailSrc} sandbox="" />
-          </>}
+          </div>}
         </aside>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -229,13 +237,13 @@ function Today() {
     return <span className="badge b-on_file">Nothing</span>;
   };
   return (
-    <section className="card" style={{ padding: '8px 16px' }}>
-      {p.data.length === 0 ? <p className="muted small">Nothing today</p> : (
-        <table className="list"><thead><tr><th>Person</th><th>Email</th><th>In the app</th><th /></tr></thead>
+    <section className="card rem-card">
+      {p.data.length === 0 ? <p className="muted">Nothing to send today.</p> : (
+        <table className="list rem-people"><thead><tr><th>Person</th><th>Items by email</th><th>Items in the app</th><th>Email</th></tr></thead>
           <tbody>{p.data.map((x) => (
             <tr key={x.userId}><td>{x.name}<div className="tiny muted">{ROLE[x.role] ?? x.role}</div></td>
-              <td className="small">{x.emailItems || x.alreadySent ? `${x.emailItems || x.alreadySent} item${(x.emailItems || x.alreadySent) === 1 ? '' : 's'}` : ''}</td>
-              <td className="small">{x.appItems || ''}</td><td>{state(x)}</td></tr>
+              <td className="small">{x.emailItems || x.alreadySent ? x.emailItems || x.alreadySent : '0'}</td>
+              <td className="small">{x.appItems || '0'}</td><td>{state(x)}</td></tr>
           ))}</tbody>
         </table>
       )}
@@ -265,9 +273,9 @@ function SentEmails({ log, error, onRetried }: { log: EmailLog | null; error: st
   const sel = log.emails.find((e) => e.id === open) ?? null;
   return (
     <div className="panes halves">
-      <section className="card" style={{ flex: '1 1 460px', padding: '8px 16px' }}>
+      <section className="card" style={{ padding: '8px 16px' }}>
         {err && <div className="flash err">{err}</div>}
-        {groups.length === 0 && <p className="muted small">No emails yet</p>}
+        {groups.length === 0 && <p className="muted small">No emails yet.</p>}
         {groups.map(([k, rows]) => {
           const bad = rows.filter((e) => e.status === 'failed').length;
           const why = rows.find((e) => e.status === 'failed')?.error;
@@ -275,15 +283,15 @@ function SentEmails({ log, error, onRetried }: { log: EmailLog | null; error: st
           return (
             <div key={k} className="mail-group">
               <div className="row between" style={{ padding: '10px 0 6px' }}>
-                <b>{dayLabel(rows[0].created_at)} · {rows[0].kind === 'summary' ? `${timeLabel(rows[rows.length - 1].created_at)} morning reminders` : 'during the day'}</b>
+                <div><h2>{dayLabel(rows[0].created_at)}</h2><div className="small muted">{rows[0].kind === 'summary' ? `Daily reminders, ${timeLabel(rows[rows.length - 1].created_at)}` : 'Approvals and other notices'}</div></div>
                 <span className="row" style={{ gap: 6 }}>{bad > 0 ? <><span className="badge b-expired">{bad} not sent</span>{why && <span className="tiny muted">{/not configured/i.test(why) ? "email isn't set up" : why}</span>}</> : <span className="badge b-current">{rows.length} sent</span>}</span>
               </div>
               {shown.map((e) => { const [label, cls] = STATUS[e.status] ?? [e.status, '']; return (
                 <button key={e.id} className={`mail-row ${open === e.id ? 'on' : ''}`} aria-pressed={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>
-                  <span><b>{e.name ?? e.recipient}</b> <span className="muted">· {e.subject.replace(/^PTR( daily summary)?: /, '')}</span></span>
-                  <span className={`badge ${cls}`}>{label}</span>
+                  <span><b>{e.name ?? e.recipient}</b><span className="small muted">{e.subject.replace(/^(PTR|Missinippi Airways Portal)( daily summary)?: /, '')}</span></span>
+                  {(e.status !== 'sent' || bad > 0) && <span className={`badge ${cls}`}>{label}</span>}
                 </button>); })}
-              {rows.length > 4 && !all.includes(k) && <button className="btn link small" onClick={() => setAll([...all, k])}>+ {rows.length - 4} more</button>}
+              {rows.length > 4 && !all.includes(k) && <button className="btn link small" onClick={() => setAll([...all, k])}>Show {rows.length - 4} more</button>}
             </div>
           );
         })}
@@ -295,8 +303,8 @@ function SentEmails({ log, error, onRetried }: { log: EmailLog | null; error: st
         )}
       </section>
       {sel && (
-        <aside className="card" style={{ flex: '0 1 520px', padding: 12 }} aria-label="Email">
-          <div className="small" style={{ marginBottom: 8 }}><b>{sel.name ?? sel.recipient}</b> · {fmtShort(sel.created_at)}, {timeLabel(sel.created_at)}{sel.status === 'failed' && <span style={{ color: 'var(--bad)' }}> · not sent</span>}</div>
+        <aside className="card" style={{ padding: 14 }} aria-label="Email">
+          <div className="small" style={{ marginBottom: 8 }}><b>{sel.name ?? sel.recipient}</b>, {fmtShort(sel.created_at)}, {timeLabel(sel.created_at)}{sel.status === 'failed' && <span style={{ color: 'var(--bad)' }}> (not sent)</span>}</div>
           <iframe title="The email" className="email-example" src={`/api/reminders/emails/${sel.id}/view`} sandbox="allow-popups allow-popups-to-escape-sandbox" />
         </aside>
       )}

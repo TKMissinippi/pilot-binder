@@ -41,49 +41,69 @@ async function stub(page: Page) {
   return sent;
 }
 
-test('Online courses: number boxes filter the list, each row says how long is left, and only real courses are listed', async ({ browser }) => {
+test('Online courses: grouped by when each is due, a reminder in one press, and only real courses are listed', async ({ browser }) => {
   const { page, errors } = await pageAs(browser, ADMIN);
   const sent = await stub(page);
   await page.goto('/courses');
   await expect(page.getByRole('heading', { name: 'Online courses', exact: true })).toBeVisible();
   const list = page.getByTestId('assigned-courses');
   await expect(list.getByRole('listitem')).toHaveCount(3);
-  await expect(list.getByRole('listitem').nth(0)).toContainText('6 days late');
-  await expect(list.getByRole('listitem').nth(0)).toContainText('Not started');
-  await expect(list.getByRole('listitem').nth(1)).toContainText('5 days left');
-  await expect(list.getByRole('listitem').nth(1)).toContainText('60% done');
+  const late = list.getByRole('region', { name: 'Late', exact: true }), soon = list.getByRole('region', { name: 'Due within 14 days' });
+  await expect(late).toContainText('Alex Late');
+  await expect(late).toContainText('6 days late');
+  await expect(late).toContainText('Not started');
+  await expect(soon).toContainText('5 days left');
+  await expect(soon).toContainText('60%');
+  await expect(list.getByRole('region', { name: 'Due later' })).toContainText('Casey Fine');
 
-  // The boxes are the filters.
-  const boxes = page.getByRole('group', { name: 'Show' });
-  await boxes.getByRole('button', { name: /Late/ }).click();
-  await expect(list.getByRole('listitem')).toHaveCount(1);
-  await expect(list).toContainText('Alex Late');
-  await boxes.getByRole('button', { name: /Finished/ }).click();
-  await expect(list).toContainText('Drew Done');
-  await expect(list).toContainText('waiting in the approval queue');
-  await page.getByRole('button', { name: '1 withdrawn or not filed' }).click();
-  await expect(list).toContainText('Eden Gone');
-  await page.getByRole('button', { name: 'Back to courses to do' }).click();
-
-  await list.getByRole('listitem').nth(0).getByRole('button', { name: 'Remind now' }).click();
+  await late.getByRole('button', { name: 'Remind Alex Late about WHMIS 2026' }).click();
   await expect.poll(() => sent.some((s) => s.method === 'POST' && s.url === '/enrolments/1/remind')).toBe(true);
+  await expect(late.getByRole('button', { name: 'Reminded' })).toBeDisabled();
 
-  // The second tab lists only the items that have a course.
-  await page.getByRole('button', { name: 'Courses you can assign (2)' }).click();
+  await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('blair');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('');
+
+  // A row opens the course: its deadline and reminders, and withdrawing, which asks first.
+  await list.getByRole('button', { name: 'Blair Soon', exact: true }).click();
+  const one = page.getByRole('dialog', { name: 'WHMIS 2026' });
+  await one.getByLabel('Deadline', { exact: true }).fill(iso(9));
+  await one.getByRole('switch', { name: 'Remind when late' }).click();
+  await one.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/enrolments/2', body: { dueOn: iso(9), remindDays: [14, 7, 1], lateEvery: null } });
+  await list.getByRole('button', { name: 'Casey Fine', exact: true }).click();
+  const other = page.getByRole('dialog', { name: 'CRM Recurrent' });
+  await other.getByRole('button', { name: 'Withdraw' }).click();
+  expect(sent.some((s) => s.method === 'DELETE')).toBe(false);
+  await other.getByRole('button', { name: 'Yes, withdraw' }).click();
+  await expect.poll(() => sent.at(-1)).toMatchObject({ method: 'DELETE', url: '/enrolments/3' });
+
+  // Finished: where each certificate is, and what was withdrawn.
+  const tabs = page.getByRole('navigation', { name: 'Online courses' });
+  await tabs.getByRole('button', { name: /^Finished/ }).click();
+  const done = page.getByTestId('finished-courses');
+  await expect(done).toContainText('Drew Done');
+  await expect(done.getByRole('button', { name: 'Waiting for approval' })).toBeVisible();
+  await expect(done.getByRole('region', { name: 'Withdrawn' })).toContainText('Eden Gone');
+
+  // Courses lists only the items that have one.
+  await tabs.getByRole('button', { name: /^Courses/ }).click();
   const map = page.getByTestId('course-map');
-  await expect(map.locator('tbody tr')).toHaveCount(2);
+  await expect(map.getByRole('listitem')).toHaveCount(2);
   await expect(map).not.toContainText('Pilot licence');
-  await expect(page.getByText('2 other binder items have no online course.')).toBeVisible();
 
-  // Assigning: the course, who, and the reminders as one sentence with the usual choices.
-  await map.locator('tbody tr').nth(1).getByRole('button', { name: 'Assign' }).click();
+  // Assigning: who is due is ticked already, and the usual deadline and reminders are set.
+  await map.getByRole('button', { name: 'Assign CRM' }).click();
   const dlg = page.getByRole('dialog', { name: 'Assign a course' });
   await expect(dlg.getByLabel('Course')).toHaveValue('2');
-  await expect(dlg.getByTestId('assign-who').getByRole('checkbox').nth(0)).toBeChecked();
-  await expect(dlg.getByTestId('assign-who').getByRole('checkbox').nth(1)).not.toBeChecked();
-  await expect(dlg.getByTestId('remind-summary')).toContainText('The pilot is told now, reminded 14, 7 and 1 days before, then every 3 days if it goes late');
+  const who = dlg.getByTestId('assign-who');
+  await expect(who.getByRole('checkbox', { name: 'Alex Late' })).toBeChecked();
+  await expect(who.getByRole('checkbox', { name: 'Blair Soon' })).not.toBeChecked();
+  await who.getByRole('checkbox', { name: 'All: Current' }).check();
+  await expect(dlg.getByRole('button', { name: 'Assign to 2 pilots' })).toBeEnabled();
+  await who.getByRole('checkbox', { name: 'All: Current' }).uncheck();
   await dlg.getByRole('button', { name: 'Assign to 1 pilot' }).click();
   await expect.poll(() => sent.find((s) => s.method === 'POST' && s.url === '/assignments')?.body).toMatchObject({ itemId: 2, pilotIds: [11], due: { kind: 'expiry' }, tellNow: true, remindDays: [14, 7, 1], lateEvery: 3 });
-  await expect(page.getByText('1 course assigned.')).toBeVisible();
+  await expect(page.getByText('Assigned to 1 pilot.')).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -15,7 +15,6 @@ test('pick a column from the parts of the page and change all its boxes', async 
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto(`/forms/${up.body.id}`);
   const parts = page.getByRole('region', { name: 'Parts of page 1' });
-  await expect(parts).toContainText(/columns? of boxes/);
   // Named from its boxes' names, which differ only by the row number: "Row1–4 mark".
   const mark = parts.getByRole('button', { name: /^Row1–4 mark/ });
   await expect(mark).toHaveCount(1);
@@ -32,7 +31,7 @@ test('pick a column from the parts of the page and change all its boxes', async 
   await expect(mark).toContainText('can be left empty');
 
   // A box in no column is listed under "Other boxes" and picked from there.
-  await parts.getByText(/^Other boxes on this page/).click();
+  await parts.getByText(/^Other boxes/).click();
   await parts.getByRole('button', { name: tpl.fields.find((f: any) => f.pdfName === 'row5_mark').label, exact: true }).click();
   await expect(say.getByLabel('Name of the box')).toHaveValue(tpl.fields.find((f: any) => f.pdfName === 'row5_mark').label);
 
