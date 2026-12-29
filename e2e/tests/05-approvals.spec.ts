@@ -196,3 +196,43 @@ test('the queue shows what a scanned document says beside what the pilot entered
   await expect(page.getByLabel('Reason for sending it back')).toHaveValue(/The document shows Mar 14, 2026 as the date it was issued or completed/);
   expect(errors).toEqual([]);
 });
+
+test('on a phone: the buttons stay on the screen, back returns to the list, and a failure is seen where the button is', async ({ browser }) => {
+  // Made-up records on one pilot, by the training captain: the chief pilot approves them from a phone.
+  const tc = await signIn(TC);
+  const p = (await tc.get<any[]>('/pilots')).find((x) => x.name === 'Alex Gauthier')!;
+  const items = (await tc.get<any>(`/pilots/${p.id}`)).sections.flatMap((x: any) => x.items).filter((i: any) => i.rule === 'recurrent' && i.assignment === 'active' && !i.pending).slice(0, 3);
+  const recs: any[] = [];
+  for (const i of items) recs.push(await tc.post<any>('/records', { pilotId: p.id, itemId: i.itemId, completedOn: today(-2) }));
+
+  const { page, api, errors } = await pageAs(browser, CHIEF);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto('/approvals');
+  const row = (n: number) => page.getByRole('button', { name: `Alex Gauthier · ${items[n].name}` }).last();
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await row(0).click();
+  await expect(approve).toBeInViewport();
+  // The phone's back button closes the record, not the page.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(row(0)).toBeVisible();
+  await expect(approve).toBeHidden();
+
+  // Approving opens the next one at its top.
+  await row(0).click();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await approve.click();
+  await expect(page.getByRole('status').filter({ hasText: 'approved and filed' })).toBeInViewport();
+  await expect(page.locator('.ap-title h2')).toBeInViewport();
+  await page.getByRole('button', { name: /^‹ All/ }).click();
+
+  // Someone else decides it first: said on the screen, and the list no longer has it.
+  await row(1).click();
+  await api.post(`/records/${recs[1].id}/decide`, { approve: true });
+  await approve.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'already been decided' })).toBeInViewport();
+  await expect(approve).toBeHidden();
+  await expect(row(2)).toBeVisible();
+  await api.post(`/records/${recs[2].id}/decide`, { approve: true });
+  expect(errors).toEqual([]);
+});

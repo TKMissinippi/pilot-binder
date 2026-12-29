@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Approvals and back-scan: fixes from testing every screen (29 December).**
+  - **Phone:** Approve and Send back now stay on the screen. The phone's own back button closes the record instead of leaving Approvals. After a decision, the next record opens at its top, and closing a record returns to the same place in the list.
+  - **Errors** show at the foot of the screen, where the buttons are. Before, they were at the top of the page, often off the screen. A record someone else has just decided leaves the list.
+  - **The message after approving** is white on dark blue again, so Dismiss can be read.
+  - **Searching the queue:** the arrows and the next record keep to what was searched for, and the search can always be cleared. Before, a short queue could show "No match" with no search box.
+  - "Nothing to approve" no longer shows under personal details that are waiting for approval.
+  - **Back-scan:** the pages of a finished scan no longer open an error. On a phone, the split screen no longer slides sideways, and the date and name on a scan no longer run together.
+  - **Sent by you:** the message for something sent over 90 days ago has its margins back.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.

@@ -94,6 +94,11 @@ test('back-scan a paper binder: sheets, upload, reading, split, file and skip', 
   await expect(page.getByText('Scan finished.')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Filed and skipped' })).toContainText('Filed');
 
+  // The pages of a finished scan can't be opened one by one, so their pictures are not links.
+  await page.getByText(/^Separator sheets \(/).click();
+  await expect(page.locator('.bs-seps .thumb').first()).toBeVisible();
+  await expect(page.locator('.thumb-open')).toHaveCount(0);
+
   // The record waits for a second person: not the admin who filed it, but the chief pilot can approve it.
   await go(page, '/approvals');
   const mine = page.getByRole('heading', { name: /Waiting for someone else/ }).locator('..');
