@@ -214,7 +214,7 @@ export function findPilot(db: DB, name: string, email?: string): { id: number } 
   return same[0] ? { id: same[0].id } : null;
 }
 
-export function previewImport(db: DB, p: Parsed) {
+export function previewImport(db: DB, p: Parsed, hasBirthday: (pilotId: number) => boolean = () => true) {
   const sections = new Map((db.prepare('SELECT id, num FROM sections').all() as { id: number; num: string }[]).map((s) => [s.num, s.id]));
   const existing = new Map((db.prepare('SELECT * FROM training_items').all() as any[]).map((i) => [i.name, i]));
   const tagNames = new Set((db.prepare('SELECT name FROM tags').all() as { name: string }[]).map((t) => t.name.toLowerCase()));
@@ -245,6 +245,8 @@ export function previewImport(db: DB, p: Parsed) {
   const pilots = { add: p.pilots.filter((x) => found(x) === null).map((x) => ({ name: x.name, tags: x.tags, email: x.email })), existing: p.pilots.filter((x) => found(x) !== null).map((x) => x.name) };
   const willExist = new Set([...existing.keys(), ...p.items.map((i) => i.name)]);
   const records = { add: 0, problems: [] as string[] };
+  const fileRule = new Map(p.items.map((i) => [i.name, i.rule]));
+  const ruleOf = (name: string) => existing.get(name)?.rule ?? fileRule.get(name);
   const newPilots = new Set(pilots.add.map((x) => x.name.toLowerCase()));
   for (const r of p.records) {
     const f = findPilot(db, r.pilot, r.email);
@@ -252,6 +254,8 @@ export function previewImport(db: DB, p: Parsed) {
     else if (!f && !newPilots.has(r.pilot.toLowerCase())) records.problems.push(`Row ${r.row}: unknown pilot "${r.pilot}"`);
     else if (!willExist.has(r.item)) records.problems.push(`Row ${r.row}: unknown item "${r.item}"`);
     else if (!r.completedOn && !r.documentExpiry) records.problems.push(`Row ${r.row}: no date`);
+    // A medical's expiry goes by age, so without a date of birth the record can't be brought in (rules/engine.ts).
+    else if (ruleOf(r.item) === 'medical' && !(f && hasBirthday(f.id))) records.problems.push(`Row ${r.row}: ${r.pilot} has no date of birth yet, which a medical needs. Add it to their profile, then import again`);
     else records.add++;
   }
   return { items, newTags, pilots, records, warnings: p.warnings };

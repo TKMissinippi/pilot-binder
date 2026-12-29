@@ -4,6 +4,19 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Admin tools, every screen tested and fixed on computer, iPad and phone (Taiyo, 29 December).**
+  - **Messages stay in view.** "Saved", an error, or a sign-in link to pass on showed at the top of the page, out of sight when you had scrolled down.
+  - **Changes are never lost without asking.** The menu, Back, another validity rule, or closing a person or an item now asks first.
+  - **Names:** a tag or item renamed to a name already used said "Something went wrong on the server". It now says the name is taken. A name of only spaces is refused.
+  - **Tags:** editing Garmin or Pro Line changed their category to Job when saved. Fixed.
+  - **Users:** an auditor can't be invited with an end date already gone by. A person opened from *Who can do what* no longer opens again after a reload.
+  - **Audit log:** the filters now cover every kind of entry, with new ones for Check forms, Reading and Schedule. Entries that showed code names are now in plain words.
+  - **Import:** each past record left out is listed with the reason, and the preview says when a medical needs a date of birth first.
+  - **Bring back from a backup:** settings show by their real names, with units.
+  - **Settings:** Enter saves a number. **Validity rules:** the length can be cleared while typing. **What each tag requires:** the "added" and "removed" count stays right when you switch tags.
+  - **Who can do what:** accented names open correctly in Excel.
+  - **On a phone:** picking a section in Binder layout goes to its items, item names are easier to read, and the way back to Admin tools is easier to tap.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.

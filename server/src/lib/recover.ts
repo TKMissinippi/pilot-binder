@@ -72,6 +72,23 @@ const ids = (db: Database.Database, sql: string, ...a: unknown[]) => (db.prepare
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const list = (names: string[]) => (names.length ? names.join(', ') : 'none');
 
+/** Each setting as Admin settings and Reminders name it, and its unit. */
+const SETTING: Record<string, [label: string, unit?: string]> = {
+  renewalWindowDays: ['Early renewal keeps the date', 'days'], autoSync: ['Update binders when tags change'],
+  pilotsCanSeeDocs: ['Pilots can see documents'], pilotsCurrencyOnly: ['Pilots see only what is current'], pilotsCanUpload: ['Pilots can send documents from their phone'],
+  pilotsCanEditProfile: ['Pilots can edit their personal details'], idleMinutes: ['Sign out after idle', 'minutes'], absoluteHours: ['Longest session', 'hours'],
+  maxFailedAttempts: ['Lock after failed sign-ins', 'tries'], minPasswordLength: ['Shortest password', 'characters'], twoStepStaff: ['Two-step sign-in for staff'],
+  twoStepPilots: ['Two-step sign-in for pilots'], selfServiceReset: ['Let people reset their own password by email'], reminderHour: ['Reminders go out at', ':00'],
+  backupHour: ['Nightly backup at', ':00'], backupKeepDays: ['Keep daily backups', 'days'], backupEveryHours: ['Extra backup during the day, every', 'hours'], backupKeepMonths: ['Keep one backup a month for', 'months'],
+  staffPortalUrl: ['Staff portal address'], retentionNote: ['How long records are kept'], emailApproversQueue: ['Email approvers when something is waiting'], emailSendersResults: ['Email the sender when it is approved or sent back'],
+};
+function settingText(k: string, v: unknown): string {
+  if (typeof v === 'boolean') return v ? 'On' : 'Off';
+  const unit = SETTING[k]?.[1];
+  if (typeof v === 'number' && unit) return unit.startsWith(':') ? `${v}${unit}` : `${v} ${unit}`;
+  return v == null || v === '' ? 'Empty' : String(v);
+}
+
 export function compareWithSnapshot(live: DB, snap: Database.Database, stamp: string): Difference[] {
   const out: Difference[] = [];
   const liveTagIds = new Set(ids(live, 'SELECT id v FROM tags'));
@@ -106,7 +123,7 @@ export function compareWithSnapshot(live: DB, snap: Database.Database, stamp: st
     const usable = comps.every((c) => liveTagIds.has(c));
     out.push({
       kind: 'tag', id: t.id, label: `Tag "${now.name}"`, change: 'changed',
-      before: `${t.name}: ${describe({ ...t, single_pilot_pax: a.spp }, comps)}`, now: `${now.name}: ${describe(now, nowComps)}`,
+      before: `${t.name}: ${describe({ ...t, single_pilot_pax: a.spp }, comps)}${t.color !== now.color ? `; colour ${t.color ?? 'none'}` : ''}`, now: `${now.name}: ${describe(now, nowComps)}${t.color !== now.color ? `; colour ${now.color ?? 'none'}` : ''}`,
       revert: usable ? { method: 'PATCH', url: `/tags/${t.id}`, body: { name: t.name, kind: t.kind, category: t.category, color: t.color, fleet: t.fleet, components: comps, singlePilotPax: a.spp } } : null,
       note: usable ? undefined : 'A tag it combined has been deleted; bring that back first.',
     });
@@ -163,7 +180,7 @@ export function compareWithSnapshot(live: DB, snap: Database.Database, stamp: st
   const A = get(snap) as Record<string, unknown>, B = get(live) as Record<string, unknown>;
   for (const k of Object.keys(A)) {
     if (same(A[k], B[k])) continue;
-    out.push({ kind: 'setting', id: k, label: `Setting "${k}"`, change: 'changed', before: JSON.stringify(A[k]), now: JSON.stringify(B[k]), revert: { method: 'PATCH', url: '/settings', body: { [k]: A[k] } } });
+    out.push({ kind: 'setting', id: k, label: SETTING[k]?.[0] ?? k, change: 'changed', before: settingText(k, A[k]), now: settingText(k, B[k]), revert: { method: 'PATCH', url: '/settings', body: { [k]: A[k] } } });
   }
   return out;
 }

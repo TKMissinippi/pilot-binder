@@ -3,8 +3,8 @@
 // when the admin says so. People, records and documents are never in the file.
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
-import { Flash, fmtTime, useAction, ROLE_LABEL } from '../ui';
-import { FileButton, Search } from './adminKit';
+import { fmtTime, useAction, ROLE_LABEL } from '../ui';
+import { FileButton, Said, Search } from './adminKit';
 
 interface Summary { exportedAt: string; source: string | null; items: number; tags: number; validityRules: number; kinds: number; forms: number; reminders: number; sections: number; essential: number }
 interface Result { added: Record<string, number>; changed: Record<string, number>; switchedOff: Record<string, number>; skipped: string[]; fresh: boolean }
@@ -38,8 +38,7 @@ export function TrainingSetup() {
   return (
     <>
       <h1>Training setup</h1>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {act.err && <div className="flash err" role="alert">{act.err}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} err={act.err} onErr={() => act.setErr(null)} />
       <section className="card col">
         <div className="row between">
           <div><h2>Copy the setup to another PTR</h2><div className="small muted">Items, tags, rules, forms and reminders. No people or records.</div></div>
@@ -53,7 +52,7 @@ export function TrainingSetup() {
               {list(preview.result.changed) && <li>Updates {list(preview.result.changed)}.</li>}
               {list(preview.result.switchedOff) && <li>Switches off {list(preview.result.switchedOff)} that the file does not have (this binder has no pilots yet).</li>}
             </ul>}
-            {preview.result.skipped.length > 0 && <details className="small"><summary>{preview.result.skipped.length} things can't be brought in</summary><ul>{preview.result.skipped.map((s) => <li key={s}>{s}</li>)}</ul></details>}
+            {preview.result.skipped.length > 0 && <details className="small"><summary>{preview.result.skipped.length} {preview.result.skipped.length === 1 ? 'thing' : 'things'} can't be brought in</summary><ul>{preview.result.skipped.map((s) => <li key={s}>{s}</li>)}</ul></details>}
             {!nothing && <div className="row" style={{ gap: 8 }}><button className="btn primary" disabled={act.busy} onClick={apply}>Import</button><button className="btn" onClick={() => { setPreview(null); setFile(null); }}>Cancel</button></div>}
           </div>
         )}

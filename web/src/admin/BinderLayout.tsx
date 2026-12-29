@@ -8,8 +8,8 @@
 //   - with the grip focused, the arrow keys (Home and End for the top and bottom).
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api } from '../api';
-import { Flash, Help, Loading, Modal, fmtTime, useAction, useLoad } from '../ui';
-import { Ico, people, SaveBar, useUnsaved } from './adminKit';
+import { Help, Loading, Modal, fmtTime, useAction, useLoad } from '../ui';
+import { Ico, people, Said, SaveBar, useUnsaved } from './adminKit';
 
 interface LItem { id: number; name: string; kind: string | null; pilots: number }
 interface LSection { id: number; num: string; name: string; items: LItem[] }
@@ -31,6 +31,10 @@ export function BinderLayout() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [said, setSaid] = useState('');
   const act = useAction();
+  // On a phone the items are under the whole list of sections: picking one goes there.
+  const items = useRef<HTMLElement>(null);
+  const [show, setShow] = useState(0);
+  useEffect(() => { if (show && matchMedia('(max-width: 900px)').matches) items.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [show]);
   useEffect(() => { if (saved.data) { setDraft(saved.data.sections); setSel((s) => s ?? saved.data!.sections[0]?.id ?? null); } }, [saved.data]);
   useUnsaved(!!saved.data && !!draft && orderKey(draft) !== orderKey(saved.data.sections));
   if (!saved.data || !draft) return <Loading error={saved.error} />;
@@ -67,8 +71,8 @@ export function BinderLayout() {
         <h1>Binder layout<Help>Every binder, the phone app, separator sheets and the audit pack follow this order. Drag a row, use its arrows, or select its grip and use the arrow keys.</Help></h1>
         {L.custom && <button className="btn" onClick={() => setConfirmReset(true)}>Back to the Training Master order</button>}
       </div>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {act.err && <div className="flash err" role="alert">{act.err}{/changed since/.test(act.err) && <button className="btn small" onClick={() => { act.setErr(null); saved.reload(); }}>Reload</button>}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} err={act.err} onErr={() => act.setErr(null)}>
+        {/changed since/.test(act.err ?? '') && <button className="btn small" onClick={() => { act.setErr(null); saved.reload(); }}>Reload</button>}</Said>
       <div aria-live="polite" className="sr-only">{said}</div>
 
       <div className="layout-panes">
@@ -81,7 +85,7 @@ export function BinderLayout() {
               return (
                 <div className={`layout-row${s.id === cur?.id ? ' on' : ''}`}>
                   {grip(`Move section ${label(s)}`)}
-                  <button className="layout-name" aria-pressed={s.id === cur?.id} onClick={() => setSel(s.id)}>
+                  <button className="layout-name" aria-pressed={s.id === cur?.id} onClick={() => { setSel(s.id); setShow((n) => n + 1); }}>
                     <span><b>{s.num}</b> {s.name}</span><span className="layout-sub">{s.items.length}<span className="sr-only"> items</span></span>
                   </button>
                   <Arrows i={i} n={draft.length} what={label(s)} onMove={moveSection} />
@@ -91,8 +95,8 @@ export function BinderLayout() {
           />
         </section>
         {cur && (
-          <section className="card adm-card" aria-labelledby="layout-items">
-            <h2 id="layout-items">{label(cur)}</h2>
+          <section className="card adm-card" aria-labelledby="layout-items" ref={items}>
+            <div className="adm-head"><h2 id="layout-items">{label(cur)}</h2><button className="adm-quiet layout-up" onClick={() => window.scrollTo({ top: 0 })}><Ico d="up" size={16} />Sections</button></div>
             {cur.items.length === 0 ? <div className="adm-empty">Nothing in this section yet.</div> : (
               <SortList
                 key={cur.id} ids={cur.items.map((x) => x.id)} onMove={moveItem} testid="layout-items"
