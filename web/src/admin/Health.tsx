@@ -32,7 +32,7 @@ export function Health() {
               <i className={TONE[c.status]} role="img" aria-label={c.status}>{c.status === 'ok' ? <Ico d="check" size={15} /> : c.status === 'off' ? '–' : '!'}</i>
               <div className="col" style={{ gap: 2 }}><b>{c.label}</b><div className="small muted">{c.detail}</div>{c.fix && c.status !== 'ok' && <div className="small">{c.fix}</div>}
                 {c.id === 'email' && mail && <span className={`small ${mail.ok ? 'ok-text' : 'warn-text'}`}>{mail.ok ? `Sent to ${mail.to}.` : mail.detail}</span>}</div>
-              {c.id === 'email' && c.status !== 'off' && <div className="act"><button className="btn small" disabled={busy} onClick={async () => { const t = await run(() => api.post<{ ok: boolean; detail: string; to: string }>('/admin/health/mail-test')); if (t) { setMail(t); r.reload(); } }}>Send me a test email</button></div>}
+              {c.id === 'email' && c.status !== 'off' && <div className="act"><button className="btn small" disabled={busy} onClick={async () => { const t = await run(() => api.post<{ ok: boolean; detail: string; to: string }>('/admin/health/mail-test')); if (t) { setMail(t); r.reload(); } }}>Send a test email</button></div>}
             </div>
           ))}
         </section>
