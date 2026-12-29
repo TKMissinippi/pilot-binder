@@ -37,6 +37,10 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   // Dashboard: the new hire is one line with a bar, not dozens of "Not done" rows.
   await go(page, '/');
   const filling = page.getByTestId('binders-filling');
+  // The five emptiest binders show first; the rest are one press away.
+  await expect(filling).toBeVisible();
+  const rest = filling.getByRole('button', { name: /^Show all \d+$/ });
+  if (await rest.count()) await rest.click();
   const line = filling.getByRole('button', { name: new RegExp(name) });
   await expect(line).toHaveCount(1);
   await expect(line).toContainText(`${b.progress.done + 1} of ${b.progress.total} on file`);
@@ -44,7 +48,7 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   await page.screenshot({ path: shot('2-dashboard-one-line'), fullPage: true });
   await line.click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.getByLabel('To do only')).toBeChecked();
+  await expect(page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: /^Needs attention/ })).toHaveAttribute('aria-current', 'true');
 
   // Library: the same count under the pilot's name.
   await go(page, '/library');

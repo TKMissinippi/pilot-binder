@@ -11,7 +11,7 @@ test('auto-sync off: the binder shows what is waiting and Sync training now appl
   try {
     await api.put(`/pilots/${p.pilotId}/tags`, { tagIds: [tag.id] });
     await page.goto(`/pilots/${p.pilotId}`);
-    await expect(page.getByText("Training not in step with this pilot's tags.")).toBeVisible();
+    await expect(page.getByText("Training does not match the tags")).toBeVisible();
     await expect(page.getByText(/will be assigned/)).toBeVisible();
     await page.getByRole('button', { name: 'Sync training now' }).click();
     await expect(page.getByText('Synced: 1 assigned, 0 archived.')).toBeVisible();

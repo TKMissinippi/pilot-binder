@@ -92,14 +92,14 @@ export function Dashboard({ me }: { me: Me }) {
         <aside className="dash-side">
           {me.role !== 'auditor' && <ToDo me={me} d={data} />}
           <ReadyToday />
-          <Filling d={data} onAll={() => pick('missing')} />
+          <Filling d={data} />
         </aside>
       </div>
     </div>
   );
 }
 
-const Skeleton = () => <div className="dash" role="status" aria-label="Loading"><h1>Dashboard</h1><div className="dash-skel" style={{ height: 92 }} /><div className="dash-skel" style={{ height: 210 }} /><div className="dash-skel" style={{ height: 320 }} /></div>;
+const Skeleton = () => <div className="dash" role="status" aria-label="Loading"><div className="dash-skel" style={{ height: 34, width: 170 }} /><div className="dash-skel" style={{ height: 92 }} /><div className="dash-skel" style={{ height: 210 }} /><div className="dash-skel" style={{ height: 320 }} /></div>;
 
 /** A heading with its lines under it. A long group shows its first few, with a button for the rest. */
 function Group<T>({ head, items, most, line }: { head: ReactNode; items: T[]; most: number; line: (t: T) => ReactNode }) {
@@ -326,19 +326,20 @@ function ReadyToday() {
 }
 
 /** Binders with items still not done, the emptiest first: a new hire is one line here, not dozens. */
-function Filling({ d, onAll }: { d: Dash; onAll: () => void }) {
+function Filling({ d }: { d: Dash }) {
+  const [all, setAll] = useState(false);
   const list = [...d.progress].sort((a, b) => a.done / a.total - b.done / b.total);
   if (!list.length) return null;
   return (
     <section className="card dash-filling" data-testid="binders-filling">
       <h2>Binders to finish <span className="dash-n">{list.length}</span></h2>
-      <ul>{list.slice(0, 5).map((b) => (
+      <ul>{(all ? list : list.slice(0, 5)).map((b) => (
         <li key={b.pilotId}><button className="list-row" onClick={() => navigate(`/pilots/${b.pilotId}?todo=1`)}>
           <span className="dash-fname">{b.pilot}</span><span className="small muted">{b.done} of {b.total} on file{b.waiting ? `, ${b.waiting} waiting` : ''}</span>
           <ProgressBar p={b} compact />
         </button></li>
       ))}</ul>
-      {list.length > 5 && <button className="btn link small" onClick={onAll}>Show all {list.length}</button>}
+      {!all && list.length > 5 && <button className="btn link small" onClick={() => setAll(true)}>Show all {list.length}</button>}
     </section>
   );
 }

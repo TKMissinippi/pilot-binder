@@ -4,7 +4,7 @@
 // each field, the pilot's name and licence are already in, the office's boxes are not offered. Validate lists and
 // outlines what is wrong; once everything is right it signs, locks and sends the form to the approval queue in one
 // go. The rules are checked again by the server: a form that skips Validate is refused the same way.
-import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq } from '../lib';
+import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, pickForm, validate } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 const ddmmyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
@@ -49,13 +49,13 @@ test('fill an official form on the page, Validate shows what to fix, then it goe
   const { page, errors } = await pageAs(browser, TC);
   await page.setViewportSize({ width: 1180, height: 820 });   // an iPad on its side
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await expect(page.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
   await expect(page.getByLabel('Name of pilot', { exact: true })).toHaveValue('Alex Gauthier');
   await expect(page.getByLabel('Check date', { exact: true })).toHaveValue(ddmmyy(today()));
 
   // Validate with most of it empty: each problem listed and its box outlined.
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   const fix = page.getByRole('alert', { name: 'What to fix' });
   await expect(fix).toContainText('Tick one of Chief Pilot or Designated Training Pilot');
   await expect(fix).toContainText('Registration is required');
@@ -98,7 +98,7 @@ test('fill an official form on the page, Validate shows what to fix, then it goe
   await expect(page.getByRole('img', { name: 'Examiner signature, signed' })).toBeVisible();
 
   // Everything checks out: Validate signs it and sends it for approval at once.
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   await expect(page.locator('.flash.ok')).toContainText('Waiting for approval');
 
   const q = await (await signIn(CHIEF)).get<any[]>('/approvals');
@@ -131,7 +131,7 @@ test('on a phone, tapping a box opens a large typing panel with Back and Next', 
   const { page, errors } = await pageAs(browser, TC);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await page.getByLabel('Aircraft type', { exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Fill in Aircraft type' });
   await expect(sheet).toBeVisible();
@@ -155,7 +155,7 @@ test('full screen: the form fills the screen, Validate\'s list shows on top, and
   const { page, errors } = await pageAs(browser, TC);
   await page.setViewportSize({ width: 820, height: 1180 });   // an iPad standing up
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await expect(page.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Full screen' }).click();
@@ -165,7 +165,7 @@ test('full screen: the form fills the screen, Validate\'s list shows on top, and
   expect(r.x).toBe(0); expect(r.y).toBe(0); expect(r.width).toBe(820); expect(r.height).toBe(1180);
   // Still filled in right there, and Validate's list is shown inside the full screen.
   await page.getByLabel('Aircraft type', { exact: true }).fill('BE20');
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   await expect(form.getByRole('alert', { name: 'What to fix' })).toContainText('Registration is required');
   await expect(page.getByLabel('Registration', { exact: true })).toHaveAttribute('aria-invalid', 'true');
 

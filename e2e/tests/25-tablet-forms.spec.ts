@@ -3,7 +3,7 @@
 // full width, above the list of fields, and drawing a box for a field down the list brings the form back into view.
 // On a laptop the form stays beside the list. Made-up data only.
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { test, expect, ADMIN, TC, pageAs, uniq, showBoxList } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, uniq, showBoxList, pickForm, uploadForm } from '../lib';
 
 const PORTRAIT = { width: 810, height: 1080 };
 const LANDSCAPE = { width: 1080, height: 810 };
@@ -27,7 +27,7 @@ test('filling a check form on an iPad: nothing runs off the card, and each grade
   await page.setViewportSize(PORTRAIT);
   const p = (await api.get<any[]>('/pilots')).find((x) => x.name === 'Alex Gauthier')!;
   await page.goto(`/pilots/${p.id}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'PPC / PCC' });
+  await pickForm(page, 'PPC / PCC');
   const item = page.getByRole('combobox', { name: 'Renews' });
   await expect(item).toBeVisible();
   const card = (await page.locator('section.card').first().boundingBox())!;
@@ -57,13 +57,13 @@ test('the form editor on an iPad puts the form first; on a laptop it sits beside
   const page = admin.page;
   await page.setViewportSize(PORTRAIT);
   await page.goto('/forms');
-  await page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'tablet.pdf', mimeType: 'application/pdf', buffer: await flatPdf(name) });
+  await uploadForm(page, { name: 'tablet.pdf', mimeType: 'application/pdf', buffer: await flatPdf(name) });
   await expect(page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
   const found = page.getByRole('region', { name: 'Answer boxes found on the form' });
-  await expect(found.getByRole('button', { name: /^Add \d+ fields?$/ })).toBeVisible({ timeout: 30_000 });
-  await found.getByRole('button', { name: /^Add \d+ fields?$/ }).click();
-  const formHead = page.getByRole('heading', { name: 'The form', exact: true });
-  const fieldsHead = page.getByRole('heading', { name: /^Fields \(\d+\)$/ });
+  await expect(found.getByRole('button', { name: /^Add \d+ box(es)?$/ })).toBeVisible({ timeout: 30_000 });
+  await found.getByRole('button', { name: /^Add \d+ box(es)?$/ }).click();
+  const formHead = page.getByRole('region', { name: 'The form', exact: true }).locator('.fe-tools');
+  const fieldsHead = page.getByRole('heading', { name: /^Boxes \(\d+\)$/ });
   await expect(fieldsHead).toBeVisible();
 
   for (const size of [PORTRAIT, LANDSCAPE]) {
@@ -90,9 +90,9 @@ test('the form editor on an iPad puts the form first; on a laptop it sits beside
   await expect(page.getByText('Drag on the form')).toBeInViewport();
   await page.locator('section.form-edit-pdf').getByRole('button', { name: 'Cancel' }).click();
 
-  // A laptop: the form beside the list again.
+  // A laptop: the form beside the list again, on the left.
   await page.setViewportSize({ width: 1400, height: 900 });
   const f = (await formHead.boundingBox())!, l = (await fieldsHead.boundingBox())!;
-  expect(f.x).toBeGreaterThan(l.x + 200);
+  expect(l.x).toBeGreaterThan(f.x + 200);
   expect(admin.errors).toEqual([]);
 });

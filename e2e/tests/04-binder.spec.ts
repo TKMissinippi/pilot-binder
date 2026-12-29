@@ -65,13 +65,13 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: new RegExp(`^${sec.num}`) }).click();
   await expect(row).toContainText('Done Mar 15, 2026');
   const expected = (await api.post('/records/preview', { pilotId: pid, itemId: item.itemId, completedOn: '2026-03-15' })).expiresOn as string;
-  await expect(row).toContainText(`expires ${fmt(expected)}`);
+  await expect(row).toContainText(`Expires ${fmt(expected)}`);
   await rowMenu(row, 'History');
   const hist = page.getByRole('dialog', { name: `History: ${item.name}` });
   await expect(hist.locator('tbody tr')).toHaveCount(1);
   await expect(hist).toContainText('Demo Admin');
   await expect(hist).toContainText('Demo Chief Pilot');
-  await expect(hist).toContainText('approved');
+  await expect(hist).toContainText('Approved');
   await hist.press('Escape');
 
   // Add Medevac: new items are previewed and assigned. Remove it again: they go to the archive, records kept.
@@ -87,7 +87,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   await pilotMore(page, 'Edit tags');
   await tags.getByRole('button', { name: 'Medevac', exact: true }).click();
   await expect(tags.getByRole('heading', { name: /^No longer required \([1-9]\d*\)/ })).toBeVisible();
-  await expect(tags).toContainText('Kept in Archive');
+  await expect(tags).toContainText('Records are kept');
   await tags.getByRole('button', { name: 'Save tags' }).click();
   await expect(page.locator('.tag', { hasText: 'Medevac' })).toHaveCount(0);
   expect((await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).filter((i: any) => i.assignment === 'active')).toHaveLength(planned);
