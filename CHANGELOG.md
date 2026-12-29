@@ -11,6 +11,25 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Form templates:** the list shows pages, boxes, what each form renews and its status. New forms start from one window where the PDF can be dropped. The editor has tabs (Layout, Details and signing, Versions), with the form on the left and the picked box's settings beside it instead of over it.
   - **Fewer words:** help sentences are gone where the screen says it by itself, and "boxes" and "fields" are now always "boxes".
   - Lists and forms fit a phone without scrolling sideways.
+
+- **Binders, rebuilt inside (Taiyo, 28 December).**
+  - **The list:** four tiles count who is ready, not ready, due in 30 days and has something to approve; press one to filter. Departments, jobs and positions are one list down the side (a drop-down on an iPad or phone). Each position is its own card, and each person's line shows how much is on file and what stops them.
+  - **Search inside documents** is offered under the name search; it was hidden in More filters.
+  - **A person's binder:** the top lists each thing that keeps them from flying, with its own Add record button (only the first had one), and names what they still have to send.
+  - **Needs attention:** a new first entry in the sections with everything to deal with, from every section. It replaces the "To do only" box.
+  - **Items** line up in columns: done, expires, status. What is fine is quiet, so what is not stands out.
+  - **Flip through:** a proper cover, and the tabs show the section names on a wide screen.
+  - **Dialogs** keep their buttons in view. Personal details are grouped, and History is by day. Explanations nobody needed are gone.
+
+- **Crew schedule: a new layout inside every screen and window (Taiyo, 29 December).**
+  - **Opens on the month:** all the days fit across a computer screen, each rotation is one bar with its length, and a plane marks each flight to book or booked. Flights and Rest check are tabs beside it, with how many need attention.
+  - **One button for the main job:** Edit schedule (Open draft when there are unpublished changes). Importing, itineraries, printing, crew travel, who sees it, creating binders and settings are under More.
+  - **Flights:** one line each, by date, with the route, the deadline, the rotation and the booking. Only flights needed within a week are red.
+  - **Rest check:** each person's month as a strip, the days over the limit in red, with the fix beside it.
+  - **Editing:** the whole month fits, with a clearer top bar. On a phone or iPad, double-tapping a rotation could pick the wrong day because the page moved between the two taps; it no longer moves.
+  - **Settings in four parts** (Travel, Reminders, Days off, Codes), files can be dropped in to import, and most explaining text is gone.
+  - Flight reminders open the Flights tab. The printed sheet is unchanged.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.

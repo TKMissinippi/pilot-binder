@@ -19,7 +19,7 @@ installed Chrome). `openssl` must be on the PATH (the server's test certificate 
 |---|---|
 | 01-auth | Sign-in, same message for wrong password and unknown email, cookie flags, rate limit, sign-out ends the session, idle sign-out, invite and reset links, lockout and unlock, two-step enrolment, codes that work once, two-step reset |
 | 02-security | No API without a session, request forgery checks, security headers, what each role can and cannot do, pilots not seeing documents, training captains limited to their fleet without medicals, auditors read-only, upload screening (type, virus scan, PDFs with scripts), sandboxed documents, tamper-evident audit log |
-| 03-library | Quick filters, search, aircraft and seat filters, chips, address bar, saved views, section filter, sort order, training captain view |
+| 03-library | The tiles, search by name and inside documents, the list of departments, jobs and positions, aircraft and seat filters, address bar, saved views, section filter, sort order, training captain view |
 | 04-binder | Onboarding with tags and invite link, record with upload, approval by someone else, history, tag changes that auto-sync, audit pack PDF, offboarding to the archive and reinstating, personal details |
 | 05-approvals | Phone submissions, no self-approval, send back with a note the pilot sees, batch approval, date-of-birth changes waiting for approval |
 | 06-tags | New tags, combined tags, a pilot holding the parts getting the position and its training, rename, delete with impact, pilots with mixed seats |
