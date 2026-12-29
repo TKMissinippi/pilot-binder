@@ -95,6 +95,15 @@ test('on a phone, every help text and More menu opens fully on the screen; the m
       await q.locator('summary').click();
     }
   }
+  // A press elsewhere closes one, and so does Escape.
+  await page.goto('/backscan');
+  const help = page.locator('.help-q').first();
+  await help.locator('summary').click();
+  await page.getByRole('heading').first().click();
+  await expect(help).not.toHaveAttribute('open');
+  await help.locator('summary').click();
+  await page.keyboard.press('Escape');
+  await expect(help).not.toHaveAttribute('open');
   const counted = page.waitForRequest((r) => r.url().endsWith('/api/approvals'));
   await page.evaluate(() => window.dispatchEvent(new Event('pb:counts')));
   await counted;

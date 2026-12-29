@@ -5,7 +5,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ## Unreleased
 
 - **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
-- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off.
+- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
+- **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.
 - **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
 
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**

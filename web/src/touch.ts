@@ -27,7 +27,14 @@ function keepOnScreen(e: Event) {
   if (by) pop.style.translate = `${by / zoom}px 0`;
 }
 
+/** A press anywhere else, or Escape, closes an open More menu or help text. */
+function closeOthers(inside: Node | null) {
+  document.querySelectorAll<HTMLDetailsElement>('.help-q[open], .more-menu[open]').forEach((d) => { if (!inside || !d.contains(inside)) d.open = false; });
+}
+
 export function startTouches() {
+  document.addEventListener('pointerdown', (e) => closeOthers(e.target as Node), { passive: true });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOthers(null); });
   document.addEventListener('toggle', keepOnScreen, true); // toggle doesn't bubble
   document.addEventListener('pointerdown', (e) => {
     const el = (e.target as Element | null)?.closest?.<HTMLElement>('button, a, [role=button]');
