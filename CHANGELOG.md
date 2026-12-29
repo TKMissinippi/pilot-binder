@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Check forms: faults found by using every screen on computer, iPad and phone (29 December).**
+  - **Fixed: the wrong pilot on screen.** Pressing *Continue* on another pilot's unsigned form, or importing a PDF that belongs to another pilot, kept the first pilot's name and answers on screen. The form now changes to the right pilot.
+  - **Fixed: a form sent back lost its check date** and showed today instead.
+  - **Fixed: moving or removing a sign-off step** left its boxes with the wrong signer.
+  - **Fixed: the template editor dropped changes without asking.** It now asks before you leave, and before a draft is deleted. Uploading a new edition saves your changes first.
+  - **Fixed: an error from one form stayed** when another form was picked.
+  - **Signing without a login:** the right link pasted over a broken one now opens, errors show beside the Sign button, and answers stay when the code has to be confirmed again.
+  - **Phone:** the template editor's menu no longer opens off the screen, a box's settings fit on the screen, and small links are finger-sized.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.

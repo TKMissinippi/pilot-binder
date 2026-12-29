@@ -19,17 +19,20 @@ interface Full extends Head {
  *  confirms it is them, then they fill their step and sign. The token stays in the hash so it never reaches server logs. */
 export function OutsideSign() {
   const [token] = useState(() => location.hash.slice(1));
+  // The right link pasted over a broken one in the same tab changes only what follows the #: open it as a new page.
+  useEffect(() => { const on = () => location.reload(); window.addEventListener('hashchange', on); return () => window.removeEventListener('hashchange', on); }, []);
   const [form, setForm] = useState<Head | Full | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [betaCode, setBetaCode] = useState<string | null>(null);
   const [data, setData] = useState<Record<string, unknown>>({});
   const [done, setDone] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
   const pad = useRef<SignatureHandle>(null);
   const { busy, err, setErr, run } = useAction();
 
   async function load() {
-    try { const f = await api.post<Head | Full>('/outside/form', { token }); setForm(f); if (f.verified) setData({ ...(f as Full).data }); }
+    try { const f = await api.post<Head | Full>('/outside/form', { token }); setForm(f); if (f.verified) setData((d) => ({ ...(f as Full).data, ...d })); }
     catch (e) {
       if (e instanceof ApiError && e.status === 410) setGone(e.message);
       // A link cut short or changed in copying: the server can't read the token at all.
@@ -40,8 +43,9 @@ export function OutsideSign() {
   useEffect(() => { if (token) void load(); }, [token]);
 
   async function sendCode() {
+    setResent(false);
     const r = await run(() => api.post<{ sent: true; betaCode?: string }>('/outside/code', { token }));
-    if (r) { setBetaCode(r.betaCode ?? null); setForm((f) => (f ? { ...f, codeSent: true } : f)); }
+    if (r) { setResent(!!form && !form.verified && form.codeSent); setCode(''); setBetaCode(r.betaCode ?? null); setForm((f) => (f ? { ...f, codeSent: true } : f)); }
   }
   async function verify(e: FormEvent) {
     e.preventDefault();
@@ -55,7 +59,11 @@ export function OutsideSign() {
     const missing = f.fields.filter((x) => (x.step ?? 0) === f.step && x.required && (data[x.key] == null || data[x.key] === '' || data[x.key] === false));
     if (missing.length) return setErr(`Fill in: ${missing.map((x) => x.label).join(', ')}.`);
     const mine = Object.fromEntries(f.fields.filter((x) => (x.step ?? 0) === f.step).map((x) => [x.key, data[x.key]]));
-    const r = await run(() => api.post<{ final: boolean; waitingFor: string | null }>('/outside/sign', { token, data: mine, signature: sig }));
+    const r = await run(() => api.post<{ final: boolean; waitingFor: string | null }>('/outside/sign', { token, data: mine, signature: sig }).catch((e) => {
+      // Half an hour after the code it has to be confirmed again. What is filled in stays.
+      if (e instanceof ApiError && e.status === 401) { setCode(''); setForm({ ...f, verified: false, codeSent: false }); }
+      throw e;
+    }));
     if (r) {
       history.replaceState(null, '', '/outside-sign');
       setDone(r.final ? `Thank you. Your signature completed the ${f.template}, and it is filed in ${f.pilot}'s binder.` : `Thank you. The ${f.template} now goes to ${r.waitingFor}.`);
@@ -78,6 +86,7 @@ export function OutsideSign() {
     <p className="small" style={{ margin: 0 }}>Hello {form.name}. You are asked to sign <b>{form.stepName}</b> on the {form.template} for <b>{form.pilot}</b>.</p>
     {err && <div className="flash err" role="alert">{err}</div>}
     <p className="small muted" style={{ margin: 0 }}>To confirm it is you, we email a six-digit code to {form.email}.</p>
+    {resent && !betaCode && !err && <div className="flash ok" role="status">New code sent.</div>}
     {betaCode && <div className="flash warn" role="status"><span>Beta: no real email is sent. Your code is <b>{betaCode}</b>.</span></div>}
     {form.codeSent ? (
       <form className="col" onSubmit={verify}>
@@ -91,7 +100,6 @@ export function OutsideSign() {
   const f = form as Full;
   return shell(<>
     <h1 style={{ fontSize: 22 }}>{f.template}: {f.pilot}</h1>
-    {err && <div className="flash err" role="alert">{err}</div>}
     <Steps steps={f.steps.map((x) => x.name)} now={f.step} you signed={f.signatures.filter((x) => !x.candidate)} />
     {f.steps.slice(0, f.step + 1).map((x, i) => {
       const list = f.fields.filter((y) => !y.copyOf && !y.partOf && y.type !== 'signature' && (y.step ?? 0) === i);
@@ -106,6 +114,7 @@ export function OutsideSign() {
     })}
     <div className="cf-sig"><Signer role={f.stepName} name={f.name} /><SignaturePad ref={pad} label="Your signature" /></div>
     <p className="tiny muted" style={{ margin: 0 }}>By signing you confirm the entries above. Your name, email, signature and the time are kept with the form.</p>
+    {err && <div className="flash err" role="alert">{err}</div>}
     <button className="btn primary" disabled={busy} onClick={sign}>{busy ? 'Signing…' : 'Sign'}</button>
   </>, true);
 }
