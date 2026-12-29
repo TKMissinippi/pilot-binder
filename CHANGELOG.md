@@ -11,6 +11,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **A booking** opens at once in a panel at the side, or from the bottom on a phone. Once the day has come, a tick beside each trainee's item enters the result, instead of a second list below.
   - **Booking:** fits on one screen on a computer. Trainees and training items are found by typing in the box, the trainer is picked from a list, and the time is **All day** or **Set hours**.
   - Only my training and Show cancelled moved under **Filter**. The how-to lines under the calendar are gone.
+
 - **Crew schedule: a new layout inside every screen and window (Taiyo, 29 December).**
   - **Opens on the month:** all the days fit across a computer screen, each rotation is one bar with its length, and a plane marks each flight to book or booked. Flights and Rest check are tabs beside it, with how many need attention.
   - **One button for the main job:** Edit schedule (Open draft when there are unpublished changes). Importing, itineraries, printing, crew travel, who sees it, creating binders and settings are under More.

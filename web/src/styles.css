@@ -19,6 +19,7 @@ h1 { font-size: 28px; font-weight: 680; line-height: 1.2; margin: 0; } h2 { font
 .btn:not(:disabled):hover { background: #F8F9FC; border-color: #A2A8BD; }
 .btn.primary:not(:disabled):hover { background: linear-gradient(#2C3995, #1F2C80); border-color: var(--accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 3px 10px rgba(26, 38, 117, .28); }
 .btn.link:not(:disabled):hover { background: none; text-decoration: underline; }
+.btn.on { background: #ECEEFA; border-color: #D3D8F3; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: linear-gradient(#263389, var(--accent)); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), var(--lift-1); }
 .btn.danger { color: var(--bad); border-color: #F4B5AE; }
