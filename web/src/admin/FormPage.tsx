@@ -181,7 +181,7 @@ export function FormPage({ url, fields, step, data, onPatch, errors, sigs, onSig
         <button type="button" className="btn small" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 0.5))}>−</button>
         <button type="button" className="btn small" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom((z) => Math.min(3, z + 0.5))}>+</button>
         <button type="button" className="btn small" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>
-          <span aria-hidden="true">{full ? '⤡' : '⤢'} {full ? (narrow ? 'Exit' : 'Exit full screen') : 'Full screen'}</span></button>
+          <span aria-hidden="true">{full ? (narrow ? 'Exit' : 'Exit full screen') : 'Full screen'}</span></button>
         <span className="grow" />
         <GradeButton fields={fields} step={step} grades={grades} data={data} errors={errors} onPatch={onPatch} disabled={locked} pages={pages} />
         {toolbar}
@@ -280,7 +280,7 @@ function PageView({ doc, index, width, fields, all, step, data, onChange, errors
           const mine = later ? null : sigs[whoOf(f)];
           const png = mine && data[f.key] === true ? mine : null;
           return <button key={f.key} type="button" {...common} className={`${cls} fp-sig${png ? ' signed' : ''}`} style={style} disabled={later || locked} onClick={() => onSign(f)}>
-            {png ? <img src={png} alt={`${f.label}, signed`} /> : later ? '' : mine ? 'Tap to put your signature here' : 'Tap to sign'}</button>;
+            {png ? <img src={png} alt={`${f.label}, signed`} /> : later ? '' : mine ? 'Tap to sign here too' : 'Tap to sign'}</button>;
         }
         // A date printed as three blanks: the day, the month or the year, each typed in its own box. On a phone a tap
         // opens the whole date in the typing panel.
@@ -332,18 +332,18 @@ function SignBox({ title, who, current, box, onCancel, onUse, onRemove }: { titl
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="modal-back sign-back" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="modal sign-window" role="dialog" aria-modal="true" aria-label={`Sign: ${title}`}>
+      <div className="modal sign-window cf" role="dialog" aria-modal="true" aria-label={`Sign: ${title}`}>
         <h2>{title}</h2>
         {again ? <>
-          <div className="small muted">{who} signs here, with a finger, a stylus or the mouse. The signature is fitted into the box on the form for you.</div>
+          <div className="cf-signer"><b>{who}</b></div>
           <SignaturePad ref={pad} label="Sign here" />
-          {empty && <div className="small" style={{ color: 'var(--bad)' }} role="alert">Sign in the box first.</div>}
+          {empty && <div className="small" style={{ color: 'var(--bad)' }} role="alert">Nothing is signed yet</div>}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={onCancel}>Cancel</button>
             <button type="button" className="btn primary" onClick={async () => { const d = pad.current?.data(); if (!d) { setEmpty(true); return; } onUse(await cropInk(d)); }}>Use this signature</button>
           </div>
         </> : <>
-          <div className="small muted">{who}'s signature, as it sits in this box on the form.</div>
+          <div className="cf-signer"><b>{who}</b></div>
           <div className="sign-preview" style={{ aspectRatio: `${Math.max(1, box.w)} / ${Math.max(1, box.h)}` }}><img src={current!} alt="The signature in this box" /></div>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn danger" onClick={onRemove}>Take it out of this box</button>
@@ -436,11 +436,12 @@ function GradeSheet({ fields, grades, data, errors, pages, onPatch, onDone }: {
   let lastPage = -1;
   return (
     <div className="modal-back grade-back" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onDone(); }}>
-      <div className="modal grade-window" role="dialog" aria-modal="true" aria-label="Grades">
+      <div className="modal grade-window cf" role="dialog" aria-modal="true" aria-label="Grades">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Grades</h2>
           <span className="small muted" data-testid="grade-count">{done} of {rows.length} graded</span>
         </div>
+        <div className="progress-bar" aria-hidden="true"><i className="p-done" style={{ width: `${(100 * done) / rows.length}%` }} /></div>
         {cols.length > 0 && <div className="chips grade-cols" role="tablist" aria-label="Sessions">
           {cols.map((c) => {
             const all = rows.filter((r) => r.col === c), left = all.filter((r) => !value(r.f)).length;
@@ -448,7 +449,7 @@ function GradeSheet({ fields, grades, data, errors, pages, onPatch, onDone }: {
               {c || 'Other'} <span className="tiny">{all.length - left}/{all.length}</span></button>;
           })}
         </div>}
-        {shown.some((r) => r.spec.briefed) && <div className="tiny muted">B = briefed. Tap B, then a grade for B3, or B alone.</div>}
+        {shown.some((r) => r.spec.briefed) && <div className="tiny muted">For B3, tap B, then 3.</div>}
         <div className="grade-list" ref={list}>
           {shown.map((r) => {
             const { f, spec } = r;

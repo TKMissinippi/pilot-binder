@@ -176,6 +176,19 @@ export async function showBoxList(page: Page) {
   await page.addInitScript(() => localStorage.setItem('pb.formBoxList', 'open'));
 }
 
+/** Check form for a pilot: picks the form to fill in from the list. */
+export const pickForm = (page: Page, name: string) => page.getByRole('region', { name: 'Pick a form' }).getByRole('button').filter({ has: page.getByText(name, { exact: true }) }).click();
+/** The button that checks the form and sends it: beside the form on a wide screen, above it on a tablet. */
+export const validate = (page: Page) => page.getByRole('button', { name: /^Validate/ }).first().click();
+/** Check form templates: New form, then the blank PDF. */
+export async function uploadForm(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, name?: string) {
+  await page.getByRole('button', { name: 'New form' }).click();
+  if (name) await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Blank form (PDF)').setInputFiles(file);
+}
+/** The form template editor's tabs: Layout, Details and signing, Versions. */
+export const formTab = (page: Page, name: 'Layout' | 'Details and signing' | 'Versions') => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+
 /** The pilot page's More menu (Edit tags, Remove…, Reinstate, past records): opens it, then picks one. */
 export async function pilotMore(page: Page, name: string | RegExp) {
   await page.locator('.more-menu:not(.row-menu) > summary').click();

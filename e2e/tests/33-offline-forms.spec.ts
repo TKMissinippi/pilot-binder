@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, watchErrors, STATE } from '../lib';
+import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, watchErrors, STATE, pickForm, validate } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 const ddmmyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
@@ -73,13 +73,13 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   await page.getByRole('button', { name: 'Unlock' }).click();
   await page.getByRole('button', { name: /Alex Gauthier/ }).click();
 
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await expect(page.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
   await expect(page.getByLabel('Name of pilot', { exact: true })).toHaveValue('Alex Gauthier');
   await expect(page.getByLabel('Check date', { exact: true })).toHaveValue(ddmmyy(today()));
   await page.getByLabel('Aircraft type', { exact: true }).fill('BE20');
   await page.getByLabel('Passed', { exact: true }).check();
-  await expect(page.getByText('New expiry: worked out by the office when the form is sent')).toBeVisible();
+  await expect(page.getByText('Worked out when it is sent')).toBeVisible();
   await page.getByRole('button', { name: 'Examiner signature', exact: true }).click();
   const pad = page.getByLabel('Sign here');
   const box = (await pad.boundingBox())!;
@@ -88,7 +88,7 @@ test('save a form on the iPad, fill it in and sign it with no signal, and it sen
   await page.mouse.up();
   await page.getByRole('button', { name: 'Use this signature' }).click();
   await shot(page, '3-filled-in-with-no-signal');
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   await expect(page.getByTestId('check-done')).toContainText('saved on this iPad');
   await shot(page, '4-saved-to-send-later');
   await page.getByRole('button', { name: 'Back to offline forms' }).click();
