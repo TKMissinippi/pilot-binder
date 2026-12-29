@@ -64,9 +64,9 @@ table.rot-grid { border-collapse: separate; border-spacing: 0; table-layout: fix
 .cs-sub { flex: 1 0 100%; display: flex; gap: 6px; min-width: 0; color: var(--muted); font-size: 11.5px; font-weight: 450; line-height: 15px; white-space: nowrap; overflow: hidden; }
 .cs-sub:empty { display: none; }
 .cs-sub .warn { color: var(--warn); }
-.cs-sub .rot-tags { flex-wrap: nowrap; min-width: 0; }
-.cs-sub .rot-tag { padding: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; line-height: inherit; }
-.cs-sub .rot-tag + .rot-tag::before { content: '· '; }
+.cs-sub .rot-tags { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cs-sub .rot-tag { display: inline; padding: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; line-height: inherit; }
+.cs-sub .rot-tag + .rot-tag::before { content: '\a0· '; }
 .rot-flag { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; }
 .rot-grid .rot-group th { height: 30px; padding: 0; background: #F6F7FA; text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); }
 .rot-group th > span { position: sticky; left: 0; display: inline-block; padding: 0 16px; }
@@ -91,6 +91,7 @@ table.rot-grid { border-collapse: separate; border-spacing: 0; table-layout: fix
 .cs-month-grid td.a:not(.z) .cs-label { position: absolute; left: 8px; }
 .cs-label i { margin-left: 8px; font-style: normal; font-weight: 450; opacity: .72; }
 .cs-label.again { display: none; }
+.cs-month-grid td:has(> .bar > .again) { z-index: 1; }
 
 .cs-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .cs-src { margin-left: auto; }
@@ -252,7 +253,7 @@ ul.rot-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-dire
 .rot-edit td.diff::before { content: ''; position: absolute; top: 3px; left: 3px; z-index: 1; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 0 1.5px #fff; pointer-events: none; }
 .rot-grab { position: absolute; z-index: 4; background: var(--accent); box-shadow: 0 0 0 1.5px #fff; touch-action: none; }
 .rot-grab.move { top: -6px; left: -6px; width: 12px; height: 12px; border-radius: 6px; cursor: move; } .rot-grab.fill { bottom: -4px; right: -4px; width: 9px; height: 9px; border-radius: 2px; cursor: crosshair; }
-.rot-handle { display: none; position: absolute; top: 0; bottom: 0; z-index: 3; width: 14px; background: var(--accent); cursor: ew-resize; touch-action: none; } .rot-handle.a { left: 0; border-radius: 4px 0 0 4px; } .rot-handle.z { right: 0; border-radius: 0 4px 4px 0; }
+.rot-handle { display: none; position: absolute; top: 0; bottom: 0; z-index: 3; width: 14px; background: var(--accent); cursor: ew-resize; touch-action: none; } /* Beside the days, so the first and last codes can be read. */ .rot-handle.a { left: -13px; border-radius: 4px 0 0 4px; } .rot-handle.z { right: -13px; border-radius: 0 4px 4px 0; }
 .rot-handle::after { content: ''; position: absolute; left: 6px; top: 28%; bottom: 28%; width: 2px; border-radius: 1px; background: #fff; }
 @media (pointer: coarse) { .rot-handle { display: block; } .rot-grab.fill { display: none; } .rot-grab.move { top: -13px; left: -13px; width: 24px; height: 24px; border-radius: 12px; } }
 .rot-type { position: absolute; left: -1px; top: -1px; z-index: 6; width: 58px; min-width: calc(100% + 2px); height: calc(100% + 2px); padding: 0 2px; border: 2px solid var(--accent); border-radius: 4px; background: #fff; color: var(--ink); font-size: 12px; font-weight: 650; text-align: center; text-transform: uppercase; outline: none; }
@@ -289,11 +290,12 @@ ul.rot-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-dire
 @media (max-width: 1240px) {
   /* Room for the tools of a selected block from the start, so the days don't move under a double tap. */
   .cs .rot-sel-bar { min-height: 92px; align-content: center; }
+  @media (pointer: coarse) { .cs .rot-sel-bar { min-height: 112px; } }
   .cs { --day: 30px; } .cs-label.again { display: block; }
   .cs-flight { grid-template-columns: 92px minmax(0, 1fr) 132px minmax(0, 1fr) 84px 10px; } .cs-flight .cs-rot { display: none; } .cs-flight:not(.first)::before { left: 126px; }
 }
 @media (max-width: 760px) {
-  .cs .rot-sel-bar { min-height: 0; }
+  .cs.cs .rot-sel-bar { min-height: 0; }
   .cs { gap: 14px; --name: 136px; --day: 34px; }
   .cs-month { width: 100%; justify-content: space-between; margin: 0; } .cs-month h2 { flex: 1; min-width: 0; } .cs-month .btn { order: 4; }
   .cs-bar .tabs { width: 100%; } .cs-bar .tabs button { flex: 1; justify-content: center; }
@@ -304,9 +306,9 @@ ul.rot-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-dire
   .cs-route { grid-column: 1; grid-row: 2 / 4; align-self: center; } .cs-route b { display: none; } .cs-who { grid-column: 2; grid-row: 2; } .cs-need { grid-column: 2; grid-row: 3; font-size: 13.5px; } .cs-state { grid-column: 3; grid-row: 2 / 4; } .cs-flight .chev { display: none; }
   .cs-rest-row { grid-template-columns: minmax(0, 1fr); padding: 14px 14px 8px; } .cs-rest-row.axis > :first-child { display: none; } .cs-rest-row.axis { padding: 12px 14px 0; } .cs-strip { gap: 1px; }
   .cs-rest-who { flex-direction: row; gap: 8px; align-items: baseline; margin-bottom: 4px; } .cs-finding { flex-wrap: wrap; } .cs-finding .grow { flex: 1 1 calc(100% - 40px); } .cs-fix { order: 3; flex-basis: 100%; }
-  .rot-leg { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: 12px; border-bottom: 1px solid var(--soft); }
+  .rot-leg { grid-template-columns: repeat(6, minmax(0, 1fr)); padding-bottom: 12px; border-bottom: 1px solid var(--soft); } .rot-leg > .field { grid-column: span 2; } .rot-leg > .field:nth-child(4) { grid-column: 1 / -1; } .rot-leg > .field:nth-child(5), .rot-leg > .field:nth-child(6), .rot-leg > .btn { grid-column: span 3; }
   .cs-two { grid-template-columns: minmax(0, 1fr); } .cs-pick-group > div { grid-template-columns: minmax(0, 1fr); } .cs-onboard { flex-wrap: wrap; } .cs-onboard > .grow { flex-basis: 100%; }
-  .cs-code-row { grid-template-columns: 44px 76px minmax(0, 1fr) 36px; padding-bottom: 8px; border-bottom: 1px solid var(--soft); } .cs-code-row.head { display: none; } .cs-code-row select { grid-column: 1 / 4; grid-row: 2; }
+  .cs-code-row { grid-template-columns: 40px 74px minmax(0, 1fr) 30px; padding-bottom: 8px; border-bottom: 1px solid var(--soft); } .cs-code-row.head { display: none; } .cs-code-row select { font-size: 13px; padding: 4px 2px 4px 6px; } .cs-code-row { column-gap: 6px; } .cs-code-row input:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
   /* On a phone what is selected sits in a sheet at the bottom. */
   .rot-edit { --name: 128px; --day: 32px; padding-bottom: 190px; } .cs-plan-bar h1 { font-size: 20px; } .cs-tools .rot-impact-line { order: 5; flex-basis: 100%; } .cs-tools .help-q { display: none; }
   .cs .rot-effects { grid-template-columns: minmax(0, 1fr); }
@@ -319,7 +321,7 @@ ul.rot-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-dire
 .rot-print { display: none; }
 @media print {
   body.print-rot .main > *:not(.rot-print), body.print-rot .nav { display: none !important; }
-  body.print-rot .rot-print { display: block; font-size: 9px; color: #14182B; }
+  body.print-rot .rot-print { display: block; font-size: 9px; color: #14182B; animation: none !important; } /* the arrival fade would print a blank page */
   body.print-rot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html:has(body.print-rot), body.print-rot, body.print-rot .shell, body.print-rot .main { background: #fff !important; }
 }
@@ -330,7 +332,7 @@ ul.rot-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-dire
 table.rot-print-grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .rot-print-grid th, .rot-print-grid td { border: 0.5px solid #CBCFDC; padding: 0; text-align: center; font-size: 7px; font-weight: 700; height: 13px; overflow: hidden; white-space: nowrap; }
 .rot-print-grid thead th { font-weight: 600; color: #474E68; height: auto; padding: 1px 0; }
-.rot-print-grid .nm { width: 118px; text-align: left; padding: 0 3px; font-size: 8px; font-weight: 600; }
+.rot-print-grid .nm { width: 118px; text-overflow: ellipsis; text-align: left; padding: 0 3px; font-size: 8px; font-weight: 600; }
 .rot-print-grid .nm .base { font-weight: 400; color: #5A6079; font-size: 7px; }
 .rot-print-grid tr.grp th { background: #EFF0F6; color: #474E68; font-size: 7px; text-transform: uppercase; padding: 1px 3px; }
 .rot-print-grid tr { break-inside: avoid; }

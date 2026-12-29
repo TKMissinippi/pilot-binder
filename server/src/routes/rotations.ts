@@ -7,7 +7,7 @@ import { requireActor } from '../app.js';
 import { today } from '../rules/dates.js';
 import {
   BookingBody, CodeSchema, RotationSettingsSchema, addDays, applySchedule, booksByDefault, getRotationSettings, holdSchedule, loadPeople,
-  loadRotations, matchPilot, seesGroup, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, startMonth, addToMonth, removeFromMonth, findRosterPerson,
+  loadRotations, matchPilot, seesGroup, parseSchedule, saveBooking, saveRotationSettings, takeSchedule, cleanName, daysIn, renameCodes, startMonth, addToMonth, removeFromMonth, findRosterPerson,
 } from '../lib/rotations.js';
 import { auditRest } from '../lib/rotationRest.js';
 import { dropDraft, dropDraftOf, loadDraft, saveDraft } from '../lib/rotationDraft.js';
@@ -47,7 +47,7 @@ export async function rotationRoutes(app: FastifyInstance) {
   }
 
   app.get('/rotations', async (req) => {
-    g.allow(req, 'rotations.manage');
+    const a = g.allow(req, 'rotations.manage');
     const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(req.query);
     const { s, month, months, today: now, first, last, rotations, strays, rest } = monthView(q.month);
     const row = db.prepare('SELECT title, groups, file, imported_at, u.name AS by_name FROM roster_months m LEFT JOIN users u ON u.id = m.imported_by WHERE month = ?').get(month) as any;
@@ -55,7 +55,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     return {
       month, months, today: now, first, last,
       sheet: row ? { title: row.title, groups: JSON.parse(row.groups), file: row.file, importedAt: row.imported_at, importedBy: row.by_name } : null,
-      settings: s, searchReady: searchKeySet(db),
+      settings: s, searchReady: searchKeySet(db), canOnboard: app.ctx.policy.can(a, 'pilots.onboard'),
       people: loadPeople(db), days,
       rotations, strays, rest,
       // The planner: the draft of this month (the days that differ from what is published), and the practical
@@ -465,8 +465,22 @@ export async function rotationRoutes(app: FastifyInstance) {
     const before = getRotationSettings(db);
     // Who sees each group is set on its own (PUT /rotations/group-audience): kept when the settings form leaves it out.
     const body = req.body as { groupTags?: unknown } | null;
-    const next = saveRotationSettings(db, { ...RotationSettingsSchema.parse(req.body), ...(body && body.groupTags !== undefined ? {} : { groupTags: before.groupTags }) });
-    g.log(req, 'rotations.settings_changed', 'settings', 'rotations', { before, after: next });
+    const want = RotationSettingsSchema.parse(req.body);
+    const { renames } = z.object({ renames: z.array(z.object({ from: z.string().trim().min(1).max(12), to: z.string().trim().min(1).max(12) })).max(80).default([]) }).parse(req.body);
+    const names = want.codes.map((c) => c.code.toUpperCase());
+    const twice = names.find((c, i) => names.indexOf(c) !== i);
+    if (twice) throw new HttpError(400, `${twice} is on the list of codes twice.`);
+    // A code still on the schedule can't just go: its days would stop counting as flying, with their flights and rest check.
+    const renamed = new Set(renames.map((r) => r.from.toUpperCase()));
+    const gone = before.codes.filter((c) => !names.includes(c.code.toUpperCase()) && !renamed.has(c.code.toUpperCase()));
+    const used = db.prepare('SELECT 1 FROM roster_days WHERE code = ? COLLATE NOCASE AND day >= ? LIMIT 1');
+    const inUse = gone.find((c) => used.get(c.code, `${today().slice(0, 7)}-01`));
+    if (inUse) throw new HttpError(400, `${inUse.code} is still on the schedule. Change those days first, then remove it.`);
+    const next = db.transaction(() => {
+      renameCodes(db, renames);
+      return saveRotationSettings(db, { ...want, ...(body && body.groupTags !== undefined ? {} : { groupTags: before.groupTags }) });
+    })();
+    g.log(req, 'rotations.settings_changed', 'settings', 'rotations', { before, after: next, ...(renames.length ? { renames } : {}) });
     return next;
   });
 
