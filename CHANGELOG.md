@@ -10,6 +10,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - A tap outside the booking form no longer throws away what was filled in.
   - A booking with someone since archived, a training item turned off or a trainer who has left can be changed again: they show in the form, marked, and can be taken off.
   - On an iPad on its side, the month shows the name of each training instead of only its time.
+  - *Sign check form* on a booking shows only to people whose access level lets them sign check forms.
   - Smaller ones: training that is over no longer flashes up in the list when switching to it, initials no longer cover each other, and the message for a missing booking is laid out properly.
 
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**

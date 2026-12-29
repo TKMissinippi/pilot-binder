@@ -1,6 +1,7 @@
 // Training calendar: an admin books training on a day by tapping (items, trainer, trainee, reminders), the trainee
 // and trainer are told, the trainee sees it in the PTR app, and a change and a cancellation reach them too.
-import { test, expect, ADMIN, TC, pageAs, signIn, pilotEmail, pilotId, today, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, signIn, pilotEmail, pilotId, pickForm, today, uniq } from '../lib';
+import { fillablePdf } from '../../server/test/helpers/fillable';
 
 test('book training from the calendar, and the trainer and trainee are told', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
@@ -236,4 +237,55 @@ test('a booking whose trainee was archived since can still be changed', async ({
   await expect(page.getByTestId('cal-form')).toHaveCount(0);
   expect((await api.get(`/calendar/${event.id}`)).event.trainees).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('a booking that is filed by a check form: Sign check form opens it, and the signed form shows on the booking', async ({ browser }) => {
+  const admin = await signIn(ADMIN);
+  const who = 'Alex Gauthier';
+  const pid = await pilotId(admin, who);
+  const item = (await admin.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.name === 'BE20 Recurrent Training and PPC/PCC');
+  const form = uniq('Calendar PPC form');
+  const up = await admin.upload('/forms/templates/upload', { name: form }, { name: 'ppc.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: form })) });
+  expect(up.status).toBe(200);
+  const tpl = (await admin.get<any[]>('/forms/templates/manage')).find((t) => t.id === up.body.id);
+  await admin.put(`/forms/templates/${up.body.id}`, { name: form, itemId: item.itemId, fields: tpl.fields });
+  await admin.post(`/forms/templates/${up.body.id}/publish`);
+  const tc = (await admin.get('/calendar/options')).trainers.find((t: any) => /Training Captain/.test(t.name));
+  const { event } = await admin.post('/calendar', { title: uniq('PPC with a form'), startsOn: today(), trainerId: tc.id, traineeIds: [pid], itemIds: [item.itemId] });
+
+  const { page, errors } = await pageAs(browser, TC);
+  await page.goto(`/calendar/${event.id}`);
+  // Filed by its form only: there is nothing to tick.
+  await expect(page.getByTestId('cal-results').getByRole('checkbox')).toHaveCount(0);
+  // Entering records alone does not offer the form: signing one is its own access level.
+  await admin.put('/access-levels/training_captain', { values: { checkForms: 'no' } });
+  await page.reload();
+  await expect(page.getByTestId('cal-detail')).toContainText(item.name);
+  await expect(page.getByRole('button', { name: 'Sign check form' })).toHaveCount(0);
+  await admin.put('/access-levels/training_captain', { values: { checkForms: 'sign' } });
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign check form' }).click();
+  await expect(page).toHaveURL(new RegExp(`/pilots/${pid}/check$`));
+  await pickForm(page, form);
+  await page.getByRole('button', { name: 'Fill in as a list' }).click();
+  await page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');
+  await page.getByLabel('Seat').selectOption('Left (PIC)');
+  await page.getByRole('checkbox', { name: 'Overall result: Pass' }).check();
+  for (const label of ['Examiner signature', 'Candidate signature']) {
+    const pad = page.getByLabel(label);
+    await pad.scrollIntoViewIfNeeded();
+    const box = (await pad.boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + box.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + 20 + i * 15, box.y + box.height / 2 + (i % 2 ? 12 : -12));
+    await page.mouse.up();
+  }
+  await page.getByRole('button', { name: 'Sign and file' }).click();
+  await expect(page.locator('.flash.ok')).toContainText('Signed.');
+
+  await page.goto(`/calendar/${event.id}`);
+  await expect(page.getByTestId('cal-results')).toContainText('Waiting for approval');
+  await expect(page.getByRole('button', { name: 'Sign check form' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await admin.post(`/calendar/${event.id}/cancel`, {});
 });
