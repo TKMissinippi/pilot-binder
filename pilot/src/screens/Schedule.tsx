@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
-import { Header, Loading, errText, useLoad } from '../ui';
+import { Icon } from '../icons';
+import { DateLeaf, Header, Loading, errText, useLoad } from '../ui';
 
 export interface MySchedule {
   month: string; months: string[]; today: string;
@@ -49,20 +50,30 @@ export function ScheduleScreen() {
     <div className="screen sched" data-testid="schedule">
       <Header title="Crew schedule" back={back} />
       <div className="sched-month">
-        <button className="icon-btn" aria-label="Month before" disabled={i <= 0} onClick={() => setMonth(data.months[i - 1])}>‹</button>
+        <button className="icon-btn" aria-label="Month before" disabled={i <= 0} onClick={() => setMonth(data.months[i - 1])}><Icon i="left" w={2.2} /></button>
         <b>{monthName(data.month)}</b>
-        <button className="icon-btn" aria-label="Month after" disabled={i < 0 || i >= data.months.length - 1} onClick={() => setMonth(data.months[i + 1])}>›</button>
+        <button className="icon-btn" aria-label="Month after" disabled={i < 0 || i >= data.months.length - 1} onClick={() => setMonth(data.months[i + 1])}><Icon i="right" w={2.2} /></button>
       </div>
-      {!data.groups.length ? <p className="muted center">No schedule published for this month yet.</p> : (
+      {!data.groups.length ? <p className="none">No schedule published for this month yet</p> : (
         <>
           {runs.length > 0 && (
-            <section className="card" data-testid="schedule-mine">
-              <b>Your days</b>
-              {runs.map((r) => (
-                <div key={r.from} className="sched-run"><span className="sched-code" style={{ background: code.get(r.code)?.color ?? '#EFF0F6', color: inkOn(code.get(r.code)?.color ?? null) }}>{r.code}</span>{short(r.from)}{r.to !== r.from ? ` to ${short(r.to)}` : ''}</div>
-              ))}
+            <section className="group" data-testid="schedule-mine">
+              <h2>Your days</h2>
+              <ul className="list">
+              {runs.map((r) => {
+                const k = code.get(r.code);
+                return (
+                  <li key={r.from} className={`list-row still ${r.to < data.today ? 'past' : ''}`}>
+                    <DateLeaf d={r.from} />
+                    <span className="grow"><span className="row-title">{k?.label || r.code}</span><span className="row-sub">{short(r.from)}{r.to !== r.from ? ` to ${short(r.to)}` : ''}</span></span>
+                    <span className="sched-code" style={{ background: k?.color ?? '#EFF0F6', color: inkOn(k?.color ?? null) }}>{r.code}</span>
+                  </li>
+                );
+              })}
+              </ul>
             </section>
           )}
+          <h2 className="sched-all">Everyone</h2>
           <div className="sched-wrap" ref={wrap}>
             <table className="sched-grid">
               <thead><tr><th className="sched-name" />{days.map((d) => <th key={d} className={d === data.today ? 'today' : undefined}>{DOW[new Date(`${d}T12:00:00Z`).getUTCDay()]}<br />{Number(d.slice(8))}</th>)}</tr></thead>

@@ -72,7 +72,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   const pilot = await pageAs(browser, pilotEmail(9));
   await pilot.page.setViewportSize({ width: 390, height: 844 });
   await pilot.page.goto('/pilot/');
-  const list = pilot.page.locator('section.group', { hasText: 'Forms to sign' });
+  const list = pilot.page.getByTestId('todo');
   await expect(list).toContainText(name);
   await list.getByRole('button', { name: new RegExp(name) }).click();
   await expect(pilot.page.getByRole('heading', { name })).toBeVisible();
@@ -82,7 +82,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await pilot.page.getByRole('button', { name: 'Sign and send to Inspector' }).click();
   await expect(pilot.page.getByRole('status')).toContainText('The form now goes to Inspector.');
   await pilot.page.getByRole('button', { name: 'Done' }).click();
-  await expect(pilot.page.locator('section.group', { hasText: 'Forms to sign' })).toHaveCount(0);
+  await expect(pilot.page.getByTestId('todo')).not.toContainText(name);
   // The pilot cannot open the completed paperwork later (pilots do not see their own documents by default).
 
   // Examiner: the outside person signs here, in person; no email on this server.

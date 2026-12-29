@@ -80,11 +80,11 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   }
   await expect(phone.getByTestId('overall')).toBeVisible({ timeout: 15_000 });
   await expect(phone.getByTestId('progress')).toContainText(`0 of ${b.progress.total} on file`);
-  await expect(phone.getByRole('heading', { name: /^You send these/ })).toBeVisible();
-  await expect(phone.getByText('The office does these')).toBeVisible();
-  // Folded: the office's items are there, but not in the way.
+  await expect(phone.getByTestId('todo')).toContainText('Missing');
+  await expect(phone.getByTestId('office-missing')).toContainText('for the office to file');
+  // What the office files is a number to open, not in the way of what the pilot does.
   const office = (await api.get(`/pilots/${pid}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.by === 'office' && i.status === 'missing');
-  await expect(phone.getByRole('button', { name: new RegExp(office.name) })).toBeHidden();
+  await expect(phone.getByRole('button', { name: new RegExp(office.name) })).toHaveCount(0);
   await phone.screenshot({ path: shot('4-phone-split'), fullPage: true });
   await ctx.close();
 });

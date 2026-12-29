@@ -8,10 +8,10 @@ export type TourStep = { title: string; text: string; target?: string; only?: To
 
 const PILOT: TourStep[] = [
   { title: 'Welcome to PTR', text: 'This is your own training record: every licence, medical, certificate and course, with the day each one runs out. Here is a one-minute look around.' },
-  { title: 'Your status', target: '[data-tour=overall]', text: 'This box says how you stand. Green means everything is current, amber means something is due soon, red means something has expired or is missing. Below it, every item is listed: tap one to see its date and what renews it.' },
+  { title: 'Your status', target: '[data-tour=overall]', text: 'This box says how you stand. Green means everything is current, amber means something is due soon, red means something has expired or is missing. Below it is what you have to do. The Binder tab lists every item.' },
   { title: 'Scan and send', target: '[data-tour=scan]', text: 'Got a new medical, licence or certificate? Tap Scan to take a photo of it, or pick a PDF. It goes to the office to be checked.' },
-  { title: 'After you send', target: '[data-tour=waiting]', text: 'What you sent is counted here as waiting until the office approves it. If it is sent back, a red note on this screen tells you why, with a button to send it again.' },
-  { title: 'Something to read', target: '[data-tour=status]', text: 'When a memo or manual needs your signature it shows on this screen, and this tab carries a number.' },
+  { title: 'After you send', target: '[data-tour=waiting]', text: 'What you sent is counted here as waiting until the office approves it. If it is sent back, it goes to the top of your To do list with the reason.' },
+  { title: 'Something to read', target: '[data-tour=status]', text: 'When a memo or manual needs your signature it is in your To do list, and this tab carries a number.' },
   { title: 'Reminders', target: '[data-tour=alerts]', text: 'PTR reminds you before something runs out, and tells you when the office has answered.' },
   { title: 'My info', target: '[data-tour=me]', text: 'Your details, the crew schedule, and the company\'s memos and manuals.' },
 ];
