@@ -83,7 +83,7 @@ test('double-click a day to book it quickly, drag across days for several, doubl
   await page.goto('/calendar');
   // Double-click: the quick box, booked with a name and hours.
   const name = uniq('Quick ground school');
-  await page.getByTestId(`day-${first}`).dblclick();
+  await page.getByTestId(`day-${first}`).dblclick({ position: { x: 45, y: 14 } }); // beside the number, clear of any booking
   const qc = page.getByTestId('quick-create');
   await expect(qc).toBeVisible();
   await qc.getByLabel('Name or training item').fill(name);
@@ -164,6 +164,13 @@ test('a booking over several days is one bar, opens with one click, and the list
   await expect(page).toHaveURL(new RegExp(`/calendar/${event.id}$`));
   await expect(page.getByTestId('cal-detail')).toContainText('(3 days)');
   await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('cal-detail')).toHaveCount(0);
+  // Closed straight after opening: it closes, and is not taken for a double-click.
+  await bar.click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await bar.click({ position: { x: day.width * 2.5, y: 10 } });
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId(`day-${on(2)}`)).toHaveAttribute('aria-selected', 'true');
   await api.post(`/calendar/${event.id}/cancel`, {});
 

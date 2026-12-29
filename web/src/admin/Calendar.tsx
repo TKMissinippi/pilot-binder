@@ -167,15 +167,18 @@ export function Calendar({ me }: { me: Me }) {
   const away = view === 'month' ? month !== today.slice(0, 7) : view === 'week' && !weekDays.includes(today);
   const swap = (v: View) => { setSlide(''); setView(v); };
 
-  // One tap opens a booking at once; a second tap within a moment, wherever it lands, goes on to change it.
-  const opened = useRef<{ e: CalEvent; at: number } | null>(null);
+  // One tap opens a booking at once; a second tap in the same place within a moment goes on to change it. The panel is
+  // over the calendar by then, so the place is what tells it from a quick tap on the panel's own Close.
+  const pressed = useRef({ x: 0, y: 0 });
+  useEffect(() => { const f = (e: PointerEvent) => { pressed.current = { x: e.clientX, y: e.clientY }; }; window.addEventListener('pointerdown', f, true); return () => window.removeEventListener('pointerdown', f, true); }, []);
+  const opened = useRef<{ e: CalEvent; at: number; x: number; y: number } | null>(null);
   const editNow = () => {
-    const o = opened.current;
-    if (!o || performance.now() - o.at > 400 || !o.e.canEdit || o.e.status !== 'booked') return false;
+    const o = opened.current, p = pressed.current;
+    if (!o || performance.now() - o.at > 400 || Math.hypot(p.x - o.x, p.y - o.y) > 16 || !o.e.canEdit || o.e.status !== 'booked') return false;
     opened.current = null; goTo('/calendar'); setEditing({ event: o.e });
     return true;
   };
-  const open = (e: CalEvent) => { if (opened.current?.e.id === e.id && editNow()) return; opened.current = { e, at: performance.now() }; goTo(`/calendar/${e.id}`); };
+  const open = (e: CalEvent) => { if (opened.current?.e.id === e.id && editNow()) return; opened.current = { e, at: performance.now(), ...pressed.current }; goTo(`/calendar/${e.id}`); };
   const grid: Omit<GridProps, 'events'> = { today, canBook, held: quick, openId, onCreate: setQuick, onOpen: open };
   function saved(e: CalEvent, n: number, isNew: boolean) {
     const back = editing?.back;
