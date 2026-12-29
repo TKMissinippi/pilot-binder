@@ -14,8 +14,8 @@ test('a new training item shows who will get it, assigns on save, and archives w
   await dlg.getByTestId('who-needs').getByRole('button', { name: /^C208B/ }).click();
   await expect(dlg.getByText(/Will be assigned to/)).toBeVisible();
   for (const n of c208) await expect(dlg.getByText(/Will be assigned to/)).toContainText(n);
-  await dlg.getByRole('button', { name: 'Save and re-sync' }).click();
-  await expect(page.getByText(`"${name}" saved. ${c208.length} pilots' binders changed.`)).toBeVisible();
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(`"${name}" saved. ${c208.length} binders changed.`)).toBeVisible();
 
   const item = (await api.get<any[]>('/training')).find((i) => i.name === name)!;
   expect(item.assigned).toBe(c208.length);
@@ -23,7 +23,7 @@ test('a new training item shows who will get it, assigns on save, and archives w
   await page.locator('tr', { hasText: name }).click();
   const ed = page.getByRole('dialog', { name });
   await ed.getByLabel('In use').uncheck();
-  await ed.getByRole('button', { name: 'Save and re-sync' }).click();
+  await ed.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(`"${name}" saved.`)).toBeVisible();
   const riley = (await api.get<any[]>('/pilots')).find((p) => p.name === 'Riley Desjarlais');
   const it = (await api.get(`/pilots/${riley.id}`)).sections.flatMap((s: any) => s.items).find((i: any) => i.itemId === item.id);
@@ -61,7 +61,7 @@ test('choose essential certificates: the CARs suggestion ticks licence and medic
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/training');
   await expect(page.getByText(/ essential$/)).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Essential certificate' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Essential' })).toBeVisible();
   await page.getByRole('button', { name: 'Choose essential certificates' }).click();
   const dlg = page.getByRole('dialog', { name: 'Choose essential certificates' });
   await dlg.getByRole('button', { name: /Tick what the CARs require/ }).click();
@@ -92,7 +92,7 @@ test('licences, certificates and training: a kind fills in the defaults, the des
   await dlg.getByLabel(/^Description/).fill(text);
   await dlg.getByTestId('who-needs').getByRole('button', { name: /^C208B/ }).click();
   await expect(dlg.getByTestId('who-preview')).toContainText('Will be assigned to');
-  await dlg.getByRole('button', { name: 'Save and re-sync' }).click();
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(`"${name}" saved.`)).toBeVisible();
   const item = (await api.get<any[]>('/training')).find((i) => i.name === name)!;
   expect(item).toMatchObject({ kind_name: 'Licence or permit', description: text, rule: 'document', suppliedBy: 'pilot' });
@@ -115,7 +115,7 @@ test('licences, certificates and training: a kind fills in the defaults, the des
   const rv = page.getByRole('dialog', { name: 'Review before saving' });
   await expect(rv.getByTestId('review-item')).toContainText(name);
   await expect(rv).toContainText('Nothing is deleted');
-  await rv.getByRole('button', { name: 'Save and re-sync' }).click();
+  await rv.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(`"${name}" saved.`)).toBeVisible();
   const after = (await api.get<any[]>('/training')).find((i) => i.id === item.id)!;
   expect(after.anyTags.length).toBeGreaterThan(item.anyTags.length);

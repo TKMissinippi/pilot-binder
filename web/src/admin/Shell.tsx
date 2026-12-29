@@ -35,6 +35,7 @@ import { Health } from './Health';
 import { GoLive } from './GoLive';
 import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
+import { AdminTrail } from './adminKit';
 import { FormSigning } from './FormSigning';
 import { Notices, tabOf, type Notice } from './Notices';
 import { ReadingPage, MyReading } from './Reading';
@@ -264,7 +265,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         {path === '/' && me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'training_captain') && <InstallCard app="PTR" />}
         <OutboxBanner me={me} />
         <DraftBanner userId={me.id} mode="online" />
-        {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
+        {allowed && isTool && <AdminTrail path={active} home={TOOLS_PATH} />}
         {allowed && hub && hubTabs(hub).length > 1 && (
           <div className="tabs hub-tabs no-print" role="tablist" aria-label={HUB_LABEL[hub]}>
             {hubTabs(hub).map((t) => (

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, type Role } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtDay, Loading, ROLE_LABEL, todayIso, useLoad } from '../ui';
+import { Ico, people as count, Search } from './adminKit';
 
 interface Cell { value: string | null; label: string; says: string; from: Role | null }
 interface Person { id: number; name: string; email: string; status: string; accessEndsAt: string | null; lastSignIn: string | null; roles: Role[]; fleets: string[]; active: boolean; can: Record<string, Cell> }
@@ -25,7 +26,7 @@ export function WhoCan() {
   const [areas, setAreas] = useState<string[] | null>(null);
   const [showOff, setShowOff] = useState(false);
   // The cell last tapped, explained above the table (a tooltip alone never shows on a tablet).
-  const [picked, setPicked] = useState<{ person: string; rule: string; cell: Cell | undefined } | null>(null);
+  const [picked, setPicked] = useState<{ id: number; person: string; rule: string; cell: Cell | undefined } | null>(null);
   if (!d.data) return <Loading error={d.error} />;
   const r = d.data;
   const on = areas ?? r.areas;
@@ -48,33 +49,27 @@ export function WhoCan() {
   return (
     <>
       <div className="row between no-print-gap">
-        <div><h1>Who can do what</h1><div className="muted small">As of {fmt(todayIso())}</div></div>
+        <h1>Who can do what</h1>
         <div className="row no-print"><button className="btn" onClick={csv}>Download</button><button className="btn" onClick={() => window.print()}>Print</button></div>
       </div>
-      <section className="card row no-print" style={{ flexWrap: 'wrap' }}>
-        <label className="field grow" style={{ maxWidth: 300 }}><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <div className="col" style={{ gap: 6 }}>
-          <span className="small">Access</span>
+      <section className="card adm-card who-can">
+        <div className="adm-bar no-print">
+          <Search label="Search people" value={q} onChange={setQ} />
           <div className="chips" role="group" aria-label="Access">
             <button type="button" className={`chip ${role === '' ? 'on' : ''}`} aria-pressed={role === ''} onClick={() => setRole('')}>Everyone</button>
             {FILTERS.map((f) => { const n = r.people.filter((p) => (showOff || p.active) && p.roles.includes(f)).length; return n > 0 && (
               <button type="button" key={f} className={`chip ${role === f ? 'on' : ''}`} aria-pressed={role === f} onClick={() => setRole(role === f ? '' : f)}>{ROLE_LABEL[f]} · {n}</button>); })}
           </div>
-        </div>
-        <div className="col" style={{ gap: 6 }}>
-          <span className="small">Show rules for</span>
-          <div className="chips" role="group" aria-label="Rules shown">
-            {r.areas.map((a) => <button type="button" key={a} className={`chip ${on.includes(a) ? 'on' : ''}`} aria-pressed={on.includes(a)} onClick={() => toggleArea(a)}>{a}</button>)}
+          <div className="adm-only" role="group" aria-label="Rules shown">
+            {r.areas.map((a) => <button type="button" key={a} aria-pressed={on.includes(a)} onClick={() => toggleArea(a)}><Ico d="check" size={15} />{a}</button>)}
           </div>
+          {offCount > 0 && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />Turned-off accounts ({offCount})</label>}
         </div>
-        {offCount > 0 && <label className="row small" style={{ gap: 6, alignSelf: 'end', minHeight: 44 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />Show turned-off and ended accounts ({offCount})</label>}
-      </section>
-      <div className={picked ? 'card small no-print' : 'sr-only'} aria-live="polite" data-testid="cell-note" style={picked ? { padding: '10px 14px' } : undefined}>
-        {picked && <><b>{picked.person}</b> · {picked.rule}: <b>{picked.cell?.label ?? 'No'}</b>. {picked.cell?.from ? <>{picked.cell.says} <span className="muted">Given by {ROLE_LABEL[picked.cell.from]} access.</span></> : 'No access.'}</>}
-      </div>
-      <section className="card who-can" style={{ padding: 0 }}>
+        <div className={picked ? 'adm-day no-print' : 'sr-only'} aria-live="polite" data-testid="cell-note" style={picked ? { fontWeight: 400, borderTop: 0 } : undefined}>
+          {picked && <><b>{picked.person}</b> · {picked.rule}: <b>{picked.cell?.label ?? 'No'}</b>. {picked.cell?.from ? <>{picked.cell.says} <span className="muted">Given by {ROLE_LABEL[picked.cell.from]} access.</span></> : 'No access.'}</>}
+        </div>
         <div className="who-can-scroll">
-          <table className="list who-can-table">
+          <table className="who-can-table">
             <thead>
               <tr className="area-row"><th rowSpan={2} className="sticky">Person</th>
                 {on.map((a) => { const n = rules.filter((x) => x.area === a).length; return n > 0 && <th key={a} colSpan={n} className="area">{a}</th>; })}
@@ -96,17 +91,17 @@ export function WhoCan() {
                   const c = p.can[x.key];
                   const none = !c?.value || NONE.has(c.value);
                   const why = c?.from ? `${c.says} (from ${ROLE_LABEL[c.from]})` : 'No access.';
-                  return <td key={x.key} className={`lvl${none ? ' none' : ''}`} title={why} data-rule={x.key} tabIndex={0}
-                    onClick={() => setPicked({ person: p.name, rule: x.label, cell: c })} onKeyDown={(e) => { if (e.key === 'Enter') setPicked({ person: p.name, rule: x.label, cell: c }); }}>{c?.label ?? '—'}</td>;
+                  return <td key={x.key} className={`lvl${none ? ' none' : ''}${picked?.id === p.id && picked.rule === x.label ? ' at' : ''}`} title={why} data-rule={x.key} tabIndex={0}
+                    onClick={() => setPicked({ id: p.id, person: p.name, rule: x.label, cell: c })} onKeyDown={(e) => { if (e.key === 'Enter') setPicked({ id: p.id, person: p.name, rule: x.label, cell: c }); }}>{c?.label ?? '—'}</td>;
                 })}
-                <td className="actions no-print"><div><button className="btn small" aria-label={`Change ${p.name}`} onClick={() => navigate(`/users?person=${p.id}`)}>Change</button></div></td>
+                <td className="no-print"><button className="adm-quiet" aria-label={`Change ${p.name}`} onClick={() => navigate(`/users?person=${p.id}`)}>Change</button></td>
               </tr>
             ))}</tbody>
           </table>
         </div>
-        {!people.length && <div className="muted small" style={{ padding: 12 }}>Nobody matches.</div>}
+        {!people.length && <div className="adm-empty">Nobody matches.</div>}
       </section>
-      <p className="tiny muted print-only">Printed from PTR, {new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}. {people.length} {people.length === 1 ? 'person' : 'people'}.</p>
+      <p className="tiny muted print-only">As of {fmt(todayIso())}. Printed from PTR, {new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}. {count(people.length)}.</p>
     </>
   );
 }

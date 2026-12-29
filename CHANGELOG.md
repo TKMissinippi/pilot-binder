@@ -76,6 +76,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Binders:** on a computer the filters stand beside the list instead of pushing it down.
   - **Buttons answer when pressed:** they sink and light up under the finger. Pages, menus, dialogs, tabs and bars ease in, and a light runs along the orange line while PTR is loading or saving. All of it is off for people who set their device to reduce motion.
   - **iPad (PTR app):** Status uses the full width; half the screen used to be empty until an item was opened.
+- **The admin tools, redone inside (Taiyo, 28 December).** Every screen behind Admin tools has the same layout, with shorter words.
+  - **Admin tools:** what needs attention is at the top, then the tools with one line on how each stands.
+  - **Screens that go together share tabs:** Users, Access levels and Who can do what; Tags and Departments; the training items, what each tag requires, validity rules and binder layout; and the server screens.
+  - **Users and training items** open in a panel at the side, so the list stays in view.
+  - **What each tag requires** works on a phone: there was no way to pick a tag there before.
+  - **Unsaved changes** show in a bar at the bottom, and PTR asks before you leave them behind.
+  - **Audit log:** grouped by day, with one tap to filter by kind. The stored entry is still there under each line.
+  - **Server health** lists what needs a look first.
 - **The crew schedule, and memos and manuals with nothing to sign, are apart from the training records (Taiyo, 28 December).** They have their own heading, **Company**, in the menu, and are under My info on the phone. The staff portal is on the website: people sign in there and pick PTR. Its tiles can also open these pages directly. They stay on the company server because they name staff. Anything people must read and sign is under **Required reading**, as audit evidence. Old links still work.
 - **A link back to the staff portal:** enter its web address in Admin settings, Staff portal, and PTR's menu and the phone app link back to it.
 

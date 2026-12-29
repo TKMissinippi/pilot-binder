@@ -41,7 +41,7 @@ test('departments: jobs added and moved on the page, and memos by department', a
 
   // A new department: added, renamed, removed.
   const name = uniq('Sales');
-  await page.getByRole('button', { name: '+ Add department' }).click();
+  await page.getByRole('button', { name: 'Add department' }).click();
   await page.getByRole('dialog', { name: 'Add a department' }).getByLabel('Name').fill(name);
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId(`dept-${name}`)).toContainText('No jobs here yet.');

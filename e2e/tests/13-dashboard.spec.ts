@@ -49,7 +49,8 @@ test('dashboard tiles match the binders and filter the list', async ({ browser }
   // Server items are for IT: one line on the dashboard, each listed in full on Admin tools.
   if (notes.length) {
     await page.getByTestId('to-do').getByRole('button', { name: /items? for IT/ }).click();
-    for (const n of notes) await expect(page.getByText(n).first()).toBeVisible();
+    // Admin tools lists them without the full stop.
+    for (const n of notes) await expect(page.getByText(n.replace(/\.$/, '')).first()).toBeVisible();
   } else await expect(page.getByText(/backup/i)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
