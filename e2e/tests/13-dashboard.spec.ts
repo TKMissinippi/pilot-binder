@@ -55,6 +55,10 @@ test('crew currency: legal means every essential item is current', async ({ brow
   await page.goto('/currency');
   const legal = rows.filter((r) => r.blockers.length === 0).length;
   await expect(page.getByText(`${legal} of ${rows.length} ready`, { exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('BE20');
-  await expect(page.getByText(/^\d+ of \d+ ready$/)).toBeVisible();
+  await page.getByRole('group', { name: 'Fleet' }).getByRole('button', { name: 'BE20' }).click();
+  const be20 = rows.filter((r) => r.fleets.some((f: any) => f.fleet === 'BE20'));
+  const ready = be20.filter((r) => r.blockers.length === 0).length;
+  await expect(page.getByText(`${ready} of ${be20.length} ready`, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: `Not ready (${be20.length - ready})` }).click();
+  await expect(page.locator('tbody').getByText('Not ready', { exact: true })).toHaveCount(be20.length - ready);
 });

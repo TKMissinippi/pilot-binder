@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports redone inside (Taiyo, 28 December).** Expiry reports, Crew currency and Check items.
+  - **Expiry reports:** the filters are one short bar at the top (All or Practical training, 30/60/90 days, People, Sections, Training), so the list starts on the first screen. One list replaces the cards, by training, person or month, with the days left in colour. **Preview** shows the printed report before it is downloaded. Back from a binder returns to the same choices.
+  - **Convert Skyline report** has its own window: pick or drop the file, choose the period and the training, download the PDF.
+  - **Crew currency:** people who are not ready come first, with each missing or expired item on its own line. Filter by fleet, ready or not ready, and print the list.
+  - **Check items:** the names stay in view while the items scroll sideways, and each group shows its count.
+  - Spreadsheets now open in Excel with accented names spelled correctly.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
