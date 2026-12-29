@@ -1,6 +1,6 @@
 // Check forms signed on a tablet: pick a form, fill it, draw the signature, sign and file. A pass creates a
 // record waiting for someone else's approval with the signed PDF attached; a fail is kept but renews nothing.
-import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotEmail, signIn } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotEmail, signIn, pickForm } from '../lib';
 
 test('a training captain signs a line check on the tablet; it files a PDF and waits for approval', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, TC);
@@ -12,7 +12,7 @@ test('a training captain signs a line check on the tablet; it files a PDF and wa
   await page.goto(`/pilots/${p.id}`);
   await page.getByRole('button', { name: 'Sign a check form' }).click();
   await expect(page.getByRole('heading', { name: `Check form: ${p.name}` })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'Line check' });
+  await pickForm(page, 'Line check');
   await page.getByRole('combobox', { name: 'Renews' }).selectOption(String(item.itemId));
   await page.getByLabel(/Aircraft type and registration/).fill('BE20 C-GXYZ');
   await page.getByLabel(/^Route/).fill('CYWG-CYTH');

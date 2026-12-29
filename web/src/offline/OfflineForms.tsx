@@ -160,7 +160,7 @@ function PdfWay() {
       <details className="small">
         <summary>How</summary>
         <ol>
-          <li>With signal: pilot's binder, <b>Check form</b>, <b>Download to fill in with no signal</b>.</li>
+          <li>With signal: pilot's binder, <b>Check form</b>, <b>Download PDF</b>.</li>
           <li>Fill in and sign in Acrobat or Files. Save.</li>
           <li>With signal again: <b>Import PDF</b>.</li>
         </ol>
@@ -316,7 +316,7 @@ export function DraftBanner({ userId, mode }: { userId: number; mode: DraftMode 
     <div className="col" style={{ gap: 6 }} data-testid="draft-banner">
       {shown.map((r) => (
         <div key={r.pilotId} className="flash warn" role="status">
-          <span>Not signed yet: <b>{r.form}</b> for {r.pilot}, kept {fmtTime(r.savedAt)}.</span>
+          <span>Not signed yet: <b>{r.form}</b> for {r.pilot}, {fmtTime(r.savedAt)}</span>
           <button className="btn small" onClick={() => navigate(href(r.pilotId))}>Continue</button>
         </div>
       ))}
