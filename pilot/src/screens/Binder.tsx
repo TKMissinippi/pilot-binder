@@ -1,8 +1,8 @@
 // The whole binder, section by section as the office laid it out: search it, or narrow it to what is expired, missing,
 // due or waiting. A closed section says what is inside that needs attention.
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { BinderItem, MyBinder } from '../api';
-import { cameBack, navigate } from '../router';
+import { BASE, cameBack, navigate, scroller, useAskedAgain } from '../router';
 import { Chev, Icon } from '../icons';
 import { Header, ItemChip, fmt, fmtDay, itemLine } from '../ui';
 
@@ -27,15 +27,31 @@ function sectionState(list: BinderItem[]) {
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f’']/g, '').toLowerCase();
 
 // What the list looked like when an item was opened from it, so Back returns to the same place.
-let left = { show: 'all', q: '', open: [] as string[], scroll: 0 };
+let left = { show: 'all', q: '', open: [] as string[], at: '' };
+const onBinder = () => location.pathname === `${BASE}/binder`;
+const asked = () => { const s = new URLSearchParams(location.search).get('show'); return SHOW.some((x) => x.id === s) ? s! : 'all'; };
 
 export function BinderScreen({ binder, selected }: { binder: MyBinder; selected?: number }) {
-  const [was] = useState(() => (cameBack ? left : null));
+  const [was] = useState(() => (cameBack && (!onBinder() || left.at === location.search) ? left : null));
   const [open, setOpen] = useState<string[]>(was?.open ?? []);
-  const [show, setShow] = useState(() => { if (was) return was.show; const s = new URLSearchParams(location.search).get('show'); return SHOW.some((x) => x.id === s) ? s! : 'all'; });
+  const [show, setShow] = useState(() => (onBinder() ? asked() : was?.show ?? 'all'));
   const [q, setQ] = useState(was?.q ?? '');
-  useLayoutEffect(() => { if (was) document.querySelector('main')?.scrollTo(0, was.scroll); }, [was]);
-  const go = (id: number) => { left = { show, q, open, scroll: document.querySelector('main')?.scrollTop ?? 0 }; navigate(`/item/${id}`); };
+  const go = (id: number) => { left = { show, q, open, at: onBinder() ? location.search : left.at }; navigate(`/item/${id}`); };
+  // The address says which filter is on, so Back and a reload keep it.
+  const choose = (id: string) => { setShow(id); if (onBinder()) history.replaceState(history.state, '', `${BASE}/binder${id === 'all' ? '' : `?show=${id}`}`); };
+  useAskedAgain('/binder', () => { setShow(asked()); setQ(''); });
+  useEffect(() => {
+    const back = () => { if (onBinder()) setShow(asked()); };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  // Beside an item opened from somewhere else (Status, a reminder), the list shows where that item is.
+  useLayoutEffect(() => {
+    const list = scroller(), row = document.querySelector('.split-list .list-row.selected');
+    if (!list || !row) return;
+    const l = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.bottom > l.bottom || r.top < l.top) list.scrollTop += r.top - l.top - l.height / 2;
+  }, []);
   const pick = SHOW.find((x) => x.id === show)!;
   const words = plain(q).split(/\s+/).filter(Boolean);
   const hit = (i: BinderItem) => pick.test(i) && words.every((w) => plain(`${i.name} ${i.section}`).includes(w));
@@ -58,7 +74,7 @@ export function BinderScreen({ binder, selected }: { binder: MyBinder; selected?
       <Header title="Binder" />
       <label className="find"><Icon i="search" /><input type="search" placeholder="Find an item" aria-label="Find an item" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <div className="chips scroll" role="group" aria-label="Show">
-        {SHOW.map((s) => { const c = binder.items.filter(s.test).length; return <button key={s.id} className="chip" aria-pressed={show === s.id} onClick={() => setShow(s.id)}>{s.label} <span>{c}</span></button>; })}
+        {SHOW.map((s) => { const c = binder.items.filter(s.test).length; return <button key={s.id} className="chip" aria-pressed={show === s.id} onClick={() => choose(s.id)}>{s.label} <span>{c}</span></button>; })}
       </div>
       {narrowed ? (
         shown.length ? shown.map(([s, list]) => (
@@ -90,7 +106,7 @@ export function BinderScreen({ binder, selected }: { binder: MyBinder; selected?
             {binder.kept!.map((i) => (
               <li key={i.itemId}><div className="list-row still">
                 <span className="grow"><span className="row-title">{i.name}</span>
-                  <span className="row-sub">{i.expiresOn ? `${(i.daysLeft ?? 0) < 0 ? 'Expired' : 'Valid to'} ${fmt(i.expiresOn)}` : i.completedOn ? `Done ${fmt(i.completedOn)}` : 'Waiting for approval'}{i.since && `, not required since ${fmtDay(i.since)}`}</span></span>
+                  <span className="row-sub">{i.expiresOn ? `${i.daysLeft != null && i.daysLeft <= 0 ? 'Expired' : 'Valid to'} ${fmt(i.expiresOn)}` : i.completedOn ? `Done ${fmt(i.completedOn)}` : 'Waiting for approval'}{i.since && `, not required since ${fmtDay(i.since)}`}</span></span>
                 <span className="badge t-grey">On file</span>
               </div></li>
             ))}

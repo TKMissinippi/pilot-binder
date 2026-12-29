@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **My Binder (phone and iPad) tested screen by screen, and fixed (29 December).**
+  - **Messages you could not see:** "Sign in the box first", a missing date when sending, and a refused or saved change in My info showed above or below the part of the screen in view. They now show next to the button that was pressed.
+  - **Reminders open what they are about:** an expiry reminder opens its item and "Please sign" opens the form. A document to read no longer reloads the whole app.
+  - **Back returns to the same place** on Status, the binder and the lists, with the same filter. Closing a memo goes back to where it was opened from.
+  - **Scan not sent** appears on Status as soon as you leave the Scan tab, and goes once the pages are removed. An unsent scan says which item it was made for.
+  - **After signing the last step of a form** the app says it is waiting for approval when it is, not that it is already filed.
+  - Tapping Binder or Scan while already on it starts afresh. "Nothing more to send" lowers the number on Status at once. On an iPad on its side, the binder list shows the item that is open. The crew schedule opens a new month on the 1st. Memos say they need a connection instead of loading forever.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.

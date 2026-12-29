@@ -58,7 +58,8 @@ export function Notices({ onRead }: { onRead: () => void }) {
   const mark = (ids: number[]) => { list.setData((l) => l?.map((x) => (ids.includes(x.id) ? { ...x, read_at: x.read_at ?? new Date().toISOString() } : x)) ?? null); onRead(); };
   async function open(n: Notice) {
     if (!n.read_at) { await api.post(`/notifications/${n.id}/read`).catch(() => {}); mark([n.id]); }
-    if (n.link) navigate(n.link);
+    if (n.link?.startsWith('/pilot/')) location.assign(n.link); // their own binder is a separate app
+    else if (n.link) navigate(n.link);
     else if (n.about) navigate(`/pilots/${n.about.pilotId}?item=${n.about.itemId}`);
   }
   async function readAll() {

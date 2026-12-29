@@ -62,7 +62,7 @@ export function MemoBoard({ memos }: { memos: NonNullable<MyReading['memos']> })
   );
 }
 
-export function ReadingScreen({ reading }: { reading: MyReading | null }) {
+export function ReadingScreen({ reading, offline }: { reading: MyReading | null; offline?: boolean }) {
   // Memos have their own board above; the rest of the library is listed here.
   const dept = useDepartmentFilter(reading ? reading.library.filter((d) => d.category !== 'Memo' || !reading.memos) : [], 'Documents by department');
   const docs = dept.shown;
@@ -70,7 +70,7 @@ export function ReadingScreen({ reading }: { reading: MyReading | null }) {
   return (
     <div className="screen">
       <Header title="Memos and manuals" back={() => navigate('/me')} />
-      {!reading ? <div className="loading"><span className="spinner" /> Loading…</div> : (
+      {!reading && offline ? <p className="none">Shown when you are connected</p> : !reading ? <div className="loading"><span className="spinner" /> Loading…</div> : (
         <>
           {reading.toSign.length > 0 && (
             <section className="group" data-testid="to-read">
