@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtShort, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
@@ -19,7 +19,7 @@ interface Pending {
 interface ProfileChange { id: number; pilot_id: number; pilot: string; field: string; from: unknown; to: unknown; requested_at: string; requested_by: string }
 
 /** The approval queue; with pilotId, only that pilot's (the To approve tab on their binder page). */
-export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
+export function Approvals({ me, pilotId, onChanged }: { me: Me; pilotId?: number; onChanged?: () => void }) {
   const q = useLoad(() => api.get<Pending[]>('/approvals'));
   const pc = useLoad(() => (me.can.approveProfile ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
   const [selId, setSelId] = useState<number | null>(null);
@@ -38,6 +38,9 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   const { busy, err, run } = useAction();
   const detail = useRef<HTMLElement>(null);
   const backBox = useRef<HTMLDivElement>(null);
+  // On a binder page: something was decided, so the page around the queue reads the binder again.
+  const read = useRef(q.data);
+  useEffect(() => { if (read.current && q.data !== read.current) onChanged?.(); read.current = q.data; }, [q.data]);
   if (!q.data) return <Loading error={q.error} />;
   const queue = pilotId ? q.data.filter((r) => r.pilot_id === pilotId) : q.data;
   const profile = pilotId ? (pc.data ?? []).filter((c) => c.pilot_id === pilotId) : (pc.data ?? []);

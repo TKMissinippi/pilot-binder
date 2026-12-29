@@ -22,8 +22,9 @@ interface DeptView { departments: { id: number; name: string; jobs: { id: number
 const UNRATED = '-';
 /** Can't fly first (the same rule as Crew currency), then Ready with an essential item running out, then the rest. */
 const rank = (p: PilotRow) => (p.status === 'offboarded' ? 3 : p.cantFly.length ? 0 : p.essentialSoon ? 1 : 2);
+const works = (p: PilotRow) => p.status !== 'offboarded'; // someone archived is neither ready nor not ready
 const quickTest: Record<Quick, (p: PilotRow) => boolean> = {
-  all: () => true, ready: (p) => p.cantFly.length === 0, cantfly: (p) => p.cantFly.length > 0, approve: (p) => p.counts.pending > 0, due30: (p) => p.counts.due > 0,
+  all: () => true, ready: (p) => works(p) && p.cantFly.length === 0, cantfly: (p) => works(p) && p.cantFly.length > 0, approve: (p) => p.counts.pending > 0, due30: (p) => works(p) && p.counts.due > 0,
 };
 const SAVED_KEY = 'pb.library.views';
 const URGENCY = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file'];
@@ -38,6 +39,13 @@ function writeUrl(f: Filters) {
   const p = new URLSearchParams();
   for (const k of Object.keys(EMPTY) as (keyof Filters)[]) if (f[k] !== EMPTY[k]) p.set(k, String(f[k]));
   history.replaceState(null, '', `/library${p.size ? `?${p}` : ''}`);
+}
+
+/** Where "‹ Binders" on a binder goes: back to the list as it was filtered, when the binder was opened from it. */
+const FROM_KEY = 'pb.library.from';
+export function listFor(pilotId: number): string {
+  const [id, search] = (sessionStorage.getItem(FROM_KEY) ?? '').split('|');
+  return `/library${Number(id) === pilotId ? search ?? '' : ''}`;
 }
 
 export function Library({ me }: { me: Me }) {
@@ -144,6 +152,7 @@ export function Library({ me }: { me: Me }) {
   // Who the tiles count: everyone in the department, job or position that is open.
   const open = people.filter((p) => (!f.dept || deptTest(p, f.dept)) && (!f.job || jobTest(p, f.job)) && (!f.pos || !pilotsOnly || posTest(p, f.pos)));
   const readyCount = open.filter(quickTest.ready).length;
+  const working = open.filter(works).length;
   const TILES: [Quick, string, string][] = [['ready', 'Ready', 'ok'], ['cantfly', pilotsOnly ? "Can't fly" : 'Not ready', 'bad'], ['due30', 'Due in 30 days', 'warn'], ['approve', 'To approve', 'info']];
   const archived = f.show === 'offboarded';
 
@@ -192,8 +201,8 @@ export function Library({ me }: { me: Me }) {
           {TILES.map(([k, label, tone]) => { const n = open.filter(quickTest[k]).length; const on = f.quick === k; return (
             <button key={k} className={`kpi ${on ? 'sel' : ''}`} aria-pressed={on} onClick={() => set({ quick: on ? 'all' : k })}>
               <span className="small">{label}</span>
-              <b className={n ? tone : 'none'}>{n}{k === 'ready' && <small> of {open.length}</small>}</b>
-              {k === 'ready' && <span className="progress-bar" aria-hidden><i className="p-done" style={{ width: `${open.length ? (100 * readyCount) / open.length : 0}%` }} /></span>}
+              <b className={n ? tone : 'none'}>{n}{k === 'ready' && <small> of {working}</small>}</b>
+              {k === 'ready' && <span className="progress-bar" aria-hidden><i className="p-done" style={{ width: `${working ? (100 * readyCount) / working : 0}%` }} /></span>}
             </button>); })}
         </div>
       )}
@@ -254,12 +263,12 @@ export function Library({ me }: { me: Me }) {
 
         {list.length === 0 && docQ.length < 2 && <section className="card bd-none">{people.length ? <>Nobody matches. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></> : archived ? 'Nobody archived.' : 'No staff yet.'}</section>}
         {shelves.map((sh, i) => {
-          const ready = sh.people.filter(quickTest.ready).length;
+          const ready = sh.people.filter(quickTest.ready).length, here = sh.people.filter(works).length;
           return (
             <section key={sh.key} className="shelf" aria-label={sh.label ? `${sh.dept ? `${sh.dept}: ` : ''}${sh.label}` : undefined}>
               {showDeptHeads && sh.dept && sh.dept !== shelves[i - 1]?.dept && <h2 className="shelf-dept">{sh.dept}</h2>}
               {sh.label && <div className="shelf-head"><h3>{sh.label} <span>{sh.people.length}</span></h3>
-                {!archived && <span className="small muted">{ready} of {sh.people.length} ready</span>}</div>}
+                {here > 0 && <span className="small muted">{ready} of {here} ready</span>}</div>}
               <div className="card shelf-card">
                 {sh.people.map((p) => <PilotLine key={p.id} p={p} jobs={jobsOf(p, jobs)} avionics={p.effectiveTags.filter((n) => avionicsTags.includes(n))} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
               </div>
@@ -306,7 +315,7 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
           </div>
           {r.data.results.map((d) => (
             <div key={d.id} className="doc-hit">
-              <div className="row between">
+              <div className="doc-hit-top">
                 <div><button className="btn link" onClick={() => navigate(`/pilots/${d.pilot_id}`)}>{d.pilot}</button>{d.pilot_status === 'offboarded' && <span className="muted small"> (archived)</span>}
                   <span className="muted small"> · {d.item ?? d.section ?? 'Unsorted'}{d.expires_on ? ` · expires ${fmt(d.expires_on)}` : ''}</span></div>
                 <DocLink className="btn small" href={`/api/documents/${d.id}`}>Open</DocLink>
@@ -330,14 +339,14 @@ function PilotLine({ p, jobs, avionics, ticked, onTick }: { p: PilotRow; jobs: s
   const cantFly = p.cantFly ?? [];
   const pr = p.progress;
   let tone = 'ok', state = 'Ready', why: ReactNode = null;
-  if (p.status === 'offboarded') { tone = 'off'; state = 'Archived'; why = p.offboarded_at ? fmtDay(p.offboarded_at) : null; }
+  if (p.status === 'offboarded') { tone = 'gone'; state = 'Archived'; why = p.offboarded_at ? fmtDay(p.offboarded_at) : null; }
   else if (cantFly.length) { tone = 'bad'; state = flies ? "Can't fly" : 'Not ready'; why = <>{cantFly[0]}{cantFly.length > 1 && <b> +{cantFly.length - 1}</b>}</>; }
   else if (p.essentialSoon) { tone = 'warn'; why = `${p.essentialSoon.item}, ${p.essentialSoon.on ? fmtShort(p.essentialSoon.on) : 'due soon'}`; }
   return (
     <div className={`pilot-line${ticked ? ' ticked' : ''}`}>
       <label className="tick"><input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} aria-label={`Select ${p.name}`} /></label>
-      <button className="pilot-row" onClick={() => navigate(`/pilots/${p.id}`)}>
-        <span className="avatar" aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span>
+      <button className="pilot-row" onClick={() => { sessionStorage.setItem(FROM_KEY, `${p.id}|${location.search}`); navigate(`/pilots/${p.id}`); }}>
+        <span className="avatar" aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase()}</span>
         <span className="pr-who">
           <span className="pilot-name">{p.name}</span>{p.counts.pending > 0 && <span className="pill-approve">{p.counts.pending} to approve</span>}
           <span className="small muted">{what}</span>
