@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Check forms, rebuilt inside (Taiyo, 28 December).**
+  - **Forms to sign:** a **Start a check form** button (pick the person, then the form), and each form shows how many signatures it has and who is next.
+  - **Filling in a form:** forms are picked from a list instead of a drop-down. On a computer the form is on the left; what gets filed, what is still missing and the sign button stay beside it.
+  - **Signing:** a line to sign on, and Clear once something is drawn. Answers already signed read as plain text instead of greyed-out boxes. The page for signers without a login matches.
+  - **Form templates:** the list shows pages, boxes, what each form renews and its status. New forms start from one window where the PDF can be dropped. The editor has tabs (Layout, Details and signing, Versions), with the form on the left and the picked box's settings beside it instead of over it.
+  - **Fewer words:** help sentences are gone where the screen says it by itself, and "boxes" and "fields" are now always "boxes".
+  - Lists and forms fit a phone without scrolling sideways.
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.

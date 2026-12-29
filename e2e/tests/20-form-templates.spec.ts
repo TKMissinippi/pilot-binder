@@ -4,7 +4,7 @@
 // what gets filed, with the new expiry worked out from the item's rules and shown before signing. Signing locks
 // the form (flattened, a signing record page added), files it in the binder and enters the record for approval.
 import { PDFDocument } from 'pdf-lib';
-import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, signIn, today, fmt, uniq, showBoxList } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, signIn, today, fmt, uniq, showBoxList, pickForm, uploadForm, formTab } from '../lib';
 import { fillablePdf } from '../../server/test/helpers/fillable';
 import type { Page } from '@playwright/test';
 
@@ -29,12 +29,14 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
 
   // Admin: upload, check what was read, fix a label, pick the item, publish.
   await admin.page.goto('/forms');
-  await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'blank ppc.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
+  await uploadForm(admin.page, { name: 'blank ppc.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
   await expect(admin.page.getByRole('img', { name: 'Blank form, page 1' })).toBeVisible();
   await expect(admin.page.getByRole('button', { name: 'Place of Candidate name' })).toBeVisible();
   await admin.page.getByRole('group', { name: /Briefing ok/i }).getByLabel('Label').fill('Briefing complete');
-  await admin.page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
+  await formTab(admin.page, 'Details and signing');
+  await admin.page.getByLabel('Renews when passed').selectOption(String(item.itemId));
+  await formTab(admin.page, 'Layout');
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
   await admin.page.getByRole('button', { name: 'Publish' }).click();
@@ -47,7 +49,7 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
   const expected = (await admin.api.post('/records/preview', { pilotId: pid, itemId: item.itemId, completedOn: today() })).expiresOn as string;
   const { page, errors } = await pageAs(browser, TC);
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   // This test fills the form as a list; filling on the page itself is 27-form-on-page.
   await page.getByRole('button', { name: 'Fill in as a list' }).click();
   await expect(page.getByLabel('Candidate name')).toHaveValue('Alex Gauthier');
@@ -62,18 +64,17 @@ test('upload a fillable PDF form, publish it, fill and sign it for a pilot; it f
   await page.getByRole('checkbox', { name: 'Overall result: Pass' }).check();
   await page.getByLabel('Examiner comments').fill('Made-up check for the test.');
   const filed = page.getByRole('region', { name: 'What gets filed' });
-  await expect(filed).toContainText('Pilot: Alex Gauthier');
-  await expect(filed).toContainText(`Date of the check: ${fmt(today())} (from “Date of check”)`);
-  await expect(filed).toContainText('Result: Pass (from the form\'s own boxes)');
-  await expect(filed).toContainText(`Renews: ${item.name}`);
-  await expect(filed).toContainText(`New expiry: ${fmt(expected)}`);
+  await expect(filed).toContainText(`Check date${fmt(today())}`);
+  await expect(filed).toContainText('ResultPass');
+  await expect(page.getByRole('combobox', { name: 'Renews' }).locator('option:checked')).toHaveText(item.name);
+  await expect(filed).toContainText(`New expiry${fmt(expected)}`);
 
   // Both signatures are needed on this form; a missing one says so.
   await page.getByRole('button', { name: 'Sign and file' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Sign in the examiner box first.');
+  await expect(page.getByRole('alert')).toHaveText('The examiner has not signed yet');
   await sign(page, 'Examiner signature');
   await page.getByRole('button', { name: 'Sign and file' }).click();
-  await expect(page.getByRole('alert')).toHaveText("This form needs Alex Gauthier's signature too.");
+  await expect(page.getByRole('alert')).toHaveText('Alex Gauthier has not signed yet');
   await sign(page, 'Candidate signature');
   await page.getByRole('button', { name: 'Sign and file' }).click();
   await expect(page.locator('.flash.ok')).toContainText(`Signed. Waiting for approval. New expiry ${fmt(expected)}.`);

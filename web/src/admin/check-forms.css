@@ -1,0 +1,156 @@
+/* Check forms: the list of forms to sign, filling in and signing, and the form template editor. Colours, buttons,
+   cards and motion come from theme.css, styles.css and touch.css; everything here starts at .cf so it stays here. */
+.cf { gap: 20px; }
+.cf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+.cf-back { align-self: flex-start; margin-bottom: -8px; }
+.cf-bad { color: var(--bad); } .cf-p { margin: 0; } .cf-end { justify-content: flex-end; } .cf-none { color: var(--muted); font-weight: 400; }
+.cf-ver { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; } .cf-ver.badge { color: var(--ok); }
+.cf-search { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; color: var(--ink); font-size: 16px; }
+.cf-select { min-height: 36px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; }
+.cf :is(.cf-search, .cf-select):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.cf-icon { flex: none; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--soft); color: #4A5170; }
+.cf-icon.pdf { background: var(--tint); color: var(--accent); } .cf-icon svg { width: 21px; height: 21px; }
+.cf-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 44px 16px; color: var(--muted); }
+
+/* Rows: a form, whose it is, and where it stands. On a phone each row is a small card of its own. */
+.cf .cf-table { margin: -6px 0; }
+.cf .cf-table td { padding: 13px 10px; vertical-align: middle; }
+.cf .cf-table :is(th, td):first-child { padding-left: 4px; } .cf-table .end { width: 1%; text-align: right; white-space: nowrap; }
+.cf-what a, .cf-what b { font-weight: 600; font-size: 15px; color: var(--ink); text-decoration: none; } .cf-what a:hover { color: var(--link); }
+.cf-what > span:not(.cf-icon) { display: block; font-size: 13px; color: var(--muted); }
+.cf-table td.cf-what.icon { position: relative; padding-left: 56px; } .cf-what.icon .cf-icon { position: absolute; left: 4px; top: 50%; margin-top: -19px; }
+.cf-table .chev, .cf-form .chev { color: #A2A8BD; font-size: 20px; line-height: 1; display: inline-block; }
+.cf-table tr.click:hover .chev, .cf-form:hover .chev { color: var(--accent); transform: translateX(3px); }
+.cf-dots { display: inline-flex; gap: 4px; margin-right: 8px; vertical-align: middle; }
+.cf-dots i { width: 18px; height: 5px; border-radius: 3px; background: var(--line); } .cf-dots i.done { background: var(--ok); } .cf-dots i.now { background: var(--accent); }
+.cf-retired summary { cursor: pointer; font-weight: 600; } .cf-retired[open] summary { margin-bottom: 14px; }
+@media (max-width: 700px) {
+  .cf .cf-table, .cf .cf-table tbody { display: block; } .cf .cf-table thead { display: none; }
+  .cf .cf-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; position: relative; padding: 14px 24px 14px 0; border-bottom: 1px solid var(--soft); }
+  .cf .cf-table tr:last-child { border-bottom: 0; } .cf .cf-table td { padding: 0; border: 0; } .cf .cf-table td.cf-what { flex: 1 1 100%; padding-bottom: 4px; }
+  .cf .cf-table td.cf-what.icon { padding-left: 50px; min-height: 42px; } .cf-what.icon .cf-icon { left: 0; }
+  .cf .cf-table tr.click .end { position: absolute; right: 0; top: 50%; margin-top: -10px; width: auto; }
+}
+
+/* Picking: a form to fill in, or the person it is for. */
+.cf-people { list-style: none; margin: 0; padding: 0; } .modal .cf-people { max-height: min(52vh, 460px); overflow: auto; margin: 0 -8px; }
+.cf-people li + li { border-top: 1px solid var(--soft); } .cf-people li.muted { padding: 14px 8px; }
+.cf-pick { padding-bottom: 8px; } .cf-pick h2 { margin-bottom: 8px; }
+.cf-form { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.cf-form:hover { background: #F6F7FC; } .cf-form:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cf-form b { font-weight: 600; } .cf-form small { display: block; font-size: 13px; color: var(--muted); } .cf-form .chev { margin-left: auto; }
+.cf-form .avatar { width: 38px; height: 38px; font-size: 13px; }
+
+/* Filling in: the form, with what it is and what gets filed beside it. One column on a tablet and a phone. */
+.cf-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.cf-main { min-width: 0; gap: 16px; }
+.cf-setup { gap: 16px; } .cf-name { display: flex; align-items: center; gap: 12px; } .cf-name h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; } .cf-name .btn { flex: none; }
+.cf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; align-items: start; } .cf-two > .field { min-width: 0; } .cf-two .field :is(select, input) { width: 100%; min-width: 0; }
+.cf-suggest { align-self: end; } .cf-suggest .chip { border-style: dashed; border-color: var(--accent); color: var(--accent); font-weight: 550; }
+@media (min-width: 1280px) {
+  .cf-grid { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto 1fr; }
+  .cf-main { grid-area: 1 / 1 / 3 / 2; } .cf-setup { grid-area: 1 / 2; } .cf-finish { grid-area: 2 / 2; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; }
+  .cf-setup .cf-name { flex-wrap: wrap; } .cf-setup .cf-name h2 { flex-basis: 180px; } .cf-setup .cf-two { grid-template-columns: minmax(0, 1fr); }
+  .cf-setup .cf-steps { flex-direction: column; } .cf .cf-dup { display: none; }
+  .cf-main .fp:not(.fp-full) .fp-go { display: none; }
+}
+.cf-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; align-items: start; }
+.cf-list > :is(.field:has(textarea), .field:has(.grades), .check) { grid-column: 1 / -1; }
+.cf-list .field:has(.grades) { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); gap: 16px; align-items: center; }
+.cf-list .field:has(.grades) + .field:has(.grades) { margin-top: -6px; }
+.cf-list-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; } .cf-list-bar:empty { display: none; } .col > .cf-list-bar { margin-bottom: 0; }
+@media (max-width: 700px) { .cf-list { grid-template-columns: minmax(0, 1fr); } .cf-list .field:has(.grades) { grid-template-columns: minmax(0, 1fr); gap: 6px; } .cf-list .field:has(.grades) + .field:has(.grades) { margin-top: 0; } }
+/* A signed step reads as text, not as boxes that look open to typing. */
+.cf-list.read { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 24px; } .cf-list.read > .check { grid-column: auto; align-self: center; }
+.cf-list.read .field { gap: 1px; } .cf-list.read .field > span { font-size: 13px; font-weight: 400; color: var(--muted); }
+.cf-list.read .field :is(input, select, textarea) { -webkit-appearance: none; appearance: none; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 15px; font-weight: 550; opacity: 1; color: var(--ink); outline: 0; box-shadow: none; resize: none; field-sizing: content; }
+.cf-list.read ::placeholder { color: var(--muted); font-weight: 400; } .cf-list.read .check { color: var(--ink); } .cf-list.read .check:has(input:not(:checked)) { color: var(--muted); }
+.cf-sub { margin-bottom: 12px; }
+.cf .grades button { transition: background-color .15s, color .15s; } .cf .grades button:not(:disabled):active { background: var(--tint); } .cf .grades button.on b { animation: tc-pop .26s var(--spring); }
+
+/* Who signs, in order. */
+.cf-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 14px 32px; }
+.cf-steps li { display: flex; gap: 11px; align-items: flex-start; font-size: 14px; color: var(--muted); }
+.cf-steps i { flex: none; width: 24px; height: 24px; border-radius: 12px; border: 1.5px solid var(--edge); display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; font-weight: 700; }
+.cf-steps b { display: block; line-height: 24px; font-weight: 600; } .cf-steps small { display: block; font-size: 13px; color: var(--muted); }
+.cf-steps .done i { background: var(--ok); border-color: var(--ok); color: #fff; } .cf-steps .now i { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 0 0 4px var(--tint); }
+.cf-steps :is(.done, .now) b { color: var(--ink); }
+
+/* What gets filed, and the button that does it. */
+.cf-finish { gap: 16px; } .cf-finish > .btn { width: 100%; } .cf-go { min-height: 48px; font-size: 15px; }
+.cf-progress { display: flex; flex-direction: column; gap: 6px; } .cf .progress-bar { height: 6px; flex: none; } .cf .progress-bar i { transition: width .35s var(--ease); border-radius: 3px; }
+.cf-facts { margin: 0; display: grid; gap: 9px; font-size: 14px; } .cf-facts > div { display: flex; justify-content: space-between; gap: 16px; } .cf-facts dt { color: var(--muted); flex: none; } .cf-facts dd { margin: 0; text-align: right; font-weight: 550; overflow-wrap: anywhere; } .cf-facts dd b { font-weight: inherit; }
+.cf-todo { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); display: grid; gap: 5px; } .cf-todo li { padding-left: 16px; position: relative; } .cf-todo li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 6px; height: 6px; border-radius: 3px; border: 1.5px solid #A2A8BD; }
+.cf-result { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: var(--soft); }
+.cf-result button { min-height: 42px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color .18s, color .18s, transform .3s var(--spring); }
+.cf-result button:active { transform: scale(.97); } .cf-result .on { background: #fff; box-shadow: 0 1px 4px rgba(16, 16, 72, .16); } .cf-result .pass { color: var(--ok); } .cf-result .fail { color: var(--bad); }
+.cf-result button:focus-visible { outline: 2px solid var(--accent); }
+.cf .fp-problems { font-size: 14px; animation: tc-rise .24s var(--ease); } .cf .fp-problems > b { color: var(--bad); }
+@media (min-width: 701px) and (max-width: 1279px) { .cf-finish > .cf-go { width: auto; align-self: flex-start; padding: 0 28px; } .cf-finish > .btn:not(.cf-go) { width: auto; align-self: flex-start; } .cf-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } .cf-facts > div { display: block; } .cf-facts dd { text-align: left; } }
+
+/* Signing: a line to sign on, the name over it, and Clear once there is ink. */
+.cf-sigs { display: grid; gap: 20px; } @media (min-width: 701px) { .cf-sigs.two { grid-template-columns: 1fr 1fr; } }
+.cf-sig { min-width: 0; display: flex; flex-direction: column; gap: 10px; } .cf-signer { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: 14px; } .cf-signer span { color: var(--muted); font-size: 13px; }
+.sig { position: relative; } .sig .sign, .sig canvas.sign { display: block; width: 100%; height: 170px; border: 1px solid var(--edge); border-radius: 10px; background: #FCFCFE; object-fit: contain; transition: border-color .2s; } .sig canvas.sign { cursor: crosshair; } .sig.inked .sign { border-color: var(--accent); }
+.sig:has(canvas)::after { content: ''; position: absolute; left: 24px; right: 24px; bottom: 38px; border-bottom: 1.5px solid #C5C9D8; pointer-events: none; }
+.sig .sig-clear { position: absolute; top: 8px; right: 8px; transition: opacity .2s; } .sig .sig-clear:disabled { opacity: 0; pointer-events: none; }
+.sign-window .sig canvas.sign { height: min(46vh, 300px); }
+
+.cf-done { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 56px 24px; text-align: center; } .cf-done .row { justify-content: center; }
+.cf-done svg { width: 64px; height: 64px; fill: none; stroke: var(--ok); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; } .cf-done circle { fill: var(--ok-bg); stroke: none; }
+.cf .cf-done .flash { background: none; padding: 0; color: var(--ink); font-size: 18px; font-weight: 600; max-width: 520px; }
+@media (prefers-reduced-motion: no-preference) { .cf-done circle { transform-origin: center; animation: tc-pop .4s var(--spring); } .cf-done path { stroke-dasharray: 32; animation: cf-tick .4s .12s var(--ease) backwards; } }
+@keyframes cf-tick { from { stroke-dashoffset: 32; } }
+
+/* The page itself. */
+.cf .fp { gap: 10px; } .cf .fp-scroll { background: #E6E9F1; border: 1px solid var(--line); } .cf .fp-page { box-shadow: 0 1px 2px rgba(16, 16, 72, .12), 0 8px 24px rgba(16, 16, 72, .1); }
+.cf .fp-box { transition: background-color .15s, box-shadow .15s; } .cf .fp-sig:not(.signed):not(:disabled):hover { background: rgba(26, 38, 117, .14); }
+.cf.grade-window .grade-page { text-transform: none; letter-spacing: 0; font-weight: 600; } .grade-back { align-items: center; }
+
+/* A new form: the PDF is chosen or dropped. */
+.cf-drop { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 190px; padding: 20px; border: 1.5px dashed #A2A8BD; border-radius: 12px; background: #FAFBFE; text-align: center; cursor: pointer; transition: border-color .15s, background-color .15s, transform .3s var(--spring); }
+.cf-drop .cf-icon { margin-bottom: 6px; } .cf-drop:hover, .cf-drop.over, .cf-drop:focus-within { border-color: var(--accent); background: #F3F5FD; } .cf-drop.over { transform: scale(1.01); } .cf-drop.busy { cursor: default; }
+.cf-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.cf-run { display: block; width: 180px; height: 4px; margin-top: 10px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat 0 0 / 40% 100%, var(--tint); animation: tc-run 1.1s linear infinite; }
+.cf-or { display: flex; align-items: center; gap: 12px; }
+
+/* Offline forms: the same chips and field names as the rest. */
+.off .off-set { gap: 8px; } .off .off-set legend { font-size: 14px; font-weight: 550; color: var(--ink); text-transform: none; letter-spacing: 0; margin-bottom: 6px; }
+.off .card { padding: 20px; gap: 18px; } .off.col { gap: 16px; } .off .off-pick { transition: background-color .15s, border-color .15s, transform .3s var(--spring); } .off .off-pick:active { transform: scale(.96); }
+.off .off-pick:has(input:checked) { background: var(--tint); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.off .off-set :is(input[type=search], input[type=password]) { min-height: 44px; width: 260px; }
+
+/* ---------- The template editor ---------- */
+.main:has(.fe) > .tools-back { display: none; }
+.fe-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; } .fe { gap: 16px; }
+.fe-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; } .fe-title h1 { font-size: 24px; overflow-wrap: anywhere; } .fe-title .cf-ver { margin: 0; } .fe-dirty { color: var(--warn); font-weight: 600; }
+.fe-act { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 1000px) { .fe-head { position: sticky; top: 4px; z-index: 8; background: var(--bg); padding: 8px 0; margin: -10px 0 -8px; } .fe-title { flex: 1; } }
+.fe-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 1280px) {
+  .fe-grid:not(.plain) { grid-template-columns: minmax(0, 1fr) 360px; } .fe-grid.list-open:not(.plain) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fe .form-edit-pdf { order: 0; position: sticky; top: 74px; } .fe-picked { position: sticky; top: 74px; z-index: 4; max-height: calc(100vh - 94px); overflow: auto; }
+}
+.fe-side { min-width: 0; gap: 16px; } .fe .form-edit-fields, .fe .form-edit-pdf { flex: none; } .fe .form-edit-pdf { padding: 14px; } .fe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .fe-tools [aria-pressed=true] { background: var(--tint); border-color: #B9C0E6; color: var(--accent); }
+.fe .form-preview-scroll { border-radius: 8px; background: #E6E9F1; } .fe .form-box { transition: background-color .12s, border-color .12s; } .fe .form-box:hover { background: rgba(26, 38, 117, .12); }
+.fe .move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--tint); border: 0; padding: 8px; animation: tc-rise .2s var(--ease); } .move-bar[role=group] { align-items: flex-end; } .move-bar .field { width: 104px; } .move-bar .mb-sep { width: 1px; height: 22px; background: #C5CAE8; margin: 0 4px; }
+.fe .fe-side .fe-picked { box-shadow: 0 0 0 2px var(--accent), var(--lift-2); animation: tc-arrive .22s var(--ease); }
+.fe .say-name { font-size: 16px; } .fe .fe-side .card { padding: 16px; }
+.fe .found { background: #fff; border: 1px solid var(--line); border-left: 4px solid #12805c; border-radius: 12px; gap: 12px; }
+.fe-check summary { cursor: pointer; display: flex; justify-content: space-between; list-style: none; } .fe-check summary::-webkit-details-marker { display: none; }
+.fe .page-checks { gap: 0; margin-top: 8px; } .fe .page-checks li { border: 0; border-top: 1px solid var(--soft); border-radius: 0; padding: 10px 0; gap: 8px 10px; background: none; justify-content: space-between; }
+.fe .page-checks li:is(.todo, .done) { border-left: 0; } .fe .page-checks li:first-child { border-top: 0; } .page-checks .pc-page { font-weight: 600; } .page-checks .pc-act { display: flex; flex-wrap: wrap; gap: 6px; } .fe .page-checks li.todo .pc-act { flex: 1 1 100%; } .pc-act:empty { display: none; }
+.fe .parts-list { gap: 0; } .fe .parts-list .part { border: 0; border-top: 1px solid var(--soft); border-radius: 0; padding: 10px 8px; transition: background-color .15s; } .fe .parts-list .part.on { background: var(--tint); box-shadow: inset 3px 0 0 var(--accent); }
+.fe .field-row { transition: border-color .15s, box-shadow .15s; }
+.cf-tick { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 18px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; transition: background-color .15s, border-color .15s, transform .3s var(--spring); }
+.cf-tick:hover { border-color: #8E95B3; } .cf-tick:active { transform: scale(.96); } .cf-tick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cf-tick:is(.on, .fixed, :has(input:checked)) { background: var(--tint); border-color: var(--accent); color: var(--accent); font-weight: 600; } .cf-tick.fixed { cursor: default; border-color: transparent; transform: none; } .cf-tick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fe-who, .fe-kind { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .fe-kind { padding-bottom: 12px; border-bottom: 1px solid var(--soft); }
+.fe-steps { list-style: none; margin: 0; padding: 0; } .fe-steps > li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; padding-bottom: 22px; position: relative; } .fe-steps > li:not(:last-child)::before { content: ''; position: absolute; left: 12px; top: 40px; bottom: -6px; width: 2px; background: var(--line); }
+.fe-steps > li > i { width: 26px; height: 26px; margin-top: 9px; border-radius: 13px; background: var(--accent); color: #fff; font-style: normal; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.fe-step { display: flex; flex-direction: column; gap: 12px; } .fe-step-top { display: flex; gap: 8px; align-items: center; } .fe-step-top .cf-search { font-weight: 600; max-width: 420px; margin-right: auto; }
+.fe-rules { display: grid; gap: 10px; } .fe-seen { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 20px; }
+.fe-changes { margin: 0; padding: 12px 14px 12px 30px; max-height: 220px; overflow: auto; border-radius: 8px; background: var(--soft); font-size: 14px; }
+.cf-history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 12px; font-size: 14px; } .cf-history time { margin-left: 8px; font-size: 13px; color: var(--muted); }
+@media (max-width: 700px) { .fe-act { width: 100%; } .fe-act > .btn { flex: 1 1 auto; } .fe-step-top { flex-wrap: wrap; } .fe-step-top .cf-search { max-width: none; } .fe .more-menu-list { right: 0; } }
+@media (prefers-reduced-motion: reduce) { .cf *, .cf-run { animation: none !important; transition: none !important; } }

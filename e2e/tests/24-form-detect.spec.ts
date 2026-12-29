@@ -3,7 +3,7 @@
 // leaves two out (one in the list, one by clicking its box on the form), adds the rest, saves and publishes; looking
 // again offers only the two left out. The finding itself is checked in server/test/formdetect.test.ts.
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { test, expect, ADMIN, pageAs, uniq } from '../lib';
+import { test, expect, ADMIN, pageAs, uniq, uploadForm } from '../lib';
 
 /** A made-up line check printed flat: lines, typed underscores, tick boxes, a Pass / Fail table, signature lines. */
 async function flatForm(title: string) {
@@ -38,9 +38,8 @@ test('a flat PDF form: the app finds its answer boxes, the admin keeps the right
   const name = uniq('E2E found form');
   const admin = await pageAs(browser, ADMIN);
   await admin.page.goto('/forms');
-  await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'line-check.pdf', mimeType: 'application/pdf', buffer: await flatForm(name) });
+  await uploadForm(admin.page, { name: 'line-check.pdf', mimeType: 'application/pdf', buffer: await flatForm(name) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
-  await expect(admin.page.getByText(/has no fillable fields, so the app looks for its answer boxes/)).toBeVisible();
 
   // Found straight away: 13 boxes, each named after its words, shown on the form as well.
   const found = admin.page.getByRole('region', { name: 'Answer boxes found on the form' });
@@ -48,8 +47,6 @@ test('a flat PDF form: the app finds its answer boxes, the admin keeps the right
   const labels = ['Candidate name', 'Licence number', 'Date', 'Day', 'Night', 'Take-off – Pass', 'Take-off – Fail', 'Take-off – Remarks',
     'Landing – Pass', 'Landing – Fail', 'Landing – Remarks', 'Examiner comments', 'Examiner signature'];
   for (const l of labels) await expect(found.getByRole('checkbox', { name: new RegExp(`^${l.replace(/[-–]/g, '.')} `) })).toBeChecked();
-  await expect(found.getByText(/Text, pilot's name/)).toBeVisible();
-  await expect(found.getByText(/Signature, signed by the examiner/)).toBeVisible();
   await expect(admin.page.getByRole('button', { name: /^Found: / })).toHaveCount(13);
 
   // Leave out "Night" in the list, and "Day" by clicking its box on the form.
@@ -59,10 +56,10 @@ test('a flat PDF form: the app finds its answer boxes, the admin keeps the right
   await day.click();
   await expect(day).toHaveAttribute('aria-pressed', 'false');
   await expect(found.getByRole('checkbox', { name: /^Day / })).not.toBeChecked();
-  await found.getByRole('button', { name: 'Add 11 fields' }).click();
-  await expect(admin.page.getByText(/^11 fields added\./)).toBeVisible();
+  await found.getByRole('button', { name: 'Add 11 boxes' }).click();
+  await expect(admin.page.getByText(/^11 boxes added\./)).toBeVisible();
   await expect(admin.page.getByRole('region', { name: 'Answer boxes found on the form' })).toHaveCount(0);
-  await expect(admin.page.getByRole('heading', { name: 'Fields (11)' })).toBeVisible();
+  await expect(admin.page.getByRole('heading', { name: 'Boxes (11)' })).toBeVisible();
   await expect(admin.page.getByRole('button', { name: 'Place of Candidate name' })).toBeVisible();
 
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
@@ -85,14 +82,14 @@ test('a flat PDF form: the app finds its answer boxes, the admin keeps the right
   // published until the admin says what they are.
   const check = admin.page.getByRole('region', { name: 'Page-by-page check' });
   const page1 = check.getByRole('listitem', { name: 'Page 1' });
-  await expect(page1).toContainText('2 more boxes seen on the page are not set up');
-  await expect(admin.page.getByRole('button', { name: 'Publish' })).toBeDisabled();
-  await page1.getByRole('button', { name: 'They are not answer boxes' }).click();
-  await expect(check.getByRole('status')).toHaveText('All 1 page ready');
+  await expect(page1).toContainText('2 not set up');
+  await expect(admin.page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await page1.getByRole('button', { name: 'Not for answers' }).click();
+  await expect(check.getByRole('status')).toHaveText('Ready');
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
 
-  await admin.page.getByRole('button', { name: 'Publish' }).click();
+  await admin.page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(admin.page.getByText(/Published as version 1/)).toBeVisible();
   expect(admin.errors).toEqual([]);
 });
