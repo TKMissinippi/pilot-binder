@@ -55,7 +55,7 @@ test('onboard, record with upload, approve, history, tags, audit pack, offboard,
   const chief = await pageAs(browser, CHIEF);
   await chief.page.goto('/approvals');
   await chief.page.getByRole('button', { name: new RegExp(`${name}.*${item.name}`) }).click();
-  await expect(chief.page.locator('iframe.doc')).toBeVisible();
+  await expect(chief.page.getByTestId('doc-pane').getByRole('img').first()).toBeVisible();
   await chief.page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(chief.page.getByText(`${item.name} approved and filed in ${name}'s binder.`)).toBeVisible();
   expect(chief.errors).toEqual([]);

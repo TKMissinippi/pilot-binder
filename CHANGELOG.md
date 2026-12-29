@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Approvals and back-scan rebuilt inside (Taiyo, 28 December).**
+  - **Approvals:** the queue is grouped by person, with a mark on anything whose date does not match its document or has no document. The record opens beside its document, with the dates to check next to it. Approve and Send back stay in view, and the next record opens by itself. On a phone the list and the record each get the whole screen.
+  - **What the document says** is shown under each date: the same, or the date it shows instead.
+  - **Documents show every page inside the screen,** on an iPad too.
+  - **Sent by you:** one list grouped by result, without the repeated boxes.
+  - **Back-scan:** drop the PDF on the page or choose it, and see how far the reading is. Each document's page is shown large enough to read beside what it will be filed as.
+  - **Questions before deleting or skipping** are PTR's own windows, not the browser's. Wording is shorter on every one of these screens.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
