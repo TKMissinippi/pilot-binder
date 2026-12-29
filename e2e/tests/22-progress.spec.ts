@@ -44,7 +44,7 @@ test('a new binder shows its progress, collapses on the dashboard, and takes "no
   await page.screenshot({ path: shot('2-dashboard-one-line'), fullPage: true });
   await line.click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.getByLabel('To do only')).toBeChecked();
+  await expect(page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: /^Needs attention/ })).toHaveAttribute('aria-current', 'true');
 
   // Library: the same count under the pilot's name.
   await go(page, '/library');

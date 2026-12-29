@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Binders, rebuilt inside (Taiyo, 28 December).**
+  - **The list:** four tiles count who is ready, not ready, due in 30 days and has something to approve; press one to filter. Departments, jobs and positions are one list down the side (a drop-down on an iPad or phone). Each position is its own card, and each person's line shows how much is on file and what stops them.
+  - **Search inside documents** is offered under the name search; it was hidden in More filters.
+  - **A person's binder:** the top lists each thing that keeps them from flying, with its own Add record button (only the first had one), and names what they still have to send.
+  - **Needs attention:** a new first entry in the sections with everything to deal with, from every section. It replaces the "To do only" box.
+  - **Items** line up in columns: done, expires, status. What is fine is quiet, so what is not stands out.
+  - **Flip through:** a proper cover, and the tabs show the section names on a wide screen.
+  - **Dialogs** keep their buttons in view. Personal details are grouped, and History is by day. Explanations nobody needed are gone.
+
 - **Crew schedule: a new layout inside every screen and window (Taiyo, 29 December).**
   - **Opens on the month:** all the days fit across a computer screen, each rotation is one bar with its length, and a plane marks each flight to book or booked. Flights and Rest check are tabs beside it, with how many need attention.
   - **One button for the main job:** Edit schedule (Open draft when there are unpublished changes). Importing, itineraries, printing, crew travel, who sees it, creating binders and settings are under More.
