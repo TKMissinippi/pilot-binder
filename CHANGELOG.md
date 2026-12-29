@@ -11,6 +11,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Scan not sent** appears on Status as soon as you leave the Scan tab, and goes once the pages are removed. An unsent scan says which item it was made for.
   - **After signing the last step of a form** the app says it is waiting for approval when it is, not that it is already filed.
   - Tapping Binder or Scan while already on it starts afresh. "Nothing more to send" lowers the number on Status at once. On an iPad on its side, the binder list shows the item that is open. The crew schedule opens a new month on the 1st. Memos say they need a connection instead of loading forever.
+  - Tests: the one that reads a PDF itinerary gets a minute, like the other PDF tests. It ran out of time once on a slow Windows machine.
 
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
