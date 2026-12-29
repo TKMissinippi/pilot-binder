@@ -125,7 +125,7 @@ export function DocViewer({ url, title, onClose }: { url: string; title?: string
 
 /** Every page, one under the other, fitted to the width. Pages are drawn as they come near the screen, so a long
  *  audit pack opens at once. */
-function PdfPages({ pdf, name }: { pdf: PDFDocumentProxy; name: string }) {
+export function PdfPages({ pdf, name }: { pdf: PDFDocumentProxy; name: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
