@@ -119,7 +119,7 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
               {decline?.id !== c.id && (
                 <div className="ap-change-do">
                   <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>
-                  <button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve</button>
+                  <button className="btn small primary" disabled={busy} aria-label={`Approve ${label(c.field).toLowerCase()} change for ${c.pilot}`} onClick={() => decideProfile(c, true)}>Approve</button>
                 </div>
               )}
               {decline?.id === c.id && (
