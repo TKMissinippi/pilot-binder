@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Training calendar, tested screen by screen (28 December).** Fixed:
+  - On a computer, the quick booking box now opens ready to type in. Before, what was typed went nowhere until the field was clicked.
+  - Weeks in another year read "Jan 4 – 10, 2027", not "Jan 4, 2027 – 10".
+  - A tap outside the booking form no longer throws away what was filled in.
+  - A booking with someone since archived, a training item turned off or a trainer who has left can be changed again: they show in the form, marked, and can be taken off.
+  - On an iPad on its side, the month shows the name of each training instead of only its time.
+  - Smaller ones: training that is over no longer flashes up in the list when switching to it, initials no longer cover each other, and the message for a missing booking is laid out properly.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.

@@ -1,6 +1,6 @@
 // Training calendar: an admin books training on a day by tapping (items, trainer, trainee, reminders), the trainee
 // and trainer are told, the trainee sees it in the PTR app, and a change and a cancellation reach them too.
-import { test, expect, ADMIN, TC, pageAs, signIn, pilotEmail, today, uniq } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, signIn, pilotEmail, pilotId, today, uniq } from '../lib';
 
 test('book training from the calendar, and the trainer and trainee are told', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
@@ -187,5 +187,53 @@ test('a booking over several days is one bar, opens with one click, and the list
   await page.getByText('Filter', { exact: true }).click();
   await page.getByLabel('Show cancelled').check();
   await expect(page.getByTestId('cal-row').filter({ hasText: later })).toContainText('Cancelled');
+  expect(errors).toEqual([]);
+});
+
+test('the quick box is ready to type in, a filled-in form survives a click outside, and a week next year reads right', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/calendar');
+  const name = uniq('Typed at once');
+  await page.getByTestId(`day-${today().slice(0, 8)}12`).dblclick({ position: { x: 10, y: 40 } });
+  await expect(page.getByTestId('quick-create').getByLabel('Name or training item')).toBeFocused();
+  await page.keyboard.type(name);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.flash')).toContainText(`Booked: ${name}`);
+
+  // The full form: empty, a click outside closes it; filled in, it stays.
+  await page.getByTestId('book-training').click();
+  await expect(page.getByTestId('cal-form')).toBeVisible();
+  await page.mouse.click(5, 500);
+  await expect(page.getByTestId('cal-form')).toHaveCount(0);
+  await page.getByTestId('book-training').click();
+  await page.getByLabel('Location').fill('Hangar 3');
+  await page.mouse.click(5, 500);
+  await expect(page.getByLabel('Location')).toHaveValue('Hangar 3');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('cal-form')).toHaveCount(0);
+
+  // On to a week inside one month of next year.
+  const next = Number(today().slice(0, 4)) + 1;
+  await page.clock.setFixedTime(new Date(`${next - 1}-12-29T18:00:00Z`));
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Next week' }).click();
+  await expect(page.locator('.cal-name')).toHaveText(new RegExp(`^Jan \\d+ – \\d+, ${next}$`));
+  expect(errors).toEqual([]);
+});
+
+test('a booking whose trainee was archived since can still be changed', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const who = uniq('Gone Pilot');
+  await api.post('/pilots', { name: who, email: `gone${Date.now()}@demo.local`, tagIds: [], sendInvite: false });
+  const made = { id: await pilotId(api, who) };
+  const { event } = await api.post('/calendar', { title: uniq('Left behind'), startsOn: today(12), traineeIds: [made.id] });
+  await api.post(`/pilots/${made.id}/offboard`, { reason: 'Left the company' });
+  await page.goto(`/calendar/${event.id}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: `Remove ${who} (archived)` }).click();
+  await page.getByTestId('cal-save').click();
+  await expect(page.getByTestId('cal-form')).toHaveCount(0);
+  expect((await api.get(`/calendar/${event.id}`)).event.trainees).toEqual([]);
   expect(errors).toEqual([]);
 });
