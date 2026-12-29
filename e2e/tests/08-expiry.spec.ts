@@ -90,7 +90,7 @@ test('documents use the printed date; an admin can override with a reason; statu
   await page.goto(`/pilots/${pid}`);
   await page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: /^04/ }).click();
   await expect(page.locator(`#item-${ids[0]}`)).toContainText(/Expired/i);
-  await expect(page.locator(`#item-${ids[0]}`)).toContainText(`expires ${fmt(today(-10))} (10 days ago)`);
+  await expect(page.locator(`#item-${ids[0]}`)).toContainText(`Expires ${fmt(today(-10))} 10 days ago`);
   await expect(page.locator(`#item-${ids[1]}`)).toContainText('in 20 days');
 });
 

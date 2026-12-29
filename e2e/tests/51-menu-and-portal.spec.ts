@@ -41,9 +41,9 @@ test('Dashboard: picking a bar lists what runs out then, and the list goes back 
   expect(counts.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(total);
   await bars.first().click();
   await expect(bars.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('table.list:has(thead) tbody tr')).toHaveCount(counts[0]);
-  await page.getByRole('button', { name: 'Show every date' }).click();
-  await expect(page.getByRole('heading', { name: 'Everything coming up' })).toBeVisible();
+  await expect(page.getByTestId('dash-row')).toHaveCount(counts[0]);
+  await page.getByRole('button', { name: 'Show all', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^Next 90 days/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
