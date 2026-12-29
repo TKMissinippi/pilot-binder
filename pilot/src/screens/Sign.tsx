@@ -1,8 +1,9 @@
 // A check form waiting for the pilot's own signature (a "candidate" sign-off step the admin set up): the earlier steps
 // read-only, this step's questions, a signature box, and a way to send it back with a reason if something is wrong.
 import { useEffect, useId, useRef, useState } from 'react';
-import { api, type FormToSign } from '../api';
+import { api } from '../api';
 import { navigate } from '../router';
+import { Icon } from '../icons';
 import { Header, Loading, errText, fmtWhen } from '../ui';
 
 // partOf: the Month or Year box of a date printed as three blanks; the date itself is asked once, in its Day box.
@@ -12,30 +13,6 @@ interface Sub {
   steps: { name: string }[]; step: number | null; sentBack: string | null; data: Record<string, unknown>;
   signatures: { step: number; candidate: boolean; name: string; at: string }[];
   canSign: boolean; why: string | null; canSendBack: boolean; grades: string[];
-}
-
-/** The forms list on the Status screen. */
-export function FormsToSign({ list }: { list: FormToSign[] }) {
-  if (!list.length) return null;
-  return (
-    <section className="group">
-      <h2>Forms to sign <span className="muted">({list.length})</span></h2>
-      <ul className="list">
-        {list.map((f) => (
-          <li key={f.id}>
-            <button className="list-row" onClick={() => navigate(`/sign/${f.id}`)}>
-              <span className="grow">
-                <span className="row-title">{f.template}</span>
-                <span className="row-sub">Step {f.step + 1} of {f.steps}: {f.stepName}{f.sentBack ? ' · sent back to you' : ''}</span>
-              </span>
-              <span className="badge t-info">✎ Sign</span>
-              <span className="chev" aria-hidden="true">›</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
 }
 
 export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
@@ -75,16 +52,16 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
     if (r) { setDone(`Sent back to ${r.waitingFor}, with your reason.`); onDone(); }
   }
 
-  if (done) return <div className="screen"><Header title="Sign a form" back={() => navigate('/')} /><div className="flash" role="status">{done}</div><button className="btn primary block" onClick={() => navigate('/')}>Done</button></div>;
+  if (done) return <div className="screen"><div className="done"><div className="done-mark"><Icon i="check" w={2.4} /></div><p className="done-say" role="status">{done}</p><button className="btn primary block big" onClick={() => navigate('/')}>Done</button></div></div>;
   return (
     <div className="screen">
       <Header title="Sign a form" back={() => navigate('/')} />
       <section className="card">
-        <h2 style={{ margin: 0 }}>{sub.template.name}</h2>
-        <ol className="steps-line" aria-label="Sign-off steps">
+        <h2 className="form-name">{sub.template.name}</h2>
+        <ol className="sent-steps plain" aria-label="Sign-off steps">
           {sub.steps.map((x, i) => {
             const s = sub.signatures.find((y) => y.step === i && !y.candidate);
-            return <li key={i} aria-current={i === step ? 'step' : undefined}><b>{i + 1}. {x.name}</b> <span className="muted">{s ? `signed by ${s.name}, ${fmtWhen(s.at)}` : i === step ? '(now, you)' : '(to come)'}</span></li>;
+            return <li key={i} className={s ? 's-done' : i === step ? 's-now' : ''} aria-current={i === step ? 'step' : undefined}><b>{x.name}</b><span>{s ? `Signed by ${s.name}, ${fmtWhen(s.at)}` : i === step ? 'Your signature' : 'Not signed yet'}</span></li>;
           })}
         </ol>
       </section>
@@ -96,16 +73,16 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
         const mine = i === step && sub.canSign;
         return (
           <section key={i} className="card" aria-label={`Step ${i + 1}: ${x.name}`}>
-            <h3 style={{ margin: 0, fontSize: 15 }}>Step {i + 1}: {x.name} {!mine && <span className="muted small">(signed, locked)</span>}</h3>
+            <h2>{x.name}</h2>
             {list.map((f) => <Input key={f.key} f={f} grades={sub.grades} value={data[f.key]} readOnly={!mine} onChange={(v) => setData({ ...data, [f.key]: v })} />)}
           </section>
         );
       })}
       {step != null && sub.canSign ? (
         <section className="card">
-          <b>Your signature: {sub.pilot}</b>
-          <Pad ref={pad} />
-          <p className="muted small" style={{ margin: 0 }}>Signing confirms you read the form.</p>
+          <h2>Your signature</h2>
+          <Pad ref={pad} name={sub.pilot} />
+          <p className="muted small">Signing confirms you read the form.</p>
           <button className="btn primary block big" disabled={busy} onClick={() => void sign()}>{busy ? 'Signing…' : step === sub.steps.length - 1 ? 'Sign' : `Sign and send to ${sub.steps[step + 1].name}`}</button>
           {sub.canSendBack && (back == null
             ? <button className="btn block" disabled={busy} onClick={() => setBack('')}>Send back</button>
@@ -165,7 +142,7 @@ function Grades({ label, grades, value, onChange, readOnly }: { label: string; g
 
 interface PadHandle { data: () => string | null }
 /** A finger or stylus signature box. */
-function Pad({ ref }: { ref: React.Ref<PadHandle> }) {
+function Pad({ ref, name }: { ref: React.Ref<PadHandle>; name: string }) {
   const c = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
   useEffect(() => {
@@ -196,9 +173,10 @@ function Pad({ ref }: { ref: React.Ref<PadHandle> }) {
   const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
   if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<PadHandle | null>).current = handle;
   return (
-    <div className="col" style={{ gap: 4 }}>
+    <div className="pad">
       <canvas ref={c} className="sign-pad" aria-label="Your signature" />
-      <button type="button" className="btn link small" style={{ alignSelf: 'flex-start' }} onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+      <span className="pad-name" aria-hidden="true">{name}</span>
+      <button type="button" className="btn link small" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
     </div>
   );
 }
