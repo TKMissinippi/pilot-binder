@@ -70,7 +70,10 @@ export async function meRoutes(app: FastifyInstance) {
 
   app.post('/my/notifications/read-all', async (req) => {
     const a = me(req);
-    const n = db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND channel = 'app' AND read_at IS NULL").run(nowIso(), a.id).changes;
+    // With ids, only those (the tab that is open in the office app); without, all of them (the phone app).
+    const { ids } = z.object({ ids: z.array(z.number().int()).max(500).optional() }).parse(req.body ?? {});
+    const n = db.prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND channel = 'app' AND read_at IS NULL ${ids ? 'AND id IN (SELECT value FROM json_each(?))' : ''}`)
+      .run(nowIso(), a.id, ...(ids ? [JSON.stringify(ids)] : [])).changes;
     return { ok: true, marked: n };
   });
 

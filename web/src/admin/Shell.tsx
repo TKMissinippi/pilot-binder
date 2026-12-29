@@ -36,7 +36,7 @@ import { GoLive } from './GoLive';
 import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
 import { FormSigning } from './FormSigning';
-import { Notices } from './Notices';
+import { Notices, tabOf, type Notice } from './Notices';
 import { ReadingPage, MyReading } from './Reading';
 import { Rotations } from './Rotations';
 import { Calendar } from './Calendar';
@@ -133,8 +133,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
   const [unread, setUnread] = useState(0);
-  const countUnread = () => api.get<{ read_at: string | null; link: string | null }[]>('/my/notifications').then((r) => setUnread(r.filter((n) => !n.read_at && n.link).length), () => {});
-  // Counts approval and form notices only: expiry reminders have their own tab and would drown the count.
+  const countUnread = () => api.get<Notice[]>('/my/notifications').then((r) => setUnread(r.filter((n) => !n.read_at && tabOf(n) !== 'expiry').length), () => {});
+  // Leaves out expiry reminders: they have their own tab and would drown the count.
   // Notices arrive without anyone navigating (a pilot sends something in), so the count is checked each minute too.
   useEffect(() => {
     void countUnread();

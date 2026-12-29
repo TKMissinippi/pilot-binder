@@ -117,6 +117,17 @@ describe('reminders list and my submissions', () => {
     expect((await (await t.login(b.email)).get('/api/me')).body.unread).toBe(1);
   });
 
+  it('marks only the ones named, and never another person\'s', async () => {
+    const a = t.addPilot('Ann Air', ['BE20']);
+    const b = t.addPilot('Bob Base', ['BE20']);
+    notify(a.uid, 'One'); notify(a.uid, 'Two'); notify(b.uid, 'Bobs');
+    const id = (s: string) => (t.db.prepare('SELECT id FROM notifications WHERE subject = ?').get(s) as { id: number }).id;
+    const c = await t.login(a.email);
+    expect((await c.post('/api/my/notifications/read-all', { ids: [id('One'), id('Bobs')] })).body).toEqual({ ok: true, marked: 1 });
+    expect((await c.get('/api/my/notifications')).body.map((n: any) => [n.subject, !!n.read_at, n.about])).toEqual([['Two', false, null], ['One', true, null]]);
+    expect((await (await t.login(b.email)).get('/api/me')).body.unread).toBe(1);
+  });
+
   it('shows what I sent and the decision, without documents, and only to me', async () => {
     t.addUser('admin@x.ca', 'admin');
     const a = t.addPilot('Ann Air', ['BE20 Captain']);
