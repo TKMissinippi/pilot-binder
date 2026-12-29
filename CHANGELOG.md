@@ -4,13 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
-- **The training calendar, redone inside (Taiyo, 28 December).**
-  - **Month:** training over several days is one bar across those days. Today's or the picked day's training sits beside the month, with what is coming up under it. Point at a day and press **+** to book on it.
-  - **Week:** press an empty hour to book it. A line shows the time now.
-  - **List** (was Coming up): by week, with the time, training, trainer and trainees in columns.
-  - **A booking** opens at once in a panel at the side, or from the bottom on a phone. Once the day has come, a tick beside each trainee's item enters the result, instead of a second list below.
-  - **Booking:** fits on one screen on a computer. Trainees and training items are found by typing in the box, the trainer is picked from a list, and the time is **All day** or **Set hours**.
-  - Only my training and Show cancelled moved under **Filter**. The how-to lines under the calendar are gone.
+- **Binders, rebuilt inside (Taiyo, 28 December).**
+  - **The list:** four tiles count who is ready, not ready, due in 30 days and has something to approve; press one to filter. Departments, jobs and positions are one list down the side (a drop-down on an iPad or phone). Each position is its own card, and each person's line shows how much is on file and what stops them.
+  - **Search inside documents** is offered under the name search; it was hidden in More filters.
+  - **A person's binder:** the top lists each thing that keeps them from flying, with its own Add record button (only the first had one), and names what they still have to send.
+  - **Needs attention:** a new first entry in the sections with everything to deal with, from every section. It replaces the "To do only" box.
+  - **Items** line up in columns: done, expires, status. What is fine is quiet, so what is not stands out.
+  - **Flip through:** a proper cover, and the tabs show the section names on a wide screen.
+  - **Dialogs** keep their buttons in view. Personal details are grouped, and History is by day. Explanations nobody needed are gone.
 
 - **Crew schedule: a new layout inside every screen and window (Taiyo, 29 December).**
   - **Opens on the month:** all the days fit across a computer screen, each rotation is one bar with its length, and a plane marks each flight to book or booked. Flights and Rest check are tabs beside it, with how many need attention.
@@ -32,6 +33,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **iPad (PTR app):** Status uses the full width; half the screen used to be empty until an item was opened.
 - **The crew schedule, and memos and manuals with nothing to sign, are apart from the training records (Taiyo, 28 December).** They have their own heading, **Company**, in the menu, and are under My info on the phone. The staff portal is on the website: people sign in there and pick PTR. Its tiles can also open these pages directly. They stay on the company server because they name staff. Anything people must read and sign is under **Required reading**, as audit evidence. Old links still work.
 - **A link back to the staff portal:** enter its web address in Admin settings, Staff portal, and PTR's menu and the phone app link back to it.
+
+- **The training calendar, redone inside (Taiyo, 28 December).**
+  - **Month:** training over several days is one bar across those days. Today's or the picked day's training sits beside the month, with what is coming up under it. Point at a day and press **+** to book on it.
+  - **Week:** press an empty hour to book it. A line shows the time now.
+  - **List** (was Coming up): by week, with the time, training, trainer and trainees in columns.
+  - **A booking** opens at once in a panel at the side, or from the bottom on a phone. Once the day has come, a tick beside each trainee's item enters the result, instead of a second list below.
+  - **Booking:** fits on one screen on a computer. Trainees and training items are found by typing in the box, the trainer is picked from a list, and the time is **All day** or **Set hours**.
+  - Only my training and Show cancelled moved under **Filter**. The how-to lines under the calendar are gone.
 
 - **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
   - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
