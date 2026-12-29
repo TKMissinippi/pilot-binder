@@ -1,23 +1,27 @@
-// Training calendar: training booked by the office or a training captain, with its trainer, trainees and the
-// training items it covers. A month, a week with the hours down the side, or the list of what is coming up.
-// Double-tap a day to book on it, drag across days (or down the hours of a day) to book that stretch, double-tap a
+// Training calendar: a month, a week with the hours down the side, or the list of what is coming up. A booking opens
+// in a panel at the side (CalendarDetail.tsx); booking and changing are in CalendarForm.tsx. Double-tap a day to book on
+// it, drag across days (or down the hours of a day) to book that stretch, tap an empty hour in the week, double-tap a
 // booking to change it. Booking, changing and cancelling tell the trainer and trainees (server: lib/calendar.ts).
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { api, type Me } from '../api';
-import { navigate, usePath } from '../router';
-import { Flash, Help, Loading, Modal, StatusBadge, fmt, fmtShort, todayIso, useAction, useLoad } from '../ui';
-import { EventForm, QuickCreate, addDays, dayName, fromMin, hours, time, toMin, weekday, ScheduleNotes, type CalEvent, type Draft, type Options, type ResultLine, type ScheduleRun, type Standing } from './CalendarForm';
+import { usePath } from '../router';
+import { Flash, Loading, fmt, fmtShort, todayIso, useLoad } from '../ui';
+import { EventForm, QuickCreate, addDays, dayName, fromMin, hours, notified, time, toMin, weekday, type CalEvent, type Draft, type Options } from './CalendarForm';
+import { EventDetail, Faces } from './CalendarDetail';
+import './calendar.css';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const onDay = (e: CalEvent, d: string) => e.startsOn <= d && (e.endsOn ?? e.startsOn) >= d;
+const endOf = (e: CalEvent) => e.endsOn ?? e.startsOn;
+const onDay = (e: CalEvent, d: string) => e.startsOn <= d && endOf(e) >= d;
 const byTime = (a: CalEvent, b: CalEvent) => (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.id - b.id;
-const remindText = (d: number[]) => (d.length ? [...d].sort((a, b) => b - a).map((n) => (n === 0 ? 'on the day' : `${n} day${n === 1 ? '' : 's'} before`)).join(', ') : 'No reminders');
-const people = (e: CalEvent) => (e.trainees.length ? e.trainees.map((t) => t.name).join(', ') : 'No trainee yet');
+const names = (e: CalEvent) => (e.trainees.length > 3 ? `${e.trainees.slice(0, 2).map((t) => t.name).join(', ')} and ${e.trainees.length - 2} more` : e.trainees.map((t) => t.name).join(', '));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const told = (n: number) => (n === 1 ? '1 person told.' : `${n} people told.`);
-const nextMonth = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; };
-const prevMonth = (m: string) => { const [y, n] = m.split('-').map(Number); return n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, '0')}`; };
+const addMonths = (m: string, by: number) => { const [y, n] = m.split('-').map(Number); const x = y * 12 + n - 1 + by; return `${Math.floor(x / 12)}-${String((x % 12) + 1).padStart(2, '0')}`; };
+const monthName = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
+const look = (e: CalEvent, today: string) => `${e.status === 'cancelled' ? ' off' : ''}${endOf(e) < today ? ' past' : ''}`;
+/** Opens or closes a booking's address without jumping back to the top of the page. */
+const goTo = (path: string) => { if (path !== location.pathname + location.search) history.pushState(null, '', path); window.dispatchEvent(new Event('pb:nav')); };
 
 function useMedia(q: string) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
@@ -107,17 +111,18 @@ function useDragSelect<T>(ref: RefObject<HTMLElement | null>, on: boolean, h: { 
 
 /** What the quick box is booking: the days, the time when a block of hours was picked, and where on screen it sits. */
 interface Quick { from: string; to: string; startTime: string; endTime: string; anchor: DOMRect | null }
-interface GridProps { events: CalEvent[]; today: string; canBook: boolean; held: Quick | null; onCreate: (q: Quick) => void; onOpen: (e: CalEvent) => void; onEdit: (e: CalEvent) => void }
+interface GridProps { events: CalEvent[]; today: string; canBook: boolean; held: Quick | null; openId: number | null; onCreate: (q: Quick) => void; onOpen: (e: CalEvent) => void }
+type View = 'month' | 'week' | 'list';
 
 export function Calendar({ me }: { me: Me }) {
   const path = usePath();
   const openId = Number(path.match(/^\/calendar\/(\d+)/)?.[1] ?? 0) || null;
   const today = todayIso();
   const phone = useMedia('(max-width: 640px)');
-  const touch = useMedia('(pointer: coarse)');
-  const [view, setView] = useState<'month' | 'week' | 'list'>(() => (matchMedia('(max-width: 640px)').matches ? 'list' : 'month'));
+  const [view, setView] = useState<View>(() => (matchMedia('(max-width: 640px)').matches ? 'list' : 'month'));
   const [month, setMonth] = useState(today.slice(0, 7));
   const [picked, setPicked] = useState(today);
+  const [slide, setSlide] = useState<'' | 'fwd' | 'back'>(''); // which way the next month or week comes in from
   const [mine, setMine] = useState(false);
   const [showCancelled, setShowCancelled] = useState(false);
   const [quick, setQuick] = useState<Quick | null>(null);
@@ -137,7 +142,7 @@ export function Calendar({ me }: { me: Me }) {
   // The month grid runs Monday to Sunday, from the week the 1st falls in to the week the last day falls in.
   const first = `${month}-01`;
   const gridStart = addDays(first, -weekday(first));
-  const last = addDays(`${nextMonth(month)}-01`, -1);
+  const last = addDays(`${addMonths(month, 1)}-01`, -1);
   const gridEnd = addDays(last, 6 - weekday(last));
   const days: string[] = [];
   for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) days.push(d);
@@ -145,7 +150,8 @@ export function Calendar({ me }: { me: Me }) {
   const span = phone ? 3 : 7;
   const weekStart = phone ? picked : addDays(picked, -weekday(picked));
   const weekDays = Array.from({ length: span }, (_, i) => addDays(weekStart, i));
-  const [from, to] = view === 'month' ? [gridStart, gridEnd] : view === 'week' ? [weekDays[0], weekDays[span - 1]] : [today, addDays(today, 120)];
+  // The month reads a little past its last week, for "Upcoming" beside it.
+  const [from, to] = view === 'month' ? [gridStart, addDays(gridEnd, 45)] : view === 'week' ? [weekDays[0], weekDays[span - 1]] : [today, addDays(today, 120)];
   const cal = useLoad(() => api.get<{ events: CalEvent[]; canBook: boolean }>(`/calendar?from=${from}&to=${to}`), [from, to]);
   const canBook = !!cal.data?.canBook;
   const opts = useLoad(() => (canBook ? api.get<Options>('/calendar/options') : Promise.resolve(null)), [canBook]);
@@ -153,76 +159,71 @@ export function Calendar({ me }: { me: Me }) {
   const shown = useMemo(() => (cal.data?.events ?? []).filter((e) => (showCancelled || e.status === 'booked') && (!mine || e.trainer?.id === me.id || e.trainees.some((t) => t.pilotId === me.pilotId))).sort(byTime), [cal.data, mine, showCancelled, me]);
 
   const go = (d: string) => { setPicked(d); setMonth(d.slice(0, 7)); };
-  const open = (e: CalEvent) => navigate(`/calendar/${e.id}`);
-  const edit = (e: CalEvent) => (e.canEdit && e.status === 'booked' ? setEditing({ event: e }) : open(e));
-  const grid: Omit<GridProps, 'events'> = { today, canBook, held: quick, onCreate: setQuick, onOpen: open, onEdit: edit };
+  const move = (by: number) => {
+    setSlide(by > 0 ? 'fwd' : 'back');
+    if (view === 'month') { const m = addMonths(month, by); setMonth(m); setPicked(m === today.slice(0, 7) ? today : `${m}-01`); } else go(addDays(picked, by * span));
+  };
+  const toToday = () => { setSlide(today < (view === 'month' ? first : weekDays[0]) ? 'back' : 'fwd'); go(today); };
+  const away = view === 'month' ? month !== today.slice(0, 7) : view === 'week' && !weekDays.includes(today);
+  const swap = (v: View) => { setSlide(''); setView(v); };
+
+  // One tap opens a booking at once; a second tap in the same place within a moment goes on to change it. The panel is
+  // over the calendar by then, so the place is what tells it from a quick tap on the panel's own Close.
+  const pressed = useRef({ x: 0, y: 0 });
+  useEffect(() => { const f = (e: PointerEvent) => { pressed.current = { x: e.clientX, y: e.clientY }; }; window.addEventListener('pointerdown', f, true); return () => window.removeEventListener('pointerdown', f, true); }, []);
+  const opened = useRef<{ e: CalEvent; at: number; x: number; y: number } | null>(null);
+  const editNow = () => {
+    const o = opened.current, p = pressed.current;
+    if (!o || performance.now() - o.at > 400 || Math.hypot(p.x - o.x, p.y - o.y) > 16 || !o.e.canEdit || o.e.status !== 'booked') return false;
+    opened.current = null; goTo('/calendar'); setEditing({ event: o.e });
+    return true;
+  };
+  const open = (e: CalEvent) => { if (opened.current?.e.id === e.id && editNow()) return; opened.current = { e, at: performance.now(), ...pressed.current }; goTo(`/calendar/${e.id}`); };
+  const grid: Omit<GridProps, 'events'> = { today, canBook, held: quick, openId, onCreate: setQuick, onOpen: open };
   function saved(e: CalEvent, n: number, isNew: boolean) {
     const back = editing?.back;
     setQuick(null); setEditing(null); setTick((x) => x + 1); cal.reload();
-    setFlash(`${isNew ? 'Booked' : 'Saved'}: ${e.title}, ${fmt(e.startsOn)}.${n ? ` ${told(n)}` : ''}`);
-    if (isNew) go(e.startsOn); else if (back) navigate(`/calendar/${e.id}`);
+    setFlash(`${isNew ? 'Booked' : 'Saved'}: ${e.title}, ${fmt(e.startsOn)}.${n ? ` ${notified(n)}` : ''}`);
+    if (isNew) go(e.startsOn); else if (back) goTo(`/calendar/${e.id}`);
   }
-  const weekName = `${fmtShort(weekDays[0])} – ${weekDays[0].slice(0, 7) === weekDays[span - 1].slice(0, 7) ? Number(weekDays[span - 1].slice(8)) : fmtShort(weekDays[span - 1])}`;
+  const lastDay = weekDays[span - 1];
+  const name = view === 'month' ? monthName(month) : view === 'week' ? `${fmtShort(weekDays[0])} – ${weekDays[0].slice(0, 7) === lastDay.slice(0, 7) ? Number(lastDay.slice(8)) : fmtShort(lastDay)}` : 'Upcoming';
+  const what = view === 'month' ? 'month' : phone ? 'days' : 'week';
 
   return (
     <>
-      <div className="row between">
-        <div className="row" style={{ gap: 8 }}><h1>Calendar</h1><Help label="About the calendar">
-          <b>Book:</b> double-tap a day. For several days, {touch ? 'press and hold a day, then slide to the last one' : 'drag from the first day to the last'}. In Week, {touch ? 'press and hold, then slide down the hours' : 'drag down the hours'} to set the time.<br />
-          <b>Change:</b> double-tap a booking. One tap shows it.<br />
-          The trainer and trainees are told when it is booked, when it changes, and on the reminder days, in the app and by email. Pilots also see it on the Status screen of the PTR app.
-        </Help></div>
+      <div className="row between cal-top">
+        <h1>Calendar</h1>
         {canBook && <button className="btn primary" onClick={() => setEditing({ draft: { startsOn: view === 'list' ? today : picked } })} data-testid="book-training">Book training</button>}
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      <div className="row cal-bar">
-        <div className="seg" role="group" aria-label="View">
-          <button aria-pressed={view === 'month'} onClick={() => setView('month')}>Month</button>
-          <button aria-pressed={view === 'week'} onClick={() => setView('week')}>{phone ? '3 days' : 'Week'}</button>
-          <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Coming up</button>
+      <div className="cal-bar">
+        <div className="cal-nav">
+          {view !== 'list' && <span className="cal-arrows">
+            <button className="icon-btn" aria-label={`Previous ${what}`} onClick={() => move(-1)}><Arrow back /></button>
+            <button className="icon-btn" aria-label={`Next ${what}`} onClick={() => move(1)}><Arrow /></button>
+          </span>}
+          <h2 className="cal-name" aria-live="polite">{name}</h2>
+          {away && <button className="btn small" onClick={toToday}>Today</button>}
         </div>
-        {view === 'month' && (
-          <div className="row cal-month-nav" style={{ gap: 6 }}>
-            <button className="btn small" aria-label="Previous month" onClick={() => setMonth(prevMonth(month))}>‹</button>
-            <b className="cal-month-name">{MONTHS[Number(month.slice(5)) - 1]} {month.slice(0, 4)}</b>
-            <button className="btn small" aria-label="Next month" onClick={() => setMonth(nextMonth(month))}>›</button>
-            {month !== today.slice(0, 7) && <button className="btn small" onClick={() => go(today)}>Today</button>}
-          </div>
-        )}
-        {view === 'week' && (
-          <div className="row cal-month-nav" style={{ gap: 6 }}>
-            <button className="btn small" aria-label={phone ? 'Earlier days' : 'Previous week'} onClick={() => go(addDays(picked, -span))}>‹</button>
-            <b className="cal-month-name">{weekName}</b>
-            <button className="btn small" aria-label={phone ? 'Later days' : 'Next week'} onClick={() => go(addDays(picked, span))}>›</button>
-            {!weekDays.includes(today) && <button className="btn small" onClick={() => go(today)}>Today</button>}
-          </div>
-        )}
-        <div className="chips" style={{ marginLeft: 'auto' }}>
-          <button className={`chip ${mine ? 'on' : ''}`} aria-pressed={mine} onClick={() => setMine(!mine)}>Only mine</button>
-          <button className={`chip ${showCancelled ? 'on' : ''}`} aria-pressed={showCancelled} onClick={() => setShowCancelled(!showCancelled)}>Show cancelled</button>
+        <Filter mine={mine} cancelled={showCancelled} onMine={setMine} onCancelled={setShowCancelled} />
+        <div className="seg cal-views" role="group" aria-label="View">
+          <button aria-pressed={view === 'month'} onClick={() => swap('month')}>Month</button>
+          <button aria-pressed={view === 'week'} onClick={() => swap('week')}>{phone ? '3 days' : 'Week'}</button>
+          <button aria-pressed={view === 'list'} onClick={() => swap('list')}>List</button>
         </div>
       </div>
       {!cal.data ? <Loading error={cal.error} /> : view === 'month' ? (
         <div className="cal-layout">
-          <div className="col" style={{ gap: 6 }}>
-            <MonthGrid {...grid} events={shown} days={days} month={month} picked={picked} onPick={setPicked} />
-            {canBook && <p className="tiny muted cal-hint">{touch ? 'Double-tap a day to book. Hold and slide for several days.' : 'Double-click a day to book. Drag for several days.'}</p>}
-          </div>
-          <section className="card cal-dayview" aria-label={dayName(picked)}>
-            <div className="row between"><h2>{dayName(picked)}</h2>
-              {canBook && <button className="btn small" onClick={() => setEditing({ draft: { startsOn: picked } })}>Book on this day</button>}</div>
-            <EventList events={shown.filter((e) => onDay(e, picked))} empty="Nothing booked." onOpen={open} onEdit={edit} />
-          </section>
+          <MonthGrid key={month} slide={slide} {...grid} events={shown} days={days} month={month} picked={picked} onPick={setPicked} />
+          <DayPanel key={picked} day={picked} today={today} events={shown} openId={openId} onOpen={open} onBook={canBook ? () => setEditing({ draft: { startsOn: picked } }) : undefined} />
         </div>
       ) : view === 'week' ? (
-        <div className="col" style={{ gap: 6 }}>
-          <WeekGrid {...grid} events={shown} days={weekDays} />
-          {canBook && <p className="tiny muted cal-hint">{touch ? 'Hold and slide down a day to set the time. Double-tap for a quick booking.' : 'Drag down a day to set the time. Double-click for a quick booking.'}</p>}
-        </div>
+        <WeekGrid key={weekDays[0]} slide={slide} {...grid} events={shown} days={weekDays} />
       ) : (
-        <ComingUp events={shown} today={today} onOpen={open} onEdit={edit} />
+        <Upcoming events={shown} today={today} openId={openId} onOpen={open} />
       )}
-      {openId && !editing && <EventDetail key={`${openId}-${tick}`} id={openId} me={me} onClose={() => navigate('/calendar')} onEdit={(e) => setEditing({ event: e, back: true })} onChanged={(m) => { setFlash(m); cal.reload(); }} />}
+      {openId && !editing && <EventDetail key={`${openId}-${tick}`} id={openId} me={me} onTap={editNow} onClose={() => goTo('/calendar')} onEdit={(e) => setEditing({ event: e, back: true })} onChanged={(m) => { setFlash(m); cal.reload(); }} />}
       {quick && !editing && opts.data && <QuickCreate key={`${quick.from}-${quick.to}-${quick.startTime}-${quick.endTime}`} o={opts.data} anchor={quick.anchor}
         init={{ startsOn: quick.from, endsOn: quick.to > quick.from ? quick.to : '', startTime: quick.startTime, endTime: quick.endTime }}
         onClose={() => setQuick(null)} onMore={(d) => setEditing({ draft: d })} onSaved={saved} />}
@@ -231,17 +232,77 @@ export function Calendar({ me }: { me: Me }) {
   );
 }
 
+const Arrow = ({ back }: { back?: boolean }) => <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={back ? 'M12.5 4.5 7 10l5.5 5.5' : 'M7.5 4.5 13 10l-5.5 5.5'} /></svg>;
+const Plus = () => <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>;
+
+function Filter({ mine, cancelled, onMine, onCancelled }: { mine: boolean; cancelled: boolean; onMine: (v: boolean) => void; onCancelled: (v: boolean) => void }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const shut = (e: Event) => { const el = ref.current; if (el?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !el.contains(e.target as Node))) el.open = false; };
+    document.addEventListener('pointerdown', shut); document.addEventListener('keydown', shut);
+    return () => { document.removeEventListener('pointerdown', shut); document.removeEventListener('keydown', shut); };
+  }, []);
+  const n = Number(mine) + Number(cancelled);
+  return (
+    <details className="cal-filter" ref={ref}>
+      <summary className={`btn small${n ? ' set' : ''}`}>Filter{n > 0 && <span className="count">{n}</span>}</summary>
+      <div className="cal-filter-menu">
+        <label className="check"><input type="checkbox" checked={mine} onChange={(x) => onMine(x.target.checked)} /> Only my training</label>
+        <label className="check"><input type="checkbox" checked={cancelled} onChange={(x) => onCancelled(x.target.checked)} /> Show cancelled</label>
+      </div>
+    </details>
+  );
+}
+
+// ---------- Bookings laid out across a row of days ----------
+
+type Spot = { e: CalEvent; days: number; from: boolean; on: boolean } | null;
+/** For each day of the row, its lines from the top: a booking, one bar across every day it runs, or null where a bar from
+ *  an earlier day passes over. Days with more than `max` lines keep the last one for "+2 more". */
+function rows(days: string[], events: CalEvent[], max = Infinity) {
+  const line: (CalEvent | undefined)[][] = days.map(() => []);
+  const here = events.filter((e) => days.some((d) => onDay(e, d)));
+  const long = here.filter((e) => e.endsOn).sort((a, b) => a.startsOn.localeCompare(b.startsOn) || endOf(b).localeCompare(endOf(a)));
+  for (const e of [...long, ...here.filter((x) => !x.endsOn)]) {
+    const at = days.map((d, i) => (onDay(e, d) ? i : -1)).filter((i) => i >= 0);
+    let l = 0;
+    while (at.some((i) => line[i][l])) l++;
+    for (const i of at) line[i][l] = e;
+  }
+  const cap = line.some((l) => l.length > max) ? max - 1 : max;
+  return days.map((d, i) => ({
+    more: line[i].slice(cap).filter(Boolean).length,
+    spots: Array.from(line[i].slice(0, cap), (e): Spot => {
+      if (!e || (i > 0 && e.startsOn < d)) return null;
+      const end = days.filter((x) => onDay(e, x)).length;
+      return { e, days: end, from: e.startsOn < d, on: endOf(e) > days[days.length - 1] };
+    }),
+  }));
+}
+function Bar({ s, today, open, onClick }: { s: Spot; today: string; open: number | null; onClick: (e: CalEvent, x: ReactMouseEvent) => void }) {
+  if (!s) return <span className="cal-gap" />;
+  const { e } = s;
+  return (
+    <button type="button" tabIndex={-1} title={[e.title, hours(e), names(e)].filter(Boolean).join('\n')} style={{ ['--n' as string]: s.days } as CSSProperties}
+      className={`cal-ev${e.endsOn ? ' long' : ''}${s.from ? ' from' : ''}${s.on ? ' on' : ''}${look(e, today)}${open === e.id ? ' open' : ''}`} onClick={(x) => onClick(e, x)}>
+      {e.startTime && !e.endsOn && <i>{time(e.startTime)}</i>}<b>{e.title}</b>
+    </button>
+  );
+}
+
 // ---------- Month ----------
 
-function MonthGrid({ events, days, month, today, picked, canBook, held, onPick, onCreate, onOpen, onEdit }: GridProps & { days: string[]; month: string; picked: string; onPick: (d: string) => void }) {
+function MonthGrid({ events, days, month, today, picked, canBook, held, openId, slide, onPick, onCreate, onOpen }: GridProps & { days: string[]; month: string; picked: string; slide: string; onPick: (d: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const tap = useTaps();
   const [drag, setDrag] = useState<[string, string] | null>(null);
   const keyed = useRef(false);
   const cell = (d: string) => ref.current?.querySelector<HTMLElement>(`[data-day="${d}"]`) ?? null;
+  // The day under a point. By position, not by what is there: a bar over several days belongs to the day it starts on.
+  const dayAt = (x: number, y: number) => Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-day]') ?? []).find((el) => { const r = el.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; })?.dataset.day ?? null;
   const create = (a: string, b: string) => { const [from, to] = a <= b ? [a, b] : [b, a]; onCreate({ from, to, startTime: '', endTime: '', anchor: cell(b)?.getBoundingClientRect() ?? null }); };
   const dragged = useDragSelect<string>(ref, canBook, {
-    hit: (x, y) => { const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-day]'); return el && ref.current?.contains(el) ? el.dataset.day! : null; },
+    hit: dayAt,
     moved: (a, b) => a !== b,
     change: (a, b) => setDrag(a <= b ? [a, b] : [b, a]),
     done: (a, b) => { setDrag(null); create(a, b); },
@@ -257,10 +318,11 @@ function MonthGrid({ events, days, month, today, picked, canBook, held, onPick, 
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.key === 'Enter' && canBook) create(d, d); else onPick(d); }
   }
   const tabDay = days.includes(picked) ? picked : days.find((d) => d.slice(0, 7) === month)!;
+  const laid = useMemo(() => { const out: ReturnType<typeof rows> = []; for (let i = 0; i < days.length; i += 7) out.push(...rows(days.slice(i, i + 7), events, 4)); return out; }, [days[0], days.length, events]);
   return (
-    <div className="cal-grid card" role="grid" ref={ref} aria-label={`${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`}>
+    <div className={`cal-grid card ${slide}`} role="grid" ref={ref} aria-label={monthName(month)}>
       {DAYS.map((d) => <div key={d} className="cal-head" role="columnheader">{d}</div>)}
-      {days.map((d) => {
+      {days.map((d, i) => {
         const evs = events.filter((e) => onDay(e, d));
         const inSel = !!sel && d >= sel[0] && d <= sel[1];
         return (
@@ -269,22 +331,53 @@ function MonthGrid({ events, days, month, today, picked, canBook, held, onPick, 
             aria-label={`${dayName(d)}: ${evs.length ? plural(evs.length, 'booking') : 'nothing booked'}${canBook ? '. Enter books training.' : ''}`}
             onKeyDown={(e) => keys(e, d)}
             onClick={() => { if (performance.now() - dragged.current < 60) return; tap(`d${d}`, () => canBook && create(d, d), () => onPick(d)); }}>
-            <span className="cal-num">{Number(d.slice(8))}</span>
-            <span className="cal-evs">
-              {evs.slice(0, 3).map((e) => (
-                <button key={e.id} type="button" tabIndex={-1} title={`${e.title}${e.startTime ? `, ${hours(e)}` : ''}`}
-                  className={`cal-ev${e.status === 'cancelled' ? ' off' : ''}${e.startsOn < d ? ' from' : ''}${(e.endsOn ?? e.startsOn) > d ? ' on' : ''}`}
-                  onClick={(x) => { x.stopPropagation(); onPick(d); tap(`e${e.id}`, () => onEdit(e), () => onOpen(e), true); }}>
-                  <b>{e.title}</b>{e.startsOn === d && e.startTime ? <i>{hours(e)}</i> : null}
-                </button>
-              ))}
-              {evs.length > 3 && <span className="cal-more">+{evs.length - 3} more</span>}
+            <span className="cal-day-top">
+              <span className="cal-num">{Number(d.slice(8))}</span>
+              {canBook && <button type="button" tabIndex={-1} className="cal-add" title="Book training" aria-label={`Book training on ${dayName(d)}`} onClick={(x) => { x.stopPropagation(); onPick(d); create(d, d); }}><Plus /></button>}
             </span>
-            {evs.length > 0 && <span className="cal-dots" aria-hidden="true">{evs.slice(0, 3).map((e) => <i key={e.id} className={e.status === 'cancelled' ? 'off' : ''} />)}</span>}
+            <span className="cal-evs">
+              {laid[i].spots.map((s, n) => <Bar key={s ? s.e.id : `gap${n}`} s={s} today={today} open={openId} onClick={(e, x) => { x.stopPropagation(); if (performance.now() - dragged.current < 60) return; onPick(dayAt(x.clientX, x.clientY) ?? d); onOpen(e); }} />)}
+              {laid[i].more > 0 && <span className="cal-more">+{laid[i].more} more</span>}
+            </span>
+            {evs.length > 0 && <span className="cal-dots" aria-hidden="true">{evs.slice(0, 3).map((e) => <i key={e.id} className={look(e, today)} />)}</span>}
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** Beside the month: the chosen day, then the next few bookings after it. */
+function DayPanel({ day, today, events, openId, onOpen, onBook }: { day: string; today: string; events: CalEvent[]; openId: number | null; onOpen: (e: CalEvent) => void; onBook?: () => void }) {
+  const here = events.filter((e) => onDay(e, day));
+  const next = events.filter((e) => (day < today ? e.startsOn >= today : e.startsOn > day) && e.status === 'booked').sort((a, b) => a.startsOn.localeCompare(b.startsOn) || byTime(a, b)).slice(0, 4);
+  return (
+    <aside className="cal-side">
+      <section className="card cal-dayview" aria-label={dayName(day)}>
+        <div className="row between"><div><h2>{dayName(day)}</h2>{day === today && <span className="small muted">Today</span>}</div>
+          {onBook && <button className="btn small" onClick={onBook} aria-label={`Book on ${dayName(day)}`}><Plus /> Book</button>}</div>
+        {here.length ? <ul className="cal-list">{here.map((e) => <Row key={e.id} e={e} today={today} open={openId === e.id} onOpen={onOpen} />)}</ul> : <p className="cal-none">No training booked</p>}
+      </section>
+      {next.length > 0 && (
+        <section className="card cal-dayview cal-next" aria-label="Upcoming">
+          <h3>Upcoming</h3>
+          <ul className="cal-list">{next.map((e) => <Row key={e.id} e={e} today={today} open={openId === e.id} onOpen={onOpen} dated />)}</ul>
+        </section>
+      )}
+    </aside>
+  );
+}
+function Row({ e, today, open, onOpen, dated }: { e: CalEvent; today: string; open: boolean; onOpen: (e: CalEvent) => void; dated?: boolean }) {
+  const days = e.endsOn ? `${fmtShort(e.startsOn)} – ${fmtShort(e.endsOn)}` : dated ? fmtShort(e.startsOn) : '';
+  return (
+    <li>
+      <button className={`cal-row${look(e, today)}${open ? ' open' : ''}`} onClick={() => onOpen(e)} data-testid="cal-row">
+        <span className="cal-when-line">{[days, hours(e)].filter(Boolean).join(', ') || 'All day'}</span>
+        <b>{e.title}</b>
+        <span className="cal-who">{names(e) || 'No trainees yet'}</span>
+        {e.status === 'cancelled' && <span className="badge b-expired">Cancelled</span>}
+      </button>
+    </li>
   );
 }
 
@@ -313,10 +406,13 @@ function lanes(evs: CalEvent[]) {
   return out;
 }
 
-function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit }: GridProps & { days: string[] }) {
+function WeekGrid({ events, days, today, canBook, held, openId, slide, onCreate, onOpen }: GridProps & { days: string[]; slide: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const tap = useTaps();
   const [drag, setDrag] = useState<{ day: string; lo: number; hi: number } | null>(null);
+  const clock = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+  const [now, setNow] = useState(clock);
+  useEffect(() => { const t = setInterval(() => setNow(clock()), 60_000); return () => clearInterval(t); }, []);
   // 6am to 9pm, wider when something is booked outside it.
   const timed = events.filter((e) => e.startTime);
   const h0 = Math.min(6, ...timed.map((e) => Math.floor(toMin(e.startTime!) / 60)));
@@ -350,9 +446,10 @@ function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit
   });
   const sel = drag ?? (held && held.startTime && held.from === held.to ? { day: held.from, lo: toMin(held.startTime), hi: held.endTime ? toMin(held.endTime) : toMin(held.startTime) + 60 } : null);
   const allDay = (d: string) => onCreate({ from: d, to: d, startTime: '', endTime: '', anchor: ref.current?.querySelector(`.wk-all[data-day="${d}"]`)?.getBoundingClientRect() ?? null });
-  const ev = (e: CalEvent, x: { stopPropagation: () => void }) => { x.stopPropagation(); tap(`e${e.id}`, () => onEdit(e), () => onOpen(e), true); };
+  const ev = (e: CalEvent, x: { stopPropagation: () => void }) => { x.stopPropagation(); onOpen(e); };
+  const all = rows(days, events.filter((e) => !e.startTime));
   return (
-    <div className="wk card" ref={ref} style={{ ['--days' as string]: days.length }}>
+    <div className={`wk card ${slide}`} ref={ref} style={{ ['--days' as string]: days.length }}>
       <div className="wk-row wk-head">
         <span className="wk-gutter" />
         {days.map((d) => (
@@ -363,33 +460,32 @@ function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit
         ))}
       </div>
       <div className="wk-row wk-allrow">
-        <span className="wk-gutter tiny muted">All day</span>
-        {days.map((d) => (
+        <span className="wk-gutter">All day</span>
+        {days.map((d, n) => (
           <div key={d} className={`wk-all${held && !held.startTime && d >= held.from && d <= held.to ? ' sel' : ''}`} data-day={d} onClick={() => tap(`a${d}`, () => canBook && allDay(d))}>
-            {events.filter((e) => !e.startTime && onDay(e, d)).map((e) => (
-              <button key={e.id} type="button" title={e.title} className={`cal-ev${e.status === 'cancelled' ? ' off' : ''}${e.startsOn < d ? ' from' : ''}${(e.endsOn ?? e.startsOn) > d ? ' on' : ''}`} onClick={(x) => ev(e, x)}><b>{e.title}</b></button>
-            ))}
+            {all[n].spots.map((s, k) => <Bar key={s ? s.e.id : `gap${k}`} s={s} today={today} open={openId} onClick={ev} />)}
           </div>
         ))}
       </div>
       <div className="wk-row wk-body">
-        <div className="wk-gutter wk-hours" aria-hidden="true">{hoursDown.map((h) => <span key={h}>{time(`${h}:00`).replace(':00', ' ')}</span>)}</div>
+        <div className="wk-gutter wk-hours" aria-hidden="true">{hoursDown.map((h) => <span key={h}>{time(`${h}:00`)}</span>)}</div>
         {days.map((d) => (
           <div key={d} className={`wk-col${d === today ? ' today' : ''}`} data-day={d} data-testid={`week-${d}`} style={{ height: hoursDown.length * HOUR }}
             onClick={(x) => {
               if (!canBook || performance.now() - dragged.current < 60) return;
               const r = x.currentTarget.getBoundingClientRect();
               const lo = Math.min(h1 * 60 - 60, h0 * 60 + Math.floor((((x.clientY - r.top) / hourPx(x.currentTarget, r)) * 60) / 30) * 30); // the half hour that was tapped
-              tap(`c${d}`, () => create(d, lo, Math.min(h1 * 60, lo + 120)));
+              create(d, lo, Math.min(h1 * 60, lo + 120));
             }}>
             {lanes(timed.filter((e) => onDay(e, d))).map(({ e, start, end, lane, of }) => (
-              <button key={e.id} type="button" className={`wk-ev${e.status === 'cancelled' ? ' off' : ''}`} data-testid="wk-ev" title={`${e.title}, ${hours(e)}`} onClick={(x) => ev(e, x)}
+              <button key={e.id} type="button" className={`wk-ev${look(e, today)}${openId === e.id ? ' open' : ''}`} data-testid="wk-ev" title={`${e.title}, ${hours(e)}`} onClick={(x) => ev(e, x)}
                 style={{ top: ((start - h0 * 60) / 60) * HOUR, height: Math.max(22, ((end - start) / 60) * HOUR - 2), left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` }}>
-                <b>{e.title}</b><i>{hours(e)}</i><span>{people(e)}</span>
+                <b>{e.title}</b><i>{hours(e)}</i>{e.trainees.length > 0 && end - start >= 75 && <span>{names(e)}</span>}
               </button>
             ))}
+            {d === today && now >= h0 * 60 && now <= h1 * 60 && <div className="wk-now" style={{ top: ((now - h0 * 60) / 60) * HOUR }} aria-hidden="true" />}
             {sel && sel.day === d && (
-              <div className="wk-sel" style={{ top: ((sel.lo - h0 * 60) / 60) * HOUR, height: ((sel.hi - sel.lo) / 60) * HOUR }}><b>{time(fromMin(sel.lo))}–{time(fromMin(sel.hi))}</b></div>
+              <div className="wk-sel" style={{ top: ((sel.lo - h0 * 60) / 60) * HOUR, height: ((sel.hi - sel.lo) / 60) * HOUR }}><b>{hours({ startTime: fromMin(sel.lo), endTime: fromMin(sel.hi) })}</b></div>
             )}
           </div>
         ))}
@@ -398,166 +494,46 @@ function WeekGrid({ events, days, today, canBook, held, onCreate, onOpen, onEdit
   );
 }
 
-// ---------- Lists ----------
+// ---------- List ----------
 
-interface ListProps { onOpen: (e: CalEvent) => void; onEdit: (e: CalEvent) => void }
-
-function EventList({ events, empty, onOpen, onEdit }: { events: CalEvent[]; empty: string } & ListProps) {
-  const tap = useTaps();
-  if (!events.length) return <p className="muted small">{empty}</p>;
+/** What is coming up, by week: the day on the left, its bookings in columns that line up down the page. */
+function Upcoming({ events, today, openId, onOpen }: { events: CalEvent[]; today: string; openId: number | null; onOpen: (e: CalEvent) => void }) {
+  const monday = addDays(today, -weekday(today));
+  const groups: { name: string; days: Map<string, CalEvent[]> }[] = [];
+  const day = (e: CalEvent) => (e.startsOn < today ? today : e.startsOn);
+  for (const e of [...events].sort((a, b) => day(a).localeCompare(day(b)) || byTime(a, b))) {
+    const d = day(e);
+    const name = d < addDays(monday, 7) ? 'This week' : d < addDays(monday, 14) ? 'Next week' : monthName(d.slice(0, 7));
+    if (groups[groups.length - 1]?.name !== name) groups.push({ name, days: new Map() });
+    const g = groups[groups.length - 1].days;
+    g.set(d, [...(g.get(d) ?? []), e]);
+  }
+  if (!groups.length) return <div className="card cal-none">No training booked in the next four months</div>;
   return (
-    <ul className="cal-list">
-      {events.map((e) => (
-        <li key={e.id}>
-          <button className={`cal-row${e.status === 'cancelled' ? ' off' : ''}`} onClick={() => tap(`e${e.id}`, () => onEdit(e), () => onOpen(e), true)} data-testid="cal-row">
-            <span className="cal-time">{hours(e) || (e.endsOn ? 'Several days' : 'All day')}</span>
-            <span className="grow">
-              <b>{e.title}</b>{e.status === 'cancelled' && <span className="badge b-expired" style={{ marginLeft: 8 }}>Cancelled</span>}
-              <span className="small muted cal-who">{e.endsOn ? `Until ${fmtShort(e.endsOn)} · ` : ''}{people(e)}{e.trainer ? ` · with ${e.trainer.name}` : ''}{e.place ? ` · ${e.place}` : ''}</span>
-            </span>
-            <span className="chev" aria-hidden="true">›</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ComingUp({ events, today, ...list }: { events: CalEvent[]; today: string } & ListProps) {
-  const byDay = new Map<string, CalEvent[]>();
-  for (const e of events) { const d = e.startsOn < today ? today : e.startsOn; byDay.set(d, [...(byDay.get(d) ?? []), e]); }
-  if (!byDay.size) return <div className="card"><p className="muted">Nothing booked in the next four months.</p></div>;
-  return (
-    <div className="col">
-      {[...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([d, evs]) => (
-        <section key={d} className="card cal-upcoming">
-          <h2>{d === today ? 'Today' : d === addDays(today, 1) ? 'Tomorrow' : dayName(d)}</h2>
-          <EventList events={evs} empty="" {...list} />
+    <div className="cal-up">
+      {groups.map((g) => (
+        <section key={g.name}>
+          <h3>{g.name}</h3>
+          <div className="card cal-up-card">
+            {[...g.days].map(([d, evs]) => (
+              <div key={d} className={`cal-up-day${d === today ? ' today' : ''}`}>
+                <div className="cal-up-date"><b>{Number(d.slice(8))}</b><span>{d === today ? 'Today' : <>{DAYS[weekday(d)]} {MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)}</>}</span></div>
+                <ul>
+                  {evs.map((e) => (
+                    <li key={e.id}><button className={`cal-up-row${look(e, today)}${openId === e.id ? ' open' : ''}`} onClick={() => onOpen(e)} data-testid="cal-row">
+                      <span className="cal-up-time">{e.endsOn ? <>{e.startsOn < today ? '' : hours(e)}<small>to {fmtShort(e.endsOn)}</small></> : hours(e) || 'All day'}</span>
+                      <span className="cal-up-what"><b>{e.title}</b>{e.place && <small>{e.place}</small>}</span>
+                      <span className="cal-up-trainer">{e.trainer ? e.trainer.name : 'No trainer yet'}</span>
+                      <span className="cal-up-who">{e.trainees.length ? <><Faces people={e.trainees.map((t) => t.name)} /><span>{names(e)}</span></> : 'No trainees yet'}</span>
+                      {e.status === 'cancelled' && <span className="badge b-expired">Cancelled</span>}
+                    </button></li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </section>
       ))}
     </div>
-  );
-}
-
-function EventDetail({ id, me, onClose, onEdit, onChanged }: { id: number; me: Me; onClose: () => void; onEdit: (e: CalEvent) => void; onChanged: (m: string) => void }) {
-  const one = useLoad(() => api.get<{ event: CalEvent; standing: Standing[]; results: ResultLine[]; schedule: ScheduleRun[]; today: string }>(`/calendar/${id}`), [id]);
-  const act = useAction();
-  const [cancelling, setCancelling] = useState(false);
-  const [reason, setReason] = useState('');
-  const e = one.data?.event;
-  async function cancel() {
-    const r = await act.run(() => api.post<{ told: number }>(`/calendar/${id}/cancel`, { reason: reason.trim() || null }));
-    if (r) { setCancelling(false); one.reload(); onChanged(`Cancelled. ${told(r.told)}`); }
-  }
-  async function restore() {
-    const r = await act.run(() => api.post<{ told: number }>(`/calendar/${id}/restore`));
-    if (r) { one.reload(); onChanged(`Booked again. ${told(r.told)}`); }
-  }
-  return (
-    <Modal title={e?.title ?? 'Training'} onClose={onClose} wide>
-      {!e ? <Loading error={one.error} /> : (
-        <div className="col" data-testid="cal-detail">
-          {e.status === 'cancelled' && <div className="flash err">This training is cancelled.</div>}
-          <dl className="facts cal-facts">
-            <dt>When</dt><dd>{fmt(e.startsOn)}{e.endsOn ? ` to ${fmt(e.endsOn)}` : ''}{e.startTime ? `, ${hours(e)}` : ''}</dd>
-            {e.place && <><dt>Where</dt><dd>{e.place}</dd></>}
-            <dt>Trainer</dt><dd>{e.trainer?.name ?? <span className="muted">Not set yet</span>}{e.trainer?.id === me.id ? ' (you)' : ''}</dd>
-            <dt>Reminders</dt><dd>{remindText(e.remindDays)}</dd>
-            {e.notes && <><dt>Notes</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{e.notes}</dd></>}
-          </dl>
-          <ScheduleNotes runs={one.data!.schedule} names={new Map(e.trainees.map((t) => [t.pilotId, t.name]))} />
-          <section>
-            <h3>{e.trainees.length === 1 ? 'Trainee' : `Trainees (${e.trainees.length})`}{e.items.length ? ' and where they stand' : ''}</h3>
-            {!e.trainees.length ? <p className="muted small">No trainee yet.</p> : (
-              <div className="cal-standing">
-                {one.data!.standing.map((s) => (
-                  <div key={s.pilotId} className="cal-stand-row">
-                    <button className="btn link" onClick={() => navigate(`/pilots/${s.pilotId}`)}>{s.name}</button>
-                    <span className="chips">
-                      {e.items.map((i) => {
-                        const st = s.items.find((x) => x.itemId === i.id);
-                        return <span key={i.id} className="cal-item">{i.name} {st?.status ? <StatusBadge s={st.status} label={st.expiresOn && st.status !== 'na' ? `${st.status === 'expired' ? 'Expired' : 'Until'} ${fmt(st.expiresOn)}` : undefined} /> : <span className="badge b-na">Not required</span>}</span>;
-                      })}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {!e.trainees.length && e.items.length > 0 && <p className="small">Covers: {e.items.map((i) => i.name).join(', ')}</p>}
-          </section>
-          <Results e={e} lines={one.data!.results} today={one.data!.today} onDone={(m) => { one.reload(); onChanged(m); }} />
-          <p className="tiny muted">Booked by {e.createdBy ?? 'unknown'}{e.updatedBy && e.updatedBy !== e.createdBy ? `, last changed by ${e.updatedBy}` : ''}.</p>
-          {act.err && <div className="flash err">{act.err}</div>}
-          {e.canEdit && (cancelling ? (
-            <div className="col">
-              <label className="field"><span>Why is it cancelled? <span className="hint">Optional. Sent to the trainer and trainees.</span></span>
-                <input value={reason} onChange={(x) => setReason(x.target.value)} maxLength={300} autoFocus /></label>
-              <div className="row"><button className="btn danger" disabled={act.busy} onClick={cancel}>Cancel the training</button><button className="btn" onClick={() => setCancelling(false)}>Keep it</button></div>
-            </div>
-          ) : (
-            <div className="row">
-              {e.status === 'booked' ? <>
-                <button className="btn primary" onClick={() => onEdit(e)}>Change</button>
-                <button className="btn danger" onClick={() => setCancelling(true)}>Cancel training…</button>
-              </> : <button className="btn" disabled={act.busy} onClick={restore}>Book it again</button>}
-            </div>
-          ))}
-        </div>
-      )}
-    </Modal>
-  );
-}
-
-/** Once the training's first day has come: tick who completed what, and a record for each goes to the approval queue
- *  with the date, so it is not typed again in each binder. What is filed another way (a check form, a certificate
- *  with its own date) links to where that is done; what is already entered says so. */
-function Results({ e, lines, today, onDone }: { e: CalEvent; lines: ResultLine[]; today: string; onDone: (m: string) => void }) {
-  const act = useAction();
-  const last = e.endsOn ?? e.startsOn;
-  const [on, setOn] = useState(last < today ? last : today);
-  const [ticked, setTicked] = useState<string[]>([]);
-  const shown = lines.filter((l) => l.state !== 'no');
-  if (!shown.length) return null;
-  const key = (l: { pilotId: number; itemId: number }) => `${l.pilotId}:${l.itemId}`;
-  const can = shown.filter((l) => l.state === 'can');
-  const picked = can.filter((l) => ticked.includes(key(l)));
-  const several = e.items.length > 1;
-  async function enter() {
-    const r = await act.run(() => api.post<{ entered: number }>(`/calendar/${e.id}/results`, { completedOn: on, entries: picked.map((l) => ({ pilotId: l.pilotId, itemId: l.itemId })) }));
-    if (r) { setTicked([]); onDone(`${r.entered} record${r.entered === 1 ? '' : 's'} entered. ${r.entered === 1 ? 'It is' : 'They are'} in the approval queue.`); }
-  }
-  return (
-    <section data-testid="cal-results">
-      <h3>Results</h3>
-      {can.length > 0 && <p className="small muted" style={{ margin: '2px 0 0' }}>Tick who completed it. Each record goes to the approval queue with the date, the same as one added in the binder.</p>}
-      <div className="cal-standing">
-        {e.trainees.map((t) => {
-          const mine = shown.filter((l) => l.pilotId === t.pilotId);
-          if (!mine.length) return null;
-          return (
-            <div key={t.pilotId} className="cal-stand-row">
-              <b className="cal-res-name">{t.name}</b>
-              <span className="chips">
-                {mine.map((l) => {
-                  const item = e.items.find((i) => i.id === l.itemId)?.name ?? '';
-                  const what = several ? `${item}: ` : '';
-                  if (l.state === 'can') return <label key={l.itemId} className="check small"><input type="checkbox" checked={ticked.includes(key(l))} onChange={(x) => setTicked(x.target.checked ? [...ticked, key(l)] : ticked.filter((k) => k !== key(l)))} /> {several ? item : 'Completed'}</label>;
-                  if (l.state === 'entered') return <span key={l.itemId} className="cal-item">{what}<span className={`badge ${l.recordStatus === 'pending' ? 'b-pending' : 'b-current'}`}>{l.recordStatus === 'pending' ? 'Entered, waiting for approval' : 'On file'}</span></span>;
-                  if (l.state === 'form') return <span key={l.itemId} className="cal-item">{what}<button className="btn link small" onClick={() => navigate(`/pilots/${l.pilotId}/check`)}>Sign the check form</button></span>;
-                  return <span key={l.itemId} className="cal-item">{what}<button className="btn link small" onClick={() => navigate(`/pilots/${l.pilotId}?item=${l.itemId}`)}>Add in the binder, with the certificate</button></span>;
-                })}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      {can.length > 0 && (
-        <div className="row cal-res-foot">
-          <label className="field"><span>Completed on</span><input type="date" value={on} min={e.startsOn} max={today} onChange={(x) => setOn(x.target.value)} /></label>
-          {can.length > 1 && <button className="btn small" onClick={() => setTicked(picked.length === can.length ? [] : can.map(key))}>{picked.length === can.length ? 'Untick everyone' : 'Tick everyone'}</button>}
-          <button className="btn primary" disabled={!picked.length || !on || act.busy} onClick={enter} data-testid="cal-results-enter">{picked.length ? `Enter ${picked.length} record${picked.length === 1 ? '' : 's'}` : 'Enter records'}</button>
-        </div>
-      )}
-    </section>
   );
 }

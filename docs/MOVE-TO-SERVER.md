@@ -12,8 +12,8 @@ What travels in the file (`server/src/lib/moveBundle.ts`):
   profile (date of birth, phone and so on), tags, and every record (approved, waiting, and history) with its document.
   Records say "Brought over from the beta" and who approved them there.
 - AeroStudies: which course counts for which item and in what order (the course plan), the people matched by hand,
-  the Approve and Assign switches, and for Sync with AeroStudies which AeroStudies document each item is and the
-  accounts linked to pilots. "Sync by itself" starts off on the new server: switch it on after checking its first
+  the Approve and Assign switches, and for Accounts and documents which AeroStudies document each item is and the
+  accounts linked to pilots. "Update accounts and documents automatically" starts off on the new server: switch it on after checking its first
   preview there.
 
 What never travels: passwords, two-step codes, Microsoft sign-in links, the AeroStudies API Access ID, AeroStudies'
