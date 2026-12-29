@@ -56,7 +56,19 @@ const newToPtr = () => db.prepare('UPDATE users SET tour_seen_at = NULL WHERE id
 // ---------- Tiny runner ----------
 let failed = 0;
 const results: string[] = [];
+// One pilot does in a few minutes here what takes a real one weeks, and the server lets a person make 600 requests a
+// minute. A quick computer reaches that, so a check starts only when there is room left for it.
+let asked: number[] = [];
+app.server.on('request', () => { asked.push(Date.now()); });
+async function room() {
+  for (;;) {
+    asked = asked.filter((t) => t > Date.now() - 61_000);
+    if (asked.length < 380) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
 async function check(name: string, fn: () => Promise<void>) {
+  await room();
   try { await fn(); results.push(`PASS  ${name}`); console.log(`PASS  ${name}`); }
   catch (e) { failed++; results.push(`FAIL  ${name}: ${(e as Error).message.split('\n')[0]}`); console.log(`FAIL  ${name}\n      ${(e as Error).stack?.split('\n').slice(0, 4).join('\n      ')}`); }
 }
@@ -520,7 +532,7 @@ await check('the tour starts by itself the first time the installed app is opene
   await tour.getByText('1 of 7').waitFor();
   await shot(p, '45-tour-welcome');
   const next = p.getByTestId('tour-next');
-  for (const [title, target] of [['Your status', '[data-tour=overall]'], ['Scan and send', '[data-tour=scan]'], ['After you send', '[data-tour=waiting]'], ['Library', '[data-tour=reading]'], ['Reminders', '[data-tour=alerts]'], ['My info', '[data-tour=me]']] as const) {
+  for (const [title, target] of [['Your status', '[data-tour=overall]'], ['Scan and send', '[data-tour=scan]'], ['After you send', '[data-tour=waiting]'], ['Something to read', '[data-tour=status]'], ['Reminders', '[data-tour=alerts]'], ['My info', '[data-tour=me]']] as const) {
     await next.click();
     await tour.getByRole('heading', { name: title }).waitFor();
     await litOn(p, target);
@@ -629,7 +641,9 @@ await check('iPad mini landscape: the list and the chosen item side by side, and
   await t.setViewportSize({ width: 1133, height: 744 });
   await t.goto('/pilot/');
   await t.getByTestId('overall').waitFor();
-  await t.locator('.split-empty').waitFor({ state: 'attached' });
+  // Nothing chosen yet: the list has the whole width, with no empty half.
+  await t.locator('.split.solo').waitFor();
+  assert.equal(await t.locator('.split-detail').isVisible(), false);
   const first = t.locator('.list-row:not([data-result]):not(.more)').first();
   const name = (await first.locator('.row-title').textContent())!;
   await first.click();
@@ -712,7 +726,7 @@ async function tabsFit(p: Page, where: string) {
     };
   })()`) as { vh: number; nav: Box; tabs: { label: string; icon: Box; text: Box; svg: boolean }[] };
   assert.ok(r.nav.bottom <= r.vh + 0.5, `${where}: bar ends inside the drawn screen (${r.nav.bottom} > ${r.vh})`);
-  assert.equal(r.tabs.length, 5, `${where}: five tabs`);
+  assert.equal(r.tabs.length, 4, `${where}: four tabs`);
   for (const t of r.tabs) {
     assert.ok(t.svg, `${where}: ${t.label} icon is drawn, not a text symbol that iOS turns into an emoji`);
     for (const [what, b] of [['icon', t.icon], ['label', t.text]] as const) {
