@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Online courses and AeroStudies training, rebuilt (Taiyo, 28 December).**
+  - **Online courses** has three pages: *Assigned*, grouped into late, due within 14 days and due later, with one press to remind; *Finished*, which says whether each certificate is in the binder or waiting for approval; and *Courses*. Press a pilot to change the deadline or reminders, or to withdraw the course.
+  - **Assign a course** fits on one screen: pilots on the left, grouped by who is due, deadline and reminders on the right.
+  - **AeroStudies training** has six sections instead of seven. *Certificates* was "What came in", *Accounts and documents* was "Sync with AeroStudies", and *Settings* holds the automatic actions and the connection. Old links still work.
+  - **Which course renews which item** is one table: item, first time, renewals. Edit opens the whole plan in a window.
+  - Long explanations are gone from every one of these screens.
+
 - **Reports redone inside (Taiyo, 28 December).** Expiry reports, Crew currency and Check items.
   - **Expiry reports:** the filters are one short bar at the top (All or Practical training, 30/60/90 days, People, Sections, Training), so the list starts on the first screen. One list replaces the cards, by training, person or month, with the days left in colour. **Preview** shows the printed report before it is downloaded. Back from a binder returns to the same choices.
   - **Convert Skyline report** has its own window: pick or drop the file, choose the period and the training, download the PDF.

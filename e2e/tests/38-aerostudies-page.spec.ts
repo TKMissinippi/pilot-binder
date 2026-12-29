@@ -58,55 +58,66 @@ test('the AeroStudies page: needs-you list, course plans saved in one go, people
   await page.goto('/integrations');
   await expect(page.getByRole('heading', { name: 'AeroStudies training', exact: true })).toBeVisible();
   const needs = page.getByTestId('needs-you');
-  await expect(needs.getByTestId('need-people')).toContainText('1 person in AeroStudies is not matched to a pilot');
+  await expect(needs.getByTestId('need-people')).toContainText('1 person not matched to a pilot');
   await expect(needs.getByTestId('need-courses')).toContainText('High Altitude Indoctrination');
   await expect(needs.getByTestId('need-first')).toContainText('CFIT course certificate');
-  await expect(page.getByRole('navigation', { name: 'AeroStudies sections' })).toContainText('3 things need you');
+  const nav = page.getByRole('navigation', { name: 'AeroStudies sections' });
+  await expect(nav.getByRole('button', { name: /^Overview/ })).toHaveText('Overview3');
 
-  // Courses: the item with no first-time course comes first, with a one-press fix.
-  await needs.getByTestId('need-first').getByRole('button', { name: 'Set first course' }).click();
+  // Courses: the item with no course for new pilots, with a one-press fix.
+  await needs.getByTestId('need-first').getByRole('button', { name: 'Set course' }).click();
   await expect(page).toHaveURL(/\/integrations\/courses\?show=needs/);
-  await page.getByRole('button', { name: 'Use CFIT Recurrent the first time too' }).click();
+  await page.getByRole('button', { name: 'Use CFIT Recurrent' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PUT', url: `/courses/910/items/${items[1].id}`, body: { first: true } });
 
   // The CRM loop reads as one line, and the editor saves the whole plan at once.
-  await page.getByRole('button', { name: /^Items with a course/ }).click();
-  const crm = page.getByTestId(`plan-${items[0].id}`);
-  await expect(crm).toContainText('back to CRM 1st Year');
-  await crm.getByRole('button', { name: 'Change the courses for CRM certificate' }).click();
+  await page.getByRole('button', { name: /^All/ }).click();
+  await expect(page.getByTestId(`plan-${items[0].id}`)).toContainText('then CRM 1st Year again');
+  await page.getByRole('button', { name: 'Edit CRM certificate' }).click();
+  const crm = page.getByRole('dialog', { name: 'CRM certificate' });
   await expect(crm.getByRole('combobox', { name: 'After that' })).toHaveValue('902');
-  await crm.getByRole('button', { name: 'Remove the 2nd renewal step' }).click();
+  await crm.getByRole('button', { name: 'Remove 2nd renewal' }).click();
   await expect(crm.getByRole('combobox', { name: 'After that' })).toHaveValue('');
-  await crm.getByText('Who gets which course today').click();
+  await crm.getByRole('button', { name: "See each pilot's next course" }).click();
   await expect(crm.getByTestId('course-check')).toContainText('Avery Matched');
   await crm.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PUT', url: `/items/${items[0].id}/plan`, body: { steps: ['901', '902'], after: null, keep: [] } });
+  await expect(crm).toBeHidden();
+
+  // Removing every course from an item asks first.
+  await page.getByRole('button', { name: 'Edit Dangerous Goods course certificate' }).click();
+  const dg = page.getByRole('dialog', { name: 'Dangerous Goods course certificate' });
+  const before = sent.length;
+  await dg.getByRole('button', { name: 'Remove all' }).click();
+  await dg.getByRole('button', { name: 'Keep them' }).click();
+  expect(sent.length).toBe(before);
+  await dg.getByRole('button', { name: 'Cancel' }).click();
 
   // A course nobody uses yet, given its item.
-  await page.getByRole('button', { name: /^Courses not used/ }).click();
-  await page.getByRole('combobox', { name: 'Add a training item for High Altitude Indoctrination' }).selectOption(String(items[2].id));
+  await page.getByRole('button', { name: /^Unused courses/ }).click();
+  await page.getByRole('combobox', { name: 'Binder item for High Altitude Indoctrination' }).selectOption(String(items[2].id));
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PUT', url: '/courses/930', body: { itemIds: [items[2].id] } });
 
   // People: the unmatched person first.
-  await page.getByRole('navigation', { name: 'AeroStudies sections' }).getByRole('button', { name: /^People/ }).click();
+  await nav.getByRole('button', { name: /^People/ }).click();
   await page.getByRole('combobox', { name: 'Pilot for Taylor Different' }).selectOption('1');
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PUT', url: '/people/78', body: { pilotId: 1 } });
 
-  // Automatic actions: the two switches.
-  await page.goto('/integrations/automatic');
-  await page.getByRole('switch', { name: 'File without a second check' }).click();
-  await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/settings', body: { autoApprove: true } });
-
-  // What came in: the waiting one first, left out.
+  // Certificates: the waiting one first, left out.
   await page.goto('/integrations/history');
   await expect(page.getByTestId('aero-history')).toContainText('High Altitude Indoctrination');
   await page.getByRole('button', { name: 'Leave out' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'POST', url: '/completions/1/skip', body: { skip: true } });
 
-  // Connection: tokens, and disconnecting asks first.
+  // Settings (the old addresses still open it): the switches, tokens, and disconnecting asks first.
+  await page.goto('/integrations/automatic');
+  await page.getByRole('switch', { name: 'File certificates without approval' }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/settings', body: { autoApprove: true } });
   await page.goto('/integrations/connection');
   await expect(page.getByTestId('aero-tokens')).toContainText('Student: 26 of 40');
-  await page.getByRole('button', { name: 'Disconnect AeroStudies' }).click();
+  await page.getByText('Technical details').click();
+  await expect(page.getByText('https://ptr.example/api/integrations/aerostudies/callback')).toBeVisible();
+  await page.getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByRole('button', { name: 'Yes, disconnect' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   expect(sent.some((s) => s.method === 'DELETE')).toBe(false);
@@ -116,7 +127,7 @@ test('the AeroStudies page: needs-you list, course plans saved in one go, people
 test('before AeroStudies is connected, the page is a short checklist and the other sections wait', async ({ browser }) => {
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/integrations');
-  await expect(page.getByRole('region', { name: 'Connect AeroStudies' })).toContainText('Register the binder with AeroStudies');
+  await expect(page.getByRole('region', { name: 'Connect AeroStudies' })).toContainText('Register PTR with AeroStudies');
   await expect(page.getByRole('navigation', { name: 'AeroStudies sections' }).getByRole('button', { name: /^Courses/ })).toBeDisabled();
   expect(errors).toEqual([]);
 });

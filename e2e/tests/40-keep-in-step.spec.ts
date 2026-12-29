@@ -25,12 +25,12 @@ function step(o: { linked?: boolean; applied?: boolean } = {}) {
       { id: 14, name: 'Restricted Operator Certificate', kind: 'licence', documentId: null, documentName: null, suggested: null },
     ],
     changes: [
-      { id: 'create:5', kind: 'create', pilotId: 5, pilot: 'Jordan Reyes', what: 'Create their AeroStudies account', to: 'Jordan Reyes, jordan.reyes@missinippiair.ca', ticked: true, why: 'If AeroStudies already has someone with this e-mail, that account is linked instead.' },
-      { id: 'suspend:7', kind: 'suspend', pilotId: 7, pilot: 'Casey Lund', what: 'Suspend their AeroStudies account', from: 'casey.lund@gmail.example', ticked: true, why: 'Offboarded in PTR. Suspended, not archived or deleted: it can be undone, and their training history stays.' },
-      { id: 'email:3', kind: 'email', pilotId: 3, pilot: 'Avery Matched', what: 'Change the e-mail on their AeroStudies account', from: 'avery.m@hotmail.example', to: 'avery.matched@missinippiair.ca', ticked: false, why: 'They sign in to AeroStudies with it, so it changes how they sign in there.' },
-      { id: 'doc_add:3:12', kind: 'doc_add', pilotId: 3, pilot: 'Avery Matched', itemId: 12, item: 'Medical Certificate Cat 1', what: 'Put their Medical Certificate Cat 1 on AeroStudies', to: 'issued Oct 3, 2026, expires Oct 31, 2027', ticked: true },
-      { id: 'doc_update:3:13', kind: 'doc_update', pilotId: 3, pilot: 'Avery Matched', itemId: 13, item: 'Passport', what: 'Correct their Passport in AeroStudies to match PTR', from: 'issued May 2, 2016, expires May 2, 2026', to: 'issued Jun 1, 2026, expires Jun 1, 2036', ticked: true, why: "PTR's approved record wins." },
-      { id: 'doc_in:9:12', kind: 'doc_in', pilotId: 9, pilot: 'Sam Okafor', itemId: 12, item: 'Medical Certificate Cat 1', what: "Newer Medical Certificate Cat 1 in AeroStudies: put it in PTR's approval queue", from: 'PTR: issued Nov 20, 2025, expires Nov 30, 2026', to: 'AeroStudies: issued Nov 28, 2026, expires Nov 30, 2027', ticked: true, why: "Nothing in the binder changes until someone approves it. It has no file: AeroStudies' API does not send one." },
+      { id: 'create:5', kind: 'create', pilotId: 5, pilot: 'Jordan Reyes', what: 'Create account', to: 'Jordan Reyes, jordan.reyes@missinippiair.ca', ticked: true, why: 'Links the account if this e-mail already has one.' },
+      { id: 'suspend:7', kind: 'suspend', pilotId: 7, pilot: 'Casey Lund', what: 'Suspend account', from: 'casey.lund@gmail.example', ticked: true, why: 'Offboarded in PTR. Can be undone, and their history stays.' },
+      { id: 'email:3', kind: 'email', pilotId: 3, pilot: 'Avery Matched', what: 'Change e-mail', from: 'avery.m@hotmail.example', to: 'avery.matched@missinippiair.ca', ticked: false, why: 'Changes how they sign in to AeroStudies.' },
+      { id: 'doc_add:3:12', kind: 'doc_add', pilotId: 3, pilot: 'Avery Matched', itemId: 12, item: 'Medical Certificate Cat 1', what: 'Add Medical Certificate Cat 1', to: 'issued Oct 3, 2026, expires Oct 31, 2027', ticked: true },
+      { id: 'doc_update:3:13', kind: 'doc_update', pilotId: 3, pilot: 'Avery Matched', itemId: 13, item: 'Passport', what: 'Correct Passport dates', from: 'issued May 2, 2016, expires May 2, 2026', to: 'issued Jun 1, 2026, expires Jun 1, 2036', ticked: true },
+      { id: 'doc_in:9:12', kind: 'doc_in', pilotId: 9, pilot: 'Sam Okafor', itemId: 12, item: 'Medical Certificate Cat 1', what: "Send newer Medical Certificate Cat 1 to Approvals", from: 'PTR: issued Nov 20, 2025, expires Nov 30, 2026', to: 'AeroStudies: issued Nov 28, 2026, expires Nov 30, 2027', ticked: true, why: "Dates only, no file." },
     ].filter((x) => !o.applied || ['email:3', 'doc_add:3:12'].includes(x.id)),
     notes: [{ pilotId: 8, pilot: 'Riley Chen', text: 'No e-mail in PTR, so no AeroStudies account can be made. Add one on their profile.' }],
   };
@@ -52,7 +52,7 @@ async function stub(page: Page) {
     if (url === '/step/apply') return r.fulfill({ json: { left: 0, results: [
       { id: 'create:5', ok: true, text: 'Account made for jordan.reyes@missinippiair.ca.' },
       { id: 'suspend:7', ok: true, text: 'Suspended in AeroStudies.' },
-      { id: 'doc_add:3:12', ok: false, text: 'AeroStudies said yes, but does not show those dates (it shows: no such document). Look at Technical details on the Connection section.' },
+      { id: 'doc_add:3:12', ok: false, text: 'AeroStudies said yes, but does not show those dates (it shows: no such document). See Technical details under Settings.' },
       { id: 'doc_update:3:13', ok: true, text: 'AeroStudies now shows Passport issued Jun 1, 2026, expires Jun 1, 2036.' },
       { id: 'doc_in:9:12', ok: true, text: 'In the approval queue, would expire Nov 30, 2027.' },
     ] } });
@@ -66,20 +66,20 @@ test('Keep in step: a preview first, only the ticked changes are sent, and each 
   const sent = await stub(page);
   await page.goto('/integrations/step');
   const preview = page.getByTestId('step-preview');
-  await expect(preview).toContainText('Create their AeroStudies account');
-  await expect(preview).toContainText('Nothing is sent to AeroStudies until you press Apply');
+  await expect(preview).toContainText('Create account');
+  await expect(preview).toContainText('Nothing is sent until you apply');
   // The e-mail change is the admin's choice: not ticked.
-  await expect(page.getByRole('checkbox', { name: 'Avery Matched: Change the e-mail on their AeroStudies account' })).not.toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'Jordan Reyes: Create their AeroStudies account' })).toBeChecked();
-  await expect(page.getByTestId('step-apply')).toHaveText('Apply 5 ticked changes');
+  await expect(page.getByRole('checkbox', { name: 'Avery Matched: Change e-mail' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Jordan Reyes: Create account' })).toBeChecked();
+  await expect(page.getByTestId('step-apply')).toHaveText('Apply 5 changes');
   expect(sent).toEqual([]);
   await page.screenshot({ path: shot('2-keep-in-step-preview'), fullPage: true });
 
   // Linking an item to its AeroStudies document: the suggestion in one press.
-  await page.getByRole('button', { name: 'Use “Pilot Licence (All pilots)”' }).click();
+  await page.getByRole('button', { name: 'Match Commercial Pilot Licence to Pilot Licence (All pilots)' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PUT', url: '/step/items/11', body: { documentId: '1638' } });
   await expect(page.getByRole('combobox', { name: 'AeroStudies document for Commercial Pilot Licence' })).toHaveValue('1638');
-  await page.getByRole('button', { name: 'Create “Restricted Operator Certificate” in AeroStudies' }).click();
+  await page.getByRole('button', { name: 'Create Restricted Operator Certificate in AeroStudies' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'POST', url: '/step/items/14/create', body: {} });
 
   await page.getByTestId('step-apply').click();
@@ -87,15 +87,15 @@ test('Keep in step: a preview first, only the ticked changes are sent, and each 
   const results = page.getByTestId('step-results');
   await expect(results).toContainText('4 of 5 changes made');
   await expect(results).toContainText('AeroStudies said yes, but does not show those dates');
-  await expect(page.getByTestId('step-apply')).toHaveText('Apply 1 ticked change');
+  await expect(page.getByTestId('step-apply')).toHaveText('Apply 1 change');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: shot('3-keep-in-step-applied'), fullPage: true });
 
-  // The switch, on Automatic actions.
+  // The switch, in Settings.
   await page.goto('/integrations/automatic');
-  await expect(page.getByRole('switch', { name: 'Sync by itself' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Update accounts and documents automatically' })).not.toBeChecked();
   await page.screenshot({ path: shot('4-automatic-keep-in-step'), fullPage: true });
-  await page.getByRole('switch', { name: 'Sync by itself' }).click();
+  await page.getByRole('switch', { name: 'Update accounts and documents automatically' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/settings', body: { keepInStep: true } });
   expect(errors).toEqual([]);
 });
