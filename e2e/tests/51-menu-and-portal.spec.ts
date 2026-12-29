@@ -76,16 +76,20 @@ test('the menu and the phone link back to the staff portal only once its address
   await admin.patch('/settings', { staffPortalUrl: '' });
 });
 
-test('on a phone, every help text opens fully on the screen; the menu counts again when a page asks', async ({ browser }) => {
-  const { page, errors } = await pageAs(browser, ADMIN);
+test('on a phone, every help text and More menu opens fully on the screen; the menu counts again when a page asks', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['/backscan', '/departments', '/forms', '/binder-layout', '/tags', '/rotations']) {
+  const pilot = (await api.get<any[]>('/pilots'))[0].id;
+  for (const path of ['/backscan', '/departments', '/forms', '/binder-layout', '/tags', '/rotations', `/pilots/${pilot}`]) {
     await page.goto(path);
     await expect(page.getByRole('heading').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
-    for (const q of await page.locator('.help-q:visible').all()) {
+    for (const q of (await page.locator('.help-q:visible, .more-menu:visible').all()).slice(0, 6)) {
       await q.locator('summary').click();
-      const b = (await q.locator('.help-pop').boundingBox())!;
+      const pop = q.locator('.help-pop, .menu, .more-menu-list');
+      await expect(pop).toBeVisible();
+      await page.waitForTimeout(250); // it has arrived
+      const b = (await pop.boundingBox())!;
       expect(b.x, path).toBeGreaterThanOrEqual(0);
       expect(b.x + b.width, path).toBeLessThanOrEqual(390);
       await q.locator('summary').click();

@@ -11,7 +11,24 @@ export async function busy<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Slides an opened help text ("?") or More menu sideways so all of it is on the screen, wherever its button is. */
+function keepOnScreen(e: Event) {
+  const d = e.target as HTMLDetailsElement;
+  if (!d.open || !d.matches?.('.help-q, .more-menu')) return;
+  const pop = d.querySelector<HTMLElement>('.help-pop, .menu, .more-menu-list');
+  if (!pop) return;
+  pop.style.translate = '';
+  pop.style.animation = 'none'; // measured where it ends up, not on its way there
+  const r = pop.getBoundingClientRect();
+  pop.style.animation = '';
+  const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1; // a big monitor shows the page larger (styles.css)
+  const over = r.right - (window.innerWidth - 12);
+  const by = r.left < 12 ? 12 - r.left : over > 0 ? -Math.min(over, r.left - 12) : 0;
+  if (by) pop.style.translate = `${by / zoom}px 0`;
+}
+
 export function startTouches() {
+  document.addEventListener('toggle', keepOnScreen, true); // toggle doesn't bubble
   document.addEventListener('pointerdown', (e) => {
     const el = (e.target as Element | null)?.closest?.<HTMLElement>('button, a, [role=button]');
     if (!el) return;
