@@ -1,6 +1,7 @@
 // What the Reports screens share: the filter button that opens a list to tick, the options they load, and the
 // spreadsheet download.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { isPilotJob, plural as jobPlural } from '../tags';
 import { Modal, useLoad } from '../ui';
@@ -36,6 +37,10 @@ export function keepInUrl(params: Record<string, string>) {
   history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''));
 }
 
+/** A window opened from a filter or a button row. It is drawn at the end of the page, not inside the row that opened it,
+ *  so the row's own look (centred text, small grey text, buttons in another order on a phone) doesn't reach into it. */
+export const Window = (p: { title: string; onClose: () => void; children: ReactNode }) => createPortal(<Modal {...p} />, document.body);
+
 export const printedLine = (what: string) => <p className="tiny muted print-only">Printed from PTR, {new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}. {what}</p>;
 
 const Chevron = () => <svg className="rp-chev" viewBox="0 0 12 12" aria-hidden><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -55,7 +60,7 @@ export function PickMany<T extends string | number>({ label, all, noun, options,
   const byGroup = new Map<string, typeof shown>();
   for (const o of shown) byGroup.set(o.group ?? '', [...(byGroup.get(o.group ?? '') ?? []), o]);
   const toggle = (id: T) => setDraft((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
-  const text = value.length === 0 ? all : value.length === 1 ? options.find((o) => o.id === value[0])?.name ?? `1 ${noun[0]}` : `${value.length} ${noun[1]}`;
+  const text = value.length === 0 ? all : value.length === 1 ? options.find((o) => o.id === value[0])?.name ?? `1 ${noun[0]}` : label.toLowerCase() === noun[1] ? `${value.length} of ${options.length}` : `${value.length} ${noun[1]}`;
   const same = (ids: T[]) => ids.length === draft.length && ids.every((i) => draft.includes(i));
   const start = () => { setDraft(value); setQ(''); setOpen(true); };
   const done = () => { onChange(everyIsAll && draft.length === options.length ? [] : draft); setOpen(false); };
@@ -67,7 +72,7 @@ export function PickMany<T extends string | number>({ label, all, noun, options,
         </button>
       )}
       {open && (
-        <Modal title={label} onClose={() => setOpen(false)}>
+        <Window title={label} onClose={() => setOpen(false)}>
           <input type="search" className="rp-search" autoFocus={!window.matchMedia('(pointer: coarse)').matches} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${noun[1]}`} />
           {!!quick?.length && (
             <div className="chips" role="group" aria-label="Pick a group">
@@ -96,7 +101,7 @@ export function PickMany<T extends string | number>({ label, all, noun, options,
               {draft.length > 0 && <button type="button" className="btn link small" onClick={() => setDraft([])}>Clear</button>}</span>
             <div className="row"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="btn primary" onClick={done}>Done</button></div>
           </div>
-        </Modal>
+        </Window>
       )}
     </>
   );

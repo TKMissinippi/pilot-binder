@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports, tested screen by screen on computer, iPad and phone (29 December).**
+  - **Check items:** the list to choose from had its names in the middle of the window; they are beside their boxes again. Coming back from a binder keeps *Include people who don't need them* and *Not complete*. An item that was since removed is no longer counted from an old link.
+  - **Phone:** Cancel and Done stay on the screen in the filter windows, the Skyline window has its button on the right as designed, *Not done* lines up with its row, and names and *Clear filters* are easier to press.
+  - **Printing:** the paper says when only some people are listed (*Not ready only*), and the lines under each name are back.
+  - **PDF report:** long training names are no longer cut short when there is room for them.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
