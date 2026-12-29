@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { navigate } from '../router';
 import type { ItemKind, Section, TagInfo, TrainingItem, ValidityRule } from '../types';
 import { ReviewItems, type Review, type Scope } from './Requirements';
-import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
+import { Ico, Panel, people, Search } from './adminKit';
 import { carsEssential } from '../cars';
 
 const RULES: [string, string][] = [['recurrent', 'Months from completion'], ['medical', 'Age-based medical (CAR 404.04)'], ['document', 'Date on document'], ['initial', 'Initial only'], ['evidence', 'Evidence only'], ['confirm', 'Rule to confirm']];
@@ -26,39 +26,39 @@ export function Training() {
   if (!items.data || !tags.data || !sections.data || !kinds.data || !rules.data) return <Loading error={items.error ?? tags.error ?? sections.error ?? kinds.error ?? rules.error} />;
   const tn = (id: number) => tags.data!.find((t) => t.id === id)?.name ?? '?';
   const list = items.data.filter((i) => (!q || i.name.toLowerCase().includes(q.toLowerCase())) && (!sec || String(i.section_id) === sec) && (!tagF || [...i.anyTags, ...i.allTags].includes(Number(tagF))) && (!kindF || String(i.kind_id ?? '') === kindF));
+  const groups = [...new Map(list.map((i) => [i.section_id, { num: i.section_num, name: i.section_name }]))];
   return (
     <>
       <div className="row between">
         <h1>Licences, certificates and training</h1>
-        <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => navigate('/binder-layout')}>Binder layout</button><button className="btn" onClick={() => setKindsOpen(true)}>Kinds</button><button className="btn primary" onClick={() => setEdit('new')}>New item</button></div>
+        <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setKindsOpen(true)}>Kinds</button><button className="btn" onClick={() => setPicking(true)}>Choose essential certificates</button><button className="btn primary" onClick={() => setEdit('new')}>New item</button></div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      <section className="card row between" style={{ padding: '14px 20px' }}>
-        <div className="small"><b>{items.data.filter((i) => i.essential && i.active).length} of {items.data.filter((i) => i.active).length} essential</b><Help>Essential certificates: a pilot can't be rostered when one is expired or missing. Crew currency uses this.</Help></div>
-        <button className="btn" onClick={() => setPicking(true)}>Choose essential certificates</button>
-      </section>
-      <section className="card row">
-        <label className="field grow"><span className="small">Search</span><input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <label className="field"><span className="small">Kind</span><select value={kindF} onChange={(e) => setKindF(e.target.value)}><option value="">All kinds</option>{kinds.data.map((k) => <option key={k.id} value={k.id}>{k.name} ({items.data!.filter((i) => i.kind_id === k.id).length})</option>)}</select></label>
-        <label className="field"><span className="small">Section</span><select value={sec} onChange={(e) => setSec(e.target.value)}><option value="">All sections</option>{sections.data.map((s) => <option key={s.id} value={s.id}>{s.num} {s.name}</option>)}</select></label>
-        <label className="field"><span className="small">Tag</span><select value={tagF} onChange={(e) => setTagF(e.target.value)}><option value="">Any tag</option>{tags.data.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-      </section>
-      <section className="card" style={{ overflowX: 'auto' }}>
-        <div className="small muted">{list.length} of {items.data.length} items</div>
-        <table className="list">
-          <thead><tr><th>Item</th><th>Filed by</th><th>Kind</th><th>Section</th><th>Rule</th><th>Who needs it</th><th>Essential certificate</th><th>Pilots</th></tr></thead>
-          <tbody>{list.map((i) => (
-            <tr key={i.id} className="click" onClick={() => setEdit(i)}>
-              <td><b>{i.name}</b>{!i.active && <div className="tiny muted">Turned off</div>}{i.personal && <div className="tiny muted">Personal</div>}</td>
-              <td className="small">{(i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Staff' : 'Office'}</td>
-              <td className="small">{i.kind_name ?? <span className="muted">Not set</span>}</td>
-              <td className="small">{i.section_num} {i.section_name}</td><td className="small">{i.ruleLabel}</td>
-              <td className="small" title={i.anyTags.length > 2 ? `Any of ${i.anyTags.map(tn).join(', ')}` : undefined}>{i.anyTags.length + i.allTags.length === 0 ? <span className="muted">Nobody yet (no tags)</span> : whoNeeds(i, tags.data!)}</td>
-              <td className="small">{i.essential ? 'Yes' : <span className="muted">No</span>}</td>
-              <td>{i.assigned}</td>
-            </tr>
-          ))}</tbody>
+      <section className="card adm-card">
+        <div className="adm-bar">
+          <Search label="Search items" value={q} onChange={setQ} />
+          <select aria-label="Section" value={sec} onChange={(e) => setSec(e.target.value)}><option value="">All sections</option>{sections.data.map((s) => <option key={s.id} value={s.id}>{s.num} {s.name}</option>)}</select>
+          <select aria-label="Filter by kind" value={kindF} onChange={(e) => setKindF(e.target.value)}><option value="">All kinds</option>{kinds.data.map((k) => <option key={k.id} value={k.id}>{k.name} ({items.data!.filter((i) => i.kind_id === k.id).length})</option>)}</select>
+          <select aria-label="Filter by tag" value={tagF} onChange={(e) => setTagF(e.target.value)}><option value="">Any tag</option>{tags.data.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+          <span className="adm-note" style={{ marginLeft: 'auto' }}>{list.length === items.data.length ? `${list.length} items` : `${list.length} of ${items.data.length} items`}, {list.filter((i) => i.essential && i.active).length} essential</span>
+        </div>
+        <table className="adm-table adm-stack">
+          <thead><tr><th>Item</th><th>Kind</th><th>Lasts</th><th>Who needs it</th><th>Essential</th><th className="num">People</th></tr></thead>
+          <tbody>{groups.map(([id, g]) => [
+            <tr key={`s${id}`} className="group"><td colSpan={6}><b>{g.num}</b>{g.name}</td></tr>,
+            ...list.filter((i) => i.section_id === id).map((i) => (
+              <tr key={i.id} className={`click${i.active ? '' : ' dim'}`} tabIndex={0} onClick={() => setEdit(i)} onKeyDown={(e) => { if (e.key === 'Enter') setEdit(i); }}>
+                <td><b style={{ fontWeight: 550 }}>{i.name}</b><span className="sub">{[!i.active && 'Turned off', (i.suppliedBy ?? i.suppliedByAuto) === 'pilot' ? 'Sent in by staff' : 'Filed by the office', i.personal && 'Personal'].filter(Boolean).join(' · ')}</span></td>
+                <td>{i.kind_name && <span className="adm-kindof">{i.kind_name}</span>}</td>
+                <td className="small">{i.ruleLabel}</td>
+                <td className="small" title={i.anyTags.length > 2 ? `Any of ${i.anyTags.map(tn).join(', ')}` : undefined}>{i.anyTags.length + i.allTags.length === 0 ? <span className="warn-text">Nobody yet</span> : whoNeeds(i, tags.data!)}</td>
+                <td>{i.essential && <span className="adm-star"><Ico d="check" size={15} />Essential</span>}</td>
+                <td className="num small" data-l="People:">{i.assigned}</td>
+              </tr>
+            )),
+          ])}</tbody>
         </table>
+        {!list.length && <div className="adm-empty">No item matches.</div>}
       </section>
       {picking && <EssentialPicker items={items.data} onClose={() => setPicking(false)} onDone={(m) => { setPicking(false); setFlash(m); items.reload(); }} />}
       {kindsOpen && <KindsEditor kinds={kinds.data} onClose={() => setKindsOpen(false)} onChanged={() => kinds.reload()} />}
@@ -88,12 +88,12 @@ function EssentialPicker({ items, onClose, onDone }: { items: TrainingItem[]; on
   return (
     <Modal title="Choose essential certificates" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
-      <p className="small" style={{ margin: 0 }}>Without these, a pilot can't fly.<Help>Other items still show as due or expired and still get reminders, but don't stop anyone flying.</Help></p>
+      <p className="small" style={{ margin: 0 }}>A pilot missing one of these can't fly. Other items still get reminders.</p>
       <div className="row" style={{ gap: 8 }}>
         <button className="btn" onClick={() => setOn(new Set(suggested.map((i) => i.id)))}>Tick what the CARs require ({suggested.length})</button>
         <span className="tiny muted">Suggested. Check your Operations Manual.</span>
       </div>
-      <div style={{ maxHeight: '55vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
+      <div className="adm-boxes" style={{ maxHeight: '55vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
         {list.map((i) => {
           const why = carsEssential(i.name);
           return (
@@ -160,15 +160,15 @@ function KindsEditor({ kinds, onClose, onChanged }: { kinds: ItemKind[]; onClose
   return (
     <Modal title="Kinds of item" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
-      <div className="small muted">What is a kind?<Help>A kind is a label and a filter, and fills in the defaults for a new item. Changing a kind never changes the items already made, who needs them or how long they last.</Help></div>
+      <p className="small" style={{ margin: 0 }}>A kind fills in the defaults for a new item. Changing one leaves existing items alone.</p>
       <table className="list"><thead><tr><th>Kind</th><th>Fills in</th><th>Items</th></tr></thead>
         <tbody>{kinds.map((x) => (
           <tr key={x.id} className="click" onClick={() => open(x)}><td><b>{x.name}</b></td>
             <td className="small">{RULE_SHORT(x)}{x.suppliedBy ? ` · ${x.suppliedBy === 'pilot' ? 'pilot sends it' : 'office files it'}` : ''}{x.personal ? ' · personal' : ''}</td><td>{x.items}</td></tr>
         ))}</tbody></table>
       {edit ? (
-        <div className="card col" style={{ gap: 8 }} data-testid="kind-form">
-          <label className="field"><span>Name of the kind</span><input value={k.name} onChange={(e) => setK({ ...k, name: e.target.value })} placeholder="e.g. Dangerous goods card" /></label>
+        <div className="setup-box col" data-testid="kind-form">
+          <label className="field"><span>Name of the kind</span><input value={k.name} onChange={(e) => setK({ ...k, name: e.target.value })} placeholder="Dangerous goods card" /></label>
           <div className="split">
             <label className="field"><span>How long it lasts, for a new item</span><select value={k.rule ?? ''} onChange={(e) => setK({ ...k, rule: e.target.value || null })}><option value="">No default</option>{RULES.map(([r, l]) => <option key={r} value={r}>{l}</option>)}</select></label>
             {k.rule === 'recurrent' && <label className="field"><span>Months</span><input type="number" min={1} max={240} value={k.months ?? 12} onChange={(e) => setK({ ...k, months: Number(e.target.value) })} /></label>}
@@ -263,29 +263,30 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
     const cols = vr ? vr.columns : { rule: b.rule, months: b.rule === 'recurrent' ? Number(b.months) : null, strict: b.strict };
     const body = { ...b, ...cols, validityRuleId: vr?.id, manualRef: b.manualRef || null, notes: b.notes || null, description: b.description.trim() || null, requiredFrom: b.requiredFrom || null };
     const r = await run(() => (item ? api.put<{ pilotsChanged: number }>(`/training/${item.id}`, body) : api.post<{ pilotsChanged: number }>('/training', body)));
-    if (r) onDone(`"${b.name}" saved. ${r.pilotsChanged} pilots' binders changed.`);
+    if (r) onDone(`"${b.name}" saved. ${r.pilotsChanged} ${r.pilotsChanged === 1 ? 'binder' : 'binders'} changed.`);
   }
   const title = item ? item.name : 'New licence, certificate or training item';
   if (review) return (
     <Modal title="Review before saving" onClose={() => setReview(null)} wide>
       {err && <div className="flash err">{err}</div>}
       <ReviewItems r={review} />
-      <div className="row"><button className="btn primary" disabled={busy} onClick={() => save(true)}>{busy ? 'Saving…' : 'Save and re-sync'}</button><button className="btn" onClick={() => setReview(null)}>Back to editing</button></div>
+      <div className="row"><button className="btn primary" disabled={busy} onClick={() => save(true)}>{busy ? 'Saving…' : 'Save'}</button><button className="btn" onClick={() => setReview(null)}>Back to editing</button></div>
     </Modal>
   );
   return (
-    <Modal title={title} onClose={onClose} wide>
+    <Panel title={title} sub={item ? `${item.section_num} ${item.section_name} · ${people(item.assigned)}` : undefined} onClose={onClose} wide
+      foot={<><button className="btn primary" disabled={busy || !b.name} onClick={() => save()}>{tagsChanged ? 'Review and save' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></>}>
       {err && <div className="flash err">{err}</div>}
-      <h3 style={{ margin: 0 }}>Basic information</h3>
+      <section className="adm-part">
       <div className="split">
         <label className="field"><span>Name</span><input value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>
         <label className="field"><span>Kind</span><select value={b.kindId ?? ''} onChange={(e) => pickKind(e.target.value ? Number(e.target.value) : null)}><option value="">Not set</option>{kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></label>
         <label className="field"><span>Binder section</span><select value={b.sectionId} onChange={(e) => setB({ ...b, sectionId: Number(e.target.value) })}>{sections.map((s) => <option key={s.id} value={s.id}>{s.num} {s.name}</option>)}</select></label>
-        <label className="field"><span>Manual reference</span><input value={b.manualRef} onChange={(e) => setB({ ...b, manualRef: e.target.value })} placeholder="e.g. TPM 2.8.1" /></label>
+        <label className="field"><span>Manual reference</span><input value={b.manualRef} onChange={(e) => setB({ ...b, manualRef: e.target.value })} placeholder="TPM 2.8.1" /></label>
       </div>
-      <label className="field"><span>Description (pilots see this)</span>
-        <textarea maxLength={600} value={b.description} onChange={(e) => setB({ ...b, description: e.target.value })} placeholder="e.g. Your Transport Canada aeromedical licence. Send both sides of the card." />
-        <span className="tiny muted">{b.description.length} / 600</span></label>
+      <label className="field"><span>Description <span className="hint">staff see this</span></span>
+        <textarea maxLength={600} value={b.description} onChange={(e) => setB({ ...b, description: e.target.value })} placeholder="Your Transport Canada aeromedical licence. Send both sides of the card." />
+        {b.description.length > 500 && <span className="hint">{600 - b.description.length} characters left</span>}</label>
       <label className="check small"><input type="checkbox" checked={b.personal} onChange={(e) => setB({ ...b, personal: e.target.checked })} /> Personal (hidden from training captains)</label>
       <label className="field"><span>Who files it</span>
         <select value={b.suppliedBy ?? ''} onChange={(e) => setB({ ...b, suppliedBy: (e.target.value || null) as 'pilot' | 'office' | null })}>
@@ -294,8 +295,8 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
           <option value="office">Office</option>
         </select>
       </label>
-      <label className="check small"><input type="checkbox" checked={b.active} onChange={(e) => setB({ ...b, active: e.target.checked })} /> In use</label>
-      <h3 style={{ margin: 0 }}>How long it lasts</h3>
+      </section>
+      <section className="adm-part"><h3>How long it lasts</h3>
       <label className="field"><span>Validity rule</span>
         <select value={b.validityRuleId ?? ''} onChange={(e) => setB({ ...b, validityRuleId: Number(e.target.value) })}>
           <optgroup label="Fixed">{rules.filter((r) => r.fixed).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
@@ -303,19 +304,23 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
         </select></label>
       {vr && <div className="small muted" data-testid="rule-sentence">{vr.sentence}</div>}
       <label className="check small"><input type="checkbox" checked={b.essential} onChange={(e) => setB({ ...b, essential: e.target.checked })} /> Essential (can't fly without it)</label>
-      <h3 style={{ margin: 0 }}>Who needs it</h3>
+      </section>
+      <section className="adm-part"><h3>Who needs it</h3>
       <label className="field" style={{ maxWidth: 360 }}><span>New from <span className="hint">optional</span></span>
         <input type="date" value={b.requiredFrom} onChange={(e) => setB({ ...b, requiredFrom: e.target.value })} />
-        <span className="tiny muted">{b.requiredFrom ? `Until then, pilots who haven't done it see "New, due by" and are not made Not ready by it. Reminders still go out.` : 'Leave empty to require it as soon as it is saved.'}</span></label>
+        <span className="tiny muted">{b.requiredFrom ? `Until then it shows as new and doesn't stop anyone flying.` : 'Empty means right away.'}</span></label>
       <WhoNeedsChips any={b.anyTags} all={b.allTags} tags={tags} onChange={(v) => setB({ ...b, anyTags: v.any, allTags: v.all })} />
-      {preview && <div className="small" data-testid="who-preview">{b.anyTags.length + b.allTags.length === 0 ? <>Nobody gets it until you pick who needs it. </> : ''}{preview.gain.length ? <>Will be assigned to <b>{preview.gain.join(', ')}</b>. </> : ''}{preview.lose.length ? <>Will be archived for <b>{preview.lose.join(', ')}</b>. </> : ''}{preview.keep} pilots keep it.</div>}
-      <details><summary className="small">Either of these satisfies it (alternates)</summary>
+      {preview && <div className="small" data-testid="who-preview">{b.anyTags.length + b.allTags.length === 0 ? <>Nobody gets it yet. </> : ''}{preview.gain.length ? <>Will be assigned to <b>{preview.gain.join(', ')}</b>. </> : ''}{preview.lose.length ? <>Will be archived for <b>{preview.lose.join(', ')}</b>. </> : ''}{preview.keep > 0 && `${people(preview.keep)} already ${preview.keep === 1 ? 'has' : 'have'} it.`}</div>}
+      <details><summary className="small">Another item counts instead</summary>
         <select multiple value={b.alternates.map(String)} onChange={(e) => setB({ ...b, alternates: [...e.target.selectedOptions].map((o) => Number(o.value)) })} style={{ width: '100%', minHeight: 140, marginTop: 8 }}>
           {all.filter((i) => i.id !== item?.id).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
         </select>
       </details>
+      </section>
+      <section className="adm-part">
       <label className="field"><span>Office notes <span className="hint">only the office sees these</span></span><textarea value={b.notes} onChange={(e) => setB({ ...b, notes: e.target.value })} /></label>
-      <div className="row"><button className="btn primary" disabled={busy || !b.name} onClick={() => save()}>{tagsChanged ? 'Review and save' : 'Save and re-sync'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
-    </Modal>
+      <label className="check small"><input type="checkbox" checked={b.active} onChange={(e) => setB({ ...b, active: e.target.checked })} /> In use</label>
+      </section>
+    </Panel>
   );
 }

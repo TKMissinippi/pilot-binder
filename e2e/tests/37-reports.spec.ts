@@ -17,17 +17,19 @@ test('the expiry report checks the chosen sections and pilot, and agrees with th
 
   await page.goto('/reports');
   await expect(page.getByRole('heading', { name: 'Expiry reports', exact: true })).toBeVisible();
-  // 30 days only: the 60 and 90 day circles are no longer ticked.
+  // 30 days only.
   await page.getByRole('button', { name: '30 days', exact: true }).click();
-  await expect(page.getByRole('button', { name: '60 days', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  // Just this pilot: untick Everyone, tick them.
+  await expect(page.getByRole('button', { name: '90 days', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  // Just this pilot.
   const pilot = opts.pilots.find((p: any) => p.id === withRows.pilotId);
-  const people = page.getByRole('group', { name: 'People' });
-  await people.getByRole('button', { name: 'Everyone' }).click();
-  await people.getByRole('button', { name: new RegExp(pilot.name) }).click();
-  await page.getByRole('button', { name: 'By pilot' }).click();
+  await page.getByRole('button', { name: 'People: Everyone' }).click();
+  await page.getByRole('searchbox', { name: 'Search people' }).fill(pilot.name);
+  await page.getByRole('checkbox', { name: pilot.name, exact: true }).check();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: `People: ${pilot.name}` })).toBeVisible();
+  await page.getByRole('button', { name: 'By person' }).click();
   const n30 = (await api.get(`/reports/expiry?days=30&pilots=${pilot.id}`)).rows.length;
-  await expect(page.getByTestId('plan-pilot')).toHaveCount(n30 ? 1 : 0);
+  await expect(page.getByTestId('plan-person')).toHaveCount(n30 ? 1 : 0);
   // The report downloads as a PDF for the same choices.
   const href = await page.getByTestId('report-pdf').getAttribute('href').catch(() => null);
   if (n30) {
@@ -36,7 +38,20 @@ test('the expiry report checks the chosen sections and pilot, and agrees with th
     const res = await page.request.get(href!);
     expect(res.headers()['content-type']).toContain('application/pdf');
     expect((await res.body()).subarray(0, 4).toString()).toBe('%PDF');
+    // Preview shows the same report without leaving the page.
+    await page.getByRole('button', { name: 'Preview' }).click();
+    await expect(page.getByTestId('doc-viewer').getByRole('img').first()).toBeVisible();
+    await page.getByTestId('doc-close').click();
+    // Into the binder and Back: the same choices are still there.
+    await page.getByTestId('plan-person').getByRole('listitem').first().getByRole('button').click();
+    await expect(page).toHaveURL(new RegExp(`/pilots/${pilot.id}`));
+    await page.goBack();
+    await expect(page.getByRole('button', { name: `People: ${pilot.name}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: '30 days', exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
+  // Clear filters goes back to everyone.
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('button', { name: 'People: Everyone' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -53,7 +68,7 @@ test('the library item check shows who is valid on the chosen items', async ({ b
 
   await page.goto('/library');
   await page.getByRole('button', { name: 'Check items' }).click();
-  await page.getByRole('button', { name: /^Items to check:/ }).click();
+  await page.getByRole('button', { name: 'Choose items' }).click();
   await page.getByRole('searchbox', { name: 'Search items' }).fill(item.name);
   await page.getByRole('checkbox', { name: item.name, exact: true }).check();
   await page.getByRole('button', { name: 'Done' }).click();
@@ -63,4 +78,33 @@ test('the library item check shows who is valid on the chosen items', async ({ b
   const complete = check.rows.filter((r: any) => r.complete).length;
   await expect(page.getByText(`${complete} of ${check.rows.length}`, { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('the Practical training report leaves online courses out, and an admin can leave people out of it', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const opts = await api.get('/reports/options');
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'Practical training' }).click();
+  await expect(page.getByRole('button', { name: `Training: ${opts.items.filter((i: any) => i.aircraft).length} items` })).toBeVisible();
+  await expect(page.getByTestId('report-pdf')).toHaveAttribute('href', /preset=practical/);
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.getByRole('textbox', { name: 'Names to leave out' }).fill('Riley Desjarlais');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('left-out')).toHaveText('Left out: Riley Desjarlais');
+  await page.getByRole('button', { name: 'By person' }).click();
+  await expect(page.getByTestId('plan-person').filter({ hasText: 'Riley Desjarlais' })).toHaveCount(0);
+  await api.put('/reports/practical/left-out', { names: [] });
+  expect(errors).toEqual([]);
+});
+
+test('a file that is not a Skyline report is refused in the window, with the reason', async ({ browser }) => {
+  const { page } = await pageAs(browser, ADMIN);
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'Convert Skyline report' }).click();
+  const box = page.getByRole('dialog', { name: 'Convert a Skyline report' });
+  await expect(box.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+  await box.getByLabel('Skyline file').setInputFiles({ name: 'notes.xlsx', mimeType: 'text/plain', buffer: Buffer.from('not a spreadsheet') });
+  await expect(box.getByText('notes.xlsx')).toBeVisible();
+  await box.getByRole('button', { name: 'Download PDF' }).click();
+  await expect(box.getByRole('alert')).toContainText('.xlsx');
 });

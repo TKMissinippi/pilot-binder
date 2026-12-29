@@ -16,6 +16,7 @@ import { offthread } from '../lib/offthread.js';
 import { Writer } from '../lib/auditpack.js';
 import { renderMemo } from '../lib/memo.js';
 import { brandFor } from '../lib/branding.js';
+import { departmentRows } from '../lib/departments.js';
 import {
   AUDIENCE_ROLES, CATEGORIES, MAX_READING_BYTES, clearUnusedFiles, QUICK_SECONDS_PER_PAGE, PageCache, accessTo, currentRevision, inAudience, loadFile, myReading,
   pageCount, parseAudience, people, progressOf, readingNotices, saveFile, stateOf, statementFor, sync,
@@ -171,9 +172,14 @@ export async function readingRoutes(app: FastifyInstance) {
       };
     });
     const pub = list.filter((d) => d.status === 'published');
+    // Everyone past their due date, a line for each document they owe, the longest late first.
+    const late = (db.prepare(`SELECT a.user_id, a.doc_id, a.revision_id, a.due_on, a.reminded_at, u.name, d.title, d.not_current, r.rev, r.pages FROM reading_assignments a
+      JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id JOIN users u ON u.id = a.user_id
+      WHERE a.signed_at IS NULL AND a.withdrawn_at IS NULL AND d.status = 'published' AND a.due_on < ? ORDER BY a.due_on, u.name`).all(onDate) as { user_id: number; doc_id: number; revision_id: number; due_on: string; reminded_at: string | null; name: string; title: string; not_current: number; rev: string; pages: number }[])
+      .map((x) => ({ userId: x.user_id, name: x.name, docId: x.doc_id, title: x.title, rev: x.rev, pages: x.pages, dueOn: x.due_on, daysLate: daysBetween(x.due_on, onDate), pagesSeen: progressOf(db, x.user_id, x.revision_id).seen.length, notCurrent: !!x.not_current, remindedAt: x.reminded_at }));
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     return {
-      docs: list,
+      docs: list, late,
       totals: {
         overdue: pub.reduce((n, d) => n + d.overdue, 0),
         onTime: pub.filter((d) => d.kind === 'sign').reduce((n, d) => n + (d.total - d.signed - d.overdue), 0),
@@ -261,14 +267,15 @@ export async function readingRoutes(app: FastifyInstance) {
     return { ok: true, status };
   });
 
-  /** Ask the people still outstanding again, now. */
-  app.post('/reading/:id/remind', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
+  /** Ask the people still outstanding again, now: all of them, or one person (userId). */
+  app.post('/reading/:id/remind', { config: { rateLimit: { max: 60, timeWindow: '10 minutes' } } }, async (req) => {
     g.allow(req, 'reading.manage');
     const id = idParam(req);
     const d = docOr404(id);
+    const only = z.object({ userId: z.number().int().positive().optional() }).parse(req.body ?? {}).userId;
     syncNow();
-    const open = db.prepare(`SELECT a.id, a.user_id, a.due_on, r.rev, u.email, u.status FROM reading_assignments a JOIN reading_revisions r ON r.id = a.revision_id JOIN users u ON u.id = a.user_id
-      WHERE a.doc_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL`).all(id) as { id: number; user_id: number; due_on: string; rev: string; email: string; status: string }[];
+    const open = (db.prepare(`SELECT a.id, a.user_id, a.due_on, r.rev, u.email, u.status FROM reading_assignments a JOIN reading_revisions r ON r.id = a.revision_id JOIN users u ON u.id = a.user_id
+      WHERE a.doc_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL`).all(id) as { id: number; user_id: number; due_on: string; rev: string; email: string; status: string }[]).filter((o) => only === undefined || o.user_id === only);
     const at = nowIso();
     const ins = db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status, link) VALUES (?,?,?,?,?,?,?,?,?)`);
     const base = publicUrl?.replace(/\/$/, '');
@@ -281,7 +288,7 @@ export async function readingRoutes(app: FastifyInstance) {
       ins.run(o.user_id, o.email, 'email', subject, base ? `${body}\n\nOpen it: ${base}/my-reading` : body, `notice|email|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'queued', '/my-reading');
       db.prepare('UPDATE reading_assignments SET reminded_at = ? WHERE id = ?').run(at, o.id);
     }
-    g.log(req, 'reading.reminded', 'reading_doc', id, { title: d.title, people: open.length });
+    g.log(req, 'reading.reminded', 'reading_doc', id, { title: d.title, people: open.length, ...(only === undefined ? {} : { userId: only }) });
     return { reminded: open.length };
   });
 
@@ -291,7 +298,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const state = stateOf(a, p.seen.length > 0, onDate);
     return {
       userId: a.user_id, name, assignedAt: a.assigned_at, dueOn: a.due_on, firstOpened: p.firstOpened, pagesSeen: p.seen.length, pages: rev.pages,
-      seconds: p.seconds, signedAt: a.signed_at, rev: rev.rev, state,
+      seconds: p.seconds, signedAt: a.signed_at, rev: rev.rev, state, remindedAt: a.reminded_at,
       quick: !!a.signed_at && p.seconds < rev.pages * QUICK_SECONDS_PER_PAGE,
       daysLate: !a.signed_at && a.due_on < onDate ? daysBetween(a.due_on, onDate) : a.signed_at && a.signed_at.slice(0, 10) > a.due_on ? daysBetween(a.due_on, a.signed_at.slice(0, 10)) : 0,
     };
@@ -380,7 +387,8 @@ export async function readingRoutes(app: FastifyInstance) {
     const w = new Writer(doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold), `Required reading: ${d.title} · made ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by ${a.name}`);
     w.text(`Required reading: ${d.title}`, { size: 16, bold: true, gap: 6 });
     const aud = parseAudience(d.audience);
-    const tagNames = aud.kind === 'tags' ? (db.prepare(`SELECT name FROM tags WHERE id IN (${aud.tags.map(() => '?').join(',') || 'NULL'})`).all(...aud.tags) as { name: string }[]).map((t) => t.name) : [];
+    const tagNames = aud.kind === 'tags' ? (db.prepare(`SELECT name FROM tags WHERE id IN (${aud.tags.map(() => '?').join(',') || 'NULL'})`).all(...aud.tags) as { name: string }[]).map((t) => t.name)
+      : aud.kind === 'departments' ? departmentRows(db).filter((x) => (aud.departments ?? []).includes(x.id)).map((x) => x.name) : [];
     w.text(`${d.kind === 'sign' ? 'Must be read and signed' : 'Reference only, no sign-off'}. For: ${aud.kind === 'everyone' ? 'everyone' : aud.kind === 'roles' ? aud.roles.join(', ') : tagNames.join(', ')}. Due ${d.due_days} days after a person gets it.${d.not_current ? ' Overdue counts as not current.' : ''}`, { color: [0.35, 0.35, 0.4], gap: 4 });
     w.text('Pages were shown one at a time, view only, with the reader\'s name and the time on each page. Signing was possible only after every page had been seen. Signatures cannot be changed or deleted.', { color: [0.35, 0.35, 0.4], gap: 10 });
     w.bar('Revisions');

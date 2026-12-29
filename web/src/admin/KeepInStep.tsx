@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { navigate } from '../router';
-import { fmtTime, Loading, useAction, useLoad } from '../ui';
+import { Loading, useAction, useLoad } from '../ui';
 
 type Kind = 'create' | 'suspend' | 'unsuspend' | 'email' | 'name' | 'doc_add' | 'doc_update' | 'doc_in';
 export interface Change { id: string; kind: Kind; pilotId: number; pilot: string; itemId?: number; item?: string; what: string; from?: string | null; to?: string | null; ticked: boolean; why?: string }
@@ -10,122 +9,90 @@ interface StepItem { id: number; name: string; kind: string; documentId: string 
 export interface StepData { changes: Change[]; notes: { pilotId?: number; pilot?: string; text: string }[]; docTypes: DocType[]; items: StepItem[]; checkedAt: string; keepInStep: boolean; stepAt: string | null; stepNote: string | null }
 interface Applied { id: string; ok: boolean; text: string }
 
-const KIND_LABEL: Record<string, string> = { licence: 'Licence', medical: 'Medical', identity: 'Identity' };
 const ACCOUNT: Kind[] = ['create', 'suspend', 'unsuspend', 'email', 'name'];
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** AeroStudies training > Keep in step: pilots' accounts and their licence, medical and passport dates. Everything is
- *  a preview first: nothing is sent to AeroStudies until the admin ticks it and presses Apply. */
+/** AeroStudies training > Accounts and documents: pilots' AeroStudies accounts and their licence, medical and passport
+ *  dates. A preview first: nothing is sent to AeroStudies until the admin ticks it and presses Apply. */
 export function KeepInStep() {
   const d = useLoad(() => api.get<StepData>('/integrations/aerostudies/step'));
   const { busy, err, run } = useAction();
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [done, setDone] = useState<Map<string, Applied>>(new Map());
+  const [done, setDone] = useState<Applied[]>([]);
   const [last, setLast] = useState<Change[]>([]);
   // The preview's own ticks, each time it is read again.
   useEffect(() => { if (d.data) setTicked(new Set(d.data.changes.filter((x) => x.ticked).map((x) => x.id))); }, [d.data]);
-  const changes = d.data?.changes ?? [];
-  const groups = useMemo(() => [
-    { title: 'Accounts', about: 'Pilots in PTR and their AeroStudies sign-in.', rows: changes.filter((x) => ACCOUNT.includes(x.kind)) },
-    { title: 'Licences, medicals and passports', about: 'PTR\'s approved dates. A newer date in AeroStudies goes to your approval queue, never straight into a binder.', rows: changes.filter((x) => !ACCOUNT.includes(x.kind)) },
-  ], [changes]);
-  if (!d.data) return <Loading error={d.error}>Asking AeroStudies what it has now…</Loading>;
-  const data = d.data;
+  if (!d.data) return <div className="card oc-list"><div className="oc-empty"><Loading error={d.error}>Checking AeroStudies…</Loading></div></div>;
+  const { changes, items, docTypes, notes, keepInStep, stepNote } = d.data;
+  const groups = [
+    { title: 'Accounts', rows: changes.filter((x) => ACCOUNT.includes(x.kind)) },
+    { title: 'Documents', rows: changes.filter((x) => !ACCOUNT.includes(x.kind)) },
+  ].filter((g) => g.rows.length);
   const linkItem = async (itemId: number, documentId: string | null) => { if ((await run(() => api.put(`/integrations/aerostudies/step/items/${itemId}`, { documentId }))) !== undefined) d.reload(); };
   const makeType = async (itemId: number) => { if ((await run(() => api.post(`/integrations/aerostudies/step/items/${itemId}/create`))) !== undefined) d.reload(); };
   const toggle = (id: string) => setTicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const picked = changes.filter((x) => ticked.has(x.id));
   const apply = async () => {
-    const ids = changes.filter((x) => ticked.has(x.id)).map((x) => x.id);
-    const r = await run(() => api.post<{ results: Applied[] }>('/integrations/aerostudies/step/apply', { ids }));
+    const r = await run(() => api.post<{ results: Applied[] }>('/integrations/aerostudies/step/apply', { ids: picked.map((x) => x.id) }));
     if (!r) return;
-    setLast(changes.filter((x) => ids.includes(x.id)));
-    setDone(new Map(r.results.map((x) => [x.id, x])));
-    d.reload();
+    setLast(picked); setDone(r.results); d.reload();
   };
-  const results = [...done.values()];
-  const failed = results.filter((x) => !x.ok);
-  const unlinked = data.items.filter((i) => !i.documentId);
+  const failed = done.filter((x) => !x.ok);
 
   return (
     <>
       {err && <div className="flash err">{err}</div>}
-      {results.length > 0 && (
-        <section className={`card col step-results ${failed.length ? 'has-bad' : ''}`} data-testid="step-results" aria-live="polite">
-          <h2>{failed.length ? `${results.length - failed.length} of ${plural(results.length, 'change')} made` : `${plural(results.length, 'change')} made`}</h2>
-          {results.map((x) => { const c = last.find((k) => k.id === x.id); return (
-            <div key={x.id} className="small step-result"><span className={`dot ${x.ok ? 'ok' : 'bad'}`} aria-hidden="true" /> <b>{c ? `${c.pilot}: ${c.what}` : x.id}</b> <span className={x.ok ? 'muted' : 'step-bad'}>{x.text}</span></div>
+      {done.length > 0 && (
+        <section className="card oc-list" data-testid="step-results" aria-live="polite">
+          <div className="oc-head"><h2>{failed.length ? `${done.length - failed.length} of ${plural(done.length, 'change')} made` : `${plural(done.length, 'change')} made`}</h2><button className="btn link small" onClick={() => setDone([])}>Dismiss</button></div>
+          {done.map((x) => { const c = last.find((k) => k.id === x.id); return (
+            <div key={x.id} className="oc-row need"><span className={`dot ${x.ok ? 'ok' : 'bad'}`} aria-hidden="true" /><div><b style={{ fontWeight: 600 }}>{c ? `${c.pilot}: ${c.what}` : x.id}</b><span className={`oc-sub${x.ok ? '' : ' oc-bad'}`}>{x.text}</span></div></div>
           ); })}
-          <div><button className="btn link small" onClick={() => setDone(new Map())}>Dismiss</button></div>
         </section>
       )}
 
-      <section className="card col" aria-label="Changes to make" data-testid="step-preview">
-        <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <h2 style={{ margin: 0 }}>Changes to make</h2>
-          <span className="small muted">Checked with AeroStudies {fmtTime(data.checkedAt)} <button className="btn link small" disabled={busy} onClick={() => { setDone(new Map()); d.reload(); }}>Check again</button></span>
-        </div>
-        <div className="small muted">This is a preview. Nothing is sent to AeroStudies until you press Apply. PTR wins when the two disagree, because it has the approvals Transport Canada looks at.</div>
-        {changes.length === 0 ? <div className="need-row none" style={{ paddingLeft: 0 }}><span className="dot ok" aria-hidden="true" /><span className="small">PTR and AeroStudies agree. Nothing to change.</span></div> : <>
-          {groups.filter((g) => g.rows.length).map((g) => (
-            <div key={g.title} className="col" style={{ gap: 4 }}>
-              <h3 className="step-group">{g.title} <span className="muted small" style={{ fontWeight: 400 }}>{g.about}</span></h3>
-              <table className="list stack-narrow step-table">
-                <thead><tr><th style={{ width: 36 }}><span className="sr-only">Send</span></th><th>Pilot</th><th>Change</th><th>Now</th><th>After</th></tr></thead>
-                <tbody>{g.rows.map((x) => (
-                  <tr key={x.id} className={ticked.has(x.id) ? 'on' : ''}>
-                    <td><input type="checkbox" aria-label={`${x.pilot}: ${x.what}`} checked={ticked.has(x.id)} disabled={busy} onChange={() => toggle(x.id)} /></td>
-                    <td><button className="btn link small" onClick={() => navigate(`/pilots/${x.pilotId}`)}>{x.pilot}</button></td>
-                    <td className="small"><b style={{ fontWeight: 500 }}>{x.what}</b>{!x.ticked && <span className="badge b-due30" style={{ marginLeft: 6 }}>Your choice</span>}{x.why && <div className="tiny muted">{x.why}</div>}</td>
-                    <td className="small muted">{x.from ?? '—'}</td>
-                    <td className="small">{x.to ?? '—'}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
+      <section className="card oc-list" aria-label="Changes to make" data-testid="step-preview">
+        <div className="oc-head"><h2>Changes to send</h2>
+          <div className="row" style={{ gap: 8 }}>
+            {changes.length > 1 && <button className="btn link small" disabled={busy} onClick={() => setTicked(picked.length === changes.length ? new Set() : new Set(changes.map((x) => x.id)))}>{picked.length === changes.length ? 'Select none' : 'Select all'}</button>}
+            <button className="btn small" disabled={busy} onClick={() => { setDone([]); d.reload(); }}>Refresh</button></div></div>
+        {changes.length === 0 && <div className="oc-row need"><span className="dot ok" aria-hidden="true" /><span>Everything matches</span></div>}
+        {groups.map((g) => (
+          <div key={g.title} className="oc-group" role="group" aria-label={g.title}>
+            <h2>{g.title} <span className="n">{g.rows.length}</span></h2>
+            {g.rows.map((x) => (
+              <label key={x.id} className={`oc-row change${ticked.has(x.id) ? ' on' : ''}`}>
+                <input type="checkbox" aria-label={`${x.pilot}: ${x.what}`} checked={ticked.has(x.id)} disabled={busy} onChange={() => toggle(x.id)} />
+                <span><b style={{ fontWeight: 600 }}>{x.pilot}</b><span className="oc-sub">{x.what}</span></span>
+                <span className="oc-fromto">{x.from && <s>{x.from}</s>}{x.from && x.to && <i aria-hidden="true">→</i>}{x.to && <span>{x.to}</span>}{x.why && <span className="oc-sub" style={{ flexBasis: '100%' }}>{x.why}</span>}</span>
+              </label>
+            ))}
+          </div>
+        ))}
+        {notes.length > 0 && <div className="oc-group"><h2>Can't be sent yet <span className="n">{notes.length}</span></h2>
+          <ul className="oc-notes">{notes.map((n, i) => <li key={i}>{n.pilot && <b>{n.pilot}: </b>}{n.text}</li>)}</ul></div>}
+        {changes.length > 0 && <div className="oc-applybar">
+          <span className="small muted">{keepInStep ? 'Selected changes also go out every 15 minutes' : 'Nothing is sent until you apply'}{stepNote && ` · Last time: ${stepNote}`}</span>
+          <button className="btn primary" disabled={busy || !picked.length} onClick={apply} data-testid="step-apply">{busy ? 'Sending…' : picked.length ? `Apply ${plural(picked.length, 'change')}` : 'Apply'}</button>
+        </div>}
+      </section>
+
+      <section className="card oc-list" aria-label="Which AeroStudies document each item is" data-testid="step-items">
+        <div className="oc-head"><h2>Matching documents</h2></div>
+        {items.length === 0 ? <div className="oc-empty">No licence, medical or identity items</div> : <>
+          <div className="oc-row doc oc-cols" aria-hidden="true"><span>In PTR</span><span>In AeroStudies</span><span /></div>
+          {items.map((i) => (
+            <div key={i.id} className="oc-row doc">
+              <span>{i.name}{!i.documentId && i.suggested && <span className="oc-sub">Looks like {i.suggested.name}</span>}</span>
+              <select className="oc-select" aria-label={`AeroStudies document for ${i.name}`} value={i.documentId ?? ''} disabled={busy} onChange={(e) => linkItem(i.id, e.target.value || null)}>
+                <option value="">Not matched</option>
+                {docTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              {i.documentId ? <span /> : i.suggested ? <button className="btn small" disabled={busy} aria-label={`Match ${i.name} to ${i.suggested.name}`} onClick={() => linkItem(i.id, i.suggested!.id)}>Match</button>
+                : <button className="btn small" disabled={busy} aria-label={`Create ${i.name} in AeroStudies`} onClick={() => makeType(i.id)}>Create in AeroStudies</button>}
             </div>
           ))}
-          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <button className="btn primary" disabled={busy || ticked.size === 0} onClick={apply} data-testid="step-apply">{busy ? 'Sending…' : `Apply ${plural([...ticked].filter((id) => changes.some((x) => x.id === id)).length, 'ticked change')}`}</button>
-            <button className="btn" disabled={busy} onClick={() => setTicked(new Set(changes.map((x) => x.id)))}>Tick all</button>
-            <button className="btn" disabled={busy} onClick={() => setTicked(new Set())}>Untick all</button>
-          </div>
         </>}
-        {data.notes.length > 0 && (
-          <details className="how" open={data.notes.length <= 3}>
-            <summary className="small">{plural(data.notes.length, 'thing')} PTR can't send yet</summary>
-            <ul className="small step-notes">{data.notes.map((n, i) => <li key={i}>{n.pilot && <b>{n.pilot}: </b>}{n.text}</li>)}</ul>
-          </details>
-        )}
-      </section>
-
-      <section className="card col" aria-label="Which AeroStudies document each item is" data-testid="step-items">
-        <h2>Licences, medicals and passports</h2>
-        <div className="small muted">Choose the document in AeroStudies that each PTR item is. Its issue and expiry dates are then kept the same in both. The file itself stays in PTR, because AeroStudies doesn't accept files through its connection.</div>
-        {data.items.length === 0 ? <div className="small muted">No active licence, medical or identity items. Set an item's kind in Admin tools, Licences, certificates and training.</div> : (
-          <table className="list stack-narrow">
-            <thead><tr><th>In PTR</th><th>In AeroStudies</th></tr></thead>
-            <tbody>{data.items.map((i) => (
-              <tr key={i.id}>
-                <td>{i.name}<div className="tiny muted">{KIND_LABEL[i.kind] ?? i.kind}</div></td>
-                <td>
-                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                    <select className="pick" aria-label={`AeroStudies document for ${i.name}`} value={i.documentId ?? ''} disabled={busy} onChange={(e) => linkItem(i.id, e.target.value || null)}>
-                      <option value="">Not synced</option>
-                      {data.docTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
-                    {!i.documentId && i.suggested && <button className="btn small" disabled={busy} onClick={() => linkItem(i.id, i.suggested!.id)}>Use “{i.suggested.name}”</button>}
-                    {!i.documentId && !i.suggested && <button className="btn small" disabled={busy} onClick={() => makeType(i.id)}>Create “{i.name}” in AeroStudies</button>}
-                  </div>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
-        {unlinked.length > 0 && data.items.length > unlinked.length && <div className="tiny muted">{plural(unlinked.length, 'item is', 'items are')} not synced.</div>}
-      </section>
-
-      <section className="card col">
-        <div className="small">{data.keepInStep ? <><b>Sync by itself is on.</b> Every 15 minutes PTR makes the changes this preview ticks for you, and never the ones marked "Your choice".</> : <><b>Sync by itself is off.</b> Changes are made only when you press Apply.</>}{data.stepNote && <span className="muted"> Last time: {data.stepNote}</span>}</div>
-        <div><button className="btn link" onClick={() => navigate('/integrations/automatic')}>Change automatic actions</button></div>
       </section>
     </>
   );

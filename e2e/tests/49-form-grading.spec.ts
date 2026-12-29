@@ -4,7 +4,7 @@
 // filled in on the page as before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, ADMIN, TC, pageAs, pilotId, signIn, uniq, STATE, watchErrors } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, signIn, uniq, STATE, watchErrors, pickForm } from '../lib';
 
 // PB_SHOTS=1: screenshots for the review, in .state/grading-shots.
 const shot = (page: import('@playwright/test').Page, n: string) => (process.env.PB_SHOTS ? page.screenshot({ path: path.join(STATE, 'grading-shots', `${n}.png`) }) : Promise.resolve());
@@ -29,7 +29,7 @@ test('the Grade button grades every item with large buttons and fills the boxes 
   const { page, errors } = await pageAs(browser, TC);
   await page.setViewportSize({ width: 820, height: 1180 });   // an iPad upright
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await expect(page.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
   await shot(page, '1-grade-button');
   await page.getByRole('button', { name: 'Grade: 0 of 5 graded' }).click();
@@ -115,7 +115,7 @@ test('the training forms grade by session with B and N/A, with no signal, and th
   await page.getByLabel('Offline PIN').fill('246810');
   await page.getByRole('button', { name: 'Unlock' }).click();
   await page.getByRole('button', { name: /Alex Gauthier/ }).click();
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await expect(page.getByRole('img', { name: 'Form, page 1' })).toBeVisible();
   const gradeBtn = page.getByRole('button', { name: /^Grade: 0 of \d+ graded$/ });
   const total = Number((await gradeBtn.getAttribute('aria-label'))!.match(/of (\d+)/)![1]);
@@ -177,7 +177,7 @@ test('the Grade button on a form filled in as a list', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, TC);
   const pid = await pilotId(api, 'Alex Gauthier');
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'Line check' });
+  await pickForm(page, 'Line check');
   const btn = page.getByRole('button', { name: /^Grade: 0 of \d+ graded$/ });
   await btn.click();
   const sheet = page.getByRole('dialog', { name: 'Grades' });

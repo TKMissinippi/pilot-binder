@@ -2,7 +2,8 @@
 // Items the app can see are checked live; work done outside the app is recorded here by the person who did it.
 import { useState } from 'react';
 import { api } from '../api';
-import { fmtTime, Loading, todayIso, useAction, useLoad } from '../ui';
+import { fmtTime, Loading, ProgressBar, todayIso, useAction, useLoad } from '../ui';
+import { Ico } from './adminKit';
 
 type Status = 'done' | 'todo' | 'due' | 'na';
 interface Recorded { at: string; by: string; note?: string; date?: string; hours?: number; company?: string; fixed?: boolean }
@@ -10,7 +11,7 @@ interface Item { id: string; group: string; label: string; why: string; status: 
 interface KeyInfo { fingerprint: string; confirmed: { where: string; people: string; at: string; by: string; second?: { at: string; by: string } } | null; canBeSecond: boolean }
 interface Data { version: string; items: Item[]; summary: { done: number; total: number; readyForRealRecords: boolean }; canRecord: boolean; key: KeyInfo }
 
-const ICON: Record<Status, [string, string]> = { done: ['ok', '✓'], todo: ['warn', '!'], due: ['fail', '!'], na: ['off', '–'] };
+const TONE: Record<Status, string> = { done: '', todo: 'warn', due: 'bad', na: 'off' };
 const WORD: Record<Status, string> = { done: 'Done', todo: 'To do', due: 'Needs doing again', na: 'Not needed' };
 
 export function GoLive() {
@@ -23,14 +24,15 @@ export function GoLive() {
   return (
     <>
       <h1>Go-live checklist</h1>
-      <div className={`flash ${summary.readyForRealRecords ? 'ok' : 'warn'}`} role="status">
-        {summary.readyForRealRecords ? 'Everything is done. The binder is ready for real pilot records.' : `${summary.done} of ${summary.total} done.`}
-        <span className="tiny"> Version {d.data.version} installed.</span>
-      </div>
+      <section className="card adm-card"><div className="adm-state">
+        <span className={`adm-seal ${summary.readyForRealRecords ? '' : 'warn'}`}><Ico d={summary.readyForRealRecords ? 'check' : 'alert'} size={22} /></span>
+        <div className="grow" role="status"><b>{summary.readyForRealRecords ? 'Ready for real pilot records' : `${summary.done} of ${summary.total} done`}</b><span>{summary.readyForRealRecords ? '' : 'Keep real pilot records out until everything is done. '}Version {d.data.version}</span></div>
+        <ProgressBar compact p={{ total: summary.total, done: summary.done, waiting: 0 }} label="done" />
+      </div></section>
       {flash && <div className="flash ok" role="status">{flash}</div>}
       {groups.map((g) => (
-        <section key={g} className="card col" style={{ gap: 0, padding: 0 }}>
-          <h2 style={{ padding: '14px 20px 0', margin: 0 }}>{g}</h2>
+        <section key={g} className="card adm-card">
+          <h2>{g}</h2>
           {items.filter((i) => i.group === g).map((i) => <Row key={i.id} i={i} data={d.data!} onSaved={saved} />)}
         </section>
       ))}
@@ -42,12 +44,11 @@ function Row({ i, data, onSaved }: { i: Item; data: Data; onSaved: (msg: string)
   const [open, setOpen] = useState(false);
   const { busy, err, run } = useAction();
   const [copied, setCopied] = useState(false);
-  const [cls, icon] = ICON[i.status];
   return (
-    <div className="health-row" data-status={i.status} data-item={i.id}>
-      <span className={`health-icon ${cls}`} aria-label={WORD[i.status]}>{icon}</span>
-      <div className="grow col" style={{ gap: 6 }}>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><b>{i.label}</b>{i.who === 'it' && <span className="badge">IT</span>}<span className="tiny muted">{WORD[i.status]}</span></div>
+    <div className="adm-check" data-status={i.status} data-item={i.id}>
+      <i className={TONE[i.status]} role="img" aria-label={WORD[i.status]}>{i.status === 'done' ? <Ico d="check" size={15} /> : i.status === 'na' ? '–' : '!'}</i>
+      <div className="col">
+        <div className="row" style={{ gap: 8 }}><b>{i.label}</b>{i.who === 'it' && <span className="badge b-on_file">IT</span>}{i.status === 'due' && <span className="badge b-expired">Do it again</span>}</div>
         <div className="small">{i.detail}</div>
         {i.status !== 'done' && i.status !== 'na' && <details><summary className="small">{i.group.startsWith('Try') ? 'How' : 'Why'}</summary><div className="small muted" style={{ marginTop: 4 }}>{i.why}</div></details>}
         {i.steps && i.status !== 'done' && <details><summary className="small">How to do it</summary><ol className="small" style={{ margin: '6px 0 0', paddingLeft: 20, display: 'grid', gap: 4 }}>{i.steps.map((s, n) => <li key={n}>{s}</li>)}</ol></details>}
@@ -62,7 +63,7 @@ function Row({ i, data, onSaved }: { i: Item; data: Data; onSaved: (msg: string)
           ? <RecordForm i={i} onDone={(m) => { setOpen(false); onSaved(m); }} onCancel={() => setOpen(false)} />
           : <div className="row" style={{ gap: 8 }}>
             <button className={`btn small ${i.status === 'done' ? '' : 'primary'}`} onClick={() => setOpen(true)}>{i.status === 'done' ? 'Record it again' : i.group.startsWith('Try') ? 'It works' : 'Record it'}</button>
-            {i.record && <button className="btn small link" disabled={busy} onClick={async () => { if (await run(() => api.del(`/go-live/${i.id}`))) onSaved(`"${i.label}" is back to to-do.`); }}>Undo</button>}
+            {i.record && <button className="adm-quiet" disabled={busy} onClick={async () => { if (await run(() => api.del(`/go-live/${i.id}`))) onSaved(`"${i.label}" is back to to-do.`); }}>Undo</button>}
           </div>)}
         {err && <div className="flash err">{err}</div>}
       </div>

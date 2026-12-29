@@ -17,20 +17,20 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
   // Can't fly = an essential item expired or not done, or required reading overdue (as on Crew currency).
   const cantFly = all.filter((p) => p.cantFly.length > 0).length;
   expect(cantFly).toBeGreaterThan(0);
-  // With every job shown the chip says Not ready; narrowed to pilots it says Can't fly.
+  // With every job shown the tile says Not ready; narrowed to pilots it says Can't fly.
   await page.getByRole('button', { name: /^Not ready/ }).click();
   await expect.poll(() => count(page)).toBe(cantFly);
-  await page.getByRole('group', { name: 'Job' }).getByRole('button', { name: /^Pilots/ }).click();
+  await page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: /^Pilots \(/ }).click();
   await expect(page.getByRole('button', { name: /^Can't fly/ })).toBeVisible();
   await expect(page).toHaveURL(/job=Pilot/);
-  await page.getByRole('group', { name: 'Job' }).getByRole('button', { name: /^All staff/ }).click();
+  await page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: /^All staff/ }).click();
   await expect(page).toHaveURL(/quick=cantfly/);
-  await expect(page.locator('.pilot-row .end .badge').first()).toHaveText("Can't fly");
+  await expect(page.locator('.pilot-row .pr-state > b').first()).toHaveText("Can't fly");
 
-  await page.getByRole('button', { name: /^Has something to approve/ }).click();
+  await page.getByRole('button', { name: /^To approve/ }).click();
   await expect.poll(() => count(page)).toBe(all.filter((p) => p.counts.pending > 0).length);
   // A second tap switches a quick filter off again.
-  await page.getByRole('button', { name: /^Has something to approve/ }).click();
+  await page.getByRole('button', { name: /^To approve/ }).click();
   await expect.poll(() => count(page)).toBe(all.length);
 
   // Search by name.
@@ -40,11 +40,11 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
   await page.getByLabel('Search by name').fill('');
 
   // Aircraft + seat narrows to that position; both show as removable chips; the URL keeps them.
-  await page.getByRole('button', { name: 'More filters' }).click();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('combobox', { name: 'Aircraft', exact: true }).selectOption('BE20');
   await page.getByRole('combobox', { name: 'Seat', exact: true }).selectOption('Captain');
   const be20Capt = all.filter((p) => p.effectiveTags.includes('BE20 Captain')).map((p) => p.name).sort();
-  await expect.poll(async () => (await page.locator('.pilot-row span[style*="font-weight: 600"]').allTextContents()).sort()).toEqual(be20Capt);
+  await expect.poll(async () => (await page.locator('.pilot-row .pilot-name').allTextContents()).sort()).toEqual(be20Capt);
   await expect(page.getByRole('button', { name: 'Remove filter BE20' })).toBeVisible();
   await expect(page).toHaveURL(/aircraft=BE20/);
   await page.reload();
@@ -59,7 +59,7 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Clear all' }).click();
   await expect.poll(() => count(page)).toBe(all.length);
-  await page.getByRole('combobox', { name: 'Saved views' }).selectOption('BE20 crew');
+  await page.getByRole('group', { name: 'Saved views' }).getByRole('button', { name: 'BE20 crew', exact: true }).click();
   await expect.poll(() => count(page)).toBe(all.filter((p) => p.effectiveTags.includes('BE20')).length);
 
   // Section filter: only pilots with something to do in that section.
@@ -82,14 +82,14 @@ test('most urgent first, then by name when asked', async ({ browser }) => {
   await page.goto('/library?sort=name&more=1');
   await expect(page.locator('.shelf').first()).toBeVisible();
   for (const shelf of await page.locator('.shelf').all()) {
-    const names = await shelf.locator('.pilot-row span[style*="font-weight: 600"]').allTextContents();
+    const names = await shelf.locator('.pilot-row .pilot-name').allTextContents();
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   }
   await go(page, '/library');
   await page.reload();
   await expect(page.locator('.shelf').first()).toBeVisible();
   for (const shelf of await page.locator('.shelf').all()) {
-    const badges = await shelf.locator('.pilot-row .end .badge').allTextContents();
+    const badges = await shelf.locator('.pilot-row .pr-state > b').allTextContents();
     // A pilot who can't fly never sits below one who is ready.
     const firstReady = badges.findIndex((b) => /^Ready/.test(b));
     if (badges.some((b) => /Can't fly/.test(b))) expect(badges[0]).toMatch(/Can't fly|Not ready/);
@@ -114,18 +114,18 @@ test('search inside documents: a scanned certificate is read on the server and f
   await expect.poll(async () => (await api.get<any>('/documents/search?q=DEMO-123456%20expiry')).results.map((r: any) => r.id), { timeout: 60_000 }).toContain(up.body.id);
 
   await page.goto('/library');
-  await page.getByRole('button', { name: 'More filters' }).click();
-  await page.getByLabel('Search inside documents').fill('123456 expiry');
+  await page.getByLabel('Search by name').fill('123456 expiry');
+  await page.getByRole('button', { name: /^Search inside documents for/ }).click();
   const found = page.getByRole('region', { name: 'Documents found' });
   await expect(found).toContainText('Sam Okafor');
   await expect(found).toContainText('paper medical.pdf');
   await expect(found).toContainText(/Date of expiry/);
   await expect(found.getByRole('link', { name: 'Open' }).first()).toHaveAttribute('href', `/api/documents/${up.body.id}`);
-  await page.getByLabel('Search inside documents').fill('no such words anywhere');
+  await page.getByLabel('Search by name').fill('no such words anywhere');
   await expect(found).toContainText('No documents contain all of those words.');
   // Settings shows how many documents have been read.
   await go(page, '/settings/storage');
-  await expect(page.getByText(/Text read in \d+ documents?/)).toBeVisible();
+  await expect(page.getByText(/^\d+ read/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -157,7 +157,7 @@ test("the pilot page says why they can't fly, and keeps one pilot's approvals, s
   const grounded = all.find((p) => p.cantFly.length > 0 && p.counts.pending > 0) ?? all.find((p) => p.cantFly.length > 0)!;
   await page.goto(`/pilots/${grounded.id}`);
   await expect(page.getByTestId('fly-state')).toHaveText("Can't fly");
-  await expect(page.getByTestId('todo-strip')).toContainText(`Can't fly: ${grounded.cantFly[0]}`);
+  await expect(page.getByTestId('todo-strip')).toContainText(grounded.cantFly[0].replace(/ (expired|not done)$/, ''));
 
   // To approve: only this pilot's records.
   const tabs = page.getByRole('tablist', { name: 'Pilot page' });
@@ -197,7 +197,7 @@ test('shelves: Flight Operations, then the pilots by position and each other job
   const all = await api.get<any[]>('/pilots');
   await page.goto('/library');
   // Departments with someone in them only: everyone in the demo is a pilot, in Flight Operations.
-  const depts = page.getByRole('group', { name: 'Department' });
+  const depts = page.getByRole('navigation', { name: 'Browse' });
   await expect(depts.getByRole('button', { name: `Flight Operations (${all.length})` })).toBeVisible();
   await expect(depts.getByRole('button', { name: /^Medical/ })).toHaveCount(0);
   // One shelf per position, each person once.
@@ -207,17 +207,15 @@ test('shelves: Flight Operations, then the pilots by position and each other job
   await page.screenshot({ path: '.state/library-all.png', fullPage: true });
   // The Citation is one aircraft; the avionics show beside the position.
   await expect(page.getByRole('region', { name: 'C550 Captain' }).locator('.pilot-row', { hasText: 'Sam Okafor' })).toContainText('C550 Captain · Garmin');
-  // Picking Flight Operations keeps the jobs of that department only.
+  // Only jobs someone holds are listed.
   await depts.getByRole('button', { name: /^Flight Operations/ }).click();
   await expect(page).toHaveURL(/dept=Flight\+Operations/);
-  const jobs = page.getByRole('group', { name: 'Job' });
-  await expect(jobs.getByRole('button', { name: /^Ramp Attendants/ })).toBeVisible();
-  await expect(jobs.getByRole('button', { name: /^Mechanics/ })).toHaveCount(0);
+  await expect(depts.getByRole('button', { name: /^Ramp Attendants/ })).toBeVisible();
+  await expect(depts.getByRole('button', { name: /^Mechanics/ })).toHaveCount(0);
   // Pilots, then one position.
-  await jobs.getByRole('button', { name: /^Pilots/ }).click();
-  const positions = page.getByRole('group', { name: 'Position' });
+  await depts.getByRole('button', { name: /^Pilots \(/ }).click();
   const c550 = all.filter((p) => p.positions.includes('C550 Captain'));
-  await positions.getByRole('button', { name: `C550 Captain (${c550.length})` }).click();
+  await depts.getByRole('button', { name: `C550 Captain (${c550.length})` }).click();
   await expect(page).toHaveURL(/pos=C550\+Captain/);
   await expect(page.locator('.pilot-row')).toHaveCount(c550.length);
   await page.screenshot({ path: '.state/library-shelves.png', fullPage: true });

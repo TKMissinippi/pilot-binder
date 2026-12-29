@@ -1,4 +1,4 @@
-// The AeroStudies pull: every few minutes (and on "Sync now") the server
+// The AeroStudies pull: every few minutes (and on "Check now") the server
 //   1. refreshes its access if it is about to run out (an expired approval marks the connection "needs approval"),
 //   2. mirrors the course list,
 //   3. asks for courses started or finished since the last one it saw,
@@ -249,7 +249,7 @@ async function runSync(d: AeroDeps): Promise<SyncResult> {
     // Keep in step by itself (off unless an admin switched it on): accounts and licence dates, every 15 minutes.
     await autoKeepInStep(d).catch((e) => {
       if (e instanceof AeroError && e.expired) throw e;
-      db.prepare('UPDATE lms_connections SET step_note = ? WHERE id = ?').run(`Sync with AeroStudies did not run: ${(e as Error).message}`.slice(0, 1000), c.id);
+      db.prepare('UPDATE lms_connections SET step_note = ? WHERE id = ?').run(`Accounts and documents were not updated: ${(e as Error).message}`.slice(0, 1000), c.id);
     });
     // AeroStudies' tokens left, for the page: after anything was assigned, and otherwise every half hour.
     const seenTokens = (currentConnection(db) ?? c).tokens_at;
