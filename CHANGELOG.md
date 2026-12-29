@@ -4,6 +4,35 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports redone inside (Taiyo, 28 December).** Expiry reports, Crew currency and Check items.
+  - **Expiry reports:** the filters are one short bar at the top (All or Practical training, 30/60/90 days, People, Sections, Training), so the list starts on the first screen. One list replaces the cards, by training, person or month, with the days left in colour. **Preview** shows the printed report before it is downloaded. Back from a binder returns to the same choices.
+  - **Convert Skyline report** has its own window: pick or drop the file, choose the period and the training, download the PDF.
+  - **Crew currency:** people who are not ready come first, with each missing or expired item on its own line. Filter by fleet, ready or not ready, and print the list.
+  - **Check items:** the names stay in view while the items scroll sideways, and each group shows its count.
+  - Spreadsheets now open in Excel with accented names spelled correctly.
+
+- **Approvals and back-scan rebuilt inside (Taiyo, 28 December).**
+  - **Approvals:** the queue is grouped by person, with a mark on anything whose date does not match its document or has no document. The record opens beside its document, with the dates to check next to it. Approve and Send back stay in view, and the next record opens by itself. On a phone the list and the record each get the whole screen.
+  - **What the document says** is shown under each date: the same, or the date it shows instead.
+  - **Documents show every page inside the screen,** on an iPad too.
+  - **Sent by you:** one list grouped by result, without the repeated boxes.
+  - **Back-scan:** drop the PDF on the page or choose it, and see how far the reading is. Each document's page is shown large enough to read beside what it will be filed as.
+  - **Questions before deleting or skipping** are PTR's own windows, not the browser's. Wording is shorter on every one of these screens.
+- **Dashboard, Notifications and Reminders laid out again (Taiyo, 28 December).**
+  - **Dashboard:** what runs out is listed under its date, or under each person, with one button to book the training. "Essential only" leaves out the rest. Press a count to see what is behind it, and again to go back. The bars show how much of each week is essential. Down the side: what is waiting for you, how many pilots are ready to fly today, and the binders with the most left to do.
+  - **To do is for everyone who approves,** not admins only: the chief pilot and training captains see their own numbers.
+  - **Fixed:** with a short look ahead, "Due in 31 to 90 days" showed a count and an empty list. Medicals, passports and licences no longer offer to book training. On a phone the lists no longer run off the side.
+  - **Notifications:** one list with a heading for each day. An expiry reminder now opens the item it is about, and shows the days left as of today. "Mark all read" marks the open tab only. A problem PTR reports to admins (a failed nightly check, for example) is in the Inbox and counted in the menu.
+  - **Reminders (Admin tools):** the daily time and Send now sit together, days before expiry are buttons, and on a phone each reminder is a block with its switch.
+
+- **Check forms, rebuilt inside (Taiyo, 28 December).**
+  - **Forms to sign:** a **Start a check form** button (pick the person, then the form), and each form shows how many signatures it has and who is next.
+  - **Filling in a form:** forms are picked from a list instead of a drop-down. On a computer the form is on the left; what gets filed, what is still missing and the sign button stay beside it.
+  - **Signing:** a line to sign on, and Clear once something is drawn. Answers already signed read as plain text instead of greyed-out boxes. The page for signers without a login matches.
+  - **Form templates:** the list shows pages, boxes, what each form renews and its status. New forms start from one window where the PDF can be dropped. The editor has tabs (Layout, Details and signing, Versions), with the form on the left and the picked box's settings beside it instead of over it.
+  - **Fewer words:** help sentences are gone where the screen says it by itself, and "boxes" and "fields" are now always "boxes".
+  - Lists and forms fit a phone without scrolling sideways.
+
 - **Binders, rebuilt inside (Taiyo, 28 December).**
   - **The list:** four tiles count who is ready, not ready, due in 30 days and has something to approve; press one to filter. Departments, jobs and positions are one list down the side (a drop-down on an iPad or phone). Each position is its own card, and each person's line shows how much is on file and what stops them.
   - **Search inside documents** is offered under the name search; it was hidden in More filters.

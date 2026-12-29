@@ -2,7 +2,7 @@
 // examiner would (Validate, nothing saved), after reading and renaming it in the sentence shown beside it, then publish a new version, which must say what changed. The changes
 // are listed before publishing, and the note is kept with the version for audits. Where the answer is printed in
 // the filed PDF after a move is checked in server/test/formprint.test.ts.
-import { test, expect, ADMIN, pageAs, signIn, uniq } from '../lib';
+import { formTab, test, expect, ADMIN, pageAs, signIn, uniq } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 test('move a box on a form in use, try it out, publish version 2 with a note', async ({ browser }) => {
@@ -26,7 +26,7 @@ test('move a box on a form in use, try it out, publish version 2 with a note', a
   await box.press('Shift+ArrowRight');
   expect((await box.boundingBox())!.x).toBeCloseTo(at!.x, 0);
   // Clicking a box says what it is, beside it, as a sentence with words to change; the list of cards stays folded.
-  await expect(page.getByRole('button', { name: 'Show every box as a list' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Every box' })).toBeVisible();
   const say = page.getByRole('dialog', { name: 'The picked box' });
   await expect(say.getByLabel('What goes in it')).toHaveValue('text');
   await expect(say.getByLabel('Filled in by').locator('option:checked')).toHaveText('Examiner');
@@ -55,9 +55,10 @@ test('move a box on a form in use, try it out, publish version 2 with a note', a
   const dlg = page.getByRole('dialog', { name: 'Publish version 2' });
   await expect(dlg).toContainText('Moved or resized “Registration”');
   await expect(dlg.getByRole('button', { name: 'Publish version 2' })).toBeDisabled();
-  await dlg.getByLabel(/Why, in a sentence/).fill('Registration box lined up with its label');
+  await dlg.getByLabel('Why it changed').fill('Registration box lined up with its label');
   await dlg.getByRole('button', { name: 'Publish version 2' }).click();
   await expect(page.getByText(/Published as version 2/)).toBeVisible();
+  await formTab(page, 'Versions');
   await expect(page.locator('tr', { hasText: 'v2' })).toContainText('Registration box lined up with its label');
 
   const v2 = (await admin.get<any[]>('/forms/templates/manage')).find((t) => t.id === up.body.id);

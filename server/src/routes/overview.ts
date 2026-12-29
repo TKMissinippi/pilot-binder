@@ -52,10 +52,12 @@ export async function overviewRoutes(app: FastifyInstance) {
     // book it: so a line that is expiring says "Training booked" instead of being arranged twice.
     const bookings = ctx.policy.can(a, 'calendar.view') ? bookedTraining(db, today(), pilots.map((p) => p.id)) : new Map();
     const mayBook = ctx.policy.can(a, 'calendar.edit');
+    // Nobody books a medical, a passport or a licence as training.
+    const papers = new Set((db.prepare("SELECT id FROM training_items WHERE rule IN ('medical', 'document')").all() as { id: number }[]).map((i) => i.id));
     const link = (pilotId: number, itemId: number) => {
       const b = bookings.get(bookedKey(pilotId, itemId));
       return { booked: b && seesBooking(a, b, pilotId) ? { id: b.eventId, on: b.startsOn } : null,
-        canBook: mayBook && ctx.policy.can(a, 'calendar.edit', { pilotId }) && ctx.policy.can(a, 'calendar.edit', { itemId }) };
+        canBook: mayBook && !papers.has(itemId) && ctx.policy.can(a, 'calendar.edit', { pilotId }) && ctx.policy.can(a, 'calendar.edit', { itemId }) };
     };
     for (const p of pilots) {
       const captainSees = hatFor(a, p.id) === 'training_captain' ? captainItems : null; // their own binder counts in full
@@ -130,7 +132,15 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   app.get('/my/notifications', async (req) => {
     if (!req.actor) throw new HttpError(401, 'Please sign in.');
-    return db.prepare("SELECT id, subject, body, created_at, read_at, link FROM notifications WHERE user_id = ? AND channel = 'app' ORDER BY id DESC LIMIT 100").all(req.actor.id);
+    const rows = db.prepare("SELECT id, subject, body, created_at, read_at, link, rule_id, dedupe_key FROM notifications WHERE user_id = ? AND channel = 'app' ORDER BY id DESC LIMIT 100").all(req.actor.id) as
+      { id: number; subject: string; body: string; created_at: string; read_at: string | null; link: string | null; rule_id: number | null; dedupe_key: string }[];
+    const name = db.prepare('SELECT p.name AS pilot, i.name AS item FROM pilots p, training_items i WHERE p.id = ? AND i.id = ?');
+    return rows.map(({ rule_id, dedupe_key, ...n }) => {
+      // An expiry reminder's key says whose and which item it is about, and the date it runs out (lib/reminders.ts).
+      const [, pilotId, itemId, mark] = rule_id == null ? [] : dedupe_key.split('|');
+      const names = pilotId && itemId ? name.get(Number(pilotId), Number(itemId)) as { pilot: string; item: string } | undefined : undefined;
+      return { ...n, about: names ? { pilotId: Number(pilotId), itemId: Number(itemId), ...names, expiresOn: /^\d{4}-\d{2}-\d{2}:/.test(mark ?? '') ? mark.slice(0, 10) : null } : null };
+    });
   });
   app.post('/notifications/:id/read', async (req) => {
     if (!req.actor) throw new HttpError(401, 'Please sign in.');
