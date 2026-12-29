@@ -630,44 +630,13 @@ select.set-input { width: 170px; }
 .field textarea.bad, .field input.bad { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad-bg); }
 @media (max-width: 640px) { .sent-tiles { gap: 8px; } .sent-tile { padding: 10px 10px; } .sent-tile b { font-size: 22px; } }
 
-/* Online courses: an AeroStudies course is a blue pill wherever it is named. */
-.course-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #ECEEFA; color: #1A2675; }
-.course-pill::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--accent); flex: none; }
-.course-plan { line-height: 1.9; }
-.course-bar { height: 8px; border-radius: 4px; background: #E6E9EE; overflow: hidden; width: 110px; flex: none; } .course-bar i { display: block; height: 100%; background: #12B76A; }
 .late-text { color: var(--bad); font-weight: 600; }
 .inline-input { min-height: 36px; border: 1px solid #CBCFDC; border-radius: 8px; padding: 0 10px; font-size: 15px; background: #fff; color: var(--ink); }
 table.list tr.section-row td { background: #F8F9FC; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-.assign-step { border-top: 1px solid var(--soft); padding-top: 14px; display: flex; gap: 12px; }
-.assign-step > div { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .step-n { width: 26px; height: 26px; border-radius: 13px; background: var(--nav); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex: none; }
-.who-list { border: 1px solid var(--line); border-radius: 10px; max-height: 340px; overflow: auto; }
-.who-list label { display: grid; grid-template-columns: 24px minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; align-items: center; padding: 9px 12px; font-size: 14px; cursor: pointer; }
-.who-list label + label { border-top: 1px solid var(--soft); } .who-list input { width: 18px; height: 18px; } .who-list label.off { opacity: .6; cursor: default; }
 .check input[type=radio] { width: 20px; height: 20px; margin-top: 1px; flex: none; }
-@media (max-width: 640px) {
-  .who-list label { grid-template-columns: 24px minmax(0, 1fr); } .who-list label > :nth-child(n+3) { grid-column: 2; }
-  .assign-step { gap: 8px; }
-}
 .check.due-choice { align-items: center; } .check.due-choice input[type=radio] { margin-top: 0; }
 .narrow-label { display: none; }
-/* Online courses: one row per pilot and course. When it is due comes first, then who and what, how far, and what to do. */
-.course-rows { list-style: none; margin: 0; padding: 0; }
-.course-rows li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 190px auto; gap: 4px 16px; align-items: center; padding: 12px 4px; border-top: 1px solid var(--soft); }
-.course-rows .cr-when { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.course-rows .cr-done { display: flex; align-items: center; gap: 8px; }
-.course-rows .cr-act { display: flex; gap: 6px; justify-content: flex-end; min-width: 170px; }
-@media (max-width: 900px) {
-  .course-rows li { grid-template-columns: 110px minmax(0, 1fr) auto; }
-  .course-rows .cr-done { grid-column: 2; grid-row: 2; }
-  .course-rows .cr-act { grid-column: 3; grid-row: 1 / span 2; flex-direction: column; min-width: 0; }
-}
-@media (max-width: 560px) {
-  .course-rows li { grid-template-columns: minmax(0, 1fr); }
-  .course-rows .cr-when { flex-direction: row; align-items: center; gap: 8px; }
-  .course-rows .cr-done, .course-rows .cr-act { grid-column: 1; grid-row: auto; }
-  .course-rows .cr-act { flex-direction: row; justify-content: flex-start; }
-}
 /* On a phone each row of the course tables becomes its own block, so nothing is off the side of the screen. */
 @media (max-width: 700px) {
   table.stack-narrow thead { display: none; }
@@ -681,33 +650,14 @@ table.list tr.section-row td { background: #F8F9FC; font-weight: 600; font-size:
 .check.due-choice input[type=checkbox] { margin-top: 0; }
 
 /* AeroStudies training: sections like Admin settings, a "Needs you" list, and one card per binder item's course plan. */
-.aero-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.aero-status { flex-wrap: wrap; justify-content: flex-end; }
 .set-panel.wide { max-width: none; }
-.need-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--soft); }
-.need-row b { font-weight: 600; font-size: 15px; }
-.need-row.none { grid-template-columns: 10px minmax(0, 1fr); }
 .dot.ok { background: var(--ok); }
-.suggest-box { border-color: #D3D8F3; background: #F6F7FD; }
-.plan-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; background: #fff; }
-.plan-card.open { border-color: var(--accent); box-shadow: 0 0 0 2px #D3D8F3; }
-.plan-card.warn { border-color: #F5C36B; background: #FFFCF5; }
-.plan-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; line-height: 1.9; }
-.plan-lab { font-size: 12px; font-weight: 600; color: var(--muted); }
-.plan-arrow { color: #A2A8BD; font-size: 18px; }
-.plan-steps { display: grid; grid-template-columns: 150px minmax(0, 1fr) 32px; gap: 10px 12px; align-items: center; }
-.plan-steps select, .pick { min-height: 44px; padding: 8px 12px; border: 1px solid #CBCFDC; border-radius: 8px; background: #fff; color: var(--ink); font-size: 15px; max-width: 100%; min-width: 0; }
-.plan-steps .what { display: flex; flex-direction: column; } .plan-steps .what b { font-weight: 600; }
-.sec-h { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin-top: 8px; }
+.pick { min-height: 44px; padding: 8px 12px; border: 1px solid #CBCFDC; border-radius: 8px; background: #fff; color: var(--ink); font-size: 15px; max-width: 100%; min-width: 0; }
 .setup-step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; padding: 16px 20px; border-top: 1px solid var(--soft); }
 .setup-num { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: var(--grey-bg); color: #3A405A; }
 .setup-num.done { background: var(--ok-bg); color: var(--ok); } .setup-num.now { background: var(--accent); color: #fff; }
 .setup-step.later { opacity: .55; }
-.aero .set-nav button:disabled { opacity: .45; cursor: default; }
 @media (max-width: 640px) {
-  .plan-steps { grid-template-columns: minmax(0, 1fr) 32px; } .plan-steps .what { grid-column: 1 / -1; }
-  .need-row { grid-template-columns: 10px minmax(0, 1fr); padding: 14px 16px; } .need-row .btn { grid-column: 2; justify-self: start; }
-  .settings.aero.in-section .set-title { display: flex; flex-direction: column; gap: 6px; } .settings.aero.in-section .set-title .aero-status { justify-content: flex-start; }
   .setup-step { padding: 14px 16px; }
 }
 
@@ -733,14 +683,6 @@ details.fold-plain[open] > summary { margin-bottom: 8px; }
 .lockup-ptr span { font-size: clamp(8px, 2.45cqw, 20px); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #5A6079; }
 @container (max-width: 279px) { .lockup-ptr span { display: none; } }
 /* AeroStudies > Keep in step */
-.step-group { font-size: 15px; font-weight: 600; margin: 10px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
-.step-table tr.on td { background: var(--info-bg, #ECEEFA); }
-.step-table td:first-child input { width: 18px; height: 18px; }
-.step-results.has-bad { border-left: 4px solid #D92D20; }
-.step-result { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
-.step-result .dot { flex: none; position: relative; top: 1px; }
-.step-bad { color: #B42318; }
-.step-notes { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 /* The picked box, said as a sentence beside it on the form. */
 .box-say { position: absolute; z-index: 6; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(16, 16, 72, .18); padding: 12px 14px; cursor: auto; max-height: 70vh; overflow: auto; }
 .box-say .say { font-size: 14px; line-height: 2; }

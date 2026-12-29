@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Online courses and AeroStudies training, rebuilt (Taiyo, 28 December).**
+  - **Online courses** has three pages: *Assigned*, grouped into late, due within 14 days and due later, with one press to remind; *Finished*, which says whether each certificate is in the binder or waiting for approval; and *Courses*. Press a pilot to change the deadline or reminders, or to withdraw the course.
+  - **Assign a course** fits on one screen: pilots on the left, grouped by who is due, deadline and reminders on the right.
+  - **AeroStudies training** has six sections instead of seven. *Certificates* was "What came in", *Accounts and documents* was "Sync with AeroStudies", and *Settings* holds the automatic actions and the connection. Old links still work.
+  - **Which course renews which item** is one table: item, first time, renewals. Edit opens the whole plan in a window.
+  - Long explanations are gone from every one of these screens.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.

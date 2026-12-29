@@ -130,7 +130,7 @@ function MoveToServer() {
       {list(r.training.added) && <li>Training setup: {now ? 'adds' : 'added'} {list(r.training.added)}.</li>}
       {list(r.training.changed) && <li>Training setup: {now ? 'updates' : 'updated'} {list(r.training.changed)}.</li>}
       {r.people.map((p) => <li key={p.email}><b>{p.name}</b> ({p.email}): {personLine(p)}.</li>)}
-      {r.aerostudies && <li>AeroStudies: {plural(r.aerostudies.links, 'course link')}, {plural(r.aerostudies.matches, 'person', 'people')} matched by hand, {plural(r.aerostudies.documents, 'item')} linked to an AeroStudies document, and the Approve and Assign switches. {r.aerostudies.waits ? 'These are put in place by themselves once this server is connected to AeroStudies.' : ''}{r.aerostudies.syncByItselfWasOn ? ' "Sync by itself" was on at the beta: it starts off here, so check the first Sync with AeroStudies preview, then switch it on.' : ''}</li>}
+      {r.aerostudies && <li>AeroStudies: {plural(r.aerostudies.links, 'course link')}, {plural(r.aerostudies.matches, 'person', 'people')} matched by hand, {plural(r.aerostudies.documents, 'item')} linked to an AeroStudies document, and the Approve and Assign switches. {r.aerostudies.waits ? 'These are put in place by themselves once this server is connected to AeroStudies.' : ''}{r.aerostudies.syncByItselfWasOn ? ' Automatic updates of accounts and documents were on at the beta. They start off here: check Accounts and documents first, then switch them on in Settings.' : ''}</li>}
     </ul>
   );
 
