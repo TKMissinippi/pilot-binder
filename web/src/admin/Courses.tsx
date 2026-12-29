@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtShort, Flash, Loading, Modal, todayIso, useAction, useLoad } from '../ui';
@@ -6,7 +6,7 @@ import './courses.css';
 
 export interface Assigned {
   id: number; pilotId: number; pilot: string; itemId: number; item: string; course: string; percent: number; assignedOn: string; byOffice: boolean;
-  dueOn: string | null; daysLeft: number | null; status: 'finished' | 'nodate' | 'late' | 'soon' | 'ontime' | 'withdrawn' | 'failed'; finishedOn: string | null; inQueue: boolean;
+  dueOn: string | null; daysLeft: number | null; status: 'finished' | 'nodate' | 'late' | 'soon' | 'ontime' | 'withdrawn' | 'failed'; finishedOn: string | null; inQueue: boolean; rejected?: boolean;
   remindDays: number[]; lateEvery: number | null; remindersSent: number; remindedOn: string | null; nextReminder: string | null; note: string | null;
 }
 interface Item {
@@ -19,13 +19,26 @@ interface Candidate { id: number; name: string; held: boolean; expiresOn: string
 interface Result { pilotId: number; pilot: string; ok: boolean; course?: string; dueOn?: string; already?: boolean; error?: string }
 
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+/** A whole number within limits, or null. */
+const whole = (s: string, min: number, max: number) => { const t = s.trim(); return /^\d+$/.test(t) && Number(t) >= min && Number(t) <= max ? Number(t) : null; };
+const MAX_DAYS = 730, MAX_EVERY = 60;
 const plusDays = (n: number) => { const d = new Date(`${todayIso()}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-/** "14, 7, 1" as numbers, biggest first. */
-const readDays = (s: string) => [...new Set((s.match(/\d+/g) ?? []).map(Number).filter((n) => n <= 365))].sort((a, b) => b - a);
+/** "14, 7, 1" as numbers, biggest first. Null when it is anything but one to ten numbers up to 365. */
+function readDays(s: string): number[] | null {
+  const parts = s.split(/[\s,;]+/).filter(Boolean).map((p) => whole(p, 0, 365));
+  return parts.length && !parts.includes(null) && new Set(parts).size <= 10 ? [...new Set(parts as number[])].sort((a, b) => b - a) : null;
+}
 /** Every word typed is somewhere in the text. */
 export const matcher = (q: string) => { const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return (text: string) => words.every((w) => text.toLowerCase().includes(w)); };
 
 const dueText = (a: Assigned) => (a.daysLeft == null ? 'No deadline' : a.daysLeft < 0 ? `${days(-a.daysLeft)} late` : a.daysLeft === 0 ? 'Due today' : `${days(a.daysLeft)} left`);
+
+/** Brings an error at the top of the page into view: the button pressed can be far down a long list. */
+export function useErrorInView(err: string | null) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (err) box.current?.scrollIntoView({ block: 'center' }); }, [err]);
+  return box;
+}
 
 /** When a course is due, as one coloured label: "6 days late", "5 days left", "Finished". */
 export function DueBadge({ a }: { a: Assigned }) {
@@ -60,6 +73,7 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
   const [open, setOpen] = useState<Assigned | null>(null);
   const [reminded, setReminded] = useState<Set<number>>(new Set());
   const { busy, err, run } = useAction();
+  const errBox = useErrorInView(err);
   if (!d.data) return <Loading error={d.error} />;
   const { assigned, items, defaults, connected, tokens } = d.data;
   const reload = () => { d.reload(); onChange?.(); };
@@ -81,12 +95,12 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
         <button className="btn primary" disabled={!connected || !linked.length} onClick={() => setAssign({ itemId: null })}>Assign a course</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && !assign && !open && <div className="flash err">{err}</div>}
+      {err && !assign && !open && <div className="flash err" ref={errBox}>{err}</div>}
       {!connected && <div className="flash warn"><span>{d.data.status === 'needs_reauth' ? 'AeroStudies needs approving again' : 'AeroStudies is not connected'}</span><button className="btn small" onClick={() => navigate('/integrations')}>Open AeroStudies training</button></div>}
       {connected && !linked.length && <div className="flash warn"><span>No binder item has a course yet</span><button className="btn small" onClick={() => navigate('/integrations/courses')}>Set up courses</button></div>}
       <div className="row between">
         <nav className="tabs oc-tabs" aria-label="Online courses">
-          {TABS.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setQ(''); navigate(t.to); }}>{t.label} <span className="n">{count[t.id]}</span></button>)}
+          {TABS.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setQ(''); setFlash(null); navigate(t.to); }}>{t.label} <span className="n">{count[t.id]}</span></button>)}
         </nav>
         <input type="search" className="oc-search" aria-label="Search" placeholder={tab === 'courses' ? 'Search courses' : 'Search pilot or course'} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
@@ -131,9 +145,9 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
                 <ul>{g.rows.map((a) => (
                   <li key={a.id} className="oc-row finished">
                     <button className="oc-who" onClick={() => navigate(`/pilots/${a.pilotId}`)}>{a.pilot}</button>
-                    <div>{a.course}{a.note && a.status === 'failed' && <span className="oc-sub oc-warn">{a.note}</span>}</div>
+                    <div>{a.course}{a.note && (a.status === 'failed' || (a.status === 'withdrawn' && a.note !== 'Withdrawn by an admin.')) && <span className="oc-sub oc-warn">{a.note}</span>}</div>
                     <div className="small muted">{a.finishedOn ? fmt(a.finishedOn) : ''}</div>
-                    <div>{a.status === 'finished' ? (a.inQueue ? <button className="btn link small" onClick={() => navigate('/approvals')}>Waiting for approval</button> : <span className="badge b-current">In binder</span>)
+                    <div>{a.status === 'finished' ? (a.inQueue ? <button className="btn link small" onClick={() => navigate('/approvals')}>Waiting for approval</button> : a.rejected ? <span className="badge b-expired">Not approved</span> : <span className="badge b-current">In binder</span>)
                       : a.status === 'failed' ? <button className="btn link small" onClick={() => navigate('/integrations/history')}>See certificate</button> : <span className="small muted">{a.percent}% done</span>}</div>
                   </li>
                 ))}</ul>
@@ -161,9 +175,9 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
           </div>
         );
       })()}
-      {tab === 'courses' && <div><button className="btn link" onClick={() => navigate('/integrations/courses')}>Edit course setup</button></div>}
+      {tab === 'courses' && <div className="oc-setup-link"><button className="btn link" onClick={() => navigate('/integrations/courses')}>Edit course setup</button></div>}
 
-      {assign && <AssignPanel items={linked} itemId={assign.itemId} only={assign.only} defaults={defaults} tokens={tokens} onClose={() => setAssign(null)}
+      {assign && <AssignPanel items={linked} itemId={assign.itemId} only={assign.only} defaults={defaults} tokens={tokens} onClose={() => { setAssign(null); if (fromUrl && location.search) navigate('/courses'); }}
         onDone={(msg) => { setAssign(null); setFlash(msg); navigate('/courses'); reload(); }} onPartly={reload} />}
       {open && <CoursePanel a={open} defaults={defaults} onClose={() => setOpen(null)} onDone={(msg) => { setOpen(null); setFlash(msg); reload(); }} />}
     </>
@@ -172,16 +186,19 @@ export function Courses({ path, onChange }: { path: string; onChange?: () => voi
 
 /** The reminder choices, shared by Assign and an assigned course. */
 interface Remind { tellNow?: boolean; beforeOn: boolean; before: string; lateOn: boolean; late: string }
-const remindBody = (r: Remind, d: Defaults) => ({ remindDays: r.beforeOn ? readDays(r.before) : [], lateEvery: r.lateOn ? Math.max(1, Number(r.late) || d.lateEvery) : null });
+const remindBody = (r: Remind) => ({ remindDays: r.beforeOn ? readDays(r.before) ?? [] : [], lateEvery: r.lateOn ? whole(r.late, 1, MAX_EVERY) : null });
+const beforeBad = (r: Remind) => r.beforeOn && !readDays(r.before);
+const lateBad = (r: Remind) => r.lateOn && whole(r.late, 1, MAX_EVERY) == null;
+const Fix = ({ children }: { children: string }) => <span className="oc-fix" role="alert">{children}</span>;
 const Switch = ({ label, on, change }: { label: string; on: boolean; change: (v: boolean) => void }) => <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} onChange={(e) => change(e.target.checked)} />;
 function RemindFields({ r, set }: { r: Remind; set: (r: Remind) => void }) {
   return (
     <div className="oc-remind">
       {r.tellNow !== undefined && <div><span>When assigned</span><Switch label="Remind when assigned" on={r.tellNow} change={(tellNow) => set({ ...r, tellNow })} /></div>}
       <div><span>Before the deadline</span><Switch label="Remind before the deadline" on={r.beforeOn} change={(beforeOn) => set({ ...r, beforeOn })} />
-        {r.beforeOn && <span className="oc-inline"><input aria-label="Days before the deadline" value={r.before} onChange={(e) => set({ ...r, before: e.target.value })} style={{ width: 92 }} /> days before</span>}</div>
+        {r.beforeOn && <span className="oc-inline"><input aria-label="Days before the deadline" value={r.before} onChange={(e) => set({ ...r, before: e.target.value })} aria-invalid={beforeBad(r)} style={{ width: 92 }} /> days before{beforeBad(r) && <Fix>Numbers up to 365, like 14, 7, 1</Fix>}</span>}</div>
       <div><span>When late</span><Switch label="Remind when late" on={r.lateOn} change={(lateOn) => set({ ...r, lateOn })} />
-        {r.lateOn && <span className="oc-inline">Every <input aria-label="Days between late reminders" inputMode="numeric" value={r.late} onChange={(e) => set({ ...r, late: e.target.value })} style={{ width: 52 }} /> days. Chief pilot told once.</span>}</div>
+        {r.lateOn && <span className="oc-inline">Every <input aria-label="Days between late reminders" inputMode="numeric" value={r.late} onChange={(e) => set({ ...r, late: e.target.value })} aria-invalid={lateBad(r)} style={{ width: 52 }} /> days. Chief pilot told once.{lateBad(r) && <Fix>{`1 to ${MAX_EVERY} days`}</Fix>}</span>}</div>
     </div>
   );
 }
@@ -202,11 +219,12 @@ function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, o
   const win = defaults.renewalWindowDays;
   const isDue = (p: Candidate) => p.held && p.daysLeft != null && p.daysLeft <= win;
 
+  const load = (id: number) => api.get<{ pilots: Candidate[] }>(`/integrations/aerostudies/assignments/candidates/${id}`);
   useEffect(() => {
     setWho(null); setTicked(new Set()); setFailed(null);
     if (item == null) return;
     let live = true;
-    void run(() => api.get<{ pilots: Candidate[] }>(`/integrations/aerostudies/assignments/candidates/${item}`)).then((r) => {
+    void run(() => load(item)).then((r) => {
       if (!live || !r) return;
       setWho(r.pilots);
       // Ticked to start with: anyone expired, due inside the renewal window, or who has never done it.
@@ -223,16 +241,16 @@ function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, o
   }, [who, win]);
   const blocked = (who ?? []).filter((p) => p.blocked);
   const toggle = (ids: number[]) => setTicked((t) => { const n = new Set(t); const on = ids.every((i) => t.has(i)); for (const i of ids) on ? n.delete(i) : n.add(i); return n; });
-  const dueOf = (p: Candidate) => (kind === 'expiry' ? p.dueIfExpiry : kind === 'days' ? plusDays(Number(inDays) || 0) : onDate);
+  const dueOf = (p: Candidate) => (kind === 'expiry' ? p.dueIfExpiry : kind === 'days' ? plusDays(whole(inDays, 1, MAX_DAYS) ?? 0) : onDate);
   const n = ticked.size;
-  const dueOk = kind === 'expiry' || (kind === 'days' ? Number(inDays) >= 1 : onDate >= todayIso());
+  const dueOk = kind === 'expiry' || (kind === 'days' ? whole(inDays, 1, MAX_DAYS) != null : onDate >= todayIso());
   const left = tokens?.filter((k) => k.total > 0).map((k) => `${k.available} ${k.kind.toLowerCase()} tokens left`).join(', ');
 
   const go = async () => {
     const r = await run(() => api.post<{ results: Result[] }>('/integrations/aerostudies/assignments', {
       itemId: item, pilotIds: [...ticked],
       due: kind === 'expiry' ? { kind } : kind === 'days' ? { kind, days: Number(inDays) } : { kind, date: onDate },
-      tellNow: !!remind.tellNow, ...remindBody(remind, defaults),
+      tellNow: !!remind.tellNow, ...remindBody(remind),
     }));
     if (!r) return;
     const ok = r.results.filter((x) => x.ok && !x.already).length, already = r.results.filter((x) => x.already).length;
@@ -240,6 +258,8 @@ function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, o
     if (!bad.length) { onDone(`Assigned to ${ok} pilot${ok === 1 ? '' : 's'}.${already ? ` ${already} already had it.` : ''}`); return; }
     // Some were refused: stay here and say which, with the rest already done.
     setFailed(r.results); setTicked(new Set(bad.map((x) => x.pilotId))); onPartly();
+    const now = await load(item!).catch(() => null); // those just assigned can't be ticked again
+    if (now) setWho(now.pilots);
   };
 
   return (
@@ -288,15 +308,15 @@ function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, o
               {([['expiry', 'At expiry'], ['days', 'In days'], ['date', 'On a date']] as const).map(([k, label]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>)}
             </div>
             {kind === 'expiry' && <span className="small muted">{defaults.noExpiryDays} days if expired or never done</span>}
-            {kind === 'days' && <span className="oc-inline"><input aria-label="Days from today" inputMode="numeric" value={inDays} onChange={(e) => setInDays(e.target.value)} style={{ width: 64 }} /> days from today</span>}
-            {kind === 'date' && <span className="oc-inline"><input type="date" aria-label="Deadline date" min={todayIso()} value={onDate} onChange={(e) => setOnDate(e.target.value)} /></span>}
+            {kind === 'days' && <span className="oc-inline"><input aria-label="Days from today" inputMode="numeric" value={inDays} onChange={(e) => setInDays(e.target.value)} aria-invalid={!dueOk} style={{ width: 64 }} /> days from today{!dueOk && <Fix>{`1 to ${MAX_DAYS} days`}</Fix>}</span>}
+            {kind === 'date' && <span className="oc-inline"><input type="date" aria-label="Deadline date" min={todayIso()} value={onDate} aria-invalid={!dueOk} onChange={(e) => setOnDate(e.target.value)} />{!dueOk && <Fix>Choose today or later</Fix>}</span>}
           </div>
           <div className="oc-field"><h3>Reminders</h3><RemindFields r={remind} set={setRemind} /></div>
         </div>
       </div>}
       <div className="oc-foot">
         {left && it && <span className="small muted">{left}</span>}
-        <div className="row"><button className="btn" onClick={onClose}>{failed ? 'Close' : 'Cancel'}</button><button className="btn primary" disabled={busy || !n || !dueOk || item == null} onClick={go}>{busy && n ? 'Assigning…' : failed ? `Try ${n} again` : n ? `Assign to ${n} pilot${n === 1 ? '' : 's'}` : 'Assign'}</button></div>
+        <div className="row"><button className="btn" onClick={onClose}>{failed ? 'Close' : 'Cancel'}</button><button className="btn primary" disabled={busy || !n || !dueOk || beforeBad(remind) || lateBad(remind) || item == null} onClick={go}>{busy && n ? 'Assigning…' : failed ? `Try ${n} again` : n ? `Assign to ${n} pilot${n === 1 ? '' : 's'}` : 'Assign'}</button></div>
       </div>
     </Modal>
   );
@@ -311,7 +331,10 @@ function CoursePanel({ a, defaults, onClose, onDone }: { a: Assigned; defaults: 
   });
   const [sure, setSure] = useState(false);
   const { busy, err, run } = useAction();
-  const save = async () => { const r = await run(() => api.patch(`/integrations/aerostudies/enrolments/${a.id}`, { dueOn: dueOn || null, ...remindBody(remind, defaults) })); if (r !== undefined) onDone('Saved.'); };
+  const save = async () => { const r = await run(() => api.patch(`/integrations/aerostudies/enrolments/${a.id}`, { dueOn: dueOn || null, ...(dueOn ? remindBody(remind) : {}) })); if (r !== undefined) onDone('Saved.'); };
+  // A deadline already past is kept as it is; a new one is today or later.
+  const past = !!dueOn && dueOn !== a.dueOn && dueOn < todayIso();
+  const bad = past || (!!dueOn && (beforeBad(remind) || lateBad(remind)));
   const withdraw = async () => { const r = await run(() => api.del(`/integrations/aerostudies/enrolments/${a.id}`)); if (r !== undefined) onDone(`${a.course} withdrawn from ${a.pilot}.`); };
   return (
     <Modal title={a.course} onClose={onClose}>
@@ -323,11 +346,12 @@ function CoursePanel({ a, defaults, onClose, onDone }: { a: Assigned; defaults: 
         <div><dt>Progress</dt><dd>{a.percent > 0 ? `${a.percent}%` : 'Not started'}</dd></div>
         <div><dt>{a.nextReminder ? 'Next reminder' : 'Reminders sent'}</dt><dd>{a.nextReminder ? fmtShort(a.nextReminder) : a.remindersSent}</dd></div>
       </dl>
-      <label className="field"><span>Deadline</span><input type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} /></label>
+      <label className="field"><span>Deadline</span><input type="date" value={dueOn} min={todayIso()} aria-invalid={past} onChange={(e) => setDueOn(e.target.value)} /></label>
+      {past && <Fix>Choose today or later</Fix>}
       {dueOn && <div className="oc-field"><h3>Reminders</h3><RemindFields r={remind} set={setRemind} /></div>}
       <div className="oc-foot">
         {!sure ? <><button className="btn danger" disabled={busy} onClick={() => setSure(true)}>Withdraw</button>
-          <div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></div></>
+          <div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || bad} onClick={save}>Save</button></div></>
           : <><span className="small"><b>Withdraw {a.course} from {a.pilot}?</b></span>
             <div className="row"><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn danger" disabled={busy} onClick={withdraw}>Yes, withdraw</button></div></>}
       </div>
