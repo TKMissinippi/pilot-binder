@@ -75,3 +75,24 @@ test('the menu and the phone link back to the staff portal only once its address
   expect(p.errors).toEqual([]);
   await admin.patch('/settings', { staffPortalUrl: '' });
 });
+
+test('on a phone, every help text opens fully on the screen; the menu counts again when a page asks', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/backscan', '/departments', '/forms', '/binder-layout', '/tags', '/rotations']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    for (const q of await page.locator('.help-q:visible').all()) {
+      await q.locator('summary').click();
+      const b = (await q.locator('.help-pop').boundingBox())!;
+      expect(b.x, path).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, path).toBeLessThanOrEqual(390);
+      await q.locator('summary').click();
+    }
+  }
+  const counted = page.waitForRequest((r) => r.url().endsWith('/api/approvals'));
+  await page.evaluate(() => window.dispatchEvent(new Event('pb:counts')));
+  await counted;
+  expect(errors).toEqual([]);
+});

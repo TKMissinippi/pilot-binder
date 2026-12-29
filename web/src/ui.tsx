@@ -128,9 +128,20 @@ export function HowWorkedOut({ steps, text }: { steps?: string[]; text?: string 
 }
 
 /** How-to text folded behind a small "?" beside a title or heading, so the page itself stays labels only. */
+/** Slides an opened help text sideways so all of it is on the screen, however near the edge its "?" is. */
+function keepOnScreen(e: { currentTarget: HTMLDetailsElement }) {
+  const pop = e.currentTarget.querySelector<HTMLElement>('.help-pop');
+  if (!pop || !e.currentTarget.open) return;
+  pop.style.translate = '';
+  const r = pop.getBoundingClientRect();
+  const zoom = r.width / pop.offsetWidth || 1; // a big monitor shows the whole page larger (styles.css)
+  const over = Math.max(0, r.right - (document.documentElement.clientWidth - 12));
+  const by = over > 0 ? -Math.min(over, Math.max(0, r.left - 12)) : Math.max(0, 12 - r.left);
+  if (by) pop.style.translate = `${by / zoom}px 0`;
+}
 export function Help({ children, label = 'Help' }: { children: ReactNode; label?: string }) {
   return (
-    <details className="help-q">
+    <details className="help-q" onToggle={keepOnScreen}>
       <summary aria-label={label} title={label}>?</summary>
       <div className="help-pop small">{children}</div>
     </details>

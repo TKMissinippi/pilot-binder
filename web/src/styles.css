@@ -590,6 +590,8 @@ details.fold > summary .btn { white-space: nowrap; }
 .help-q[open] > summary { background: #ECEEFA; border-color: #84ADFF; color: #1A2675; }
 .help-q .help-pop { position: absolute; z-index: 40; top: 26px; left: -8px; width: min(360px, 80vw); background: var(--card); border: 1px solid var(--line);
   border-radius: 8px; box-shadow: 0 8px 24px rgba(16,24,40,.14); padding: 10px 12px; color: var(--ink); white-space: normal; text-transform: none; letter-spacing: normal; }
+/* A card that scrolls sideways on a phone would cut the help text off. */
+.card:has(.help-q[open]) { overflow: visible; }
 .health-ok > summary { cursor: pointer; list-style: none; }
 .health-ok > summary::-webkit-details-marker { display: none; }
 @media (pointer: coarse) { .hide-touch { display: none !important; } }

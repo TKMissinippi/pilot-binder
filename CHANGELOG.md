@@ -5,6 +5,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 ## Unreleased
 
 - **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
+- **Help texts ("?") stay on the screen:** near the right edge, on a phone above all, part of the text was cut off.
+- **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
 
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
