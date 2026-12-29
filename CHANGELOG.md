@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
+  - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
+  - **Lists line up in columns:** who it is for, when it is due, how many signed. Late documents come first. Memos and manuals are shelved by type, with a Read button on each line.
+  - **A document's page** shows who has signed, late people first, beside its settings and revisions. Archive now asks first.
+  - **One person's history** says "Opened pages 1 to 4, 3 min" instead of a line for every page. Each page and time is still there, one tap away.
+  - **Adding a document is two steps:** the document, then who reads it and by when. Memos have Bold, Heading and Bullets buttons. The title and type can now be changed later.
+  - **Reading and signing** (office and phone): the page slides in as you turn it, the sign button appears once every page has been seen, and Next goes back to a page you passed over.
+  - **Fixed:** the audit PDF left "For" blank on a document sent to departments.
+
 - **Online courses and AeroStudies training, rebuilt (Taiyo, 28 December).**
   - **Online courses** has three pages: *Assigned*, grouped into late, due within 14 days and due later, with one press to remind; *Finished*, which says whether each certificate is in the binder or waiting for approval; and *Courses*. Press a pilot to change the deadline or reminders, or to withdraw the course.
   - **Assign a course** fits on one screen: pilots on the left, grouped by who is due, deadline and reminders on the right.
