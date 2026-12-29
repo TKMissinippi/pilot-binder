@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Dashboard, Notifications and Reminders laid out again (Taiyo, 28 December).**
+  - **Dashboard:** what runs out is listed under its date, or under each person, with one button to book the training. "Essential only" leaves out the rest. Press a count to see what is behind it, and again to go back. The bars show how much of each week is essential. Down the side: what is waiting for you, how many pilots are ready to fly today, and the binders with the most left to do.
+  - **To do is for everyone who approves,** not admins only: the chief pilot and training captains see their own numbers.
+  - **Fixed:** with a short look ahead, "Due in 31 to 90 days" showed a count and an empty list. Medicals, passports and licences no longer offer to book training. On a phone the lists no longer run off the side.
+  - **Notifications:** one list with a heading for each day. An expiry reminder now opens the item it is about, and shows the days left as of today. "Mark all read" marks the open tab only. A problem PTR reports to admins (a failed nightly check, for example) is in the Inbox and counted in the menu.
+  - **Reminders (Admin tools):** the daily time and Send now sit together, days before expiry are buttons, and on a phone each reminder is a block with its switch.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
