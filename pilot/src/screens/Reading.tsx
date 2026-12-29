@@ -79,7 +79,7 @@ export function ReadingScreen({ reading }: { reading: MyReading | null }) {
                 {reading.toSign.map((d) => (
                   <li key={d.revisionId}><button className="list-row" onClick={() => navigate(`/read/${d.revisionId}`)}>
                     <Tile i="sign" tone={d.overdue ? 'bad' : 'navy'} />
-                    <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.rev}, {d.seen ? `${d.seen} of ${d.pages} pages read` : pages(d.pages)}</span>
+                    <span className="grow"><span className="row-title">{d.title}</span><span className="row-sub">{d.rev}, {d.seen ? `${d.seen} of ${pages(d.pages)} read` : pages(d.pages)}</span>
                       {d.seen > 0 && <span className="course-bar"><i style={{ width: `${(100 * d.seen) / d.pages}%` }} /></span>}</span>
                     <span className={`badge t-${d.overdue ? 'bad' : d.daysLeft <= 7 ? 'warn' : 'grey'}`}>{dueText(d.dueOn)}</span><Chev />
                   </button></li>

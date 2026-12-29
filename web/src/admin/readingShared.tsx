@@ -9,7 +9,7 @@ export type Kind = 'sign' | 'reference';
 export interface Audience { kind: 'everyone' | 'roles' | 'tags' | 'departments'; roles: string[]; tags: number[]; departments?: number[] }
 export interface DeptInfo { id: number; name: string; people: number; jobs: { id: number; name: string }[] }
 export interface MemoText { to: string; from: string; body: string }
-export interface Rev { id: number; rev: string; note: string | null; pages: number; resign: boolean; publishedAt: string | null; filename: string | null; memo: MemoText | null }
+export interface Rev { id: number; rev: string; file: string; note: string | null; pages: number; resign: boolean; publishedAt: string | null; filename: string | null; memo: MemoText | null }
 export interface DocSettings { id: number; title: string; kind: Kind; audience: Audience; dueDays: number; remindBefore: number[]; remindEvery: number | null; tellChief: boolean; notCurrent: boolean; status: 'draft' | 'published' | 'archived'; category: Category | null }
 export interface DocRow extends DocSettings { current: Rev | null; draft: Rev | null; publishedAt: string | null; signed: number; total: number; reading: number; overdue: number; nextDue: string | null; opened: number | null; audienceCount: number | null }
 /** Someone past their due date on a document. */
@@ -32,6 +32,9 @@ export const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).sli
 
 /** The list a document is in: signed ones are Required reading, the rest Memos and manuals. */
 export const home = (k: Kind) => (k === 'reference' ? { to: '/documents', label: 'Memos and manuals' } : { to: '/reading', label: 'Required reading' });
+
+/** A document's own page, under the list it is in, so the menu lights that list. */
+export const docPath = (id: number, k: Kind) => `${home(k).to}/${id}`;
 
 export function useAudienceNames() {
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));

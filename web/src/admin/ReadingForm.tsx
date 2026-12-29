@@ -5,10 +5,10 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import { jobTags, plural } from '../tags';
 import { Loading, flashNext, fmt, todayIso, useAction, useLoad } from '../ui';
-import { CATEGORIES, DocIcon, ROLES, count, home, persons, useAudienceNames, type Audience, type DocDetail, type DocSettings, type MemoText } from './readingShared';
+import { CATEGORIES, DocIcon, ROLES, count, docPath, home, persons, useAudienceNames, type Audience, type DocDetail, type DocSettings, type MemoText } from './readingShared';
 import { remindText } from './ReadingDoc';
 
-type Upload = { file: string; pages: number; filename: string; size: number; existing: { id: number; title: string; rev: string } | null };
+type Upload = { file: string; pages: number; filename: string; size?: number; existing: { id: number; title: string; rev: string } | null };
 const fileSize = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -34,11 +34,17 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
     if (!d) return;
     setS({ title: d.title, kind: requireIt ? 'sign' : d.kind, audience: d.audience, dueDays: d.dueDays, remindBefore: d.remindBefore, remindEvery: d.remindEvery, tellChief: d.tellChief, notCurrent: requireIt ? true : d.notCurrent, category: d.category });
     if (!revision) return;
-    const last = d.current?.rev ?? d.draft?.rev ?? 'Rev 0';
+    // A draft is carried on with as it was left; otherwise the next revision starts from the last one.
+    const m = (d.draft ?? d.current)?.memo;
+    if (m) { setSource('memo'); setMemo({ ...m, from: m.from || me.name }); } else setSource('pdf');
+    if (d.draft) {
+      setRev(d.draft.rev); setNote(d.draft.note ?? ''); setResign(d.draft.resign);
+      if (!m) setFile({ file: d.draft.file, pages: d.draft.pages, filename: d.draft.filename ?? d.title, existing: null });
+      return;
+    }
+    const last = d.current?.rev ?? 'Rev 0';
     const n = /(\d+)\s*$/.exec(last);
     setRev(n ? last.replace(/(\d+)\s*$/, String(Number(n[1]) + 1)) : `${last} (new)`);
-    const m = (d.current ?? d.draft)?.memo;
-    if (m) { setSource('memo'); setMemo({ ...m, from: m.from || me.name }); } else setSource('pdf');
   }, [d, revision, requireIt, me.name]);
   const a = s.audience;
   const nobody = (a.kind === 'roles' && !a.roles.length) || (a.kind === 'tags' && !a.tags.length) || (a.kind === 'departments' && !a.departments?.length);
@@ -57,7 +63,7 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
   }
   // The same PDF already in the library under another document: open that one instead of keeping two.
   const duplicate = file?.existing && file.existing.id !== id ? file.existing : null;
-  const sameAsOut = !!file?.existing && file.existing.id === id && !!revision;
+  const sameAsOut = !!file?.existing && file.existing.id === id && !!revision && !!d?.current && file.file === d.current.file;
   const sign = s.kind === 'sign';
   const n = who?.count ?? 0;
   const ready = !!s.title.trim() && (editing || (!!rev.trim() && (source === 'memo' ? !!memo.body.trim() : !!file && !duplicate && !sameAsOut)));
@@ -73,11 +79,11 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
     });
     if (!r) return;
     flashNext(editing ? 'Saved.' : !publish ? 'Draft saved.' : r.asked ? `Published. ${persons(r.asked)} notified.` : 'Published.');
-    navigate(`/reading/${r.id}`);
+    navigate(docPath(r.id, revision ? d!.kind : s.kind));
   }
 
-  const heading = requireIt ? 'Make it required reading' : editing ? 'Settings' : revision ? 'New revision' : 'Add document';
-  const back = id ? { to: `/reading/${id}`, label: d!.title } : home(s.kind);
+  const heading = requireIt ? 'Make it required reading' : editing ? 'Settings' : revision ? (d!.draft ? 'Edit draft' : 'New revision') : 'Add document';
+  const back = id ? { to: docPath(id, d!.kind), label: d!.title } : home(s.kind);
   const drafts = <button className="btn" disabled={save.busy || !ready || (nobody && !revision)} onClick={() => void submit(false)}>Save draft</button>;
   const error = save.err && <div className="flash err">{save.err}</div>;
 
@@ -105,7 +111,7 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
                 <>
                   <label className={`dl-drop${up.busy ? ' busy' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
                     <input type="file" className="sr" accept="application/pdf,.pdf" onChange={(e) => void pick(e.target.files?.[0])} />
-                    {up.busy ? <span>Checking the file…</span> : file ? <span className="grow"><b>{file.filename}</b><span className="small muted">{count(file.pages, 'page')} · {fileSize(file.size)}</span></span> : <span className="grow"><b>Drop a PDF here</b><span className="small muted">Up to 40 MB</span></span>}
+                    {up.busy ? <span>Checking the file…</span> : file ? <span className="grow"><b>{file.filename}</b><span className="small muted">{count(file.pages, 'page')}{file.size ? ` · ${fileSize(file.size)}` : ''}</span></span> : <span className="grow"><b>Drop a PDF here</b><span className="small muted">Up to 40 MB</span></span>}
                     <span className="btn small">{file ? 'Replace' : 'Choose file'}</span>
                   </label>
                   {up.err && <div className="flash err">{up.err}</div>}
@@ -119,7 +125,7 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
                 <label className="field dl-rev"><span>Revision</span><input value={rev} onChange={(e) => setRev(e.target.value)} /></label>
               </div>
               {source === 'memo' && <MemoEditor title={revision ? d!.title : s.title} rev={rev} memo={memo} onChange={setMemo} />}
-              {revision && <label className="field"><span>What changed</span><textarea value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 64 }} /></label>}
+              {revision && d?.current && <label className="field"><span>What changed</span><textarea value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 64 }} /></label>}
               {revision && d?.kind === 'sign' && d.current && (
                 <div className="dl-pair" role="group" aria-label="Signatures">
                   <Choice on={resign} onClick={() => setResign(true)} title="Everyone signs again" />
@@ -154,7 +160,7 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
               <Line label="Due">
                 <div className="chips">
                   {[7, 14, 30].map((x) => <button key={x} className={`chip ${s.dueDays === x ? 'on' : ''}`} aria-pressed={s.dueDays === x} onClick={() => setS({ ...s, dueDays: x })}>{x} days</button>)}
-                  <label className="dl-days"><input className="inline-input" type="number" min={1} max={365} value={s.dueDays} onChange={(e) => setS({ ...s, dueDays: Math.min(365, Math.max(1, Number(e.target.value) || 1)) })} aria-label="Days to read it" /> days after it is sent</label>
+                  <label className="dl-days"><DaysInput value={s.dueDays} onChange={(dueDays) => setS({ ...s, dueDays })} /> days after it is sent</label>
                 </div>
               </Line>
               <Line label="Reminders">
@@ -191,6 +197,13 @@ export function ReadingForm({ me, id, revision }: { me: Me; id?: number; revisio
 }
 
 const dueDate = (days: number) => { const t = new Date(`${todayIso()}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + days); return fmt(t.toISOString().slice(0, 10)); };
+
+/** Days typed freely: emptied while typing, it goes back to the last good number on leaving. */
+function DaysInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  return <input className="inline-input" type="number" inputMode="numeric" min={1} max={365} value={text ?? value} aria-label="Days to read it" onBlur={() => setText(null)}
+    onChange={(e) => { setText(e.target.value); const n = Math.round(Number(e.target.value)); if (n >= 1) onChange(Math.min(365, n)); }} />;
+}
 
 function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="dl-line"><span className="dl-label">{label}</span><div className="dl-line-body">{children}</div></div>;
