@@ -215,7 +215,7 @@ details.adm-fold > summary { cursor: pointer; padding: 14px 20px; font-size: 14p
 .adm-line > input[type=checkbox]:not(.switch) { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
 .adm-check > i { font-style: normal; font-weight: 600; }
 .adm-tags { table-layout: fixed; } .adm-tags td:nth-child(2) { width: 118px; } .adm-tags td:nth-child(3) { width: 84px; } .adm-tags td:nth-child(4) { width: 104px; white-space: nowrap; }
-.set-panel:has(.adm-lines) { max-width: none; }
+.set-layout .set-panel { max-width: none; }
 .adm-bar .adm-search { flex: 1 1 200px; max-width: 280px; } .adm-bar select { flex: 0 1 auto; max-width: 190px; }
 @media (max-width: 640px) {
   .adm-tool { grid-template-columns: 32px minmax(0, 1fr) 16px; gap: 0 12px; } .adm-tool .pic, .adm-tool .adm-go { grid-row: 1 / span 2; } .adm-tool .adm-go { grid-column: 3; } .adm-tool .state { grid-column: 2; grid-row: 2; text-align: left; } .adm-tool .state:empty { display: none; }
@@ -227,5 +227,5 @@ details.adm-fold > summary { cursor: pointer; padding: 14px 20px; font-size: 14p
   .adm-state .grow { flex: 1 1 200px; } .adm-state .progress { flex: 1 1 100%; }
   .adm-dept .adm-head { flex-wrap: nowrap; } .adm-dept .adm-head .row { flex-wrap: nowrap; }
 }
-.adm-boxes input[type=checkbox] { accent-color: var(--accent); }
+:is(.adm-boxes, .adm-check) input[type=checkbox] { accent-color: var(--accent); }
 .adm-raw { margin-top: 6px; } .adm-raw > summary { cursor: pointer; color: var(--link); font-size: 12px; width: fit-content; }
