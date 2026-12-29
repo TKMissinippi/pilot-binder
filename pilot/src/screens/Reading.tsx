@@ -61,7 +61,7 @@ export function MemoBoard({ memos }: { memos: NonNullable<MyReading['memos']> })
   );
 }
 
-/** The "Documents to read" list, on the Status screen and at the top of the Library. */
+/** The "Documents to read" list, on the Status screen and at the top of Memos and manuals. */
 export function ToRead({ list, title = 'Documents to read' }: { list: MyReading['toSign']; title?: string }) {
   if (!list.length) return null;
   return (
@@ -92,7 +92,7 @@ export function ReadingScreen({ reading }: { reading: MyReading | null }) {
   const docs = dept.shown;
   return (
     <div className="screen">
-      <Header title="Library" />
+      <Header title="Memos and manuals" back={() => navigate('/me')} />
       {!reading ? <div className="loading"><span className="spinner" /> Loading…</div> : (
         <>
           {reading.toSign.length ? <ToRead list={reading.toSign} title="To read and sign" /> : <div className="flash ok">Nothing to sign. You are up to date.</div>}

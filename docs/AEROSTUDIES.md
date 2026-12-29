@@ -311,7 +311,7 @@ The beta is made-up pilots, so use one short course and one person who already h
 4. Match the short course to a training item, and under **People** match your own AeroStudies account to a demo
    pilot (or give a demo pilot your e-mail).
 5. Assign the course to that pilot on **Online courses** (or press **Start the course** as that pilot in the phone app), finish the
-   course in Ascent, then press **Sync now**: the certificate is in the **Approval queue**, marked
+   course in Ascent, then press **Sync now**: the certificate is in the **Approvals**, marked
    "from AeroStudies".
 6. When done: **Disconnect AeroStudies**, and in Ascent revoke the client.
 

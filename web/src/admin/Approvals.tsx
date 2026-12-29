@@ -98,7 +98,7 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
 
   return (
     <>
-      {!pilotId && <h1>Approval queue</h1>}
+      {!pilotId && <h1>Approvals</h1>}
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
       {profile.length > 0 && (

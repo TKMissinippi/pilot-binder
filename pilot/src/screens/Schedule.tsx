@@ -15,7 +15,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const monthName = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const short = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)} ${Number(d.slice(8, 10))}`;
-const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#121A24' : '#fff'; };
+const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#14182B' : '#fff'; };
 const daysOf = (m: string) => { const n = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`); };
 
 /** This person's days in words: runs of the same code, days off left out. */
@@ -38,8 +38,8 @@ export function ScheduleScreen() {
   const wrap = useRef<HTMLDivElement>(null);
   // Opens on today when the month has it.
   useEffect(() => { wrap.current?.querySelector('th.today')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [data?.month]);
-  const back = () => (history.length > 1 ? history.back() : navigate('/'));
-  if (!data) return <div className="screen"><Header title="Schedule" back={back} /><Loading error={error ? errText(error) : null} onRetry={reload} /></div>;
+  const back = () => (history.length > 1 ? history.back() : navigate('/me'));
+  if (!data) return <div className="screen"><Header title="Crew schedule" back={back} /><Loading error={error ? errText(error) : null} onRetry={reload} /></div>;
   const days = daysOf(data.month);
   const code = new Map(data.codes.map((c) => [c.code, c]));
   const at = new Map(data.days.map((d) => [`${d.personId}|${d.day}`, d.code]));
@@ -47,7 +47,7 @@ export function ScheduleScreen() {
   const runs = myRuns(data);
   return (
     <div className="screen sched" data-testid="schedule">
-      <Header title="Schedule" back={back} />
+      <Header title="Crew schedule" back={back} />
       <div className="sched-month">
         <button className="icon-btn" aria-label="Month before" disabled={i <= 0} onClick={() => setMonth(data.months[i - 1])}>‹</button>
         <b>{monthName(data.month)}</b>
@@ -59,7 +59,7 @@ export function ScheduleScreen() {
             <section className="card" data-testid="schedule-mine">
               <b>Your days</b>
               {runs.map((r) => (
-                <div key={r.from} className="sched-run"><span className="sched-code" style={{ background: code.get(r.code)?.color ?? '#EEF0F3', color: inkOn(code.get(r.code)?.color ?? null) }}>{r.code}</span>{short(r.from)}{r.to !== r.from ? ` to ${short(r.to)}` : ''}</div>
+                <div key={r.from} className="sched-run"><span className="sched-code" style={{ background: code.get(r.code)?.color ?? '#EFF0F6', color: inkOn(code.get(r.code)?.color ?? null) }}>{r.code}</span>{short(r.from)}{r.to !== r.from ? ` to ${short(r.to)}` : ''}</div>
               ))}
             </section>
           )}
@@ -79,7 +79,7 @@ export function ScheduleScreen() {
               </tbody>
             </table>
           </div>
-          <div className="sched-key">{data.codes.filter((c) => c.label).map((c) => <span key={c.code}><span className="sched-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span>{c.label}</span>)}</div>
+          <div className="sched-key">{data.codes.filter((c) => c.label).map((c) => <span key={c.code}><span className="sched-code" style={{ background: c.color ?? '#EFF0F6', color: inkOn(c.color) }}>{c.code}</span>{c.label}</span>)}</div>
         </>
       )}
     </div>

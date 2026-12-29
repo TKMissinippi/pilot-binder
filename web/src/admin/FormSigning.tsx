@@ -151,7 +151,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
           );
         })}
         {last && (
-          <div className="card" style={{ padding: 14, background: '#F8F9FB' }} role="region" aria-label="What gets filed">
+          <div className="card" style={{ padding: 14, background: '#F8F9FC' }} role="region" aria-label="What gets filed">
             <b className="small">What gets filed when {sub.outside ? 'they sign' : 'you sign'}</b>
             <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               <li>Pilot: {sub.pilot}</li>

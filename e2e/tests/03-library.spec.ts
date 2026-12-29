@@ -11,7 +11,7 @@ test('quick filters, search, more filters, chips and the address bar', async ({ 
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const all = await api.get<any[]>('/pilots');
   await page.goto('/library');
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Binders' })).toBeVisible();
   await expect(page.locator('.pilot-row')).toHaveCount(all.length);
 
   // Can't fly = an essential item expired or not done, or required reading overdue (as on Crew currency).
@@ -166,7 +166,7 @@ test("the pilot page says why they can't fly, and keeps one pilot's approvals, s
   const queue = (await api.get<any[]>('/approvals')).filter((r) => r.pilot_id === grounded.id);
   if (queue.length) await expect(page.getByText(queue[0].item).first()).toBeVisible();
   else await expect(page.getByText('Nothing to approve')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Approval queue' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Approvals', exact: true })).toHaveCount(0);
 
   // Sign-in and access: their account, here.
   await tabs.getByRole('tab', { name: 'Sign-in and access' }).click();

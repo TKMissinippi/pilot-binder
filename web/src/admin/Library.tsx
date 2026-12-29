@@ -145,16 +145,17 @@ export function Library({ me }: { me: Me }) {
   return (
     <>
       <div className="row between">
-        <h1>Library</h1>
+        <h1>Binders</h1>
         {me.can.onboard && view === 'pilots' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard staff</button>}
       </div>
-      <div className="chips no-print" role="group" aria-label="Library view" style={{ margin: '8px 0' }}>
-        <button className={`chip ${view === 'pilots' ? 'on' : ''}`} aria-pressed={view === 'pilots'} onClick={() => setView('pilots')}>Staff</button>
-        <button className={`chip ${view === 'items' ? 'on' : ''}`} aria-pressed={view === 'items'} onClick={() => setView('items')}>Check items</button>
+      <div className="tabs no-print" role="group" aria-label="Binders view">
+        <button className={view === 'pilots' ? 'on' : ''} aria-pressed={view === 'pilots'} onClick={() => setView('pilots')}>Staff</button>
+        <button className={view === 'items' ? 'on' : ''} aria-pressed={view === 'items'} onClick={() => setView('items')}>Check items</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {view === 'items' ? <ItemCheck /> : <>
 
+      <div className="binders">
       <section className="card filterbar">
         <div className="row">
           <label className="field grow" style={{ minWidth: 200 }}><span className="sr">Search</span>
@@ -220,7 +221,7 @@ export function Library({ me }: { me: Me }) {
             <button className="btn link small" onClick={() => setF({ ...EMPTY, sort: f.sort })}>Clear all</button>
             {saving == null ? <button className="btn link small" onClick={() => setSaving('')}>Save this view</button> : (
               <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); saveView(); }}>
-                <input autoFocus placeholder="Name, e.g. BE20 due soon" value={saving} onChange={(e) => setSaving(e.target.value)} style={{ minHeight: 36, padding: '0 10px', border: '1px solid #C9CFD8', borderRadius: 8 }} />
+                <input autoFocus placeholder="Name, e.g. BE20 due soon" value={saving} onChange={(e) => setSaving(e.target.value)} style={{ minHeight: 36, padding: '0 10px', border: '1px solid #CBCFDC', borderRadius: 8 }} />
                 <button className="btn small primary">Save</button><button type="button" className="btn small" onClick={() => setSaving(null)}>Cancel</button>
               </form>
             )}
@@ -228,6 +229,7 @@ export function Library({ me }: { me: Me }) {
         )}
       </section>
 
+      <div className="col binders-list">
       {docQ.trim().length >= 2 && <DocSearch q={docQ.trim()} onClear={() => setDocQ('')} />}
 
       <section className="card" style={{ padding: '8px 16px' }}>
@@ -248,6 +250,8 @@ export function Library({ me }: { me: Me }) {
           </>
         )}
       </section>
+      </div>
+      </div>
       {ticked.length > 0 && (
         <div className="bulk-bar" role="region" aria-label="Ticked staff">
           <b>{ticked.length} {ticked.length === 1 ? 'person' : 'people'} ticked</b>

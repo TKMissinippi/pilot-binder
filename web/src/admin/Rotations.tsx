@@ -52,13 +52,13 @@ export function Rotations() {
     if (!data.sheet) d.reload();
   }
   function done(msg: string | null) { setFlash(msg); setEditing(false); setOpen(null); setModal(null); setPersonOpen(null); setDayOpen(null); d.reload(); }
-  if (!data) return <><h1>Rotations</h1><Loading error={d.error} /></>;
+  if (!data) return <><h1>Crew schedule</h1><Loading error={d.error} /></>;
   const m = data.month;
 
   return (
     <>
       <div className="row between">
-        <div className="row" style={{ gap: 8 }}><h1>Rotations</h1><Help label="About rotations">
+        <div className="row" style={{ gap: 8 }}><h1>Crew schedule</h1><Help label="About the crew schedule">
           Import each month's pilots' schedule. Every rotation of the people you fly in (Crew travel) needs a flight in that lands in {data.settings.airport} by {clock(data.settings.arriveBy)} the day before it starts at 00:00, and a flight home after its last day. Tap one to see suggested flights and note what you booked. Anything not booked shows as Needs booking, here and on the dashboard. Rest check looks at the days off around each rotation: {data.settings.rest.medevac.days} for medevac, {data.settings.rest.sked.days} for sked and charter.
         </Help></div>
         {/* While the schedule is being changed, only the editor's own buttons show: nothing else can drop the changes. */}
@@ -173,7 +173,7 @@ export function Rotations() {
 
 function CodeChips({ codes, all }: { codes: string[]; all: Code[] }) {
   const main = codes.filter((c) => all.find((x) => x.code === c)?.kind !== 'extends');
-  return <span className="rot-codes">{(main.length ? main : codes).map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EEF0F3', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
+  return <span className="rot-codes">{(main.length ? main : codes).map((c) => { const k = all.find((x) => x.code === c); return <span key={c} className="rot-code" style={{ background: k?.color ?? '#EFF0F6', color: inkOn(k?.color ?? null) }}>{c}</span>; })}</span>;
 }
 
 /** What the rest check found in the month, person by person: each problem is one line (what, and the fix) with a
@@ -300,7 +300,7 @@ function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
       </table>
       <div className="rot-print-key">
         {codeGroups(data.settings.codes).map((g) => (
-          <span key={g.title}><b>{g.title}:</b> {g.codes.map((c) => <span key={c.code} className="kc"><i style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</i> {c.label}</span>)}</span>
+          <span key={g.title}><b>{g.title}:</b> {g.codes.map((c) => <span key={c.code} className="kc"><i style={{ background: c.color ?? '#EFF0F6', color: inkOn(c.color) }}>{c.code}</i> {c.label}</span>)}</span>
         ))}
         <span><b>Marks:</b> <span className="kc"><i className="prot">&nbsp;&nbsp;&nbsp;</i> Protected day off</span> <span className="kc"><i className="tv missing">✈</i> Flight to book</span> <span className="kc"><i className="tv booked">✈</i> Booked</span> <span className="kc"><i className="tv not_needed">No flight</i> Flight not needed</span> <span className="kc"><i className="tv late">✈</i> Check</span></span>
       </div>
@@ -394,7 +394,7 @@ function Grid({ data, focus, onPerson, onDay, onTask }: { data: Data; focus: { p
       <summary className="small" data-testid="rot-key-open">Legend: what the codes and marks mean</summary>
       <div className="rot-key small" data-testid="rot-key">
         {codeGroups(data.settings.codes).map((g) => (
-          <div key={g.title} className="rot-key-row"><b>{g.title}</b>{g.codes.map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}</div>
+          <div key={g.title} className="rot-key-row"><b>{g.title}</b>{g.codes.map((c) => <span key={c.code}><span className="rot-code" style={{ background: c.color ?? '#EFF0F6', color: inkOn(c.color) }}>{c.code}</span> {c.label}</span>)}</div>
         ))}
         <div className="rot-key-row"><b>Marks</b>
           <span><span className="rot-code rot-prot">&nbsp;&nbsp;&nbsp;</span> Protected day off ({data.settings.rest.medevac.days} around a medevac rotation, {data.settings.rest.sked.days} around sked)</span>
@@ -732,7 +732,7 @@ function DayForm({ data, person, day, code, onClose, onSaved }: { data: Data; pe
   };
   const chip = (c: Code): ReactNode => (
     <button key={c.code} className={`chip ${c.code === code ? 'on' : ''}`} disabled={busy} onClick={() => set(c.code)} title={c.label} aria-label={c.label ? `${c.code}: ${c.label}` : c.code}>
-      <span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span>{c.label && <span className="small">{c.label}</span>}
+      <span className="rot-code" style={{ background: c.color ?? '#EFF0F6', color: inkOn(c.color) }}>{c.code}</span>{c.label && <span className="small">{c.label}</span>}
     </button>
   );
   const pr = data.rest.protected.find((x) => x.personId === person.id && x.day === day);

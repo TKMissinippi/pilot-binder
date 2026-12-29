@@ -367,7 +367,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
             <button type="button" className={`chip ${result === 'pass' ? 'on' : ''}`} aria-checked={result === 'pass'} role="radio" onClick={() => setResult('pass')}>Pass</button>
             <button type="button" className={`chip ${result === 'fail' ? 'on' : ''}`} aria-checked={result === 'fail'} role="radio" onClick={() => setResult('fail')}>Not passed</button>
           </div>}
-          <div className="card" style={{ padding: 14, background: '#F8F9FB' }} role="region" aria-label="What gets filed">
+          <div className="card" style={{ padding: 14, background: '#F8F9FC' }} role="region" aria-label="What gets filed">
             <b className="small">{multi ? 'What gets filed when the last step is signed' : 'What gets filed when you sign'}</b>
             <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               <li>Pilot: {b.data.name}</li>
@@ -534,7 +534,7 @@ export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<S
       if (!r.width || `${r.width}x${r.height}` === size) return;
       size = `${r.width}x${r.height}`;
       el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
+      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
       down = false; drawn.current = false;
       if (last.current) paint(last.current);
     };

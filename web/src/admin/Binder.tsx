@@ -60,7 +60,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
 
   return (
     <>
-      <button className="btn link" onClick={() => navigate('/library')}>‹ Back to library</button>
+      <button className="btn link" onClick={() => navigate('/library')}>‹ Binders</button>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       <section className="card">
         <div className="row between" style={{ alignItems: 'flex-start' }}>
@@ -71,7 +71,7 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
               <span data-testid="fly-state">{!active ? null : reasons.length ? <span className="badge b-expired">Can't fly</span> : soon ? <span className="badge b-due30">Ready</span> : <span className="badge b-current">Ready</span>}</span>
             </div>
             <div className="small muted">{positions.join(' and ') || 'No position yet'} · {p.licenceType}{p.status === 'offboarded' ? ` · Offboarded ${fmt(p.offboardedAt)}` : p.onboardedAt ? ` · since ${monthYear(p.onboardedAt)}` : ''}</div>
-            {given.length > 0 && <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}</div>}
+            {given.length > 0 && <div className="chips">{given.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#969CB3' }} />{t.name}</span>)}</div>}
             {p.progress.total > 0 && <div style={{ maxWidth: 420, marginTop: 4 }} data-testid="binder-progress"><ProgressBar p={p.progress} /></div>}
           </div>
         </div>
@@ -119,8 +119,8 @@ export function BinderPage({ me, pilotId }: { me: Me; pilotId: number }) {
       {p.status === 'offboarded' && <div><span className="badge b-on_file">Archived · read only</span></div>}
 
       <div className="row between">
-      <div className="chips" role="tablist" aria-label="Pilot page">
-        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+      <div className="tabs" role="tablist" aria-label="Pilot page">
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'binder' && p.canSeeDocuments && (
         <div className="seg" role="group" aria-label="How to show the binder">
@@ -204,7 +204,7 @@ function Sections({ b, canEnter, onRecord, onHistory, onNa }: { b: Binder; canEn
           const due = s.items.filter((i) => i.assignment === 'active' && i.status === 'due30').length;
           return (
             <button key={s.key} onClick={() => setSel(s.key)} aria-current={s.key === cur.key ? 'true' : undefined}
-              style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8, alignItems: 'center', minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, textAlign: 'left', cursor: 'pointer', fontSize: 13, background: s.key === cur.key ? '#E6EEFB' : 'transparent', fontWeight: s.key === cur.key ? 600 : 400, color: 'var(--ink)' }}>
+              style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8, alignItems: 'center', minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, textAlign: 'left', cursor: 'pointer', fontSize: 13, background: s.key === cur.key ? '#ECEEFA' : 'transparent', fontWeight: s.key === cur.key ? 600 : 400, color: 'var(--ink)' }}>
               <span>{s.label}</span>
               {pr ? (
                 <span className={`sec-count ${full ? 'full' : ''}`} data-testid={`sec-count-${s.key}`} title={`${pr.done} of ${pr.total} on file${pr.waiting ? `, ${pr.waiting} waiting for approval` : ''}`}>
@@ -343,7 +343,7 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
         onUnavailable={(why) => { setScanning(false); setScanMsg(`${why.replace(/ Use "Choose photos" instead\.| You can allow it.*$/, '')} Choose a file instead.`.trim()); }} /></Suspense>}
       <label className="field"><span>{replaces ? 'What was wrong' : 'Note'}</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={replaces ? 'e.g. Wrong completion date typed in' : undefined} /></label>
       {calc && (
-        <div className="card" style={{ padding: 14, background: '#F8F9FB' }}>
+        <div className="card" style={{ padding: 14, background: '#F8F9FC' }}>
           <b className="small">New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b>
           {calc.steps.some((x) => x.includes('TPM 2.8.4')) && <div className="small warn-text" role="alert">The last one ran out 24 months or more ago, so the manual (TPM 2.8.4) calls for the initial course. Check this is the initial training.</div>}
           <HowWorkedOut steps={calc.steps} />
@@ -557,7 +557,7 @@ function Profile({ pilotId, admin }: { pilotId: number; admin: boolean }) {
     <section className="card col">
       <Flash msg={msg} onClose={() => setMsg(null)} />
       {err && <div className="flash err">{err}</div>}
-      {p.data.pendingFields?.length > 0 && <div className="small">Waiting for approval: {p.data.pendingFields.map(fieldLabel).join(', ')} (see Approval queue).</div>}
+      {p.data.pendingFields?.length > 0 && <div className="small">Waiting for approval: {p.data.pendingFields.map(fieldLabel).join(', ')} (see Approvals).</div>}
       <div className="split">
         {PROFILE_FIELDS.map(([k, label, type]) => (
           <label key={k} className="field"><span>{label}</span>

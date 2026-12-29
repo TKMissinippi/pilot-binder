@@ -1,0 +1,70 @@
+/* Small touches, shared by the office app and the phone app. Everything that can be pressed answers the press: it sinks
+   a little and lights up under the finger or pointer, then eases back. Screens, menus and dialogs arrive instead of
+   blinking in. Nothing here carries information, and all of it is off for people who ask their device for less motion. */
+:root {
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.3, 1.6, .5, 1);
+  --lift-1: 0 1px 2px rgba(16, 16, 72, .06);
+  --lift-2: 0 1px 2px rgba(16, 16, 72, .05), 0 4px 14px rgba(16, 16, 72, .04);
+}
+button, a, summary, [role=button], input[type=checkbox] { -webkit-tap-highlight-color: transparent; }
+
+/* What a press lights up: --px and --py are where it was pressed (touch.ts). */
+:where(.btn, .chip, .kpi, .tool-row, .portal-row, .set-nav button, .nav button, .tabs button, .tabs a, .seg button, .list-row, .icon-btn, .sent-tile, .dl-tile) { position: relative; }
+:where(.btn, .chip, .kpi, .tool-row, .set-nav button, .nav button, .tabs button, .tabs a, .seg button, .list-row, .icon-btn, .sent-tile, .dl-tile):not(:disabled)::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .5s ease-out;
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 50%), currentColor 0, transparent 85%);
+}
+:where(.btn, .chip, .kpi, .tool-row, .set-nav button, .nav button, .tabs button, .tabs a, .seg button, .list-row, .icon-btn, .sent-tile, .dl-tile):not(:disabled):active::after { opacity: .2; transition-duration: 0s; }
+:where(.btn.link)::after { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .chip, .icon-btn, .kpi b, .sent-tile, .dl-tile, .hz-bar i, .nav button, .avatar { transition: transform .32s var(--spring), background-color .15s, border-color .15s, box-shadow .2s, color .15s, filter .15s; }
+  .btn:not(:disabled):not(.link):active, .chip:not(:disabled):active, .sent-tile:active, .dl-tile:active { transform: scale(.96); transition-duration: .06s, .15s, .15s, .06s, .15s, .15s; }
+  .btn.block:not(:disabled):active, .btn.big:not(:disabled):active { transform: scale(.985); }
+  .icon-btn:active { transform: scale(.86); transition-duration: .06s; }
+  .btn.link:not(:disabled):active { opacity: .6; }
+  .kpi:active b { transform: scale(.92); transition-duration: .06s; }
+  .nav button:not(.menu-btn):active { transform: scale(.98); transition-duration: .06s; }
+  .hz-bar:not(:disabled):active i { transform: scaleX(.86); transition-duration: .06s; }
+
+  /* Arrows lean toward where they lead. */
+  .chev { transition: transform .22s var(--ease), color .15s; }
+  :is(.tool-row, .list-row, .set-nav button):hover .chev { transform: translateX(3px); color: var(--accent); }
+  .pilot-row, .dl-row, .tool-row, .list-row, table.list tr.click td { transition: background-color .15s; }
+  .pilot-row:hover .avatar { transform: scale(1.06); }
+
+  /* The line under a tab draws itself; a ticked box and a filled bar settle in. */
+  .tabs button.on::before { content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--accent); animation: tc-draw .28s var(--ease); }
+  .tabs a.on .tab-icon svg { animation: tc-pop .36s var(--spring); }
+  .nav button.on .nav-icon { animation: tc-pop .36s var(--spring); }
+  input[type=checkbox]:not(.switch):checked { animation: tc-pop .26s var(--spring); }
+  .hz-bar i { transform-origin: bottom; animation: tc-grow-y .5s var(--ease) backwards; }
+  .hz-bar:nth-child(2n) i { animation-delay: .03s; } .hz-bar:nth-child(3n) i { animation-delay: .06s; }
+  .progress-bar i, .ring-fill { transform-origin: left; animation: tc-grow-x .6s var(--ease) backwards; }
+  .count, .tab-badge { animation: tc-pop .3s var(--spring); }
+
+  /* Arrivals. */
+  .main > :not(.modal-back, .btn), .screen > :not(.top, .modal-back) { animation: tc-rise .26s var(--ease) backwards; }
+  .find-hits, .nav.open .nav-items { animation: tc-rise .18s var(--ease); }
+  .modal-back, .sheet-back { animation: tc-fade .16s ease-out; }
+  .modal, .sheet { animation: tc-arrive .24s var(--ease); }
+  .more-menu .menu { animation: tc-menu .16s var(--ease); transform-origin: top right; }
+  .flash { animation: tc-rise .24s var(--ease); }
+
+  input:not([type=checkbox], [type=radio]), select, textarea { transition: border-color .15s, box-shadow .15s, background-color .15s; }
+}
+@keyframes tc-draw { from { transform: scaleX(.2); opacity: 0; } }
+@keyframes tc-pop { from { transform: scale(.7); } }
+@keyframes tc-grow-y { from { transform: scaleY(0); } }
+@keyframes tc-grow-x { from { transform: scaleX(0); } }
+@keyframes tc-rise { from { opacity: 0; transform: translateY(7px); } }
+@keyframes tc-fade { from { opacity: 0; } }
+@keyframes tc-arrive { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+@keyframes tc-menu { from { opacity: 0; transform: scale(.95) translateY(-4px); } }
+
+/* While PTR is fetching or saving, a light runs along the orange line at the top (touch.ts sets data-busy). */
+html[data-busy]::before { content: ''; position: fixed; z-index: 60; top: 0; left: 0; width: 100%; height: 4px; pointer-events: none; background: linear-gradient(90deg, transparent, #FFD9C9, transparent) no-repeat 0 0 / 35% 100%; background-color: var(--flame); animation: tc-run 1s linear infinite; }
+@keyframes tc-run { from { background-position: -55% 0; } to { background-position: 155% 0; } }
+@media (prefers-reduced-motion: reduce) { html[data-busy]::before { animation: none; background-image: none; } }
+@media print { html[data-busy]::before { display: none; } }

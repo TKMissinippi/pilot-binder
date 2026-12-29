@@ -18,7 +18,7 @@ runs on Missinippi's own server (INSTALL.md).
 
 ## Onboarding real people with real invite emails
 
-Off unless these are set on the service's Environment page. With it on, onboarding a pilot (Library, **Onboard
+Off unless these are set on the service's Environment page. With it on, onboarding a pilot (Binders, **Onboard
 pilot**) or inviting staff (Users) with a real email address sends the real "Your PTR account" email, with
 the link to set a password, exactly as the real install does. The new person sets a password, then signs in to the
 binder and the phone app. The made-up demo accounts (`@demo.local` and other addresses that can't be real) still get

@@ -470,7 +470,7 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   const bq = box ?? q;
 
   const chip = (c: Code) => (
-    <button key={c.code} className={`rot-brush${brush === c.code ? ' on' : ''}`} style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }} title={c.label || c.code}
+    <button key={c.code} className={`rot-brush${brush === c.code ? ' on' : ''}`} style={{ background: c.color ?? '#EFF0F6', color: inkOn(c.color) }} title={c.label || c.code}
       aria-label={c.label ? `${c.code}: ${c.label}` : c.code} aria-pressed={brush === c.code}
       onClick={() => { if (q && brush === undefined) paint(q, c.code); else setBrush(brush === c.code ? undefined : c.code); }}>{c.code}</button>
   );
@@ -617,7 +617,7 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
                   <tr className="rot-group"><th colSpan={days.length + 2}><span>On duty each day</span></th></tr>
                   {cover.map(({ c, n }) => (
                     <tr key={c.code} className="rot-cover">
-                      <th className="rot-name" title={c.label || undefined}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span></th>
+                      <th className="rot-name" title={c.label || undefined}><span className="rot-code" style={{ background: c.color ?? '#EFF0F6', color: inkOn(c.color) }}>{c.code}</span></th>
                       {n.map((v, d) => <td key={d} className={v ? undefined : 'none'}>{v}</td>)}
                       <td className="rot-sum" />
                     </tr>
@@ -717,7 +717,7 @@ function WhoWith({ title, groups, people, codes, self, has, onClose, onSwap, onG
             return (
               <div key={`${g.name}-${id}`} className="rot-who-row" data-testid="rot-who-row">
                 <span className="grow"><b>{people.get(id)!.name}</b> {theirs.length
-                  ? theirs.map((c) => <span key={c} className="rot-code" style={{ background: codes.get(c)?.color ?? '#EEF0F3', color: inkOn(codes.get(c)?.color ?? null), marginLeft: 4 }}>{c}</span>)
+                  ? theirs.map((c) => <span key={c} className="rot-code" style={{ background: codes.get(c)?.color ?? '#EFF0F6', color: inkOn(codes.get(c)?.color ?? null), marginLeft: 4 }}>{c}</span>)
                   : <span className="small muted">free</span>}</span>
                 {theirs.length > 0 && <button className="btn small" onClick={() => onSwap(id)}>Swap</button>}
                 <button className="btn small" onClick={() => onGive(id)}>Give</button>
