@@ -286,9 +286,9 @@ function ToDo({ me, d }: { me: Me; d: Dash }) {
   add(d.pendingForYou, 'record to approve', 'records to approve', '/approvals');
   if (me.role === 'admin') add(Math.max(0, d.counts.pending - d.pendingForYou), 'record for someone else to approve', 'records for someone else to approve', '/approvals');
   add(d.pendingProfile, 'personal detail change to approve', 'personal detail changes to approve', '/approvals');
-  add(d.rotations?.missing, 'rotation flight to book', 'rotation flights to book', '/rotations');
-  add(d.rotations?.late, 'rotation flight to check', 'rotation flights to check', '/rotations');
-  add(d.rotations?.rest, 'rest problem on the crew schedule', 'rest problems on the crew schedule', '/rotations');
+  add(d.rotations?.missing, 'rotation flight to book', 'rotation flights to book', '/rotations?view=flights');
+  add(d.rotations?.late, 'rotation flight to check', 'rotation flights to check', '/rotations?view=flights');
+  add(d.rotations?.rest, 'rest problem on the crew schedule', 'rest problems on the crew schedule', '/rotations?view=rest');
   if (me.role === 'admin') {
     let it = 0;
     if (d.storage?.issues) it++;
