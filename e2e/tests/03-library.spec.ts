@@ -125,7 +125,7 @@ test('search inside documents: a scanned certificate is read on the server and f
   await expect(found).toContainText('No documents contain all of those words.');
   // Settings shows how many documents have been read.
   await go(page, '/settings/storage');
-  await expect(page.getByText(/Text read in \d+ documents?/)).toBeVisible();
+  await expect(page.getByText(/^\d+ read/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

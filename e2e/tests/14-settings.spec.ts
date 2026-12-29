@@ -53,7 +53,7 @@ test('switches and numbers save, out-of-range values are refused, each change is
   await page.goto('/settings/storage');
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Check finished.')).toBeVisible();
-  await expect(page.getByText(/^Storage:/)).toContainText('this server (encrypted) · working');
+  await expect(page.getByTestId('storage-state')).toContainText('This server, encrypted · working');
 
   const log = await api.get<any[]>('/audit?limit=50&action=settings.');
   expect(log.some((e) => (e.detail ?? '').includes('pilotsCanUpload'))).toBe(true);
@@ -65,12 +65,12 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
   // The chain is checked as the page opens.
-  await expect(page.getByText(/nothing altered/)).toBeVisible();
-  await page.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Sign-ins' });
+  await expect(page.getByText(/Nothing altered/)).toBeVisible();
+  await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Sign-ins' }).click();
   // Plain sentences: "Demo Admin signed in."
-  await expect(page.locator('tbody tr').first().locator('td').nth(1)).toContainText(/signed in|sign in|signed out|password|two-step/);
-  await page.getByRole('button', { name: 'Check for changes' }).click();
-  await expect(page.getByText(/nothing altered/)).toBeVisible();
+  await expect(page.locator('.adm-log summary').first()).toContainText(/signed in|sign in|signed out|password|two-step/);
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText(/Nothing altered/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

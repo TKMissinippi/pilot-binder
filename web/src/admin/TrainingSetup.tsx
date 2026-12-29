@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import { Flash, fmtTime, useAction, ROLE_LABEL } from '../ui';
+import { FileButton, Search } from './adminKit';
 
 interface Summary { exportedAt: string; source: string | null; items: number; tags: number; validityRules: number; kinds: number; forms: number; reminders: number; sections: number; essential: number }
 interface Result { added: Record<string, number>; changed: Record<string, number>; switchedOff: Record<string, number>; skipped: string[]; fresh: boolean }
@@ -16,9 +17,8 @@ export function TrainingSetup() {
   const [flash, setFlash] = useState<string | null>(null);
   const act = useAction();
 
-  async function choose(f: File | undefined) {
+  async function choose(f: File) {
     setPreview(null); setFile(null); act.setErr(null);
-    if (!f) return;
     let data: unknown;
     try { data = JSON.parse(await f.text()); } catch { act.setErr('This is not a training setup file from PTR.'); return; }
     const r = await act.run(() => api.post<{ summary: Summary; result: Result }>('/training-setup/preview', data));
@@ -36,25 +36,17 @@ export function TrainingSetup() {
   const nothing = preview && !list(preview.result.added) && !list(preview.result.changed) && !list(preview.result.switchedOff);
 
   return (
-    <div className="col" style={{ gap: 16 }}>
-      <div>
-        <h1>Training setup</h1>
-        <div className="muted small">Setup only. No pilots or records.</div>
-      </div>
+    <>
+      <h1>Training setup</h1>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {act.err && <div className="flash err" role="alert">{act.err}</div>}
-
-      <section className="card col" style={{ gap: 8 }}>
-        <h2>Export</h2>
-        <div><a className="btn primary" href="/api/training-setup/export" download>Export training setup</a></div>
-      </section>
-
-      <section className="card col" style={{ gap: 8 }}>
-        <h2>Import</h2>
-        <div className="small">You'll see the changes before saving.</div>
-        <div><input type="file" accept=".json,application/json" aria-label="Training setup file" disabled={act.busy} onChange={(e) => choose(e.target.files?.[0])} /></div>
+      <section className="card col">
+        <div className="row between">
+          <div><h2>Copy the setup to another PTR</h2><div className="small muted">Items, tags, rules, forms and reminders. No people or records.</div></div>
+          <div className="row" style={{ gap: 8 }}><FileButton label="Training setup file" accept=".json,application/json" disabled={act.busy} onFile={choose}>Import a file</FileButton><a className="btn primary" href="/api/training-setup/export" download>Export training setup</a></div>
+        </div>
         {preview && (
-          <div className="col" style={{ gap: 6 }}>
+          <div className="setup-box col" style={{ gap: 8 }}>
             <div className="small"><b>{file?.name}</b>, exported {fmtTime(preview.summary.exportedAt)}{preview.summary.source ? ` from ${preview.summary.source}` : ''}: {preview.summary.items} licences, certificates and training items ({preview.summary.essential} essential), {preview.summary.tags} tags, {preview.summary.validityRules} company validity rules, {preview.summary.forms} check forms, {preview.summary.reminders} reminders.</div>
             {nothing ? <div className="small">This binder already matches the file. Nothing to import.</div> : <ul className="small">
               {list(preview.result.added) && <li>Adds {list(preview.result.added)}.</li>}
@@ -68,7 +60,7 @@ export function TrainingSetup() {
       </section>
 
       <MoveToServer />
-    </div>
+    </>
   );
 }
 
@@ -83,6 +75,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 function MoveToServer() {
   const [people, setPeople] = useState<Movable[] | null>(null);
+  const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [file, setFile] = useState<{ name: string; data: unknown } | null>(null);
   const [preview, setPreview] = useState<{ summary: MoveSummary; result: MoveResult } | null>(null);
@@ -107,9 +100,8 @@ function MoveToServer() {
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     });
   }
-  async function choose(f: File | undefined) {
+  async function choose(f: File) {
     setPreview(null); setFile(null); setDone(null); act.setErr(null);
-    if (!f) return;
     let data: unknown;
     try { data = JSON.parse(await f.text()); } catch { act.setErr('This is not a move file from PTR.'); return; }
     const r = await act.run(() => api.post<{ summary: MoveSummary; result: MoveResult }>('/training-setup/move-preview', data));
@@ -137,24 +129,23 @@ function MoveToServer() {
   return (
     <section className="card col" style={{ gap: 10 }} aria-label="Move to the real server">
       <h2>Move to the real server</h2>
-      <div className="small">One file with the training setup, the people you tick (their access, binder, records and documents) and the AeroStudies settings. Make it on the beta, then import it on the real server. No passwords, sign-ins or AeroStudies keys are in it: people sign in again on the new server, and AeroStudies is approved there again. The file holds personal documents: keep it on a company computer and delete it once imported.</div>
-
-      <h3 style={{ margin: '6px 0 0' }}>1. On the beta: make the file</h3>
+      <div className="small">Takes the training setup, the people you pick with their binders, and the AeroStudies settings. Passwords and keys stay behind, so everyone signs in again. The file holds personal documents: keep it on a company computer and delete it once imported.</div>
+      <div className="row between"><h3>1. Here: pick who to move</h3>{people && <Search label="Search people to move" value={q} onChange={setQ} placeholder="Search people" />}</div>
       {people && (
-        <div className="col" style={{ gap: 4 }}>
-          {people.map((p) => (
-            <label key={p.id} className="row small" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="adm-lines" style={{ maxHeight: 340, overflow: 'auto' }}>
+          <label className="adm-line check"><span><b>Everyone</b></span><input type="checkbox" checked={picked.size === people.length} onChange={(e) => setPicked(new Set(e.target.checked ? people.map((p) => p.id) : []))} /></label>
+          {people.filter((p) => !q || `${p.name} ${p.email}`.toLowerCase().includes(q.toLowerCase())).map((p) => (
+            <label key={p.id} className="adm-line">
+              <span>{p.name}<span className="sub">{[p.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ') || 'Staff', p.binder ? `${plural(p.records, 'record')}, ${plural(p.documents, 'document')}` : 'no binder', p.demo && 'demo'].filter(Boolean).join(' · ')}</span></span>
               <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
-              <span><b>{p.name}</b> <span className="muted">{p.email}</span> · {p.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ') || 'Pilot'}{p.binder ? ` · ${plural(p.records, 'record')}, ${plural(p.documents, 'document')}` : ' · no binder'}{p.demo ? ' · demo' : ''}</span>
             </label>
           ))}
         </div>
       )}
       <div><button className="btn primary" disabled={act.busy || !people} onClick={download}>Download the move file ({plural(picked.size, 'person', 'people')})</button></div>
-
-      <h3 style={{ margin: '6px 0 0' }}>2. On the real server: import it</h3>
-      <div className="small">You'll see what it brings in before anything is saved. Someone already on this server keeps their access (anything extra from the file is added) and their binder is left as it is. Importing the same file again changes nothing.</div>
-      <div><input type="file" accept=".json,application/json" aria-label="Move file" disabled={act.busy} onChange={(e) => choose(e.target.files?.[0])} /></div>
+      <h3 style={{ marginTop: 10 }}>2. On the real server: import it</h3>
+      <div className="small">You see what it brings in first. Anyone already there keeps their access and binder.</div>
+      <div><FileButton label="Move file" accept=".json,application/json" disabled={act.busy} onFile={choose}>Choose the move file</FileButton></div>
       {act.err && <div className="flash err" role="alert">{act.err}</div>}
       {preview && (
         <div className="col" style={{ gap: 6 }}>
