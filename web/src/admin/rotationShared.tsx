@@ -41,7 +41,7 @@ export const clock = (t: string | null) => { if (!t) return ''; const [h, m] = t
 export const hours = (min: number | null) => (min == null ? '' : `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`);
 export const googleFlights = (from: string, to: string, date: string) => `https://www.google.com/travel/flights?q=${encodeURIComponent(`one way flights from ${from} to ${to} on ${date}`)}`;
 /** Black or white text, whichever reads on the code's colour. */
-export const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#121A24' : '#fff'; };
+export const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#14182B' : '#fff'; };
 
 export const RULE: Record<RuleSet, { name: string; ref: string }> = { medevac: { name: 'Medevac', ref: 'CARs 700.119' }, sked: { name: 'Sked / charter', ref: 'CARs 700.29' } };
 /** The codes in the order of the key: rotations by their rules, then what joins a rotation, days off, the rest. */

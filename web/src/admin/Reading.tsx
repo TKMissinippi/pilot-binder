@@ -41,7 +41,9 @@ function audienceText(a: Audience, tags: TagInfo[] | null, depts?: DeptInfo[] | 
   return a.tags.map((id) => tags?.find((t) => t.id === id)?.name ?? '…');
 }
 
-export function ReadingPage({ me, path }: { me: Me; path: string }) {
+/** `library`: the reference side (Memos and manuals, under Company in the menu): nothing to sign, so not a training
+ *  record. Without it: Required reading, what people must read and sign, which is one. */
+export function ReadingPage({ me, path, library = false }: { me: Me; path: string; library?: boolean }) {
   const canManage = me.roles.includes('admin') || me.roles.includes('chief_pilot');
   const parts = path.split('?')[0].split('/').filter(Boolean); // ['reading', id?, sub?]
   if (parts[1] === 'new') return canManage ? <DocForm me={me} /> : null;
@@ -49,8 +51,11 @@ export function ReadingPage({ me, path }: { me: Me; path: string }) {
   if (id && parts[2] === 'edit') return canManage ? <DocForm me={me} id={id} /> : null;
   if (id && parts[2] === 'revision') return canManage ? <DocForm me={me} id={id} revision /> : null;
   if (id) return <DocTrail id={id} canManage={canManage} me={me} />;
-  return <ReadingList canManage={canManage} />;
+  return <ReadingList canManage={canManage} library={library} />;
 }
+
+/** The list a document is in: signed ones are Required reading, the rest Memos and manuals. */
+const home = (k: Kind) => (k === 'reference' ? { to: '/documents', label: 'Memos and manuals' } : { to: '/reading', label: 'Required reading' });
 
 const CATEGORIES = ['Manual', 'SOP', 'Bulletin', 'Memo', 'Policy', 'Other'] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -66,8 +71,8 @@ function DocIcon({ memo, category }: { memo: boolean; category: string | null })
   );
 }
 
-type View = 'all' | 'sign' | 'overdue' | 'library' | 'draft' | 'archived';
-function ReadingList({ canManage }: { canManage: boolean }) {
+type View = 'all' | 'overdue' | 'draft' | 'archived';
+function ReadingList({ canManage, library }: { canManage: boolean; library: boolean }) {
   const list = useLoad(() => api.get<ListResp>('/reading'));
   const tags = useLoad(() => api.get<TagInfo[]>('/tags'));
   const depts = useLoad(() => api.get<Depts>('/departments'));
@@ -76,12 +81,10 @@ function ReadingList({ canManage }: { canManage: boolean }) {
   const [dept, setDept] = useState<number | null>(null);
   const [q, setQ] = useState('');
   if (!list.data) return <Loading error={list.error} />;
-  const all = list.data.docs;
+  const all = list.data.docs.filter((d) => (d.kind === 'reference') === library);
   const is: Record<View, (d: DocRow) => boolean> = {
     all: (d) => d.status !== 'archived',
-    sign: (d) => d.status === 'published' && d.kind === 'sign',
     overdue: (d) => d.overdue > 0,
-    library: (d) => d.status === 'published' && d.kind === 'reference',
     draft: (d) => d.status === 'draft' || !!d.draft,
     archived: (d) => d.status === 'archived',
   };
@@ -100,14 +103,12 @@ function ReadingList({ canManage }: { canManage: boolean }) {
   return (
     <>
       <div className="row between">
-        <h1>Document library</h1>
-        {canManage && <button className="btn primary" onClick={() => navigate('/reading/new')}>+ Add document</button>}
+        <h1>{library ? 'Memos and manuals' : 'Required reading'}</h1>
+        {canManage && <button className="btn primary" onClick={() => navigate(library ? '/reading/new?kind=reference' : '/reading/new')}>+ Add document</button>}
       </div>
       <div className="dl-tiles">
         {tile('all', all.filter(is.all).length, 'All documents')}
-        {tile('sign', all.filter(is.sign).length, 'Required reading')}
-        {tile('overdue', t.overdue, t.overdue === 1 ? 'Person overdue' : 'People overdue', t.overdue ? 'bad' : '')}
-        {tile('library', all.filter(is.library).length, 'Library only')}
+        {!library && tile('overdue', t.overdue, t.overdue === 1 ? 'Person overdue' : 'People overdue', t.overdue ? 'bad' : '')}
         {canManage && all.some(is.draft) && tile('draft', all.filter(is.draft).length, 'Drafts')}
       </div>
       <div className="card col">
@@ -124,7 +125,7 @@ function ReadingList({ canManage }: { canManage: boolean }) {
             {usedDepts.map((x) => <button key={x.id} className={`chip ${dept === x.id ? 'on' : ''}`} aria-pressed={dept === x.id} onClick={() => setDept(dept === x.id ? null : x.id)}>{x.name} <span className="muted">{inView.filter((d) => deptsOf(d).includes(x.id)).length}</span></button>)}
           </div>
         )}
-        {!shown.length ? <div className="muted">{all.length ? 'Nothing here.' : canManage ? 'The library is empty. Add a document or write a memo.' : 'The library is empty.'}</div> : (
+        {!shown.length ? <div className="muted">{all.length ? 'Nothing here.' : canManage ? library ? 'No memos or manuals yet. Add a document or write a memo.' : 'Nothing to read and sign yet. Add a document or write a memo.' : 'Nothing here yet.'}</div> : (
           <div className="dl-list">
             {shown.map((d) => {
               const rev = d.current ?? d.draft;
@@ -168,7 +169,7 @@ function ReadingList({ canManage }: { canManage: boolean }) {
 function statusBadge(d: DocRow) {
   if (d.status === 'archived') return <span className="badge b-na">Archived</span>;
   if (d.status === 'draft') return <span className="badge b-na">Draft</span>;
-  if (d.kind === 'reference') return <span className="badge b-pending">Library only</span>;
+  if (d.kind === 'reference') return <span className="badge b-pending">Nothing to sign</span>;
   if (d.overdue) return <span className="badge b-expired">{d.overdue} overdue</span>;
   if (d.total && d.signed === d.total) return <span className="badge b-current">Complete</span>;
   if (d.nextDue && daysFrom(d.nextDue) <= 7) return <span className="badge b-due30">Due {fmt(d.nextDue)}</span>;
@@ -220,7 +221,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
   const depts = useLoad(() => api.get<Depts>('/departments'));
   const [byJob, setByJob] = useState<boolean | null>(null); // By job or By tag, when the audience is tags
   const requireIt = !!id && !revision && new URLSearchParams(location.search).get('require') === '1';
-  const [s, setS] = useState<Omit<DocSettings, 'id' | 'status'>>({ title: '', kind: 'sign', audience: { kind: 'everyone', roles: [], tags: [] }, dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true, category: null });
+  const [s, setS] = useState<Omit<DocSettings, 'id' | 'status'>>({ title: '', kind: new URLSearchParams(location.search).get('kind') === 'reference' ? 'reference' : 'sign', audience: { kind: 'everyone', roles: [], tags: [] }, dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true, category: null });
   const [source, setSource] = useState<'pdf' | 'memo' | null>(null);
   const [memo, setMemo] = useState<MemoText>({ to: '', from: me.name, body: '' });
   const [file, setFile] = useState<Upload | null>(null);
@@ -303,7 +304,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
   return (
     <>
       <div>
-        <button className="btn link" onClick={() => navigate(id ? `/reading/${id}` : '/reading')}>‹ {id ? d!.title : 'Document library'}</button>
+        <button className="btn link" onClick={() => navigate(id ? `/reading/${id}` : home(s.kind).to)}>‹ {id ? d!.title : home(s.kind).label}</button>
         <h1 style={{ marginTop: 8 }}>{title}</h1>
         {revision && d?.current && <div className="muted">{d.current.rev} is out now{d.kind === 'sign' ? `, signed by ${signedBefore}` : ''}. Nothing changes for readers until you publish.</div>}
       </div>
@@ -375,7 +376,7 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
               <h2><span className="step-n">{n()}</span> Do people need to read and sign it?</h2>
               <div className="grid2">
                 <Choice on={sign} onClick={() => setS({ ...s, kind: 'sign' })} title="Yes, required reading" text="Each person views every page, then signs. You see who has." />
-                <Choice on={!sign} onClick={() => setS({ ...s, kind: 'reference' })} title="No, library only" text="In the library to open any time. Nothing to sign." />
+                <Choice on={!sign} onClick={() => setS({ ...s, kind: 'reference' })} title="No, just to read" text="In Memos and manuals, to open any time. Nothing to sign." />
               </div>
             </section>
           )}
@@ -428,8 +429,8 @@ function DocForm({ me, id, revision }: { me: Me; id?: number; revision?: boolean
           <h2>{editing ? 'When you save' : 'When you publish'}</h2>
           <ul className="rd-ticks">
             {editing && !requireIt && d?.status === 'published' && <li>The changes apply straight away. Anyone newly included is told today.</li>}
-            {(requireIt || (!editing && !revision)) && <li><b>{count} {count === 1 ? 'person' : 'people'}</b> {sign ? 'are told today, on their phone and by email.' : 'see it in their Library.'}</li>}
-            {!editing && !revision && <li>It is kept once, in the library{s.category ? ` under ${s.category}` : ''}.</li>}
+            {(requireIt || (!editing && !revision)) && <li><b>{count} {count === 1 ? 'person' : 'people'}</b> {sign ? 'are told today, on their phone and by email.' : 'see it in Memos and manuals.'}</li>}
+            {!editing && !revision && <li>It is kept once, in {home(s.kind).label}{s.category ? ` under ${s.category}` : ''}.</li>}
             {revision && <li>{d?.kind === 'reference' ? <>Readers see <b>{rev}</b> from now on.</> : resign ? <>Everyone asked is told today and must read <b>{rev}</b> again.</> : <>Signatures on {d?.current?.rev} stay good. Only people who had not signed yet read {rev}.</>}</li>}
             {sign && (!editing || requireIt) && !revision && <li>They read all <b>{source === 'memo' ? 'the' : pages || '…'} pages</b> and sign by <b>{dueDate}</b>.</li>}
             {sign && !revision && <li>Overdue {s.notCurrent ? <>counts as <b>not current</b></> : 'only gets reminders'}.</li>}
@@ -483,7 +484,7 @@ function DocTrail({ id, canManage, me }: { id: number; canManage: boolean; me: M
   return (
     <>
       <div>
-        <button className="btn link" onClick={() => navigate('/reading')}>‹ Document library</button>
+        <button className="btn link" onClick={() => navigate(home(d.kind).to)}>‹ {home(d.kind).label}</button>
         <div className="row between" style={{ marginTop: 8, alignItems: 'flex-start' }}>
           <div>
             <h1>{d.title}</h1>
@@ -624,7 +625,7 @@ export function MyReading() {
   const m = mine.data;
   return (
     <>
-      <div><h1>My reading</h1><div className="muted">Documents you are asked to read and sign, and the library to open any time.</div></div>
+      <div><h1>My reading</h1><div className="muted">Documents you are asked to read and sign, and the memos and manuals to open any time.</div></div>
       <div className="card col">
         <h2>To read and sign</h2>
         {!m.toSign.length ? <div className="muted">Nothing to sign. You are up to date.</div> : m.toSign.map((d) => (
@@ -635,7 +636,7 @@ export function MyReading() {
         ))}
       </div>
       <div className="card col">
-        <h2>Library</h2>
+        <h2>Memos and manuals</h2>
         {!m.library.length ? <div className="muted">None yet.</div> : m.library.map((d) => (
           <button key={d.revisionId} className="rd-item" onClick={() => setOpen(d.revisionId)}><span><b>{d.title}</b><br /><span className="small muted">{d.rev} · {d.pages} pages</span></span><span className="small muted">Open any time</span></button>
         ))}

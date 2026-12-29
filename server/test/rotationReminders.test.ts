@@ -88,7 +88,7 @@ describe('flight reminders', () => {
     const r = remindFlights(t.db, '2027-01-20', t.cfg.publicUrl); // home: 3 days
     expect(r).toMatchObject({ flights: 1, people: 1, notices: 1 });
     expect(appNotices(chiefId)).toEqual([expect.objectContaining({ link: null })]);
-    expect(emails(chiefId)[0].body).toContain('mark them booked on the Rotations page');
+    expect(emails(chiefId)[0].body).toContain('mark them booked on the Crew schedule page');
     await settings((s) => { s.reminders.people = null; });
   });
 

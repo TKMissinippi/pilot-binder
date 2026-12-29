@@ -33,7 +33,7 @@ export function Tags() {
 
   const Row = ({ x }: { x: TagInfo }) => (
     <tr>
-      <td><span className="tag"><i style={{ background: x.color ?? '#98A2B3' }} />{x.name}</span></td>
+      <td><span className="tag"><i style={{ background: x.color ?? '#969CB3' }} />{x.name}</span></td>
       <td className="small">{x.kind === 'combined' ? x.components.map(name).join(' + ') : x.category ?? '—'}{x.single_pilot_pax ? ' · single-pilot with passengers' : ''}</td>
       <td className="small">{x.pilots} pilots{x.kind === 'combined' && x.directly ? ` (${x.directly} set directly)` : ''}</td>
       <td className="small">{x.items ? `${x.items} training items` : ''}</td>
@@ -83,7 +83,7 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
   // Pilot + Ramp Attendant, it is a group whose items only people holding every part need. Until a category is picked.
   const flying = parts.some((id) => ['Aircraft', 'Seat'].includes(tags.find((x) => x.id === id)?.category ?? ''));
   const category = picked ?? (flying || !parts.length ? 'Position' : 'Department');
-  const [color, setColor] = useState(tag?.color ?? '#98A2B3');
+  const [color, setColor] = useState(tag?.color ?? '#969CB3');
   const [fleet, setFleet] = useState(tag?.fleet ?? '');
   const [spp, setSpp] = useState<boolean>(!!tag?.single_pilot_pax);
   const [impact, setImpact] = useState<Impact[] | null>(null);

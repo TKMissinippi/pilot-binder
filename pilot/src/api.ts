@@ -1,6 +1,7 @@
 // Client for the binder API (same origin, cookie session). Every state-changing call sends the X-PB-Request
 // header the server's cross-site check requires. A 401 means the session ended (signed out, idle timeout or
 // access removed): the pilot is sent to the shared sign-in page, which brings them back here afterwards.
+import { busy } from '../../web/src/touch';
 export class ApiError extends Error {
   constructor(public status: number, message: string, public issues?: { path: string; message: string }[]) { super(message); }
 }
@@ -35,7 +36,7 @@ async function call<T>(method: string, url: string, body?: unknown, opts: { noRe
   else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   let res: Response;
   try {
-    res = await fetchRetrying(`/api${url}`, init);
+    res = await busy(() => fetchRetrying(`/api${url}`, init));
   } catch {
     throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach the server. Try again in a moment.');
   }
@@ -59,7 +60,7 @@ export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_f
 export interface Me {
   id: number; name: string; email: string; role: string; pilotId: number | null; unread: number; tourSeen?: boolean;
   /** currencyOnly: of their binder, this person sees only how current they are (Admin settings): no documents. */
-  settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; currencyOnly?: boolean };
+  settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; currencyOnly?: boolean; staffPortalUrl?: string };
 }
 export interface BinderItem {
   itemId: number; name: string; section: string; rule: string; status: Status;

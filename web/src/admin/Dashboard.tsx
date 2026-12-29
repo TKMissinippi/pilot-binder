@@ -29,6 +29,7 @@ export function Dashboard({ me }: { me: Me }) {
   const [days, setDays] = useState(90);
   const { data, error } = useLoad(() => api.get<Dash>(`/dashboard?days=${days}`), [days]);
   const [win, setWin] = useState<Win>('all');
+  const [span, setSpan] = useState<Span | null>(null); // the week (or month) picked on the chart
   if (!data) return <Loading error={error} />;
   const c = data.counts;
   const kpis: [Win, string, number, string][] = [
@@ -40,19 +41,20 @@ export function Dashboard({ me }: { me: Me }) {
   ];
   const rows = data.upcoming.map((u) => ({ ...u, kind: u.status as string }))
     .filter((r) => win === 'all' || (win === 'due90' ? r.kind === 'due60' || r.kind === 'due90' : r.kind === win))
+    .filter((r) => !span || (r.date >= span.from && r.date <= span.to))
     .sort((a, b) => a.days - b.days);
   // A new hire has dozens of items not done yet. They show as one line per pilot, below the dated items, so a real
   // expiry is never buried under them.
   const missingBy = new Map<number, Dash['missing']>();
   for (const m of data.missing) missingBy.set(m.pilotId, [...(missingBy.get(m.pilotId) ?? []), m]);
-  const binders = (win === 'all' || win === 'missing') ? data.progress.filter((b) => missingBy.has(b.pilotId)).sort((a, b) => a.done / a.total - b.done / b.total) : [];
+  const binders = !span && (win === 'all' || win === 'missing') ? data.progress.filter((b) => missingBy.has(b.pilotId)).sort((a, b) => a.done / a.total - b.done / b.total) : [];
 
   return (
     <>
       <div className="row between">
         <h1>Dashboard</h1>
         <label className="field" style={{ minWidth: 160 }}><span className="small">Look ahead</span>
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
+          <select value={days} onChange={(e) => { setDays(Number(e.target.value)); setSpan(null); }}>{[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select>
         </label>
       </div>
       {me.role === 'admin' && data.restore && <RestoredNotice r={data.restore} />}
@@ -60,7 +62,7 @@ export function Dashboard({ me }: { me: Me }) {
       {data.dutyLapses && data.dutyLapses.length > 0 && (
         <section className="card" style={{ borderLeft: '4px solid var(--bad)' }} data-testid="duty-lapses">
           <h2 style={{ marginBottom: 2 }}>On the schedule to fly after something runs out</h2>
-          <p className="small muted" style={{ margin: '0 0 8px' }}>From the pilots’ schedule in Rotations and each binder. Renew it first, or change the schedule.</p>
+          <p className="small muted" style={{ margin: '0 0 8px' }}>From the crew schedule and each binder. Renew it first, or change the schedule.</p>
           <table className="list">
             <tbody>
               {data.dutyLapses.map((l) => (
@@ -77,13 +79,17 @@ export function Dashboard({ me }: { me: Me }) {
       )}
       <div className="kpis">
         {kpis.map(([k, label, n, sub]) => (
-          <button key={k} className={`kpi ${win === k ? 'sel' : ''}`} onClick={() => setWin(k)} aria-pressed={win === k}>
-            <span className="small muted">{label}</span><b style={{ color: k === 'expired' || k === 'missing' ? 'var(--bad)' : k === 'due30' ? 'var(--warn)' : undefined }}>{n}</b>{sub && <span className="tiny muted">{sub}</span>}
+          <button key={k} className={`kpi ${win === k ? 'sel' : ''}`} onClick={() => { setWin(k); setSpan(null); }} aria-pressed={win === k}>
+            <span className="small muted">{label}</span><b style={{ color: !n ? undefined : k === 'expired' || k === 'missing' ? 'var(--bad)' : k === 'due30' ? 'var(--warn)' : undefined }}>{n}</b>{sub && <span className="tiny muted">{sub}</span>}
           </button>
         ))}
       </div>
+      <Horizon on={data.on} days={days} dates={data.upcoming.map((u) => u.date).filter((d) => d >= data.on)} picked={span} onPick={(x) => { setSpan(x); setWin('all'); }} />
       <section className="card">
-        <h2 style={{ marginBottom: 8 }}>{win === 'all' ? 'Everything coming up' : kpis.find((k) => k[0] === win)![1]}</h2>
+        <div className="row between" style={{ marginBottom: 8 }}>
+          <h2>{span ? span.label : win === 'all' ? 'Everything coming up' : kpis.find((k) => k[0] === win)![1]}</h2>
+          {span && <button className="btn small" onClick={() => setSpan(null)}>Show every date</button>}
+        </div>
         {rows.length === 0 && binders.length === 0 ? <p className="muted">Nothing here.</p> : rows.length === 0 ? null : (
           <div style={{ overflowX: 'auto' }}>
             <table className="list">
@@ -123,6 +129,39 @@ export function Dashboard({ me }: { me: Me }) {
         )}
       </section>
     </>
+  );
+}
+
+interface Span { from: string; to: string; label: string }
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** When things run out: a bar for each week ahead (each month when looking past half a year). Tap one for its list. */
+function Horizon({ on, days, dates, picked, onPick }: { on: string; days: number; dates: string[]; picked: Span | null; onPick: (s: Span | null) => void }) {
+  const end = addDays(on, days);
+  const spans: Span[] = [];
+  for (let from = on; from <= end;) {
+    const monthEnd = addDays(`${addDays(`${from.slice(0, 7)}-28`, 4).slice(0, 7)}-01`, -1);
+    const last = days > 180 ? monthEnd : addDays(from, 6);
+    const to = last > end ? end : last;
+    spans.push({ from, to, label: from === to ? fmt(from) : `${fmtShort(from)} to ${fmtShort(to)}` });
+    from = addDays(to, 1);
+  }
+  const n = spans.map((s) => dates.filter((d) => d >= s.from && d <= s.to).length);
+  const most = Math.max(1, ...n);
+  if (!dates.length) return null;
+  return (
+    <section className="card horizon" aria-label="When things run out">
+      <h2>When things run out</h2>
+      <div className="hz-bars">
+        {spans.map((s, i) => {
+          const sel = picked?.from === s.from;
+          return (
+            <button key={s.from} className={`hz-bar${sel ? ' on' : ''}${s.from <= addDays(on, 30) ? ' soon' : ''}`} disabled={!n[i]} aria-pressed={sel} aria-label={`${s.label}: ${n[i]}`} title={s.label} onClick={() => onPick(sel ? null : s)}>
+              <b>{n[i] || ''}</b><i style={{ height: `${(100 * n[i]) / most}%` }} /><span>{days > 180 ? fmtShort(s.from).slice(0, 3) : fmtShort(s.from).split(',')[0]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -193,14 +232,14 @@ function AdminAlerts({ d }: { d: Dash }) {
   else if (!d.lastBackup || d.lastBackup.ok === false || d.lastBackup.verified === false) it++;
   if (!office.length && !it) return null;
   return (
-    <div className="col" style={{ gap: 8 }} data-testid="admin-alerts">
+    <div className="notes" data-testid="admin-alerts">
       {office.length > 0 && (
-        <div className="flash" style={{ background: 'var(--info-bg)', color: '#1849A9' }}>
-          <span>{office.map((o, i) => <span key={o.text}>{i > 0 && ' · '}<button className="btn link" style={{ color: 'inherit', fontWeight: 600, textDecoration: 'underline' }} onClick={() => navigate(o.to)}>{o.text}</button></span>)}</span>
+        <div className="flash note">
+          <span>{office.map((o, i) => <span key={o.text}>{i > 0 && ' · '}<button className="btn link" onClick={() => navigate(o.to)}>{o.text}</button></span>)}</span>
         </div>
       )}
       {it > 0 && (
-        <div className="flash warn">
+        <div className="flash note it">
           <span>{it} item{it === 1 ? '' : 's'} for IT</span>
           <button className="btn link small" onClick={() => navigate('/admin-tools')}>See Admin tools</button>
         </div>

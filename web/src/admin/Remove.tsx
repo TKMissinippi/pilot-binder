@@ -95,7 +95,7 @@ function Delete({ kind, id, name, onDone, onClose }: { kind: 'user' | 'pilot'; i
   if (!allowed) {
     return (
       <>
-        <div className="flash" role="status" style={{ background: 'var(--grey-bg)', color: '#3A4250' }} data-testid="delete-not-yet">
+        <div className="flash" role="status" style={{ background: 'var(--grey-bg)', color: '#3A405A' }} data-testid="delete-not-yet">
           <div>{k.why}</div>
           {k.mode === 'wait' && k.availableOn && <div className="small" style={{ marginTop: 4 }}>Until then, archived is as far as it goes. The binder stays read-only.</div>}
         </div>

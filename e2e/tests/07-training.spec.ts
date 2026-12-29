@@ -19,7 +19,7 @@ test('a new training item shows who will get it, assigns on save, and archives w
 
   const item = (await api.get<any[]>('/training')).find((i) => i.name === name)!;
   expect(item.assigned).toBe(c208.length);
-  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('main').getByRole('searchbox').fill(name);
   await page.locator('tr', { hasText: name }).click();
   const ed = page.getByRole('dialog', { name });
   await ed.getByLabel('In use').uncheck();
@@ -51,7 +51,7 @@ test('the training list says who really gets an item with no tags', async ({ bro
   await api.post('/training', { name, sectionId: sections[0].id, rule: 'initial', anyTags: [], allTags: [] });
   const item = (await api.get<any[]>('/training')).find((i) => i.name === name)!;
   await page.goto('/training');
-  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('main').getByRole('searchbox').fill(name);
   const row = page.locator('tr', { hasText: name });
   if (item.assigned === 0) await expect(row).not.toContainText('Everyone');
   else await expect(row).toContainText('Everyone');
@@ -96,7 +96,7 @@ test('licences, certificates and training: a kind fills in the defaults, the des
   await expect(page.getByText(`"${name}" saved.`)).toBeVisible();
   const item = (await api.get<any[]>('/training')).find((i) => i.name === name)!;
   expect(item).toMatchObject({ kind_name: 'Licence or permit', description: text, rule: 'document', suppliedBy: 'pilot' });
-  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('main').getByRole('searchbox').fill(name);
   await expect(page.locator('tr', { hasText: name })).toContainText('Licence or permit');
 
   // A C208B pilot sees the description in the app.

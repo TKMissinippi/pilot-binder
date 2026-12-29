@@ -21,7 +21,7 @@ export function ValidityRules() {
   const pick = (r: ValidityRule) => (
     <button key={r.id} onClick={() => setSelId(r.id)} aria-current={sel?.id === r.id && selId !== 'new' ? 'true' : undefined} data-testid="rule-pick"
       style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8, minHeight: 36, padding: '6px 10px', border: 0, borderRadius: 8, cursor: 'pointer', fontSize: 13, textAlign: 'left',
-        background: sel?.id === r.id && selId !== 'new' ? '#E6EEFB' : 'transparent', fontWeight: sel?.id === r.id && selId !== 'new' ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
+        background: sel?.id === r.id && selId !== 'new' ? '#ECEEFA' : 'transparent', fontWeight: sel?.id === r.id && selId !== 'new' ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
       <span>{r.name}</span><span className="tiny muted">{r.items}</span>
     </button>
   );

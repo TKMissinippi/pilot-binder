@@ -4,6 +4,18 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
+  - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
+  - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
+  - **A menu that says what things are for:** *Today* (Dashboard, Approvals, Notifications), *Records* (Binders, Check forms, Required reading, Reports), *Training* (Calendar, Online courses). Library is now **Binders** and Approval queue is **Approvals**. Forms to sign and Offline forms sit together under **Check forms**, not under approvals.
+  - **Find box:** type part of a name or a screen, or press **/** first, and go straight there.
+  - **Dashboard:** new "When things run out" bars, one a week. Pick one to list what runs out then.
+  - **Binders:** on a computer the filters stand beside the list instead of pushing it down.
+  - **Buttons answer when pressed:** they sink and light up under the finger. Pages, menus, dialogs, tabs and bars ease in, and a light runs along the orange line while PTR is loading or saving. All of it is off for people who set their device to reduce motion.
+  - **iPad (PTR app):** Status uses the full width; half the screen used to be empty until an item was opened.
+- **The crew schedule, and memos and manuals with nothing to sign, are apart from the training records (Taiyo, 28 December).** They have their own heading, **Company**, in the menu, and are under My info on the phone. The staff portal is on the website: people sign in there and pick PTR. Its tiles can also open these pages directly. They stay on the company server because they name staff. Anything people must read and sign is under **Required reading**, as audit evidence. Old links still work.
+- **A link back to the staff portal:** enter its web address in Admin settings, Staff portal, and PTR's menu and the phone app link back to it.
+
 - **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
   - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
   - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.

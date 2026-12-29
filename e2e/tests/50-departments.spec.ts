@@ -66,7 +66,7 @@ test('departments: jobs added and moved on the page, and memos by department', a
   await post(mxMemo, 'Maintenance');
 
   // The office sees both, and narrows by department.
-  await page.goto('/reading');
+  await page.goto('/documents');
   await expect(page.locator('.dl-row', { hasText: opsMemo })).toContainText('Flight Operations');
   const filter = page.getByRole('group', { name: 'Department' });
   await filter.getByRole('button', { name: /^Maintenance/ }).click();

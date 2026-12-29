@@ -18,7 +18,7 @@ interface Sug { preview: string; item: { id: number; name: string; sure: boolean
 interface Doc { pages: number[]; pilotId: number | null; sectionId: number | null }
 type Cut = { cuts: Set<number>; out: Set<number> };
 
-const COLOURS = ['#2457C5', '#0E9384', '#B54708', '#7A3FD1', '#C11574', '#3B7C0F'];
+const COLOURS = ['#1A2675', '#0E9384', '#B54708', '#7A3FD1', '#C11574', '#3B7C0F'];
 const SIZES = { small: 380, medium: 600, large: 860 } as const;
 type Size = keyof typeof SIZES;
 const HARD_TO_READ = 55;
@@ -260,7 +260,7 @@ export function BackscanSplit(props: {
           {usable.map((p) => {
             const out = cut.out.has(p.n);
             const di = docOf.get(p.n);
-            const colour = di != null ? COLOURS[di % COLOURS.length] : '#98A2B3';
+            const colour = di != null ? COLOURS[di % COLOURS.length] : '#969CB3';
             const starts_ = starts.has(p.n);
             const d = di != null ? docs[di] : null;
             const w = starts_ && d ? whereOf(d) : null;

@@ -5,8 +5,8 @@ describe('the tour for each role', () => {
   it('pilots, training captains, the chief pilot and admins have one; auditors do not', () => {
     expect(['pilot', 'training_captain', 'chief_pilot', 'admin', 'auditor'].map(tourRole)).toEqual(['pilot', 'training_captain', 'chief_pilot', 'admin', null]);
   });
-  it('the pilot tour is about the phone app: status, scanning, library, reminders, my info', () => {
-    expect(stepsFor('pilot').map((s) => s.title)).toEqual(['Welcome to PTR', 'Your status', 'Scan and send', 'After you send', 'Library', 'Reminders', 'My info']);
+  it('the pilot tour is about the phone app: status, scanning, reading, reminders, my info', () => {
+    expect(stepsFor('pilot').map((s) => s.title)).toEqual(['Welcome to PTR', 'Your status', 'Scan and send', 'After you send', 'Something to read', 'Reminders', 'My info']);
   });
   it('each office role gets one Dashboard step, worded for them', () => {
     for (const r of ['training_captain', 'chief_pilot', 'admin'] as const) expect(stepsFor(r).filter((s) => s.title === 'Dashboard')).toHaveLength(1);

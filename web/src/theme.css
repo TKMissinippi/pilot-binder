@@ -1,0 +1,13 @@
+/* The look shared by the office app and the phone app: one typeface (Inter, the staff portal's, served from here so it
+   works with no signal and nothing is fetched from another site) and the company's navy and orange. */
+@import '@fontsource-variable/inter/wght.css';
+@import './touch.css';
+:root {
+  --font: 'Inter Variable', Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --flame: #E0562B;      /* the orange line of the logo and the staff portal: marks where you are, never a warning */
+  --tint: #ECEEFA;       /* picked, or part of a group */
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+h1, h2, h3 { letter-spacing: -.012em; text-wrap: balance; }
+h1 { letter-spacing: -.022em; }
+table, time, .num { font-variant-numeric: tabular-nums; }

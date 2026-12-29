@@ -12,6 +12,8 @@ interface Status { text: string; tone: Tone; notes?: string[] }
 const ICONS: Record<string, string> = {
   '/users': 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M22 19v-1a4 4 0 0 0-3-3.9M16 3.1a3.5 3.5 0 0 1 0 6.8',
   '/who-can': 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16',
+  '/access-levels': 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4',
+  '/reminders': 'M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4',
   '/departments': 'M3 21h18M5 21V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v16M14 9h4a1 1 0 0 1 1 1v11M8 8h3M8 12h3M8 16h3',
   '/tags': 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01',
   '/binder-layout': 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z',

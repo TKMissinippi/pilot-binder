@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type Me, type Profile } from '../api';
 import { InstallCard } from '../../../web/src/install/InstallGuide';
+import { navigate } from '../router';
 import { Header, Loading, errText, fmt, useLoad } from '../ui';
 
 const LICENCES = ['ATPL', 'CPL', 'MPL', 'PPL'];
@@ -18,7 +19,7 @@ const FIELDS: Field[] = [
   { key: 'emergencyPhone', label: 'Emergency contact phone', type: 'tel' },
 ];
 
-export function ProfileScreen({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
+export function ProfileScreen({ me, onSignOut, schedule }: { me: Me; onSignOut: () => void; schedule: boolean }) {
   const p = useLoad(() => api.get<Profile>('/my/profile'));
   const [edit, setEdit] = useState<Partial<Record<keyof Profile, string>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +91,17 @@ export function ProfileScreen({ me, onSignOut }: { me: Me; onSignOut: () => void
             <button type="button" className="btn" onClick={() => setEdit(null)} disabled={busy}>Cancel</button>
           </div>
         </form>
+      )}
+      {!edit && (
+        // Not training records: the staff portal on the company website can link to these same pages.
+        <section className="group" data-testid="company">
+          <h2>Company</h2>
+          <ul className="list">
+            {schedule && <li><button className="list-row" onClick={() => navigate('/schedule')}><span className="grow row-title">Crew schedule</span><span className="chev" aria-hidden="true">›</span></button></li>}
+            <li><button className="list-row" onClick={() => navigate('/my-reading')}><span className="grow row-title">Memos and manuals</span><span className="chev" aria-hidden="true">›</span></button></li>
+            {me.settings.staffPortalUrl && <li><a className="list-row" href={me.settings.staffPortalUrl} target="_blank" rel="noopener noreferrer"><span className="grow row-title">Back to the staff portal</span><span className="chev" aria-hidden="true">↗</span></a></li>}
+          </ul>
+        </section>
       )}
       {!canEdit && <p className="muted small">To change your details, contact the office.</p>}
       <InstallCard app="My Binder" always />

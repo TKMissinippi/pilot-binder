@@ -177,7 +177,7 @@ describe('the guards on the Users screen', () => {
     expect(await msg(chiefId, { roles: ['auditor', 'chief_pilot'] })).toMatch(/^400 An auditor only reads/);
     expect(await msg(p1.uid, { roles: ['auditor'] })).toMatch(/^400 An auditor only reads/);
     expect(await msg(chiefId, { roles: [] })).toMatch(/^400 Everyone needs at least one kind of access/);
-    expect(await msg(chiefId, { roles: ['pilot'] })).toMatch(/^400 Pilots are added from the Library/);
+    expect(await msg(chiefId, { roles: ['pilot'] })).toMatch(/^400 Pilots are added from Binders/);
     expect(await msg(chiefId, { roles: ['training_captain'] })).toMatch(/^400 A training captain needs a fleet/);
     expect(await msg(chiefId, { roles: ['training_captain'], fleets: ['B747'] })).toMatch(/^400 B747 is not one of your aircraft/);
     expect(accessOf(t.db, chiefId)).toEqual({ roles: ['chief_pilot'], fleets: [] });

@@ -180,7 +180,7 @@ function Pad({ ref }: { ref: React.Ref<PadHandle> }) {
       if (!r.width || `${r.width}x${r.height}` === size) return;
       size = `${r.width}x${r.height}`;
       el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
+      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
       down = false; drawn.current = false;
     };
     fit();

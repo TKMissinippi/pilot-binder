@@ -110,7 +110,7 @@ export function Requirements() {
                 <div className="tiny muted" style={{ fontWeight: 600, margin: '10px 10px 4px' }}>{k === 'job' ? 'Jobs' : GROUP[k as Scope['kind']]}</div>
                 {ss.map((s) => (
                   <button key={s.key} onClick={() => setScopeKey(s.key)} aria-current={s.key === scope.key ? 'true' : undefined}
-                    style={{ display: 'flex', width: '100%', justifyContent: 'space-between', minHeight: 36, padding: '0 10px', border: 0, borderRadius: 8, cursor: 'pointer', fontSize: 13, background: s.key === scope.key ? '#E6EEFB' : 'transparent', fontWeight: s.key === scope.key ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
+                    style={{ display: 'flex', width: '100%', justifyContent: 'space-between', minHeight: 36, padding: '0 10px', border: 0, borderRadius: 8, cursor: 'pointer', fontSize: 13, background: s.key === scope.key ? '#ECEEFA' : 'transparent', fontWeight: s.key === scope.key ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
                     <span>{s.label}</span><span className="muted">{data.items.filter((i) => ticked(s, cur(i))).length}</span>
                   </button>
                 ))}

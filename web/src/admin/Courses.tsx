@@ -270,7 +270,7 @@ function AssignPanel({ items, itemId, only, defaults, tokens, onClose, onDone, o
         <span className="step-n">1</span>
         <div>
           <b>Which course?</b>
-          <select aria-label="Course" value={item ?? ''} onChange={(e) => setItem(e.target.value ? Number(e.target.value) : null)} style={{ minHeight: 44, fontSize: 16, padding: '0 10px', borderRadius: 8, border: '1px solid #C9CFD8' }}>
+          <select aria-label="Course" value={item ?? ''} onChange={(e) => setItem(e.target.value ? Number(e.target.value) : null)} style={{ minHeight: 44, fontSize: 16, padding: '0 10px', borderRadius: 8, border: '1px solid #CBCFDC' }}>
             <option value="">Choose a course</option>
             {items.map((i) => <option key={i.id} value={i.id}>{courseLabel(i)}</option>)}
           </select>

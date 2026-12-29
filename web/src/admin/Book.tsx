@@ -289,7 +289,7 @@ function Cover({ book }: { book: Book }) {
           <Fact k={book.status === 'offboarded' ? 'Offboarded' : 'Onboarded'}>{fmt(book.status === 'offboarded' ? book.offboardedAt : book.onboardedAt)}</Fact>
           <Fact k="Documents">{book.documents}</Fact>
         </dl>
-        <div className="chips">{book.tags.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}</div>
+        <div className="chips">{book.tags.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#969CB3' }} />{t.name}</span>)}</div>
         <div className="col" style={{ gap: 6 }}>
           <div><StatusBadge s={book.overall} label={book.overall === 'current' ? 'All current' : undefined} /></div>
           <div className="small">{countLine(book.counts) || 'No training assigned yet.'}</div>

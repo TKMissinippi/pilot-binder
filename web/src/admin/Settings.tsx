@@ -4,7 +4,7 @@ import { navigate } from '../router';
 import { api, type Me } from '../api';
 import { fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
 
-interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; emailApproversQueue: boolean; emailSendersResults: boolean }
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; staffPortalUrl: string; emailApproversQueue: boolean; emailSendersResults: boolean }
 interface Sharing { who: string[]; wide: string[] }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; sharing?: Sharing | null; recordsCopy?: { folder: string; last: { at: string; ok: boolean; files: string[]; error?: string; sharing: Sharing | null } | null } | null; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
@@ -25,6 +25,7 @@ const SECTIONS = [
   { id: 'training', label: 'Training and reminders', about: '' },
   { id: 'backups', label: 'Backups and master key', about: '' },
   { id: 'storage', label: 'Storage and records', about: '' },
+  { id: 'portal', label: 'Staff portal', about: '' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 
@@ -161,6 +162,12 @@ export function Settings({ path }: { me: Me; path: string }) {
           {section.id === 'backups' && <>
             <KeyCopies k={k} onSaved={() => setFlash('Saved. The dashboard will remind you to check the copies again in a year.')} />
           </>}
+          {section.id === 'portal' && (
+            <section className="card col">
+              <h2>Staff portal</h2>
+              <PortalAddress value={d.staffPortalUrl} onSave={(v) => save({ staffPortalUrl: v })} />
+            </section>
+          )}
           {section.id === 'storage' && <>
             <section className="card col">
               <div className="row between"><h2>Document storage</h2>
@@ -215,9 +222,21 @@ function NumberField({ text, label, unit, value, min, max, onSave }: { text: Rea
     </label>
   );
 }
+/** Where the staff portal on the company website is. PTR's menu and the phone app link back to it. */
+function PortalAddress({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  return (
+    <form className="col" onSubmit={(e) => { e.preventDefault(); onSave(v.trim()); }}>
+      <label className="field"><span>Web address</span><input type="url" value={v} placeholder="https://missinippiair.ca/portal" onChange={(e) => setV(e.target.value)} />
+        <span className="hint">People sign in there and pick PTR. With the address here, PTR's menu and My info on the phone have a link back to it.</span></label>
+      <div><button className="btn primary" disabled={v.trim() === value}>Save</button></div>
+    </form>
+  );
+}
+
 function RetentionNote({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
-  return <><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. Keep offboarded pilots' records at least 5 years for Transport Canada." style={{ minHeight: 80, padding: 10, borderRadius: 8, border: '1px solid #C9CFD8' }} /><div><button className="btn small" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
+  return <><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. Keep offboarded pilots' records at least 5 years for Transport Canada." style={{ minHeight: 80, padding: 10, borderRadius: 8, border: '1px solid #CBCFDC' }} /><div><button className="btn small" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
 }
 
 /** "Text read in 120 documents, 3 waiting, 2 with no text found." */
