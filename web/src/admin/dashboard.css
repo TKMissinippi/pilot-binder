@@ -75,7 +75,7 @@
   .dash .horizon { padding: 16px; } .dash .hz-key { order: 3; width: 100%; }
   .dash-list > .dash-bar, .dash-ghead, .dash-alert h2 { padding-left: 16px; padding-right: 16px; }
   .dash-list .dash-tools { width: 100%; justify-content: space-between; margin: 0; }
-  .dash-item em { margin: 0 6px 0 0; }
+  .dash-item em { display: block; width: fit-content; margin: 2px 0; }
   .dash-open { grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 11px 0 11px 16px; } .dash-row { padding-right: 16px; }
   .dash-row .btn.small { min-height: 40px; } .dash-more { margin: 4px 16px 10px; min-height: 40px; }
   .dash-look select { min-height: 44px; font-size: 16px; }
