@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The training calendar, redone inside (Taiyo, 28 December).**
+  - **Month:** training over several days is one bar across those days. Today's or the picked day's training sits beside the month, with what is coming up under it. Point at a day and press **+** to book on it.
+  - **Week:** press an empty hour to book it. A line shows the time now.
+  - **List** (was Coming up): by week, with the time, training, trainer and trainees in columns.
+  - **A booking** opens at once in a panel at the side, or from the bottom on a phone. Once the day has come, a tick beside each trainee's item enters the result, instead of a second list below.
+  - **Booking:** fits on one screen on a computer. Trainees and training items are found by typing in the box, the trainer is picked from a list, and the time is **All day** or **Set hours**.
+  - Only my training and Show cancelled moved under **Filter**. The how-to lines under the calendar are gone.
+
 - **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
   - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
   - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
