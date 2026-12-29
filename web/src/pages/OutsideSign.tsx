@@ -94,7 +94,7 @@ export function OutsideSign() {
     {err && <div className="flash err" role="alert">{err}</div>}
     <Steps steps={f.steps.map((x) => x.name)} now={f.step} you signed={f.signatures.filter((x) => !x.candidate)} />
     {f.steps.slice(0, f.step + 1).map((x, i) => {
-      const list = f.fields.filter((y) => !y.copyOf && !y.partOf && (y.step ?? 0) === i);
+      const list = f.fields.filter((y) => !y.copyOf && !y.partOf && y.type !== 'signature' && (y.step ?? 0) === i);
       if (!list.length) return null;
       const mine = i === f.step;
       return (
