@@ -73,7 +73,7 @@ test('drag, arrows and keys reorder sections and items; every binder shows the s
     expect(have, s.num).toEqual(want.filter((n: string) => have.includes(n)));
   }
   await page.goto(`/pilots/${pid}`);
-  await expect(page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button').first()).toContainText(shown[0]);
+  await expect(page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: /^\d/ }).first()).toContainText(shown[0]);
 
   // The audit log, in words.
   const log = await api.get<any>('/audit?action=binder.layout_changed');

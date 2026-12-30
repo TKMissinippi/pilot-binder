@@ -26,7 +26,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   on_file: 'On file', confirm: 'Rule to confirm', missing: 'Not done', pending: 'Waiting for approval', na: 'Not applicable',
 };
 export const StatusBadge = ({ s, label }: { s: Status; label?: string }) => <span className={`badge b-${s}`}>{label ?? STATUS_LABEL[s]}</span>;
-export const Tag = ({ name, color }: { name: string; color?: string | null }) => <span className="tag"><i style={{ background: color ?? '#98A2B3' }} />{name}</span>;
+export const Tag = ({ name, color }: { name: string; color?: string | null }) => <span className="tag"><i style={{ background: color ?? '#969CB3' }} />{name}</span>;
 
 export function errText(e: unknown) {
   // A message the server wrote for people is a whole sentence: show it as it is. A bare check result ("Too small: ...")

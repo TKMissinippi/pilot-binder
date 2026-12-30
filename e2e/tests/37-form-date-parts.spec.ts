@@ -3,7 +3,7 @@
 // each part in its own box, which says Day, Month or Year until it is filled in; Validate asks for a missing part.
 // How the parts are printed on the filed form is checked in server/test/formdateparts.test.ts.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { test, expect, ADMIN, TC, pageAs, pilotId, uniq, showBoxList } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, uniq, showBoxList, pickForm, validate } from '../lib';
 
 async function flatPdf(title: string) {
   const pdf = await PDFDocument.create();
@@ -58,7 +58,7 @@ test('a date printed as day, month and year blanks: mark the boxes, then fill ea
   const tc = await pageAs(browser, TC);
   await tc.page.setViewportSize({ width: 1180, height: 820 });   // an iPad on its side
   await tc.page.goto(`/pilots/${pid}/check`);
-  await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(tc.page, name);
   const day = tc.page.getByLabel('Competency check date: Day');
   const month = tc.page.getByLabel('Competency check date: Month');
   const year = tc.page.getByLabel('Competency check date: Year');
@@ -69,7 +69,7 @@ test('a date printed as day, month and year blanks: mark the boxes, then fill ea
   await shot('date-parts-1-empty.png');
   await day.fill('07');
   await month.fill('12');
-  await tc.page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(tc.page);
   const fix = tc.page.getByRole('alert', { name: 'What to fix' });
   await expect(fix).toContainText('Competency check date: fill in the year');
   await expect(year).toHaveAttribute('aria-invalid', 'true');

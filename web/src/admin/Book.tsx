@@ -4,6 +4,7 @@
 // a "not on file" page where there is nothing. PDFs are drawn in the browser with pdf.js, a page at a time, and
 // only the documents near the page being read are fetched. Turn pages with the arrow keys, a swipe, the page
 // edges or the buttons; the tabs down the right jump to a section.
+import './binders.css';
 import { DocLink } from '../DocViewer';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Status } from '../api';
@@ -137,8 +138,8 @@ function Flip({ book }: { book: Book }) {
 
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const tabs = useMemo(() => [
-    ...book.sections.map((s) => ({ key: s.key, label: s.num || 'Arch.', title: `${s.num} ${s.name}`.trim(), dot: s.key === 'archive' ? null : dotFor(s.items) })),
-    ...(book.other.length ? [{ key: 'other', label: 'Other', title: 'Other documents', dot: null }] : []),
+    ...book.sections.map((s) => ({ key: s.key, label: s.num || 'Archive', name: s.num ? s.name : '', title: `${s.num} ${s.name}`.trim(), dot: s.key === 'archive' ? null : dotFor(s.items) })),
+    ...(book.other.length ? [{ key: 'other', label: 'Other', name: 'documents', title: 'Other documents', dot: null }] : []),
   ], [book]);
   const curTab = shown[0]?.tab ?? null;
   const jump = (tab: string) => go(sheets.findIndex((s) => s.kind === 'divider' && s.tab === tab));
@@ -153,10 +154,7 @@ function Flip({ book }: { book: Book }) {
           <button className="btn small" onClick={next} disabled={at + step >= sheets.length}>Next ›</button>
           <span className="small muted" aria-live="polite">Page {at + 1}{shown.length > 1 ? `–${at + shown.length}` : ''} of {sheets.length}</span>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          {openDoc && <DocLink className="btn small" href={docUrl(openDoc.id, false)}>Open this document on its own</DocLink>}
-          <span className="tiny muted hide-touch">Arrow keys, swipe or the page edges turn the pages</span>
-        </div>
+        {openDoc && <DocLink className="btn small" href={docUrl(openDoc.id, false)}>Open document</DocLink>}
       </div>
       <div className="book-body">
         <div className="book-desk"
@@ -178,7 +176,7 @@ function Flip({ book }: { book: Book }) {
           <button className={`book-tab ${curTab === null ? 'on' : ''}`} aria-current={curTab === null ? 'true' : undefined} onClick={() => go(0)} title="Cover">Cover</button>
           {tabs.map((t) => (
             <button key={t.key} className={`book-tab ${curTab === t.key ? 'on' : ''}`} aria-current={curTab === t.key ? 'true' : undefined} onClick={() => jump(t.key)} title={t.title}>
-              {t.label}{t.dot && <i className={`dot ${t.dot}`} aria-label={t.dot === 'red' ? 'has expired or missing items' : 'has items coming due'} />}
+              <span>{t.label}{t.name && <span className="book-tab-name"> {t.name}</span>}</span>{t.dot && <i className={`dot ${t.dot}`} aria-label={t.dot === 'red' ? 'has expired or missing items' : 'has items coming due'} />}
             </button>
           ))}
         </nav>
@@ -271,29 +269,21 @@ function PdfPage({ load, doc, n }: { load: (id: number) => Promise<PDFDocumentPr
   );
 }
 
-const countLine = (c: Book['counts']) => (['expired', 'missing', 'due30', 'due60', 'due90', 'pending', 'confirm', 'current', 'on_file'] as Status[])
-  .filter((s) => c[s]).map((s) => `${c[s]} ${STATUS_LABEL[s].toLowerCase()}`).join(' · ');
+const COUNTS: Status[] = ['expired', 'missing', 'due30', 'due60', 'due90', 'pending', 'confirm', 'current', 'on_file'];
 
 function Cover({ book }: { book: Book }) {
   return (
     <article className="leaf cover" aria-label="Cover">
-      <div className="cover-band" />
-      <div className="col" style={{ gap: 18, padding: '36px 40px' }}>
-        <div className="tiny muted" style={{ letterSpacing: '.12em', textTransform: 'uppercase' }}>Pilot training binder</div>
-        <h1 style={{ fontSize: 32 }}>{book.name}</h1>
+      <div className="cover-band"><h1>{book.name}</h1><div>{book.positions.join(', ') || 'Training binder'}</div></div>
+      <div className="cover-body">
         <dl className="cover-facts">
           <Fact k="Base">{book.base || <span className="muted">Not recorded</span>}</Fact>
           <Fact k="Licence">{book.licenceType}</Fact>
-          <Fact k="Position">{book.positions.join(', ') || <span className="muted">None yet</span>}</Fact>
-          <Fact k="Fleets">{book.fleets.join(', ') || <span className="muted">None</span>}</Fact>
+          <Fact k="Aircraft">{book.fleets.join(', ') || <span className="muted">None</span>}</Fact>
           <Fact k={book.status === 'offboarded' ? 'Offboarded' : 'Onboarded'}>{fmt(book.status === 'offboarded' ? book.offboardedAt : book.onboardedAt)}</Fact>
           <Fact k="Documents">{book.documents}</Fact>
         </dl>
-        <div className="chips">{book.tags.map((t) => <span key={t.id} className="tag"><i style={{ background: t.color ?? '#98A2B3' }} />{t.name}</span>)}</div>
-        <div className="col" style={{ gap: 6 }}>
-          <div><StatusBadge s={book.overall} label={book.overall === 'current' ? 'All current' : undefined} /></div>
-          <div className="small">{countLine(book.counts) || 'No training assigned yet.'}</div>
-        </div>
+        <dl className="cover-counts">{COUNTS.filter((s) => book.counts[s]).map((s) => <div key={s}><dt>{STATUS_LABEL[s]}</dt><dd className={RED.includes(s) ? 'bad' : AMBER.includes(s) ? 'warn' : ''}>{book.counts[s]}</dd></div>)}</dl>
         {book.status === 'offboarded' && <span className="badge b-on_file">Archived · read only</span>}
       </div>
     </article>
@@ -306,7 +296,6 @@ function Divider({ sec, book, onItem }: { sec: BookSection | null; book: Book; o
     <article className="leaf divider" aria-label="Other documents">
       <div className="divider-tab">Other</div>
       <h2 className="divider-title">Other documents</h2>
-      <p className="small muted">Filed for {book.name} without a training record: letters, older paperwork and the like.</p>
       <ul className="small">{book.other.map((d) => <li key={d.id}>{d.filename}{d.section ? ` (${d.section})` : ''}</li>)}</ul>
     </article>
   );
@@ -318,7 +307,7 @@ function Divider({ sec, book, onItem }: { sec: BookSection | null; book: Book; o
         <thead><tr><th>Item</th><th>Status</th><th>Expires</th></tr></thead>
         <tbody>{sec.items.map((i) => (
           <tr key={i.itemId} className="click" onClick={() => onItem(i.itemId)}>
-            <td><button className="btn link" onClick={(e) => { e.stopPropagation(); onItem(i.itemId); }}>{i.name}</button>{!i.essential && <span className="tiny muted"> · not essential</span>}</td>
+            <td><button className="btn link" onClick={(e) => { e.stopPropagation(); onItem(i.itemId); }}>{i.name}</button></td>
             <td><StatusBadge s={i.status} /></td>
             <td className="small">{i.expiresOn ? <>{fmt(i.expiresOn)}<div className="tiny muted">{daysText(i.daysLeft)}</div></> : <span className="muted">—</span>}</td>
           </tr>
@@ -337,9 +326,9 @@ function Missing({ item, sec, name }: { item: BookItem; sec: BookSection; name: 
           <div className={`missing-title ${RED.includes(item.status) ? 'bad' : ''}`}>{item.completedOn || item.expiresOn ? 'No document on file' : 'Not on file'}</div>
           <div className="small">{item.completedOn || item.expiresOn
             ? <>Recorded as done {fmt(item.completedOn)}{item.expiresOn ? `, expires ${fmt(item.expiresOn)} (${daysText(item.daysLeft)})` : ''}, but no document was filed with it.</>
-            : <>Nothing has been recorded for {item.name} yet.</>}</div>
+            : null}</div>
           {item.pending > 0 && <div className="small">{item.pending} waiting for approval.</div>}
-          {!!item.earlier && <div className="small muted">{earlierText(item.earlier)} (History, in the list view).</div>}
+          {!!item.earlier && <div className="small muted">{earlierText(item.earlier)}.</div>}
         </div>
       </div>
       <footer className="leaf-foot tiny muted"><span>{name}</span><span>{sec.num} {sec.name}</span></footer>

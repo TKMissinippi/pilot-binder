@@ -1,0 +1,352 @@
+/* The crew schedule: the page (Rotations.tsx), its dialogs (RotationForms.tsx) and the planner (RotationEditor.tsx).
+   Colours, type and press effects come from theme.css, styles.css and touch.css. */
+.cs { display: flex; flex-direction: column; gap: 18px; min-width: 0; --day: 29px; --name: 164px; }
+.cs .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cs .icon-btn { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.cs .icon-btn:hover { background: var(--tint); color: var(--accent); }
+.cs .tabs { flex: none; }
+.cs-n { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--tint); color: var(--accent); font-size: 12px; font-weight: 650; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.cs-n.bad { background: var(--bad-bg); color: var(--bad); }
+.btn.primary .cs-n { background: rgba(255, 255, 255, .2); color: #fff; }
+.cs-label-text { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.cs-bad { color: var(--bad); }
+
+/* The top: the month, and its three views. */
+.cs-actions { gap: 8px; }
+.cs .more-menu .menu { min-width: 220px; }
+.cs .more-menu .menu hr { width: 100%; height: 1px; margin: 5px 0; padding: 0; border: 0; border-radius: 0; background: var(--line); }
+.cs .more-menu .menu .cs-n { float: right; }
+.cs .more-menu .menu > button:active { background: var(--tint); }
+.cs-bar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 6px 24px; border-bottom: 1px solid var(--line); }
+.cs-bar .tabs { border-bottom: 0; margin-bottom: -1px; }
+.cs-month { display: flex; align-items: center; gap: 4px; padding-bottom: 6px; margin-left: -8px; }
+.cs-month h2 { min-width: 172px; text-align: center; font-size: 20px; }
+.cs-month h2 span { font-weight: 450; color: var(--muted); }
+.cs-month .btn { margin-left: 8px; }
+.cs .cs-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 56px 20px; text-align: center; }
+.cs-empty > svg { color: #A2A8BD; }
+.cs .cs-none { padding: 36px 20px; text-align: center; color: var(--muted); }
+
+.cs .cs-strays { padding: 14px 18px; border-left: 3px solid #E08A2B; display: flex; flex-direction: column; gap: 6px; }
+.cs-stray { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+
+/* A code, a plane, a preference. */
+.rot-codes { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.rot-code { display: inline-block; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 650; line-height: 20px; box-shadow: inset 0 -2px 0 var(--edge, transparent); white-space: nowrap; }
+.cs-plane { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; flex: none; }
+.cs-plane.missing { color: #B8431C; background: #FDEBE4; box-shadow: inset 0 0 0 1.5px #F0A98F; }
+.cs-plane.late { color: var(--warn); background: var(--warn-bg); box-shadow: inset 0 0 0 1.5px #E5B567; }
+.cs-plane.booked { color: var(--ok); background: var(--ok-bg); }
+.cs-plane.not_needed, .cs-plane.unknown, .cs-plane.not_ours { color: #969CB3; background: var(--soft); }
+.cs-plane.not_needed { background: linear-gradient(135deg, transparent 47%, #969CB3 47% 53%, transparent 53%), var(--soft); }
+.rot-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.rot-tag { padding: 0 7px; border-radius: 5px; background: var(--soft); color: #3A405A; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+
+/* The month. */
+.cs .rot-grid-card { padding: 0; overflow: hidden; }
+.rot-grid-wrap { overflow: auto; max-height: max(380px, calc(100vh - 262px)); }
+table.rot-grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: calc(var(--name) + 31 * var(--day)); font-size: 11px; }
+.rot-grid th, .rot-grid td { padding: 0; border-bottom: 1px solid var(--soft); text-align: center; }
+.rot-grid td { position: relative; height: 42px; background: #fff; }
+.rot-grid td.we { background: #FAFBFD; }
+.rot-grid td.today { background: #F1F3FD; }
+.rot-grid thead th { position: sticky; top: 0; z-index: 4; background: #fff; border-bottom: 1px solid var(--line); padding: 8px 0 6px; font-weight: 500; }
+.rot-grid thead th.we { background: #FAFBFD; }
+.rot-grid thead th > span { display: block; font-size: 11px; line-height: 14px; color: var(--muted); }
+.rot-grid thead th > b { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; font-size: 13px; font-weight: 600; }
+.rot-grid thead th.today > b { background: var(--accent); color: #fff; }
+.rot-grid .rot-name { position: sticky; left: 0; z-index: 3; width: var(--name); background: #fff; text-align: left; font-weight: 500; box-shadow: 1px 0 0 var(--line); }
+.rot-grid thead .rot-name { z-index: 5; }
+.rot-name > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 0 8px 0 16px; max-height: 41px; overflow: hidden; }
+.rot-name button:has(+ .rot-flag) { max-width: calc(100% - 22px) !important; }
+.rot-name button:not(.rot-train) { max-width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font-size: 13.5px; font-weight: 550; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rot-name button:not(.rot-train):hover { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.cs-sub { flex: 1 0 100%; display: flex; gap: 6px; min-width: 0; color: var(--muted); font-size: 11.5px; font-weight: 450; line-height: 15px; white-space: nowrap; overflow: hidden; }
+.cs-sub:empty { display: none; }
+.cs-sub .warn { color: var(--warn); }
+.cs-sub .rot-tags { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cs-sub .rot-tag { display: inline; padding: 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; line-height: inherit; }
+.cs-sub .rot-tag + .rot-tag::before { content: '\a0· '; }
+.rot-flag { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; }
+.rot-grid .rot-group th { height: 30px; padding: 0; background: #F6F7FA; text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); }
+.rot-group th > span { position: sticky; left: 0; display: inline-block; padding: 0 16px; }
+.rot-grid tr:hover > td:not(.sel) { background: #F6F7FD; }
+.rot-grid tr:hover > .rot-name, .rot-grid tr.focus > .rot-name { background: #F6F7FD; }
+.rot-grid td.focus { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2; }
+
+.rot-cell { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 41px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 11.5px; font-weight: 650; cursor: pointer; }
+.rot-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 3; }
+.rot-cell:not(.bar):hover { background: rgba(26, 38, 117, .07); }
+.rot-cell.bar { height: 29px; box-shadow: inset 0 -3px 0 var(--edge); }
+.rot-prot, .rot-cell.rot-prot { background: repeating-linear-gradient(135deg, #DFE2EB 0 1.5px, transparent 1.5px 6px); }
+.rot-cell.rot-prot:hover { background: repeating-linear-gradient(135deg, #B9BFD6 0 1.5px, transparent 1.5px 6px); }
+.rot-dot { position: absolute; top: -3px; right: 2px; width: 9px; height: 9px; border-radius: 5px; background: #D9602F; box-shadow: 0 0 0 1.5px #fff; }
+.rot-dot.booked { background: #12925B; } .rot-dot.late { background: #D98A14; } .rot-dot.not_needed { background: #969CB3; }
+/* The first day of a run carries its name over the days after it. */
+.cs-month-grid td.a { z-index: 1; }
+.cs-month-grid td.a .bar { width: calc(100% - 2px); margin-left: 2px; border-radius: 6px 0 0 6px; }
+.cs-month-grid td.z .bar { width: calc(100% - 2px); border-radius: 0 6px 6px 0; }
+.cs-month-grid td.a.z .bar { width: calc(100% - 4px); border-radius: 6px; }
+.cs-label { pointer-events: none; white-space: nowrap; }
+.cs-month-grid td.a:not(.z) .cs-label { position: absolute; left: 8px; }
+.cs-label i { margin-left: 8px; font-style: normal; font-weight: 450; opacity: .72; }
+.cs-label.again { display: none; }
+.cs-month-grid td:has(> .bar > .again) { z-index: 1; }
+
+.cs-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.cs-src { margin-left: auto; }
+.cs-key { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
+.cs-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.cs-key .cs-plane { width: 20px; height: 20px; border-radius: 6px; } .cs-key .cs-plane svg { width: 13px; height: 13px; }
+.cs-key i { width: 18px; height: 14px; border-radius: 4px; }
+.cs-key i.rot-prot { border: 1px solid var(--line); }
+.cs-codes { border-top: 1px solid var(--soft); }
+.cs-codes > summary { display: flex; align-items: center; gap: 12px; padding: 10px 16px; cursor: pointer; list-style: none; color: var(--muted); font-weight: 550; }
+.cs-codes > summary::-webkit-details-marker { display: none; }
+.cs-codes > summary::after { content: '›'; margin-left: auto; font-size: 18px; line-height: 1; }
+.cs-codes[open] > summary::after { transform: rotate(90deg); }
+.cs-codes > summary:hover { background: #F8F9FC; color: var(--ink); }
+.cs-used { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cs-codes[open] .cs-used { display: none; }
+.cs-codes-all { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px 24px; padding: 6px 16px 18px; }
+.cs-codes-all > div { display: flex; flex-direction: column; gap: 6px; }
+.cs-codes-all b { color: var(--muted); font-weight: 600; }
+.cs-codes-all > div > span { display: flex; gap: 8px; align-items: baseline; }
+.cs-codes-all .rot-code { min-width: 48px; text-align: center; }
+
+/* Flights. */
+.cs .cs-flights { padding: 0; overflow: hidden; }
+.cs-flight { position: relative; display: grid; grid-template-columns: 124px minmax(150px, 1.2fr) 140px minmax(140px, 1.3fr) minmax(150px, 1fr) 92px 12px; align-items: center; gap: 4px 16px; width: 100%; min-height: 58px; padding: 9px 18px; border: 0; background: none; color: var(--ink); text-align: left; font-size: 14px; cursor: pointer; }
+.cs-flight.first:not(:first-child) { border-top: 1px solid var(--line); }
+.cs-flight:not(.first)::before { content: ''; position: absolute; top: 0; left: 158px; right: 0; height: 1px; background: var(--soft); }
+.cs-flight:hover { background: #F8F9FC; } .cs-flight:active { background: var(--tint); }
+.cs-when { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.cs-when b { font-weight: 650; } .cs-when i { font-style: normal; color: var(--muted); }
+.cs-when em { flex-basis: 100%; font-style: normal; font-size: 12px; font-weight: 600; color: var(--bad); }
+.cs-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .cs-who b { font-weight: 600; }
+.cs-route { display: flex; align-items: center; gap: 8px; white-space: nowrap; } .cs-route b { font-weight: 550; }
+.cs-need { color: #3A405A; } .cs-ref { display: block; font-size: 12px; color: var(--muted); }
+.cs-rot { display: flex; align-items: center; gap: 8px; }
+.cs-rot .muted { white-space: nowrap; }
+.cs-state { justify-self: end; }
+.cs-flight .chev, .cs-finding .chev, .cs-aud-head .chev { color: var(--muted); font-size: 18px; line-height: 1; }
+
+/* Rest check: a strip of the month for each person, and what is wrong with it. */
+.cs .cs-rest { padding: 0; }
+.cs-rest-rules { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; padding: 14px 20px; border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
+.cs-rest-rules b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.cs-rest-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 4px 20px; padding: 14px 20px 8px; border-top: 1px solid var(--soft); }
+.cs-rest-row.axis { padding: 12px 20px 2px; border: 0; } .cs-rest-row.axis + .cs-rest-row { border-top: 0; padding-top: 4px; }
+.cs-rest-who { display: flex; flex-direction: column; } .cs-rest-who b { font-weight: 600; font-size: 14.5px; line-height: 1.25; }
+.cs-strip { display: flex; gap: 2px; }
+.cs-strip i { flex: 1 1 0; min-width: 0; height: 18px; border-radius: 3px; font-style: normal; }
+.axis .cs-strip i { height: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.cs-strip .w, .cs-key .w { background: #B4BBD3; } .cs-strip .o, .cs-key .o { background: var(--soft); } .cs-strip .w.bad, .cs-key .w.bad { background: #D5402F; }
+.cs-finding { display: flex; align-items: center; gap: 4px 16px; width: calc(100% + 16px); min-height: 42px; margin: 4px -8px 0; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; font-size: 14px; cursor: pointer; }
+.cs-finding:hover { background: #F6F7FA; } .cs-finding:active { background: var(--tint); }
+.cs-finding b { font-weight: 600; } .cs-fix { color: var(--ok); }
+.cs-finding[aria-expanded=true] .chev, .cs-aud-head[aria-expanded=true] .chev { transform: rotate(90deg); }
+.cs-finding-more { padding: 4px 0 12px; } .cs-finding-more p { margin: 0 0 12px; max-width: 78ch; font-size: 14px; }
+.cs-rest > .cs-key, .cs-note { padding: 12px 20px; border-top: 1px solid var(--soft); }
+
+/* Dialogs. */
+.cs-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; margin-top: 4px; border-top: 1px solid var(--soft); }
+.cs-facts { display: flex; flex-wrap: wrap; gap: 10px 36px; margin: 0; padding: 14px 16px; border-radius: 10px; background: #F6F7FA; }
+.cs-facts dt { font-size: 12.5px; color: var(--muted); } .cs-facts dd { margin: 2px 0 0; font-size: 15px; font-weight: 600; }
+.cs-find { align-items: flex-end; gap: 8px; } .cs-find .field { width: 110px; }
+.cs .seg.cs-seg { align-self: flex-start; border: 0; padding: 3px; gap: 3px; border-radius: 9px; background: var(--soft); }
+.cs .cs-seg button { min-height: 34px; border-radius: 7px; background: none; color: var(--muted); font-weight: 550; }
+.cs .cs-seg button[aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: var(--lift-1), 0 0 0 1px var(--line); }
+.cs-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rot-leg { display: grid; grid-template-columns: 1.2fr .7fr .7fr 1.4fr 1.1fr 1.1fr auto auto; gap: 8px; align-items: end; }
+.rot-leg .field { min-width: 0; } .rot-leg .field input { width: 100%; min-width: 0; padding: 6px 8px; font-size: 15px; } .rot-leg .field > span { font-size: 12.5px; }
+.rot-sugg { display: flex; flex-direction: column; gap: 6px; }
+.rot-opt { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.cs-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0; cursor: pointer; }
+.cs-switch b { font-weight: 600; font-size: 14.5px; } .cs-switch small { display: block; font-size: 13px; color: var(--muted); }
+.cs-rots { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; background: #F6F7FA; font-size: 14px; } .cs-rots > div { display: flex; gap: 10px; align-items: center; }
+.cs-add { display: flex; gap: 8px; } .cs-add input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 8px; font-size: 16px; }
+.cs-until { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; } .cs-until select { min-height: 40px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; }
+.cs-pick-group { display: flex; flex-direction: column; gap: 4px; } .cs-pick-group > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; margin: 0 -8px; }
+.cs-pick { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.cs-pick .rot-code { min-width: 52px; text-align: center; } .cs-pick:hover { background: #F6F7FA; } .cs-pick.on { background: var(--tint); font-weight: 600; }
+.cs-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 34px 20px; border: 1.5px dashed #B7BDD3; border-radius: 12px; background: #FAFBFD; text-align: center; cursor: pointer; }
+.cs-drop svg { color: var(--accent); margin-bottom: 4px; } .cs-drop b { font-weight: 600; }
+.cs-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cs-drop:hover, .cs-drop.over, .cs-drop:focus-within { border-color: var(--accent); background: var(--tint); } .cs-drop.busy { opacity: .7; }
+.cs-scroll { overflow: auto; max-height: 52vh; border: 1px solid var(--line); border-radius: 10px; }
+.cs table.cs-import td { padding: 6px 12px; vertical-align: middle; } .cs table.cs-import th { position: sticky; top: 0; z-index: 1; background: #fff; padding: 10px 12px; }
+.cs table.cs-import tr.section-row td { text-transform: none; letter-spacing: 0; }
+.cs-import select, .rot-crew select { min-height: 34px; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; font-size: 14px; max-width: 200px; }
+.rot-base { color: var(--muted); }
+.rot-crew { flex: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rot-crew-head { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 14px; background: #F6F7FA; } .rot-crew-head b { flex: 1; font-size: 13.5px; font-weight: 600; }
+.rot-crew-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 14px; border-top: 1px solid var(--soft); font-size: 14.5px; }
+.rot-crew-row:not(.on) .grow { color: var(--muted); } .rot-crew-row .switch { transform: scale(.8); margin-left: -5px; }
+.rot-fly-home { width: 92px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--edge); border-radius: 8px; text-transform: uppercase; } .rot-fly-home::placeholder { text-transform: none; } .rot-fly-home:disabled { visibility: hidden; }
+.cs-aud { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; } .cs-aud section + section { border-top: 1px solid var(--line); }
+.cs-aud-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 8px 14px; border: 0; background: none; color: var(--ink); text-align: left; font-size: 14px; cursor: pointer; } .cs-aud-head b { font-weight: 600; } .cs-aud-head:hover { background: #F8F9FC; } .cs-aud-head:active { background: var(--tint); }
+.cs-aud-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 16px; } .cs-aud-body .col { gap: 6px; }
+.cs-names { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.cs-names button { display: flex; align-items: center; gap: 10px; flex: none; min-height: 40px; padding: 4px 12px; border: 0; background: none; color: var(--ink); text-align: left; font-size: 14.5px; cursor: pointer; } .cs-names button + button { border-top: 1px solid var(--soft); } .cs-names button:hover { background: #F6F7FA; } .cs-names button:active { background: var(--tint); }
+.cs-itin { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; } .cs-itin.on { border-color: var(--accent); }
+
+.cs-set { display: flex; flex-direction: column; }
+.cs-set > h3 { padding: 10px 0 4px; }
+.cs-set > label, .cs-set > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; min-height: 60px; padding: 8px 0; border-bottom: 1px solid var(--soft); font-size: 14.5px; font-weight: 500; }
+.cs-set > :last-child { border-bottom: 0; }
+.cs-set small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.cs-set input, .cs-set select { min-height: 40px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; font-size: 15px; }
+.cs-fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; } .cs-fieldset legend { padding: 0 0 8px; font-size: 14px; font-weight: 600; }
+.cs .rot-remind { gap: 18px; }
+.cs-tick { position: relative; } .cs-tick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } .cs-tick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rot-remind-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px 16px; } .rot-remind-people small { display: block; font-size: 12.5px; }
+.cs-codes-edit { display: flex; flex-direction: column; gap: 6px; }
+.cs-code-row { display: grid; grid-template-columns: 52px 90px minmax(0, 1fr) 190px 36px; gap: 8px; align-items: center; }
+.cs-code-row.head { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.cs-code-row input, .cs-code-row select { width: 100%; min-width: 0; min-height: 38px; padding: 4px 10px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; font-size: 14.5px; } .cs-code-row input[type=color] { padding: 4px; }
+
+/* The planner, like a spreadsheet: a block of days is selected, with the active day left clear. */
+.rot-edit { display: flex; flex-direction: column; gap: 12px; --name: 160px; --day: 28px; }
+.rot-edit-top { display: flex; flex-direction: column; gap: 10px; }
+.cs-plan-bar { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.cs-plan-bar h1 { font-size: 24px; margin-left: 6px; }
+.rot-saved { color: var(--muted); white-space: nowrap; } .rot-saved.error { color: var(--bad); font-weight: 600; }
+.cs-undo { display: inline-flex; border: 1px solid var(--edge); border-radius: 8px; background: #fff; overflow: hidden; box-shadow: var(--lift-1); }
+.cs-undo button { width: 38px; height: 32px; border: 0; background: none; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; } .cs-undo button + button { border-left: 1px solid var(--line); }
+.cs-undo button:hover:not(:disabled) { background: #F6F7FA; } .cs-undo button:active:not(:disabled) { background: var(--tint); } .cs-undo button:disabled { color: #B7BDCE; cursor: default; }
+.rot-impact-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 34px; padding: 2px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.rot-impact-line:not(:disabled):hover { background: var(--soft); } .rot-impact-line:disabled { cursor: default; color: var(--muted); }
+.rot-impact-more { font-size: 14px; font-weight: 550; white-space: nowrap; } .rot-impact-more .chev { display: inline-block; margin-left: 6px; color: var(--muted); } .rot-impact-line[aria-expanded=true] .chev { transform: rotate(90deg); }
+.rot-impact-pills { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.rot-pill { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; font-weight: 600; }
+.rot-pill.bad { background: var(--bad-bg); color: var(--bad); } .rot-pill.warn { background: var(--warn-bg); color: #93370D; } .rot-pill.soon { background: #FEF7C3; color: #854A0E; } .rot-pill.ok { background: var(--ok-bg); color: var(--ok); }
+.cs .rot-effects { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 12; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 32px; max-height: 60vh; overflow-y: auto; box-shadow: 0 16px 40px rgba(16, 16, 72, .2); } .cs .rot-effects .col { gap: 8px; }
+ul.rot-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.rot-effect { font-size: 14px; border-radius: 8px; padding: 8px 12px; }
+.rot-effect.bad { background: var(--bad-bg); color: var(--bad); } .rot-effect.warn { background: var(--warn-bg); color: #93370D; } .rot-effect.ok { background: var(--ok-bg); color: var(--ok); }
+.cs-shortcuts { margin: 0; display: flex; flex-direction: column; gap: 7px; } .cs-shortcuts > div { display: flex; justify-content: space-between; gap: 12px; } .cs-shortcuts dd { margin: 0; color: var(--muted); }
+.cs-shortcuts kbd { font: inherit; font-weight: 600; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #F8F9FC; }
+.cs .cs-tools .help-pop { left: auto; right: 0; width: 300px; }
+.rot-palette { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px 12px 0 0; background: #fff; }
+.rot-palette-group { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.rot-brush { min-width: 42px; height: 30px; padding: 0 9px; border: 0; border-radius: 6px; box-shadow: inset 0 -3px 0 var(--edge, transparent); font-size: 12px; font-weight: 650; cursor: pointer; }
+.rot-brush:hover { filter: brightness(.96) saturate(1.2); } .rot-brush.on { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.rot-brush.erase { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+.cs .rot-sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 50px; margin-top: -10px; padding: 7px 14px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; background: #F6F7FD; font-size: 14px; }
+.cs .rot-sel-bar.painting { background: #FFF6E0; } .cs .rot-sel-bar.rot-how { background: #fff; color: var(--muted); }
+.rot-sel-what { min-width: 300px; }
+.rot-nudge { display: inline-flex; align-items: center; } .rot-nudge i { font-style: normal; font-size: 13px; color: var(--muted); margin-right: 7px; }
+.rot-nudge .btn.small { min-width: 34px; padding: 0 8px; font-size: 17px; line-height: 1; border-radius: 8px 0 0 8px; } .rot-nudge .btn.small + .btn { margin-left: -1px; border-radius: 0 8px 8px 0; }
+.rot-edit .rot-grid-wrap { max-height: max(420px, calc(100vh - 262px)); }
+.rot-edit table.rot-grid { min-width: calc(var(--name) + 34px + 31 * var(--day)); }
+.rot-edit .rot-grid td { height: 34px; border-right: 1px solid var(--soft); } .rot-edit .rot-cell { height: 33px; font-size: 11px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.rot-edit .rot-cell { white-space: nowrap; } .rot-edit .rot-cell.long { font-size: 9.5px; letter-spacing: -.03em; } .rot-edit .rot-cell.longer { font-size: 8.5px; letter-spacing: -.04em; }
+.rot-edit .rot-name > div { flex-wrap: nowrap; padding: 0 6px 0 14px; } .cs-nm { font-size: 13px; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rot-edit .cs-plane { width: 22px; height: 22px; } .rot-edit .rot-dot { top: 1px; right: 1px; width: 8px; height: 8px; }
+.rot-edit.painting .rot-cell { touch-action: none; cursor: cell; } .rot-edit td.sel .rot-cell { touch-action: none; }
+.rot-edit.dragging .rot-cell { cursor: grabbing; }
+.rot-edit td.sel { z-index: 2; }
+.rot-edit td.sel::after, .rot-edit td.ghost::after { content: ''; position: absolute; inset: -1px; z-index: 2; border: 0 solid var(--accent); background: rgba(26, 38, 117, .13); pointer-events: none; }
+.rot-edit td.sel-t::after { border-top-width: 2px; } .rot-edit td.sel-b::after { border-bottom-width: 2px; } .rot-edit td.sel-a::after { border-left-width: 2px; } .rot-edit td.sel-z::after { border-right-width: 2px; }
+.rot-edit td.cur::after { background: none; box-shadow: inset 0 0 0 2px var(--accent); } .rot-edit td.ghost::after, .rot-edit.dragging td.sel::after { border-style: dashed; }
+.rot-edit td.diff::before { content: ''; position: absolute; top: 3px; left: 3px; z-index: 1; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 0 1.5px #fff; pointer-events: none; }
+.rot-grab { position: absolute; z-index: 4; background: var(--accent); box-shadow: 0 0 0 1.5px #fff; touch-action: none; }
+.rot-grab.move { top: -6px; left: -6px; width: 12px; height: 12px; border-radius: 6px; cursor: move; } .rot-grab.fill { bottom: -4px; right: -4px; width: 9px; height: 9px; border-radius: 2px; cursor: crosshair; }
+.rot-handle { display: none; position: absolute; top: 0; bottom: 0; z-index: 3; width: 14px; background: var(--accent); cursor: ew-resize; touch-action: none; } /* Beside the days, so the first and last codes can be read. */ .rot-handle.a { left: -13px; border-radius: 4px 0 0 4px; } .rot-handle.z { right: -13px; border-radius: 0 4px 4px 0; }
+.rot-handle::after { content: ''; position: absolute; left: 6px; top: 28%; bottom: 28%; width: 2px; border-radius: 1px; background: #fff; }
+@media (pointer: coarse) { .rot-handle { display: block; } .rot-grab.fill { display: none; } .rot-grab.move { top: -13px; left: -13px; width: 24px; height: 24px; border-radius: 12px; } }
+.rot-type { position: absolute; left: -1px; top: -1px; z-index: 6; width: 58px; min-width: calc(100% + 2px); height: calc(100% + 2px); padding: 0 2px; border: 2px solid var(--accent); border-radius: 4px; background: #fff; color: var(--ink); font-size: 12px; font-weight: 650; text-align: center; text-transform: uppercase; outline: none; }
+.rot-type.bad { border-color: var(--bad); background: var(--bad-bg); }
+.rot-train { flex: none; margin-left: auto; min-width: 18px; padding: 0 5px; border: 0; border-radius: 9px; font-size: 11px; font-weight: 650; line-height: 18px; cursor: pointer; }
+.rot-train.bad { background: var(--bad-bg); color: var(--bad); } .rot-train.warn { background: var(--warn-bg); color: #93370D; } .rot-train.soon { background: #FEF7C3; color: #854A0E; } .rot-train.done { background: var(--ok-bg); color: var(--ok); }
+.rot-due { position: absolute; top: 0; right: 0; z-index: 1; width: 0; height: 0; border-style: solid; border-width: 0 10px 10px 0; border-color: transparent var(--bad) transparent transparent; } .rot-due.warn { border-right-color: #DC6803; } .rot-due.soon { border-right-color: #CA8504; }
+.rot-grid th.rot-sum, .rot-grid td.rot-sum { width: 34px; font-size: 12px; font-weight: 600; color: var(--muted); background: #fff; }
+.rot-edit .rot-grid .rot-cover td { height: 26px; font-size: 12px; color: var(--muted); } .rot-edit .rot-grid .rot-cover td.none { background: #FEF1EE; color: var(--bad); font-weight: 650; } .rot-grid .rot-cover .rot-name { padding-left: 14px; }
+.rot-plan { display: flex; align-items: flex-start; gap: 14px; } .rot-plan > .rot-grid-card { flex: 1 1 auto; min-width: 0; }
+.cs .rot-side { flex: none; width: 310px; max-height: calc(100vh - 262px); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.rot-side-person { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 12px; border-top: 1px solid var(--soft); } .rot-side-person > .btn.link { color: var(--ink); }
+.rot-side-item { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 13.5px; } .rot-side-item .chip { min-height: 32px; padding: 0 10px; font-size: 12.5px; } .rot-side .rot-pill { min-height: 22px; font-size: 11.5px; padding: 0 8px; white-space: nowrap; }
+@media (max-width: 1250px) { .cs .rot-side { position: fixed; top: 0; right: 0; bottom: 0; max-height: none; z-index: 15; border-radius: 0; box-shadow: -12px 0 32px rgba(16, 16, 72, .22); } }
+.rot-who { max-height: 60vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; } .rot-who-group { padding: 8px 14px; background: #F6F7FA; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.rot-who-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 14px; border-top: 1px solid var(--soft); font-size: 14.5px; } .rot-who-row .rot-code { margin-left: 6px; }
+
+/* Movement. */
+@media (prefers-reduced-motion: no-preference) {
+  .rot-cell, .rot-brush, .cs-pick .rot-code, .cs-plane { transition: transform .28s var(--spring), filter .15s, background-color .15s; }
+  .cs-pick:active .rot-code, .cs-flight:active .cs-plane, .cs-month-grid .rot-cell:active { transform: scale(.88); transition-duration: .06s; }
+  .rot-brush:active, .cs-undo button:active:not(:disabled) svg, .cs .icon-btn:active { transform: scale(.88); transition-duration: .06s; }
+  .cs-month-grid tr:hover .bar { filter: saturate(1.25); }
+  .cs-month h2 { animation: tc-rise .22s var(--ease); }
+  .cs-month-grid tbody tr { animation: tc-fade .3s var(--ease); }
+  .rot-edit:not(.dragging) td.diff .rot-cell.bar { animation: tc-pop .24s var(--spring); }
+  .cs-strip .w.bad { animation: tc-fade .5s ease-out .15s backwards; }
+  .cs-finding-more, .cs-aud-body, .cs .rot-effects, .cs-codes[open] .cs-codes-all, .cs-set, .cs-codes-edit { animation: tc-rise .2s var(--ease); }
+  .cs-flight .chev, .cs-finding .chev, .cs-aud-head .chev, .rot-impact-more .chev { transition: transform .22s var(--ease); } .cs-flight:hover .chev { transform: translateX(3px); color: var(--accent); }
+  .cs-drop svg { transition: transform .3s var(--spring); } .cs-drop:hover svg, .cs-drop.over svg { transform: translateY(-4px); }
+}
+
+@media (min-width: 1700px) { .cs { --name: 190px; } .rot-cell { font-size: 12.5px; } }
+@media (max-width: 1240px) {
+  /* Room for the tools of a selected block from the start, so the days don't move under a double tap. */
+  .cs .rot-sel-bar { min-height: 92px; align-content: center; }
+  @media (pointer: coarse) { .cs .rot-sel-bar { min-height: 112px; } }
+  .cs { --day: 30px; } .cs-label.again { display: block; }
+  .cs-flight { grid-template-columns: 92px minmax(0, 1fr) 132px minmax(0, 1fr) 84px 10px; } .cs-flight .cs-rot { display: none; } .cs-flight:not(.first)::before { left: 126px; }
+}
+@media (max-width: 760px) {
+  .cs.cs .rot-sel-bar { min-height: 0; }
+  .cs { gap: 14px; --name: 136px; --day: 34px; }
+  .cs-month { width: 100%; justify-content: space-between; margin: 0; } .cs-month h2 { flex: 1; min-width: 0; } .cs-month .btn { order: 4; }
+  .cs-bar .tabs { width: 100%; } .cs-bar .tabs button { flex: 1; justify-content: center; }
+  .rot-name > div { padding-left: 12px; } .rot-group th > span { padding: 0 12px; } .cs-src { margin-left: 0; }
+  .cs-flight { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 14px; }
+  .cs-flight:not(.first)::before { left: 50px; }
+  .cs-when { grid-column: 1 / -1; padding: 0 0 6px; } .cs-when:empty { display: none; } .cs-when em { flex-basis: auto; margin-left: auto; }
+  .cs-route { grid-column: 1; grid-row: 2 / 4; align-self: center; } .cs-route b { display: none; } .cs-who { grid-column: 2; grid-row: 2; } .cs-need { grid-column: 2; grid-row: 3; font-size: 13.5px; } .cs-state { grid-column: 3; grid-row: 2 / 4; } .cs-flight .chev { display: none; }
+  .cs-rest-row { grid-template-columns: minmax(0, 1fr); padding: 14px 14px 8px; } .cs-rest-row.axis > :first-child { display: none; } .cs-rest-row.axis { padding: 12px 14px 0; } .cs-strip { gap: 1px; }
+  .cs-rest-who { flex-direction: row; gap: 8px; align-items: baseline; margin-bottom: 4px; } .cs-finding { flex-wrap: wrap; } .cs-finding .grow { flex: 1 1 calc(100% - 40px); } .cs-fix { order: 3; flex-basis: 100%; }
+  .rot-leg { grid-template-columns: repeat(6, minmax(0, 1fr)); padding-bottom: 12px; border-bottom: 1px solid var(--soft); } .rot-leg > .field { grid-column: span 2; } .rot-leg > .field:nth-child(4) { grid-column: 1 / -1; } .rot-leg > .field:nth-child(5), .rot-leg > .field:nth-child(6), .rot-leg > .btn { grid-column: span 3; }
+  .cs-two { grid-template-columns: minmax(0, 1fr); } .cs-pick-group > div { grid-template-columns: minmax(0, 1fr); } .cs-onboard { flex-wrap: wrap; } .cs-onboard > .grow { flex-basis: 100%; }
+  .cs-code-row { grid-template-columns: 40px 74px minmax(0, 1fr) 30px; padding-bottom: 8px; border-bottom: 1px solid var(--soft); } .cs-code-row.head { display: none; } .cs-code-row select { font-size: 13px; padding: 4px 2px 4px 6px; } .cs-code-row { column-gap: 6px; } .cs-code-row input:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
+  /* On a phone what is selected sits in a sheet at the bottom. */
+  .rot-edit { --name: 128px; --day: 32px; padding-bottom: 190px; } .cs-plan-bar h1 { font-size: 20px; } .cs-tools .rot-impact-line { order: 5; flex-basis: 100%; } .cs-tools .help-q { display: none; }
+  .cs .rot-effects { grid-template-columns: minmax(0, 1fr); }
+  .rot-palette { flex-wrap: nowrap; overflow-x: auto; border-radius: 12px; padding: 12px; } .rot-palette-group { flex-wrap: nowrap; flex: none; } .rot-brush { height: 42px; min-width: 50px; font-size: 13px; }
+  .rot-sel-what { min-width: 0; flex-basis: 100%; } .cs .rot-sel-bar.rot-how { display: none; }
+  .cs .rot-sel-bar:not(.rot-how) { position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; border-radius: 16px 16px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 28px rgba(16, 16, 72, .16); }
+}
+
+/* Print (Rotations.tsx PrintSheet): only the month's sheet, landscape, with its colours. */
+.rot-print { display: none; }
+@media print {
+  body.print-rot .main > *:not(.rot-print), body.print-rot .nav { display: none !important; }
+  body.print-rot .rot-print { display: block; font-size: 9px; color: #14182B; animation: none !important; } /* the arrival fade would print a blank page */
+  body.print-rot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html:has(body.print-rot), body.print-rot, body.print-rot .shell, body.print-rot .main { background: #fff !important; }
+}
+.rot-print-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.rot-print-head b { font-size: 14px; }
+.rot-print h3 { font-size: 12px; margin: 10px 0 4px; break-after: avoid; }
+.rot-print .muted { color: #5A6079; }
+table.rot-print-grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rot-print-grid th, .rot-print-grid td { border: 0.5px solid #CBCFDC; padding: 0; text-align: center; font-size: 7px; font-weight: 700; height: 13px; overflow: hidden; white-space: nowrap; }
+.rot-print-grid thead th { font-weight: 600; color: #474E68; height: auto; padding: 1px 0; }
+.rot-print-grid .nm { width: 118px; text-overflow: ellipsis; text-align: left; padding: 0 3px; font-size: 8px; font-weight: 600; }
+.rot-print-grid .nm .base { font-weight: 400; color: #5A6079; font-size: 7px; }
+.rot-print-grid tr.grp th { background: #EFF0F6; color: #474E68; font-size: 7px; text-transform: uppercase; padding: 1px 3px; }
+.rot-print-grid tr { break-inside: avoid; }
+.rot-print .prot { background: repeating-linear-gradient(135deg, #D5D9DF 0 3px, #EFF0F6 3px 6px); }
+.rot-print .tv { font-size: 6.5px; font-weight: 700; }
+.rot-print .tv.missing { color: #B42318; } .rot-print .tv.late { color: #9A5B00; } .rot-print .tv.booked { color: #067647; } .rot-print .tv.not_needed { color: #474E68; font-weight: 600; }
+.rot-print-grid td[style] .tv { background: #fff; border-radius: 2px; padding: 0 1px; margin-left: 1px; }
+.rot-print-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 5px; font-size: 8px; }
+.rot-print-key .kc { margin-right: 6px; white-space: nowrap; }
+.rot-print-key i { font-style: normal; display: inline-block; padding: 0 3px; border-radius: 2px; font-size: 7px; font-weight: 700; border: 0.5px solid rgba(0,0,0,.15); }
+table.rot-print-list { border-collapse: collapse; width: 100%; font-size: 8.5px; }
+.rot-print-list th, .rot-print-list td { border-bottom: 0.5px solid #D3D6E2; padding: 2px 4px; text-align: left; vertical-align: top; }
+.rot-print-list th { color: #474E68; font-weight: 600; }
+.rot-print-list tr { break-inside: avoid; }
+.rot-print-rest { margin: 0; padding-left: 14px; font-size: 8.5px; }
+.rot-print-grid td .tv.not_needed { display: block; white-space: normal; font-size: 5.5px; line-height: 1; }
+/* Rotations: the office's tags on a person (Air Canada only...). */

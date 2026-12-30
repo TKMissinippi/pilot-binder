@@ -106,8 +106,8 @@ export function Camera({ onShot, onClose, onUnavailable, count }: { onShot: (p: 
     const ox = (box.w - v.videoWidth * k) / 2, oy = (box.h - v.videoHeight * k) / 2;
     pts = seen.map((p) => `${p.x * k + ox},${p.y * k + oy}`).join(' ');
   }
-  const tip = !ready ? null : !seen ? 'Lay the page on a plain surface and fit it in the screen.'
-    : auto ? (steady > 0 ? 'Hold still…' : 'Page found. Hold still to take it, or press the button.') : 'Page found. Press the button to take it.';
+  const tip = !ready ? null : !seen ? 'Fit the page in the frame'
+    : auto ? (steady > 0 ? 'Hold still' : 'Hold still') : 'Page found';
   return <FullScreen>
     <div className="camera" role="dialog" aria-label="Camera">
       <div className="camera-view">

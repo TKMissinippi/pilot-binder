@@ -117,6 +117,32 @@ describe('reminders list and my submissions', () => {
     expect((await (await t.login(b.email)).get('/api/me')).body.unread).toBe(1);
   });
 
+  it('marks only the ones named, and never another person\'s', async () => {
+    const a = t.addPilot('Ann Air', ['BE20']);
+    const b = t.addPilot('Bob Base', ['BE20']);
+    notify(a.uid, 'One'); notify(a.uid, 'Two'); notify(b.uid, 'Bobs');
+    const id = (s: string) => (t.db.prepare('SELECT id FROM notifications WHERE subject = ?').get(s) as { id: number }).id;
+    const c = await t.login(a.email);
+    expect((await c.post('/api/my/notifications/read-all', { ids: [id('One'), id('Bobs')] })).body).toEqual({ ok: true, marked: 1 });
+    expect((await c.get('/api/my/notifications')).body.map((n: any) => [n.subject, !!n.read_at, n.about])).toEqual([['Two', false, null], ['One', true, null]]);
+    expect((await (await t.login(b.email)).get('/api/me')).body.unread).toBe(1);
+  });
+
+  it('keeps what was sent back in the list however many expiry reminders come after it, with the words of a reminder the office wrote', async () => {
+    const boss = t.addUser('chief@x.ca', 'chief_pilot');
+    const a = t.addPilot('Ann Air', ['BE20']);
+    const item = t.addItem('PPC test', { any: ['BE20'] });
+    notify(boss, 'Sent back: PPC test (Ann Air)');
+    const rule = (name: string, message: string) => Number(t.db.prepare(`INSERT INTO reminder_rules (name, scope_type, days_before, recipients, channels, message) VALUES (?, 'all', '[30]', '["chief_pilot"]', '["app"]', ?)`).run(name, message).lastInsertRowid);
+    const own = rule('Own words', 'Call dispatch about {item}'), stock = rule('Stock', '{item} for {pilot} expires on {date} ({days}). {todo}');
+    const ins = t.db.prepare(`INSERT INTO notifications (rule_id, user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, ?, 'chief@x.ca', 'app', 'PPC test expires', ?, ?, ?, 'delivered')`);
+    for (let i = 0; i < 120; i++) ins.run(i ? stock : own, boss, i ? 'The usual line' : 'Call dispatch about PPC test', `${i ? stock : own}|${a.pid}|${item}|2030-01-01:d${i}|${boss}|app`, new Date().toISOString());
+    const list = (await (await t.login('chief@x.ca')).get('/api/my/notifications')).body;
+    expect(list.length).toBe(121);
+    expect(list.at(-1)).toMatchObject({ subject: 'Sent back: PPC test (Ann Air)', about: null });
+    expect(list.filter((n: any) => n.about?.message).map((n: any) => n.about.message)).toEqual(['Call dispatch about PPC test']);
+  });
+
   it('shows what I sent and the decision, without documents, and only to me', async () => {
     t.addUser('admin@x.ca', 'admin');
     const a = t.addPilot('Ann Air', ['BE20 Captain']);

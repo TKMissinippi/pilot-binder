@@ -26,7 +26,7 @@ test('departments: jobs added and moved on the page, and memos by department', a
 
   // The office can add another department when it needs one.
   const mx = uniq('Maintenance');
-  await page.getByRole('button', { name: '+ Add department' }).click();
+  await page.getByRole('button', { name: 'Add department' }).click();
   await page.getByRole('dialog', { name: 'Add a department' }).getByLabel('Name').fill(mx);
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId(`dept-${mx}`)).toContainText('No jobs here yet.');
@@ -49,7 +49,7 @@ test('departments: jobs added and moved on the page, and memos by department', a
 
   // A new department: added, renamed, removed.
   const name = uniq('Sales');
-  await page.getByRole('button', { name: '+ Add department' }).click();
+  await page.getByRole('button', { name: 'Add department' }).click();
   await page.getByRole('dialog', { name: 'Add a department' }).getByLabel('Name').fill(name);
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId(`dept-${name}`)).toContainText('No jobs here yet.');
@@ -74,10 +74,9 @@ test('departments: jobs added and moved on the page, and memos by department', a
   await post(mxMemo, mx);
 
   // The office sees both, and narrows by department.
-  await page.goto('/reading');
+  await page.goto('/documents');
   await expect(page.locator('.dl-row', { hasText: opsMemo })).toContainText('Flight Operations');
-  const filter = page.getByRole('group', { name: 'Department' });
-  await filter.getByRole('button', { name: new RegExp(`^${mx}`) }).click();
+  await page.getByLabel('Department', { exact: true }).selectOption({ label: mx });
   await expect(page.locator('.dl-row', { hasText: mxMemo })).toBeVisible();
   await expect(page.locator('.dl-row', { hasText: opsMemo })).toHaveCount(0);
   await shot(page, '2-library-by-department');
@@ -85,7 +84,10 @@ test('departments: jobs added and moved on the page, and memos by department', a
   // Adding a document: By department is one of the choices.
   await page.goto('/reading/new');
   await page.getByRole('button', { name: /Write a memo/ }).click();
-  await page.getByRole('button', { name: 'By department' }).click();
+  await page.getByLabel('Subject').fill('For the new department');
+  await page.getByLabel('Memo', { exact: true }).fill('Only typed here, never published.');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('group', { name: 'For', exact: true }).getByRole('button', { name: 'Department' }).click();
   await page.getByRole('group', { name: 'Departments' }).getByRole('button', { name: new RegExp(`^${mx}`) }).click();
   await shot(page, '3-who-can-see-it');
 

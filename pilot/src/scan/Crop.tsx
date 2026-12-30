@@ -93,10 +93,10 @@ export function Crop({ photo: initial, onDone, onCancel }: { photo: Photo; onDon
           )}
         </div>
       </div>
-      <p className="crop-note" role="status">{found ? 'Edges found. Drag a corner if it is not quite right.' : 'Could not find the page edges. Drag each corner onto a corner of the page.'}</p>
+      <p className="crop-note" role="status">{found ? 'Edges found. Drag a corner to adjust.' : 'Edges not found. Drag each corner onto the page.'}</p>
       {err && <div className="flash err">{err}</div>}
       <div className="crop-tools">
-        <button className="btn ghost" onClick={rotate} disabled={busy}>↻ Turn</button>
+        <button className="btn ghost" onClick={rotate} disabled={busy}>Turn</button>
         <div className="seg" role="group" aria-label="Look">
           <button className={clean ? 'on' : ''} onClick={() => setClean(true)} aria-pressed={clean}>Document</button>
           <button className={!clean ? 'on' : ''} onClick={() => setClean(false)} aria-pressed={!clean}>Colour</button>

@@ -5,12 +5,12 @@ test('onboard flight ops staff: no licence or aircraft asked, their 16 items, an
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const name = uniq('Robin Desk');
   await page.goto('/library');
-  const jobs = page.getByRole('group', { name: 'Job' });
+  const jobs = page.getByRole('navigation', { name: 'Browse' });
   // Jobs with someone in them, and Pilots; a job nobody holds yet is not offered.
   // Flight operations only (Taiyo, 18 Dec 2026): the other jobs are gone.
   for (const j of ['Pilots', 'Ramp Attendants', 'Flight Followers', 'Flight Ops Staff']) await expect(jobs.getByRole('button', { name: new RegExp(`^${j} \\(`) })).toBeVisible();
   for (const j of ['Medics', 'Mechanics', 'Safety']) await expect(jobs.getByRole('button', { name: new RegExp(`^${j} \\(`) })).toHaveCount(0);
-  const before = Number((await jobs.getByRole('button', { name: /^Flight Ops Staff \(/ }).innerText()).match(/\((\d+)/)![1]);
+  const before = Number((await jobs.getByRole('button', { name: /^Flight Ops Staff \(/ }).getAttribute('aria-label'))!.match(/\((\d+)/)![1]);
 
   await page.getByRole('button', { name: 'Onboard staff' }).click();
   const dlg = page.getByRole('dialog', { name: 'Onboard staff' });
@@ -32,11 +32,11 @@ test('onboard flight ops staff: no licence or aircraft asked, their 16 items, an
   const id = Number(page.url().match(/pilots\/(\d+)/)![1]);
 
   await page.goto('/library');
-  await page.getByRole('group', { name: 'Job' }).getByRole('button', { name: new RegExp(`^Flight Ops Staff \\(${before + 1}`) }).click();
+  await page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: new RegExp(`^Flight Ops Staff \\(${before + 1}`) }).click();
   await expect(page).toHaveURL(/job=Flight/);
   await expect(page.locator('.pilot-row')).toHaveCount(before + 1);
   await expect(page.locator('.pilot-row', { hasText: name })).toContainText('Flight Ops Staff');
-  await page.getByRole('group', { name: 'Job' }).getByRole('button', { name: /^Pilots/ }).click();
+  await page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: /^Pilots \(/ }).click();
   await expect(page.locator('.pilot-row', { hasText: name })).toHaveCount(0);
 
   await api.post(`/pilots/${id}/offboard`, { reason: 'test over' });

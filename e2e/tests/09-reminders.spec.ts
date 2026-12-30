@@ -94,3 +94,43 @@ test("a pilot's own phone notice is short: the item, then when and who sends it"
     expect(n.body).toMatch(/^(New|Expires .+|Expired .+|Expired|Due soon) · (You send it|Office files it)$/);
   }
 });
+
+test('the change form: typing the days, new items, Back, and a switch that could not be saved', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const name = uniq('Every two weeks');
+  await page.goto('/reminders');
+  await page.getByRole('button', { name: 'New reminder' }).click();
+  await expect(page).toHaveURL(/\/reminders\/new$/);
+  // New items have no expiry date, so the message changes with it; words someone wrote are kept.
+  const what = page.getByRole('combobox', { name: 'For' }), message = page.getByLabel('Message');
+  await what.selectOption('assigned');
+  await expect(message).toHaveValue('[Item] has been added to your requirements ([Section]). [What to do]');
+  await what.selectOption('all');
+  await expect(message).toHaveValue('[Item] for [Name] expires on [Date] ([Days left]). [What to do]');
+  // The days are typed as they are meant: emptied, then 14. Out of range is said beside the box.
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Once expired, every').check();
+  const every = page.getByLabel('Days between overdue reminders');
+  await every.fill('200');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('days, from 1 to 90')).toBeVisible();
+  await every.fill('');
+  await every.pressSequentially('14');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText('every 14 days');
+  // Back from a reminder is the list.
+  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page).toHaveURL(/\/reminders\/\d+$/);
+  await page.goBack();
+  const onOff = page.getByRole('switch', { name: `${name} on` });
+  await expect(onOff).toBeChecked();
+  // The server says no: the switch goes back to what is really saved.
+  await page.route('**/api/reminders/*', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"Not saved"}' }) : r.continue()));
+  await onOff.click();
+  await expect(page.getByText('Not saved')).toBeVisible();
+  await expect(onOff).toBeChecked();
+  await page.unroute('**/api/reminders/*');
+  await onOff.click();
+  await expect.poll(async () => (await api.get<any[]>('/reminders')).find((r) => r.name === name)!.active).toBe(false);
+  expect(errors).toEqual([]);
+});

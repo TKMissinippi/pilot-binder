@@ -85,7 +85,7 @@ export function removeDepartment(db: DB, id: number) {
   if (!d) throw new DepartmentError(404, 'No such department.');
   const titles = (db.prepare('SELECT title, audience FROM reading_docs').all() as { title: string; audience: string }[])
     .filter((r) => { const a = JSON.parse(r.audience) as { kind?: string; departments?: number[] }; return a.kind === 'departments' && (a.departments ?? []).includes(id); }).map((r) => r.title);
-  if (titles.length) throw new DepartmentError(400, `${titles.length === 1 ? `"${titles[0]}" is` : `${titles.length} documents are`} for ${d.name}. In the Document library, change who ${titles.length === 1 ? 'it is' : 'they are'} for first.`);
+  if (titles.length) throw new DepartmentError(400, `${titles.length === 1 ? `"${titles[0]}" is` : `${titles.length} documents are`} for ${d.name}. In Required reading or Memos and manuals, change who ${titles.length === 1 ? 'it is' : 'they are'} for first.`);
   db.prepare('DELETE FROM departments WHERE id = ?').run(id);
   return d;
 }

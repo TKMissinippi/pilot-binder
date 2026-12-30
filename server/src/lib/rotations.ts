@@ -25,7 +25,7 @@ export type RuleSet = typeof RULE_SETS[number];
  *  off: a day free from duty (protected days off, vacation, unavailable). other: its own thing, and not a day off.
  *  rules: for a duty code, the fatigue rules its rotations fall under. */
 export const CodeSchema = z.object({
-  code: z.string().trim().min(1).max(12),
+  code: z.string().trim().min(1, 'Every code needs a name.').max(12, 'A code can be 12 letters at most.'),
   label: z.string().trim().max(60).default(''),
   kind: z.enum(['duty', 'extends', 'off', 'other']),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().default(null),
@@ -51,7 +51,7 @@ export const RotationSettingsSchema = z.object({
    *  app, the chosen days before it is needed. people: who hears; null is every admin (they book the flights). */
   reminders: z.object({
     on: z.boolean().default(true),
-    days: z.array(z.number().int().min(0).max(60)).max(8).default([14, 7, 3, 1]).transform((d) => [...new Set(d)].sort((a, b) => b - a)),
+    days: z.array(z.number().int().min(0).max(60)).max(10).default([14, 7, 3, 1]).transform((d) => [...new Set(d)].sort((a, b) => b - a)),
     people: z.array(z.number().int().positive()).max(50).nullable().default(null),
   }).default({ on: true, days: [14, 7, 3, 1], people: null }),
   /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in.
@@ -130,6 +130,16 @@ export function saveRotationSettings(db: DB, s: RotationSettings) {
   next.codes = withRules(next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }));
   db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
   return next;
+}
+
+/** Codes given another name in Settings: the days on the schedule, and in drafts, follow. */
+export function renameCodes(db: DB, renames: { from: string; to: string }[]) {
+  for (const table of ['roster_days', 'roster_draft_days']) {
+    const set = db.prepare(`UPDATE ${table} SET code = ? WHERE code = ? COLLATE NOCASE`);
+    // By way of a name nothing else has, so two codes can trade names.
+    renames.forEach((r, i) => set.run(`\u0001${i}`, r.from));
+    renames.forEach((r, i) => set.run(r.to, `\u0001${i}`));
+  }
 }
 
 // ---------- dates ----------
