@@ -4,6 +4,17 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Required reading, memos and manuals: every screen tried on computer, iPad and phone, and what was wrong fixed (29 December).**
+  - **Phone:** the *More* menu on a document ran off the right side of the screen, so Archive, Settings and Export could not be reached.
+  - **Drafts:** changing a draft jumped to the next revision number, and saving it failed with a server error once anyone had opened it. *Edit draft* now carries on where it was left: same revision, words, file and note.
+  - **Late:** signing in the evening of the due date was counted as a day late (it was already the next day in UTC). The red number in the menu now counts people, as the Late tab does. A reminder sent in the evening no longer stops the next day's automatic one.
+  - **Due days** can be typed: clearing the box and typing 21 gave 121.
+  - **Put back in use:** people asked again are now told, with their new due date.
+  - **Memos and manuals:** *Opened by* counts only the people it is for. A manual's own page now lights Memos and manuals in the menu, not Required reading.
+  - **Audit PDF:** it said each page carried the reader's name, which it does not; that sentence is corrected. Times are the company's local time. A manual's PDF lists who opened it.
+  - **Reading and signing:** "Sign in the box first" goes away once you start signing. A one-page memo no longer shows Back and Next.
+  - Sample signatures on the demo are drawn instead of blank.
+
 - **Online courses and AeroStudies training: every screen used on computer, iPad and phone, and what was wrong fixed (29 December).**
   - **A certificate an approver refused no longer says "In binder".** It says *Not approved*. On the Certificates page, one still in the approval queue says *Waiting for approval*, with a button to Approvals.
   - **To do:** a finished course whose training the pilot does not need led to an empty course list. It now has its own line, says why, and opens the pilot's binder.

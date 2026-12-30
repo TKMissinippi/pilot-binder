@@ -27,9 +27,9 @@ export function ReadingPage({ me, path, library = false }: { me: Me; path: strin
 // ---------- the staff's own reading (office app) ----------
 
 interface Mine {
-  toSign: { docId: number; revisionId: number; title: string; rev: string; note: string | null; pages: number; dueOn: string; daysLeft: number; overdue: boolean; seen: number }[];
+  toSign: { docId: number; revisionId: number; title: string; category: string | null; rev: string; note: string | null; pages: number; dueOn: string; daysLeft: number; overdue: boolean; seen: number }[];
   library: { docId: number; revisionId: number; title: string; rev: string; pages: number; category?: string | null }[];
-  signed: { docId: number; revisionId: number; title: string; rev: string; pages: number; signedAt: string; canOpen: boolean }[];
+  signed: { docId: number; revisionId: number; title: string; category: string | null; rev: string; pages: number; signedAt: string; canOpen: boolean }[];
 }
 
 const DueBadge = ({ d }: { d: Mine['toSign'][number] }) => <span className={`badge ${d.overdue ? 'b-expired' : d.daysLeft <= 7 ? 'b-due30' : 'b-na'}`}>{d.overdue ? `${count(-d.daysLeft, 'day')} late` : `Due ${fmtShort(d.dueOn)}`}</span>;
@@ -56,7 +56,7 @@ export function MyReading() {
       {m.toSign.length > 0 && (
         <div className="card dl-card">
           <h2 className="dl-card-head">To sign</h2>
-          {m.toSign.map((d) => <Item key={d.revisionId} title={d.title} sub={`${d.rev} · ${d.seen ? `${d.seen} of ${count(d.pages, 'page')} read` : count(d.pages, 'page')}`} bar={(100 * d.seen) / d.pages} end={<DueBadge d={d} />} onOpen={() => setOpen(d.revisionId)} />)}
+          {m.toSign.map((d) => <Item key={d.revisionId} memo={d.category === 'Memo'} title={d.title} sub={`${d.rev} · ${d.seen ? `${d.seen} of ${count(d.pages, 'page')} read` : count(d.pages, 'page')}`} bar={(100 * d.seen) / d.pages} end={<DueBadge d={d} />} onOpen={() => setOpen(d.revisionId)} />)}
         </div>
       )}
       <div className="card dl-card">
@@ -66,7 +66,7 @@ export function MyReading() {
       {m.signed.length > 0 && (
         <div className="card dl-card">
           <h2 className="dl-card-head">Signed</h2>
-          {m.signed.map((d) => <Item key={d.revisionId} disabled={!d.canOpen} title={d.title} sub={d.rev} end={<span className="ok-text small">✓ {fmtShort(d.signedAt)}</span>} onOpen={() => setOpen(d.revisionId)} />)}
+          {m.signed.map((d) => <Item key={d.revisionId} memo={d.category === 'Memo'} disabled={!d.canOpen} title={d.title} sub={d.rev} end={<span className="dl-when ok-text small">✓ {fmtShort(d.signedAt)}</span>} onOpen={() => setOpen(d.revisionId)} />)}
         </div>
       )}
       {open != null && <Reader key={open} api={api} revisionId={open} onClose={() => { setOpen(null); mine.reload(); }} onOpen={(r) => setOpen(r)} />}
@@ -92,16 +92,16 @@ export function BinderReadingSection({ pilotId }: { pilotId: number }) {
       {d.notCurrent.length > 0 && <div className="flash err"><span><b>Not current:</b> {d.notCurrent.join(', ')} not signed.</span></div>}
       <div className="card dl-card">
         <h2 className="dl-card-head">To sign</h2>
-        {!d.toSign.length ? <div className="dl-empty">Nothing to sign.</div> : d.toSign.map((x) => <Item key={x.revisionId} title={x.title} sub={`${x.rev} · ${x.seen ? `${x.seen} of ${count(x.pages, 'page')} read` : 'Not opened'}`} end={<DueBadge d={x} />} onOpen={() => navigate(`/reading/${x.docId}`)} />)}
+        {!d.toSign.length ? <div className="dl-empty">Nothing to sign.</div> : d.toSign.map((x) => <Item key={x.revisionId} memo={x.category === 'Memo'} title={x.title} sub={`${x.rev} · ${x.seen ? `${x.seen} of ${count(x.pages, 'page')} read` : 'Not opened'}`} end={<DueBadge d={x} />} onOpen={() => navigate(`/reading/${x.docId}`)} />)}
       </div>
       <div className="card dl-card">
         <h2 className="dl-card-head">Signed</h2>
-        {!d.signed.length ? <div className="dl-empty">Nothing signed yet.</div> : d.signed.map((x) => <Item key={x.revisionId} title={x.title} sub={`${x.rev} · ${count(x.pages, 'page')} in ${minutes(x.seconds)}`} end={<span className="small"><span className="ok-text">✓ {fmtShort(x.signedAt)}</span>{x.daysLate > 0 && <span className="muted"> · {count(x.daysLate, 'day')} late</span>}</span>} onOpen={() => navigate(`/reading/${x.docId}`)} />)}
+        {!d.signed.length ? <div className="dl-empty">Nothing signed yet.</div> : d.signed.map((x) => <Item key={x.revisionId} memo={x.category === 'Memo'} title={x.title} sub={`${x.rev} · ${count(x.pages, 'page')} in ${minutes(x.seconds)}`} end={<span className="dl-when small"><span className="ok-text">✓ {fmtShort(x.signedAt)}</span>{x.daysLate > 0 && <span className="muted"> · {count(x.daysLate, 'day')} late</span>}</span>} onOpen={() => navigate(`/reading/${x.docId}`)} />)}
       </div>
       {d.library.length > 0 && (
         <div className="card dl-card">
           <h2 className="dl-card-head">Memos and manuals</h2>
-          {d.library.map((x) => <Item key={x.revisionId} memo={x.category === 'Memo'} title={x.title} sub={`${x.rev} · ${count(x.pages, 'page')}`} onOpen={() => navigate(`/reading/${x.docId}`)} />)}
+          {d.library.map((x) => <Item key={x.revisionId} memo={x.category === 'Memo'} title={x.title} sub={`${x.rev} · ${count(x.pages, 'page')}`} onOpen={() => navigate(`/documents/${x.docId}`)} />)}
         </div>
       )}
     </div>
