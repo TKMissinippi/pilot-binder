@@ -149,7 +149,7 @@ export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: 
     d.page.drawRectangle({ x: M, y: d.y - 20, width: 3, height: 20, color: KIND[first.kind].fg });
     const right = `${g.length} pilot${g.length === 1 ? '' : 's'}${first.date ? ` · first ${first.kind === 'expired' ? 'expired' : 'due'} ${fmt(first.date)}` : ''}`;
     const rw = bold.widthOfTextAtSize(clean(right), 8.5);
-    const tw = d.say(first.item, M + 10, d.y - 14, 10.5, { bold: true, max: W - rw - 160 });
+    const tw = d.say(first.item, M + 10, d.y - 14, 10.5, { bold: true, max: W - rw - 40 - Math.min(font.widthOfTextAtSize(clean(first.section), 8), 120) });
     d.say(first.section, M + 16 + tw, d.y - 13.5, 8, { color: MUTED, max: W - rw - tw - 40 });
     d.say(right, PAGE.w - M - 8 - rw, d.y - 13.5, 8.5, { bold: true, color: KIND[first.kind].fg });
     d.y -= 24;

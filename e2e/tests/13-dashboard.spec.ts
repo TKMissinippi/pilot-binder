@@ -55,6 +55,26 @@ test('dashboard tiles match the binders and filter the list', async ({ browser }
   expect(errors).toEqual([]);
 });
 
+test('Back from an item returns to the list as it was left, and on a phone a tile goes to its list', async ({ browser }) => {
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Not done/ }).click();
+  const heading = page.getByRole('heading', { name: /^Not done \d+$/ });
+  await expect(heading).toBeInViewport();
+  await page.locator('.dash-list .dash-open').first().click();
+  await expect(page).toHaveURL(/\/pilots\/\d+\?item=\d+$/);
+  await page.goBack();
+  await expect(heading).toBeVisible();
+  // From the menu the dashboard starts fresh.
+  for (const to of ['Binders', 'Dashboard']) {
+    await page.getByRole('button', { name: /^Menu/ }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: to, exact: true }).click();
+  }
+  await expect(page.getByRole('heading', { name: /^Next 90 days/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('a training captain sees only their fleet and no medicals on the dashboard', async () => {
   const { signIn } = await import('../lib');
   const tc = await signIn(TC);
