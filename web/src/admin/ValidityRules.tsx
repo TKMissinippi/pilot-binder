@@ -4,11 +4,11 @@
 // recalculated dates as corrections for someone to approve.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Flash, Loading, Modal, fmt, todayIso, useAction, useLoad } from '../ui';
-import { useUnsaved } from './adminKit';
+import { Loading, Modal, fmt, todayIso, useAction, useLoad } from '../ui';
+import { leave, Said, useUnsaved } from './adminKit';
 import type { ExpiryCalc, ValidityRule } from '../types';
 
-type Form = { name: string; countsFrom: 'completion' | 'issue'; n: number; unit: 'months' | 'years' | 'days'; ends: 'end_of_month' | 'same_day'; windowDays: number | null; lapseMonths: number };
+type Form = { name: string; countsFrom: 'completion' | 'issue'; n: number | ''; unit: 'months' | 'years' | 'days'; ends: 'end_of_month' | 'same_day'; windowDays: number | '' | null; lapseMonths: number | '' };
 const blank: Form = { name: '', countsFrom: 'completion', n: 12, unit: 'months', ends: 'end_of_month', windowDays: null, lapseMonths: 24 };
 const formOf = (r: ValidityRule): Form => ({ name: r.name, countsFrom: r.countsFrom, n: r.n ?? 12, unit: r.unit ?? 'months', ends: r.ends ?? 'end_of_month', windowDays: r.windowDays, lapseMonths: r.lapseMonths });
 
@@ -19,28 +19,30 @@ export function ValidityRules() {
   if (!rules.data) return <Loading error={rules.error} />;
   const sel = selId === 'new' ? null : rules.data.find((r) => r.id === selId) ?? rules.data.find((r) => !r.fixed) ?? rules.data[0];
   const fixed = rules.data.filter((r) => r.fixed), company = rules.data.filter((r) => !r.fixed);
+  // Another rule, or a new one: asks first when this one has changes not saved.
+  const choose = (id: number | 'new') => { if (id !== (selId === 'new' ? 'new' : sel?.id)) leave(() => { setSelId(id); setFlash(null); }); };
   const on = (r: ValidityRule) => sel?.id === r.id && selId !== 'new';
-  const pick = (r: ValidityRule) => <button key={r.id} onClick={() => setSelId(r.id)} aria-current={on(r) ? 'true' : undefined} data-testid="rule-pick"><span>{r.name}</span><span>{r.items}</span></button>;
+  const pick = (r: ValidityRule) => <button key={r.id} onClick={() => choose(r.id)} aria-current={on(r) ? 'true' : undefined} data-testid="rule-pick"><span>{r.name}</span><span>{r.items}</span></button>;
   return (
     <>
       <div className="row between">
         <h1>Validity rules</h1>
-        <button className="btn primary" onClick={() => setSelId('new')}>New company rule</button>
+        <button className="btn primary" onClick={() => choose('new')}>New company rule</button>
       </div>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
+      <Said msg={flash} onClose={() => setFlash(null)} />
       <div className="adm-split">
         <nav className="card adm-side" aria-label="Validity rules"><h3>Company rules</h3>{company.map(pick)}<h3>Fixed</h3>{fixed.map(pick)}</nav>
-        <label className="adm-side-pick"><select className="adm-select" aria-label="Rule" value={selId === 'new' ? 'new' : sel?.id} onChange={(e) => setSelId(e.target.value === 'new' ? 'new' : Number(e.target.value))}>
+        <label className="adm-side-pick"><select className="adm-select" aria-label="Rule" value={selId === 'new' ? 'new' : sel?.id} onChange={(e) => choose(e.target.value === 'new' ? 'new' : Number(e.target.value))}>
           {selId === 'new' && <option value="new">New company rule</option>}
           <optgroup label="Company rules">{company.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup><optgroup label="Fixed">{fixed.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label>
-        <RulePanel key={selId === 'new' ? 'new' : sel?.id} rule={selId === 'new' ? null : sel ?? null} all={rules.data}
-          onSaved={(m, id) => { setFlash(m); rules.reload(); if (id) setSelId(id); }} />
+        <RulePanel key={selId === 'new' ? 'new' : sel?.id} rule={selId === 'new' ? null : sel ?? null}
+          onSaved={(m, id) => { setFlash(m); rules.reload(); setSelId(id ?? null); }} />
       </div>
     </>
   );
 }
 
-function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: ValidityRule[]; onSaved: (m: string, id?: number) => void }) {
+function RulePanel({ rule, onSaved }: { rule: ValidityRule | null; onSaved: (m: string, id?: number) => void }) {
   const [f, setF] = useState<Form>(rule && !rule.fixed ? formOf(rule) : blank);
   const [confirm, setConfirm] = useState(false);
   const [recalc, setRecalc] = useState(false);
@@ -62,10 +64,11 @@ function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: Val
     if (r) onSaved(`Copied as "${r.name}".`, r.id);
   }
   async function remove() {
-    if (await run(() => api.del(`/validity-rules/${rule!.id}`))) onSaved(`"${rule!.name}" deleted.`, all.find((x) => x.id !== rule!.id)?.id);
+    if (await run(() => api.del(`/validity-rules/${rule!.id}`))) onSaved(`"${rule!.name}" deleted.`);
   }
-  useUnsaved(!!rule && dirty);
-  const num = (v: string) => (v === '' ? 0 : Number(v));
+  useUnsaved(rule ? dirty : !!f.name.trim());
+  const num = (v: string) => (v === '' ? '' : Number(v));
+  const ready = !!f.name.trim() && !!f.n && f.lapseMonths !== '' && f.windowDays !== '';
   return (
     <section className="card adm-card" data-testid="rule-panel">
       <div className="adm-head">
@@ -92,7 +95,7 @@ function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: Val
             {f.windowDays != null && <label className="field"><span>Days before expiry</span><input type="number" min={0} max={365} value={f.windowDays} onChange={(e) => setF({ ...f, windowDays: num(e.target.value) })} /><span className="hint">0 is off.</span></label>}
           </div>
           <div className="row">
-            <button className="btn primary" disabled={busy || !dirty || !f.name.trim() || !f.n} onClick={() => (rule && rule.items ? setConfirm(true) : save())}>{rule ? 'Save rule' : 'Make rule'}</button>
+            <button className="btn primary" disabled={busy || !dirty || !ready} onClick={() => (rule && rule.items ? setConfirm(true) : save())}>{rule ? 'Save rule' : 'Make rule'}</button>
           </div>
         </>
       )}
@@ -118,7 +121,7 @@ function Tester({ rule, form }: { rule: ValidityRule | null; form: Form | null }
   useEffect(() => {
     const h = setTimeout(() => {
       const body: Record<string, unknown> = { completedOn: t.completedOn || null, previousExpiry: t.previousExpiry || null, documentExpiry: t.documentExpiry || null, dob: t.dob || null, licenceType: t.licenceType };
-      if (form && (!rule || !rule.fixed)) { if (!form.n) return; body.rule = { ...form, name: form.name || 'Unsaved', n: Number(form.n), lapseMonths: Number(form.lapseMonths) }; }
+      if (form && (!rule || !rule.fixed)) { if (!form.n || form.lapseMonths === '' || form.windowDays === '') return setOut(null); body.rule = { ...form, name: form.name || 'Unsaved', n: Number(form.n), lapseMonths: Number(form.lapseMonths) }; }
       else if (rule) body.ruleId = rule.id;
       api.post<ExpiryCalc>('/validity-rules/test', body).then((r) => setOut({ r }), (e) => setOut({ err: (e as Error).message }));
     }, 250);

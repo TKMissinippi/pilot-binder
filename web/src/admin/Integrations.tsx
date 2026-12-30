@@ -3,13 +3,13 @@ import { api } from '../api';
 import { navigate, usePath } from '../router';
 import { CopyForIt, fmtDay, fmtShort, fmtTime, Flash, Loading, useAction, useLoad } from '../ui';
 import { AeroCourses, type AeroItem, type Course, type Plan, type Suggestion } from './AeroCourses';
-import { matcher } from './Courses';
+import { matcher, useErrorInView } from './Courses';
 import { KeepInStep } from './KeepInStep';
 
 interface Setup { apiIdSet: boolean; clientPreset: boolean; baseUrl: string; redirectUri: string; found: Record<string, string>; shapes: Record<string, string>; said?: Record<string, string>; syncMinutes?: number }
 interface Connection { id: number; status: 'registered' | 'connected' | 'needs_reauth'; autoApprove: boolean; autoAssign: boolean; keepInStep?: boolean; created_at: string; connected_at: string | null; last_sync_at: string | null; last_sync_ok: number | null; last_error: string | null; last_event_at?: string | null; last_event_shape?: string | null; events_count?: number; tokens?: { kind: string; total: number; used: number; available: number }[] | null; tokens_at?: string | null }
 interface Person { lms_user_id: string; email: string | null; name: string | null; pilot_id: number | null; pilot: string | null; matched_by: 'email' | 'manual' | null; waiting: number }
-interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; updated_at: string }
+interface Completion { id: number; module_id: string; course: string | null; person: string | null; email: string | null; pilot_id: number | null; pilot: string | null; percent: number | null; completed_at: string | null; state: string; note: string | null; record_id: number | null; record_status?: 'pending' | 'approved' | 'rejected' | 'superseded' | null; updated_at: string }
 interface Data { setup: Setup; connection: Connection | null; courses: Course[]; plans?: Plan[]; suggestions?: Suggestion[]; people: Person[]; completions: Completion[]; items: AeroItem[]; pilots: { id: number; name: string }[]; renewalWindowDays?: number }
 type Tone = 'bad' | 'warn';
 type Run = <T>(f: () => Promise<T>) => Promise<T | undefined>;
@@ -18,6 +18,7 @@ type Act = (f: () => Promise<unknown>, msg?: string | ((r: unknown) => string)) 
 const STATE: Record<string, [string, string]> = {
   in_progress: ['In progress', 'b-on_file'], waiting_course: ['No binder item', 'b-due30'], waiting_person: ['No pilot', 'b-due30'],
   failed: ['Not filed', 'b-expired'], filed: ['In binder', 'b-current'], skipped: ['Left out', 'b-on_file'],
+  approval: ['Waiting for approval', 'b-due30'], rejected: ['Not approved', 'b-expired'], not_required: ['Not required', 'b-due30'],
 };
 const AERO_ID_FOR_IT = 'Please add our AeroStudies API Access ID to PTR. On the Windows server, in PowerShell as administrator, in D:\\PilotBinder\\app\\deploy\\windows, run .\\pb.cmd aerostudies-key and paste the ID when asked (it stays hidden). I will send you the ID separately, not by email.';
 const SECTIONS = [
@@ -27,6 +28,10 @@ const SECTIONS = [
 type SectionId = (typeof SECTIONS)[number]['id'];
 /** Older addresses, still linked from elsewhere. */
 const MOVED: Record<string, SectionId> = { automatic: 'settings', connection: 'settings' };
+/** Where a finished course stands. A filed one follows its record: waiting for approval, in the binder, or refused. */
+const stateOf = (x: Completion) => (x.state === 'filed' && x.record_status === 'pending' ? 'approval' : x.state === 'filed' && x.record_status === 'rejected' ? 'rejected' : x.state);
+/** The server's note, without the "in the approval queue" of the day it was filed: the status says that now. */
+const noteOf = (x: Completion) => (x.state === 'filed' ? x.note?.replace(/In the approval queue, (\w)/g, (_, c: string) => c.toUpperCase()) : x.note);
 const NEEDS_YOU = ['waiting_course', 'waiting_person', 'failed'];
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -46,13 +51,20 @@ export function Integrations({ path }: { path: string }) {
   const d = useLoad(() => api.get<Data>('/integrations/aerostudies'));
   const [flash, setFlash] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const { busy, err, run } = useAction();
+  const errBox = useErrorInView(err);
 
   // Coming back from AeroStudies after the approval.
   useEffect(() => {
     const s = query.get('aerostudies');
     if (!s) return;
-    if (s === 'connected') setFlash('AeroStudies is connected.');
+    if (s === 'connected') {
+      setFlash('AeroStudies is connected.');
+      // The server is making its first check: wait for it, so the page does not stay on what it knew before.
+      setChecking(true);
+      void api.post('/integrations/aerostudies/sync').catch(() => null).finally(() => { setChecking(false); d.reload(); });
+    }
     else setBack(query.get('msg') ?? 'The approval did not finish.');
     navigate('/integrations');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,16 +90,20 @@ export function Integrations({ path }: { path: string }) {
 
   // What needs a person, each with where to fix it.
   const waitingPeople = people.filter((p) => p.waiting > 0);
-  const waitingCourses = courses.filter((k) => k.waiting > 0);
+  const waitingCourses = courses.filter((k) => k.waiting > 0 && !k.item_ids.length);
+  // The course has its items, and the pilot needs none of them: that is fixed in the binder, not in the course setup.
+  const inUse = new Set(courses.filter((k) => k.item_ids.length).map((k) => k.module_id));
+  const notRequired = completions.filter((x) => x.state === 'waiting_course' && inUse.has(x.module_id));
   const noFirst = plans.filter((p) => p.noFirst);
   const failed = completions.filter((x) => x.state === 'failed');
   const itemName = new Map(data.items.map((i) => [i.id, i.name]));
   const needs: Need[] = [];
-  const down = c?.status === 'needs_reauth' || (c?.status === 'connected' && c.last_sync_ok === 0);
+  const down = c?.status === 'needs_reauth' || (c?.status === 'connected' && c.last_sync_ok === 0 && !checking);
   if (c?.status === 'needs_reauth') needs.push({ tone: 'bad', title: 'AeroStudies needs approving again', detail: c.last_error ?? 'Certificates are not being filed', btn: 'Approve again', to: '/integrations/settings', testid: 'reauth' });
   else if (down) needs.push({ tone: 'bad', title: 'Last check failed', detail: c!.last_error ?? 'No answer from AeroStudies', btn: 'See details', to: '/integrations/settings', testid: 'sync-failed' });
   if (waitingPeople.length) needs.push({ tone: 'bad', title: `${plural(waitingPeople.length, 'person', 'people')} not matched to a pilot`, detail: `${list(waitingPeople.map((p) => p.name ?? p.email ?? `User ${p.lms_user_id}`))} · ${plural(waitingPeople.reduce((n, p) => n + p.waiting, 0), 'certificate')} waiting`, btn: 'Match', to: '/integrations/people', testid: 'people' });
   if (waitingCourses.length) needs.push({ tone: 'bad', title: `${plural(waitingCourses.length, 'finished course')} with no binder item`, detail: list(waitingCourses.map((k) => k.name)), btn: 'Choose item', to: '/integrations/courses?show=unused', testid: 'courses' });
+  if (notRequired.length) needs.push({ tone: 'bad', title: `${plural(notRequired.length, 'certificate')} for training the pilot does not need`, detail: list(notRequired.map((x) => `${pilotOf(x)}, ${x.course ?? x.module_id}`), 2), btn: 'See why', to: '/integrations/history', testid: 'not-required' });
   if (failed.length) needs.push({ tone: 'bad', title: `${plural(failed.length, 'certificate')} not filed`, detail: list(failed.map((x) => `${x.pilot ?? x.person ?? 'Unknown'}, ${x.course ?? x.module_id}`), 2), btn: 'See why', to: '/integrations/history', testid: 'failed' });
   if (noFirst.length) needs.push({ tone: 'warn', title: `${plural(noFirst.length, 'item')} with no course for new pilots`, detail: list(noFirst.map((p) => itemName.get(p.itemId) ?? '')), btn: 'Set course', to: '/integrations/courses?show=needs', testid: 'first' });
   if (suggestions.length) needs.push({ tone: 'warn', title: plural(suggestions.length, 'new course version'), detail: list([...new Set(suggestions.map((s) => s.course))]), btn: 'Review', to: '/integrations/courses', testid: 'versions' });
@@ -111,15 +127,15 @@ export function Integrations({ path }: { path: string }) {
         <h1>AeroStudies training</h1>
         <div className="row">
           <span className="oc-status" data-testid="aero-status"><span className={`dot ${!c || c.status === 'registered' ? 'warn' : down ? 'bad' : 'ok'}`} aria-hidden="true" />
-            {!c ? 'Not connected' : c.status === 'registered' ? 'Waiting for approval' : c.status === 'needs_reauth' ? 'Needs approving again' : !c.last_sync_at ? 'Connected' : c.last_sync_ok ? `Checked ${ago(c.last_sync_at)}` : `Check failed ${ago(c.last_sync_at)}`}</span>
-          {c?.status === 'connected' && <button className="btn" disabled={busy} onClick={sync}>Check now</button>}
+            {!c ? 'Not connected' : c.status === 'registered' ? 'Waiting for approval' : c.status === 'needs_reauth' ? 'Needs approving again' : checking ? 'Checking…' : !c.last_sync_at ? 'Connected' : c.last_sync_ok ? `Checked ${ago(c.last_sync_at)}` : `Check failed ${ago(c.last_sync_at)}`}</span>
+          {c?.status === 'connected' && <button className="btn" disabled={busy || checking} onClick={sync}>Check now</button>}
         </div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {back && <Flash kind="err" msg={back} onClose={() => setBack(null)} />}
-      {err && <div className="flash err">{err}</div>}
+      {err && <div className="flash err" ref={errBox}>{err}</div>}
       <div className="oc-layout">
-        <Sections at={section.id} usable={usable} badge={c ? badge : {}} />
+        <Sections at={section.id} usable={usable} badge={c ? badge : {}} onGo={() => { setFlash(null); setBack(null); }} />
         <div className="oc-panel">
           {section.id === 'overview' && (!c || c.status === 'registered'
             ? <SetupSteps setup={setup} c={c} busy={busy} act={act} run={run} />
@@ -127,7 +143,7 @@ export function Integrations({ path }: { path: string }) {
           {section.id === 'courses' && c && <AeroCourses courses={courses} plans={plans} suggestions={suggestions} items={data.items} busy={busy} err={err} run={run} query={query} done={(m, w) => { setFlash(m); if (w && c.status === 'connected') void fileWaiting(); else d.reload(); }} />}
           {section.id === 'people' && c && <People people={people} pilots={data.pilots} busy={busy} act={act} q0={query.get('q') ?? ''} />}
           {section.id === 'step' && c && (c.status === 'connected' ? <KeepInStep /> : <div className="card oc-list"><div className="oc-empty">Approve AeroStudies first, under Settings</div></div>)}
-          {section.id === 'history' && c && <Certificates completions={completions} busy={busy} act={act} />}
+          {section.id === 'history' && c && <Certificates completions={completions} inUse={inUse} busy={busy} act={act} />}
           {section.id === 'settings' && <SettingsPanel setup={setup} c={c} busy={busy} act={act} run={run} renewalWindowDays={data.renewalWindowDays ?? 90} />}
         </div>
       </div>
@@ -136,7 +152,7 @@ export function Integrations({ path }: { path: string }) {
 }
 
 type Badges = Partial<Record<SectionId, { n: number | string; bad?: boolean }>>;
-function Sections({ at, usable, badge }: { at: SectionId; usable: (id: SectionId) => boolean; badge: Badges }) {
+function Sections({ at, usable, badge, onGo }: { onGo: () => void; at: SectionId; usable: (id: SectionId) => boolean; badge: Badges }) {
   const nav = useRef<HTMLElement>(null);
   // On a phone the sections are a row that scrolls: keep the open one in view.
   useEffect(() => { const el = nav.current?.querySelector<HTMLElement>('.on'); if (el) nav.current!.scrollLeft = el.offsetLeft - nav.current!.offsetLeft - 48; }, [at]);
@@ -144,7 +160,7 @@ function Sections({ at, usable, badge }: { at: SectionId; usable: (id: SectionId
     <nav className="oc-nav" aria-label="AeroStudies sections" ref={nav}>
       {SECTIONS.map((x) => {
         const b = badge[x.id];
-        return <button key={x.id} className={x.id === at ? 'on' : ''} disabled={!usable(x.id)} aria-current={x.id === at ? 'page' : undefined} onClick={() => navigate(`/integrations/${x.id}`)}>{x.label}{b?.n ? <span className={`n${b.bad ? ' bad' : ''}`}>{b.n}</span> : null}</button>;
+        return <button key={x.id} className={x.id === at ? 'on' : ''} disabled={!usable(x.id)} aria-current={x.id === at ? 'page' : undefined} onClick={() => { onGo(); navigate(`/integrations/${x.id}`); }}>{x.label}{b?.n ? <span className={`n${b.bad ? ' bad' : ''}`}>{b.n}</span> : null}</button>;
       })}
     </nav>
   );
@@ -157,7 +173,7 @@ function Overview({ data, needs }: { data: Data; needs: Need[] }) {
   const month = new Date().toISOString().slice(0, 7);
   const active = courses.filter((k) => k.active);
   const student = c?.tokens?.find((k) => /student/i.test(k.kind)) ?? c?.tokens?.find((k) => k.total > 0);
-  const filed = completions.filter((x) => x.state === 'filed');
+  const filed = completions.filter((x) => stateOf(x) === 'filed' || stateOf(x) === 'approval');
   const Stat = ({ to, n, of, label }: { to: string; n: number; of?: number; label: string }) => (
     <button className="kpi" onClick={() => navigate(to)}><b>{n}{of !== undefined && <span className="small muted" style={{ fontWeight: 400, letterSpacing: 0 }}> of {of}</span>}</b><span className="small">{label}</span></button>
   );
@@ -254,13 +270,13 @@ function People({ people, pilots, busy, act, q0 }: { people: Person[]; pilots: {
 }
 
 /** Everything read from AeroStudies and what became of it: filed in a binder, or waiting for something. */
-function Certificates({ completions, busy, act }: { completions: Completion[]; busy: boolean; act: Act }) {
-  type F = 'needs' | 'filed' | 'progress' | 'skipped';
+function Certificates({ completions, inUse, busy, act }: { completions: Completion[]; inUse: Set<string>; busy: boolean; act: Act }) {
+  type F = 'needs' | 'approval' | 'filed' | 'progress' | 'skipped';
   const sets: Record<F, Completion[]> = {
-    needs: completions.filter((x) => NEEDS_YOU.includes(x.state)), filed: completions.filter((x) => x.state === 'filed'),
-    progress: completions.filter((x) => x.state === 'in_progress'), skipped: completions.filter((x) => x.state === 'skipped'),
+    needs: completions.filter((x) => NEEDS_YOU.includes(x.state)), approval: completions.filter((x) => stateOf(x) === 'approval'), filed: completions.filter((x) => stateOf(x) === 'filed'),
+    progress: completions.filter((x) => x.state === 'in_progress'), skipped: completions.filter((x) => x.state === 'skipped' || stateOf(x) === 'rejected'),
   };
-  const [f, setF] = useState<F>(sets.needs.length ? 'needs' : 'filed');
+  const [f, setF] = useState<F>(sets.needs.length ? 'needs' : sets.approval.length ? 'approval' : 'filed');
   const [q, setQ] = useState('');
   const has = matcher(q);
   const rows = sets[f].filter((x) => has(`${pilotOf(x)} ${x.person ?? ''} ${x.course ?? ''}`));
@@ -268,7 +284,7 @@ function Certificates({ completions, busy, act }: { completions: Completion[]; b
     <section className="card oc-list" aria-label="Certificates">
       <div className="oc-head">
         <div className="chips" role="group" aria-label="Show">
-          {([['needs', 'Waiting'], ['filed', 'In binder'], ['progress', 'In progress'], ['skipped', 'Left out']] as [F, string][]).map(([k, label]) => (
+          {([['needs', 'Waiting'], ['approval', 'For approval'], ['filed', 'In binder'], ['progress', 'In progress'], ['skipped', 'Left out']] as [F, string][]).filter(([k]) => k !== 'approval' || sets.approval.length > 0 || f === k).map(([k, label]) => (
             <button key={k} className={`chip${f === k ? ' on' : ''}`} aria-pressed={f === k} onClick={() => setF(k)}>{label} {sets[k].length}</button>
           ))}
         </div>
@@ -277,20 +293,23 @@ function Certificates({ completions, busy, act }: { completions: Completion[]; b
       <div data-testid="aero-history">
         {rows.length === 0 ? <div className="oc-empty">{q ? 'No matches' : f === 'needs' ? 'Nothing waiting' : 'None'}</div> : <>
           <div className="oc-row cert oc-cols" aria-hidden="true"><span>Pilot</span><span>Course</span><span>{f === 'progress' ? 'Progress' : 'Finished'}</span><span>Status</span><span /></div>
-          {rows.map((x) => (
+          {rows.map((x) => { const st = x.state === 'waiting_course' && inUse.has(x.module_id) ? 'not_required' : stateOf(x), note = noteOf(x); return (
             <div key={x.id} className="oc-row cert">
               <div>{x.pilot_id ? <button className="oc-who" onClick={() => navigate(`/pilots/${x.pilot_id}`)}>{x.pilot}</button> : <b style={{ fontWeight: 600 }}>{pilotOf(x)}</b>}{x.pilot && x.person && x.person !== x.pilot && <span className="oc-sub">{x.person} in AeroStudies</span>}</div>
               <div>{x.course ?? x.module_id}</div>
               <div className="small muted when">{x.completed_at ? fmtDay(x.completed_at) : `${x.percent ?? 0}%`}</div>
-              <div className="state"><span className={`badge ${STATE[x.state]?.[1] ?? ''}`}>{STATE[x.state]?.[0] ?? x.state}</span>{x.note && <span className="oc-sub">{x.note}</span>}</div>
+              <div className="state"><span className={`badge ${STATE[st]?.[1] ?? ''}`}>{STATE[st]?.[0] ?? st}</span></div>
               <div className="acts">
-                {x.state === 'waiting_course' && <button className="btn small" onClick={() => navigate(`/integrations/courses?show=unused&q=${encodeURIComponent(x.course ?? '')}`)}>Choose item</button>}
+                {st === 'approval' && <button className="btn small" onClick={() => navigate('/approvals')}>Open Approvals</button>}
+                {st === 'not_required' && x.pilot_id && <button className="btn small" onClick={() => navigate(`/pilots/${x.pilot_id}`)}>Open binder</button>}
+                {st === 'waiting_course' && <button className="btn small" onClick={() => navigate(`/integrations/courses?show=unused&q=${encodeURIComponent(x.course ?? '')}`)}>Choose item</button>}
                 {x.state === 'waiting_person' && <button className="btn small" onClick={() => navigate(`/integrations/people?q=${encodeURIComponent(x.person ?? x.email ?? '')}`)}>Match</button>}
                 {NEEDS_YOU.includes(x.state) && <button className="btn small" disabled={busy} onClick={() => act(() => api.post(`/integrations/aerostudies/completions/${x.id}/skip`, { skip: true }), 'Left out.')}>Leave out</button>}
                 {x.state === 'skipped' && <button className="btn small" disabled={busy} onClick={() => act(() => api.post(`/integrations/aerostudies/completions/${x.id}/skip`, { skip: false }).then(() => ({ waiting: true })), 'Put back.')}>Put back</button>}
               </div>
+              {note && <span className="oc-sub note">{note}</span>}
             </div>
-          ))}
+          ); })}
         </>}
       </div>
     </section>

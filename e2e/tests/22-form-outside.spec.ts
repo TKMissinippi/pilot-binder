@@ -71,6 +71,10 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   // The pilot, on their phone: Forms to sign, read it, sign.
   const pilot = await pageAs(browser, pilotEmail(9));
   await pilot.page.setViewportSize({ width: 390, height: 844 });
+  // The reminder opens the form itself.
+  await pilot.page.goto('/pilot/alerts');
+  await pilot.page.getByText(`Please sign: ${name}`).click();
+  await expect(pilot.page).toHaveURL(/\/pilot\/sign\/\d+$/);
   await pilot.page.goto('/pilot/');
   const list = pilot.page.getByTestId('todo');
   await expect(list).toContainText(name);
@@ -78,6 +82,9 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await expect(pilot.page.getByRole('heading', { name })).toBeVisible();
   await expect(pilot.page.getByLabel(/Aircraft type and registration/)).toHaveValue('BE20 C-DEMO');
   await expect(pilot.page.getByLabel(/Aircraft type and registration/)).not.toBeEditable();
+  // Not signed yet: said beside the button.
+  await pilot.page.getByRole('button', { name: 'Sign and send to Inspector' }).click();
+  await expect(pilot.page.getByRole('alert')).toBeInViewport();
   await sign(pilot.page, 'Your signature');
   await pilot.page.getByRole('button', { name: 'Sign and send to Inspector' }).click();
   await expect(pilot.page.getByRole('status')).toContainText('The form now goes to Inspector.');

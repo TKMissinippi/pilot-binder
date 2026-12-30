@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type Role } from '../api';
-import { Flash, Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
-import { Ico, people, SaveBar, useUnsaved } from './adminKit';
+import { Loading, Modal, ROLE_LABEL, useAction, useLoad } from '../ui';
+import { Ico, people, Said, SaveBar, useUnsaved } from './adminKit';
 
 interface Option { value: string; label: string; says: string }
 interface Rule { key: string; area: string; label: string; options: Option[]; byRole: Record<Role, { value: string; def: string; choices: string[]; why: string | null }> }
@@ -15,7 +15,7 @@ export function AccessLevels() {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const dirty = !!d.data?.rules.some((r) => draft[r.key] != null && draft[r.key] !== r.byRole[role].value);
   useUnsaved(dirty);
   if (!d.data) return <Loading error={d.error} />;
@@ -38,8 +38,7 @@ export function AccessLevels() {
   return (
     <>
       <h1>Access levels</h1>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err">{err}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} err={err} onErr={() => setErr(null)} />
       <div className="adm-split">
         <nav className="card adm-side" aria-label="Kinds of access">
           <h3>You can change</h3>{group(false).map(roleButton)}

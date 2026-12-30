@@ -1,7 +1,7 @@
 // Booking training: the quick box that opens on a double-tapped day or a dragged range (name or items, time, trainer,
 // trainees), and the full form behind "More options". One draft feeds both, so nothing typed in the quick box is lost
 // when the full form opens.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { api, type Status } from '../api';
 import { Loading, Modal, fmtShort, todayIso, useAction } from '../ui';
 
@@ -36,8 +36,10 @@ export const hours = (e: { startTime: string | null; endTime: string | null }) =
 };
 const persons = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 export const notified = (n: number) => `${persons(n)} notified.`;
+/** "Dec 16 – Dec 18", "Jan 4 – Jan 6, 2027": a year both days share is said once, at the end. */
+export const daySpan = (from: string, to: string) => `${from.slice(0, 4) === to.slice(0, 4) ? fmtShort(from).replace(/, \d{4}$/, '') : fmtShort(from)} – ${fmtShort(to)}`;
 /** "Wed, Dec 16", or "Dec 16 – Dec 18 (3 days)". */
-export const rangeText = (from: string, to: string | null) => (to && to > from ? `${fmtShort(from)} – ${fmtShort(to)} (${daysBetween(from, to) + 1} days)` : `${dayShort(from)}, ${fmtShort(from)}`);
+export const rangeText = (from: string, to: string | null) => (to && to > from ? `${daySpan(from, to)} (${daysBetween(from, to) + 1} days)` : `${dayShort(from)}, ${fmtShort(from)}`);
 
 /** What is being booked or changed, as the forms hold it. */
 export interface Draft {
@@ -196,7 +198,7 @@ function OnSchedule({ d, o }: { d: Draft; o: Options }) {
 function QuickShell({ title, anchor, onClose, keep, children }: { title: string; anchor: DOMRect | null; onClose: () => void; keep: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const born = useRef(performance.now()); // the second click of a double-click on an hour lands out here: not a tap outside
-  const [pos, setPos] = useState<CSSProperties>({ visibility: 'hidden' });
+  const [pos, setPos] = useState<CSSProperties>({ opacity: 0, top: 0, left: 0 }); // unseen, not hidden: a hidden field cannot take the cursor. At the top, so taking it scrolls nothing
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -271,15 +273,43 @@ export function EventForm({ o, error, event, draft, onClose, onSaved }: { o: Opt
   );
 }
 
-function FormBody({ o, event, draft, onSaved }: { o: Options; event?: CalEvent; draft?: Partial<Draft>; onSaved: Saved }) {
+/** Whoever or whatever is on a booking but can no longer be picked (archived, turned off) stays in its lists, marked,
+ *  so it can be seen and taken off: otherwise saving is refused over a name that is not on the screen. */
+function withBooked(o: Options, e?: CalEvent): Options {
+  if (!e) return o;
+  const t = e.trainer;
+  return {
+    ...o,
+    trainers: t && !o.trainers.some((x) => x.id === t.id) ? [...o.trainers, { id: t.id, name: `${t.name} (no longer a trainer)`, role: '' }] : o.trainers,
+    pilots: [...o.pilots, ...e.trainees.filter((p) => !o.pilots.some((x) => x.id === p.pilotId)).map((p) => ({ id: p.pilotId, name: `${p.name} (archived)` }))],
+    items: [...o.items, ...e.items.filter((i) => !o.items.some((x) => x.id === i.id)).map((i) => ({ id: i.id, name: `${i.name} (not in use)`, section: '' }))],
+  };
+}
+
+function FormBody({ o: all, event, draft, onSaved }: { o: Options; event?: CalEvent; draft?: Partial<Draft>; onSaved: Saved }) {
+  const o = useMemo(() => withBooked(all, event), [all, event]);
   const [d, setD] = useState(() => newDraft(event, draft));
+  // A tap outside closes the form only while nothing has been filled in, as in the quick box.
+  const form = useRef<HTMLDivElement>(null);
+  const [blank] = useState(() => {
+    const { startsOn, endsOn = '', startTime = '', endTime = '' } = draft ?? {}; // the day and hours it was opened on
+    return JSON.stringify(newDraft(event, startsOn ? { startsOn, endsOn, startTime, endTime } : {}));
+  });
+  const keep = JSON.stringify(d) !== blank;
+  useEffect(() => {
+    const back = form.current?.closest('.modal-back');
+    if (!back || !keep) return;
+    const stay = (e: Event) => { if (e.target === back) e.stopPropagation(); };
+    back.addEventListener('mousedown', stay);
+    return () => back.removeEventListener('mousedown', stay);
+  }, [keep]);
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
   const { act, save, ok } = useSave(d, o, event, onSaved);
   const who = d.trainees.length + (d.trainerId ? 1 : 0);
   // Moving the first day moves the last one with it.
   const setFirst = (v: string) => set({ startsOn: v, endsOn: v && d.endsOn && d.endsOn > d.startsOn ? addDays(v, daysBetween(d.startsOn, d.endsOn)) : '' });
   return (
-    <div className="cal-form" data-testid="cal-form">
+    <div className="cal-form" data-testid="cal-form" ref={form}>
       <div className="cal-form-cols">
         <div className="col">
           <Combo label="Training items" testId="pick-items" find="Find an item" options={o.items.map((i) => ({ id: i.id, name: i.name, sub: i.section }))} value={d.items} onChange={(items) => set({ items })} />

@@ -48,7 +48,7 @@ export function Currency() {
           ))}
           {rows.length === 0 && <tr><td colSpan={4} className="muted">Nobody here.</td></tr>}</tbody>
         </table>
-        {printedLine(fleet ? `Fleet: ${fleet}.` : 'All fleets.')}
+        {printedLine(`${fleet ? `Fleet: ${fleet}.` : 'All fleets.'}${show === 'notready' ? ' Not ready only.' : show === 'ready' ? ' Ready only.' : ''}`)}
       </section>
     </>
   );
