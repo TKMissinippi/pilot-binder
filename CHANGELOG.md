@@ -12,6 +12,26 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Sent emails:** on a phone, pressing an email goes to it. The beta no longer says emails were sent when they stayed in its outbox. *Try again* counts the last 7 days, which is what it sends.
   - The drop-down lists are easier to press on an iPad.
 
+- **Approvals and back-scan: fixes from testing every screen (29 December).**
+  - **Phone:** Approve and Send back now stay on the screen. The phone's own back button closes the record instead of leaving Approvals. After a decision, the next record opens at its top, and closing a record returns to the same place in the list.
+  - **Errors** show at the foot of the screen, where the buttons are. Before, they were at the top of the page, often off the screen. A record someone else has just decided leaves the list.
+  - **The message after approving** is white on dark blue again, so Dismiss can be read.
+  - **Searching the queue:** the arrows and the next record keep to what was searched for, and the search can always be cleared. Before, a short queue could show "No match" with no search box.
+  - "Nothing to approve" no longer shows under personal details that are waiting for approval.
+  - **Back-scan:** the pages of a finished scan no longer open an error. On a phone, the split screen no longer slides sideways, and the date and name on a scan no longer run together.
+  - **Sent by you:** the message for something sent over 90 days ago has its margins back.
+
+- **Reports, tested screen by screen on computer, iPad and phone (29 December).**
+  - **Check items:** the list to choose from had its names in the middle of the window; they are beside their boxes again. Coming back from a binder keeps *Include people who don't need them* and *Not complete*. An item that was since removed is no longer counted from an old link.
+  - **Phone:** Cancel and Done stay on the screen in the filter windows, the Skyline window has its button on the right as designed, *Not done* lines up with its row, and names and *Clear filters* are easier to press.
+  - **Printing:** the paper says when only some people are listed (*Not ready only*), and the lines under each name are back.
+  - **PDF report:** long training names are no longer cut short when there is room for them.
+
+- **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
+- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
+- **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.
+- **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
@@ -20,6 +40,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
+- **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
 
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
   - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
