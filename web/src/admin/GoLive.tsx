@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { fmtTime, Loading, ProgressBar, todayIso, useAction, useLoad } from '../ui';
-import { Ico } from './adminKit';
+import { Ico, Said } from './adminKit';
 
 type Status = 'done' | 'todo' | 'due' | 'na';
 interface Recorded { at: string; by: string; note?: string; date?: string; hours?: number; company?: string; fixed?: boolean }
@@ -29,7 +29,7 @@ export function GoLive() {
         <div className="grow" role="status"><b>{summary.readyForRealRecords ? 'Ready for real pilot records' : `${summary.done} of ${summary.total} done`}</b><span>{summary.readyForRealRecords ? '' : 'Keep real pilot records out until everything is done. '}Version {d.data.version}</span></div>
         <ProgressBar compact p={{ total: summary.total, done: summary.done, waiting: 0 }} label="done" />
       </div></section>
-      {flash && <div className="flash ok" role="status">{flash}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} />
       {groups.map((g) => (
         <section key={g} className="card adm-card">
           <h2>{g}</h2>
@@ -108,7 +108,7 @@ function KeyCheck({ k, canRecord, onSaved }: { k: KeyInfo; canRecord: boolean; o
   return (
     <div className="col" style={{ gap: 6 }}>
       <div className="small">This server's key fingerprint: <b>{k.fingerprint}</b>. A stored copy must show the same.</div>
-      {c && <div className="small">Copies: {c.where} ({c.people}). Confirmed by {c.by}, {fmtTime(c.at)}{c.second ? `; checked by ${c.second.by}, ${fmtTime(c.second.at)}` : ''}.</div>}
+      {c && <div className="small">Copies: {c.where} ({c.people}). Confirmed by {c.by}, {fmtTime(c.at)}{c.second ? `; checked by ${c.second.by}, ${fmtTime(c.second.at)}` : ''}</div>}
       {!c && canRecord && <div><a className="btn small primary" href="/settings/backups">Confirm copies</a></div>}
       {k.canBeSecond && <div><button className="btn small primary" disabled={busy} onClick={async () => { if (await run(() => api.post('/key-copies/second'))) onSaved('Thank you. The master key copies are now checked by two people.'); }}>I am the second person: I checked them</button></div>}
       {err && <div className="flash err">{err}</div>}

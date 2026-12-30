@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type Me, type Profile } from '../api';
 import { InstallCard } from '../../../web/src/install/InstallGuide';
-import { navigate } from '../router';
+import { navigate, toTop } from '../router';
 import { Header, Loading, errText, fmt, useLoad } from '../ui';
 import { Chev, Icon, Tile } from '../icons';
 
@@ -26,6 +26,10 @@ export function ProfileScreen({ me, onSignOut, schedule }: { me: Me; onSignOut: 
   const [edit, setEdit] = useState<Partial<Record<keyof Profile, string>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  // The form, and the message after saving, start at the top.
+  const editing = !!edit;
+  const first = useRef(true);
+  useEffect(() => { if (first.current) first.current = false; else toTop(); }, [editing]);
   const canEdit = me.settings.pilotsCanEditProfile;
 
   if (!p.data) return <div className="screen"><Header title="My info" /><Loading error={p.error} onRetry={p.reload} /></div>;
@@ -73,10 +77,10 @@ export function ProfileScreen({ me, onSignOut, schedule }: { me: Me; onSignOut: 
     return (
       <div className="screen">
         <Header title="Edit my info" back={busy ? undefined : () => setEdit(null)} />
-        {msg && <div className={`flash ${msg.kind}`} role="status">{msg.text}</div>}
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           {GROUPS.map((g) => <section key={g} className="card form"><h2>{g}</h2>{FIELDS.filter((f) => f.group === g).map(field)}</section>)}
           <div className="actions two">
+            {msg && <div className={`flash ${msg.kind}`} role="alert">{msg.text}</div>}
             <button type="button" className="btn big" onClick={() => setEdit(null)} disabled={busy}>Cancel</button>
             <button className="btn primary big" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>

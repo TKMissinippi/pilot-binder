@@ -15,6 +15,8 @@ export interface BinderItem {
   essential: boolean; personal: boolean; assignment: 'active' | 'archived'; why: string;
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
+  /** Keeps them from flying today (server lib/binder.ts). */
+  blocks: boolean;
   /** Who files it: the pilot sends it, or the office / a training captain does. */
   by: 'pilot' | 'office';
   na: null | { reason: string; at: string; byName: string | null };

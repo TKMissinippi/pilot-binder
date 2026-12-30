@@ -1,9 +1,9 @@
 // The pilots' schedule as the office published it: who is on what, each day. Read only. No flights, no draft.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { navigate } from '../router';
+import { goBack } from '../router';
 import { Icon } from '../icons';
-import { DateLeaf, Header, Loading, errText, useLoad } from '../ui';
+import { DateLeaf, Header, Loading, useLoad } from '../ui';
 
 export interface MySchedule {
   month: string; months: string[]; today: string;
@@ -37,23 +37,29 @@ export function ScheduleScreen() {
   const [month, setMonth] = useState<string | null>(() => { const m = new URLSearchParams(location.search).get('month'); return m && /^\d{4}-\d{2}$/.test(m) ? m : null; });
   const { data, error, reload } = useLoad(() => api.get<MySchedule>(`/my/schedule${month ? `?month=${month}` : ''}`), [month]);
   const wrap = useRef<HTMLDivElement>(null);
-  // Opens on today when the month has it.
-  useEffect(() => { wrap.current?.querySelector('th.today')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [data?.month]);
-  const back = () => (history.length > 1 ? history.back() : navigate('/me'));
-  if (!data) return <div className="screen"><Header title="Crew schedule" back={back} /><Loading error={error ? errText(error) : null} onRetry={reload} /></div>;
+  // Opens on today when the month has it, or else on the 1st.
+  useEffect(() => {
+    const w = wrap.current, t = w?.querySelector<HTMLElement>('th.today');
+    if (w) w.scrollLeft = t ? t.offsetLeft - w.clientWidth / 2 : 0;
+  }, [data?.month]);
+  const back = () => goBack('/me');
+  if (!data) return <div className="screen"><Header title="Crew schedule" back={back} /><Loading error={error} onRetry={reload} /></div>;
   const days = daysOf(data.month);
   const code = new Map(data.codes.map((c) => [c.code, c]));
   const at = new Map(data.days.map((d) => [`${d.personId}|${d.day}`, d.code]));
-  const i = data.months.indexOf(data.month);
+  // By date, not by place in the list: a link can open a month that has no schedule yet.
+  const before = data.months.filter((m) => m < data.month).at(-1);
+  const after = data.months.find((m) => m > data.month);
   const runs = myRuns(data);
   return (
     <div className="screen sched" data-testid="schedule">
       <Header title="Crew schedule" back={back} />
       <div className="sched-month">
-        <button className="icon-btn" aria-label="Month before" disabled={i <= 0} onClick={() => setMonth(data.months[i - 1])}><Icon i="left" w={2.2} /></button>
+        <button className="icon-btn" aria-label="Month before" disabled={!before} onClick={() => setMonth(before!)}><Icon i="left" w={2.2} /></button>
         <b>{monthName(data.month)}</b>
-        <button className="icon-btn" aria-label="Month after" disabled={i < 0 || i >= data.months.length - 1} onClick={() => setMonth(data.months[i + 1])}><Icon i="right" w={2.2} /></button>
+        <button className="icon-btn" aria-label="Month after" disabled={!after} onClick={() => setMonth(after!)}><Icon i="right" w={2.2} /></button>
       </div>
+      {error && <Loading error={error} onRetry={reload} />}
       {!data.groups.length ? <p className="none">No schedule published for this month yet</p> : (
         <>
           {runs.length > 0 && (

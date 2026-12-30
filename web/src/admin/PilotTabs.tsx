@@ -19,10 +19,10 @@ export function PilotCourses({ pilotId }: { pilotId: number }) {
         {d.data.connected && <button className="btn" onClick={() => navigate(`/courses?assign=1&pilots=${pilotId}`)}>Assign an online course</button>}
       </div>
       {mine.length === 0 ? <p className="muted">{d.data.connected ? 'None assigned.' : 'AeroStudies is not connected.'}</p> : (
-        <table className="list bd-table"><thead><tr><th>Course</th><th>Done</th><th>Deadline</th><th /></tr></thead>
+        <table className="list bd-table bd-stack"><thead><tr><th>Course</th><th>Done</th><th>Deadline</th><th /></tr></thead>
           <tbody>{mine.map((a) => (
             <tr key={a.id}><td><b>{a.course}</b>{a.course.toLowerCase().includes(a.item.toLowerCase()) ? null : <div className="tiny muted">{a.item}</div>}</td>
-              <td>{a.status === 'finished' ? fmt(a.finishedOn) : `${a.percent}%`}</td><td>{a.dueOn ? fmt(a.dueOn) : ''}</td><td><DueBadge a={a} /></td></tr>
+              <td data-l="Done">{a.status === 'finished' ? fmt(a.finishedOn) : `${a.percent}%`}</td><td data-l="Deadline">{a.dueOn ? fmt(a.dueOn) : '—'}</td><td><DueBadge a={a} /></td></tr>
           ))}</tbody>
         </table>
       )}
@@ -42,7 +42,7 @@ export function SignInAccess({ pilotId, name }: { pilotId: number; name: string 
   if (!u) return <section className="card"><h2>Sign-in and access</h2><p className="muted small">{name} has no sign-in.</p></section>;
   const act = async (label: string, f: () => Promise<LinkResult>) => {
     const r = await run(f);
-    if (r) { setMsg(r.link ? `${label} Not emailed (${r.why ?? 'email is off'}). Send this link yourself: ${r.link}` : r.emailed ? `${label} Emailed.` : label); users.reload(); }
+    if (r) { setMsg(r.link ? `${label} It was not emailed (${r.why ?? 'email is off'}), so send this link yourself: ${r.link}` : r.emailed ? `${label} It was emailed.` : label); users.reload(); }
   };
   return (
     <section className="card" aria-label="Sign-in and access">
@@ -54,8 +54,10 @@ export function SignInAccess({ pilotId, name }: { pilotId: number; name: string 
       {msg && <div className="flash ok" role="status" style={{ wordBreak: 'break-word' }}>{msg}</div>}
       {err && <div className="flash err">{err}</div>}
       <div className="row" style={{ gap: 8, marginTop: 8 }}>
-        <button className="btn" disabled={busy} onClick={() => act(u.status === 'invited' ? 'New invite link sent.' : 'Password reset link sent.', () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
-        <button className="btn" disabled={busy} onClick={() => act('Signed out of every device.', () => api.post(`/users/${u.id}/sign-out-everywhere`))}>Sign out everywhere</button>
+        {/* An account that is turned off (archived) has nothing to reset or sign out of. */}
+        {u.status !== 'disabled' && <>
+        <button className="btn" disabled={busy} onClick={() => act(u.status === 'invited' ? 'New invite link made.' : 'Password reset link made.', () => api.post(`/users/${u.id}/reset-password`))}>{u.status === 'invited' ? 'Send invite again' : 'Reset password'}</button>
+        <button className="btn" disabled={busy} onClick={() => act('Signed out of every device.', () => api.post(`/users/${u.id}/sign-out-everywhere`))}>Sign out everywhere</button></>}
         <button className="btn link" onClick={() => navigate('/users')}>More in Users and access</button>
       </div>
     </section>

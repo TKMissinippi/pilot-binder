@@ -78,6 +78,18 @@ describe('updates', () => {
     ]);
   });
 
+  it('shows why a version cannot be installed from the app when the updater will not install it (no pinned publisher)', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const admin = await t.login('admin@x.ca');
+    const why = 'Installing from the app is off on this server until IT pins the code-signing certificate.';
+    write('available.json', { checkedAt: '2026-12-18T03:00:00Z', installed: VERSION, source: 'GitHub', latest: { version: next }, installBlocked: why });
+    expect((await admin.get('/api/updates')).body).toMatchObject({ newer: true, available: { installBlocked: why } });
+    const r = await admin.post('/api/updates/install', { version: next, when: 'now' });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe(why);
+    expect(fs.existsSync(path.join(dir, 'request.json'))).toBe(false);
+  });
+
   it('puts the result in the audit log once, including a rollback', async () => {
     t.addUser('admin@x.ca', 'admin');
     const admin = await t.login('admin@x.ca');

@@ -7,7 +7,7 @@
 //   signed in        per signed-in session (a person on one device), not per address
 //   sign-in steps    per address AND account (10 a minute: one person retrying), plus a ceiling per address
 //                    across every account (300 a minute) so one machine still cannot spray many accounts quickly.
-//                    Wrong passwords still lock the account after the configured number of attempts.
+//                    Wrong passwords are also counted per address and account over 15 minutes (security/auth.ts).
 // The address is the visitor's real address as reported by the trusted proxy hop(s) only (PB_TRUST_PROXY).
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DB } from '../db/db.js';

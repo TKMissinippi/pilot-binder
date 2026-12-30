@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Flash, fmtTime, Loading, useAction, useLoad } from '../ui';
-import './admin.css';
+import { fmtTime, Loading, useAction, useLoad } from '../ui';
+import { Said } from './adminKit';
 
 interface Snap { stamp: string; at: string; hourly: boolean }
 interface Diff { kind: 'tag' | 'training' | 'pilotTags' | 'reminder' | 'setting'; id: string | number; label: string; change: 'deleted' | 'changed'; before: string; now: string; revert: { method: 'POST' | 'PUT' | 'PATCH'; url: string; body?: unknown } | null; note?: string }
@@ -13,7 +13,7 @@ export function Recover() {
   const [stamp, setStamp] = useState('');
   const [diffs, setDiffs] = useState<Diff[] | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const compare = async (s: string) => { setStamp(s); setDiffs(null); if (!s) return; const r = await run(() => api.get<{ differences: Diff[] }>(`/recover/${s}`)); if (r) setDiffs(r.differences); };
   async function putBack(d: Diff) {
     if (!d.revert) return;
@@ -26,8 +26,7 @@ export function Recover() {
   return (
     <>
       <h1>Bring back from a backup</h1>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err">{err}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} err={err} onErr={() => setErr(null)} />
       <section className="card adm-card"><div className="adm-head">
         <div><h2>Compare with a backup</h2><div className="small muted">Shows what changed in tags, training, reminders and settings. Put back only what you need.</div></div>
         {snaps.data.length ? <select className="adm-select" aria-label="Backup" value={stamp} disabled={busy} onChange={(e) => compare(e.target.value)}>
