@@ -123,9 +123,8 @@ function BatchList() {
   return (
     <div className="ap bs">
       <h1>Back-scan paper binders</h1>
-      <Toast msg={flash} onClose={() => setFlash(null)} />
+      <Toast msg={flash} onClose={() => setFlash(null)} err={err} onErrClose={() => setErr(null)} />
       {asking}
-      {err && <div className="flash err" role="alert">{err}</div>}
       <div className="bs-start">
         <section className="card bs-upload">
           <h2>Upload a scan<Help label="Copier settings">200 to 300 dpi, greyscale or black and white. For double-sided pages, use the copier's 2-sided setting and turn off its blank-page skipping: PTR leaves blank backs out itself. Separator sheets are optional. Without them, you split the pages on screen.</Help></h2>
@@ -186,13 +185,13 @@ function BatchList() {
 const HARD_TO_READ = 55;
 const hardToRead = (p: Page) => p.kind === 'content' && p.thumb && p.confidence != null && p.confidence < HARD_TO_READ;
 
-/** One page, small. With `width`, large enough to read (drawn from the scan itself). Pressing it opens the page. */
-function Thumb({ batchId, page, children, width }: { batchId: number; page: Page; children?: ReactNode; width?: number }) {
+/** One page, small. With `width`, large enough to read (drawn from the scan itself). Pressing it opens the page,
+ *  except in a finished scan (`flat`), whose pages can no longer be opened one by one. */
+function Thumb({ batchId, page, children, width, flat }: { batchId: number; page: Page; children?: ReactNode; width?: number; flat?: boolean }) {
+  const picture = width ? <BigPage batchId={batchId} page={page} width={width} /> : page.thumb ? <img src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt={`Page ${page.n}`} loading="lazy" /> : <span className="thumb-none">{page.words ? `Page ${page.n}` : 'No picture'}</span>;
   return (
     <figure className={`thumb k-${page.kind}`} style={width ? { width } : undefined}>
-      <DocLink className="thumb-open" href={`/api/backscan/${batchId}/pages/${page.n}/pdf`} title="Open this page">
-        {width ? <BigPage batchId={batchId} page={page} width={width} /> : page.thumb ? <img src={`/api/backscan/${batchId}/pages/${page.n}/thumb`} alt={`Page ${page.n}`} loading="lazy" /> : <span className="thumb-none">{page.words ? `Page ${page.n}` : 'No picture'}</span>}
-      </DocLink>
+      {flat ? picture : <DocLink className="thumb-open" href={`/api/backscan/${batchId}/pages/${page.n}/pdf`} title="Open this page">{picture}</DocLink>}
       <figcaption>{page.sheet ? `Sheet ${page.sheet} ${page.side}` : `Page ${page.n}`}{page.separator_back && page.kind !== 'blank' ? ' · Back of a separator sheet' : SEP_LABEL[page.kind] ? ` · ${SEP_LABEL[page.kind]}` : ''}</figcaption>
       {page.separator_back && page.kind !== 'blank' && page.words > 0 && <span className="thumb-warn" title="The back of a separator sheet is left out, but text was read on this one. Check it.">Has text</span>}
       {hardToRead(page) && <span className="thumb-warn" title="The text on this page could not be read clearly. Check the picture, and open the PDF if it looks wrong.">Hard to read</span>}
@@ -210,7 +209,7 @@ function BatchPage({ id }: { id: number }) {
   // The screen where a scan is split into documents by hand. It opens by itself on a scan that came with no
   // separator sheets (one long run of pages), until it has been saved or closed once.
   const [splitting, setSplitting] = useState<boolean | null>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const [asking, ask] = useAsk();
   if (!d.data || !pilots.data || !sections.data || !items.data) return <Loading error={d.error ?? pilots.error ?? sections.error ?? items.error} />;
   const { batch, pages, parts } = d.data;
@@ -271,13 +270,12 @@ function BatchPage({ id }: { id: number }) {
   return (
     <div className="ap bs">
       {asking}
-      <Toast msg={flash} onClose={() => setFlash(null)} />
+      <Toast msg={flash} onClose={() => setFlash(null)} err={err} onErrClose={() => setErr(null)} />
       <ScanHead title={batch.filename} sub={<>{batch.pages} pages{batch.pilot ? ` · ${batch.pilot}` : ''}{batch.state !== 'ready' && ` · ${stateText(batch)}`}</>}>
         {canEdit && !parts.some((p) => p.state === 'filed') && <button className="btn danger" disabled={busy} onClick={discard}>Delete scan</button>}
         {canEdit && batch.duplex && !parts.some((p) => p.state !== 'proposed') && <button className="btn" disabled={busy} onClick={async () => { const ok = await run(() => api.put(`/backscan/${id}/pairing`, { confirmed: false })); if (ok) d.reload(); }}>Check fronts and backs</button>}
         {canEdit && proposed.length > 0 && <button className="btn" disabled={busy} onClick={() => setSplitting(true)}>Split pages</button>}
       </ScanHead>
-      {err && <div className="flash err" role="alert">{err}</div>}
       {canEdit && parts.length > 0 && (
         <div className="bs-progress">
           <b>{proposed.length} document{proposed.length === 1 ? '' : 's'} to file</b>{finished > 0 && <span className="muted small">{finished} done</span>}
@@ -314,7 +312,7 @@ function BatchPage({ id }: { id: number }) {
         <section className="card col">
           <h2>Left out ({leftOut.length})</h2>
           <div className="thumbs">{leftOut.map((pg) => (
-            <Thumb key={pg.n} batchId={id} page={pg}>{canEdit && <button className="btn small" disabled={busy} onClick={() => putBack(pg.n)}>Put back</button>}</Thumb>
+            <Thumb key={pg.n} batchId={id} page={pg} flat={!canEdit}>{canEdit && <button className="btn small" disabled={busy} onClick={() => putBack(pg.n)}>Put back</button>}</Thumb>
           ))}</div>
         </section>
       )}
@@ -334,7 +332,7 @@ function BatchPage({ id }: { id: number }) {
           </table>
         </section>
       )}
-      {separators.length > 0 && <details className="bs-seps"><summary>Separator sheets ({separators.length})</summary><div className="thumbs">{separators.map((pg) => <Thumb key={pg.n} batchId={id} page={pg} />)}</div></details>}
+      {separators.length > 0 && <details className="bs-seps"><summary>Separator sheets ({separators.length})</summary><div className="thumbs">{separators.map((pg) => <Thumb key={pg.n} batchId={id} page={pg} flat={!canEdit} />)}</div></details>}
     </div>
   );
 }
@@ -460,7 +458,7 @@ function Pairing({ detail, onChanged, flash, setFlash }: { detail: Detail; onCha
   const F = d.fronts ?? Math.ceil(total / 2);
   const B = total - F;
   const [frontsInput, setFrontsInput] = useState(String(F));
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const [asking, ask] = useAsk();
   const save = async (body: object, msg?: string) => { const ok = await run(() => api.put(`/backscan/${batch.id}/pairing`, body)); if (ok) { if (msg) setFlash(msg); onChanged(); } return ok; };
   const isSep = (p?: Page) => !!p && (p.kind === 'pilot' || p.kind === 'section' || p.kind === 'break');
@@ -478,12 +476,11 @@ function Pairing({ detail, onChanged, flash, setFlash }: { detail: Detail; onCha
   return (
     <div className="ap bs">
       {asking}
-      <Toast msg={flash} onClose={() => setFlash(null)} />
+      <Toast msg={flash} onClose={() => setFlash(null)} err={err} onErrClose={() => setErr(null)} />
       <ScanHead title={batch.filename} sub={<>{total} pages, fronts and backs scanned separately{batch.pilot ? ` · ${batch.pilot}` : ''}</>}>
         <button className="btn danger" disabled={busy} onClick={discard}>Delete scan</button>
         <button className="btn primary" disabled={busy} onClick={() => void save({ confirmed: true }, 'Pairs confirmed.')}>Pairs are right</button>
       </ScanHead>
-      {err && <div className="flash err" role="alert">{err}</div>}
       <section className="card col" aria-label="Pairing">
         <h2 style={{ margin: 0 }}>Check the fronts and backs<Help>Each box is one sheet of paper. Faded backs are blank or behind a separator sheet, and are left out.</Help></h2>
         <div className="small muted">{F} front{F === 1 ? '' : 's'}, {B} back{B === 1 ? '' : 's'}, {dropped} left out</div>

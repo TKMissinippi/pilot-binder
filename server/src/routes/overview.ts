@@ -12,6 +12,7 @@ import { buildAuditPack } from '../lib/auditpack.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { nowIso } from '../db/db.js';
 import { backupHealth, getJson } from '../lib/backupRun.js';
+import { ownMessages } from '../lib/reminders.js';
 import { openRestoreReport } from '../lib/afterRestore.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { VERSION } from '../version.js';
@@ -132,14 +133,19 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   app.get('/my/notifications', async (req) => {
     if (!req.actor) throw new HttpError(401, 'Please sign in.');
-    const rows = db.prepare("SELECT id, subject, body, created_at, read_at, link, rule_id, dedupe_key FROM notifications WHERE user_id = ? AND channel = 'app' ORDER BY id DESC LIMIT 100").all(req.actor.id) as
+    // The newest of each kind: a morning with a hundred expiry reminders must not push out what was sent back.
+    const newest = (kind: string, n: number) => `SELECT id FROM (SELECT id FROM notifications WHERE user_id = @me AND channel = 'app' AND rule_id IS ${kind} ORDER BY id DESC LIMIT ${n})`;
+    const rows = db.prepare(`SELECT id, subject, body, created_at, read_at, link, rule_id, dedupe_key FROM notifications
+      WHERE id IN (${newest('NULL', 100)} UNION ALL ${newest('NOT NULL', 200)}) ORDER BY id DESC`).all({ me: req.actor.id }) as
       { id: number; subject: string; body: string; created_at: string; read_at: string | null; link: string | null; rule_id: number | null; dedupe_key: string }[];
     const name = db.prepare('SELECT p.name AS pilot, i.name AS item FROM pilots p, training_items i WHERE p.id = ? AND i.id = ?');
+    const own = ownMessages(db);
     return rows.map(({ rule_id, dedupe_key, ...n }) => {
       // An expiry reminder's key says whose and which item it is about, and the date it runs out (lib/reminders.ts).
       const [, pilotId, itemId, mark] = rule_id == null ? [] : dedupe_key.split('|');
       const names = pilotId && itemId ? name.get(Number(pilotId), Number(itemId)) as { pilot: string; item: string } | undefined : undefined;
-      return { ...n, about: names ? { pilotId: Number(pilotId), itemId: Number(itemId), ...names, expiresOn: /^\d{4}-\d{2}-\d{2}:/.test(mark ?? '') ? mark.slice(0, 10) : null } : null };
+      return { ...n, about: names ? { pilotId: Number(pilotId), itemId: Number(itemId), ...names, expiresOn: /^\d{4}-\d{2}-\d{2}:/.test(mark ?? '') ? mark.slice(0, 10) : null,
+        message: names.pilot && own.has(rule_id!) && n.subject !== names.item ? n.body : null } : null };
     });
   });
   app.post('/notifications/:id/read', async (req) => {

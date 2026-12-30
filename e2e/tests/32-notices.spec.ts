@@ -45,8 +45,9 @@ test('expiry reminders are apart from the inbox, open the item they are about, a
   await expiry.click();
   await page.getByTestId('notices').getByRole('button', { name: new RegExp(`${reminder.about.pilot}, expire`) }).first().click();
   await expect(page).toHaveURL(/\/pilots\/\d+\?item=\d+$/);
-  await page.goto('/notices');
-  await expiry.click();
+  // Back returns to the reminders, not the inbox.
+  await page.goBack();
+  await expect(expiry).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Mark all read' }).click();
   await expect(expiry).toHaveText('Expiry reminders');
   await expect(inbox).toHaveText(before!); // the other tab keeps its count
