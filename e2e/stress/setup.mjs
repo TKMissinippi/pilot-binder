@@ -18,7 +18,7 @@ const { tagsForPositions } = await load('lib/tags.js');
 
 const [pilots = 50, admins = 3, chiefs = 2, tcs = 3] = process.argv.slice(2).map(Number);
 const cfg = loadConfig();
-const db = openDb(cfg.dataDir);
+const db = openDb(cfg.dataDir, cfg.masterKey);
 seedDefaults(db);
 if (db.prepare('SELECT COUNT(*) n FROM pilots').get().n) throw new Error('The stress database must start empty.');
 

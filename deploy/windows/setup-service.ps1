@@ -260,6 +260,14 @@ try {
     Fail "The service did not answer on https://localhost:$Port within 2 minutes. Look at the newest log in $logDir."
   }
   Log "Running: $h"
+  # The master key's file, locked to this server by Windows (server/src/security/keyLock.ts), once a stored copy was
+  # confirmed. After the new version answered, never before: the previous version, put back, could not read a locked
+  # file. A problem here does not undo the install: the key works as it is, and Server health asks for it.
+  if ($upgrade -and -not $setupPending -and (Test-Path "$config\pilot-binder.env")) {
+    $env:PB_CONFIG_DIR = $config
+    $k = Node $app @("--env-file=$config\pilot-binder.env", "$app\server\dist\scripts\protect-key.js", '--if-copied')
+    if ($k.Code -ne 0) { Log 'WARNING: the master key file could not be locked to this server. Server health says how.' }
+  }
   Install-Updater
   $result.STATUS = $(if ($upgrade) { 'upgraded' } else { 'installed' })
   $result.MESSAGE = $(if ($upgrade) { "Upgraded to $newVersion. The previous version is kept in $previous$(if ($stamp) { " and backup $stamp was taken first" })." } else { "PTR $newVersion is installed and waiting to be set up." })

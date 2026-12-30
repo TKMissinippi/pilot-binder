@@ -92,7 +92,7 @@ describe('backups on a filling disk', () => {
 
   it('refuses before writing, and says what fills the disk, when thinning is not enough', async () => {
     const dir = tmp(); const data = path.join(dir, 'data'); const backups = path.join(dir, 'backups');
-    const db = openDb(data); seedDefaults(db);
+    const db = openDb(data, key); seedDefaults(db);
     db.prepare("INSERT INTO users (id, email, name, role, status) VALUES (1, 'a@x', 'A', 'admin', 'active')").run();
     fakeDisk(dir, 60, () => 55);
     const cfg = { dataDir: data, backupDir: backups, offsite: [], storage: { kind: 'local' } } as any;

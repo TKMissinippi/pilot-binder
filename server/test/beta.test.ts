@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
-import { loadConfig } from '../src/config.js';
+import { demoCode } from './helpers/beta.js';
+import { dropRealConnections, loadConfig } from '../src/config.js';
+import { loadAeroConfig } from '../src/integrations/aerostudies/adapter.js';
+import { ensureLmsSchema } from '../src/integrations/aerostudies/schema.js';
+import { getSettings, updateSettings } from '../src/lib/settings.js';
+import { encryptText } from '../src/security/crypto.js';
 import { banner, prepareBeta, resetBeta } from '../src/demo/beta.js';
 import { localNow } from '../src/jobs/scheduler.js';
 import { judgeDisk, runHealthChecks } from '../src/setup/health.js';
@@ -28,7 +33,10 @@ async function beta() {
     const r = await app.inject({ method: 'POST', url: '/api/auth/signin', headers: { cookie: gate, 'x-pb-request': '1' }, payload: { email, password: DEMO_PASSWORD } });
     expect(r.statusCode).toBe(200);
     const c = r.cookies.find((x) => x.name.endsWith('pb_session'))!;
-    return `${gate}; ${c.name}=${c.value}`;
+    const r2 = await app.inject({ method: 'POST', url: '/api/auth/code', headers: { cookie: `${gate}; ${c.name}=${c.value}`, 'x-pb-request': '1' }, payload: { code: await demoCode(app, gate, email) } });
+    expect(r2.statusCode).toBe(200);
+    const full = r2.cookies.find((x) => x.name.endsWith('pb_session'))!;
+    return `${gate}; ${full.name}=${full.value}`;
   };
   return { app, db: t.db, form, open, signIn };
 }
@@ -44,63 +52,72 @@ describe('hosted beta', () => {
     expect(() => withEnv({}, () => loadConfig(base))).toThrow(/PB_BETA_ACCESS_CODE/);
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: 'short' }, () => loadConfig(base))).toThrow(/8 characters/);
     expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_ENV: 'production' }, () => loadConfig(base))).toThrow(/production/);
-    expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_SMTP_HOST: 'smtp.example.com' }, () => loadConfig(base))).toThrow(/email/);
-    expect(() => withEnv({ PB_BETA_ACCESS_CODE: CODE, PB_MAIL_FROM_GRAPH: 'binder@contoso.ca', PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 's' }, () => loadConfig(base))).toThrow(/does not send email/);
     expect((withEnv({ PB_BETA_ACCESS_CODE: CODE }, () => loadConfig(base)) as any).beta).toEqual({ accessCode: CODE });
   });
 
-  it('Microsoft sign-in and SharePoint only with PB_BETA_ALLOW_M365, a named admin and a test folder', () => {
+  it('has no way to connect anything real: Microsoft, SharePoint, email and AeroStudies settings are taken out, the old switches too', () => {
     const base = { masterKey: Buffer.alloc(32), dataDir: '/tmp/pb-beta-cfg' } as const;
-    const withEnv = (env: Record<string, string>, fn: () => unknown) => {
-      const old = { ...process.env };
-      Object.assign(process.env, { PB_BETA: 'true', PB_STORAGE: 'local', PB_BETA_ACCESS_CODE: CODE }, env);
-      try { return fn(); } finally { process.env = old; }
+    const real = {
+      PB_BETA_ALLOW_M365: 'true', PB_BETA_M365_ADMIN: 'someone@example.ca', PB_BETA_ALLOW_EMAIL: 'true',
+      PB_ENTRA_CLIENT_ID: 'c', PB_ENTRA_TENANT_ID: 't', PB_ENTRA_CLIENT_SECRET: 'entra-secret', PB_AUTH_MODES: 'local,entra',
+      PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 'graph-secret', PB_SHAREPOINT_SITE_ID: 'site', PB_SHAREPOINT_DRIVE_ID: 'drive', PB_SHAREPOINT_ROOT: 'PTR beta',
+      PB_SHAREPOINT_RECORDS_FOLDER: 'beta records', PB_OFFSITE_SHAREPOINT_FOLDER: 'Offsite', PB_STORAGE: 'sharepoint',
+      PB_SMTP_HOST: 'smtp.example.com', PB_SMTP_PASS: 'smtp-secret', PB_MAIL_FROM_GRAPH: 'binder@example.ca',
+      PB_AEROSTUDIES_API_ID: 'aero-secret', PB_AEROSTUDIES_CLIENT_SECRET: 'aero-secret-2',
     };
-    const entra = { PB_ENTRA_CLIENT_ID: 'c', PB_ENTRA_TENANT_ID: 't', PB_ENTRA_CLIENT_SECRET: 's', PB_AUTH_MODES: 'local,entra' };
-    const graph = { PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 's', PB_SHAREPOINT_SITE_ID: 'site', PB_SHAREPOINT_DRIVE_ID: 'drive' };
-    // Off by default: both are refused, as before.
-    expect(() => withEnv(entra, () => loadConfig(base))).toThrow(/does not use Microsoft sign-in/);
-    expect(() => withEnv({ ...graph, PB_STORAGE: 'sharepoint' }, () => loadConfig(base))).toThrow(/PB_STORAGE=local/);
-    const on = { PB_BETA_ALLOW_M365: 'true', PB_BETA_M365_ADMIN: 'Test.Admin@Example.ca' };
-    expect(() => withEnv({ ...entra, PB_BETA_ALLOW_M365: 'true' }, () => loadConfig(base))).toThrow(/PB_BETA_M365_ADMIN/);
-    expect(() => withEnv({ ...on, PB_BETA_M365_ADMIN: '<b>@x.ca' }, () => loadConfig(base))).toThrow(/PB_BETA_M365_ADMIN/);
-    expect(() => withEnv(on, () => loadConfig(base))).toThrow(/set at least one/);
-    expect(() => withEnv({ ...on, ...entra, PB_AUTH_MODES: 'entra' }, () => loadConfig(base))).toThrow(/must include local/);
-    // Still never production, never email.
-    expect(() => withEnv({ ...on, ...entra, PB_ENV: 'production' }, () => loadConfig(base))).toThrow(/production/);
-    expect(() => withEnv({ ...on, ...entra, PB_SMTP_HOST: 'smtp.example.com' }, () => loadConfig(base))).toThrow(/email/);
-    expect((withEnv({ ...on, ...entra }, () => loadConfig(base)) as any).beta).toEqual({ accessCode: CODE, m365: { admin: 'test.admin@example.ca' } });
-    // SharePoint: only into a folder named as a test, never the default "Pilot Binders", no off-site copies there.
-    const sp = { ...on, ...graph, PB_STORAGE: 'sharepoint' };
-    expect(() => withEnv(sp, () => loadConfig(base))).toThrow(/test folder/);
-    expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'Pilot Binders' }, () => loadConfig(base))).toThrow(/test folder/);
-    expect(() => withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'PTR beta', PB_OFFSITE_SHAREPOINT_FOLDER: 'Offsite beta' }, () => loadConfig(base))).toThrow(/off-site/);
-    const ok = withEnv({ ...sp, PB_SHAREPOINT_ROOT: 'PTR beta' }, () => loadConfig(base)) as any;
-    expect(ok.storage).toMatchObject({ kind: 'sharepoint', rootFolder: 'PTR beta' });
+    const old = { ...process.env }, said: string[] = [], warn = console.warn;
+    console.warn = (m: string) => { said.push(m); };
+    try {
+      Object.assign(process.env, { PB_BETA: 'true', PB_BETA_ACCESS_CODE: CODE }, real);
+      const cfg = loadConfig(base);
+      expect(cfg.beta).toEqual({ accessCode: CODE });
+      expect(cfg.storage).toEqual({ kind: 'local' });
+      expect(cfg.authModes).toEqual(['local']);
+      expect([cfg.entra, cfg.smtp, cfg.graphMail, cfg.recordsFolder]).toEqual([undefined, undefined, undefined, undefined]);
+      expect(cfg.offsite).toEqual([]);
+      expect(loadAeroConfig()).toMatchObject({ apiId: undefined, clientId: undefined, clientSecret: undefined });
+      for (const k of Object.keys(real)) expect(process.env[k], k).toBeUndefined();
+      // The log names them, to delete on the host, and never shows a value.
+      for (const k of Object.keys(real)) expect(said.join()).toContain(k);
+      expect(said.join()).not.toMatch(/secret\b(?!s)|example/);
+    } finally { console.warn = warn; process.env = old; }
+    // The same settings on the real server are used as before.
+    expect(dropRealConnections({ PB_STORAGE: 'local', PB_AUTH_MODES: 'local', PB_DATA_DIR: 'x' })).toEqual([]);
   });
 
-  it('with Microsoft 365 testing on, the Microsoft admin is there, says so in the banner, and survives a reset', async () => {
-    t = await testApp({ beta: { accessCode: CODE, m365: { admin: 'test.admin@example.ca' } } });
-    await prepareBeta(t.ctx);
-    const admin = () => t!.db.prepare('SELECT role, status, password_hash FROM users WHERE email = ?').get('test.admin@example.ca');
-    expect(admin()).toEqual({ role: 'admin', status: 'active', password_hash: null });   // Microsoft sign-in only
-    const r = await t.app.inject({ method: 'POST', url: '/beta/access', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ code: CODE, next: '/' }).toString() });
-    const c = r.cookies.find((x) => x.name.endsWith('pb_beta'))!;
-    const page = await t.app.inject({ method: 'GET', url: '/beta/help', headers: { cookie: `${c.name}=${c.value}` } });
-    const home = await t.app.inject({ method: 'GET', url: '/', headers: { cookie: `${c.name}=${c.value}` } });
-    if (home.headers['content-type']?.toString().startsWith('text/html') && home.body.includes('<body')) expect(home.body).toContain('Connected to Microsoft 365 for testing');
-    expect(page.statusCode).toBe(200);
-    expect(banner(true)).toContain('Connected to Microsoft 365 for testing');
-    expect(banner(false)).not.toContain('Microsoft');
-    await resetBeta(t.ctx, 'test');
-    expect(admin()).toEqual({ role: 'admin', status: 'active', password_hash: null });
-    expect(await prepareBeta(t.ctx)).toBe(false);
-    expect(admin()).toMatchObject({ role: 'admin' });
-    // Admin taken away on Users and access stays taken away after a restart (a restart used to make it admin again).
-    const id = (t.db.prepare('SELECT id FROM users WHERE email = ?').get('test.admin@example.ca') as { id: number }).id;
-    setAccess(t.db, id, ['chief_pilot'], []);
-    expect(await prepareBeta(t.ctx)).toBe(false);
-    expect(accessOf(t.db, id).roles).toEqual(['chief_pilot']);
+  it('forgets an AeroStudies connection made before, on the next start', async () => {
+    const { db } = await beta();
+    ensureLmsSchema(db);
+    const admin = (db.prepare("SELECT id FROM users WHERE email = 'admin@demo.local'").get() as { id: number }).id;
+    db.prepare("INSERT INTO lms_connections (status, client_enc, tokens_enc, created_by, created_at) VALUES ('connected', 'x', 'y', ?, '2026-12-09')").run(admin);
+    await prepareBeta(t!.ctx);
+    expect(db.prepare('SELECT status, client_enc, tokens_enc FROM lms_connections').get()).toEqual({ status: 'disconnected', client_enc: null, tokens_enc: null });
+  });
+
+  it('asks every demo account for a code, shown on the help page past the access code only', async () => {
+    const { app, db, open } = await beta();
+    const post = (url: string, cookie: string, payload: unknown) => app.inject({ method: 'POST', url, headers: { cookie, 'x-pb-request': '1' }, payload: payload as any });
+    const gate = await open();
+    expect((await app.inject({ method: 'GET', url: '/beta/help' })).statusCode).toBe(302);
+    for (const email of ['admin@demo.local', 'chief@demo.local', 'pilot1@demo.local', 'pilot14@demo.local']) {
+      let r = await post('/api/auth/signin', gate, { email, password: DEMO_PASSWORD });
+      expect(r.json()).toMatchObject({ stage: 'password', enrolNeeded: false });
+      const half = `${gate}; ${r.cookies.find((x) => x.name.endsWith('pb_session'))!.name}=${r.cookies.find((x) => x.name.endsWith('pb_session'))!.value}`;
+      expect((await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: half } })).statusCode).toBe(401); // the password alone opens nothing
+      const code = await demoCode(app, gate, email);
+      r = await post('/api/auth/code', half, { code });
+      expect(r.statusCode, r.body).toBe(200);
+      expect(await demoCode(app, gate, email)).not.toBe(code); // used: the page moves on to the next one
+    }
+    // A beta seeded before this gets it on its next start, and an account someone set up again keeps its own.
+    updateSettings(db, { twoStepStaff: false, twoStepPilots: false });
+    db.prepare('UPDATE users SET totp_enabled = 0, totp_secret_enc = NULL').run();
+    const own = encryptText(t!.ctx.key, 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP');
+    db.prepare("UPDATE users SET totp_enabled = 1, totp_secret_enc = ? WHERE email = 'chief@demo.local'").run(own);
+    expect(await prepareBeta(t!.ctx)).toBe(false);
+    expect(getSettings(db)).toMatchObject({ twoStepStaff: true, twoStepPilots: true });
+    expect(db.prepare("SELECT COUNT(*) n FROM users WHERE totp_enabled = 0").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT totp_secret_enc s FROM users WHERE email = 'chief@demo.local'").get()).toEqual({ s: own });
   });
 
   it('needs the access code for every page and API call', async () => {
@@ -188,8 +205,8 @@ describe('hosted beta', () => {
 
   it('offers "Reset demo data" in the banner to the admin only', async () => {
     const { app, open, signIn } = await beta();
-    expect(banner(false)).toContain('/beta/reset');
-    expect(banner(false, false)).not.toContain('/beta/reset');
+    expect(banner()).toContain('/beta/reset');
+    expect(banner(false)).not.toContain('/beta/reset');
     const gate = await open();
     const home = async (cookie: string, url = '/') => app.inject({ method: 'GET', url, headers: { cookie } });
     const first = await home(gate);

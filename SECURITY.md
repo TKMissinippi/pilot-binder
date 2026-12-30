@@ -7,13 +7,13 @@ This is the security write-up for PTR: what it protects, how, and what the compa
 | Data | Where | Protection |
 |---|---|---|
 | Certificates and documents (medicals, licences, passports, training) | SharePoint document library, plus a copy on the server | SharePoint: Microsoft 365 encryption and the library's permissions. Server copy: AES-256-GCM per file. Optional app-level encryption in SharePoint too (`PB_SHAREPOINT_ENCRYPT`). |
-| Personal details (date of birth, phone, address, licence and passport numbers, emergency contact) | Server database | AES-256-GCM per field (`profile_enc`), shown masked to anyone but admins and the pilot. |
-| Training records, assignments, tags, users | Server database (SQLite) | Server disk encryption (BitLocker, the company's to turn on) and folder permissions limited to the service account and administrators. |
+| Personal details (date of birth, phone, address, licence and passport numbers, emergency contact) | Server database | AES-256-GCM per field (`profile_enc`) inside the encrypted database, shown masked to anyone but admins and the pilot. |
+| Training records, assignments, tags, users | Server database (SQLite) | The whole database file is encrypted (SQLCipher 4 format: AES-256 with an HMAC-SHA512 check on every page, `server/src/db/encrypt.ts`), its write-ahead log included. Folder permissions limited to the service account and administrators. |
 | Two-step sign-in secrets | Server database | AES-256-GCM per field. |
 | Passwords | Server database | argon2id hashes only. |
 | Backups | Backup folder (a different disk or share) | Database and documents encrypted with the master key; manifest signed (HMAC) so a changed backup is refused. |
 
-The **master key** (32 random bytes) encrypts all of the above. It sits in a file only the service account and administrators can read. A copy must be kept in the company password vault: without it, data and backups cannot be read. It can be changed with `rekey` (see [docs/OPERATIONS.md](docs/OPERATIONS.md)).
+The **master key** (32 random bytes) encrypts all of the above. It sits in a file only the service account and administrators can read, and on Windows that file is itself encrypted by Windows for this one server (DPAPI, `server/src/security/keyLock.ts`): copied to another computer, or taken from a backup of the disk, it opens nothing. It is locked once someone has confirmed that a copy is in the vault. What this does not stop: a program running on the server itself as an administrator or the service account, or someone who takes the whole system disk while it has no BitLocker. A copy must be kept in the company password vault: without it, data and backups cannot be read. It can be changed with `rekey` (see [docs/OPERATIONS.md](docs/OPERATIONS.md)).
 
 ## Who can see what
 
@@ -77,7 +77,7 @@ Nightly encrypted snapshots of the database and new documents, kept for 35 days 
 The full checklist is in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md#what-it-must-do-before-go-live). The essentials:
 
 
-1. Turn on BitLocker (or equivalent) on the server's data and backup disks.
+1. Turn on BitLocker (or equivalent) on the server's system, data and backup disks (the system disk holds Windows' own key, which opens the locked master key).
 2. Keep the master key in the password vault, and the backup disk or share away from the server.
 3. Choose application proxy or VPN for outside access and keep it to company and guest accounts with MFA; publish the signing address (if used) with Passthrough to the signing port only.
 4. Patch Windows and update PTR releases (each release has a SHA-256 checksum to check before installing).

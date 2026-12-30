@@ -12,7 +12,7 @@ if (!fs.existsSync(path.join(cfg.dataDir, 'binder.db'))) {
   console.error(`No database in ${cfg.dataDir}. Check PB_DATA_DIR.`);
   process.exit(1);
 }
-const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
+const db = useAuditKey(openDb(cfg.dataDir, cfg.masterKey), cfg.masterKey);
 const r = auditIntegrity(db, { backupDir: cfg.backupDir, dataDir: cfg.dataDir, key: cfg.masterKey });
 console.log(r.ok ? `Audit log intact: ${r.checked} entries.${r.backup ? ` ${r.backup.detail}` : ''}` : `Audit log BROKEN at entry ${r.brokenAt} (checked ${r.checked}): ${r.reason ?? ''}`);
 process.exit(r.ok ? 0 : 2);

@@ -17,7 +17,7 @@ The records themselves are never deleted inside the app: a new medical keeps the
 
 | Copy | Where | Holds | Who can delete it |
 |---|---|---|---|
-| Live data | `PB_DATA_DIR` on the server | Database, encrypted server copy of every document | The server |
+| Live data | `PB_DATA_DIR` on the server | Encrypted database, encrypted server copy of every document | The server |
 | Backups | `PB_BACKUP_DIR` (a second disk) | Encrypted snapshots: database, server settings, every document | The server |
 | Off-site copy A | `PB_OFFSITE_DIR`: a share on another machine (a NAS in another building) | The same encrypted files | Set `PB_OFFSITE_DIR_APPEND_ONLY=true` and give the service account **create files / write** but **no delete** on that share: then nothing on the server, ransomware included, can remove or overwrite a copy there. Thin it by hand once a year. |
 | Off-site copy B | `PB_OFFSITE_SHAREPOINT_FOLDER`: a folder in a SharePoint library (best: its own library, `PB_OFFSITE_SHAREPOINT_DRIVE_ID`) | The same encrypted files | The app (old snapshots only, to the recycle bin, 93 days). Put a Microsoft 365 retention policy on that library so deleted files are kept. |
@@ -30,6 +30,8 @@ Use at least one off-site place that is **not** Microsoft 365 (copy A), so one p
 Every copy is encrypted with the master key (AES-256-GCM) and signed, so the off-site places do not need to be trusted with the data, and an edited copy is refused.
 
 ### The master key
+
+The file on the server is locked to that server by Windows (OPERATIONS.md, The master key), so it is **not** one of the copies: on any other machine it opens nothing.
 
 Without it, no backup can be read. With it, anyone holding a backup can read it. So:
 
@@ -102,7 +104,7 @@ A full restore puts **every account** back to the moment of the backup, not just
 
 1. Contain first if it was an attack: [INCIDENT-RESPONSE.md](INCIDENT-RESPONSE.md). Rebuild on a clean machine; do not restore onto the attacked one.
 2. Install the app on the new server (INSTALL.md) with the same `pilot-binder.env` settings. The settings and certificates at the time of the backup are inside each snapshot and come back in step 4.
-3. Put the master key from the vault in `config\master.key`.
+3. Put the master key **from the vault** in `config\master.key`. A `master.key` file saved from the old server does not work: it was locked to that server. Install the same PTR version as the old server, or a newer one.
 4. Pull and restore:
    ```
    .\pb.cmd offsite --pull E:\Restore              (newest; --stamp <stamp> for an older one, --list to see them)
@@ -111,6 +113,7 @@ A full restore puts **every account** back to the moment of the backup, not just
    The pull checks the download with a full trial restore before you restore it. The restore prints where it put `server-settings-from-backup.json`: compare it with the new `pilot-binder.env`, copy back what is missing, then delete that file (it holds secrets).
 5. Start the service. In Admin settings, Document storage, run **Check now**: anything SharePoint is missing is re-sent from the restored server copy.
 6. Run `.\pb.cmd backup` and confirm `/healthz/backup` answers 200.
+7. Run `.\pb.cmd protect-key --yes` to lock the key file to the new server.
 
 If ransomware may have reached the off-site share too, use the newest snapshot that passes `verify-backup --from`, going back by date. With the append-only share, older copies cannot have been changed.
 

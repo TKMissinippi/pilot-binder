@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openFile } from '../server/src/db/encrypt';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const STATE = path.join(here, '.state');
@@ -23,6 +24,9 @@ export const TC = 'tc.be20@demo.local';
 export const AUDITOR = 'auditor@demo.local';
 export const pilotEmail = (n: number) => `pilot${n}@demo.local`;
 export const serverEnv = () => JSON.parse(fs.readFileSync(path.join(STATE, 'env.json'), 'utf8')) as Record<string, string>;
+
+/** The test server's database (or one restored from its backup), opened with its master key: the file is encrypted. */
+export const openServerDb = (o: { dir?: string; readonly?: boolean } = {}) => openFile(path.join(o.dir ?? serverEnv().PB_DATA_DIR, 'binder.db'), Buffer.from(serverEnv().PB_MASTER_KEY, 'base64'), { readonly: !!o.readonly });
 
 /** Today in the server's time zone (America/Winnipeg), as the server computes "today". */
 /** The server's time zone (PB_TIMEZONE default). Browsers in the tests use it too, so "today" is the same day on

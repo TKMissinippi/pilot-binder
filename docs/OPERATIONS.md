@@ -43,24 +43,31 @@ Each snapshot is a folder in `PB_BACKUP_DIR\snapshots\<stamp>` holding the encry
 1. Stop the service: `Stop-Service PilotBinder`.
 2. `.\pb.cmd restore --list`, pick a stamp, then `.\pb.cmd restore --stamp <stamp> --yes`. The current database is moved aside (`data\pre-restore-<time>`), not deleted. From an off-site copy: `.\pb.cmd offsite --pull <folder>`, then `.\pb.cmd restore --from <folder> --stamp <stamp> --yes`.
 3. Start the service. The next nightly check re-copies any documents SharePoint is missing and flags anything it finds there that the restored database does not know about (it never deletes it).
+   The database inside a backup made since PTR encrypts its database can't be read by an older PTR version: restore with the version that made it, or a newer one. Backups made before that restore as usual and are encrypted on the way in.
 4. Test a restore at least every quarter on a spare machine, and a full rebuild once a year (DISASTER-RECOVERY.md, Drills). Write the result down.
 
 ## The master key
 
-One file (`config\master.key`) unlocks the database fields, the server copy of documents and every backup.
+One key (`config\master.key`) unlocks the database, the server copy of documents and every backup.
+
+**The file is locked to this server.** Once a copy is confirmed in the vault, Windows encrypts `master.key` so it opens on this server only (Server health says whether it is). PTR and every `pb.cmd` command work as before. The locked file is **not** a copy of the key: only the vault and offline copies can bring the data back anywhere else.
+
+- Lock it by hand: `.\pb.cmd protect-key --yes` (says a copy is in the vault). The setup locks it when you confirm the copy, and an update locks an older install's file if the copy was confirmed.
+- Need another copy for the vault: `.\pb.cmd protect-key --save-copy <file>`, put it in the vault, delete the file. The audit log records it.
+- If Windows was reinstalled, or the disk was moved to another machine, the locked file no longer opens and PTR says so when it starts: put the vault copy in `config\master.key`, start PTR, then `.\pb.cmd protect-key --yes`.
 
 - Keep a copy in the company password vault that two named people can open, and a second copy offline (sealed, in the safe), never with the off-site backups. See DISASTER-RECOVERY.md.
 - Two people check the copies: one confirms where they are (Admin settings, Master key copies), then a different person (another admin or the chief pilot) checks them and presses "I am the second person" on the Go-live checklist. Until both have, the dashboard and the checklist keep asking. A new confirmation needs a new second check.
-- If the server is lost: install fresh, put the key back in `config\master.key`, restore the latest backup.
+- If the server is lost: install fresh, put the vault copy of the key in `config\master.key`, restore the latest backup, then `.\pb.cmd protect-key --yes`.
 
 ### Changing the master key
 
 Do this if the key may have been exposed, or on the company's rotation schedule.
 
 1. `.\pb.cmd backup`, then `Stop-Service PilotBinder`.
-2. `.\pb.cmd rekey --new-key-file D:\PilotBinder\config\master-<year>.key`. It creates the new key if the file doesn't exist, saves a copy of the database, re-encrypts every protected field and file, and records the change in the audit log. If interrupted, run it again: it continues where it stopped.
+2. `.\pb.cmd rekey --new-key-file D:\PilotBinder\config\master-<year>.key`. It creates the new key if the file doesn't exist, saves a copy of the database, re-encrypts the database, every protected field and file and the server's saved passwords, and records the change in the audit log. If interrupted, run it again: it continues where it stopped.
 3. Point `PB_MASTER_KEY_FILE` at the new file, start the service, run `.\pb.cmd backup`.
-4. Put the new key in the vault. **Keep the old key** next to the older backups: they stay encrypted with it until they are pruned.
+4. Put the new key in the vault, confirm it in Admin settings, then `.\pb.cmd protect-key --yes`. **Keep the old key** next to the older backups: they stay encrypted with it until they are pruned.
 5. Delete the `before-rekey-*.db` copy in the data folder once all is well.
 
 ## Certificates and secrets to renew

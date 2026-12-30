@@ -28,7 +28,7 @@ export async function buildSetupApp(o: { configDir: string; logger?: boolean; we
   const port = Number(process.env.PB_PORT ?? 8443);
   const https = httpsOptions({ tlsCert: process.env.PB_TLS_CERT, tlsKey: process.env.PB_TLS_KEY, tlsPfx: process.env.PB_TLS_PFX, tlsPfxPassphrase: secrets.PB_TLS_PFX_PASSPHRASE });
   if (!https) throw new Error('Setup needs the HTTPS certificate the installer makes (PB_TLS_CERT and PB_TLS_KEY). Run the installer again.');
-  const db = openDb(dataDir);
+  const db = openDb(dataDir, key);
   seedDefaults(db);
 
   const app = Fastify({ https, logger: o.logger === false ? false : { level: process.env.PB_LOG_LEVEL ?? 'info', redact: ['req.headers.cookie'] }, bodyLimit: 6 * 1024 * 1024 }) as unknown as FastifyInstance;

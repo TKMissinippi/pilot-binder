@@ -23,7 +23,7 @@ afterAll(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: tr
 
 async function install() {
   const dir = tmp(); const data = path.join(dir, 'data'); const backups = path.join(dir, 'backups');
-  const db = openDb(data); seedDefaults(db);
+  const db = openDb(data, key); seedDefaults(db);
   db.prepare("INSERT INTO users (id, email, name, role, status) VALUES (1, 'a@x', 'A', 'admin', 'active')").run();
   db.prepare("INSERT INTO pilots (id, name, folder) VALUES (1, 'P', 'P')").run();
   const docs = makeDocuments({ db, dataDir: data, key, store: new LocalStore(data) });
@@ -162,7 +162,7 @@ describe('off-site copy to a folder', () => {
     expect(v.ok, JSON.stringify(v.checks)).toBe(true);
     fs.mkdirSync(data);
     restoreBackup({ backupDir: pulled, dataDir: data, key, stamp: p.stamp });
-    const db2 = openDb(data);
+    const db2 = openDb(data, key);
     const docs2 = makeDocuments({ db: db2, dataDir: data, key, store: new LocalStore(data) });
     expect((await docs2.read(one.id))!.data.equals(one.file)).toBe(true);
     expect((await docs2.read(two.id))!.data.equals(two.file)).toBe(true);
@@ -338,7 +338,7 @@ describe('backups after a restore', () => {
     i.db.close();
     restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b1.stamp });
 
-    const db = openDb(i.data);
+    const db = openDb(i.data, key);
     const docs = makeDocuments({ db, dataDir: i.data, key, store: new LocalStore(i.data) });
     const file = Buffer.concat([Buffer.from('%PDF-1.4\nnew after restore\n'), crypto.randomBytes(1500)]);
     const { id } = docs.stage({ pilotId: 1, sectionId: null, filename: 'lost.pdf', data: file, uploadedBy: 1 });
@@ -376,7 +376,7 @@ describe('backups after a restore', () => {
     db.close();
     fs.rmSync(path.join(i.data, 'files'), { recursive: true, force: true });
     restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b4.stamp });
-    const db2 = openDb(i.data);
+    const db2 = openDb(i.data, key);
     const docs2 = makeDocuments({ db: db2, dataDir: i.data, key, store: new LocalStore(i.data) });
     expect(Buffer.compare((await docs2.read(id))!.data, file)).toBe(0);
     db2.close();
@@ -385,12 +385,12 @@ describe('backups after a restore', () => {
     // and name: the lost document is put back, and the new one's file is kept aside, not deleted.
     const b2 = listSnapshots(i.backups)[1];
     const lostRef = (JSON.parse(fs.readFileSync(path.join(i.backups, 'snapshots', b2, 'manifest.json'), 'utf8')).docs as { id: number; ref: string }[]).find((d) => d.id === id)!.ref;
-    const dbNow = openDb(i.data);
+    const dbNow = openDb(i.data, key);
     const newRef = (dbNow.prepare('SELECT storage_ref FROM documents WHERE id = ?').get(id) as { storage_ref: string }).storage_ref;
     dbNow.close(); // an open database cannot be moved aside on Windows
     fs.copyFileSync(path.join(i.data, 'files', newRef), path.join(i.data, 'files', lostRef)); // another document's file in its place
     const r = restoreBackup({ backupDir: i.backups, dataDir: i.data, key, stamp: b2 });
-    const db3 = openDb(i.data);
+    const db3 = openDb(i.data, key);
     const d3 = db3.prepare('SELECT storage_ref FROM documents WHERE id = ?').get(id) as { storage_ref: string };
     const docs3 = makeDocuments({ db: db3, dataDir: i.data, key, store: new LocalStore(i.data) });
     expect(Buffer.compare((await docs3.read(id))!.data, lost.file)).toBe(0);

@@ -14,7 +14,7 @@ import { makeStore } from '../storage/index.js';
 
 if (process.env.PB_ENV === 'production') { console.error('Refusing: PB_ENV=production.'); process.exit(1); }
 const cfg = loadConfig();
-const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
+const db = useAuditKey(openDb(cfg.dataDir, cfg.masterKey), cfg.masterKey);
 seedDefaults(db);
 const real = (db.prepare("SELECT COUNT(*) n FROM pilots").get() as { n: number }).n;
 if (real && !process.argv.includes('--force')) { console.error('There are already pilots in this database. Use --force only on a throwaway copy.'); process.exit(1); }

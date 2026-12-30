@@ -1,10 +1,9 @@
 // The pilot side through the same server the phone app uses: signing in lands on the phone app, the binder
 // shows dates and reasons, sending a document, refused submissions leave nothing behind, notifications,
 // and personal details. The phone app's own screens are tested in depth by `npm run e2e -w pilot`.
-import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, ADMIN, BASE, PW, STATE, freshIp, pilotEmail, serverEnv, signIn, tinyPdf, today } from '../lib';
+import { test, expect, ADMIN, BASE, PW, STATE, freshIp, pilotEmail, openServerDb, signIn, tinyPdf, today } from '../lib';
 
 const pilotBuilt = fs.existsSync(path.resolve(STATE, '..', '..', 'pilot', 'dist', 'index.html'));
 
@@ -36,7 +35,7 @@ test('sending a document; a refused one leaves no stray file; a pilot cannot sen
   const me = await pilot.get('/me');
   const b = await pilot.get('/my/binder');
   const item = b.items.find((i: any) => i.rule === 'recurrent' && i.pending === 0)!;
-  const db = new Database(path.join(serverEnv().PB_DATA_DIR, 'binder.db'), { readonly: true });
+  const db = openServerDb({ readonly: true });
   const docs = () => (db.prepare('SELECT COUNT(*) n FROM documents WHERE pilot_id = ?').get(me.pilotId) as any).n as number;
   try {
     const before = docs();

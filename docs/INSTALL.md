@@ -11,7 +11,7 @@ To try a test version on your own PC first, without a server, see [TEST-IN-SANDB
 | Item | Notes |
 |---|---|
 | Windows Server 2019 or later, 64-bit | 2 vCPU, 4 GB RAM, a 100 GB data disk (D:), patched. Joined to the domain or not. |
-| BitLocker on the data and backup disks | Personal data lives there. |
+| BitLocker on the system, data and backup disks | Personal data lives there. PTR encrypts its database, documents and backups itself; BitLocker covers the rest, and Windows' own key that opens the locked master key. |
 | A second disk, and a share on another machine, for backups | The setup tests both. |
 | Microsoft Entra ID P1 or P2 | For application proxy (outside access). |
 | A **Global Administrator** (or Privileged Role Administrator) for 10 minutes | To approve the app permissions in Microsoft 365. Microsoft does not let any software skip this. |
@@ -80,7 +80,7 @@ Next for Flight Ops: **Import spreadsheet** (pilots and their dates from the Tra
 |---|---|
 | `config\pilot-binder.env` | The settings, readable text, nothing secret. Every setting is explained in `deploy\pilot-binder.env.example`. |
 | `config\secrets.pbe` | Client secrets, SMTP and .pfx passwords, encrypted with the master key. No page or API ever returns them. |
-| `config\master.key` | The master key. |
+| `config\master.key` | The master key, locked to this server by Windows once you confirm the copy in the vault. It is not a copy for another machine (OPERATIONS.md, The master key). |
 | `config\setup.json` | Where the setup is up to. The setup code is kept only as a hash. |
 | `config\tls`, `config\entra`, `config\graph` | Certificates and their private keys. |
 
