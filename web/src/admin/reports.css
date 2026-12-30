@@ -4,7 +4,7 @@
 .card.rp-bar { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .rp-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .rp-bar-row .btn.link { margin-left: 4px; }
-.rp-note { gap: 4px 14px; } .rp-note .btn.link { margin-left: -6px; } .rp-note > .btn.link:first-child { margin: 0; }
+.rp-note { gap: 4px 14px; } .rp-note .btn.link { margin-left: 8px; } 
 .rp-end { margin-left: auto; display: flex; gap: 8px; }
 .rp-seg { flex: none; } .seg.rp-seg button { min-height: 40px; font-size: 14px; } .rp-seg button + button { border-left: 1px solid var(--line); }
 .seg.rp-seg button[aria-pressed=true] { color: var(--accent); } .rp-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -76,14 +76,26 @@ table.list.rp-crew th:nth-child(1) { width: 22%; } table.list.rp-crew th:nth-chi
   .rp-actions .primary { order: -2; } .rp-actions .primary + *, .rp-actions > :nth-last-child(2) { order: -1; }
   .rp-bar-row > .rp-seg { width: 100%; } .rp-bar-row > .rp-seg button { flex: 1; padding: 0 6px; }
   .btn.rp-pick { flex: 1 1 calc(50% - 6px); min-width: 0; max-width: none; justify-content: flex-start; gap: 6px; padding: 0 10px; } .btn.rp-pick:first-child { flex-basis: 100%; } .rp-pick .rp-chev { margin-left: auto; }
-  .rp-note .btn.link { margin-left: 0; } .rp-end { width: 100%; } .rp-end .btn { flex: 1; }
+  .rp-end { width: 100%; } .rp-end .btn { flex: 1; }
   .rp-results-head { padding: 14px 16px; } .rp-results-head > .rp-seg { width: 100%; } .rp-results-head > .rp-seg button { flex: 1; padding: 0 4px; }
   .rp-sum { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } .rp-sum div { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; border-left: 0; border-top: 1px solid var(--soft); } .rp-sum div:nth-child(even) { border-left: 1px solid var(--soft); } .rp-sum dd { font-size: 18px; margin: 0; }
   .rp-group { grid-template-columns: minmax(0, 1fr); padding: 8px 8px 8px 16px; } .rp-group-head { padding: 6px 0 2px; } .rp-group ul { margin-left: -8px; }
-  .rp-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 48px; } .rp-row .what { grid-row: 1 / 3; } .rp-row .date { grid-column: 2; grid-row: 2; justify-self: end; font-size: 13px; } .rp-row .rp-left { grid-column: 2; grid-row: 1; } .rp-row .date:empty { display: none; }
+  .rp-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 48px; } .rp-row .what { grid-row: 1 / 3; } .rp-row .date { grid-column: 2; grid-row: 2; justify-self: end; font-size: 13px; } .rp-row .rp-left { grid-column: 2; grid-row: 1; } .rp-row .date:empty { display: none; } .rp-row .date:empty + .rp-left { grid-row: 1 / 3; }
   table.list.rp-matrix .who { min-width: 120px; padding-left: 16px; } table.list.rp-matrix th { min-width: 140px; }
   table.list.rp-crew thead { display: none; } table.list.rp-crew tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 12px 16px; border-bottom: 1px solid var(--line); } table.list.rp-crew tr:last-child { border-bottom: 0; }
   table.list.rp-crew td { padding: 0; border: 0; } table.list.rp-crew td:nth-child(n+3) { grid-column: 1 / -1; padding-top: 8px; } table.list.rp-crew td.empty { display: none; } .rp-only-phone { display: inline; }
+}
+
+/* The list gives way so Cancel and Done stay on a phone's screen. */
+@media (max-width: 700px) {
+  .rp-list { max-height: max(180px, calc(100dvh - 410px)); }
+  .rp-sum div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .rp-set { flex-wrap: nowrap; } .rp-set > span { width: 60px; } .rp-set .rp-seg button { padding: 0 10px; }
+}
+/* Fingers: small links are easy to hit without moving anything. */
+@media (pointer: coarse) {
+  .rp-name { padding: 11px 0; margin: -11px 0; } .rp-bar-row > .btn.link { min-height: 44px; } .rp-cell { min-height: 44px; justify-content: center; }
+  table.list.rp-matrix td { height: 46px; } .check.rp-check { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -95,5 +107,5 @@ table.list.rp-crew th:nth-child(1) { width: 22%; } table.list.rp-crew th:nth-chi
   .rp-pick .rp-chev { transition: transform .22s var(--ease); } .rp-pick:hover .rp-chev { transform: translateY(2px); }
 }
 @media print {
-  .card.rp-results { border: 0; } .rp-scroll { overflow: visible; } table.list.rp-crew tr, table.list.rp-matrix tr { break-inside: avoid; }
+  .card.rp-results { border: 0; } .rp-scroll { overflow: visible; } table.list.rp-matrix .who { position: static; background: none; } .rp-results .badge { padding-left: 0; } .rp-cell { margin-left: 0; padding-left: 0; } table.list.rp-crew tr, table.list.rp-matrix tr { break-inside: avoid; }
 }

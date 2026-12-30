@@ -4,10 +4,10 @@
 // rest check follow the published month until Publish. The planner also says what the draft would do (rest problems,
 // booked flights that no longer fit, flights to book) and shows the practical training coming due for each person,
 // with days it would fit. Server: routes/rotations.ts (draft, days/batch), lib/rotationTraining.ts.
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { api } from '../api';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { ApiError, api } from '../api';
 import { Help, Modal, errText } from '../ui';
-import { BADGE, addDays, codeGroups, codeStyle, dayText, daysOf, GridHead, isWeekend, monthName, Plane, shortDay, tasksOf } from './rotationShared';
+import { BADGE, addDays, codeGroups, codeStyle, dayText, daysOf, GridHead, isWeekend, monthName, Plane, shortDay, showToday, tasksOf } from './rotationShared';
 import type { Booking, Code, Data, Finding, Person, PlanItem, Rest, Rotation, Task } from './rotationShared';
 
 /** Days that differ from the published month: "person|day" to the code, null for nothing on the day. */
@@ -42,7 +42,8 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   const groups = useMemo(() => data.sheet?.groups ?? [], [data.sheet]);
   /** The rows as they are on the page, top to bottom. */
   const rows = useMemo(() => groups.flatMap((g) => g.people.filter((id) => people.has(id))), [groups, people]);
-  const stored = useMemo<Cells>(() => new Map((data.draft?.changes ?? []).map((c) => [key(c.personId, c.day), c.code])), [data.draft]);
+  /** The draft as it was when the planner opened: where Undo ends, even after the page has loaded again (Add person). */
+  const [stored] = useState<Cells>(() => new Map((data.draft?.changes ?? []).map((c) => [key(c.personId, c.day), c.code])));
 
   const [steps, setSteps] = useState<Step[]>([]);
   const [at, setAt] = useState(0);
@@ -62,6 +63,17 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   const wrap = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const lastTap = useRef<{ r: number; d: number; t: number } | null>(null);
+
+  useLayoutEffect(() => showToday(wrap.current), []);
+  // Someone added above moves the rows down: what is selected stays with its people.
+  const wasRows = useRef(rows);
+  useLayoutEffect(() => {
+    const was = wasRows.current; wasRows.current = rows;
+    if (was.length === rows.length && was.every((id, i) => rows[i] === id)) return;
+    const row = (r: number) => (rows[r] === was[r] ? r : rows.indexOf(was[r]));
+    const follow = (s: Sel | null): Sel | null => { if (!s) return null; const a = row(s.a.r); const b = row(s.b.r); return a < 0 || b < 0 ? null : { a: { r: a, d: s.a.d }, b: { r: b, d: s.b.d } }; };
+    setSel(follow); setSteps((l) => l.map((x) => ({ ...x, sel: follow(x.sel) })));
+  }, [rows]);
 
   const over: Cells = at ? steps[at - 1].over : stored;
   const getIn = (o: Cells) => (p: number, d: string) => (o.has(key(p, d)) ? o.get(key(p, d))! : base.get(key(p, d)) ?? null);
@@ -135,12 +147,25 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   // The draft is kept as it changes, a moment after the last change.
   const dirty = useRef(false);
   const latest = useRef(changes); latest.current = changes;
-  const flush = async () => {
-    if (!dirty.current) return true;
+  const gone = useRef(false); // discarded: nothing more is kept
+  // One save at a time, in order: an earlier one still on its way can't land after Publish, Discard or a later one.
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const flush = () => (queue.current = queue.current.then(async () => {
+    if (!dirty.current || gone.current) return true;
     dirty.current = false; setSaving('saving');
     try { await api.put('/rotations/draft', { month: data.month, changes: latest.current }); if (!dirty.current) setSaving('saved'); return true; }
-    catch { dirty.current = true; setSaving('error'); return false; }
-  };
+    catch (e) { dirty.current = true; setSaving('error'); refused.current = e instanceof ApiError && e.status >= 400 && e.status < 500; if (refused.current) setErr(errText(e)); return false; }
+  }));
+  // No connection: tried again until it is back. Something the server refused is said, and waits for the next change.
+  const refused = useRef(false);
+  useEffect(() => {
+    if (saving !== 'error' || refused.current) return;
+    const t = setTimeout(flush, 3000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saving]);
+  // Leaving by the menu a moment after a change: it is kept too.
+  useEffect(() => () => { void flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -199,19 +224,23 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
     }).sort((x, y) => x.name.localeCompare(y.name));
   }, [changes, people]);
 
-  async function leave() { setBusy(true); await flush(); onLeave(null); }
+  const NOT_KEPT = 'The draft could not be saved. Check the connection and try again.';
+  async function leave() {
+    setBusy(true);
+    if (await flush()) onLeave(null); else { setErr((e) => e ?? NOT_KEPT); setBusy(false); }
+  }
   async function publish() {
     setBusy(true); setErr(null);
     try {
-      if (!(await flush())) throw new Error('The draft could not be saved. Check the connection and try again.');
+      if (!(await flush())) throw new Error(NOT_KEPT);
       const r = await api.post<{ days: number; people: number }>('/rotations/draft/publish', { month: data.month });
       onLeave(`${monthName(data.month)} published: ${nDays(r.days)} changed for ${r.people === 1 ? '1 person' : `${r.people} people`}.`);
     } catch (e) { setErr(errText(e)); setBusy(false); setModal(null); }
   }
   async function discard() {
-    setBusy(true); dirty.current = false;
-    try { await api.del(`/rotations/draft?month=${data.month}`); onLeave(`${monthName(data.month)} draft discarded.`); }
-    catch (e) { setErr(errText(e)); setBusy(false); setModal(null); }
+    setBusy(true); gone.current = true;
+    try { await queue.current; await api.del(`/rotations/draft?month=${data.month}`); onLeave(`${monthName(data.month)} draft discarded.`); }
+    catch (e) { gone.current = false; setErr(errText(e)); setBusy(false); setModal(null); }
   }
 
   // ----- actions on what is selected -----

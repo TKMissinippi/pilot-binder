@@ -249,4 +249,61 @@ describe('document library', () => {
     expect((await morgan.get(`/api/reading/rev/${rev}`)).body.lastPage).toBe(4);
     expect((await sam.get(`/api/reading/rev/${rev}`)).body.lastPage).toBeNull(); // each reader has their own place
   });
+
+  it('a draft that someone has opened can still be changed, and the old one never comes back', async () => {
+    const f1 = await upload(1, 'draft-a.pdf');
+    const audience = { kind: 'everyone', tags: [], roles: [] };
+    const r = await admin.post('/api/reading', { ...BASE, title: 'Drafted', audience, revision: { file: f1.file, rev: 'Rev 1', note: null } });
+    const first = (await admin.get(`/api/reading/${r.body.id}`)).body.draft;
+    expect(first.file).toBe(f1.file);
+    await admin.post(`/api/reading/rev/${first.id}/view`, { page: 1, seconds: 4 });
+    const f2 = await upload(2, 'draft-b.pdf');
+    const again = await admin.post(`/api/reading/${r.body.id}/revision`, { file: f2.file, rev: 'Rev 1', note: null });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect((await admin.get(`/api/reading/${r.body.id}`)).body.draft).toMatchObject({ rev: 'Rev 1', pages: 2 });
+    expect((await admin.post(`/api/reading/${r.body.id}/publish`, {})).status).toBe(200);
+    const d = (await admin.get(`/api/reading/${r.body.id}`)).body;
+    expect(d.draft).toBeNull();
+    expect(d.revisions).toHaveLength(1);
+    expect(d.current.pages).toBe(2);
+  });
+
+  it('signing in the evening of the due date is on time, though it is already tomorrow in UTC', async () => {
+    const f = await upload(1, 'evening.pdf');
+    const r = await admin.post('/api/reading', { ...BASE, title: 'Evening memo', audience: { kind: 'everyone', tags: [], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
+    const morganId = (t.db.prepare("SELECT id FROM users WHERE email = 'morganlavallee@x.ca'").get() as { id: number }).id;
+    // 9 PM on 10 March in Winnipeg.
+    t.db.prepare("UPDATE reading_assignments SET due_on = '2026-03-10', signed_at = '2026-03-11T02:00:00.000Z', statement = 'x' WHERE doc_id = ? AND user_id = ?").run(r.body.id, morganId);
+    const line = (await admin.get(`/api/reading/${r.body.id}`)).body.people.find((p: any) => p.userId === morganId);
+    expect(line).toMatchObject({ state: 'signed', daysLate: 0 });
+  });
+
+  it('put back in use, the people asked again are told their new due date', async () => {
+    const f = await upload(1, 'back.pdf');
+    const r = await admin.post('/api/reading', { ...BASE, title: 'Back in use', audience: { kind: 'everyone', tags: [], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
+    const told = () => (t.db.prepare("SELECT COUNT(*) n FROM notifications WHERE channel = 'app' AND subject = 'To read and sign: Back in use'").get() as { n: number }).n;
+    const n = told();
+    expect(n).toBeGreaterThan(0);
+    await admin.post(`/api/reading/${r.body.id}/archive`, { archived: true });
+    t.db.prepare('UPDATE reading_docs SET due_days = 21 WHERE id = ?').run(r.body.id);
+    await admin.post(`/api/reading/${r.body.id}/archive`, { archived: false });
+    expect(told()).toBe(2 * n);
+  });
+
+  it('counts only the people a manual is for as having opened it, and people, not papers, as late', async () => {
+    const f = await upload(1, 'for-nobody-here.pdf');
+    const r = await admin.post('/api/reading', { ...BASE, kind: 'reference', title: 'C208B notes', audience: { kind: 'tags', tags: [t.tagId('C208B')], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
+    const rev = (await admin.get(`/api/reading/${r.body.id}`)).body.current.id;
+    await admin.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 3 });
+    const row = async () => (await admin.get('/api/reading')).body.docs.find((d: any) => d.id === r.body.id);
+    expect(await row()).toMatchObject({ opened: 0, audienceCount: 1 });
+    await morgan.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 3 });
+    expect(await row()).toMatchObject({ opened: 1, audienceCount: 1 });
+    expect((await admin.get(`/api/reading/${r.body.id}/export`)).status).toBe(200);
+    // Morgan is late on every document asked of them: one person.
+    t.db.prepare("UPDATE reading_assignments SET due_on = '2026-01-05' WHERE signed_at IS NULL AND user_id = (SELECT id FROM users WHERE email = 'morganlavallee@x.ca')").run();
+    const list = (await admin.get('/api/reading')).body;
+    expect(list.late.length).toBeGreaterThan(1);
+    expect(list.totals.overdue).toBe(new Set(list.late.map((l: any) => l.userId)).size);
+  });
 });

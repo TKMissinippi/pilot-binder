@@ -3,7 +3,7 @@ import { api, type BinderItem, type MyBinder, type Sent } from '../api';
 import { ResultChip, sentLine } from './Sent';
 import { bookedFor, when, type Booked } from './Booked';
 import { Chev } from '../icons';
-import { navigate } from '../router';
+import { goBack, navigate } from '../router';
 import { DocLink } from '../../../web/src/DocViewer';
 import { Header, STATUS_LABEL, daysText, daysUntil, dueText, fmt, todayIso, tone } from '../ui';
 
@@ -15,7 +15,7 @@ const RULE_TEXT: Record<string, string> = {
   evidence: 'Never, kept on file',
   confirm: 'The office is confirming this',
 };
-const renews = (i: BinderItem) => (i.rule === 'recurrent' && i.months ? `Every ${i.months} months` : RULE_TEXT[i.rule] ?? i.rule);
+const renews = (i: BinderItem) => (i.rule === 'recurrent' && i.months ? `Every ${i.months === 1 ? 'month' : `${i.months} months`}` : RULE_TEXT[i.rule] ?? i.rule);
 /** "BE20 Captain" from the server's "Required because of BE20 Captain". */
 const neededFor = (w: string | string[]) => (Array.isArray(w) ? w.join(', ') : w).replace(/^Required because of /, '');
 
@@ -42,7 +42,7 @@ export function ItemScreen({ binder, itemId, embedded, sent = [], booked = [] }:
   const urgent = ['expired', 'missing', 'due30', 'due60', 'due90'].includes(i.status) && !i.pending;
   return (
     <div className="screen item">
-      <Header title={embedded ? i.name : i.section.replace(/^\d+\s+/, '')} back={embedded ? undefined : () => (history.length > 1 ? history.back() : navigate('/binder'))} />
+      <Header title={embedded ? i.name : i.section.replace(/^\d+\s+/, '')} back={embedded ? undefined : () => goBack('/binder')} />
       <section className={`plate t-${tone(i.status)}`}>
         {!embedded && <h2 className="plate-name">{i.name}</h2>}
         <p className="plate-state"><i className="lamp" />{i.newDueBy && !i.expiresOn ? 'Not done yet' : STATUS_LABEL[i.status]}</p>

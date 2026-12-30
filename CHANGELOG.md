@@ -17,6 +17,101 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Who can do what:** accented names open correctly in Excel.
   - **On a phone:** picking a section in Binder layout goes to its items, item names are easier to read, and the way back to Admin tools is easier to tap.
 
+- **My Binder (phone and iPad) tested screen by screen, and fixed (29 December).**
+  - **Messages you could not see:** "Sign in the box first", a missing date when sending, and a refused or saved change in My info showed above or below the part of the screen in view. They now show next to the button that was pressed.
+  - **Reminders open what they are about:** an expiry reminder opens its item and "Please sign" opens the form. A document to read no longer reloads the whole app.
+  - **Back returns to the same place** on Status, the binder and the lists, with the same filter. Closing a memo goes back to where it was opened from.
+  - **Scan not sent** appears on Status as soon as you leave the Scan tab, and goes once the pages are removed. An unsent scan says which item it was made for.
+  - **After signing the last step of a form** the app says it is waiting for approval when it is, not that it is already filed.
+  - Tapping Binder or Scan while already on it starts afresh. "Nothing more to send" lowers the number on Status at once. On an iPad on its side, the binder list shows the item that is open. The crew schedule opens a new month on the 1st. Memos say they need a connection instead of loading forever.
+  - Tests: the one that reads a PDF itinerary gets a minute, like the other PDF tests. It ran out of time once on a slow Windows machine.
+
+- **Check forms: faults found by using every screen on computer, iPad and phone (29 December).**
+  - **Fixed: the wrong pilot on screen.** Pressing *Continue* on another pilot's unsigned form, or importing a PDF that belongs to another pilot, kept the first pilot's name and answers on screen. The form now changes to the right pilot.
+  - **Fixed: a form sent back lost its check date** and showed today instead.
+  - **Fixed: moving or removing a sign-off step** left its boxes with the wrong signer.
+  - **Fixed: the template editor dropped changes without asking.** It now asks before you leave, and before a draft is deleted. Uploading a new edition saves your changes first.
+  - **Fixed: an error from one form stayed** when another form was picked.
+  - **Signing without a login:** the right link pasted over a broken one now opens, errors show beside the Sign button, and answers stay when the code has to be confirmed again.
+  - **Phone:** the template editor's menu no longer opens off the screen, a box's settings fit on the screen, and small links are finger-sized.
+
+- **Binders: faults found by using every screen on a computer, iPad and phone (29 December).**
+  - Going from one person's binder straight to another's with *Find a person* could show the first person's check forms under the second one's name. Each binder now starts afresh.
+  - **Phone:** the *More* menu (Edit tags, Remove) and the menu on a section's last item were cut off, a long invite link pushed the page sideways, and the "on file" line ran off the card. An item's history and signed forms now read as blocks instead of a squeezed table, and the open tab is always in view.
+  - Menus close when you press somewhere else or Escape. Only one is open at a time. A training captain no longer sees an empty *More* menu.
+  - The number on *To approve*, the licence and the dates at the top of a binder change as soon as something is approved or edited.
+  - Archived people are no longer counted as Ready or Not ready, their binder no longer says "to do", and Reset password is not offered for an account that is turned off.
+  - *‹ Binders* goes back to the list as you had filtered it. In Flip through, the open section's tab stays in view.
+  - In long dialogs (Onboard staff, Edit tags), nothing shows below the buttons any more.
+
+- **Required reading, memos and manuals: every screen tried on computer, iPad and phone, and what was wrong fixed (29 December).**
+  - **Phone:** the *More* menu on a document ran off the right side of the screen, so Archive, Settings and Export could not be reached.
+  - **Drafts:** changing a draft jumped to the next revision number, and saving it failed with a server error once anyone had opened it. *Edit draft* now carries on where it was left: same revision, words, file and note.
+  - **Late:** signing in the evening of the due date was counted as a day late (it was already the next day in UTC). The red number in the menu now counts people, as the Late tab does. A reminder sent in the evening no longer stops the next day's automatic one.
+  - **Due days** can be typed: clearing the box and typing 21 gave 121.
+  - **Put back in use:** people asked again are now told, with their new due date.
+  - **Memos and manuals:** *Opened by* counts only the people it is for. A manual's own page now lights Memos and manuals in the menu, not Required reading.
+  - **Audit PDF:** it said each page carried the reader's name, which it does not; that sentence is corrected. Times are the company's local time. A manual's PDF lists who opened it.
+  - **Reading and signing:** "Sign in the box first" goes away once you start signing. A one-page memo no longer shows Back and Next.
+  - Sample signatures on the demo are drawn instead of blank.
+
+- **Online courses and AeroStudies training: every screen used on computer, iPad and phone, and what was wrong fixed (29 December).**
+  - **A certificate an approver refused no longer says "In binder".** It says *Not approved*. On the Certificates page, one still in the approval queue says *Waiting for approval*, with a button to Approvals.
+  - **To do:** a finished course whose training the pilot does not need led to an empty course list. It now has its own line, says why, and opens the pilot's binder.
+  - **Deadlines and reminders:** a deadline in the past, or a number of days that can't be right, is pointed out beside the box before saving. Before, a mistyped year made the course years late, mistyped reminder days turned the reminders off, and others gave a technical error.
+  - **When AeroStudies refuses one pilot,** the pilots just assigned can no longer be ticked again.
+  - **Withdrawn:** when AeroStudies did not take the course away itself, the list says to check it there.
+  - **After approving in AeroStudies,** the page waits for the first check instead of still showing the last failed one.
+  - "Filing the waiting certificates" is said only when there are some. Messages go away when you change page, and an error far down a list comes into view.
+  - Certificate notes no longer squeeze into a narrow column. On a phone the dates on *Finished* line up, and small buttons are easier to press.
+
+- **Training calendar, tested screen by screen (28 December).** Fixed:
+  - On a computer, the quick booking box now opens ready to type in. Before, what was typed went nowhere until the field was clicked.
+  - Weeks in another year read "Jan 4 – 10, 2027", not "Jan 4, 2027 – 10".
+  - A tap outside the booking form no longer throws away what was filled in.
+  - A booking with someone since archived, a training item turned off or a trainer who has left can be changed again: they show in the form, marked, and can be taken off.
+  - On an iPad on its side, the month shows the name of each training instead of only its time.
+  - *Sign check form* on a booking shows only to people whose access level lets them sign check forms.
+  - Smaller ones: training that is over no longer flashes up in the list when switching to it, initials no longer cover each other, and the message for a missing booking is laid out properly.
+
+- **Crew schedule: fixes from testing every screen on computer, iPad and phone (29 December).**
+  - **Print** came out as a blank page. It prints the month again.
+  - **Drafts:** a change made just before leaving the page, publishing or discarding could be lost, or come back after a discard. With no connection, the draft now tries again by itself, and Back says so instead of dropping the changes.
+  - **Undo** stopped working after Add person, and the picked days jumped to someone else. Both fixed.
+  - **Codes:** giving a code a new name in Settings now changes the days already on the schedule. Before, those days stopped counting as flying, and their flights and rest check were gone. A code still on this month or later can't be removed, and the same code can't be on the list twice.
+  - **Booking a flight:** the home airport typed at the top fills in the flight. Save needs a flight number, a time or a booking reference, so an empty form is no longer saved as booked. *Add connecting flight* leaves the stop between to fill in.
+  - **iPad and phone:** double-tap picks the whole rotation again on iPad, the handles no longer cover the codes, the month opens on today, and dates, times and code meanings are no longer cut off.
+  - **Removing a person** from a month who has days on it asks first. A draft with nothing left in it no longer shows as "Open draft 0".
+  - A month with no schedule says so on Flights and Rest check too, instead of "All flights are booked". The import check lists people who are not in a group. All ten reminder days can be picked. *Create binders* shows only to people who can use it.
+
+- **Dashboard, Notifications and Reminders: faults found by using every screen (29 December).**
+  - **Dashboard:** pressing Back from an item returns to the list as it was left. On a phone, pressing a count or a bar goes to its list, which was off the screen. A backup that failed counted as two items for IT.
+  - **Notifications:** an item picked by two reminders is one line, not two. A morning with many expiry reminders no longer pushes older approvals and sent back notices out of the inbox. Pressing Back returns to Expiry reminders. A message the office wrote itself is now shown.
+  - **Reminders, Today:** the counts by email and in the app are what each person was sent that day. Before, both were added together under email, and reminders from earlier days were counted again.
+  - **Reminders, changing one:** the days box can be cleared and typed in. A reminder for new items starts with its own message, not one about an expiry date. The browser's Back button returns to the list. A switch that could not be saved goes back.
+  - **Sent emails:** on a phone, pressing an email goes to it. The beta no longer says emails were sent when they stayed in its outbox. *Try again* counts the last 7 days, which is what it sends.
+  - The drop-down lists are easier to press on an iPad.
+
+- **Approvals and back-scan: fixes from testing every screen (29 December).**
+  - **Phone:** Approve and Send back now stay on the screen. The phone's own back button closes the record instead of leaving Approvals. After a decision, the next record opens at its top, and closing a record returns to the same place in the list.
+  - **Errors** show at the foot of the screen, where the buttons are. Before, they were at the top of the page, often off the screen. A record someone else has just decided leaves the list.
+  - **The message after approving** is white on dark blue again, so Dismiss can be read.
+  - **Searching the queue:** the arrows and the next record keep to what was searched for, and the search can always be cleared. Before, a short queue could show "No match" with no search box.
+  - "Nothing to approve" no longer shows under personal details that are waiting for approval.
+  - **Back-scan:** the pages of a finished scan no longer open an error. On a phone, the split screen no longer slides sideways, and the date and name on a scan no longer run together.
+  - **Sent by you:** the message for something sent over 90 days ago has its margins back.
+
+- **Reports, tested screen by screen on computer, iPad and phone (29 December).**
+  - **Check items:** the list to choose from had its names in the middle of the window; they are beside their boxes again. Coming back from a binder keeps *Include people who don't need them* and *Not complete*. An item that was since removed is no longer counted from an old link.
+  - **Phone:** Cancel and Done stay on the screen in the filter windows, the Skyline window has its button on the right as designed, *Not done* lines up with its row, and names and *Clear filters* are easier to press.
+  - **Printing:** the paper says when only some people are listed (*Not ready only*), and the lines under each name are back.
+  - **PDF report:** long training names are no longer cut short when there is room for them.
+
+- **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
+- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
+- **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.
+- **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
@@ -25,6 +120,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
+- **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
 
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
   - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
@@ -587,7 +684,6 @@ Every call the binder makes to AeroStudies was checked against AeroStudies' API 
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
 - **The Can/Cannot text follows the setting.** Invite and Change access no longer say admins "cannot approve their own records" while that is allowed.
 
-
 ### Added (check forms with no signal, Taiyo, 8 December)
 - **Fill in and sign check forms with no signal.** Before going to a hangar or an outstation, an examiner opens **Offline forms** (menu) and saves the forms and pilots they'll need on their iPad, locked with a PIN of 6 digits or more. With no connection to the office, the binder opens on those forms only: unlock with the PIN, pick the pilot, fill in the real page and sign with a finger or Pencil, as usual. Validate saves the signed form on the iPad instead of sending it.
 - **It sends itself when the signal is back.** Once the iPad reaches the office and the examiner is signed in, each waiting form is sent and filed, then goes to the approval queue (or to the next sign-off step) as usual. Every form carries its own id, so a form sent twice (the signal dropped before the answer came back) is filed once.
@@ -697,7 +793,6 @@ Every call the binder makes to AeroStudies was checked against AeroStudies' API 
 ### Added (updates from the app, Taiyo, 7 December)
 - **Admin tools > Updates.** Admins see the newest published version and what changed, and press Install now or Install tonight (2 to 3 AM server time). Nobody signs in to the server. A small updater on the server (a scheduled task) downloads the installer from GitHub's Releases page, or from a folder IT chooses for a server without internet, checks its SHA-256 and runs it. The installer still takes a backup first and puts the previous version back by itself if the new one doesn't start. The result goes in the audit log. Works with a private repository through a read-only key that IT stores once (`pb.cmd update-key`). On the server, `pb.cmd update --now` does the same from PowerShell.
 - The Windows installer test now also checks the updater on a clean server: it refuses a tampered installer, rolls back a broken version, and installs a good one.
-
 
 ### Changed (security test, last two findings, Taiyo, 7 December)
 - **Pilots send documents only from the phone app.** A pilot could also upload a file to their own binder through the office's upload route, where it skipped the approval queue and landed under Other documents. That is refused now; every pilot document goes through Send and the approval queue. Office uploads are unchanged. Security test, finding 4.

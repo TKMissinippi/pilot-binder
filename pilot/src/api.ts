@@ -88,7 +88,7 @@ export interface Profile {
   name: string; dob?: string; phone?: string; email?: string; address?: string; emergencyName?: string; emergencyPhone?: string;
   licenceNumber?: string; passportNumber?: string; base?: string; licenceType: string; singlePilotPax: boolean; pendingFields: string[];
 }
-export interface Notice { id: number; subject: string; body: string; created_at: string; read_at: string | null; link?: string | null }
+export interface Notice { id: number; subject: string; body: string; created_at: string; read_at: string | null; link?: string | null; /** An expiry reminder: the item it is about. */ about?: { pilotId: number; itemId: number } | null }
 export interface Preview { expiresOn: string | null; steps?: string[]; explanation?: string; [k: string]: unknown }
 export interface Submission {
   id: number; itemId: number; item: string; status: 'pending' | 'approved' | 'rejected' | 'superseded';

@@ -265,7 +265,7 @@ export function assignmentList(db: DB, connectionId: number, on: ISODate = today
       id: e.id as number, pilotId: e.pilot_id as number, pilot: e.pilot as string, itemId: e.item_id as number, item: e.item as string, course: (e.course ?? e.module_id) as string,
       percent: open || e.state === 'withdrawn' ? (e.percent as number) : 100, assignedOn: today(new Date(e.created_at)), byOffice: !!e.by_office, dueOn: e.due_on as string | null, daysLeft: left,
       status: (e.state === 'withdrawn' || e.state === 'failed' ? e.state : !open ? 'finished' : left == null ? 'nodate' : left < 0 ? 'late' : left <= SOON_DAYS ? 'soon' : 'ontime') as 'finished' | 'nodate' | 'late' | 'soon' | 'ontime' | 'withdrawn' | 'failed',
-      finishedOn: e.state === 'filed' && e.completed_at ? today(new Date(e.completed_at)) : null, inQueue: !open && e.record_status === 'pending',
+      finishedOn: e.state === 'filed' && e.completed_at ? today(new Date(e.completed_at)) : null, inQueue: !open && e.record_status === 'pending', rejected: e.state === 'filed' && e.record_status === 'rejected',
       remindDays: remindDays(e), lateEvery: e.late_every as number | null, remindersSent: e.reminders_sent as number, remindedOn: e.reminded_at ? today(new Date(e.reminded_at)) : null,
       nextReminder: open ? nextReminder(e, on) : null, note: e.note as string | null,
     };

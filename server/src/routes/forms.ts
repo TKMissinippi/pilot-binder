@@ -671,9 +671,9 @@ export async function formRoutes(app: FastifyInstance) {
     if (!wf.steps[step]?.who.candidate) return;
     const u = db.prepare(`SELECT u.id, u.email FROM pilots p JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE p.id = ?`).get(pilotId) as { id: number; email: string } | undefined;
     if (!u) return;
-    db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?,?,'app',?,?,?,?,'delivered')`)
-      .run(u.id, u.email, `Please sign: ${t.name}`, `Your ${t.name} is waiting for your signature (step ${step + 1}, ${wf.steps[step].name}). Open My Binder and tap Forms to sign.`,
-        `form:${subId}:${step}:${Date.now()}`, nowIso());
+    db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status, link) VALUES (?,?,'app',?,?,?,?,'delivered',?)`)
+      .run(u.id, u.email, `Please sign: ${t.name}`, `Your ${t.name} is waiting for your signature (step ${step + 1}, ${wf.steps[step].name}).`,
+        `form:${subId}:${step}:${Date.now()}`, nowIso(), `/pilot/sign/${subId}`);
   }
 
   /** When a form reaches a staff step (a countersignature, say), the people who can sign it are told. */

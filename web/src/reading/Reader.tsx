@@ -166,11 +166,11 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
       </div>
       <div className="rd-foot">
         <div className="rd-bar" role="progressbar" aria-label="Pages seen" aria-valuemin={0} aria-valuemax={meta.pages} aria-valuenow={seen.length}><i style={{ width: `${(100 * seen.length) / meta.pages}%` }} /></div>
-        <div className="rd-nav">
-          <button className="rd-btn" disabled={page <= 1} onClick={() => go(page - 1)}>Back</button>
-          <button className="rd-count" onClick={() => setPicking(true)}>{seen.length} of {meta.pages} pages seen{signing && !allSeen && <span>Sign after the last page</span>}</button>
+        <div className={`rd-nav${meta.pages === 1 ? ' one' : ''}`}>
+          {meta.pages > 1 && <button className="rd-btn" disabled={page <= 1} onClick={() => go(page - 1)}>Back</button>}
+          <button className="rd-count" onClick={() => setPicking(true)}>{seen.length} of {meta.pages} page{meta.pages === 1 ? '' : 's'} seen{signing && !allSeen && meta.pages > 1 && <span>Sign after the last page</span>}</button>
           {missed ? <button className="rd-btn rd-primary" onClick={() => go(missed)}>Go to page {missed}</button>
-            : <button className={`rd-btn${allSeen && signing ? '' : ' rd-primary'}`} disabled={page >= meta.pages} onClick={() => go(page + 1)}>Next</button>}
+            : meta.pages > 1 && <button className={`rd-btn${allSeen && signing ? '' : ' rd-primary'}`} disabled={page >= meta.pages} onClick={() => go(page + 1)}>Next</button>}
         </div>
         {signing && allSeen && <button className="rd-btn rd-primary rd-sign rd-in" onClick={() => { flush(); setStep('sign'); }}>I have read and understood</button>}
       </div>
@@ -195,7 +195,7 @@ function SignStep({ api, meta, onBack, onSigned }: { api: ReaderApi; meta: Meta;
       <div className="rd-signwrap">
         <div className="rd-card">
           <p className="rd-statement">{meta.statement}</p>
-          <Pad ref={pad} name={meta.reader} />
+          <Pad ref={pad} name={meta.reader} onDraw={() => setErr(null)} />
           <p className="rd-muted">Your signature, the time and the pages you read are kept on file.</p>
         </div>
         {err && <div className="rd-msg rd-err">{err}</div>}
@@ -206,7 +206,9 @@ function SignStep({ api, meta, onBack, onSigned }: { api: ReaderApi; meta: Meta;
 }
 
 /** A finger, pencil or mouse signature box. */
-function Pad({ ref, name }: { ref: React.Ref<{ data: () => string | null }>; name: string }) {
+function Pad({ ref, name, onDraw }: { ref: React.Ref<{ data: () => string | null }>; name: string; onDraw: () => void }) {
+  const begun = useRef(onDraw);
+  begun.current = onDraw;
   const c = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
   useEffect(() => {
@@ -226,7 +228,7 @@ function Pad({ ref, name }: { ref: React.Ref<{ data: () => string | null }>; nam
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
     ro?.observe(el);
     const pt = (e: PointerEvent) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] as const; };
-    const start = (e: PointerEvent) => { fit(); down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
+    const start = (e: PointerEvent) => { fit(); down = true; begun.current(); el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
     const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
     const end = () => { down = false; };
     el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
