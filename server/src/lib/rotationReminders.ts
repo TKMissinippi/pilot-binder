@@ -72,7 +72,7 @@ export function remindFlights(db: DB, on = today(), publicUrl?: string) {
   db.transaction(() => {
     for (const p of people) {
       // Someone picked who can't open Rotations gets the notice with nothing to open (with the expiry reminders).
-      const link = p.admin ? '/rotations' : null;
+      const link = p.admin ? '/rotations?view=flights' : null;
       const fresh: string[] = [];
       for (const f of flights) {
         const day = f.kind === 'in' ? f.rotation.start : f.rotation.end;
@@ -84,7 +84,7 @@ export function remindFlights(db: DB, on = today(), publicUrl?: string) {
       // One email with every flight that is new for this person today (sent by the notices' minute flush).
       const subject = `PTR: ${fresh.length} rotation flight${fresh.length === 1 ? '' : 's'} not booked yet`;
       const body = [`These flights still need booking:`, '', ...fresh.map((l) => `- ${l}`), '',
-        p.admin && base ? `Book them on the Rotations page: ${base}/rotations` : 'Book them, then mark them booked on the Rotations page in PTR.'].join('\n');
+        p.admin && base ? `Book them on the Crew schedule page: ${base}/rotations?view=flights` : 'Book them, then mark them booked on the Crew schedule page in PTR.'].join('\n');
       ins.run(p.id, p.email, 'email', subject, body, `notice|email|rotflights:${on}:${crypto.randomUUID()}|${p.id}`, nowIso(), 'queued', link);
       emails++;
     }

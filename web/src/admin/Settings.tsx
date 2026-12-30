@@ -2,9 +2,10 @@ import { useState } from 'react';
 import type React from 'react';
 import { navigate } from '../router';
 import { api, type Me } from '../api';
-import { fmtTime, Flash, Help, Loading, useAction, useLoad } from '../ui';
+import { fmtTime, Flash, Loading, Modal, useAction, useLoad } from '../ui';
+import './admin.css';
 
-interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; emailApproversQueue: boolean; emailSendersResults: boolean }
+interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; staffPortalUrl: string; emailApproversQueue: boolean; emailSendersResults: boolean }
 interface Sharing { who: string[]; wide: string[] }
 interface Storage { kind: string; check: { ok: boolean; detail?: string }; sharing?: Sharing | null; recordsCopy?: { folder: string; last: { at: string; ok: boolean; files: string[]; error?: string; sharing: Sharing | null } | null } | null; counts: { state: string; n: number }[]; stuck: { id: number; filename: string; attempts: number; last_error: string }[]; lastReconcile: any; text: { on: boolean; counts: Record<string, number>; failed: { id: number; filename: string; last_error: string | null }[] }; issues: { id: number; kind: string; filename: string | null; pilot_name: string | null; detail: string | null; created_at: string }[] }
 
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: 'training', label: 'Training and reminders', about: '' },
   { id: 'backups', label: 'Backups and master key', about: '' },
   { id: 'storage', label: 'Storage and records', about: '' },
+  { id: 'portal', label: 'Staff portal', about: '' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 
@@ -68,7 +70,7 @@ interface KeyCopiesData { fingerprint: string; confirmed: { where: string; peopl
 /** What is missing before the master key copies can be confirmed, in plain words, or null when both boxes are filled in. */
 export function keyCopiesGap(where: string, people: string): string | null {
   const w = where.trim().length >= 3, p = people.trim().length >= 3;
-  if (!w && !p) return 'Fill in both boxes first: where the two copies are kept, and who can get to them. The grey text is only an example.';
+  if (!w && !p) return 'Fill in both boxes first: where the two copies are kept, and who can get to them.';
   if (!w) return 'Fill in where the two copies are kept first.';
   if (!p) return 'Fill in who can get to the copies first, for example two job titles.';
   return null;
@@ -88,19 +90,21 @@ function KeyCopies({ k, onSaved }: { k: { data: KeyCopiesData | null; error: str
   return (
     <section className="card col">
       <h2>Master key copies</h2>
-      <div className="small">Two copies, kept off the server. Key: <b>{k.data.fingerprint}</b><Help>One key unlocks the data and every backup. Keep two copies away from this server: one in the password vault that two people can open, one sealed offline. Once a year, ask IT to check both copies still match this key.</Help></div>
-      <details className="how"><summary>For IT: how to check a copy</summary><div className="tiny muted">On the server, open PowerShell as administrator, go to the install's app\deploy\windows folder (usually <code>cd C:\PilotBinder\app\deploy\windows</code>), then run <code>.\pb.cmd key-check --key-file &lt;copy&gt;</code> and compare the fingerprint. The copy can be master.key or the file setup downloaded, as it is.</div></details>
-      {c ? <div className="small">{stale ? <span style={{ color: 'var(--bad)' }}>Confirmed for an older key. </span> : null}Last confirmed {fmtTime(c.at)} by {c.by}: {c.where} ({c.people}).</div>
-        : <div className="small" style={{ color: 'var(--bad)' }}>Not confirmed yet.</div>}
+      <div className="adm-lines">
+        <div className="adm-line"><span>This server's key</span><b>{k.data.fingerprint}</b></div>
+        <div className="adm-line"><span>{c ? `Last confirmed ${fmtTime(c.at)} by ${c.by}: ${c.where} (${c.people})` : 'Not confirmed yet'}</span>{(!c || stale) && <span className="badge b-expired">{stale ? 'Older key' : 'To do'}</span>}</div>
+      </div>
+      <div className="small">Keep two copies away from this server: one in the password vault, one sealed offline. Check them once a year. Without the key, the data and every backup are lost.</div>
       {err && <div className="flash err">{err}</div>}
       {missing && <div className="flash err">{missing}</div>}
-      <label className="field"><span className="small">Where the copies are</span><input value={whereNow} onChange={(e) => { setWhere(e.target.value); setMissing(null); }} placeholder='e.g. the vault entry "PTR master key", and a sealed envelope in the office safe' /></label>
-      <label className="field"><span className="small">Who can get to them</span><input value={peopleNow} onChange={(e) => { setPeople(e.target.value); setMissing(null); }} placeholder="e.g. the Director of Flight Operations and the IT manager" /></label>
+      <label className="field"><span className="small">Where the copies are</span><input value={whereNow} onChange={(e) => { setWhere(e.target.value); setMissing(null); }} placeholder='Vault entry "PTR master key", sealed envelope in the office safe' /></label>
+      <label className="field"><span className="small">Who can get to them</span><input value={peopleNow} onChange={(e) => { setPeople(e.target.value); setMissing(null); }} placeholder="Director of Flight Operations, IT manager" /></label>
       <div><button className="btn primary" disabled={busy} onClick={async () => {
         const gap = keyCopiesGap(whereNow, peopleNow);
         if (gap) { setMissing(gap); return; }
         const r = await run(() => api.post('/key-copies', { where: whereNow.trim(), people: peopleNow.trim() })); if (r) { k.reload(); onSaved(); }
       }}>I checked both copies</button></div>
+      <details className="how"><summary>For IT: how to check a copy</summary><div className="small muted">On the server, open PowerShell as administrator in the install's app\deploy\windows folder (usually <code>cd C:\PilotBinder\app\deploy\windows</code>). Run <code>.\pb.cmd key-check --key-file &lt;copy&gt;</code> and compare the fingerprint.</div></details>
     </section>
   );
 }
@@ -110,6 +114,7 @@ export function Settings({ path }: { me: Me; path: string }) {
   const st = useLoad(() => api.get<Storage>('/storage'));
   const k = useLoad(() => api.get<KeyCopiesData>('/key-copies'));
   const [flash, setFlash] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<Storage['issues'][number] | null>(null);
   const { busy, err, run } = useAction();
   if (!s.data) return <Loading error={s.error} />;
   const d = s.data;
@@ -159,47 +164,67 @@ export function Settings({ path }: { me: Me; path: string }) {
             </section>
           ))}
           {section.id === 'backups' && <>
-            <KeyCopies k={k} onSaved={() => setFlash('Saved. The dashboard will remind you to check the copies again in a year.')} />
+            <KeyCopies k={k} onSaved={() => setFlash('Saved. PTR reminds you again in a year.')} />
           </>}
-          {section.id === 'storage' && <>
+          {section.id === 'portal' && (
             <section className="card col">
-              <div className="row between"><h2>Document storage</h2>
-                <button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.post('/storage/reconcile')); if (r) { setFlash('Check finished.'); st.reload(); } }}>Check now</button></div>
-              {!st.data ? <Loading error={st.error} /> : <>
-                <div className="small">Storage: {st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'this server (encrypted)'} · {st.data.check.ok ? 'working' : <span style={{ color: 'var(--bad)' }}>not working{st.data.check.detail ? `: ${st.data.check.detail}` : ''}</span>}</div>
-                <div className="small">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'No documents yet.'}{st.data.lastReconcile && ` · Last check ${fmtTime(st.data.lastReconcile.at)}`}</div>
-                <div className="small">{textLine(st.data.text)}
-                  {st.data.text.failed.length > 0 && <> <button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</div>
-                {st.data.kind === 'sharepoint' && <SharingLine label="Binder library" s={st.data.sharing} />}
-                {st.data.recordsCopy && <div className="small">Records copy in SharePoint ("{st.data.recordsCopy.folder}": expiry dates, training history, bookings and audit log, every night) · {
-                  !st.data.recordsCopy.last ? 'not made yet' : st.data.recordsCopy.last.ok ? `last made ${fmtTime(st.data.recordsCopy.last.at)}` : <span style={{ color: 'var(--bad)' }}>failed {fmtTime(st.data.recordsCopy.last.at)}: {st.data.recordsCopy.last.error}</span>}
-                  {' '}<button className="btn link small" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ ok: boolean; error?: string }>('/storage/records-copy')); if (r) { setFlash(r.ok ? 'Records copied to SharePoint.' : `The records copy failed: ${r.error}`); st.reload(); } }}>Copy now</button>
-                  {st.data.recordsCopy.last && <SharingLine label="Records folder" s={st.data.recordsCopy.last.sharing} />}</div>}
-                {st.data.stuck.length > 0 && <div className="flash err">{st.data.stuck.length} documents keep failing to copy: {st.data.stuck.map((x) => `${x.filename} (${x.last_error})`).join('; ')}</div>}
-                {st.data.issues.length > 0 && (
-                  <table className="list"><thead><tr><th>Issue</th><th>Document</th><th>Found</th><th /></tr></thead>
-                    <tbody>{st.data.issues.map((i) => <tr key={i.id}><td className="small">{i.kind.replace(/_/g, ' ')}<div className="tiny muted">{i.detail}</div></td><td className="small">{i.filename ?? '—'}{i.pilot_name && <div className="tiny muted">{i.pilot_name}</div>}</td><td className="small">{fmtTime(i.created_at)}</td>
-                      <td><button className="btn small" onClick={async () => { const note = window.prompt('What did you do about it?'); if (note && await run(() => api.post(`/storage/issues/${i.id}/resolve`, { note }))) st.reload(); }}>Mark resolved</button></td></tr>)}</tbody>
-                  </table>
-                )}
+              <h2>Staff portal</h2>
+              <PortalAddress value={d.staffPortalUrl} onSave={(v) => save({ staffPortalUrl: v })} />
+            </section>
+          )}
+          {section.id === 'storage' && <>
+            <section className="card adm-card">
+              <div className="adm-head"><h2>Document storage</h2>
+                <button className="btn small" disabled={busy} onClick={async () => { const r = await run(() => api.post('/storage/reconcile')); if (r) { setFlash('Check finished.'); st.reload(); } }}>Check now</button></div>
+              {!st.data ? <div className="adm-empty"><Loading error={st.error} /></div> : <>
+                <div className="adm-lines">
+                  <Line label="Kept in" bad={!st.data.check.ok} note={st.data.check.ok ? st.data.lastReconcile && `Last checked ${fmtTime(st.data.lastReconcile.at)}` : st.data.check.detail} testid="storage-state">{st.data.kind === 'sharepoint' ? 'SharePoint, with a copy on the server' : 'This server, encrypted'} · {st.data.check.ok ? 'working' : 'not working'}</Line>
+                  <Line label="Documents">{st.data.counts.map((c) => `${c.n} ${c.state === 'stored' ? 'stored' : 'waiting to copy'}`).join(', ') || 'None yet'}</Line>
+                  <Line label="Searchable text" note={textNote(st.data.text)}>{st.data.text.counts.done ?? 0} read{st.data.text.failed.length > 0 && <> <button className="adm-quiet" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ documents: number }>('/storage/text/retry')); if (r) { setFlash(`Reading ${r.documents} documents again.`); st.reload(); } }}>Read again</button></>}</Line>
+                  {st.data.kind === 'sharepoint' && <SharingLine label="Binder library" s={st.data.sharing} />}
+                  {st.data.recordsCopy && <>
+                    <Line label={`Nightly records copy ("${st.data.recordsCopy.folder}")`} bad={st.data.recordsCopy.last?.ok === false} note={st.data.recordsCopy.last?.error ?? 'Expiry dates, training history, bookings and audit log'}>
+                      {!st.data.recordsCopy.last ? 'Not made yet' : `${st.data.recordsCopy.last.ok ? 'Made' : 'Failed'} ${fmtTime(st.data.recordsCopy.last.at)}`} <button className="adm-quiet" disabled={busy} onClick={async () => { const r = await run(() => api.post<{ ok: boolean; error?: string }>('/storage/records-copy')); if (r) { setFlash(r.ok ? 'Records copied to SharePoint.' : `The records copy failed: ${r.error}`); st.reload(); } }}>Copy now</button></Line>
+                    {st.data.recordsCopy.last && <SharingLine label="Records folder" s={st.data.recordsCopy.last.sharing} />}</>}
+                  {st.data.stuck.map((x) => <Line key={x.id} label={x.filename} bad note={x.last_error}>Keeps failing to copy</Line>)}
+                  {st.data.issues.map((i) => <Line key={i.id} label={`${i.filename ?? 'A document'}${i.pilot_name ? `, ${i.pilot_name}` : ''}`} bad note={[i.kind.replace(/_/g, ' '), i.detail, fmtTime(i.created_at)].filter(Boolean).join(' · ')}><button className="adm-quiet" onClick={() => setFixing(i)}>Mark resolved</button></Line>)}
+                </div>
               </>}
             </section>
             <section className="card col">
-              <h2>Records retention note</h2>
+              <h2>How long records are kept</h2>
               <RetentionNote value={d.retentionNote} onSave={(v) => save({ retentionNote: v })} />
             </section>
           </>}
         </div>
       </div>
+      {fixing && <Resolve issue={fixing} onClose={() => setFixing(null)} onDone={() => { setFixing(null); st.reload(); }} />}
     </div>
   );
 }
 
+function Line({ label, note, bad, testid, children }: { label: string; note?: React.ReactNode; bad?: boolean; testid?: string; children: React.ReactNode }) {
+  return <div className="adm-line" data-testid={testid}><span>{label}{note && <span className={`sub${bad ? ' bad' : ''}`}>{note}</span>}</span><span>{children}</span></div>;
+}
+
 /** Who a SharePoint folder is shared with: it should be the office's admins only (docs/SHAREPOINT.md). */
 function SharingLine({ label, s }: { label: string; s: Sharing | null | undefined }) {
-  if (!s) return <div className="small muted">{label}: PTR can't see who it is shared with. Check in SharePoint that only the office's admins can open it.</div>;
-  return <div className="small">{label} shared with: {s.who.join(', ') || 'nobody listed'}
-    {s.wide.length > 0 && <div className="flash err">Shared more widely than the office's admins ({s.wide.join(', ')}). Ask IT to remove that sharing.</div>}</div>;
+  if (!s) return <Line label={`${label} shared with`} note="Check in SharePoint that only the office's admins can open it">PTR can't see</Line>;
+  return <Line label={`${label} shared with`} bad={s.wide.length > 0} note={s.wide.length > 0 && `Shared too widely: ${s.wide.join(', ')}. Ask IT to remove that.`}>{s.who.join(', ') || 'Nobody listed'}</Line>;
+}
+
+function Resolve({ issue, onClose, onDone }: { issue: Storage['issues'][number]; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState('');
+  const { busy, err, run } = useAction();
+  return (
+    <Modal title={issue.filename ?? 'Mark resolved'} onClose={onClose}>
+      {err && <div className="flash err">{err}</div>}
+      <form className="col" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.post(`/storage/issues/${issue.id}/resolve`, { note: note.trim() }))) onDone(); }}>
+        <label className="field"><span>What did you do about it?</span><input autoFocus value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <div className="row"><button className="btn primary" disabled={busy || !note.trim()}>Mark resolved</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+      </form>
+    </Modal>
+  );
 }
 
 function NumberField({ text, label, unit, value, min, max, onSave }: { text: React.ReactNode; label: string; unit: string; value: number; min: number; max: number; onSave: (v: number) => void }) {
@@ -215,17 +240,26 @@ function NumberField({ text, label, unit, value, min, max, onSave }: { text: Rea
     </label>
   );
 }
-function RetentionNote({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+/** Where the staff portal on the company website is. PTR's menu and the phone app link back to it. */
+function PortalAddress({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
-  return <><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. Keep offboarded pilots' records at least 5 years for Transport Canada." style={{ minHeight: 80, padding: 10, borderRadius: 8, border: '1px solid #C9CFD8' }} /><div><button className="btn small" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
+  return (
+    <form className="col" onSubmit={(e) => { e.preventDefault(); onSave(v.trim()); }}>
+      <label className="field"><span>Web address</span><input type="url" value={v} placeholder="https://missinippiair.ca/portal" onChange={(e) => setV(e.target.value)} />
+        <span className="hint">Adds a link back to the portal in PTR's menu and on the phone.</span></label>
+      <div><button className="btn primary" disabled={v.trim() === value}>Save</button></div>
+    </form>
+  );
 }
 
-/** "Text read in 120 documents, 3 waiting, 2 with no text found." */
-function textLine(t: { on: boolean; counts: Record<string, number>; failed: { filename: string; last_error: string | null }[] }) {
+function RetentionNote({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  return <><label className="field"><span className="sr-only">How long records are kept</span><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="Offboarded pilots' records: 5 years" /></label><div><button className="btn primary" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
+}
+
+/** What is left to read, or couldn't be: "3 waiting, 2 with no text found". */
+function textNote(t: Storage['text']) {
   const c = t.counts;
-  const parts = [`Text read in ${(c.done ?? 0)} document${c.done === 1 ? '' : 's'}`];
-  if (c.pending) parts.push(`${c.pending} waiting`);
-  if (c.no_text) parts.push(`${c.no_text} with no text found`);
-  if (c.failed) parts.push(`${c.failed} could not be read (${t.failed.slice(0, 3).map((f) => f.filename).join(', ')}${c.failed > 3 ? '…' : ''})`);
-  return `${parts.join(', ')}.${t.on ? '' : ' Reading new documents is turned off on this server (ask IT).'}`;
+  return [c.pending && `${c.pending} waiting`, c.no_text && `${c.no_text} with no text found`, c.failed && `${c.failed} could not be read (${t.failed.slice(0, 3).map((f) => f.filename).join(', ')}${c.failed > 3 ? '…' : ''})`,
+    !t.on && 'turned off on this server (ask IT)'].filter(Boolean).join(', ');
 }

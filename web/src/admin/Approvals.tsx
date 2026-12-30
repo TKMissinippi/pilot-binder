@@ -1,12 +1,12 @@
-import { DocLink } from '../DocViewer';
 import { useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtShort, fmtTime, Flash, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtShort, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
 import type { FormField } from '../types';
 import { OFFICE_STEP, checkAnswers } from '../../../server/src/lib/formRules';
 import { FormPage } from './FormPage';
 import { FieldInput } from './CheckForm';
+import { DocPane, initials, Step, Toast } from './reviewParts';
 
 interface Pending {
   id: number; pilot_id: number; pilot: string; item_id: number; item: string; item_description?: string | null; section: string; rule: string; completed_on: string | null; expires_on: string | null; explanation: string | null; initialCourse?: boolean;
@@ -23,6 +23,9 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   const q = useLoad(() => api.get<Pending[]>('/approvals'));
   const pc = useLoad(() => (me.can.approveProfile ? api.get<ProfileChange[]>('/profile-changes') : Promise.resolve([])));
   const [selId, setSelId] = useState<number | null>(null);
+  // On a phone the list and the record take turns on the screen: this says the record is showing.
+  const [open, setOpen] = useState(false);
+  const [find, setFind] = useState('');
   // What is typed belongs to the record it was typed for: it never carries over to another record, whether
   // another row is picked or the queue changes underneath (someone else decided the record shown).
   const [typed, setTyped] = useState<{ id: number | null; note: string; fixDate: string; back?: boolean; backErr?: boolean }>({ id: null, note: '', fixDate: '' });
@@ -38,7 +41,9 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   if (!q.data) return <Loading error={q.error} />;
   const queue = pilotId ? q.data.filter((r) => r.pilot_id === pilotId) : q.data;
   const profile = pilotId ? (pc.data ?? []).filter((c) => c.pilot_id === pilotId) : (pc.data ?? []);
-  const mine = queue.filter((r) => r.canApprove);
+  // One person's records together, whoever has waited longest first.
+  const people = [...new Set(queue.filter((r) => r.canApprove).map((r) => r.pilot_id))];
+  const mine = people.flatMap((id) => queue.filter((r) => r.canApprove && r.pilot_id === id));
   // Ticked rows that have since been approved or sent back no longer count.
   const ticked = checked.filter((id) => mine.some((r) => r.id === id));
   const others = queue.filter((r) => !r.canApprove);
@@ -56,13 +61,14 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   const officeProblems = sel?.office ? checkAnswers(sel.office.fields, officeData) : [];
   const patchOffice = (p: Record<string, unknown>) => sel && setOffice({ id: sel.id, data: { ...officeData, ...p }, tried: office?.id === sel.id && office.tried });
 
+  const at = sel ? mine.findIndex((r) => r.id === sel.id) : -1;
+  const words = find.trim().toLowerCase();
+  const listed = words ? mine.filter((r) => `${r.pilot} ${r.item} ${r.section}`.toLowerCase().includes(words)) : mine;
+
   function pick(id: number) {
-    setSelId(id);
-    // On a phone the record opens below the whole list: bring it into view when it is off the screen.
-    requestAnimationFrame(() => {
-      const el = detail.current;
-      if (el && el.getBoundingClientRect().top > window.innerHeight - 160) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    });
+    setSelId(id); setOpen(true);
+    // The record starts above the screen when the list was scrolled down: bring its top back into view.
+    requestAnimationFrame(() => { const el = detail.current; if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); });
   }
   async function decide(r: Pending, approve: boolean, fix?: { completedOn?: string; documentExpiry?: string }) {
     if (!approve && !note.trim()) {
@@ -77,12 +83,13 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
       return;
     }
     const sender = r.entered_by === r.pilot ? r.pilot : r.entered_by;
+    const next = mine[at + 1] ?? mine[at - 1] ?? null;
     const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}), ...(approve && r.office ? { office: officeData } : {}) }));
     if (ok) {
       setFlash(!approve ? `${r.item} sent back to ${sender} with your reason. They see it under Sent for approval.`
         : fix ? `${r.item} approved with the date corrected. New expiry ${fmt(ok.expiresOn)}. Filed in ${r.pilot}'s binder.`
         : `${r.item} approved and filed in ${r.pilot}'s binder.${r.office ? ' The office boxes are printed on the filed form.' : ''}`);
-      setTyped({ id: null, note: '', fixDate: '' }); setOffice(null); setSelId(null); q.reload();
+      setTyped({ id: null, note: '', fixDate: '' }); setOffice(null); setSelId(next?.id ?? null); if (!next) setOpen(false); q.reload();
     }
   }
   async function batch() {
@@ -96,149 +103,203 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
     if (r) { setDecline(null); setFlash(approve ? `${label(c.field)} change approved for ${c.pilot}.${r.recalculated ? ` ${r.recalculated} medical date recalculated and waiting for approval.` : ''}` : `${label(c.field)} change declined. ${c.requested_by} sees your reason under Sent for approval.`); pc.reload(); q.reload(); }
   }
 
+
   return (
-    <>
-      {!pilotId && <h1>Approval queue</h1>}
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err">{err}</div>}
+    <div className="ap" data-open={open && !!sel}>
+      {!pilotId && <h1>Approvals</h1>}
+      <Toast msg={flash} onClose={() => setFlash(null)} />
+      {err && <div className="flash err" role="alert">{err}</div>}
       {profile.length > 0 && (
-        <section className="card">
-          <div className="row" style={{ gap: 8 }}><h2>Personal details to approve</h2><span className="badge b-due30">Needs a second person</span></div>
-          <table className="list"><thead><tr><th>Pilot</th><th>Field</th><th>From</th><th>To</th><th /></tr></thead>
-            <tbody>{profile.map((c) => (
-              <tr key={c.id}><td>{c.pilot}</td><td>{label(c.field)}</td><td>{show(c.from)}</td><td><b>{show(c.to)}</b></td>
-                <td className="row" style={{ gap: 6 }}><button className="btn small primary" disabled={busy} onClick={() => decideProfile(c, true)}>Approve change</button>{decline?.id !== c.id && <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>}
-                  {decline?.id === c.id && (
-                    <div className="back-box" data-testid="decline-box" style={{ flex: '1 1 260px' }}>
-                      <label className="field"><span>Why is it declined? <span className="hint">needed</span></span>
-                        <textarea autoFocus className={decline.err ? 'bad' : ''} value={decline.note} maxLength={1000} onChange={(e) => setDecline({ id: c.id, note: e.target.value })} /></label>
-                      {decline.err && !decline.note.trim() && <div className="field-err" role="alert">Write the reason first.</div>}
-                      <div className="row" style={{ gap: 8 }}><button className="btn small danger" disabled={busy} onClick={() => decideProfile(c, false)}>Decline with this reason</button><button className="btn link small" onClick={() => setDecline(null)}>Cancel</button></div>
-                    </div>
-                  )}</td></tr>
-            ))}</tbody>
-          </table>
+        <section className="card ap-changes" aria-label="Changes to personal details">
+          <h2>Personal details</h2>
+          <ul>{profile.map((c) => (
+            <li key={c.id}>
+              <div className="ap-change-what"><b>{c.pilot}</b><span className="muted">{label(c.field)}</span></div>
+              <div className="ap-change-val"><s>{show(c.from)}</s><Arrow /><b>{show(c.to)}</b></div>
+              {decline?.id !== c.id && (
+                <div className="ap-change-do">
+                  <button className="btn small" disabled={busy} onClick={() => setDecline({ id: c.id, note: '' })}>Decline</button>
+                  <button className="btn small primary" disabled={busy} aria-label={`Approve ${label(c.field).toLowerCase()} change for ${c.pilot}`} onClick={() => decideProfile(c, true)}>Approve</button>
+                </div>
+              )}
+              {decline?.id === c.id && (
+                <div className="ap-why" data-testid="decline-box">
+                  <label className="field"><span>Reason for declining</span>
+                    <textarea autoFocus className={decline.err ? 'bad' : ''} value={decline.note} maxLength={1000} onChange={(e) => setDecline({ id: c.id, note: e.target.value })} /></label>
+                  {decline.err && !decline.note.trim() && <div className="field-err" role="alert">A reason is needed.</div>}
+                  <div className="row ap-end"><button className="btn small" onClick={() => setDecline(null)}>Cancel</button><button className="btn small ap-red" disabled={busy} onClick={() => decideProfile(c, false)}>Decline change</button></div>
+                </div>
+              )}
+            </li>
+          ))}</ul>
         </section>
       )}
-      {mine.length === 0 && <div className="card muted">{pilotId ? 'Nothing to approve' : 'Nothing waiting for you.'}</div>}
+      {mine.length === 0 && <div className="card ap-none"><Tick />Nothing to approve</div>}
       {mine.length > 0 && (
-        <div className="panes list-detail">
-          <section className="card">
-            <div className="row between"><h2>To approve ({mine.length})</h2>{ticked.length > 0 && <button className="btn small primary" disabled={busy} onClick={batch}>Approve {ticked.length} selected</button>}</div>
-            {mine.map((r) => (
-              <div key={r.id} className={`queue-row${sel?.id === r.id ? ' on' : ''}`}>
-                <input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} />
-                <button onClick={() => pick(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
-                  <b>{r.pilot}</b> · {r.item}{r.replaces_id ? <span className="muted"> · correction</span> : ''}
-                  <div className="tiny muted">{r.completed_on ? `Done ${fmtShort(r.completed_on)} · ` : ''}{r.entered_by_id === me.id ? <b className="warn-text">Entered by you</b> : r.entered_by === r.pilot ? 'sent' : `entered by ${r.entered_by}`} {fmtShort(r.created_at)}{r.source === 'paper' ? ' · paper binder' : r.source === 'aerostudies' ? ' · AeroStudies' : ''}</div>
-                </button>
-              </div>
-            ))}
-          </section>
-          {sel && (
-            <section className="card col" style={{ flex: '2 1 420px', scrollMarginTop: 12 }} ref={detail} key={sel.id}>
-              <h2>{sel.item}</h2>
-              {sel.item_description && <div className="small muted" data-testid="item-description" style={{ whiteSpace: 'pre-line' }}>{sel.item_description}</div>}
-              <div className="small">{sel.pilot} · {sel.section} · <button className="btn link small" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>Open binder</button></div>
-              {sel.canApprove && sel.pilot_id === me.pilotId ? <div className="flash warn" data-testid="about-self">This is about you. Approving skips the second check.</div>
-                : sel.canApprove && sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this. Approving skips the second check.</div>}
-              {sel.document_id && sel.text_state === 'no_text' && <div className="muted small">No text found in this document: check it by eye.</div>}
-              {sel.office && sel.document_id && sel.office.onPage ? (
-                // The form as it was sent, with its office boxes to fill in right on the page.
-                <div className="col" data-testid="office-on-page" style={{ gap: 6 }}>
-                  <div className="small"><b>Office use:</b> fill in the highlighted boxes on the form, then approve. {sel.office.fields.some((f) => sel.office!.prefill[f.key]) && 'The date and your initials are filled in for you; change them if they are wrong.'}</div>
-                  <FormPage url={`/api/documents/${sel.document_id}`} fields={sel.office.fields} step={OFFICE_STEP} data={officeData} onPatch={patchOffice}
-                    errors={new Map(office?.id === sel.id && office.tried ? officeProblems.map((p) => [p.key, p.message]) : [])} sigs={{}} onSigned={() => {}} grades={[]}
-                    focus={office?.id === sel.id ? office.focus ?? null : null} locked={busy} names={{ examiner: me.name, candidate: sel.pilot }}
-                    toolbar={<a className="btn link small" href={`/api/documents/${sel.document_id}`} target="_blank" rel="noopener">Open the PDF</a>} />
-                </div>
-              ) : sel.document_id ? (sel.document_mime?.startsWith('image/')
-                // A photo in an iframe shows at full size (only its corner fits): fit it to the box as PDFs are.
-                ? <DocLink className="doc-img" href={`/api/documents/${sel.document_id}`} title="Open the photo full size"><img src={`/api/documents/${sel.document_id}`} alt="The uploaded photo" /></DocLink>
-                : <><iframe className="doc" src={`/api/documents/${sel.document_id}`} title="Document" /><div><DocLink className="btn small" href={`/api/documents/${sel.document_id}`}>Full screen</DocLink></div></>) : (sel.canSeeDocument ? <div className="small warn-text">No document attached</div> : <div className="muted small">You cannot see this document.</div>)}
-              <div className="split small">
-                <div><b>Completed</b><div title={`${sel.entered_by === sel.pilot ? 'Sent by the pilot' : `Entered by ${sel.entered_by}`} ${fmtTime(sel.created_at)}`}>{fmt(sel.completed_on)}</div></div>
-                <div><b>New expiry</b>
-                  {sel.expires_now !== undefined
-                    ? <div data-testid="expiry-changed"><b>{fmt(sel.expires_now)}</b>{sel.current_expires_on && <span className="muted"> (was {fmt(sel.current_expires_on)})</span>}
-                        <div className="tiny warn-text">The rules changed after this was sent ({fmt(sel.expires_on)} then). Approving files it with {fmt(sel.expires_now)}.</div></div>
-                    : <div>{fmt(sel.expires_on)}{sel.current_expires_on && <span className="muted"> (was {fmt(sel.current_expires_on)})</span>}</div>}
-                </div>
-              </div>
-              {sel.read && (sel.read.item || sel.read.expiry || sel.read.issued) && (
-                <div className="read-from" aria-label="Read from the document">
-                  <div className="tiny muted">On the document (suggested)</div>
-                  {sel.read.item && (sel.read.item.matches
-                    ? <div className="small">Looks like: {sel.read.item.name} <span className="ok-text">matches</span></div>
-                    : <div className="small warn-text">Looks like {sel.read.item.name}, not {sel.item}.</div>)}
-                  {sel.read.expiry && <DateLine label="Expiry printed" hit={sel.read.expiry} entered={sel.expires_on} busy={busy || !!sel.override_reason}
-                    onAccept={() => decide(sel, true, { documentExpiry: sel.read!.expiry!.date })}
-                    onUse={() => openBack(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
-                  {sel.read.issued && <DateLine label="Issued / completed" hit={sel.read.issued} entered={sel.completed_on} busy={busy || !!sel.override_reason}
-                    onAccept={sel.rule === 'document' ? undefined : () => decide(sel, true, { completedOn: sel.read!.issued!.date })}
-                    onUse={() => openBack(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
-                </div>
-              )}
-              {sel.office && (() => {
-                // Office boxes the form has no place for (or a form made in the app): filled in here, as a list.
-                const list = sel.office.onPage && sel.document_id ? sel.office.fields.filter((f) => !f.place) : sel.office.fields;
-                const shown = office?.id === sel.id && office.tried ? officeProblems : [];
+        <div className="ap-desk">
+          <section className="card ap-list" aria-label="To approve">
+            <div className="ap-list-head">
+              {ticked.length > 0
+                ? <><b>{ticked.length} selected</b><button className="btn small" onClick={() => setChecked([])}>Clear</button><button className="btn small primary" disabled={busy} onClick={batch}>Approve {ticked.length}</button></>
+                : mine.length > 6 ? <input type="search" aria-label="Find in this list" placeholder="Find a person or item" value={find} onChange={(e) => setFind(e.target.value)} />
+                : <h2>To approve ({mine.length})</h2>}
+            </div>
+            <div className="ap-rows">
+              {listed.length === 0 && <p className="muted small ap-nohit">No match</p>}
+              {people.map((pid) => {
+                const rows = listed.filter((r) => r.pilot_id === pid);
+                if (!rows.length) return null;
                 return (
-                  <div className="read-from" aria-label="Office use" data-testid="office-boxes">
-                    {list.length > 0 && <>
-                      <b className="small">Office use</b>
-                      {list.map((f) => <FieldInput key={f.key} f={f} grades={[]} value={officeData[f.key]} onChange={(v) => patchOffice({ [f.key]: v })} />)}
-                    </>}
-                    {shown.length > 0 && <div className="field-err" role="alert">{shown.map((p) => p.message).join(' ')}</div>}
-                    <div className="tiny muted">Printed on the filed form when you approve it, with your name and the time on its signing record. The copy that was sent is kept.</div>
+                  <div key={pid} className="ap-person" role="group" aria-label={rows[0].pilot}>
+                    {!pilotId && <div className="ap-person-name"><span className="avatar" aria-hidden="true">{initials(rows[0].pilot)}</span><b>{rows[0].pilot}</b>{rows.length > 1 && <span className="muted">{rows.length}</span>}</div>}
+                    {rows.map((r) => (
+                      <div key={r.id} className={`ap-row${sel?.id === r.id ? ' on' : ''}`}>
+                        <label className="ap-tick"><input type="checkbox" aria-label={`Select ${r.item} for ${r.pilot}`} checked={checked.includes(r.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, r.id] : checked.filter((x) => x !== r.id))} /></label>
+                        <button onClick={() => pick(r.id)} aria-current={sel?.id === r.id ? 'true' : undefined}>
+                          <span className="ap-row-item"><span className="sr">{r.pilot} · </span>{r.item}</span>
+                          <span className="ap-row-sub">{r.completed_on && fmtShort(r.completed_on)}{from(r, me) && <>{r.completed_on ? ' · ' : ''}{from(r, me)}</>}</span>
+                          {(differs(r) || (!r.document_id && r.canSeeDocument) || r.replaces_id) && (
+                            <span className="ap-flags">
+                              {differs(r) && <i className="warn">Date differs</i>}
+                              {!r.document_id && r.canSeeDocument && <i>No document</i>}
+                              {!!r.replaces_id && <i>Correction</i>}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 );
-              })()}
-              {sel.initialCourse && <div className="small warn-text" role="alert" data-testid="initial-course">Lapsed over 24 months: initial course needed (TPM 2.8.4)</div>}
-              <HowWorkedOut text={sel.explanation} />
-              {sel.override_reason && <div className="small">Date set by hand: {sel.override_reason}</div>}
-              {sel.note && <div className="small">Note: {sel.note}</div>}
-              {!sel.override_reason && (
-                <details className="small">
-                  <summary>Wrong date?</summary>
-                  <div className="row" style={{ marginTop: 8, alignItems: 'end' }}>
-                    <label className="field"><span>{sel.rule === 'document' ? 'Expiry printed on the document' : 'Date completed, as on the document'}</span>
-                      <input type="date" value={fixDate} onChange={(e) => setFixDate(e.target.value)} data-testid="fix-date" /></label>
-                    <button className="btn" disabled={busy || !fixDate} onClick={() => decide(sel, true, sel.rule === 'document' ? { documentExpiry: fixDate } : { completedOn: fixDate })}>Approve with this date</button>
-                  </div>
-                </details>
-              )}
-              {!back ? (
-                <>
-                  <label className="field"><span>Note to {senderOf(sel)} (optional)</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
-                  <div className="row"><button className="btn primary" disabled={busy} onClick={() => decide(sel, true)}>{sel.office ? 'Fill in and approve' : 'Approve'}</button><button className="btn danger" disabled={busy} onClick={() => openBack('')}>Send back</button></div>
-                </>
-              ) : (
-                <div className="back-box" ref={backBox} data-testid="back-box">
-                  <label className="field"><span>Why is it being sent back? <span className="hint">needed</span></span>
-                    <textarea autoFocus className={backErr ? 'bad' : ''} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-invalid={backErr} /></label>
-                  <div className="chips" aria-label="Common reasons">
-                    {QUICK.map(([short, text]) => <button key={short} type="button" className="chip" onClick={() => setNote(text)}>{short}</button>)}
-                  </div>
-                  {backErr && <div className="field-err" role="alert">Write the reason first.</div>}
-                  <div className="row"><button className="btn danger" disabled={busy} onClick={() => decide(sel, false)}>Send back with this reason</button><button className="btn link" onClick={() => setTyped({ id: sel.id, note: '', fixDate })}>Cancel</button></div>
+              })}
+            </div>
+          </section>
+          {sel && (
+            <section className="card ap-review" ref={detail} key={sel.id} aria-label={`${sel.item}, ${sel.pilot}`}>
+              <header className="ap-head">
+                <button className="ap-backto" onClick={() => setOpen(false)}>‹ All {mine.length}</button>
+                <div className="ap-title">
+                  <h2>{sel.item}</h2>
+                  <div className="small muted"><button className="btn link small" title="Open the binder" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>{sel.pilot}</button> · {sel.section}</div>
                 </div>
-              )}
+                <div className="ap-pager">
+                  <span className="small muted">{at + 1} of {mine.length}</span>
+                  <Step dir="prev" disabled={at <= 0} onClick={() => pick(mine[at - 1].id)} />
+                  <Step dir="next" disabled={at >= mine.length - 1} onClick={() => pick(mine[at + 1].id)} />
+                </div>
+              </header>
+              {sel.pilot_id === me.pilotId ? <div className="flash warn" data-testid="about-self">This is about you. Approving skips the second check.</div>
+                : sel.entered_by_id === me.id && <div className="flash warn" data-testid="own-entry">You entered this. Approving skips the second check.</div>}
+              <div className={`ap-body${sel.document_id ? '' : ' nodoc'}`}>
+                <div className="ap-doc">
+                  {sel.office && sel.document_id && sel.office.onPage ? (
+                    // The form as it was sent, with its office boxes to fill in right on the page.
+                    <div className="col" data-testid="office-on-page" style={{ gap: 6 }}>
+                      <div className="small"><b>Office use:</b> fill in the highlighted boxes.</div>
+                      <FormPage url={`/api/documents/${sel.document_id}`} fields={sel.office.fields} step={OFFICE_STEP} data={officeData} onPatch={patchOffice}
+                        errors={new Map(office?.id === sel.id && office.tried ? officeProblems.map((p) => [p.key, p.message]) : [])} sigs={{}} onSigned={() => {}} grades={[]}
+                        focus={office?.id === sel.id ? office.focus ?? null : null} locked={busy} names={{ examiner: me.name, candidate: sel.pilot }}
+                        toolbar={<a className="btn link small" href={`/api/documents/${sel.document_id}`} target="_blank" rel="noopener">Open the PDF</a>} />
+                    </div>
+                  ) : sel.document_id ? <DocPane url={`/api/documents/${sel.document_id}`} image={!!sel.document_mime?.startsWith('image/')} name={sel.item} />
+                    : <div className="ap-nodoc">{sel.canSeeDocument ? 'No document attached' : 'You cannot see this document'}</div>}
+                </div>
+                <div className="ap-facts">
+                  {sel.read?.item && !sel.read.item.matches && <div className="flash warn">The document looks like {sel.read.item.name}, not {sel.item}.</div>}
+                  <dl aria-label="Dates">
+                    <div><dt>Completed</dt><dd>{fmt(sel.completed_on)}</dd>
+                      {sel.read?.issued && <Reads hit={sel.read.issued} entered={sel.completed_on} busy={busy || !!sel.override_reason}
+                        onAccept={sel.rule === 'document' ? undefined : () => decide(sel, true, { completedOn: sel.read!.issued!.date })}
+                        onBack={() => openBack(`The document shows ${fmt(sel.read!.issued!.date)} as the date it was issued or completed, but ${fmt(sel.completed_on)} was entered. Please check the date and send it again.`)} />}
+                    </div>
+                    {sel.expires_now !== undefined
+                      ? <div data-testid="expiry-changed"><dt>New expiry</dt><dd>{fmt(sel.expires_now)}</dd>
+                          <p className="warn-text">The rules changed after this was sent. It was {fmt(sel.expires_on)} then.</p><div className="ap-how"><HowWorkedOut text={sel.explanation} /></div></div>
+                      : <div><dt>New expiry</dt><dd>{sel.expires_on ? fmt(sel.expires_on) : 'None'}</dd>
+                          {sel.read?.expiry && <Reads hit={sel.read.expiry} entered={sel.expires_on} busy={busy || !!sel.override_reason}
+                            onAccept={() => decide(sel, true, { documentExpiry: sel.read!.expiry!.date })}
+                            onBack={() => openBack(`The document shows an expiry of ${fmt(sel.read!.expiry!.date)}, but ${fmt(sel.expires_on)} was entered. Please check the date and send it again.`)} />}
+                          <div className="ap-how"><HowWorkedOut text={sel.explanation} /></div>
+                        </div>}
+                    {sel.current_expires_on && <div><dt>Expiry on file</dt><dd className="plain">{fmt(sel.current_expires_on)}</dd></div>}
+                    <div><dt>{sel.entered_by === sel.pilot ? 'Sent' : 'Entered'}</dt><dd className="plain">{fmtTime(sel.created_at)}{sel.entered_by !== sel.pilot && <span className="muted">by {sel.entered_by}</span>}</dd></div>
+                    {sel.note && <div className="wide"><dt>Note</dt><dd className="plain">{sel.note}</dd></div>}
+                    {sel.override_reason && <div className="wide"><dt>Date set by hand</dt><dd className="plain">{sel.override_reason}</dd></div>}
+                  </dl>
+                  {sel.document_id && sel.text_state === 'no_text' && <div className="small muted">The document could not be read. Check the dates by eye.</div>}
+                  {sel.initialCourse && <div className="flash warn" role="alert" data-testid="initial-course">Lapsed over 24 months: initial course needed (TPM 2.8.4)</div>}
+                  {sel.office && (() => {
+                    // Office boxes the form has no place for (or a form made in the app): filled in here, as a list.
+                    const list = sel.office.onPage && sel.document_id ? sel.office.fields.filter((f) => !f.place) : sel.office.fields;
+                    const shown = office?.id === sel.id && office.tried ? officeProblems : [];
+                    if (!list.length && !shown.length) return null;
+                    return (
+                      <div className="ap-office" aria-label="Office use" data-testid="office-boxes">
+                        {list.length > 0 && <>
+                          <b className="small">Office use</b>
+                          {list.map((f) => <FieldInput key={f.key} f={f} grades={[]} value={officeData[f.key]} onChange={(v) => patchOffice({ [f.key]: v })} />)}
+                        </>}
+                        {shown.length > 0 && <div className="field-err" role="alert">{shown.map((p) => p.message).join(' ')}</div>}
+                      </div>
+                    );
+                  })()}
+                  {sel.item_description && <div className="small muted" data-testid="item-description" style={{ whiteSpace: 'pre-line' }}>{sel.item_description}</div>}
+                  <div className="ap-more">
+                    {!sel.override_reason && (
+                      <details className="how">
+                        <summary>Wrong date?</summary>
+                        <div className="ap-fix">
+                          <label className="field"><span>{sel.rule === 'document' ? 'Expiry on the document' : 'Completed, as on the document'}</span>
+                            <input type="date" value={fixDate} onChange={(e) => setFixDate(e.target.value)} data-testid="fix-date" /></label>
+                          <button className="btn small" disabled={busy || !fixDate} onClick={() => decide(sel, true, sel.rule === 'document' ? { documentExpiry: fixDate } : { completedOn: fixDate })}>Approve with this date</button>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <footer className="ap-bar">
+                {!back ? (
+                  <>
+                    <input className="ap-note" aria-label={`Note to ${senderOf(sel)}`} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+                    <button className="btn danger" disabled={busy} onClick={() => openBack('')}>Send back</button>
+                    <button className="btn primary ap-yes" disabled={busy} onClick={() => decide(sel, true)}>{sel.office ? 'Fill in and approve' : 'Approve'}</button>
+                  </>
+                ) : (
+                  <div className="ap-why" ref={backBox} data-testid="back-box">
+                    <label className="field"><span>Reason for sending it back</span>
+                      <textarea autoFocus className={backErr ? 'bad' : ''} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-invalid={backErr} /></label>
+                    {backErr && <div className="field-err" role="alert">A reason is needed.</div>}
+                    <div className="ap-why-do">
+                      <div className="chips" aria-label="Common reasons">
+                        {QUICK.map(([short, text]) => <button key={short} type="button" className="chip" onClick={() => setNote(text)}>{short}</button>)}
+                      </div>
+                      <div className="row ap-end"><button className="btn" onClick={() => setTyped({ id: sel.id, note: '', fixDate })}>Cancel</button><button className="btn ap-red" disabled={busy} onClick={() => decide(sel, false)}>Send back to {senderOf(sel)}</button></div>
+                    </div>
+                  </div>
+                )}
+              </footer>
             </section>
           )}
         </div>
       )}
       {others.length > 0 && (
-        <section className="card">
+        <section className="card ap-others">
           <h2>Waiting for someone else ({others.length})</h2>
-          <table className="list"><tbody>{others.map((r) => <tr key={r.id}><td>{r.pilot}</td><td>{r.item}</td><td className="small muted">from {r.entered_by}, {fmtTime(r.created_at)}</td></tr>)}</tbody></table>
+          <ul>{others.map((r) => <li key={r.id}><b>{r.pilot}</b><span>{r.item}</span><span className="small muted">{r.entered_by === r.pilot ? 'Sent' : `Entered by ${r.entered_by}`} {fmtShort(r.created_at)}</span></li>)}</ul>
         </section>
       )}
-    </>
+    </div>
   );
 }
+/** Where a record came from, when it was not simply sent by the pilot. */
+function from(r: Pending, me: Me) {
+  const via = r.source === 'paper' ? 'paper binder' : r.source === 'aerostudies' ? 'AeroStudies' : '';
+  const who = r.entered_by_id === me.id ? 'Entered by you' : r.entered_by !== r.pilot && !via ? `Entered by ${r.entered_by}` : '';
+  return [who, via].filter(Boolean).join(' · ');
+}
+const differs = (r: Pending) => !!(r.read?.issued?.differs || r.read?.expiry?.differs);
 /** Who reads the result: the pilot who sent it from their phone, or the person who entered it. */
-const senderOf = (r: Pending) => (r.entered_by === r.pilot ? 'the pilot' : r.entered_by);
+const senderOf = (r: Pending) => r.entered_by;
 // Common reasons, one tap each: they fill the box and can be changed before sending.
 const QUICK: [string, string][] = [
   ['Blurry or cut off', 'The scan is blurry or part of the page is cut off. Scan the whole page again and send it.'],
@@ -246,19 +307,22 @@ const QUICK: [string, string][] = [
   ['Date does not match', 'The date entered does not match the date on the document. Check the date and send it again.'],
   ['Page or signature missing', 'A page or a signature is missing. Send the complete, signed document.'],
 ];
-function DateLine({ label, hit, entered, onUse, onAccept, busy }: { label: string; hit: { date: string; line: string; differs: boolean }; entered: string | null; onUse: () => void; onAccept?: () => void; busy?: boolean }) {
+/** What the document itself says, under the date that was entered. */
+function Reads({ hit, entered, onBack, onAccept, busy }: { hit: { date: string; line: string; differs: boolean }; entered: string | null; onBack: () => void; onAccept?: () => void; busy?: boolean }) {
+  if (hit.date !== entered && !hit.differs) return <p className="muted ap-same" title={`from “${hit.line}”`}>Document says {fmt(hit.date)}</p>;
+  if (!hit.differs) return <p className="ok-text ap-same" title={`from “${hit.line}”`}><Tick />Same on the document</p>;
   return (
-    <div className="small">
-      {label}: <b title={`from “${hit.line}”`}>{fmt(hit.date)}</b>
-      {hit.differs && (
-        <div className="warn-text">Entered as {fmt(entered)}.{' '}
-          {onAccept && <><button className="btn link small" disabled={busy} onClick={onAccept}>Approve with {fmt(hit.date)}</button>{' or '}</>}
-          <button className="btn link small" onClick={onUse}>write a send-back note</button>
-        </div>
-      )}
+    <div className="ap-differs">
+      <span title={`from “${hit.line}”`}>Document says <b>{fmt(hit.date)}</b></span>
+      <div className="row" style={{ gap: 6 }}>
+        {onAccept && <button className="btn small" disabled={busy} onClick={onAccept}>Approve with {fmt(hit.date)}</button>}
+        <button className="btn small" onClick={onBack}>Ask to fix</button>
+      </div>
     </div>
   );
 }
+const Tick = () => <svg className="ap-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
+const Arrow = () => <svg className="ap-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="to"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 const LABELS: Record<string, string> = { dob: 'Date of birth', licenceType: 'Licence type', singlePilotPax: 'Single-pilot with passengers' };
 const label = (f: string) => LABELS[f] ?? f;
 const show = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : v == null || v === '' ? '—' : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? fmt(v) : String(v));

@@ -169,6 +169,7 @@ jobs:
           }
           # What the app does when an admin presses Install now (it runs as the service, which may write here).
           function Ask([string]$v) {
+            Remove-Item "$shared\status.json" -Force -ErrorAction SilentlyContinue   # so an earlier answer about the same version is not taken for this one
             @{ version = $v; when = 'now'; requestedBy = 'CI admin'; requestedAt = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content "$shared\request.json"
             Start-ScheduledTask -TaskName 'Pilot Binder updater'
             $until = (Get-Date).AddMinutes(12)
@@ -183,6 +184,20 @@ jobs:
             throw "The updater did not finish $v within 12 minutes."
           }
           $health = { curl.exe -sk https://localhost:8443/healthz }
+
+          # From GitHub, with no publisher pinned: shown, never installed (IT security review, Dec 2026).
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --github tkmissinippi/pilot-binder
+          $a = Get-Content "$shared\available.json" -Raw | ConvertFrom-Json
+          if ($a.installBlocked -notmatch 'pins the code-signing certificate') { throw 'The app is not told that installing from GitHub is off.' }
+          $s = Ask $bad
+          if ($s.state -ne 'failed' -or $s.message -notmatch 'pins the code-signing certificate') { throw 'An unsigned install straight from GitHub was not refused.' }
+          # With a publisher pinned, an installer it did not sign is refused, from the release folder too.
+          Publish $bad
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --folder D:\feed --publisher ('A' * 40)
+          $s = Ask $bad
+          if ($s.state -ne 'failed' -or $s.message -notmatch 'not signed by a trusted publisher') { throw 'An installer the pinned publisher did not sign was not refused.' }
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --no-publisher
+          Remove-Item D:\feed\*
 
           Publish $bad ('0' * 64)
           & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --folder D:\feed

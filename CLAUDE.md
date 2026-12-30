@@ -16,8 +16,8 @@ Overview: `README.md`. Design: `docs/DESIGN.md`. History: `CHANGELOG.md`.
 ## Rules
 - Follow `docs/MERGING.md`: one PR at a time, branch up to date with main, all required checks green, never merge
   while main is red, fixes before features.
-- Fix test, build, CI and installer failures without asking; merge fix-only PRs yourself once green.
-  Features and behaviour changes need Taiyo's approval to merge.
+- Fix test, build, CI and installer failures without asking. Never merge any PR, fix-only included, without Taiyo's
+  explicit OK (IT security review, Dec 2026). Every release is reviewed by hand.
 - Installer stage failed on timing: Re-run failed jobs, don't push to retrigger.
 - Add a plain-language entry to `CHANGELOG.md` (Unreleased) for every change.
 - Keep `PB_*` settings, service, install folder, updater task and M365 app names: the PTR rename is display-only.

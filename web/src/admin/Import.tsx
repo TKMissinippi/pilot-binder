@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { useAction } from '../ui';
+import { FileButton } from './adminKit';
 
 interface Preview {
   token: string; items: { add: string[]; update: { name: string; changes: string[] }[]; unchanged: number; notInFile: string[] };
@@ -25,42 +26,43 @@ export function Import() {
     if (r) { setResult(r); setP(null); }
   }
   const List = ({ title, xs }: { title: string; xs: string[] }) => xs.length ? <details><summary className="small">{title} ({xs.length})</summary><ul className="small">{xs.slice(0, 300).map((x) => <li key={x}>{x}</li>)}</ul></details> : null;
+  // One kind of thing in the file: a tick to bring it in, how many, and the names underneath.
+  const part = (k: keyof typeof opts, title: string, text: ReactNode, more: ReactNode) => (
+    <div className="adm-check"><input type="checkbox" id={`imp-${k}`} checked={opts[k]} onChange={(e) => setOpts({ ...opts, [k]: e.target.checked })} style={{ width: 20, height: 20 }} />
+      <div className="col"><label htmlFor={`imp-${k}`}><b>{title}</b><span className="small muted" style={{ display: 'block' }}>{text}</span></label>{more}</div></div>
+  );
   return (
     <>
       <h1>Import spreadsheet</h1>
       {err && <div className="flash err">{err}</div>}
-      <section className="card col">
-        <label className="field"><span>Workbook (.xlsx)</span><input type="file" accept=".xlsx" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} /></label>
-        <a className="small" href="/api/import/template.xlsx">Download a blank template</a>
+      <section className="card row between">
+        <div><h2>Training master workbook</h2><div className="small muted">You see what is in it before anything is saved.</div></div>
+        <div className="row" style={{ gap: 8 }}><a className="btn" href="/api/import/template.xlsx">Blank template</a>
+          <FileButton primary label="Workbook (.xlsx)" accept=".xlsx" disabled={busy} onFile={upload}>{busy && !p ? 'Reading…' : 'Choose a workbook'}</FileButton></div>
       </section>
       {p && (
-        <section className="card col">
-          <h2>Preview</h2>
-          {p.warnings.length > 0 && <div className="flash err"><ul style={{ margin: 0 }}>{p.warnings.slice(0, 20).map((w) => <li key={w}>{w}</li>)}</ul></div>}
-          <div className="small">Training items: <b>{p.items.add.length}</b> new, <b>{p.items.update.length}</b> changed, {p.items.unchanged} unchanged.</div>
-          <List title="New items" xs={p.items.add} />
-          {p.items.update.length > 0 && (
-            <details open data-testid="import-changed">
-              <summary className="small">Items the spreadsheet would change ({p.items.update.length}). The binder's are kept unless you tick a row.</summary>
-              <ul className="small" style={{ listStyle: 'none', paddingLeft: 0 }}>{p.items.update.map((u) => (
-                <li key={u.name}><label className="check"><input type="checkbox" checked={useSheet.includes(u.name)} onChange={(e) => setUseSheet(e.target.checked ? [...useSheet, u.name] : useSheet.filter((x) => x !== u.name))} /> Use the spreadsheet's for <b>{u.name}</b>: {u.changes.join(', ')}</label></li>
-              ))}</ul>
-            </details>
-          )}
-          <List title="In the app but not in the file (left as they are)" xs={p.items.notInFile} />
-          <List title="New tags" xs={p.newTags} />
-          <div className="small">Pilots: <b>{p.pilots.add.length}</b> new, {p.pilots.existing.length} already here.</div>
-          <List title="New pilots" xs={p.pilots.add.map((x) => `${x.name}${x.tags.length ? ` (${x.tags.join(', ')})` : ''}`)} />
-          <div className="small">Past records: <b>{p.records.add}</b> to add{p.records.problems.length ? `, ${p.records.problems.length} rows with problems` : ''}.</div>
-          <List title="Record problems" xs={p.records.problems} />
-          <h3>Apply</h3>
-          <label className="check small"><input type="checkbox" checked={opts.items} onChange={(e) => setOpts({ ...opts, items: e.target.checked })} /> Training items and tags</label>
-          <label className="check small"><input type="checkbox" checked={opts.pilots} onChange={(e) => setOpts({ ...opts, pilots: e.target.checked })} /> New pilots (not invited yet)</label>
-          <label className="check small"><input type="checkbox" checked={opts.records} onChange={(e) => setOpts({ ...opts, records: e.target.checked })} /> Past records (added as approved history from the spreadsheet)</label>
-          <div className="row"><button className="btn primary" disabled={busy || !(opts.items || opts.pilots || opts.records)} onClick={apply}>Apply</button><button className="btn" onClick={() => setP(null)}>Cancel</button></div>
+        <section className="card adm-card">
+          <h2>What to import</h2>
+          {p.warnings.length > 0 && <div style={{ padding: '0 20px 14px' }}><div className="flash warn"><ul style={{ margin: 0, paddingLeft: 18 }}>{p.warnings.slice(0, 20).map((w) => <li key={w}>{w}</li>)}</ul></div></div>}
+          {part('items', 'Training items and tags', `${p.items.add.length} new, ${p.items.update.length} different, ${p.items.unchanged} the same`, <>
+            <List title="New items" xs={p.items.add} />
+            {p.items.update.length > 0 && (
+              <details open data-testid="import-changed">
+                <summary className="small">Different in the workbook ({p.items.update.length}). PTR's version stays unless you tick it.</summary>
+                <ul className="small" style={{ listStyle: 'none', paddingLeft: 0, display: 'grid', gap: 8 }}>{p.items.update.map((u) => (
+                  <li key={u.name}><label className="check small"><input type="checkbox" checked={useSheet.includes(u.name)} onChange={(e) => setUseSheet(e.target.checked ? [...useSheet, u.name] : useSheet.filter((x) => x !== u.name))} /><span><b>{u.name}</b>: {u.changes.join(', ')}</span></label></li>
+                ))}</ul>
+              </details>
+            )}
+            <List title="In PTR but not in the workbook, left as they are" xs={p.items.notInFile} />
+            <List title="New tags" xs={p.newTags} />
+          </>)}
+          {part('pilots', 'New pilots', `${p.pilots.add.length} new, ${p.pilots.existing.length} already here. No invites are sent.`, <List title="New pilots" xs={p.pilots.add.map((x) => `${x.name}${x.tags.length ? ` (${x.tags.join(', ')})` : ''}`)} />)}
+          {part('records', 'Past records', `${p.records.add} to add as approved history${p.records.problems.length ? `, ${p.records.problems.length} rows with problems` : ''}`, <List title="Rows with problems" xs={p.records.problems} />)}
+          <div className="row" style={{ padding: '14px 20px', borderTop: '1px solid var(--line)' }}><button className="btn primary" disabled={busy || !(opts.items || opts.pilots || opts.records)} onClick={apply}>{busy ? 'Importing…' : 'Import'}</button><button className="btn" onClick={() => setP(null)}>Cancel</button></div>
         </section>
       )}
-      {result && <div className="flash ok">Done: {result.itemsAdded} items added, {result.itemsUpdated} updated, {result.tagsAdded} tags, {result.pilotsAdded} pilots, {result.recordsAdded} records.{result.recordProblems?.length ? ` ${result.recordProblems.length} rows skipped.` : ''}</div>}
+      {result && <div className="flash ok" role="status">Done: {result.itemsAdded} items added, {result.itemsUpdated} updated, {result.tagsAdded} tags, {result.pilotsAdded} pilots, {result.recordsAdded} records.{result.recordProblems?.length ? ` ${result.recordProblems.length} rows skipped.` : ''}</div>}
     </>
   );
 }

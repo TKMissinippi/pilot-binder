@@ -18,7 +18,7 @@ test('an admin sees the new version and what changed, asks for it tonight, and c
   await expect(page.getByRole('heading', { name: 'Updates' })).toBeVisible();
   const installed = (await api.get('/updates')).installed as string;
   // No updater on this server yet: say who installs updates, with a message for IT.
-  await expect(page.getByText('Updates on this server are installed by IT')).toBeVisible();
+  await expect(page.getByText('IT installs updates on this server')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy a message for IT' })).toBeVisible();
 
   fs.mkdirSync(dir, { recursive: true });
@@ -27,7 +27,7 @@ test('an admin sees the new version and what changed, asks for it tonight, and c
     latest: { version: '99.1.0', publishedAt: '2026-12-08T18:00:00Z', notes: '- Admin tools > Updates: install new versions from the app.\n- Binder layout: drag sections on an iPad.\n- Fixed: a medical renewed on the last day showed as expired.' },
   }));
   await page.reload();
-  await expect(page.getByTestId('installed')).toContainText(`Version ${installed} is installed.`);
+  await expect(page.getByTestId('installed')).toContainText(`Version ${installed} is installed`);
   const card = page.getByTestId('newer');
   await expect(card.getByRole('heading', { name: 'Version 99.1.0 is ready' })).toBeVisible();
   await expect(card).toContainText('Binder layout: drag sections on an iPad.');

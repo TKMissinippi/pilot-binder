@@ -96,8 +96,8 @@ test('flip through a binder: cover, sections, real documents, missing pages, tur
   const scan = page.getByRole('article', { name: `${scanName}, page 1 of 1` });
   await expect(scan.locator('.pdf-page')).toHaveAttribute('data-state', 'ready', { timeout: 20_000 });
   expect(await ink(scan.locator('canvas'))).toBeGreaterThan(200);
-  // "Open this document on its own" serves the file under its own name.
-  const own = await page.request.get(await page.getByRole('link', { name: 'Open this document on its own' }).getAttribute('href') as string);
+  // "Open document" serves the file under its own name.
+  const own = await page.request.get(await page.getByRole('link', { name: 'Open document' }).getAttribute('href') as string);
   expect(own.status()).toBe(200);
   expect(own.headers()['content-disposition']).toContain(`filename*=UTF-8''${encodeURIComponent(scanName).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`);
 

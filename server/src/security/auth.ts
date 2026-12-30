@@ -63,15 +63,50 @@ export const LOCK_MINUTES = 15;
 
 /** Wrong passwords are counted per address first (IT security review, Dec 2026): after maxFailedAttempts wrong
  *  passwords from one address in LOCK_MINUTES, that address gets no further tries at that account for a while, but
- *  the person signing in from anywhere else is not affected. So someone who only knows an email address can no
- *  longer lock its owner out. The whole account is only locked after this many times maxFailedAttempts wrong
- *  passwords in a row from any mix of addresses (guessing spread over many machines), as before for 15 minutes. */
+ *  the person signing in from anywhere else is not affected. So someone who only knows an email address cannot lock
+ *  its owner out from one place, however long they keep going. The whole account is only locked after this many
+ *  times maxFailedAttempts wrong passwords in LOCK_MINUTES from a mix of addresses (guessing spread over machines). */
 export const ACCOUNT_LOCK_FACTOR = 4;
 
-function recentWrongPasswordsFrom(db: DB, userId: number, ip: string | undefined): number {
-  const since = new Date(Date.now() - LOCK_MINUTES * 60_000).toISOString();
-  return (db.prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'auth.signin_failed' AND actor_id = ? AND ip IS ? AND at > ?
-    AND detail LIKE '%"why":"wrong password"%'`).get(userId, ip ?? null, since) as { n: number }).n;
+/** Where a visitor is, for counting: the address, or for IPv6 its /64, because one connection owns a whole /64 and
+ *  can take a new address from it for every try. */
+export function networkOf(ip: string | null | undefined): string {
+  if (!ip || !ip.includes(':') || ip.includes('.')) return (ip ?? '').replace(/^::ffff:/i, '');
+  const [head, tail] = ip.toLowerCase().split('%')[0].split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const all = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${all.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+type AuthEvent = { id: number; at: string; actor_id: number | null; action: string; entity: string | null; entity_id: string | null; detail: string | null; ip: string | null };
+
+/** Wrong passwords for this account in the last LOCK_MINUTES: from this address, and from anywhere. Counting starts
+ *  again once the owner shows it is them: a new password from an emailed link, an admin's Unlock, or the right
+ *  password (which clears only the address it came from, so it gives a guesser elsewhere no new tries). */
+function recentWrongPasswords(db: DB, userId: number, ip: string | undefined): { here: number; anywhere: number } {
+  const cutoff = new Date(Date.now() - LOCK_MINUTES * 60_000).toISOString();
+  const at = networkOf(ip);
+  const cleared = new Set<string>();
+  let here = 0, anywhere = 0;
+  // Newest first, a page at a time, stopping at the cutoff: a long audit log costs nothing.
+  const page = db.prepare('SELECT id, at, actor_id, action, entity, entity_id, detail, ip FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT 500');
+  for (let before = Number.MAX_SAFE_INTEGER; ;) {
+    const rows = page.all(before) as AuthEvent[];
+    for (const r of rows) {
+      if (r.at <= cutoff) return { here, anywhere };
+      if (r.action === 'user.unlocked' && r.entity === 'user' && r.entity_id === String(userId)) return { here, anywhere };
+      if (r.actor_id !== userId) continue;
+      if (r.action === 'auth.password_set') return { here, anywhere };
+      const from = networkOf(r.ip);
+      if (r.action === 'auth.signin' || r.action === 'auth.password_ok') cleared.add(from);
+      if (r.action !== 'auth.signin_failed' || !r.detail?.includes('"why":"wrong password"') || cleared.has(from)) continue;
+      anywhere++;
+      if (from === at) here++;
+    }
+    if (rows.length < 500) return { here, anywhere };
+    before = rows[rows.length - 1].id;
+  }
 }
 
 /** Opens accounts whose lock has run its time (counted from their last auth.locked entry in the audit log, which
@@ -108,21 +143,26 @@ export async function signInPassword(db: DB, key: Buffer, email: string, passwor
   if (u.access_expires_at && u.access_expires_at < nowIso()) throw fail('access expired');
   // Too many wrong passwords from this address lately: refused without looking at the password, so the guessing
   // stops here, and the account itself stays open for its owner elsewhere.
-  if (recentWrongPasswordsFrom(db, u.id, meta.ip) >= s.maxFailedAttempts) throw fail('too many from this address');
+  const wrong = recentWrongPasswords(db, u.id, meta.ip);
+  if (wrong.here >= s.maxFailedAttempts) throw fail('too many from this address');
   if (!ok) {
-    const attempts = u.failed_attempts + 1;
+    const attempts = wrong.anywhere + 1;
     const lock = attempts >= s.maxFailedAttempts * ACCOUNT_LOCK_FACTOR;
-    // The count, the lock and their audit entries are saved together (the password check above waited).
+    // The lock and the audit entries are saved together (the password check above waited).
     throw db.transaction(() => {
-      db.prepare('UPDATE users SET failed_attempts = ?, status = CASE WHEN ? THEN \'locked\' ELSE status END WHERE id = ?').run(attempts, lock ? 1 : 0, u.id);
-      if (lock) audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts }, ip: meta.ip });
+      if (lock) {
+        db.prepare("UPDATE users SET status = 'locked' WHERE id = ?").run(u.id);
+        audit(db, { actorId: u.id, actorLabel: u.email, action: 'auth.locked', detail: { attempts }, ip: meta.ip });
+      }
       return fail('wrong password');
     })();
   }
   return db.transaction(() => { // the session and its audit entry are saved together
-    db.prepare('UPDATE users SET failed_attempts = 0 WHERE id = ?').run(u.id);
     const twoStepRequired = opts.breakGlass || needsTwoStep(db, u.role);
     const stage = twoStepRequired || u.totp_enabled ? 'password' : 'full';
+    // failed_attempts counts wrong authenticator codes. The password alone does not clear it: otherwise someone who
+    // has the password could try a few codes, enter the password again, and go on for as long as they like.
+    if (stage === 'full') db.prepare('UPDATE users SET failed_attempts = 0 WHERE id = ?').run(u.id);
     const token = createSession(db, u.id, stage, meta);
     audit(db, { actorId: u.id, actorLabel: u.email, action: stage === 'full' ? 'auth.signin' : 'auth.password_ok', ...(opts.breakGlass ? { detail: { breakGlass: true } } : {}), ip: meta.ip });
     if (stage === 'full') db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), u.id);

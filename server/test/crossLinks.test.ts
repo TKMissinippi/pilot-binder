@@ -125,6 +125,10 @@ describe('training booked shows where the item is listed', () => {
     let d = await admin.get('/api/dashboard?days=400');
     let line = d.body.upcoming.find((u: any) => u.pilotId === leeP.pid && u.itemId === sms);
     expect(line).toMatchObject({ booked: null, canBook: true });
+    // A medical, a passport or a licence is renewed, not booked as training.
+    t.db.prepare("UPDATE training_items SET rule = 'document' WHERE id = ?").run(sms);
+    expect((await admin.get('/api/dashboard?days=400')).body.upcoming.find((u: any) => u.pilotId === leeP.pid && u.itemId === sms)?.canBook).toBe(false);
+    t.db.prepare("UPDATE training_items SET rule = 'recurrent' WHERE id = ?").run(sms);
     const b = await admin.post('/api/calendar', { title: 'SMS recurrent', startsOn: addDays(today(), 6), trainerId: tcId, traineeIds: [leeP.pid], itemIds: [sms] });
     id = b.body.event.id;
     d = await admin.get('/api/dashboard?days=400');

@@ -5,7 +5,7 @@
 // server/test/formflow.test.ts covers it, and the page for a dead link is checked here.
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, ADMIN, BASE, STATE, TC, freshIp, pageAs, pilotEmail, pilotId, today, uniq } from '../lib';
+import { test, expect, ADMIN, BASE, STATE, TC, freshIp, pageAs, pilotEmail, pilotId, today, uniq, pickForm, uploadForm, formTab } from '../lib';
 import { fillablePdf } from '../../server/test/helpers/fillable';
 import type { Page } from '@playwright/test';
 
@@ -32,21 +32,21 @@ test('examiner, then the pilot in their app, then an outside person in person: t
 
   // Admin: step 2 is the candidate's, in their app; step 3 an outside person's.
   await admin.page.goto('/forms');
-  await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'outside.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
+  await uploadForm(admin.page, { name: 'outside.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
+  await formTab(admin.page, 'Details and signing');
   const steps = admin.page.getByRole('region', { name: 'Sign-off steps' });
-  await steps.getByText('Change who signs').click();
   await steps.getByRole('button', { name: 'Add a step' }).click();
   const s2 = steps.getByRole('group', { name: 'Step 2' });
   await s2.getByRole('textbox').fill('Pilot acknowledgement');
-  await s2.getByLabel('The candidate (signs in the pilot app)').check();
-  await expect(s2).toContainText('The pilot signs');
+  await s2.getByLabel('The pilot, in their app').check();
   await steps.getByRole('button', { name: 'Add a step' }).click();
   const s3 = steps.getByRole('group', { name: 'Step 3' });
   await s3.getByRole('textbox').fill('Inspector');
-  await s3.getByLabel('An outside person, by invitation').check();
-  await expect(s3).toContainText('Outside signer (by email link)');
-  await admin.page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
+  await s3.getByLabel('Someone without a login').check();
+  await formTab(admin.page, 'Details and signing');
+  await admin.page.getByLabel('Renews when passed').selectOption(String(item.itemId));
+  await formTab(admin.page, 'Layout');
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
   await admin.page.getByRole('button', { name: 'Publish' }).click();
@@ -55,10 +55,10 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   // Examiner: step 1.
   const tc = await pageAs(browser, TC);
   await tc.page.goto(`/pilots/${pid}/check`);
-  await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(tc.page, name);
   // This test fills the form as a list; filling on the page itself is 27-form-on-page.
   await tc.page.getByRole('button', { name: 'Fill in as a list' }).click();
-  await expect(tc.page.getByLabel('Sign-off steps')).toContainText('2. Pilot acknowledgement');
+  await expect(tc.page.getByLabel('Sign-off steps')).toContainText('Pilot acknowledgement');
   await tc.page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');
   await tc.page.getByLabel('Seat').selectOption('Left (PIC)');
   // The Pass / Fail radio buttons of the PDF are a pair of tick boxes that clear each other.
@@ -72,7 +72,7 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   const pilot = await pageAs(browser, pilotEmail(9));
   await pilot.page.setViewportSize({ width: 390, height: 844 });
   await pilot.page.goto('/pilot/');
-  const list = pilot.page.locator('section.group', { hasText: 'Forms to sign' });
+  const list = pilot.page.getByTestId('todo');
   await expect(list).toContainText(name);
   await list.getByRole('button', { name: new RegExp(name) }).click();
   await expect(pilot.page.getByRole('heading', { name })).toBeVisible();
@@ -82,20 +82,19 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await pilot.page.getByRole('button', { name: 'Sign and send to Inspector' }).click();
   await expect(pilot.page.getByRole('status')).toContainText('The form now goes to Inspector.');
   await pilot.page.getByRole('button', { name: 'Done' }).click();
-  await expect(pilot.page.locator('section.group', { hasText: 'Forms to sign' })).toHaveCount(0);
+  await expect(pilot.page.getByTestId('todo')).not.toContainText(name);
   // The pilot cannot open the completed paperwork later (pilots do not see their own documents by default).
 
   // Examiner: the outside person signs here, in person; no email on this server.
   await tc.page.goto('/signing');
   const row = tc.page.getByRole('table', { name: 'Waiting for you' }).getByRole('row', { name: new RegExp(name) });
-  await expect(row).toContainText('An outside person signs');
+  await expect(row).toContainText('Signed by someone without a login');
   await row.getByRole('link', { name }).click();
-  await expect(tc.page.getByLabel('Sign-off steps')).toContainText('signed by Alex Gauthier');
+  await expect(tc.page.getByLabel('Sign-off steps')).toContainText('Alex Gauthier, ');
   const out = tc.page.getByRole('region', { name: 'Outside signer' });
-  await expect(out).toContainText('Email is not set up, so they can only sign here in person.');
-  await out.getByRole('button', { name: 'They sign here in person' }).click();
+  await out.getByRole('button', { name: 'Sign in person' }).click();
   await tc.page.getByLabel('Name of the person signing').fill('Jo Inspector');
-  await tc.page.getByLabel(/Their email/).fill('jo@inspect.example');
+  await tc.page.getByLabel(/^Email/).fill('jo@inspect.example');
   await sign(tc.page, "Outside person's signature");
   await tc.page.getByRole('button', { name: 'Sign and file' }).click();
   await expect(tc.page.locator('.flash.ok')).toContainText('Signed. Waiting for approval.');

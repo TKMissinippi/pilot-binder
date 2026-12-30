@@ -11,7 +11,7 @@
 #   .\pb.cmd update-key      stores the read-only GitHub key the updater needs when the repository is private
 #   .\pb.cmd aerostudies-key   stores AeroStudies' API Access ID (typing hidden), encrypted, then restarts the service
 #   .\pb.cmd update-source --github <owner/repo> | --folder <path> [--proxy <url>] [--require-signed]
-#                            [--publisher <certificate thumbprint>] [--allow-unsigned-github]
+#                            [--publisher <certificate thumbprint>]
 param([Parameter(Mandatory = $true, Position = 0)][string]$Command, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
 # The install root: PB_ROOT, or the folder this script sits in (<root>\app\deploy\windows), or the old default.
 $Root = if ($env:PB_ROOT) { $env:PB_ROOT } elseif (Test-Path "$PSScriptRoot\..\..\..\config") { (Resolve-Path "$PSScriptRoot\..\..\..").Path } else { 'D:\PilotBinder' }
@@ -72,8 +72,6 @@ if ($Command -eq 'update-source') {
       '--allow-unsigned' { $h.requireSigned = $false }
       '--publisher' { $t = ($Rest[++$i] -replace '\s', '').ToUpper(); if ($t -notmatch '^[0-9A-F]{40}$') { throw "'$t' is not a certificate thumbprint (40 hexadecimal characters)." }; $h.publisher = @(@($h.publisher) + $t | Where-Object { $_ } | Select-Object -Unique) }
       '--no-publisher' { $h.Remove('publisher') }
-      '--allow-unsigned-github' { $h.allowUnsignedGithub = $true }
-      '--signed-github-only' { $h.Remove('allowUnsignedGithub') }
       default { throw "Unknown option '$($Rest[$i])'." }
     }
   }

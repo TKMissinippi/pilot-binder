@@ -2,7 +2,7 @@
 // - Pages come from the server one at a time as pictures, never the PDF: nothing to download, print or copy.
 // - The page is covered whenever the app is not in front (switching apps, another window, a snipping tool taking
 //   focus), and how long each page was on screen is sent as the reader leaves it.
-// - "I have read and understood" stays locked until every page has been seen; signing is with a finger or a mouse.
+// - "I have read and understood" appears once every page has been seen; signing is with a finger or a mouse.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './reader.css';
 
@@ -27,6 +27,10 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   const [page, setPage] = useState(1);
   const [seen, setSeen] = useState<number[]>([]);
   const [picking, setPicking] = useState(false);
+  const [turn, setTurn] = useState<'next' | 'prev'>('next'); // which side the page comes in from
+  const stage = useRef<HTMLDivElement>(null);
+  const go = (n: number) => { setTurn(n < page ? 'prev' : 'next'); setPage(n); };
+  useEffect(() => { stage.current?.scrollTo(0, 0); }, [page]);
   const [hidden, setHidden] = useState(document.visibilityState !== 'visible');
   const [step, setStep] = useState<'read' | 'sign' | 'done'>('read');
   const [done, setDone] = useState<{ signedAt: string; statement: string; next: NextDoc | null } | null>(null);
@@ -103,8 +107,9 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
       // Print and save are refused here; the Print Screen key covers the page at once.
       if ((e.ctrlKey || e.metaKey) && ['p', 's'].includes(e.key.toLowerCase())) e.preventDefault();
       if (e.key === 'PrintScreen') cover(true);
-      if (e.key === 'ArrowRight') setPage((p) => (meta ? Math.min(meta.pages, p + 1) : p));
-      if (e.key === 'ArrowLeft') setPage((p) => Math.max(1, p - 1));
+      if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      if (e.key === 'ArrowRight') { setTurn('next'); setPage((p) => (meta ? Math.min(meta.pages, p + 1) : p)); }
+      if (e.key === 'ArrowLeft') { setTurn('prev'); setPage((p) => Math.max(1, p - 1)); }
     };
     window.addEventListener('keydown', keys);
     return () => {
@@ -114,23 +119,24 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     };
   }, [flush, meta]);
 
-  if (error) return <div className="rd-root"><div className="rd-top"><button className="rd-close" onClick={onClose}>‹ Close</button></div><div className="rd-msg rd-err">{error}</div></div>;
-  if (!meta) return <div className="rd-root"><div className="rd-msg">Opening…</div></div>;
+  if (error) return <div className="rd-root"><div className="rd-top"><button className="rd-close" onClick={onClose}>Close</button></div><div className="rd-msg rd-err">{error}</div></div>;
+  if (!meta) return <div className="rd-root"><div className="rd-top"><button className="rd-close" onClick={onClose}>Close</button></div></div>;
 
   const allSeen = seen.length >= meta.pages;
-  const toGo = meta.pages - seen.length;
+  const left = Array.from({ length: meta.pages }, (_, i) => i + 1).filter((n) => !seen.includes(n));
+  const signing = meta.mode === 'sign';
+  // On the last page with some passed over: Next goes back to the first of those.
+  const missed = signing && page === meta.pages ? left.find((n) => n !== page) : undefined;
   const close = () => { flush(); onClose(); };
 
   if (step === 'done' && done) {
-    const first = meta.reader.split(' ')[0];
     return (
       <div className="rd-root">
         <div className="rd-done">
-          <div className="rd-tick" aria-hidden="true">✓</div>
-          <h2>Signed. Thank you, {first}.</h2>
+          <svg className="rd-tick" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" /><path d="M20 33l8.5 8.5L45 24" /></svg>
+          <h2>Signed</h2>
           <p><b>{meta.title}</b><br />{meta.rev} · {new Date(done.signedAt).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-          <p className="rd-muted">Your signature and the pages you read are kept on file for audits.</p>
-          {done.next && onOpen && <button className="rd-btn rd-primary" onClick={() => onOpen(done.next!.revisionId)}>Next: {done.next.title} {done.next.rev}</button>}
+          {done.next && onOpen && <button className="rd-btn rd-primary" onClick={() => onOpen(done.next!.revisionId)}>Next: {done.next.title}</button>}
           <button className="rd-btn" onClick={onClose}>Done</button>
         </div>
       </div>
@@ -139,19 +145,18 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
 
   if (step === 'sign') return <SignStep api={api} meta={meta} onBack={() => setStep('read')} onSigned={(r) => { setDone(r); setStep('done'); onSigned?.(r.next); }} />;
 
-  const segs = meta.pages <= 40;
   return (
     <div className="rd-root" onContextMenu={(e) => e.preventDefault()}>
       <div className="rd-top">
-        <button className="rd-close" onClick={close}>‹ Close</button>
+        <button className="rd-close" onClick={close}>Close</button>
         <div className="rd-title">{meta.title}<span>{meta.rev}</span></div>
-        <button className="rd-pageno" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(!picking)}>Page {page} of {meta.pages} ▾</button>
+        <button className="rd-pageno" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(!picking)}>{page} / {meta.pages}<span aria-hidden="true"> ▾</span></button>
       </div>
-      <div className="rd-band">{meta.preview ? 'Preview. Pages you open here are logged under your name.' : 'View only. Pages you open are logged under your name.'}</div>
+      <div className="rd-band">View only. The pages you open are logged.</div>
       {meta.note && page === 1 && <div className="rd-note"><b>What changed:</b> {meta.note}</div>}
-      <div className="rd-stage">
-        {picking && <PagePicker pages={meta.pages} page={page} seen={seen} onPick={(n) => { setPage(n); setPicking(false); }} onClose={() => setPicking(false)} />}
-        <div className="rd-sheet">
+      <div className="rd-stage" ref={stage}>
+        {picking && <PagePicker pages={meta.pages} page={page} seen={seen} onPick={(n) => { go(n); setPicking(false); }} onClose={() => setPicking(false)} />}
+        <div className={`rd-sheet rd-${turn}`} key={page}>
           {!imgError && <img src={`/api/reading/rev/${revisionId}/page/${page}`} alt={`Page ${page} of ${meta.title}`} draggable={false}
             onLoad={() => setLoaded(true)} onError={() => setImgError(true)} className={loaded ? '' : 'rd-loading'} />}
           {!loaded && !imgError && <div className="rd-wait">Loading page {page}…</div>}
@@ -160,24 +165,14 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
         {hidden && <div className="rd-cover"><b>Paused</b><span>The page is hidden while the app is not in front.</span></div>}
       </div>
       <div className="rd-foot">
-        {segs ? (
-          <div className="rd-segs" aria-hidden="true">{Array.from({ length: meta.pages }, (_, i) => i + 1).map((n) => <i key={n} className={n === page ? 'on' : seen.includes(n) ? 'seen' : ''} />)}</div>
-        ) : (
-          <div className="rd-bar" aria-hidden="true"><i style={{ width: `${(100 * seen.length) / meta.pages}%` }} /></div>
-        )}
+        <div className="rd-bar" role="progressbar" aria-label="Pages seen" aria-valuemin={0} aria-valuemax={meta.pages} aria-valuenow={seen.length}><i style={{ width: `${(100 * seen.length) / meta.pages}%` }} /></div>
         <div className="rd-nav">
-          <button className="rd-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Back</button>
-          <button className="rd-count rd-link" onClick={() => setPicking(true)}>{seen.length} of {meta.pages} pages seen</button>
-          <button className="rd-btn rd-primary" disabled={page >= meta.pages} onClick={() => setPage(page + 1)}>Next page ›</button>
+          <button className="rd-btn" disabled={page <= 1} onClick={() => go(page - 1)}>Back</button>
+          <button className="rd-count" onClick={() => setPicking(true)}>{seen.length} of {meta.pages} pages seen{signing && !allSeen && <span>Sign after the last page</span>}</button>
+          {missed ? <button className="rd-btn rd-primary" onClick={() => go(missed)}>Go to page {missed}</button>
+            : <button className={`rd-btn${allSeen && signing ? '' : ' rd-primary'}`} disabled={page >= meta.pages} onClick={() => go(page + 1)}>Next</button>}
         </div>
-        {meta.mode === 'sign' && (
-          <>
-            <button className={`rd-btn rd-sign ${allSeen ? 'rd-primary' : 'rd-locked'}`} disabled={!allSeen} onClick={() => { flush(); setStep('sign'); }}>
-              {!allSeen && <span aria-hidden="true">🔒︎</span>} I have read and understood
-            </button>
-            <div className="rd-hint">{allSeen ? `You have seen all ${meta.pages} pages.` : `Locked until you have seen every page. ${toGo} page${toGo === 1 ? '' : 's'} to go.`}</div>
-          </>
-        )}
+        {signing && allSeen && <button className="rd-btn rd-primary rd-sign rd-in" onClick={() => { flush(); setStep('sign'); }}>I have read and understood</button>}
       </div>
     </div>
   );
@@ -196,27 +191,22 @@ function SignStep({ api, meta, onBack, onSigned }: { api: ReaderApi; meta: Meta;
   }
   return (
     <div className="rd-root">
-      <div className="rd-top"><button className="rd-close" onClick={onBack}>‹ Back</button><div className="rd-title">Sign<span>{meta.title}</span></div><div /></div>
+      <div className="rd-top"><button className="rd-close" onClick={onBack}>Back</button><div className="rd-title">Sign<span>{meta.title}</span></div><div /></div>
       <div className="rd-signwrap">
         <div className="rd-card">
-          <div className="rd-label">What you are signing</div>
           <p className="rd-statement">{meta.statement}</p>
-          <p className="rd-muted">You opened all {meta.pages} pages. Your signature, the time and the pages you read are kept on file.</p>
-        </div>
-        <div className="rd-card">
-          <div className="rd-label">Your signature: {meta.reader}</div>
-          <Pad ref={pad} />
+          <Pad ref={pad} name={meta.reader} />
+          <p className="rd-muted">Your signature, the time and the pages you read are kept on file.</p>
         </div>
         {err && <div className="rd-msg rd-err">{err}</div>}
         <button className="rd-btn rd-primary rd-sign" disabled={busy} onClick={() => void sign()}>{busy ? 'Signing…' : 'Sign'}</button>
-        <button className="rd-link" onClick={onBack}>Go back and read again</button>
       </div>
     </div>
   );
 }
 
 /** A finger, pencil or mouse signature box. */
-function Pad({ ref }: { ref: React.Ref<{ data: () => string | null }> }) {
+function Pad({ ref, name }: { ref: React.Ref<{ data: () => string | null }>; name: string }) {
   const c = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
   useEffect(() => {
@@ -229,7 +219,7 @@ function Pad({ ref }: { ref: React.Ref<{ data: () => string | null }> }) {
       if (!r.width || `${r.width}x${r.height}` === size) return;
       size = `${r.width}x${r.height}`;
       el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
+      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
       down = false; drawn.current = false;
     };
     fit();
@@ -247,7 +237,8 @@ function Pad({ ref }: { ref: React.Ref<{ data: () => string | null }> }) {
   return (
     <div className="rd-padwrap">
       <canvas ref={c} className="rd-pad" aria-label="Your signature" />
-      <button type="button" className="rd-link" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+      <span className="rd-padname">{name}</span>
+      <button type="button" className="rd-link rd-clear" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
     </div>
   );
 }

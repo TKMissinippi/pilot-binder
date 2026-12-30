@@ -26,7 +26,7 @@
 # is therefore only installed if it is signed by the code-signing certificate IT pinned on this server
 # (pb.cmd update-source --publisher <thumbprint>), whose key is not kept in GitHub. Without a pinned publisher,
 # the app shows new versions but cannot install them: IT installs them by hand, or copies each reviewed installer
-# into the release folder. pb.cmd update-source --allow-unsigned-github turns this off, on IT's own decision.
+# into the release folder. There is no setting that turns this off.
 #
 # By hand (PowerShell as administrator):  .\pb.cmd update            check and install the newest version now
 #                                         .\pb.cmd update --check    only check, and say what is available
@@ -140,7 +140,7 @@ function Latest {
 # Why a version found at the source may not be installed from the app, or $null when it may.
 function Install-Blocked {
   $s = Settings
-  if ($s.folder -or $s.allowUnsignedGithub) { return $null }
+  if ($s.folder) { return $null }
   if (-not $s.publisher) { return 'Installing from the app is off on this server until IT pins the code-signing certificate releases are signed with (pb.cmd update-source --publisher). Until then IT installs new versions by hand, or copies each one it has reviewed into the release folder.' }
   return $null
 }
@@ -201,7 +201,7 @@ function Install([string]$version, [string]$by) {
   $s = Settings
   if ($s.requireSigned -and $sig.Status -ne 'Valid') { return (& $fail "The installer is not signed by a trusted publisher ($($sig.Status)), and this server requires it.") }
   $pinned = @(Publishers)
-  if (($l.remote -and -not $s.allowUnsignedGithub) -or $pinned.Count -gt 0) {
+  if ($l.remote -or $pinned.Count -gt 0) {
     if ($sig.Status -ne 'Valid') { return (& $fail "The installer is not signed by a trusted publisher ($($sig.Status)), so it was not run.") }
     $thumb = ([string]$sig.SignerCertificate.Thumbprint).ToUpper()
     if ($pinned -notcontains $thumb) { return (& $fail "The installer is signed by $($sig.SignerCertificate.Subject) ($thumb), which is not the publisher pinned on this server, so it was not run.") }

@@ -4,12 +4,121 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
-- **One-click updates only install releases IT trusts (IT security review, 18 December).** The updater used to install any new release on GitHub whose checksum matched, and the checksum comes from the same release, so a compromised GitHub account or a bad merge could have become a program running on the company server. Now a release found on GitHub is only installed if it is signed with the code-signing certificate IT pinned on the server (`pb.cmd update-source --publisher <thumbprint>`). Until IT pins one, the Updates page still shows a new version and what changed, but says IT installs it, by hand or by copying the reviewed installer into a release folder (which still installs from the app as before). `docs/INSTALL.md`, Updates.
+- **One-click updates only install releases IT trusts (IT security review, 18 December).** The updater used to install any new release on GitHub whose checksum matched, and the checksum comes from the same release, so a compromised GitHub account or a bad merge could have become a program running on the company server. Now a release found on GitHub is only installed if it is signed with the code-signing certificate IT pinned on the server (`pb.cmd update-source --publisher <thumbprint>`). Until IT pins one, the Updates page still shows a new version and what changed, but says IT installs it, by hand or by copying the reviewed installer into a release folder (which still installs from the app as before). No setting turns this off. The release build no longer signs installers itself: a signing key kept in GitHub would sign whatever a stolen GitHub account builds, so the person who reviewed the release signs it. `docs/INSTALL.md`, Updates.
 - **The demo password in the public repository no longer opens the hosted beta (IT security review, 18 December).** Render now makes the beta's demo password (`PB_DEMO_PASSWORD`), shown on the beta's help page once past the access code. The README and BETA.md no longer print it. On your own computer the demo accounts keep the old password.
-- **Someone who only knows an email address can no longer lock its owner out (IT security review, 18 December).** Wrong passwords are now counted per place they come from: after 5 (the setting, now called "Wrong passwords allowed from one place") that place gets no more tries at that account for 15 minutes, with the same "Email or password is not right" as always, but the person signing in from anywhere else gets in as usual. The whole account is only locked when the wrong passwords come from many places (4 times the setting in a row), and it still opens again by itself after 15 minutes.
+- **Someone who only knows an email address can no longer lock its owner out (IT security review, 18 December).** Wrong passwords are now counted per place they come from: after 5 (the setting, now called "Wrong passwords allowed from one place") that place gets no more tries at that account for 15 minutes, with the same "Email or password is not right" as always, but the person signing in from anywhere else gets in as usual. The whole account is only locked when the wrong passwords come from many places (4 times the setting within 15 minutes), and it still opens again by itself after 15 minutes. An admin's Unlock, or a new password from the emailed link, lets the owner back in at once. Wrong authenticator codes are now counted until a complete sign-in, so someone who has the password cannot start the count again by typing it again.
 - **Common passwords refused (IT security review, 18 December).** The list of refused passwords was four words long. PTR now refuses about 17,000 of the most-used passwords (the UK National Cyber Security Centre's list), also with a year or symbols added ("Sunshine2026!", "P@ssw0rd-2026"). Passwords people already have keep working; this applies when a password is set.
 - **Tighter Content-Security-Policy for styles (IT security review, 18 December).** Pages may still use style attributes, but a `<style>` block is only accepted from the app's own files or the three fixed blocks in pages the server writes (allowed by their fingerprint), so injected styling is refused by the browser.
+- **No pull request merges without Taiyo's OK (IT security review, 18 December).** The rule that let Claude merge fix-only pull requests by itself is gone from the project's written rules (`CLAUDE.md`, `docs/MERGING.md`), and every release is reviewed by hand.
 - **CI actions pinned to exact versions (IT security review, 18 December).** Every GitHub Action the build and release use is now fixed to one exact, reviewed version (its commit), not a version name that its owner could move. Dependabot keeps them up to date with a pull request each month, as before.
+
+- **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
+- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
+- **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.
+- **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
+
+- **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
+  - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
+  - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
+  - **An item:** how much of its time is left as a bar, then the facts. *Scan and send* stays at the bottom of the screen.
+  - **Scan:** the camera first, with what is needed from you below it. Likely documents are one tap when saying what was scanned.
+  - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
+  - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
+  - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
+- **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
+
+- **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
+  - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
+  - **Lists line up in columns:** who it is for, when it is due, how many signed. Late documents come first. Memos and manuals are shelved by type, with a Read button on each line.
+  - **A document's page** shows who has signed, late people first, beside its settings and revisions. Archive now asks first.
+  - **One person's history** says "Opened pages 1 to 4, 3 min" instead of a line for every page. Each page and time is still there, one tap away.
+  - **Adding a document is two steps:** the document, then who reads it and by when. Memos have Bold, Heading and Bullets buttons. The title and type can now be changed later.
+  - **Reading and signing** (office and phone): the page slides in as you turn it, the sign button appears once every page has been seen, and Next goes back to a page you passed over.
+  - **Fixed:** the audit PDF left "For" blank on a document sent to departments.
+
+- **Online courses and AeroStudies training, rebuilt (Taiyo, 28 December).**
+  - **Online courses** has three pages: *Assigned*, grouped into late, due within 14 days and due later, with one press to remind; *Finished*, which says whether each certificate is in the binder or waiting for approval; and *Courses*. Press a pilot to change the deadline or reminders, or to withdraw the course.
+  - **Assign a course** fits on one screen: pilots on the left, grouped by who is due, deadline and reminders on the right.
+  - **AeroStudies training** has six sections instead of seven. *Certificates* was "What came in", *Accounts and documents* was "Sync with AeroStudies", and *Settings* holds the automatic actions and the connection. Old links still work.
+  - **Which course renews which item** is one table: item, first time, renewals. Edit opens the whole plan in a window.
+  - Long explanations are gone from every one of these screens.
+
+- **Reports redone inside (Taiyo, 28 December).** Expiry reports, Crew currency and Check items.
+  - **Expiry reports:** the filters are one short bar at the top (All or Practical training, 30/60/90 days, People, Sections, Training), so the list starts on the first screen. One list replaces the cards, by training, person or month, with the days left in colour. **Preview** shows the printed report before it is downloaded. Back from a binder returns to the same choices.
+  - **Convert Skyline report** has its own window: pick or drop the file, choose the period and the training, download the PDF.
+  - **Crew currency:** people who are not ready come first, with each missing or expired item on its own line. Filter by fleet, ready or not ready, and print the list.
+  - **Check items:** the names stay in view while the items scroll sideways, and each group shows its count.
+  - Spreadsheets now open in Excel with accented names spelled correctly.
+
+- **Approvals and back-scan rebuilt inside (Taiyo, 28 December).**
+  - **Approvals:** the queue is grouped by person, with a mark on anything whose date does not match its document or has no document. The record opens beside its document, with the dates to check next to it. Approve and Send back stay in view, and the next record opens by itself. On a phone the list and the record each get the whole screen.
+  - **What the document says** is shown under each date: the same, or the date it shows instead.
+  - **Documents show every page inside the screen,** on an iPad too.
+  - **Sent by you:** one list grouped by result, without the repeated boxes.
+  - **Back-scan:** drop the PDF on the page or choose it, and see how far the reading is. Each document's page is shown large enough to read beside what it will be filed as.
+  - **Questions before deleting or skipping** are PTR's own windows, not the browser's. Wording is shorter on every one of these screens.
+- **Dashboard, Notifications and Reminders laid out again (Taiyo, 28 December).**
+  - **Dashboard:** what runs out is listed under its date, or under each person, with one button to book the training. "Essential only" leaves out the rest. Press a count to see what is behind it, and again to go back. The bars show how much of each week is essential. Down the side: what is waiting for you, how many pilots are ready to fly today, and the binders with the most left to do.
+  - **To do is for everyone who approves,** not admins only: the chief pilot and training captains see their own numbers.
+  - **Fixed:** with a short look ahead, "Due in 31 to 90 days" showed a count and an empty list. Medicals, passports and licences no longer offer to book training. On a phone the lists no longer run off the side.
+  - **Notifications:** one list with a heading for each day. An expiry reminder now opens the item it is about, and shows the days left as of today. "Mark all read" marks the open tab only. A problem PTR reports to admins (a failed nightly check, for example) is in the Inbox and counted in the menu.
+  - **Reminders (Admin tools):** the daily time and Send now sit together, days before expiry are buttons, and on a phone each reminder is a block with its switch.
+
+- **Check forms, rebuilt inside (Taiyo, 28 December).**
+  - **Forms to sign:** a **Start a check form** button (pick the person, then the form), and each form shows how many signatures it has and who is next.
+  - **Filling in a form:** forms are picked from a list instead of a drop-down. On a computer the form is on the left; what gets filed, what is still missing and the sign button stay beside it.
+  - **Signing:** a line to sign on, and Clear once something is drawn. Answers already signed read as plain text instead of greyed-out boxes. The page for signers without a login matches.
+  - **Form templates:** the list shows pages, boxes, what each form renews and its status. New forms start from one window where the PDF can be dropped. The editor has tabs (Layout, Details and signing, Versions), with the form on the left and the picked box's settings beside it instead of over it.
+  - **Fewer words:** help sentences are gone where the screen says it by itself, and "boxes" and "fields" are now always "boxes".
+  - Lists and forms fit a phone without scrolling sideways.
+
+- **Binders, rebuilt inside (Taiyo, 28 December).**
+  - **The list:** four tiles count who is ready, not ready, due in 30 days and has something to approve; press one to filter. Departments, jobs and positions are one list down the side (a drop-down on an iPad or phone). Each position is its own card, and each person's line shows how much is on file and what stops them.
+  - **Search inside documents** is offered under the name search; it was hidden in More filters.
+  - **A person's binder:** the top lists each thing that keeps them from flying, with its own Add record button (only the first had one), and names what they still have to send.
+  - **Needs attention:** a new first entry in the sections with everything to deal with, from every section. It replaces the "To do only" box.
+  - **Items** line up in columns: done, expires, status. What is fine is quiet, so what is not stands out.
+  - **Flip through:** a proper cover, and the tabs show the section names on a wide screen.
+  - **Dialogs** keep their buttons in view. Personal details are grouped, and History is by day. Explanations nobody needed are gone.
+
+- **Crew schedule: a new layout inside every screen and window (Taiyo, 29 December).**
+  - **Opens on the month:** all the days fit across a computer screen, each rotation is one bar with its length, and a plane marks each flight to book or booked. Flights and Rest check are tabs beside it, with how many need attention.
+  - **One button for the main job:** Edit schedule (Open draft when there are unpublished changes). Importing, itineraries, printing, crew travel, who sees it, creating binders and settings are under More.
+  - **Flights:** one line each, by date, with the route, the deadline, the rotation and the booking. Only flights needed within a week are red.
+  - **Rest check:** each person's month as a strip, the days over the limit in red, with the fix beside it.
+  - **Editing:** the whole month fits, with a clearer top bar. On a phone or iPad, double-tapping a rotation could pick the wrong day because the page moved between the two taps; it no longer moves.
+  - **Settings in four parts** (Travel, Reminders, Days off, Codes), files can be dropped in to import, and most explaining text is gone.
+  - Flight reminders open the Flights tab. The printed sheet is unchanged.
+
+- **A fresh look for the whole of PTR, office and phone (Taiyo, 28 December).**
+  - **One modern typeface everywhere: Inter**, the same one as the staff portal. PTR asked for a font that was never included, so people saw their computer's default. It is now served by PTR itself: nothing is fetched from another site, and it works with no signal.
+  - **The company's colours,** matching the staff portal: navy, and the logo's orange line across the top.
+  - **A menu that says what things are for:** *Today* (Dashboard, Approvals, Notifications), *Records* (Binders, Check forms, Required reading, Reports), *Training* (Calendar, Online courses). Library is now **Binders** and Approval queue is **Approvals**. Forms to sign and Offline forms sit together under **Check forms**, not under approvals.
+  - **Find box:** type part of a name or a screen, or press **/** first, and go straight there.
+  - **Dashboard:** new "When things run out" bars, one a week. Pick one to list what runs out then.
+  - **Binders:** on a computer the filters stand beside the list instead of pushing it down.
+  - **Buttons answer when pressed:** they sink and light up under the finger. Pages, menus, dialogs, tabs and bars ease in, and a light runs along the orange line while PTR is loading or saving. All of it is off for people who set their device to reduce motion.
+  - **iPad (PTR app):** Status uses the full width; half the screen used to be empty until an item was opened.
+- **The admin tools, redone inside (Taiyo, 28 December).** Every screen behind Admin tools has the same layout, with shorter words.
+  - **Admin tools:** what needs attention is at the top, then the tools with one line on how each stands.
+  - **Screens that go together share tabs:** Users, Access levels and Who can do what; Tags and Departments; the training items, what each tag requires, validity rules and binder layout; and the server screens.
+  - **Users and training items** open in a panel at the side, so the list stays in view.
+  - **What each tag requires** works on a phone: there was no way to pick a tag there before.
+  - **Unsaved changes** show in a bar at the bottom, and PTR asks before you leave them behind.
+  - **Audit log:** grouped by day, with one tap to filter by kind. The stored entry is still there under each line.
+  - **Server health** lists what needs a look first.
+- **The crew schedule, and memos and manuals with nothing to sign, are apart from the training records (Taiyo, 28 December).** They have their own heading, **Company**, in the menu, and are under My info on the phone. The staff portal is on the website: people sign in there and pick PTR. Its tiles can also open these pages directly. They stay on the company server because they name staff. Anything people must read and sign is under **Required reading**, as audit evidence. Old links still work.
+- **A link back to the staff portal:** enter its web address in Admin settings, Staff portal, and PTR's menu and the phone app link back to it.
+
+- **The training calendar, redone inside (Taiyo, 28 December).**
+  - **Month:** training over several days is one bar across those days. Today's or the picked day's training sits beside the month, with what is coming up under it. Point at a day and press **+** to book on it.
+  - **Week:** press an empty hour to book it. A line shows the time now.
+  - **List** (was Coming up): by week, with the time, training, trainer and trainees in columns.
+  - **A booking** opens at once in a panel at the side, or from the bottom on a phone. Once the day has come, a tick beside each trainee's item enters the result, instead of a second list below.
+  - **Booking:** fits on one screen on a computer. Trainees and training items are found by typing in the box, the trainer is picked from a list, and the time is **All day** or **Set hours**.
+  - Only my training and Show cancelled moved under **Filter**. The how-to lines under the calendar are gone.
+
 - **The tour now points at what it talks about, and plays only for someone new (Taiyo, 18 December).** The tour's window now sits right next to the thing it is about, with an arrow to it, and the thing gets a bright pulsing ring; before, the window sat in the middle or at the far end of the screen with only a faint outline somewhere else.
   - **Only for new people, by itself:** the tour plays on its own the first time someone new opens either app, in a browser or from their home screen, once per person (not once per device). Everyone who had already signed in before this change never gets it. The "Show me around" links (bottom of the office menu, My info in the PTR app) and the "New to PTR?" card are gone.
   - **Office app on a phone:** the tour opens the menu itself and lights up each real entry (Library, Approval queue, ...) in turn, then closes the menu at the end. Before, it lit up the Menu button for every step.

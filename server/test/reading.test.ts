@@ -136,6 +136,14 @@ describe('required reading', () => {
     const cur = await admin.get('/api/currency');
     const row = (cur.body.pilots ?? cur.body).find((p: any) => p.name === 'Sam Okafor');
     expect(row.blockers).toContainEqual({ item: 'Required reading: Ops Bulletin 2026-14', status: 'overdue' });
+    // The office's list of who is late, and a reminder to one person only.
+    const late = (await admin.get('/api/reading')).body.late;
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({ userId: samIds.uid, docId, title: 'Ops Bulletin 2026-14', daysLate: 1, pages: 2, pagesSeen: 0, notCurrent: true });
+    expect((await admin.post(`/api/reading/${docId}/remind`, { userId: samIds.uid + 1000 })).body.reminded).toBe(0);
+    expect((await admin.post(`/api/reading/${docId}/remind`, { userId: samIds.uid })).body.reminded).toBe(1);
+    expect((await admin.get('/api/reading')).body.late[0].remindedAt).toBeTruthy();
+    expect((await sam.post(`/api/reading/${docId}/remind`, {})).status).toBe(403);
     readingNotices(t.db, { remind: true });
     const subjects = (t.db.prepare("SELECT subject FROM notifications WHERE channel = 'app' AND subject LIKE 'Overdue:%'").all() as { subject: string }[]).map((s) => s.subject);
     expect(subjects).toEqual(expect.arrayContaining(['Overdue: Ops Bulletin 2026-14', 'Overdue: samokafor, Ops Bulletin 2026-14']));

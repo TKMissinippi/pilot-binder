@@ -10,7 +10,7 @@ body.pb-fullscreen { overflow: hidden; }
 .camera-side { min-width: 80px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .auto-btn { min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255,255,255,.6); background: transparent; color: #fff; font-weight: 600; font-size: 14px; }
 .auto-btn.on { background: #fff; color: #000; }
-.crop-note { margin: 0 12px 8px; text-align: center; font-size: 13px; color: rgba(255,255,255,.85); }
+.crop-note { margin: 0 12px 12px; text-align: center; font-size: 14px; color: rgba(255,255,255,.85); }
 .camera-guide { position: absolute; inset: calc(8% + var(--safe-t, env(safe-area-inset-top, 0px))) 8% calc(140px + var(--safe-b, env(safe-area-inset-bottom, 0px))); border: 2px dashed rgba(255,255,255,.6); border-radius: 8px; pointer-events: none; }
 .camera-flash { position: absolute; inset: 0; background: #fff; opacity: .7; pointer-events: none; }
 .camera-bar { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px calc(20px + var(--safe-b, env(safe-area-inset-bottom, 0px))); background: rgba(0,0,0,.85); }
@@ -37,9 +37,9 @@ body.pb-fullscreen { overflow: hidden; }
 .crop-tools .btn { white-space: nowrap; }
 .crop-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px calc(16px + var(--safe-b, env(safe-area-inset-bottom, 0px))); background: rgba(0,0,0,.85); }
 .crop .flash { margin: 0 12px 8px; }
-.crop .seg { display: flex; border: 1px solid rgba(255,255,255,.4); border-radius: 10px; overflow: hidden; }
-.crop .seg button { border: 0; background: transparent; color: #fff; padding: 0 12px; min-height: 40px; font-size: 14px; cursor: pointer; }
-.crop .seg button.on { background: #fff; color: #000; font-weight: 600; }
+.crop .seg { display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.16); border: 0; overflow: visible; }
+.crop .seg button { flex: none; border: 0; border-radius: 9px; background: transparent; color: #fff; padding: 0 11px; min-height: 38px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.crop .seg button.on { background: #fff; color: #000; }
 @media (min-width: 700px) {
   .camera-view .camera-guide { inset: 8% 18%; }
   .crop-tools { justify-content: center; gap: 24px; }

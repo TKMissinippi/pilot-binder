@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { api } from '../api';
 import { Help, Modal, errText } from '../ui';
-import { BADGE, DOW, addDays, codeGroups, dayText, inkOn, monthName, tasksOf } from './rotationShared';
+import { BADGE, addDays, codeGroups, codeStyle, dayText, daysOf, GridHead, isWeekend, monthName, Plane, shortDay, tasksOf } from './rotationShared';
 import type { Booking, Code, Data, Finding, Person, PlanItem, Rest, Rotation, Task } from './rotationShared';
 
 /** Days that differ from the published month: "person|day" to the code, null for nothing on the day. */
@@ -31,7 +31,6 @@ const rectOf = (s: Sel): Rect => ({ r0: Math.min(s.a.r, s.b.r), r1: Math.max(s.a
 const selOf = (q: Rect): Sel => ({ a: { r: q.r0, d: q.d0 }, b: { r: q.r1, d: q.d1 } });
 const inRect = (q: Rect, r: number, d: number) => r >= q.r0 && r <= q.r1 && d >= q.d0 && d <= q.d1;
 const nDays = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
-const shortDay = (d: string) => dayText(d).slice(4);
 const BAND: Record<PlanItem['band'], string> = { expired: 'bad', d30: 'bad', d60: 'warn', d90: 'soon', later: 'soon' };
 
 export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave: (msg: string | null) => void; onAdd: () => void }) {
@@ -39,7 +38,7 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   const codes = useMemo(() => new Map(data.settings.codes.map((c) => [c.code, c])), [data.settings.codes]);
   const byUpper = useMemo(() => new Map(data.settings.codes.map((c) => [c.code.toUpperCase(), c.code])), [data.settings.codes]);
   const people = useMemo(() => new Map(data.people.map((p) => [p.id, p])), [data.people]);
-  const days = useMemo(() => { const out: string[] = []; for (let x = data.first; x <= data.last; x = addDays(x, 1)) out.push(x); return out; }, [data.first, data.last]);
+  const days = useMemo(() => daysOf({ first: data.first, last: data.last }), [data.first, data.last]);
   const groups = useMemo(() => data.sheet?.groups ?? [], [data.sheet]);
   /** The rows as they are on the page, top to bottom. */
   const rows = useMemo(() => groups.flatMap((g) => g.people.filter((id) => people.has(id))), [groups, people]);
@@ -211,7 +210,7 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   }
   async function discard() {
     setBusy(true); dirty.current = false;
-    try { await api.del(`/rotations/draft?month=${data.month}`); onLeave(`The draft of ${monthName(data.month)} was discarded.`); }
+    try { await api.del(`/rotations/draft?month=${data.month}`); onLeave(`${monthName(data.month)} draft discarded.`); }
     catch (e) { setErr(errText(e)); setBusy(false); setModal(null); }
   }
 
@@ -470,7 +469,7 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   const bq = box ?? q;
 
   const chip = (c: Code) => (
-    <button key={c.code} className={`rot-brush${brush === c.code ? ' on' : ''}`} style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }} title={c.label || c.code}
+    <button key={c.code} className={`rot-brush${brush === c.code ? ' on' : ''}`} style={codeStyle(c.color)} title={c.label || c.code}
       aria-label={c.label ? `${c.code}: ${c.label}` : c.code} aria-pressed={brush === c.code}
       onClick={() => { if (q && brush === undefined) paint(q, c.code); else setBrush(brush === c.code ? undefined : c.code); }}>{c.code}</button>
   );
@@ -479,14 +478,21 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
   return (
     <div className={`rot-edit${brush !== undefined ? ' painting' : ''}${drag ? ' dragging' : ''}`} data-testid="rot-editor">
       <div className="rot-edit-top">
-        <div className="row rot-edit-bar">
-          <b className="rot-edit-title">{monthName(data.month)} draft</b>
-          <Help label="How the planner works">
-            Works like Excel. Click a cell and type a code, then Enter. Arrows move, Shift or dragging picks a block, Delete clears. Copy and paste work, also to and from Excel. Pull the small square at the corner to repeat. Double-click a rotation to pick it all up, then drag the handle at its top left to move it (or Alt and the arrows). Ctrl+Z undoes. The draft is kept as you go; nothing changes for anyone until you publish.
-          </Help>
-          <button className="btn small" onClick={undo} disabled={!at || busy} data-testid="rot-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-          <button className="btn small" onClick={redo} disabled={at >= steps.length || busy} data-testid="rot-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-          <button className="rot-impact-line grow" data-testid="rot-effects-open" aria-expanded={detail && changes.length > 0} disabled={!changes.length} onClick={() => setDetail(!detail)}>
+        <div className="cs-plan-bar">
+          <button className="btn small" onClick={leave} disabled={busy} data-testid="rot-edit-done">‹ Back</button>
+          <h1>{monthName(data.month)}</h1><span className="badge b-pending">Draft</span>
+          <span className={`small rot-saved ${saving}`} data-testid="rot-saved" aria-live="polite">{saving === 'saved' ? (changes.length ? 'Draft saved' : '') : saving === 'saving' ? 'Saving…' : 'Not saved'}</span>
+          <span className="grow" />
+          {changes.length > 0 && <button className="btn small danger" onClick={() => setModal('discard')} disabled={busy} data-testid="rot-edit-cancel">Discard</button>}
+          <button className="btn small primary" onClick={() => setModal('publish')} disabled={!changes.length || busy} data-testid="rot-edit-save">Publish</button>
+        </div>
+        <div className="cs-plan-bar cs-tools">
+          <span className="cs-undo" role="group" aria-label="Undo and redo">
+            <button onClick={undo} disabled={!at || busy} data-testid="rot-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><Turn /></button>
+            <button onClick={redo} disabled={at >= steps.length || busy} data-testid="rot-redo" title="Redo (Ctrl+Y)" aria-label="Redo"><Turn flip /></button>
+          </span>
+          <button className="rot-impact-line" data-testid="rot-effects-open" aria-expanded={detail && changes.length > 0} disabled={!changes.length} onClick={() => setDetail(!detail)}>
+            <span className="rot-impact-more" data-testid="rot-edit-count">{!changes.length ? 'No changes' : `${nDays(changes.length)} changed`}{changes.length > 0 && <span className="chev" aria-hidden="true">›</span>}</span>
             <span className="rot-impact-pills" data-testid="rot-effects" aria-live="polite">
               {changes.length > 0 && (!effects ? <span className="small muted">Checking…</span> : (
                 <>
@@ -498,22 +504,23 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
                 </>
               ))}
             </span>
-            <span className="rot-impact-more" data-testid="rot-edit-count">{!changes.length ? 'Same as published' : `${nDays(changes.length)} changed ${detail ? '▴' : '▾'}`}</span>
           </button>
-          <span className={`small rot-saved ${saving}`} data-testid="rot-saved" aria-live="polite">{saving === 'saved' ? (changes.length ? 'Draft saved' : '') : saving === 'saving' ? 'Saving…' : 'Not saved'}</span>
-          {data.training.length > 0 && <button className={`btn small${train !== null ? ' on' : ''}`} onClick={() => setTrain(train === null ? 'all' : null)} data-testid="rot-train-open">Training{trainTodo > 0 && <b className="rot-count">{trainTodo}</b>}</button>}
-          <button className="btn small" onClick={onAdd} disabled={busy} data-testid="rot-plan-add">Add people</button>
-          <button className="btn small" onClick={leave} disabled={busy} data-testid="rot-edit-done">Close</button>
-          {changes.length > 0 && <button className="btn small danger" onClick={() => setModal('discard')} disabled={busy} data-testid="rot-edit-cancel">Discard</button>}
-          <button className="btn small primary" onClick={() => setModal('publish')} disabled={!changes.length || busy} data-testid="rot-edit-save">Publish</button>
+          <span className="grow" />
+          {data.training.length > 0 && <button className={`btn small${train !== null ? ' on' : ''}`} aria-pressed={train !== null} onClick={() => setTrain(train === null ? 'all' : null)} data-testid="rot-train-open">Training due{trainTodo > 0 && <b className="cs-n">{trainTodo}</b>}</button>}
+          <button className="btn small" onClick={onAdd} disabled={busy} data-testid="rot-plan-add">Add person</button>
+          <Help label="Shortcuts">
+            <dl className="cs-shortcuts">
+              {[['Type', 'Enter a code'], ['Arrows', 'Move'], ['Shift + arrows', 'Select days'], ['Double-click', 'Select a rotation'], ['Alt + arrows', 'Move a rotation'], ['Delete', 'Clear'], ['Ctrl + C, V', 'Copy and paste, Excel too'], ['Ctrl + Z', 'Undo']].map(([k, what]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></div>)}
+            </dl>
+          </Help>
           {detail && changes.length > 0 && (
             <div className="card rot-effects" data-testid="rot-effects-detail">
               <div className="col">
-                <b className="tiny muted rot-chip-head">Changed from published</b>
+                <b className="cs-label-text">Changes</b>
                 <ul className="rot-steps">{summary.map((s) => <li key={s.id}><b>{s.name}:</b> {s.text}</li>)}</ul>
               </div>
               <div className="col">
-                <b className="tiny muted rot-chip-head">If published</b>
+                <b className="cs-label-text">Effect</b>
                 <Effects effects={effects} />
               </div>
             </div>
@@ -536,9 +543,9 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
             <span className="rot-sel-what" data-testid="rot-sel-what"><b>{bq.r0 === bq.r1 ? people.get(rows[bq.r0])?.name : `${bq.r1 - bq.r0 + 1} people`}</b> · {bq.d0 === bq.d1 ? dayText(days[bq.d0]) : `${dayText(days[bq.d0])} to ${dayText(days[bq.d1])} · ${nDays(bq.d1 - bq.d0 + 1)}`}</span>
             {!selEmpty && (
               <>
-                <span className="rot-nudge" role="group" aria-label="Move"><i>Move</i><button className="btn small" aria-label="Move a day earlier" onClick={() => nudge(0, -1)}>◀</button><button className="btn small" aria-label="Move a day later" onClick={() => nudge(0, 1)}>▶</button></span>
-                {oneRow && <span className="rot-nudge" role="group" aria-label="First day"><i>First day</i><button className="btn small" aria-label="Start a day earlier" onClick={() => reshape('a', -1)}>◀</button><button className="btn small" aria-label="Start a day later" onClick={() => reshape('a', 1)}>▶</button></span>}
-                {oneRow && <span className="rot-nudge" role="group" aria-label="Last day"><i>Last day</i><button className="btn small" aria-label="End a day earlier" onClick={() => reshape('z', -1)}>◀</button><button className="btn small" aria-label="End a day later" onClick={() => reshape('z', 1)}>▶</button></span>}
+                <span className="rot-nudge" role="group" aria-label="Move"><i>Move</i><button className="btn small" aria-label="Move a day earlier" onClick={() => nudge(0, -1)}>‹</button><button className="btn small" aria-label="Move a day later" onClick={() => nudge(0, 1)}>›</button></span>
+                {oneRow && <span className="rot-nudge" role="group" aria-label="First day"><i>First day</i><button className="btn small" aria-label="Start a day earlier" onClick={() => reshape('a', -1)}>‹</button><button className="btn small" aria-label="Start a day later" onClick={() => reshape('a', 1)}>›</button></span>}
+                {oneRow && <span className="rot-nudge" role="group" aria-label="Last day"><i>Last day</i><button className="btn small" aria-label="End a day earlier" onClick={() => reshape('z', -1)}>‹</button><button className="btn small" aria-label="End a day later" onClick={() => reshape('z', 1)}>›</button></span>}
               </>
             )}
             <span className="grow" />
@@ -546,18 +553,16 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
             {!selEmpty && <button className="btn small danger" onClick={() => paint(q, null)} data-testid="rot-clear">Clear</button>}
           </div>
         ) : (
-          <div className="rot-sel-bar rot-how small" data-testid="rot-how">Click a cell and type a code</div>
+          <div className="rot-sel-bar rot-how small" data-testid="rot-how">Click a day, then type or pick a code</div>
         )}
       </div>
 
-      {rows.length === 0 && <div className="flash warn" data-testid="rot-plan-empty">Nobody is on {monthName(data.month)} yet. <button className="btn small primary" onClick={onAdd}>Add people</button></div>}
+      {rows.length === 0 && <div className="card cs-empty" data-testid="rot-plan-empty"><h2>No crew on {monthName(data.month)}</h2><button className="btn primary" onClick={onAdd}>Add person</button></div>}
       <div className={`rot-plan${train !== null ? ' with-side' : ''}`}>
         <section className="card rot-grid-card">
           <div className="rot-grid-wrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
             <table className="rot-grid">
-              <thead>
-                <tr><th className="rot-name" />{days.map((x) => <th key={x} className={x === data.today ? 'today' : ''}>{DOW[new Date(`${x}T12:00:00Z`).getUTCDay()][0]}<br />{Number(x.slice(8))}</th>)}<th className="rot-sum" title="Days worked this month">Days</th></tr>
-              </thead>
+              <GridHead data={data} days={days}><th className="rot-sum" title="Days worked">Days</th></GridHead>
               <tbody>
                 {groups.map((g) => [
                   g.name ? <tr key={`g-${g.name}`} className="rot-group"><th colSpan={days.length + 2}><span>{g.name}</span></th></tr> : null,
@@ -568,9 +573,9 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
                     const todo = todoOf(id); const all = training.get(id) ?? [];
                     return (
                       <tr key={`${g.name}-${id}`} className={bq && r >= bq.r0 && r <= bq.r1 ? 'focus' : undefined}>
-                        <th className="rot-name">{flagged.has(id) && <span className="rot-flag" aria-label="Rest problem">!</span>}{p.name}{p.booksFlights && <span aria-label="Flights booked by the office"> ✈</span>}
+                        <th className="rot-name"><div><span className="cs-nm" title={p.name}>{p.name}</span>{flagged.has(id) && <span className="rot-flag" title="Rest problem" aria-label="Rest problem">!</span>}
                           {all.length > 0 && <button className={`rot-train ${todo.length ? BAND[todo[0].band] : 'done'}`} data-testid="rot-train-badge" onClick={() => setTrain(id)}
-                            title={all.map((t) => `${t.item}: ${t.days <= 0 ? 'expired' : `expires ${shortDay(t.expiresOn)}`}`).join('\n')} aria-label={`${p.name}: ${todo.length ? `${todo.length} training to plan` : 'training planned'}`}>{todo.length || '✓'}</button>}</th>
+                            title={all.map((t) => `${t.item}: ${t.days <= 0 ? 'expired' : `expires ${shortDay(t.expiresOn)}`}`).join('\n')} aria-label={`${p.name}: ${todo.length ? `${todo.length} training to plan` : 'training planned'}`}>{todo.length || '✓'}</button>}</div></th>
                         {days.map((x, d) => {
                           const c = see(id, x);
                           const k = c ? codes.get(c) : undefined;
@@ -581,17 +586,15 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
                           const diff = shown.has(key(id, x));
                           const active = !!sel && !drag && sel.a.r === r && sel.a.d === d;
                           const due = dueOn.get(key(id, x));
-                          const cls = [x === data.today ? 'today' : '', inSel ? 'sel' : '', inSel && r === bq!.r0 ? 'sel-t' : '', inSel && r === bq!.r1 ? 'sel-b' : '', inSel && d === bq!.d0 ? 'sel-a' : '', inSel && d === bq!.d1 ? 'sel-z' : '', inGhost ? 'ghost sel-t sel-b' : '', diff ? 'diff' : '', active ? 'cur' : ''].filter(Boolean).join(' ');
+                          const cls = [isWeekend(x) ? 'we' : '', x === data.today ? 'today' : '', inSel ? 'sel' : '', inSel && r === bq!.r0 ? 'sel-t' : '', inSel && r === bq!.r1 ? 'sel-b' : '', inSel && d === bq!.d0 ? 'sel-a' : '', inSel && d === bq!.d1 ? 'sel-z' : '', inGhost ? 'ghost sel-t sel-b' : '', diff ? 'diff' : '', active ? 'cur' : ''].filter(Boolean).join(' ');
                           const handles = inSel && !drag && brush === undefined && !typing;
                           return (
                             <td key={x} className={cls || undefined}>
-                              <button className={`rot-cell${prot.has(key(id, x)) && !c ? ' rot-prot' : ''}`} data-r={r} data-d={d} tabIndex={active || (!sel && r === 0 && d === 0) ? 0 : -1} style={c ? { background: k?.color ?? '#fff', color: inkOn(k?.color ?? null) } : undefined}
+                              <button className={`rot-cell${c && !(t && off) ? ` bar${c.length > 4 ? ' longer' : c.length > 3 ? ' long' : ''}` : ''}${prot.has(key(id, x)) && !c ? ' rot-prot' : ''}`} data-r={r} data-d={d} tabIndex={active || (!sel && r === 0 && d === 0) ? 0 : -1} style={c && !(t && off) ? codeStyle(k?.color ?? null) : undefined}
                                 aria-pressed={inSel} title={due ? `${due.item} expires` : undefined}
                                 aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${diff ? ', changed' : ''}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${due ? `, ${due.item} expires` : ''}`}
                                 onClick={(e) => { if (e.detail !== 0) return; if (brush !== undefined) paint({ r0: r, r1: r, d0: d, d1: d }, brush); else setSel({ a: { r, d }, b: { r, d } }); }}>
-                                {t && off ? '' : c ?? ''}{t && (off
-                                  ? <span className={`rot-travel ${t.c.state}`} aria-hidden="true">{t.c.state === 'not_needed' ? <>No<br />flight</> : <>✈<br />{t.kind === 'in' ? 'In' : 'Home'}</>}</span>
-                                  : <i className={`rot-plane ${t.c.state}`} aria-hidden="true">✈</i>)}
+                                {t && off ? <Plane kind={t.kind} state={t.c.state} /> : c ?? ''}{t && !off && <i className={`rot-dot ${t.c.state}`} aria-hidden="true" />}
                                 {due && <span className={`rot-due ${BAND[due.band]}`} aria-hidden="true" />}
                                 {handles && !selEmpty && r === bq!.r0 && d === bq!.d0 && <span className="rot-grab move" data-grab="move" title="Drag to move" aria-hidden="true" />}
                                 {handles && r === bq!.r1 && d === bq!.d1 && <span className="rot-grab fill" data-grab="fill" title="Drag to repeat" aria-hidden="true" />}
@@ -617,7 +620,7 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
                   <tr className="rot-group"><th colSpan={days.length + 2}><span>On duty each day</span></th></tr>
                   {cover.map(({ c, n }) => (
                     <tr key={c.code} className="rot-cover">
-                      <th className="rot-name" title={c.label || undefined}><span className="rot-code" style={{ background: c.color ?? '#EEF0F3', color: inkOn(c.color) }}>{c.code}</span></th>
+                      <th className="rot-name" title={c.label || undefined}><span className="rot-code" style={codeStyle(c.color)}>{c.code}</span></th>
                       {n.map((v, d) => <td key={d} className={v ? undefined : 'none'}>{v}</td>)}
                       <td className="rot-sum" />
                     </tr>
@@ -629,8 +632,8 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
         </section>
         {train !== null && (
           <aside className="card rot-side" data-testid="rot-train">
-            <div className="row between"><b>Training to plan</b><button className="btn small" onClick={() => setTrain(null)}>Close</button></div>
-            {train !== 'all' && <button className="btn link small" onClick={() => setTrain('all')}>Show everyone</button>}
+            <div className="row between"><h2>Training due</h2><button className="btn small" onClick={() => setTrain(null)}>Close</button></div>
+            {train !== 'all' && <button className="btn link small" onClick={() => setTrain('all')}>All crew</button>}
             {[...training].filter(([id]) => train === 'all' || id === train).sort((x, y) => x[1][0].expiresOn.localeCompare(y[1][0].expiresOn)).map(([id, list]) => (
               <div key={id} className="rot-side-person" data-testid="rot-train-person">
                 <button className="btn link" onClick={() => { const r = rows.indexOf(id); if (r >= 0) { const p = { r, d: sel?.a.d ?? 0 }; setSel({ a: p, b: p }); } }}><b>{people.get(id)?.name}</b></button>
@@ -651,10 +654,10 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
       </div>
 
       {ask && (
-        <Modal title={`${people.get(rows[ask.toRow])?.name} is busy these days`} onClose={() => setAsk(null)}>
-          <div className="col">
-            <button className="btn primary" data-testid="rot-ask-swap" onClick={() => { push(swapped(over, ask.from, rows[ask.toRow]), selOf({ ...ask.from, r0: ask.toRow, r1: ask.toRow })); setAsk(null); }}>Swap</button>
-            <button className="btn" data-testid="rot-ask-give" onClick={() => { const dr = ask.toRow - ask.from.r0; push(moved(over, ask.from, dr, 0), selOf({ ...ask.from, r0: ask.toRow, r1: ask.toRow })); setAsk(null); }}>Give (replaces {people.get(rows[ask.toRow])?.name}'s days)</button>
+        <Modal title={`${people.get(rows[ask.toRow])?.name} is already scheduled`} onClose={() => setAsk(null)}>
+          <div className="cs-dialog-foot">
+            <button className="btn primary" data-testid="rot-ask-swap" onClick={() => { push(swapped(over, ask.from, rows[ask.toRow]), selOf({ ...ask.from, r0: ask.toRow, r1: ask.toRow })); setAsk(null); }}>Swap days</button>
+            <button className="btn" data-testid="rot-ask-give" onClick={() => { const dr = ask.toRow - ask.from.r0; push(moved(over, ask.from, dr, 0), selOf({ ...ask.from, r0: ask.toRow, r1: ask.toRow })); setAsk(null); }}>Replace their days</button>
             <button className="btn" onClick={() => setAsk(null)}>Cancel</button>
           </div>
         </Modal>
@@ -702,6 +705,9 @@ function Effects({ effects }: { effects: EffectList | null }) {
   );
 }
 
+/** The arrow on undo, turned round for redo. */
+const Turn = ({ flip }: { flip?: boolean }) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={flip ? { transform: 'scaleX(-1)' } : undefined}><path d="M8.5 5 4.5 9l4 4M5 9h9.5a5 5 0 0 1 0 10H10" /></svg>;
+
 /** Who to swap these days with, or give them to: everyone on the month, with what they have on those days. */
 function WhoWith({ title, groups, people, codes, self, has, onClose, onSwap, onGive }: {
   title: string; groups: { name: string; people: number[] }[]; people: Map<number, Person>; codes: Map<string, Code>; self: number;
@@ -717,7 +723,7 @@ function WhoWith({ title, groups, people, codes, self, has, onClose, onSwap, onG
             return (
               <div key={`${g.name}-${id}`} className="rot-who-row" data-testid="rot-who-row">
                 <span className="grow"><b>{people.get(id)!.name}</b> {theirs.length
-                  ? theirs.map((c) => <span key={c} className="rot-code" style={{ background: codes.get(c)?.color ?? '#EEF0F3', color: inkOn(codes.get(c)?.color ?? null), marginLeft: 4 }}>{c}</span>)
+                  ? theirs.map((c) => <span key={c} className="rot-code" style={codeStyle(codes.get(c)?.color ?? null)}>{c}</span>)
                   : <span className="small muted">free</span>}</span>
                 {theirs.length > 0 && <button className="btn small" onClick={() => onSwap(id)}>Swap</button>}
                 <button className="btn small" onClick={() => onGive(id)}>Give</button>
