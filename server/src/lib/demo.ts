@@ -20,13 +20,18 @@ export const DEMO_PASSWORD = 'Demo-binder-2026!';
 const PILOTS: [string, string[], string][] = [
   ['Avery Tremblay', ['BE20 Captain', 'Medevac'], '1968-04-12'],
   ['Jordan Beaulieu', ['BE20 F/O', 'C208B F/O'], '1991-09-03'],
-  ['Sam Okafor', ['C550 Garmin Captain'], '1979-01-22'],
+  ['Sam Okafor', ['C550 Captain', 'Garmin'], '1979-01-22'],
   ['Riley Desjarlais', ['C208B Captain', 'BE20 F/O', 'Right seat'], '1985-06-30'],
   ['Morgan Lavallee', ['BE20 F/O', 'Medevac'], '1996-11-17'],
-  ['Casey Nakamura', ['C550 Proline F/O'], '1993-02-08'],
-  ['Devon McKay', ['C550 Proline Captain', 'C550 Garmin F/O', 'Right seat'], '1972-07-25'],
+  ['Casey Nakamura', ['C550 F/O', 'Pro Line'], '1993-02-08'],
+  ['Devon McKay', ['C550 Captain', 'Pro Line', 'Right seat'], '1972-07-25'],
   ['Taylor Fontaine', ['C208B F/O'], '1998-03-14'],
   ['Alex Gauthier', ['BE20 Captain'], '1983-12-01'],
+  // Flight Operations staff who are not (only) pilots, so the Library's shelves have more than pilots on them.
+  ['Jamie Cook', ['Pilot'], '2000-05-09'],
+  ['Pat Linklater', ['Ramp Attendant'], '1994-08-21'],
+  ['Robin Bear', ['Flight Follower'], '1988-10-02'],
+  ['Quinn Harper', ['C208B F/O', 'Ramp Attendant'], '1997-01-30'],
 ];
 
 function rng(seed: number) { return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); }

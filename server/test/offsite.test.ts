@@ -314,6 +314,17 @@ describe('configuration', () => {
     expect(() => withEnv({ PB_DATA_DIR: path.join(d, 'data'), PB_OFFSITE_SHAREPOINT_FOLDER: 'Backups' }, () => loadConfig())).toThrow(/PB_STORAGE=sharepoint/);
     expect(() => withEnv({ PB_DATA_DIR: path.join(d, 'data'), PB_OFFSITE_DIR: path.join(d, 'nas'), PB_OFFSITE_KEEP_MONTHS: '12' }, () => loadConfig())).toThrow(/36 or more/);
   });
+  it('the records copy in SharePoint: on by default with SharePoint storage, in its own folder, off on request', () => {
+    const d = tmp();
+    const sp = { PB_DATA_DIR: path.join(d, 'data'), PB_STORAGE: 'sharepoint', PB_GRAPH_TENANT_ID: 't', PB_GRAPH_CLIENT_ID: 'c', PB_GRAPH_CLIENT_SECRET: 's', PB_SHAREPOINT_SITE_ID: 'site', PB_SHAREPOINT_DRIVE_ID: 'drive' };
+    expect(withEnv({ PB_DATA_DIR: path.join(d, 'data') }, () => loadConfig()).recordsFolder).toBeUndefined();
+    expect(withEnv(sp, () => loadConfig()).recordsFolder).toBe('PTR Records');
+    expect(withEnv({ ...sp, PB_SHAREPOINT_RECORDS_FOLDER: '/Office/Records/' }, () => loadConfig()).recordsFolder).toBe('Office/Records');
+    expect(withEnv({ ...sp, PB_SHAREPOINT_RECORDS_FOLDER: 'off' }, () => loadConfig()).recordsFolder).toBeUndefined();
+    expect(() => withEnv({ ...sp, PB_SHAREPOINT_RECORDS_FOLDER: 'Pilot Binders/Records' }, () => loadConfig())).toThrow(/not inside the binder folder/);
+    expect(() => withEnv({ ...sp, PB_OFFSITE_SHAREPOINT_FOLDER: 'Backups', PB_SHAREPOINT_RECORDS_FOLDER: 'Backups' }, () => loadConfig())).toThrow(/off-site backup folder/);
+    expect(() => withEnv({ PB_DATA_DIR: path.join(d, 'data'), PB_SHAREPOINT_RECORDS_FOLDER: 'Records' }, () => loadConfig())).toThrow(/PB_STORAGE=sharepoint/);
+  });
 });
 
 describe('backups after a restore', () => {

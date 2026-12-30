@@ -28,7 +28,7 @@ export interface PlannedNotice {
 }
 
 /** What to do next, by who files the item. Office-filed checks never tell the pilot to upload anything. */
-const TODO = { pilot: 'Send it through the PTR app once you have it.', office: 'The office books and files this one.' };
+const TODO = { pilot: 'Send it through the My Binder app once you have it.', office: 'The office books and files this one.' };
 const OLD_MESSAGES: [string, number][] = [
   ['{item} for {pilot} expires on {date} ({days}). Book the renewal and upload the new record through PTR.', 0],
   ['{item} has been added to your requirements ({section}). Upload it when you have it.', 2],
@@ -42,6 +42,12 @@ export const DEFAULT_RULES = [
   { name: 'New requirement', scope_type: 'assigned', days_before: [], overdue_every_days: null, recipients: ['pilot'], channels: ['app'],
     message: '{item} has been added to your requirements ({section}). {todo}' },
 ] as const;
+
+/** Rules whose message the office wrote itself: their notices show those words, not the usual short line. */
+export function ownMessages(db: DB) {
+  const stock = new Set<string>(DEFAULT_RULES.map((r) => r.message));
+  return new Set((db.prepare('SELECT id, message FROM reminder_rules').all() as { id: number; message: string }[]).filter((r) => !stock.has(r.message)).map((r) => r.id));
+}
 
 export function seedDefaultReminders(db: DB) {
   // Installs from before {todo}: the old default told pilots to upload even checks the office files.
@@ -181,32 +187,38 @@ export function buildSummaries(notices: PlannedNotice[], onDate = today(), baseU
     for (const [h, l] of groups) {
       if (!l.length) continue;
       lines.push(`${h} (${l.length}):`, ...l.map((x) => bullet(x, staff)));
-      if (h === 'For you to send') lines.push(`Send them through the PTR app${base ? `: ${base}/pilot/` : '.'}`);
+      if (h === 'For you to send') lines.push(`Send them through the My Binder app${base ? `: ${base}/pilot/` : '.'}`);
       lines.push('');
     }
     if (staff && base) lines.push(`Open the dashboard: ${base}/`);
     out.push({ userId, to: first.to, name: first.recipientName, role: first.recipientRole, items,
-      subject: `PTR${staff ? ' daily summary' : ''}: ${counts.join(', ')}`, body: lines.join('\n').trim() });
+      subject: `Missinippi Airways Portal${staff ? ' daily summary' : ''}: ${counts.join(', ')}`, body: lines.join('\n').trim() });
   }
   return out.sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
-/** The Reminders page: per person, what today's run would send them, and the summary email itself. */
+/** The Reminders page: per person, what that day's run sends them (or has sent them already), and the summary email
+ *  still to go. What went out on an earlier day is left out. */
 export function previewByPerson(db: DB, onDate = today(), baseUrl?: string) {
-  const planned = previewReminders(db, onDate);
+  const wentOut = db.prepare('SELECT created_at FROM notifications WHERE dedupe_key = ?');
+  const planned = previewReminders(db, onDate).filter((n) => !n.alreadySent || today(new Date((wentOut.get(n.dedupeKey) as { created_at: string }).created_at)) === onDate);
   const fresh = planned.filter((n) => !n.alreadySent);
+  const listed = new Map(buildSummaries(planned, onDate, baseUrl).map((s) => [s.userId, s.items.length]));
   const emails = new Map(buildSummaries(fresh, onDate, baseUrl).map((s) => [s.userId, s]));
   const people = new Map<number, { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null; emailStatus: string | null }>();
+  const inApp = new Set<string>();
   // What happened to the summary email this person was sent on that day, if any: never "already sent" when it failed.
   const sentToday = db.prepare(`SELECT status FROM notifications WHERE channel = 'email' AND user_id = ? AND rule_id IS NULL AND dedupe_key LIKE ? ORDER BY id DESC LIMIT 1`);
   for (const n of planned) {
-    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: 0, appItems: 0, alreadySent: 0, email: null,
+    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: listed.get(n.userId) ?? 0, appItems: 0, alreadySent: 0, email: null,
       emailStatus: (sentToday.get(n.userId, `summary|${n.userId}|${onDate}|%`) as { status: string } | undefined)?.status ?? null };
     if (n.alreadySent) p.alreadySent++;
-    else if (n.channel === 'app') p.appItems++;
+    // Two rules can pick the same item: one line in their notifications, so counted once, as in the email.
+    const k = `${n.userId}|${n.pilotId}|${n.itemId}`;
+    if (n.channel === 'app' && !inApp.has(k)) { inApp.add(k); p.appItems++; }
     people.set(n.userId, p);
   }
-  for (const [id, s] of emails) Object.assign(people.get(id)!, { emailItems: s.items.length, email: { subject: s.subject, body: s.body } });
+  for (const [id, s] of emails) Object.assign(people.get(id)!, { email: { subject: s.subject, body: s.body } });
   return [...people.values()].sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
@@ -240,7 +252,7 @@ export async function runReminders(db: DB, mailer: Mailer, onDate = today(), bas
 export async function deliver(db: DB, mailer: Mailer, id: number, to: string, subject: string, body: string) {
   try {
     if (!mailer.enabled) throw new Error('Email not configured');
-    await mailer.send(to, subject, `${body}\n\n— PTR`);
+    await mailer.send(to, subject, `${body}\n\n— Missinippi Airways Portal`);
     // 'demo': the beta keeps the message in its outbox and delivers nothing, so it is never shown as sent.
     db.prepare("UPDATE notifications SET status = ?, sent_at = ?, error = NULL, attempts = attempts + 1 WHERE id = ?").run(heldBack(mailer, to) ? 'demo' : 'sent', nowIso(), id);
     return true;

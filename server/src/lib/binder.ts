@@ -4,7 +4,7 @@ import type { DB } from '../db/db.js';
 import { statusFor, type RuleKind, type Status } from '../rules/engine.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { SECTION_ORDER, ITEM_ORDER } from './sections.js';
-import { loadTagGraph, pilotEffectiveTags, effectiveTags, positionsOf, fleetOfCombined, type TagGraph } from './tags.js';
+import { loadTagGraph, pilotEffectiveTags, pilotItemAny, effectiveTags, positionsOf, fleetOfCombined, type TagGraph } from './tags.js';
 
 export interface BinderItem {
   itemId: number; name: string; sectionNum: string; sectionName: string; rule: RuleKind; months: number | null; strict: boolean;
@@ -15,7 +15,7 @@ export interface BinderItem {
   na: null | { reason: string; at: string; byName: string | null };
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
-  /** For an item no longer required: since when, and why ("Tags changed: BE20 Captain to C550 Garmin F/O"). */
+  /** For an item no longer required: since when, and why ("Tags changed: BE20 Captain to C550 F/O"). */
   archivedAt?: string | null; archivedReason?: string | null;
   /** A new item not done yet, required from this date ("New from"): due by it, not missing until then. */
   newDueBy?: string;
@@ -92,13 +92,16 @@ export function loadCatalog(db: DB): BinderCatalog {
   const alts = db.prepare('SELECT a.item_id, a.alt_item_id, i.name FROM item_alternates a JOIN training_items i ON i.id = a.alt_item_id ORDER BY a.item_id, a.alt_item_id').all() as { item_id: number; alt_item_id: number; name: string }[];
   const any = db.prepare('SELECT item_id, tag_id FROM item_any_tags ORDER BY item_id, tag_id').all() as { item_id: number; tag_id: number }[];
   const all = db.prepare('SELECT a.item_id, t.name FROM item_all_tags a JOIN tags t ON t.id = a.tag_id ORDER BY a.item_id, a.tag_id').all() as { item_id: number; name: string }[];
-  const anyTags = new Map([...groupBy(any, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.tag_id)]));
+  // With the Pilot job added to pilot items (lib/assignment.ts), so the binder says why an unrated pilot needs one.
+  const graph = loadTagGraph(db);
+  const anyOf = pilotItemAny(graph);
+  const anyTags = new Map([...groupBy(any, (r) => r.item_id)].map(([k, v]) => [k, anyOf(v.map((r) => r.tag_id))]));
   const allTagNames = new Map([...groupBy(all, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.name)]));
   const office = new Set((db.prepare("SELECT item_id FROM form_templates WHERE item_id IS NOT NULL AND status != 'retired'").all() as { item_id: number }[]).map((r) => r.item_id));
   // The AeroStudies tables exist only once the integration's own migrations have run.
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_course_items'").get())
     for (const r of db.prepare('SELECT DISTINCT item_id FROM lms_course_items').all() as { item_id: number }[]) office.add(r.item_id);
-  return { graph: loadTagGraph(db), alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames, office };
+  return { graph, alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames, office };
 }
 
 // Three reads for any number of pilots: their items, their approved records and their pending counts. (It used to

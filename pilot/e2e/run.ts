@@ -41,6 +41,8 @@ const cfg = loadConfig({ dataDir: dir, backupDir: path.join(dir, 'backups'), mas
 const db = openDb(dir);
 const ctx = makeContext(cfg, { db, mailer: memoryMailer(), store: new LocalStore(dir) });
 const demo = await seedDemo(db, cfg.masterKey);
+// The demo people have used PTR before: the first-time tour plays only where a check makes someone new (newToPtr).
+db.prepare('UPDATE users SET tour_seen_at = ?').run(new Date().toISOString());
 const app = await buildApp(ctx, { logger: false, webDir: path.join(root, 'web/dist'), pilotDir: path.join(root, 'pilot/dist') });
 const pushed: unknown[] = [];
 app.push.setSender(async (_s, payload) => { pushed.push(JSON.parse(payload)); return { statusCode: 201 }; });
@@ -48,11 +50,25 @@ await app.listen({ port, host: '127.0.0.1' });
 
 const PILOT = 'pilot1@demo.local';
 const pilot = db.prepare('SELECT u.id AS uid, p.id AS pid, p.name FROM users u JOIN pilots p ON p.user_id = u.id WHERE u.email = ?').get(PILOT) as { uid: number; pid: number; name: string };
+/** Makes the pilot someone who has never seen the tour, so it plays by itself on their next open. */
+const newToPtr = () => db.prepare('UPDATE users SET tour_seen_at = NULL WHERE id = ?').run(pilot.uid);
 
 // ---------- Tiny runner ----------
 let failed = 0;
 const results: string[] = [];
+// One pilot does in a few minutes here what takes a real one weeks, and the server lets a person make 600 requests a
+// minute. A quick computer reaches that, so a check starts only when there is room left for it.
+let asked: number[] = [];
+app.server.on('request', () => { asked.push(Date.now()); });
+async function room() {
+  for (;;) {
+    asked = asked.filter((t) => t > Date.now() - 61_000);
+    if (asked.length < 380) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
 async function check(name: string, fn: () => Promise<void>) {
+  await room();
   try { await fn(); results.push(`PASS  ${name}`); console.log(`PASS  ${name}`); }
   catch (e) { failed++; results.push(`FAIL  ${name}: ${(e as Error).message.split('\n')[0]}`); console.log(`FAIL  ${name}\n      ${(e as Error).stack?.split('\n').slice(0, 4).join('\n      ')}`); }
 }
@@ -122,29 +138,44 @@ await check('opening the app signed out goes to the sign-in page, and signing in
   await shot(page, '01-status');
 });
 
-await check('status screen shows the same items and dates as the server', async () => {
+await check('the Binder tab shows the same items and dates as the server', async () => {
   const binder = await (await page.request.get('/api/my/binder')).json();
   assert.ok(binder.items.length > 0, 'demo pilot has items');
-  const rows = page.locator('.list-row');
+  await page.getByRole('link', { name: 'Binder' }).click();
+  await page.getByTestId('binder').waitFor();
+  const rows = page.locator('.item-row');
   assert.equal(await rows.count(), binder.items.length);
   const soonest = binder.items.find((i: any) => i.expiresOn);
-  if (soonest) await page.getByText(soonest.name, { exact: true }).first().waitFor();
+  // Find: narrows to the item by name, and says so when nothing matches.
+  if (soonest) { await page.getByLabel('Find an item').fill(soonest.name); await page.getByText(soonest.name, { exact: true }).first().waitFor({ state: 'visible' }); }
+  await page.getByLabel('Find an item').fill('zzzz');
+  await page.getByText('No item by that name').waitFor();
+  await page.getByLabel('Find an item').fill('');
+  // A number on the status card opens the binder on just those.
+  await page.getByRole('link', { name: 'Status' }).click();
+  await page.locator('.hero-counts').getByRole('button', { name: /Missing/ }).click();
+  await page.waitForURL(/binder\?show=missing/);
+  assert.equal(await rows.count(), binder.items.filter((i: any) => i.status === 'missing').length, 'only the missing ones');
+  await noSidewaysScroll(page, 'binder');
+  await shot(page, '01b-binder-missing');
   assert.equal(await page.locator('a[href*="/documents/"], iframe, embed').count(), 0, 'no documents shown to pilots');
 });
 
 await check('item detail opens, explains the date and goes back', async () => {
-  await page.locator('.list-row:visible').first().click();
+  await page.locator('.item-row:visible').first().click();
   await page.waitForURL(/\/pilot\/item\/\d+/);
   await page.getByText('Renews', { exact: true }).waitFor();
   await shot(page, '02-item');
   await page.getByRole('button', { name: 'Back' }).click();
-  await page.waitForURL(`${base}/pilot/`);
+  await page.waitForURL(/binder\?show=missing/);
+  assert.equal(await page.getByRole('button', { name: /^Missing/ }).getAttribute('aria-pressed'), 'true', 'Back returns to the same list');
 });
 
-await check('"Current" starts folded; an office-filed item offers nothing to send', async () => {
-  const current = page.locator('details.group', { hasText: 'Current' }).last();
+await check('binder sections start folded; an office-filed item offers nothing to send', async () => {
+  await page.goto('/pilot/binder');
+  const current = page.locator('details.sec').first();
   await current.waitFor();
-  assert.equal(await current.getAttribute('open'), null, 'Current group starts collapsed');
+  assert.equal(await current.getAttribute('open'), null, 'a section starts collapsed');
   await current.locator('summary').click();
   assert.notEqual(await current.getAttribute('open'), null, 'tapping opens it');
   await current.locator('summary').click();
@@ -208,7 +239,7 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
   await page.getByRole('button', { name: 'Use page' }).click();
   await page.getByText('2 pages').waitFor();
   await shot(page, '07-pages');
-  await page.getByRole('button', { name: 'Next: choose what this is' }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   // Only what the pilot sends is offered: no checks or training the office files.
   const offered = await page.getByTestId('item-select').locator('option').evaluateAll((os) => os.map((o) => Number((o as HTMLOptionElement).value)).filter(Boolean));
   const officeIds = binder.items.filter((i: any) => i.by === 'office').map((i: any) => i.itemId);
@@ -220,7 +251,7 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
   await page.getByTestId('preview-date').waitFor();
   await shot(page, '08-send');
   await page.getByRole('button', { name: 'Send for approval' }).click();
-  await page.getByRole('heading', { name: 'Sent. Waiting for approval.' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor({ timeout: 30_000 });
   await shot(page, '09-sent');
   // On the server: a pending record with a 2-page PDF in the document store.
   const rec = db.prepare("SELECT id, document_id, status FROM records WHERE pilot_id = ? AND item_id = ? ORDER BY id DESC LIMIT 1").get(pilot.pid, recurrentItem.itemId) as any;
@@ -234,8 +265,8 @@ await check('scanner: camera photo, edge adjust, second page from photos, one PD
 });
 
 await check('the sent item shows as waiting for approval, and the admin approval queue has it', async () => {
-  await page.getByRole('button', { name: 'Back to my status' }).click();
-  await page.getByText('sent, waiting for approval').first().waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByTestId('sent-summary').locator('[data-result=waiting]').first().waitFor();
   const queue = db.prepare("SELECT COUNT(*) n FROM records WHERE pilot_id = ? AND status = 'pending'").get(pilot.pid) as { n: number };
   assert.ok(queue.n >= 1);
 });
@@ -247,8 +278,8 @@ await check('an unsent scan survives closing the app, and is offered again', asy
   await page.getByText('1 page', { exact: true }).waitFor();
   await page.waitForTimeout(300); // saved in the background
   await page.goto('/pilot/');
-  await page.getByText('You have a scan that was not sent yet').click();
-  await page.getByText('saved on this phone and have not been sent yet').waitFor();
+  await page.getByTestId('unsent').click();
+  await page.getByText('Not sent yet. Saved on this phone.').waitFor();
   await page.getByText('1 page', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Remove page 1' }).click(); // leave nothing behind for the next checks
   await page.waitForTimeout(300);
@@ -259,7 +290,7 @@ await check('a rejected document shows the reason and a way to send it again', a
   const admin = db.prepare("SELECT id FROM users WHERE email = 'admin@demo.local'").get() as { id: number };
   db.prepare("UPDATE records SET status = 'rejected', decided_by = ?, decided_at = ?, decision_note = 'Page 2 is blurry, please rescan' WHERE id = ?").run(admin.id, nowIso(), rec.id);
   await page.goto('/pilot/');
-  // Said at the top of the status screen; one tap opens the result with the reviewer's reason and what to do.
+  // Said at the top of the To do list; one tap opens the result with the reviewer's reason and what to do.
   await page.getByTestId('sent-back-alert').click();
   await page.waitForURL(new RegExp(`/pilot/sent/r${rec.id}$`));
   await page.getByTestId('sent-result').getByText('Sent back').waitFor();
@@ -272,7 +303,7 @@ await check('a rejected document shows the reason and a way to send it again', a
   await noSidewaysScroll(page, 'sent list');
   await shot(page, '11c-sent-list');
   await page.getByTestId('sent-needs').locator('.list-row').first().click();
-  await page.getByRole('button', { name: 'Scan and send it again' }).click();
+  await page.getByRole('button', { name: 'Scan and send again' }).click();
   await page.waitForURL(/\/pilot\/scan\?item=\d+/);
 });
 
@@ -282,13 +313,13 @@ await check('with no signal, the app still opens and shows the last dates it saw
   await page.waitForTimeout(1500); // service worker caches the app files
   await ctxA.setOffline(true);
   await page.reload();
-  await page.getByText(/No connection\. Showing your dates as of/).waitFor({ timeout: 10_000 });
+  await page.getByText(/Offline\. Dates from/).waitFor({ timeout: 10_000 });
   assert.ok(await page.locator('.brand img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), 'logo shows offline');
   await shot(page, '12-offline');
   await ctxA.setOffline(false);
   await page.reload();
   await page.getByTestId('overall').waitFor();
-  assert.equal(await page.getByText(/No connection/).count(), 0);
+  assert.equal(await page.getByText(/Offline\./).count(), 0);
 });
 
 await check('a PDF file can be sent instead of scanning', async () => {
@@ -305,7 +336,7 @@ await check('a PDF file can be sent instead of scanning', async () => {
   // The red message goes away once the date is entered.
   assert.equal(await page.getByText('Enter the date completed shown on the document.').count(), 0, 'missing-date message cleared');
   await page.getByRole('button', { name: 'Send for approval' }).click();
-  await page.getByRole('heading', { name: 'Sent. Waiting for approval.' }).waitFor();
+  await page.getByRole('heading', { name: 'Sent for approval' }).waitFor();
 });
 
 await check('"Scan another document" starts with nothing chosen, so the next one is not sent as the same item', async () => {
@@ -347,12 +378,12 @@ await check('reminders: unread badge, open one, mark all read', async () => {
   add.run(pilot.uid, 'Medical expires in 30 days', 'Your medical expires on Jan 3, 2027. Book your exam.', `e2e-1-${Date.now()}`, nowIso());
   add.run(pilot.uid, 'PPC due in 60 days', 'Your PPC expires on Feb 2, 2027.', `e2e-2-${Date.now()}`, nowIso());
   await page.goto('/pilot/');
-  await page.locator('.tab-badge').waitFor();
+  await page.locator('[data-tour=alerts] .tab-badge').waitFor();
   await page.getByRole('link', { name: /Reminders/ }).click();
   await page.getByText('Medical expires in 30 days').click();
   await page.getByRole('button', { name: 'Mark all read' }).click();
   await page.waitForFunction(() => !document.querySelector('.notices li.unread'));
-  await page.waitForFunction(() => !document.querySelector('.tab-badge'));
+  await page.waitForFunction(() => !document.querySelector('[data-tour=alerts] .tab-badge'));
   await page.getByTestId('push-state').waitFor();
   await shot(page, '11-reminders');
 });
@@ -364,6 +395,200 @@ await check('reminders reach a phone with notifications on (server push sweep)',
   db.prepare("INSERT INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status) VALUES (?, 'x', 'app', 'Passport expires in 90 days', 'Renew it soon.', ?, ?, 'delivered')").run(pilot.uid, `e2e-3-${Date.now()}`, nowIso());
   await app.push.sweep();
   assert.ok(pushed.some((p: any) => p.title === 'Passport expires in 90 days'));
+});
+
+// ---------- "Put it on your phone": the card and the steps for each kind of device ----------
+const UA = {
+  iphone18: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+  iphone26: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+  ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
+  samsung: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36',
+};
+const STANDALONE = "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })";
+/** A signed-in browser that says it is the given device, on the status screen. */
+async function asDevice(o: { ua: string; viewport?: { width: number; height: number }; init?: string }) {
+  const c = await browser.newContext({ ...phone, ...(o.viewport ? { viewport: o.viewport, screen: o.viewport } : {}), userAgent: o.ua, baseURL: base, storageState: await ctxA.storageState() });
+  if (o.init) await c.addInitScript({ content: o.init });
+  const p = await c.newPage();
+  await p.goto('/pilot/');
+  await p.getByTestId('overall').waitFor();
+  return { c, p };
+}
+/** The arrow sits in the named corner of the screen and the steps window does not cover it. */
+async function arrowAt(p: Page, where: 'top-right' | 'bottom-center' | 'bottom-right') {
+  const box = async (t: string) => { const b = (await p.getByTestId(t).boundingBox())!; return { l: b.x, r: b.x + b.width, t: b.y, b: b.y + b.height }; };
+  await p.evaluate(() => document.querySelectorAll('.ig-arrow').forEach((e) => { (e as HTMLElement).style.animation = 'none'; })); // measured standing still
+  const g = { a: await box('install-arrow'), s: await box('install-guide'), ...(await p.evaluate(() => ({ w: innerWidth, h: innerHeight }))) };
+  const cx = (g.a.l + g.a.r) / 2;
+  if (where === 'top-right') assert.ok(g.a.t < 40 && g.a.r > g.w - 20 && g.s.t >= g.a.b - 16, `arrow at the top right, steps below it: ${JSON.stringify(g)}`);
+  else {
+    assert.ok(g.a.b > g.h - 40 && g.s.b <= g.a.t + 16, `arrow at the bottom, steps above it: ${JSON.stringify(g)}`);
+    if (where === 'bottom-center') assert.ok(Math.abs(cx - g.w / 2) < 4, `arrow in the middle: ${cx} of ${g.w}`);
+    else assert.ok(g.a.r > g.w - 20, `arrow at the right: ${g.a.r} of ${g.w}`);
+  }
+  assert.ok(g.s.t >= 0 && g.s.b <= g.h, 'the whole steps window is on the screen');
+}
+
+await check('Android: the app passes Chrome\'s own "can this be installed" test', async () => {
+  // A normal (not private) browser window: Chrome never installs from a private one, and the test windows above are.
+  const c = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'pb-install-')), { ...phone, userAgent: devices['Pixel 7'].userAgent, baseURL: base, headless: !process.env.E2E_HEADED, executablePath: process.env.PB_E2E_CHROME || undefined });
+  await c.addCookies((await ctxA.storageState()).cookies);
+  const p = c.pages()[0] ?? await c.newPage();
+  await p.goto('/pilot/');
+  await p.getByTestId('overall').waitFor();
+  const cdp = await c.newCDPSession(p);
+  const m = await cdp.send('Page.getAppManifest');
+  assert.equal(JSON.stringify(m.errors), '[]');
+  assert.match(m.url, /\/pilot\/manifest\.webmanifest$/);
+  const r = await cdp.send('Page.getInstallabilityErrors');
+  assert.equal(JSON.stringify(r.installabilityErrors), '[]');
+  await c.close();
+});
+
+await check('Android Chrome: the card shows where to tap, and the Install button opens the phone\'s own Install window', async () => {
+  const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
+  const card = p.getByTestId('install-card');
+  await card.getByText('Put My Binder on your phone').waitFor();
+  await noSidewaysScroll(p, 'status with the install card');
+  await shot(p, '40-install-android-card');
+  // Before Chrome offers its Install window: the written steps, with the arrow at the ⋮ menu.
+  await card.getByRole('button', { name: 'Show me where to tap' }).click();
+  const guide = p.getByTestId('install-guide');
+  assert.equal(await guide.getAttribute('data-device'), 'android');
+  await guide.getByText('Tap ⋮ at the top right').waitFor();
+  await guide.getByText('Tap Add to Home screen.').waitFor();
+  await arrowAt(p, 'top-right');
+  await shot(p, '41-install-android-steps');
+  await p.keyboard.press('Escape');
+  await guide.waitFor({ state: 'detached' });
+  // Chrome offers it (the event a real Android phone sends): the card's button becomes Install and opens Chrome's own
+  // Install window straight away. Saying no there leaves the written steps; saying yes shows it is installed.
+  for (const outcome of ['dismissed', 'accepted']) {
+    await p.evaluate((outcome) => {
+      const w = window as unknown as { prompted: number; held: boolean };
+      const e = new Event('beforeinstallprompt', { cancelable: true }) as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+      e.prompt = async () => { w.prompted = (w.prompted ?? 0) + 1; };
+      e.userChoice = Promise.resolve({ outcome });
+      window.dispatchEvent(e);
+      w.held = e.defaultPrevented;
+    }, outcome);
+    assert.equal(await p.evaluate(() => (window as unknown as { held: boolean }).held), true, "Chrome's own small bar is held back for our button");
+    if (outcome === 'dismissed') await shot(p, '42-install-android-button');
+    await card.getByRole('button', { name: 'Install', exact: true }).click();
+    if (outcome === 'dismissed') {
+      await guide.getByText('Tap Add to Home screen.').waitFor();
+      await guide.getByText('Close for now').click();
+    }
+  }
+  await guide.getByText('My Binder is installed').waitFor();
+  assert.equal(await p.evaluate(() => (window as unknown as { prompted: number }).prompted), 2);
+  await shot(p, '43-install-android-done');
+  await guide.getByText('Close', { exact: true }).click();
+  await card.waitFor({ state: 'detached' });
+  await c.close();
+});
+
+await check('iPhone, iPad and Samsung: each gets its own steps and the arrow in the right place', async () => {
+  for (const [name, o, first, where] of [
+    ['iphone', { ua: UA.iphone18 }, 'Tap Share in the middle of the bar at the bottom', 'bottom-center'],
+    ['iphone-ios26', { ua: UA.iphone26 }, 'Tap ⋯ at the bottom right of the screen, then tap Share.', 'bottom-right'],
+    ['ipad', { ua: UA.ipad, viewport: { width: 744, height: 1133 }, init: "Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });" }, 'Tap Share at the top of the screen', 'top-right'],
+    ['samsung', { ua: UA.samsung }, 'Tap the three lines at the bottom right', 'bottom-right'],
+  ] as const) {
+    const { c, p } = await asDevice(o);
+    await p.getByTestId('install-show').click();
+    const guide = p.getByTestId('install-guide');
+    await guide.getByText(first).waitFor();
+    if (name !== 'samsung') await guide.getByText('Add to Home Screen.', { exact: false }).first().waitFor();
+    await arrowAt(p, where);
+    await noSidewaysScroll(p, `${name} install steps`);
+    await shot(p, `44-install-${name}`);
+    await c.close();
+  }
+});
+
+await check('the install card is gone once the app runs from the home screen, stays closed after ✕, and My info keeps the steps', async () => {
+  const home = await asDevice({ ua: UA.iphone18, init: STANDALONE });
+  assert.equal(await home.p.getByTestId('install-card').count(), 0, 'no card in the installed app');
+  await home.p.goto('/pilot/me');
+  await home.p.getByRole('button', { name: 'Sign out' }).waitFor();
+  assert.equal(await home.p.getByTestId('install-card').count(), 0, 'nor in My info');
+  await home.c.close();
+  const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
+  await p.getByTestId('install-card').getByRole('button', { name: 'Hide this' }).click();
+  await p.reload();
+  await p.getByTestId('overall').waitFor();
+  assert.equal(await p.getByTestId('install-card').count(), 0, 'still closed after opening the app again');
+  await p.goto('/pilot/me');
+  await p.getByTestId('install-card').getByRole('button', { name: 'Show me where to tap' }).click();
+  await p.getByTestId('install-guide').waitFor();
+  await c.close();
+});
+
+// ---------- "Show me around": the tour of the phone app ----------
+/** The lit-up box sits on the thing the step is about. */
+async function litOn(p: Page, selector: string) {
+  await expect_poll(async () => {
+    const l = (await p.getByTestId('tour-light').boundingBox())!, t = (await p.locator(selector).first().boundingBox())!;
+    const near = (a: number, b: number) => Math.abs(a - b) <= 8; // the ring is 6px wider than the thing, less at the screen's edge
+    return near(l.x, t.x) && near(l.y, t.y) && near(l.x + l.width, t.x + t.width) && near(l.y + l.height, t.y + t.height);
+  }, `lit up: ${selector}`);
+}
+async function expect_poll(f: () => Promise<boolean>, what: string) {
+  for (let i = 0; i < 40; i++) { if (await f().catch(() => false)) return; await new Promise((r) => setTimeout(r, 100)); }
+  assert.fail(what);
+}
+
+await check('the tour starts by itself the first time the installed app is opened, points at each tab, and does not come back', async () => {
+  newToPtr();
+  const { c, p } = await asDevice({ ua: UA.iphone18, init: STANDALONE });
+  const tour = p.getByTestId('tour');
+  await tour.getByText('Welcome to PTR').waitFor();
+  await tour.getByText('1 of 7').waitFor();
+  await shot(p, '45-tour-welcome');
+  const next = p.getByTestId('tour-next');
+  for (const [title, target] of [['Your status', '[data-tour=overall]'], ['Scan and send', '[data-tour=scan]'], ['After you send', '[data-tour=waiting]'], ['Something to read', '[data-tour=status]'], ['Reminders', '[data-tour=alerts]'], ['My info', '[data-tour=me]']] as const) {
+    await next.click();
+    await tour.getByRole('heading', { name: title }).waitFor();
+    await litOn(p, target);
+    // The window never covers what it points at.
+    const card = (await tour.getByRole('dialog').boundingBox())!, light = (await p.getByTestId('tour-light').boundingBox())!;
+    assert.ok(card.y + card.height <= light.y || light.y + light.height <= card.y, `${title}: the window is clear of the lit-up part`);
+    assert.ok(card.y >= 0 && card.y + card.height <= p.viewportSize()!.height, `${title}: the window is on the screen`);
+    if (title === 'Your status') await shot(p, '46-tour-status');
+    if (title === 'Scan and send') await shot(p, '47-tour-scan');
+  }
+  await tour.getByRole('button', { name: 'Back' }).click();
+  await tour.getByRole('heading', { name: 'Reminders' }).waitFor();
+  await next.click();
+  await tour.getByRole('button', { name: 'Done' }).click();
+  await tour.waitFor({ state: 'detached' });
+  await p.reload();
+  await p.getByTestId('overall').waitFor();
+  assert.equal(await tour.count(), 0, 'seen once');
+  // No way to play it again: it is only for someone new (Taiyo, 18 Dec 2026).
+  await p.goto('/pilot/me');
+  await p.getByRole('button', { name: 'Sign out' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Show me around' }).count(), 0, 'no Show me around in My info');
+  await c.close();
+});
+
+await check('in a browser too, someone new gets the tour by itself; Skip ends it for good, on every device', async () => {
+  newToPtr();
+  const { c, p } = await asDevice({ ua: devices['Pixel 7'].userAgent });
+  const tour = p.getByTestId('tour');
+  await tour.getByText('Welcome to PTR').waitFor();
+  await tour.getByRole('button', { name: 'Skip' }).click();
+  await tour.waitFor({ state: 'detached' });
+  await p.reload();
+  await p.getByTestId('overall').waitFor();
+  assert.equal(await tour.count(), 0, 'not again');
+  await c.close();
+  const other = await asDevice({ ua: UA.iphone18, init: STANDALONE });
+  await other.p.getByTestId('overall').waitFor();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await other.p.getByTestId('tour').count(), 0, 'nor on another device');
+  await other.c.close();
 });
 
 await check('signing out removes the saved dates from the phone', async () => {
@@ -413,7 +638,9 @@ await check('iPad mini portrait: side navigation, wide readable screens, nothing
   assert.ok(main.width > 560, `content uses the width (${main.width}px)`);
   await noSidewaysScroll(t, 'status');
   await shot(t, 'ipad-01-status-portrait');
-  await t.locator('.list-row:not([data-result]):not(.more)').first().click();
+  await t.getByRole('link', { name: 'Binder' }).click();
+  await t.locator('details.sec > summary').first().click();
+  await t.locator('.item-row:visible').first().click();
   await t.getByText('Renews', { exact: true }).waitFor();
   await noSidewaysScroll(t, 'item');
   await shot(t, 'ipad-02-item-portrait');
@@ -431,8 +658,12 @@ await check('iPad mini landscape: the list and the chosen item side by side, and
   await t.setViewportSize({ width: 1133, height: 744 });
   await t.goto('/pilot/');
   await t.getByTestId('overall').waitFor();
-  await t.locator('.split-empty').waitFor({ state: 'attached' });
-  const first = t.locator('.list-row:not([data-result]):not(.more)').first();
+  // Status uses the whole width; the binder is a list with the chosen item beside it.
+  assert.equal(await t.locator('.split').count(), 0);
+  await t.getByRole('link', { name: 'Binder' }).click();
+  await t.locator('.split-empty').waitFor();
+  await t.locator('details.sec > summary').first().click();
+  const first = t.locator('.item-row:visible').first();
   const name = (await first.locator('.row-title').textContent())!;
   await first.click();
   await t.waitForURL(/\/pilot\/item\/\d+/);
@@ -555,7 +786,7 @@ await check('tab bar icons and labels are never cut off, on an iPhone home-scree
   let session: Awaited<ReturnType<BrowserContext['storageState']>> | undefined; // one sign-in: they are limited per minute
   for (const [name, vw, vh, sh] of [['16-pro-max', 440, 894, 956], ['15', 393, 793, 852], ['se', 375, 647, 667]] as const) {
     const c = await browser.newContext({ viewport: { width: vw, height: vh }, screen: { width: vw, height: sh }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: devices['iPhone 15 Pro Max'].userAgent, baseURL: base, storageState: session });
-    await c.addInitScript({ content: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })" });
+    await c.addInitScript({ content: `Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true });` });
     const p = await c.newPage();
     if (session) await p.goto('/pilot/'); else { await signIn(p); }
     await p.getByTestId('overall').waitFor();

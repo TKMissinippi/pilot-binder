@@ -2,7 +2,8 @@
 // never runs it twice and a server that was off at the scheduled hour catches up when it comes back.
 //   every 5 min   send queued uploads to SharePoint
 //   nightly       reconcile SharePoint / server copy -> backup -> trial restore of that backup -> off-site copy and
-//                 check (Sundays: full trial restore of the off-site copy) -> alert admins if needed
+//                 check (Sundays: full trial restore of the off-site copy) -> readable records copy in SharePoint
+//                 (lib/recordsCopy.ts) -> alert admins if needed
 //   hourly        database snapshot between nightly backups (Admin settings), copied off-site too
 //   every 15 min  security alerts from the audit log (lockouts, password guessing, bulk downloads, admin changes)
 //   hourly        retry reminder emails that failed (up to 4 tries in all); delete back-scans finished over 7 days ago
@@ -20,6 +21,8 @@ import { purgeFinished } from '../lib/backscanFile.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
 import { makeCalendarNotices } from '../lib/calendar.js';
 import { remindFlights } from '../lib/rotationReminders.js';
+import { copyRecords } from '../lib/recordsCopy.js';
+import { SharePointStore } from '../storage/sharepoint.js';
 
 export function localNow(tz: string, d = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
@@ -58,7 +61,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         const { alerts } = collectSecurityAlerts(db, { backupDir: ctx.cfg.backupDir, dataDir: ctx.cfg.dataDir, key: ctx.key });
         if (alerts.length) {
           log.info({ alerts: alerts.length }, 'security alerts');
-          await alertAdmins(`PTR security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
+          await alertAdmins(`Portal security alert ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, `${alerts.join('\n\n')}\n\nThe audit log (Admin > Audit log) has the details. What to do: docs/INCIDENT-RESPONSE.md.`);
         }
       }
       if (Date.now() - lastRetry > 60 * 60_000) {
@@ -79,7 +82,7 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         const r = await runBackup(db, ctx.cfg, ctx.key, 'hourly');
         log.info({ stamp: r.stamp, problems: r.problems.length }, 'hourly snapshot');
         // One alert when hourly snapshots start failing, not one an hour. The nightly run reports it again.
-        if (r.problems.length && !lastHourlyFailed) await alertAdmins(`PTR backup problem ${date}`, `${r.problems.join('\n\n')}\n\nWhat to do: docs/DISASTER-RECOVERY.md.`);
+        if (r.problems.length && !lastHourlyFailed) await alertAdmins(`Portal backup problem ${date}`, `${r.problems.join('\n\n')}\n\nWhat to do: docs/DISASTER-RECOVERY.md.`);
         lastHourlyFailed = r.problems.length > 0;
       }
       // Training calendar: reminders to trainers and trainees the chosen days before (emailed by the notices' flush).
@@ -132,13 +135,22 @@ export function startScheduler(ctx: AppContext, log: { info: (o: any, m?: string
         db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('binderExport.last', ?)").run(JSON.stringify({ at: new Date().toISOString(), ok: false, error: (e as Error).message }));
       }
     }
+    // The readable records copy in SharePoint (expiry dates, training history, bookings, audit log).
+    if (ctx.cfg.recordsFolder && ctx.cfg.storage.kind === 'sharepoint') {
+      try {
+        const r = await copyRecords(db, new SharePointStore({ ...ctx.cfg.storage, rootFolder: ctx.cfg.recordsFolder, encryptFiles: false }), { tz: ctx.cfg.timezone, on: date });
+        log.info({ files: r.files.length, ok: r.ok }, 'records copy');
+        if (!r.ok) problems.push(`The records copy in SharePoint (${ctx.cfg.recordsFolder}) could not be written: ${r.error}. The portal tries again tomorrow night.`);
+        if (r.sharing?.wide.length) problems.push(`The records copy in SharePoint is shared more widely than the office's admins: ${r.sharing.wide.join(', ')}. Ask IT to remove that sharing (docs/SHAREPOINT.md).`);
+      } catch (e) { problems.push(`The records copy in SharePoint failed: ${(e as Error).message}`); }
+    }
     const issues = openStorageIssues(db) as any[];
     if (issues.length) problems.push(`${issues.length} document storage issue(s) need a look (Admin settings > Storage).`);
     const mail = undeliveredEmails(db);
     if (mail.n) problems.push(`${mail.n} reminder email(s) could not be sent after several tries${mail.error ? ` (last error: ${mail.error})` : ''}. The reminders still show in the app. Check the email settings with IT.`);
     const stale = staleApprovals(db);
     if (stale.records || stale.profile) problems.push(`The approval queue has ${[stale.records && `${stale.records} upload(s)`, stale.profile && `${stale.profile} profile change(s)`].filter(Boolean).join(' and ')} waiting more than ${stale.days} days${stale.oldest ? ` (oldest from ${stale.oldest.slice(0, 10)})` : ''}. Pilots' expiry dates are not updated until they are approved (Approvals).`);
-    if (problems.length) await alertAdmins(`PTR nightly check ${date}: action needed`, problems.join('\n\n'));
+    if (problems.length) await alertAdmins(`Portal nightly check ${date}: action needed`, problems.join('\n\n'));
   }
 
   async function alertAdmins(subject: string, body: string) {

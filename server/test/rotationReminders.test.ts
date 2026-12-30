@@ -28,6 +28,8 @@ beforeAll(async () => {
   chiefId = t.addUser('chief@x.ca', 'chief_pilot');
   admin = await t.login('admin@x.ca');
   chief = await t.login('chief@x.ca');
+  // Here the chief pilot stands for someone who cannot open Rotations (Access levels: Pilots' schedule, No).
+  await admin.put('/api/access-levels/chief_pilot', { values: { rotations: 'no' } });
   // January by hand, with one captain on a JR3 rotation from the 10th to the 22nd, flying from Toronto.
   for (const month of ['2027-01', '2027-02']) expect((await admin.post('/api/rotations/months', { month })).status).toBe(200);
   const p = await admin.post('/api/rotations/months/2027-01/people', { name: 'Morgan Lefebvre', group: 'CAPTAINS (B-200 Medevac)' });
@@ -55,7 +57,7 @@ describe('flight reminders', () => {
     expect(r).toEqual({ flights: 1, people: 2, notices: 2, emails: 2 });
     for (const uid of [adminId, admin2Id]) {
       const [n] = appNotices(uid);
-      expect(n).toMatchObject({ subject: "Book Morgan Lefebvre's flight in: needed in 12 days", link: '/rotations' });
+      expect(n).toMatchObject({ subject: "Book Morgan Lefebvre's flight in: needed in 12 days", link: '/rotations?view=flights' });
       expect(n.body).toBe('Morgan Lefebvre starts JR3 on Sun Jan 10 and has no flight in booked yet. Needs a flight to YWG landing by 2:00 PM Sat Jan 9 (in 12 days).');
       expect(emails(uid)).toHaveLength(1);
     }
@@ -86,7 +88,7 @@ describe('flight reminders', () => {
     const r = remindFlights(t.db, '2027-01-20', t.cfg.publicUrl); // home: 3 days
     expect(r).toMatchObject({ flights: 1, people: 1, notices: 1 });
     expect(appNotices(chiefId)).toEqual([expect.objectContaining({ link: null })]);
-    expect(emails(chiefId)[0].body).toContain('mark them booked on the Rotations page');
+    expect(emails(chiefId)[0].body).toContain('mark them booked on the Crew schedule page');
     await settings((s) => { s.reminders.people = null; });
   });
 

@@ -179,6 +179,61 @@ export class SharePointStore implements DocumentStore {
     await this.call('DELETE', `/drives/${encodeURIComponent(this.o.driveId)}/items/${encodeURIComponent(ref)}`, { expect: [204, 404] });
   }
 
+  /** Writes a file at <root>/<folder>/<filename>, replacing one already there (SharePoint keeps the old one as a
+   *  previous version). Only for the readable records copy (lib/recordsCopy.ts): binder documents never replace. */
+  async putReplacing(folder: string[], filename: string, data: Buffer): Promise<PutResult> {
+    const path = this.drivePath([...folder, filename]);
+    const driveUrl = `/drives/${encodeURIComponent(this.o.driveId)}/root:/${path}:`;
+    let item: any;
+    if (data.length <= SIMPLE_LIMIT) {
+      item = await (await this.call('PUT', `${driveUrl}/content?@microsoft.graph.conflictBehavior=replace`, { body: data as unknown as BodyInit, headers: { 'content-type': 'application/octet-stream' } })).json();
+    } else {
+      const res = await this.call('POST', `${driveUrl}/createUploadSession`, { body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }), headers: { 'content-type': 'application/json' } });
+      const { uploadUrl } = (await res.json()) as { uploadUrl: string };
+      for (let start = 0; start < data.length; start += CHUNK) {
+        const end = Math.min(start + CHUNK, data.length);
+        const r = await this.call('PUT', uploadUrl, { auth: false, body: data.subarray(start, end) as unknown as BodyInit, headers: { 'content-range': `bytes ${start}-${end - 1}/${data.length}` }, expect: [200, 201, 202] });
+        item = await r.json();
+      }
+    }
+    return { ref: item.id, remotePath: decodeURIComponent(path), url: item.webUrl };
+  }
+
+  /** Who the root folder is shared with, as SharePoint reports it, to warn when it reaches more than the office.
+   *  wide: shared with everyone in the company, or by an "anyone" or company-wide link.
+   *  null when SharePoint does not let this app see the sharing (then it is checked by hand). */
+  async sharing(): Promise<{ who: string[]; wide: string[] } | null> {
+    const drive = `/drives/${encodeURIComponent(this.o.driveId)}`;
+    const at = this.o.rootFolder ? `${drive}/root:/${this.drivePath([])}:/permissions` : `${drive}/root/permissions`;
+    let res: Response;
+    try { res = await this.call('GET', at, { expect: [200, 403, 404] }); } catch { return null; }
+    if (res.status !== 200) return null;
+    const perms = (((await res.json()) as any).value ?? []) as any[];
+    const who: string[] = [];
+    const wide: string[] = [];
+    for (const p of perms) {
+      const scope: string | undefined = p.link?.scope;
+      const g = p.grantedToV2 ?? p.grantedTo ?? {};
+      const names: { name: string; login?: string }[] = [];
+      if (g.siteGroup) names.push({ name: g.siteGroup.displayName ?? 'a site group', login: g.siteGroup.loginName });
+      if (g.group) names.push({ name: g.group.displayName ?? 'a group', login: g.group.email });
+      if (g.user) names.push({ name: g.user.displayName ?? g.user.email ?? 'a person', login: g.user.email });
+      if (g.siteUser) names.push({ name: g.siteUser.displayName ?? 'a person', login: g.siteUser.loginName });
+      for (const x of p.grantedToIdentitiesV2 ?? p.grantedToIdentities ?? []) {
+        const u = x.siteUser ?? x.user ?? x.group ?? x.siteGroup;
+        if (u) names.push({ name: u.displayName ?? u.email ?? 'someone', login: u.loginName ?? u.email });
+      }
+      if (scope === 'anonymous') wide.push('a link anyone can open');
+      else if (scope === 'organization') wide.push('a link everyone in the company can open');
+      for (const n of names) {
+        const label = `${n.name}${p.roles?.length ? ` (${p.roles.join(', ')})` : ''}`;
+        if (!who.includes(label)) who.push(label);
+        if (/spo-grid-all-users|c:0\(\.s\|true|c:0-\.f\|rolemanager\|/i.test(n.login ?? '') || /^everyone\b/i.test(n.name)) wide.push(n.name);
+      }
+    }
+    return { who, wide: [...new Set(wide)] };
+  }
+
   async check() {
     try {
       const site = (await (await this.call('GET', `/sites/${encodeURIComponent(this.o.siteId)}?$select=id,displayName,webUrl`)).json()) as any;

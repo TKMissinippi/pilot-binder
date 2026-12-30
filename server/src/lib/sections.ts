@@ -29,12 +29,22 @@ export const SECTIONS = [
 
 // Independent tags given to pilots, and the positions (combined tags) they make. Positions match the
 // Training Master's role columns, so its requirements import unchanged.
+// One Citation (Taiyo, 18 Dec 2026): the C550 Garmin and C550 Proline requirements were the same, so there is one C550
+// aircraft (C550 Captain, C550 F/O). Which avionics a pilot flies is an add-on tag, Garmin or Pro Line (Avionics),
+// for anything only one of them needs. Migration 40 moved existing installs over.
 export const AIRCRAFT_TAGS = [
-  { name: 'BE20', fleet: 'BE20' }, { name: 'C550 Garmin', fleet: 'C550' }, { name: 'C550 Proline', fleet: 'C550' }, { name: 'C208B', fleet: 'C208B' },
+  { name: 'BE20', fleet: 'BE20' }, { name: 'C550', fleet: 'C550' }, { name: 'C208B', fleet: 'C208B' },
 ] as const;
 export const SEAT_TAGS = ['Captain', 'F/O'] as const;
 export const POSITION_TAGS = AIRCRAFT_TAGS.flatMap((a) => SEAT_TAGS.map((seat) => ({ name: `${a.name} ${seat}`, fleet: a.fleet, aircraft: a.name, seat })));
 export const EXTRA_TAGS = ['Medevac', 'Right seat'] as const;
+export const AVIONICS_TAGS = ['Garmin', 'Pro Line'] as const;
+/** The Training Master's (and older spreadsheets') split Citation columns: the C550 position and the avionics add-on. */
+export const OLD_C550: Record<string, { position: string; avionics: string }> = Object.fromEntries(
+  (['Captain', 'F/O'] as const).flatMap((seat) => [
+    [`C550 Garmin ${seat}`, { position: `C550 ${seat}`, avionics: 'Garmin' }],
+    [`C550 Proline ${seat}`, { position: `C550 ${seat}`, avionics: 'Pro Line' }],
+  ]));
 export const FLEETS = ['BE20', 'C550', 'C208B'] as const;
 
 // The company's binder layout (Admin tools, Binder layout): the order of the sections, and of the items inside each

@@ -88,7 +88,7 @@ describe('separator codes', () => {
     try {
       const med = t.addItem('Category 1 medical', { section: '03', rule: 'medical', any: ['BE20 Captain'] });
       const visa = t.addItem('US visa', { section: '03', rule: 'document', any: ['BE20 Captain'] });
-      t.addItem('C550 type rating', { section: '03', rule: 'initial', any: ['C550 Garmin Captain'] });
+      t.addItem('C550 type rating', { section: '03', rule: 'initial', any: ['C550 Captain'] });
       const p = t.addPilot('Morgan Testpilot', ['BE20 Captain']);
       applySync(t.db, p.pid, 'test');
       t.db.prepare("UPDATE assignments SET na_reason = 'Canadian flying only', na_at = '2026-12-11' WHERE pilot_id = ? AND item_id = ?").run(p.pid, visa);

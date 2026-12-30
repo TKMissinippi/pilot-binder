@@ -1,7 +1,7 @@
 // Validate's rules (lib/formRules.ts), checked here once: the tablet runs the same file before signing, the server
 // runs it again when the form is signed.
 import { describe, expect, test } from 'vitest';
-import { checkAnswers, formResult, formatDate, parseDate, withImplicitRules, type RuleField } from '../src/lib/formRules.js';
+import { checkAnswers, formResult, formatDate, parseDate, tidyGrade, withImplicitRules, type RuleField } from '../src/lib/formRules.js';
 import { validateFormData, checkFields, FieldDef } from '../src/lib/forms.js';
 
 const T = '2026-12-06';
@@ -82,5 +82,22 @@ describe('the form\'s own pass or fail', () => {
   test('a template cannot point a rule at a box it does not have, or keep a broken pattern', () => {
     expect(checkFields([FieldDef.parse({ key: 'v', label: 'Valid to', type: 'date', after: 'gone' })], null)).toEqual(['Valid to: "must be after" names a field the form no longer has.']);
     expect(() => FieldDef.parse({ key: 'x', label: 'X', type: 'text', pattern: '([' })).toThrow();
+  });
+});
+
+describe('tidyGrade: a grade printed the same way in every box', () => {
+  const rule = { type: 'text' as const, pattern: '^\\s*([Bb]\\s?[1-4]?|[1-4]|[Nn]\\s?/?\\s?[Aa])\\s*$' };
+  test('writes briefed, N/A and letters one way', () => {
+    expect(tidyGrade(rule, ' b 3 ')).toBe('B3');
+    expect(tidyGrade(rule, 'b')).toBe('B');
+    expect(tidyGrade(rule, 'n/a')).toBe('N/A');
+    expect(tidyGrade(rule, 'NA')).toBe('N/A');
+    expect(tidyGrade(rule, ' 2')).toBe('2');
+    expect(tidyGrade({ type: 'text', format: 'su' }, 's')).toBe('S');
+  });
+  test('leaves other answers and boxes with no rule as typed', () => {
+    expect(tidyGrade(rule, 'Good flight')).toBe('Good flight');
+    expect(tidyGrade({ type: 'text' }, 'b3')).toBe('b3');
+    expect(tidyGrade({ type: 'textarea', pattern: 'x' }, 'n/a')).toBe('n/a');
   });
 });

@@ -235,7 +235,7 @@ describe('hosted beta', () => {
 
   it('seeds made-up pilots with sample documents, and only the admin can reset', async () => {
     const { app, db, open, signIn, form } = await beta();
-    expect((db.prepare('SELECT COUNT(*) n FROM pilots').get() as any).n).toBe(9);
+    expect((db.prepare('SELECT COUNT(*) n FROM pilots').get() as any).n).toBe(13);
     expect((db.prepare('SELECT COUNT(*) n FROM records WHERE document_id IS NOT NULL').get() as any).n).toBeGreaterThan(9);
     const gate = await open();
 
@@ -265,7 +265,7 @@ describe('hosted beta', () => {
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain('back to the original demo data');
     expect((db.prepare("SELECT COUNT(*) n FROM pilots WHERE name = 'Changed Name'").get() as any).n).toBe(0);
-    expect((db.prepare('SELECT COUNT(*) n FROM pilots').get() as any).n).toBe(9);
+    expect((db.prepare('SELECT COUNT(*) n FROM pilots').get() as any).n).toBe(13);
     // Everyone is signed out, and the audit log starts a fresh, intact chain that records the reset.
     expect((await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: admin } })).statusCode).toBe(401);
     expect(verifyAuditChain(db).ok).toBe(true);

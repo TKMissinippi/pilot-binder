@@ -162,7 +162,7 @@ describe('the other choices', () => {
   it('the page lists every rule with its choices, and a change is in the audit log in words', async () => {
     const admin = await t.login('admin@x.ca');
     const page = (await admin.get('/api/access-levels')).body;
-    expect(page.roles.map((r: any) => [r.role, r.people, r.choices])).toEqual([['admin', 2, 2], ['pilot', 1, 0], ['auditor', 0, 0], ['chief_pilot', 1, 10], ['training_captain', 1, 4]]);
+    expect(page.roles.map((r: any) => [r.role, r.people, r.choices])).toEqual([['admin', 2, 2], ['pilot', 1, 0], ['auditor', 0, 0], ['chief_pilot', 1, 11], ['training_captain', 1, 4]]);
     const own = page.rules.find((r: any) => r.key === 'approveOwn');
     expect(own.byRole.admin).toEqual({ value: 'yes', def: 'yes', choices: ['no', 'yes'], why: null });
     expect(own.byRole.training_captain).toMatchObject({ value: 'no', choices: [], why: "Fixed. A training captain's entries always need a second person." });

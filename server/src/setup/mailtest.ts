@@ -13,7 +13,7 @@ export async function sendTestEmail(db: DB, mailer: { enabled: boolean; send(to:
   const at = new Date().toISOString();
   if (!mailer.enabled) { const t = { at, to, ok: false, detail: 'No email is set up.' }; saveMailTest(db, t); return t; }
   try {
-    await mailer.send(to, `${company}: test email from PTR`, `This is a test from the PTR server, sent ${at.slice(0, 16).replace('T', ' ')} UTC.\n\nIf you can read it, reminders and invitations will reach people. Nothing else to do.`);
+    await mailer.send(to, `${company}: test email from the portal`, `This is a test from the Missinippi Airways Portal server, sent ${at.slice(0, 16).replace('T', ' ')} UTC.\n\nIf you can read it, reminders and invitations will reach people. Nothing else to do.`);
     const t = { at, to, ok: true, detail: 'Accepted for delivery.' }; saveMailTest(db, t); return t;
   } catch (e) {
     const t = { at, to, ok: false, detail: (e as Error).message }; saveMailTest(db, t); return t;

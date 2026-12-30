@@ -33,7 +33,7 @@ import { today } from '../rules/dates.js';
 const Review = z.object({ pages: z.record(z.string().regex(/^\d{1,3}$/), z.object({ ok: z.boolean().optional(), dismissed: z.array(z.array(z.number()).length(4)).max(5000).optional() })).optional() });
 const TemplateBody = z.object({ name: z.string().trim().min(1).max(120), itemId: z.number().int().nullable().optional(), fields: z.array(FieldDef).max(MAX_FORM_FIELDS), workflow: Workflow.optional(), review: Review.optional() });
 /** Raised whenever the way pages are read changes, so stored readings are made again. */
-const ANALYSIS_VERSION = 2;
+const ANALYSIS_VERSION = 4;
 /** How long an offline kit stays on an iPad (web/src/offline/vault.ts), and so the oldest form it can send. */
 export const OFFLINE_DAYS = 14;
 interface OfflineNote { note: string; detail: { filledAt: string; receivedAt: string; clientId: string; imported?: boolean; olderVersion?: number; currentVersion?: number | null } }
@@ -790,7 +790,7 @@ export async function formRoutes(app: FastifyInstance) {
     let emailed = true, why: string | undefined;
     try {
       await ctx.mailer.send(b.email, `Please sign: ${t.name} for ${pilot}`,
-        `Hello ${b.name},\n\n${a.name} asks you to sign step ${sub.step! + 1} (${wf.steps[sub.step!].name}) of the ${t.name} for ${pilot}, in Missinippi Airways' PTR.\n\n`
+        `Hello ${b.name},\n\n${a.name} asks you to sign step ${sub.step! + 1} (${wf.steps[sub.step!].name}) of the ${t.name} for ${pilot}, in the Missinippi Airways Portal.\n\n`
         + `Open this link within ${INVITE_DAYS} days:\n${link}\n\nWhen you open it, a six-digit code is emailed to this address to confirm it is you. The link works for this one form only, and you need no account.\n\n`
         + 'If you were not expecting this, ignore this email.');
     } catch (e) { emailed = false; why = `The email could not be sent (${(e as Error).message})`; }
@@ -838,7 +838,7 @@ export async function formRoutes(app: FastifyInstance) {
     const code = String(nodeCrypto.randomInt(0, 1_000_000)).padStart(6, '0');
     db.prepare('UPDATE form_invites SET code_hash = ?, code_expires_at = ?, code_sent_at = ?, codes_sent = codes_sent + 1, attempts = 0 WHERE id = ?')
       .run(sha256(`${inv.id}:${code}`), plus(CODE_MINUTES * 60_000), nowIso(), inv.id);
-    await ctx.mailer.send(inv.email, 'Your code for PTR', `Your code is ${code}\n\nIt works for ${CODE_MINUTES} minutes. If you did not ask for it, ignore this email.`)
+    await ctx.mailer.send(inv.email, 'Your code for the Missinippi Airways Portal', `Your code is ${code}\n\nIt works for ${CODE_MINUTES} minutes. If you did not ask for it, ignore this email.`)
       .catch((e) => { throw new HttpError(503, `The code could not be emailed (${(e as Error).message}). Try again in a few minutes.`); });
     outsideLog(req, inv, 'form.outside_code_sent');
     // The beta sends no real email, so there it shows the code on the page (made-up data only).

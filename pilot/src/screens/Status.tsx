@@ -1,170 +1,163 @@
-import { useState } from 'react';
-import type { BinderItem, FormToSign, MyBinder, Sent, Status } from '../api';
-import { isIos, isStandalone } from '../push';
+// The first screen: how the pilot stands, what is theirs to do (one list, most pressing first), what is running out,
+// what is booked, and what the office is checking. Every item in the binder is on the Binder tab.
+import { useState, type ReactNode } from 'react';
+import type { BinderItem, FormToSign, MyBinder, Sent } from '../api';
+import { InstallCard } from '../../../web/src/install/InstallGuide';
 import { navigate } from '../router';
-import { FormsToSign } from './Sign';
-import { ToRead, type MyReading } from './Reading';
-import { BookedTraining, type Booked } from './Booked';
+import { Chev, Tile, type IconName } from '../icons';
+import type { MyReading } from './Reading';
+import { BookedTraining, bookedFor, type Booked } from './Booked';
 import { SentRow, doneKeys, needsYou } from './Sent';
-import { BrandLockup, Badge, Progress, STATUS_LABEL, daysText, daysUntil, dueText, fmt, fmtWhen, tone, fmtDay } from '../ui';
+import { BrandLockup, DateLeaf, ItemChip, Ring, daysUntil, dueText, fmt, fmtWhen, tone } from '../ui';
 
-// What the pilot can do something about comes first. Items nobody has filed yet are split by who files them: the
-// pilot sends their licence, medical and outside certificates; checks, company training and flight training are
-// filed by the office or a training captain, so they sit in their own folded group with nothing to send.
 const office = (i: BinderItem) => i.by === 'office';
-const GROUPS: { title: string; note?: string; folded?: boolean; test: (i: BinderItem) => boolean }[] = [
-  { title: 'Needs attention', test: (i) => i.status === 'expired' || i.status === 'due30' },
-  { title: 'You send these', test: (i) => i.status === 'missing' && !office(i) },
-  { title: 'Coming up', test: (i) => i.status === 'due60' || i.status === 'due90' },
-  // Sent and waiting stays in view even when the item is still current, so "Current" can stay folded.
-  { title: 'Being checked', test: (i) => i.status === 'pending' || i.status === 'confirm' || i.pending > 0 },
-  { title: 'The office does these', folded: true, test: (i) => i.status === 'missing' && office(i) },
-  { title: 'Current', folded: true, test: (i) => i.status === 'current' || i.status === 'on_file' || i.status === 'na' },
-];
+const n = (c: number, one: string, many = `${one}s`) => `${c} ${c === 1 ? one : many}`;
 
-const HEADLINE: Partial<Record<Status, string>> = {
-  expired: 'Something has expired', missing: 'Something is missing', due30: 'Something expires within 30 days',
-  pending: 'Waiting for approval', due60: 'All current, renewals coming up', due90: 'All current', current: 'All current', on_file: 'All current', confirm: 'All current',
-};
+/** The one line that says how they stand, by the worst thing in the binder. */
+export function headline(b: MyBinder): string {
+  const c = (s: BinderItem['status']) => b.items.filter((i) => i.status === s).length;
+  if (c('expired')) return `${n(c('expired'), 'item')} expired`;
+  if (b.readingOverdue?.length) return `${n(b.readingOverdue.length, 'document')} overdue`;
+  if (b.overall === 'missing') return `${n(c('missing'), 'item')} missing`;
+  if (b.overall === 'due30') return `${n(c('due30'), 'item')} due in 30 days`;
+  return b.overall === 'pending' ? 'Waiting for approval' : 'Current';
+}
 
-export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], hasDraft, offlineSince, selected }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; hasDraft: boolean; offlineSince: string | null; selected?: number }) {
-  const [installHidden, setInstallHidden] = useState(() => localStorage.getItem('pb.pilot.installTip') === 'hidden');
-  const showInstall = isIos() && !isStandalone() && !installHidden;
-  // Sent for approval, in short: what needs the pilot first (sent back), then what is waiting, then the latest
-  // approvals from the last two weeks. The whole list is one tap away.
+type Todo = { key: string; icon: IconName; tone: 'navy' | 'bad' | 'warn'; title: string; line: ReactNode; chip?: { t: string; tone: string }; to: string; by: string; percent?: number; testid?: string; itemId?: number | null };
+
+/** Everything waiting on the pilot, most pressing first: sent back, then by the day it is due, then no date. */
+export function todos(b: MyBinder, sent: Sent[], reading: MyReading['toSign'], toSign: FormToSign[]): Todo[] {
+  const out: Todo[] = [];
   const done = doneKeys();
-  const back = sent.filter((e) => needsYou(e, done));
-  const recent = [...back, ...sent.filter((e) => e.result === 'waiting'), ...sent.filter((e) => e.result === 'approved' && Date.now() - Date.parse(e.decidedAt ?? e.sentAt) < 14 * 86_400_000)].slice(0, Math.max(3, back.length));
+  const seen = new Set<number>();
+  const chip = (d: string) => { const x = daysUntil(d); return { t: x < 0 ? `${-x} day${x === -1 ? '' : 's'} late` : dueText(d), tone: x < 0 ? 'bad' : x <= 14 ? 'warn' : 'grey' }; };
+  for (const e of sent.filter((x) => needsYou(x, done))) {
+    if (e.itemId) seen.add(e.itemId);
+    out.push({ key: e.key, icon: 'back', tone: 'bad', title: e.item, line: e.reason ?? 'No reason given', chip: { t: 'Sent back', tone: 'bad' }, to: `/sent/${e.key}`, by: '0', itemId: e.itemId, testid: 'sent-back-alert' });
+  }
+  for (const i of b.items.filter((x) => x.course?.enrolled && x.status !== 'na')) {
+    const c = i.course!;
+    seen.add(i.itemId);
+    out.push({ key: `c${i.itemId}`, icon: 'course', tone: 'navy', title: c.name, line: `Online course, ${c.percent > 0 ? `${c.percent}% done` : 'not started'}`, chip: c.dueOn ? chip(c.dueOn) : undefined, to: `/item/${i.itemId}`, itemId: i.itemId, by: c.dueOn ?? '8', percent: c.percent, testid: 'course-to-do' });
+  }
+  for (const d of reading) out.push({ key: `d${d.revisionId}`, icon: 'read', tone: 'navy', title: d.title, line: `Read and sign, ${d.seen ? `${d.seen} of ${d.pages} pages read` : n(d.pages, 'page')}`, chip: chip(d.dueOn), to: `/read/${d.revisionId}`, by: d.dueOn, testid: 'to-read' });
+  for (const f of toSign) out.push({ key: `f${f.id}`, icon: 'sign', tone: 'navy', title: f.template, line: f.sentBack ? 'Sent back to you to sign again' : 'Needs your signature', to: `/sign/${f.id}`, by: '1', testid: 'form-to-sign' });
+  for (const i of b.items) {
+    if (office(i) || i.pending > 0 || seen.has(i.itemId) || !b.canUpload) continue;
+    if (i.status === 'expired' || i.status === 'due30') out.push({ key: `i${i.itemId}`, icon: 'scan', tone: i.status === 'expired' ? 'bad' : 'warn', title: i.name, line: `${i.status === 'expired' ? 'Expired' : 'Expires'} ${fmt(i.expiresOn)}`, chip: i.status === 'expired' ? { t: 'Expired', tone: 'bad' } : { t: `${i.daysLeft} days`.replace(/^1 days/, '1 day'), tone: 'warn' }, to: `/item/${i.itemId}`, itemId: i.itemId, by: i.expiresOn! });
+    else if (i.status === 'missing') out.push({ key: `i${i.itemId}`, icon: 'scan', tone: 'navy', title: i.name, line: i.newDueBy ? `New, due by ${fmt(i.newDueBy)}` : 'Not on file', chip: { t: 'Missing', tone: 'bad' }, to: `/item/${i.itemId}`, itemId: i.itemId, by: i.newDueBy ?? '9' });
+  }
+  return out.sort((x, y) => x.by.localeCompare(y.by));
+}
+
+const FIRST = 6;
+
+export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], hasDraft, offlineSince }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; hasDraft: boolean; offlineSince: string | null }) {
+  const [all, setAll] = useState(false);
   const items = binder.items;
+  const count = (f: (i: BinderItem) => boolean) => items.filter(f).length;
+  const todo = todos(binder, sent, offlineSince ? [] : reading, offlineSince ? [] : toSign);
+  // Running out within 90 days, or already out, and not in the list above: what the office or a training captain does,
+  // and what the pilot has a while for.
+  const listed = new Set(todo.map((t) => t.itemId));
+  const running = items.filter((i) => i.daysLeft != null && i.daysLeft <= 90 && i.status !== 'na' && !listed.has(i.itemId)).sort((a, b) => a.daysLeft! - b.daysLeft!);
+  const officeMissing = count((i) => i.status === 'missing' && !i.pending && !listed.has(i.itemId));
   const next = items.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((a, b) => a.daysLeft! - b.daysLeft!)[0];
-  const n = (f: (i: BinderItem) => boolean) => items.filter(f).length;
-  const shown = new Set<number>();
-  // AeroStudies courses that are open: the ones with the nearest deadline first, then the ones with none.
-  const courses = items.filter((i) => i.course?.enrolled && i.status !== 'na').sort((a, b) => (a.course!.dueOn ?? '9999').localeCompare(b.course!.dueOn ?? '9999'));
+  // Waiting first, then what was approved in the last two weeks. What was sent back is in the list above.
+  const checking = [...sent.filter((e) => e.result === 'waiting'), ...sent.filter((e) => e.result === 'approved' && Date.now() - Date.parse(e.decidedAt ?? e.sentAt) < 14 * 86_400_000)].slice(0, 3);
+  const expired = items.filter((i) => i.status === 'expired');
+  const counts: [string, number, string][] = [
+    ['Expired', expired.length, 'expired'], ['Missing', count((i) => i.status === 'missing'), 'missing'],
+    ['30 days', count((i) => i.status === 'due30'), 'due30'], ['Waiting', count((i) => i.pending > 0), 'waiting'],
+  ];
   return (
-    <div className="screen">
-      <div className="brand"><BrandLockup className="brand-logo" /></div>
-      {offlineSince && <div className="flash warn" role="status">No connection. Showing your dates as of {fmtWhen(offlineSince)}</div>}
-      {hasDraft && !offlineSince && (
-        <button className="flash info as-button" onClick={() => navigate('/scan')}>You have a scan that was not sent yet. <b>Finish sending ›</b></button>
-      )}
-      <section className={`hero t-${tone(binder.overall)}`} style={{ marginTop: 0 }} aria-label="Overall status">
-        <div className="hero-hi">Hi {name.split(' ')[0]}</div>
-        <div className="hero-title" data-testid="overall">{binder.readingOverdue?.length && !items.some((i) => i.status === 'expired') ? 'A document is overdue' : HEADLINE[binder.overall] ?? STATUS_LABEL[binder.overall]}</div>
-        {binder.readingOverdue?.length ? <div className="hero-next">Read and sign <b>{binder.readingOverdue.join(', ')}</b> to be current again.</div> : null}
-        {next && <div className="hero-next">Next: <b>{next.name}</b> on {fmt(next.expiresOn)} ({daysText(next.daysLeft).toLowerCase()})</div>}
-        {binder.progress && binder.progress.done < binder.progress.total && <Progress p={binder.progress} />}
+    <div className="screen status">
+      <div className="brand">
+        <BrandLockup className="brand-logo" />
+        <button className="avatar" onClick={() => navigate('/me')} aria-label={`${name}, my info`}>{name.split(' ').map((x) => x[0]).slice(0, 2).join('')}</button>
+      </div>
+      {offlineSince && <div className="flash warn" role="status">Offline. Dates from {fmtWhen(offlineSince)}.</div>}
+      <section className={`hero t-${tone(binder.overall)}`} aria-label="Overall status" data-tour="overall">
+        <div className="hero-top">
+          <div className="grow">
+            <p className="hero-who">{name}</p>
+            <h2 className="hero-title" data-testid="overall">{headline(binder)}</h2>
+            <p className="hero-next">
+              {binder.readingOverdue?.length && !expired.length ? <>Sign {binder.readingOverdue.join(', ')}</>
+                : expired.length === 1 ? <>{expired[0].name}, {fmt(expired[0].expiresOn)}</>
+                : next ? <>Next to expire: {next.name}, {fmt(next.expiresOn)}</> : null}
+            </p>
+          </div>
+          {binder.progress && <Ring p={binder.progress} />}
+        </div>
         <div className="hero-counts">
-          <span><b>{n((i) => i.status === 'expired')}</b> expired</span>
-          <span><b>{n((i) => i.status === 'missing' && !office(i))}</b> to send</span>
-          <span><b>{n((i) => i.status === 'due30')}</b> due in 30 days</span>
-          <span><b>{n((i) => i.pending > 0)}</b> waiting</span>
-          {courses.length > 0 && <span><b>{courses.length}</b> course{courses.length === 1 ? '' : 's'} to do</span>}
+          {counts.map(([label, c, show]) => (
+            <button key={show} className={c ? `on c-${show}` : ''} data-tour={show === 'waiting' ? 'waiting' : undefined} onClick={() => navigate(`/binder?show=${show}`)}>
+              <b>{c}</b><span>{label}</span>
+            </button>
+          ))}
         </div>
       </section>
-      {back.length > 0 && (
-        <button className="flash err as-button" data-testid="sent-back-alert" onClick={() => navigate(back.length === 1 ? `/sent/${back[0].key}` : '/sent')}>
-          <span>{back.length === 1 ? <><b>{back[0].item}</b> was sent back.</> : <><b>{back.length} documents</b> were sent back.</>} <b>See why ›</b></span>
-        </button>
-      )}
-      {!offlineSince && <ToRead list={reading} />}
-      {!offlineSince && <BookedTraining list={booked} />}
-      {courses.length > 0 && (
-        <section className="group" data-testid="courses-to-do">
-          <h2>Courses to do <span className="muted">({courses.length})</span></h2>
-          <ul className="list">
-            {courses.map((i) => {
-              const c = i.course!;
-              const left = c.dueOn ? daysUntil(c.dueOn) : null;
-              return (
-                <li key={i.itemId}>
-                  <button className={`list-row ${selected === i.itemId ? 'selected' : ''}`} onClick={() => navigate(`/item/${i.itemId}`)}>
-                    <span className="grow">
-                      <span className="row-title">{c.name}</span>
-                      <span className="row-sub">{c.dueOn ? `Do it by ${fmt(c.dueOn)}` : 'No deadline'} · {c.percent > 0 ? `${c.percent}% done` : 'not started'}</span>
-                      {c.percent > 0 && <span className="course-bar" role="img" aria-label={`${c.percent}% done`}><i style={{ width: `${c.percent}%` }} /></span>}
-                    </span>
-                    {left != null && <span className={`badge t-${left < 0 ? 'bad' : left <= 14 ? 'warn' : 'grey'}`}>{dueText(c.dueOn!).replace(/^d/, 'D')}</span>}
-                    <span className="chev" aria-hidden="true">›</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {!offlineSince && <FormsToSign list={toSign} />}
-      {binder.canUpload && !offlineSince && (
-        <button className="btn primary block big" onClick={() => navigate('/scan')}>Scan and send a document</button>
-      )}
-      {sent.length > 0 && (
-        <section className="group" data-testid="sent-summary">
-          <h2>Sent for approval</h2>
-          <ul className="list">
-            {recent.map((e) => <li key={e.key}><SentRow e={e} /></li>)}
-            <li><button className="list-row more" onClick={() => navigate('/sent')}><span className="grow">See everything you sent <span className="muted">({sent.length})</span></span><span className="chev" aria-hidden="true">›</span></button></li>
-          </ul>
-        </section>
-      )}
-      {showInstall && (
-        <section className="card tip">
-          <h2>Add to Home Screen for reminders</h2>
-          <p className="small">Share <span aria-hidden="true">⎋</span> in Safari, then <b>Add to Home Screen</b>.</p>
-          <button className="btn small" onClick={() => { localStorage.setItem('pb.pilot.installTip', 'hidden'); setInstallHidden(true); }}>Got it</button>
-        </section>
-      )}
-      {GROUPS.map((g) => {
-        const list = items.filter((i) => !shown.has(i.itemId) && g.test(i));
-        list.forEach((i) => shown.add(i.itemId));
-        if (!list.length) return null;
-        const Wrap = g.folded ? 'details' : 'section';
-        const title = <h2>{g.title} <span className="muted">({list.length})</span></h2>;
-        return (
-          <Wrap key={g.title} className="group" {...(g.folded && list.some((i) => i.itemId === selected) ? { open: true } : {})}>
-            {g.folded ? <summary>{title}</summary> : title}
-            {g.note && <p className="group-note">{g.note}</p>}
+      <div className="cols">
+        <div className="stack">
+          <section className="group" data-testid="todo">
+            <h2>To do {todo.length + (hasDraft && !offlineSince ? 1 : 0) > 0 && <span className="count">{todo.length + (hasDraft && !offlineSince ? 1 : 0)}</span>}</h2>
             <ul className="list">
-              {list.map((i) => (
-                <li key={i.itemId}>
-                  <button className={`list-row ${selected === i.itemId ? 'selected' : ''}`} aria-current={selected === i.itemId ? 'true' : undefined} onClick={() => navigate(`/item/${i.itemId}`)}>
-                    <span className="grow">
-                      <span className="row-title">{i.name}{i.course && !i.course.blocked && i.status !== 'na' && <span className="course-tag">Online course</span>}</span>
-                      <span className="row-sub">
-                        {i.status === 'na' ? 'Not needed for you' : i.expiresOn ? <>{fmt(i.expiresOn)} · {(i.daysLeft ?? 0) > 0 ? `${i.daysLeft} day${i.daysLeft === 1 ? '' : 's'}` : daysText(i.daysLeft)}</> : i.newDueBy ? <>New, due by {fmt(i.newDueBy)}</> : ''}
-                        {i.pending > 0 && <> · <span className="pending-dot">sent, waiting for approval</span></>}
-                      </span>
-                    </span>
-                    <Badge s={i.status} />
-                    <span className="chev" aria-hidden="true">›</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Wrap>
-        );
-      })}
-      {(binder.kept ?? []).length > 0 && (
-        <details className="group" data-testid="kept-on-file">
-          <summary><h2>No longer needed (kept) <span className="muted">({binder.kept!.length})</span></h2></summary>
-          <ul className="list">
-            {binder.kept!.map((i) => (
-              <li key={i.itemId}>
-                <div className="list-row">
+              {hasDraft && !offlineSince && (
+                <li><button className="list-row" data-testid="unsent" onClick={() => navigate('/scan')}>
+                  <Tile i="scan" tone="info" /><span className="grow"><span className="row-title">Scan not sent</span><span className="row-sub">Saved on this phone</span></span><Chev />
+                </button></li>
+              )}
+              {(all ? todo : todo.slice(0, FIRST)).map((t) => (
+                <li key={t.key}><button className="list-row" data-testid={t.testid} onClick={() => navigate(t.to)}>
+                  <Tile i={t.icon} tone={t.tone} />
                   <span className="grow">
-                    <span className="row-title">{i.name}</span>
-                    <span className="row-sub">
-                      {i.expiresOn ? <>{(i.daysLeft ?? 0) < 0 ? 'Lapsed' : 'Valid to'} {fmt(i.expiresOn)}</> : i.completedOn ? <>Done {fmt(i.completedOn)}</> : 'Sent, waiting for approval'}
-                      {i.since && <> · not required since {fmtDay(i.since)}</>}
-                    </span>
+                    <span className="row-title">{t.title}</span>
+                    <span className="row-sub clamp">{t.line}</span>
+                    {!!t.percent && <span className="course-bar" role="img" aria-label={`${t.percent}% done`}><i style={{ width: `${t.percent}%` }} /></span>}
                   </span>
-                  <Badge s="on_file" />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {!items.length && <p className="muted center">Nothing has been assigned to you yet.</p>}
+                  {t.chip && <span className={`badge t-${t.chip.tone}`}>{t.chip.t}</span>}<Chev />
+                </button></li>
+              ))}
+              {!all && todo.length > FIRST && <li><button className="list-row more" onClick={() => setAll(true)}><span className="grow">Show all {todo.length}</span></button></li>}
+              {!todo.length && !(hasDraft && !offlineSince) && <li className="list-none"><Tile i="check" tone="ok" />{items.length ? 'Nothing to do' : 'Nothing has been assigned to you yet'}</li>}
+            </ul>
+          </section>
+          {!offlineSince && <InstallCard app="My Binder" />}
+        </div>
+        <div className="stack">
+          {!offlineSince && <BookedTraining list={booked} />}
+          {running.length > 0 && (
+            <section className="group" data-testid="running-out">
+              <h2>Expiring in 90 days</h2>
+              <ul className="list">
+                {running.slice(0, 5).map((i) => {
+                  const on = bookedFor(booked, i.itemId);
+                  return (
+                    <li key={i.itemId}><button className="list-row" onClick={() => navigate(`/item/${i.itemId}`)}>
+                      <DateLeaf d={i.expiresOn!} />
+                      <span className="grow"><span className="row-title">{i.name}</span><span className="row-sub">{i.pending ? 'Renewal waiting for approval' : on ? `Booked ${fmt(on.startsOn)}` : office(i) ? 'The office arranges this' : 'You send this'}</span></span>
+                      <ItemChip i={i} /><Chev />
+                    </button></li>
+                  );
+                })}
+                {running.length > 5 && <li><button className="list-row more" onClick={() => navigate('/binder?show=due')}><span className="grow">Show all {running.length}</span></button></li>}
+              </ul>
+            </section>
+          )}
+          {officeMissing > 0 && (
+            <button className="card row-card" data-testid="office-missing" onClick={() => navigate('/binder?show=missing')}>
+              <Tile i="file" tone="grey" /><span className="grow"><span className="row-title">{n(officeMissing, 'missing item')} for the office to file</span></span><Chev />
+            </button>
+          )}
+          {sent.length > 0 && (
+            <section className="group" data-testid="sent-summary">
+              <div className="group-head"><h2>Sent for approval</h2><button className="btn link" onClick={() => navigate('/sent')}>See all</button></div>
+              {checking.length > 0 && <ul className="list">{checking.map((e) => <li key={e.key}><SentRow e={e} /></li>)}</ul>}
+            </section>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

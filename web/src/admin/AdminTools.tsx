@@ -1,8 +1,9 @@
-// The Admin tools page: each group is a list of tools with a one-line status on the right. Tools that need
-// an admin get an orange or red dot and are also listed first, under "Needs attention", with what to do.
+// The Admin tools page: what needs an admin first, with why, then the tools in groups with a one-line status on the
+// right. Related tools are tabs of one another (AdminTrail in adminKit.tsx).
 import { api } from '../api';
 import { navigate } from '../router';
 import { useLoad } from '../ui';
+import { Ico } from './adminKit';
 
 export interface Tool { path: string; label: string; group?: string }
 type Tone = 'ok' | 'warn' | 'bad' | null;
@@ -12,6 +13,9 @@ interface Status { text: string; tone: Tone; notes?: string[] }
 const ICONS: Record<string, string> = {
   '/users': 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M22 19v-1a4 4 0 0 0-3-3.9M16 3.1a3.5 3.5 0 0 1 0 6.8',
   '/who-can': 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16',
+  '/access-levels': 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4',
+  '/reminders': 'M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4',
+  '/departments': 'M3 21h18M5 21V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v16M14 9h4a1 1 0 0 1 1 1v11M8 8h3M8 12h3M8 16h3',
   '/tags': 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01',
   '/binder-layout': 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z',
   '/training-setup': 'M12 3v12M7 10l5 5 5-5M4 21h16',
@@ -29,16 +33,9 @@ const ICONS: Record<string, string> = {
   '/updates': 'M12 3v12M7 10l5 5 5-5M4 19h16',
 };
 
-function Icon({ path }: { path: string }) {
-  const d = ICONS[path];
-  return (
-    <span className="tool-icon" aria-hidden="true">
-      {d ? <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg> : '•'}
-    </span>
-  );
-}
-
-const TONE_LABEL: Record<string, string> = { warn: 'Needs a look', bad: 'Needs attention' };
+const Icon = ({ path }: { path: string }) => (
+  <span className="pic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[path] ?? 'M12 12h.01'} /></svg></span>
+);
 
 export function AdminTools({ tools, groups }: { tools: Tool[]; groups: readonly string[] }) {
   const st = useLoad(() => api.get<Record<string, Status>>('/admin-tools/status'));
@@ -48,49 +45,47 @@ export function AdminTools({ tools, groups }: { tools: Tool[]; groups: readonly 
     .sort((a, b) => (status[a.path].tone === 'bad' ? 0 : 1) - (status[b.path].tone === 'bad' ? 0 : 1));
 
   return (
-    <div className="col" style={{ gap: 20 }}>
+    <>
       <h1>Admin tools</h1>
       {st.error && <div className="flash err">Couldn't load the status of each tool: {st.error}</div>}
       {attention.length > 0 && (
-        <section className="card tool-list attention" aria-label="Needs attention">
+        <section className="card adm-card" aria-label="Needs attention">
           <h2>Needs attention</h2>
-          {attention.map((t) => {
-            const s = status[t.path];
-            return (
-              <button key={t.path} className="tool-row" onClick={() => navigate(t.path)}>
-                <span className={`dot ${s.tone}`} aria-hidden="true" />
-                <span className="tool-main"><b>{t.label}</b>
-                  {(s.notes?.length ? s.notes : [s.text]).map((n) => <span key={n} className="small">{n}</span>)}
-                </span>
-                <span className="chev" aria-hidden="true">›</span>
-              </button>
-            );
-          })}
-        </section>
-      )}
-      {groups.map((g) => {
-        // A tool listed under Needs attention is not listed again in its group (said once).
-        const list = tools.filter((t) => t.group === g && !attention.includes(t));
-        return list.length > 0 && (
-          <section key={g} className="card tool-list" aria-label={g}>
-            <h2>{g}</h2>
-            {list.map((t) => {
+          <div className="adm-todo">
+            {attention.map((t) => {
               const s = status[t.path];
               return (
-                <button key={t.path} className="tool-row" onClick={() => navigate(t.path)}>
-                  <Icon path={t.path} />
-                  <span className="tool-main"><b>{t.label}</b></span>
-                  <span className={`tool-status${s?.tone ? ` ${s.tone}` : ''}`}>
-                    {s?.tone && s.tone !== 'ok' && <span className={`dot ${s.tone}`} role="img" aria-label={TONE_LABEL[s.tone]} />}
-                    {s ? s.text : st.data ? '' : '…'}
-                  </span>
-                  <span className="chev" aria-hidden="true">›</span>
+                <button key={t.path} onClick={() => navigate(t.path)}>
+                  <span className={`dot ${s.tone}`} aria-hidden="true" />
+                  <span><b>{t.label}</b>{(s.notes?.length ? s.notes : [s.text]).map((n) => <span key={n} className="why">{n.replace(/\.$/, '')}</span>)}</span>
+                  <span className="adm-go"><Ico d="right" size={16} /></span>
                 </button>
               );
             })}
-          </section>
-        );
-      })}
-    </div>
+          </div>
+        </section>
+      )}
+      <div className="adm-groups">
+        {groups.map((g) => {
+          // A tool listed under Needs attention is not listed again in its group (said once).
+          const list = tools.filter((t) => t.group === g && !attention.includes(t));
+          return list.length > 0 && (
+            <section key={g} className="card adm-card" aria-label={g}>
+              <h2>{g}</h2>
+              {list.map((t) => {
+                const s = status[t.path];
+                return (
+                  <button key={t.path} className="adm-tool" onClick={() => navigate(t.path)}>
+                    <Icon path={t.path} /><b>{t.label}</b>
+                    <span className={`state${s?.tone ? ` ${s.tone}` : ''}`}>{s?.text}</span>
+                    <span className="adm-go"><Ico d="right" size={16} /></span>
+                  </button>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }

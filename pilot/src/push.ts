@@ -80,10 +80,10 @@ export async function disablePush(): Promise<PushState> {
 }
 
 export const PUSH_TEXT: Record<PushState, string> = {
-  on: 'On for this phone',
-  off: 'Off for this phone.',
-  blocked: 'Blocked in phone settings',
-  'needs-install': 'On iPhone, first add this app to your Home Screen (Share, then "Add to Home Screen"), open it from there, then turn notifications on.',
-  unsupported: 'This browser cannot show notifications. Use Chrome on Android, or Safari on iPhone after adding the app to your Home Screen.',
-  'not-configured': 'Phone notifications are not set up on the server yet. You will still see reminders here and by email.',
+  on: 'On',
+  off: 'Off',
+  blocked: 'Blocked in your phone settings',
+  'needs-install': 'On an iPhone these work only from the home screen icon. Tap Share, then Add to Home Screen.',
+  unsupported: 'Not available in this browser. Use Chrome on Android, or Safari on an iPhone.',
+  'not-configured': 'Not set up yet. Reminders still come here and by email.',
 };

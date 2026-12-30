@@ -1,5 +1,6 @@
 // Thin client for the binder API. Every state-changing call sends the X-PB-Request header the server's
 // CSRF check requires; cookies carry the session (HttpOnly, never readable here).
+import { busy } from './touch';
 export class ApiError extends Error {
   constructor(public status: number, message: string, public issues?: { path: string; message: string }[]) { super(message); }
 }
@@ -32,7 +33,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   let res: Response;
   try {
-    res = await fetchRetrying(`/api${url}`, init);
+    res = await busy(() => fetchRetrying(`/api${url}`, init));
   } catch {
     throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach the server. Try again in a moment.');
   }
@@ -63,10 +64,10 @@ export const api = {
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
 export interface Me {
   /** `role` is the highest access they hold, `roles` all of it, `fleets` the aircraft they are a training captain on. */
-  id: number; name: string; email: string; role: Role; roles: Role[]; fleets: string[]; pilotId: number | null; twoStep: boolean; unread: number;
+  id: number; name: string; email: string; role: Role; roles: Role[]; fleets: string[]; pilotId: number | null; twoStep: boolean; unread: number; tourSeen?: boolean;
   /** What the screens offer this person (set on Access levels); the server checks each again. */
-  can: { onboard: boolean; approveProfile: boolean; approveOwnEntries: boolean; bookTraining?: boolean };
-  settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; currencyOnly?: boolean };
+  can: { onboard: boolean; approveProfile: boolean; approveOwnEntries: boolean; bookTraining?: boolean; rotations?: boolean };
+  settings: { idleMinutes: number; pilotsCanSeeDocs: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; currencyOnly?: boolean; staffPortalUrl?: string };
   storage: 'local' | 'sharepoint';
 }
 export type Status = 'expired' | 'due30' | 'due60' | 'due90' | 'current' | 'on_file' | 'confirm' | 'missing' | 'pending' | 'na';

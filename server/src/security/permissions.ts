@@ -42,7 +42,8 @@ export type Action =
   | 'reading.manage' | 'reading.view'
   // Training calendar (lib/calendar.ts): see the calendar, and book or change training on it.
   | 'calendar.view' | 'calendar.edit'
-  // Rotations (lib/rotations.ts): the pilots' schedule and the flights booked for it. Office only.
+  // Rotations (lib/rotations.ts): the pilots' schedule and the flights booked for it. Admins, and the chief pilot
+  // unless Access levels says no. Pilots only read the published schedule (GET /my/schedule).
   | 'rotations.manage';
 
 export interface Ctx { pilotId?: number; itemId?: number; record?: { entered_by: number; pilot_id: number }; }
@@ -120,6 +121,7 @@ export function makePolicy(db: DB) {
         case 'auditpack.export': return on('auditPacks');
         case 'pilot.editProfile': return false;
         case 'calendar.edit': return level('chief_pilot', 'calendar') === 'all';
+        case 'rotations.manage': return on('rotations');
       }
       return !ADMIN_ONLY.includes(action); // sees every binder, medicals included
     }

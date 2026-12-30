@@ -1,22 +1,28 @@
-import { StrictMode, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Sent } from './api';
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
 import { navigate, usePath } from './router';
 import { Loading, errText, BrandLockup } from './ui';
 import { syncPush } from './push';
+import { Icon, type IconName } from './icons';
 import { StatusScreen } from './screens/Status';
+import { BinderScreen } from './screens/Binder';
 import { ItemScreen } from './screens/Item';
 import { ScanScreen } from './screens/Scan';
 import { AlertsScreen } from './screens/Alerts';
 import { ProfileScreen } from './screens/Profile';
 import { SignScreen } from './screens/Sign';
-import { SentDetail, SentScreen } from './screens/Sent';
+import { SentDetail, SentScreen, needsYou } from './screens/Sent';
 import { ReadingScreen, type MyReading } from './screens/Reading';
 import type { Booked } from './screens/Booked';
+import { ScheduleScreen, type MySchedule } from './screens/Schedule';
 import { Reader } from '../../web/src/reading/Reader';
 import { DocViewerHost } from '../../web/src/DocViewer';
+import { TourHost } from '../../web/src/tour/Tour';
+import '../../web/src/theme.css';
 import './styles.css';
+import { startTouches } from '../../web/src/touch';
 
 function App() {
   const path = usePath();
@@ -29,6 +35,7 @@ function App() {
   const [toSign, setToSign] = useState<FormToSign[]>([]);
   const [reading, setReading] = useState<MyReading | null>(null); // Required reading: to read and sign, manuals
   const [booked, setBooked] = useState<Booked[]>([]); // Training calendar: what they are booked on
+  const [sched, setSched] = useState<MySchedule | null>(null); // Rotations: the published schedule
   const [hasDraft, setHasDraft] = useState(false);
   // When there is no signal: the last dates this phone saw, and when.
   const [offlineSince, setOfflineSince] = useState<string | null>(null);
@@ -44,6 +51,7 @@ function App() {
       api.get<{ toSign: FormToSign[] }>('/forms/inbox').then((r) => setToSign(r.toSign), () => {});
       api.get<MyReading>('/my/reading').then(setReading, () => {});
       api.get<{ events: Booked[] }>('/my/calendar').then((r) => setBooked(r.events), () => {});
+      api.get<MySchedule>('/my/schedule').then(setSched, () => {});
       loadDraft(m.id).then((d) => setHasDraft(!!d));
       void syncPush(); // keeps reminders reaching this phone (push.ts)
     } catch (e) {
@@ -83,16 +91,16 @@ function App() {
     return <div className="boot"><BrandLockup className="boot-logo" />{error ? <Loading error={error} onRetry={() => void load()} /> : <Loading />}</div>;
   }
 
-  const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/my-reading') || path.startsWith('/read/') ? 'reading' : path.startsWith('/me') ? 'me' : 'status';
+  const tab = path.startsWith('/scan') ? 'scan' : path.startsWith('/alerts') ? 'alerts' : path.startsWith('/my-reading') || path.startsWith('/read/') ? 'reading' : path.startsWith('/me') || path.startsWith('/schedule') ? 'me' : path.startsWith('/binder') || path.startsWith('/item/') ? 'binder' : 'status';
   const readMatch = path.match(/^\/read\/(\d+)/);
   const itemMatch = path.match(/^\/item\/(\d+)/);
   const signMatch = path.match(/^\/sign\/(\d+)/);
   const sentMatch = path.match(/^\/sent(?:\/([rc]\d+))?\/?$/);
   const scanItem = new URLSearchParams(location.search).get('item');
-  const statusScreen = (selected?: number) => <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} hasDraft={hasDraft} offlineSince={offlineSince} selected={selected} />;
   let screen;
   if (readMatch) screen = <><ReadingScreen reading={reading} /><Reader api={api} revisionId={Number(readMatch[1])} onClose={() => { navigate('/my-reading', { replace: true }); void load(); }} onOpen={(r) => navigate(`/read/${r}`, { replace: true })} onSigned={() => void load()} key={readMatch[1]} /></>;
   else if (tab === 'reading') screen = <ReadingScreen reading={reading} />;
+  else if (path.startsWith('/schedule')) screen = <ScheduleScreen />;
   else if (signMatch) screen = <SignScreen id={Number(signMatch[1])} onDone={() => void load()} />;
   else if (sentMatch && split) {
     // Wide screens: everything sent on the left, the chosen one's result on the right.
@@ -100,55 +108,50 @@ function App() {
     screen = (
       <div className="split">
         <div className="split-list"><SentScreen sent={sent} selected={id ?? undefined} /></div>
-        <div className="split-detail">{id ? <SentDetail sent={sent} binder={binder} id={id} embedded onChange={() => setSentSeen((n) => n + 1)} /> : <div className="split-empty">Choose one to see its result.</div>}</div>
+        <div className="split-detail">{id ? <SentDetail sent={sent} binder={binder} id={id} embedded onChange={() => setSentSeen((n) => n + 1)} /> : <div className="split-empty">Choose one from the list</div>}</div>
       </div>
     );
   } else if (sentMatch) screen = sentMatch[1] ? <SentDetail sent={sent} binder={binder} id={sentMatch[1]} /> : <SentScreen sent={sent} />;
-  else if (split && (tab === 'status' || itemMatch)) {
-    // Tablet landscape: the list stays on the left, the chosen item opens on the right.
+  else if (split && tab === 'binder') {
+    // Wide screens: the binder stays on the left, the chosen item opens on the right.
     const id = itemMatch ? Number(itemMatch[1]) : null;
     screen = (
       <div className="split">
-        <div className="split-list">{statusScreen(id ?? undefined)}</div>
-        <div className="split-detail">{id ? <ItemScreen binder={binder} itemId={id} sent={sent ?? []} embedded /> : <div className="split-empty" />}</div>
+        <div className="split-list"><BinderScreen binder={binder} selected={id ?? undefined} /></div>
+        <div className="split-detail" key={id}>{id ? <ItemScreen binder={binder} itemId={id} sent={sent ?? []} booked={booked} embedded /> : <div className="split-empty">Choose an item</div>}</div>
       </div>
     );
-  } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} sent={sent ?? []} />;
+  } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} sent={sent ?? []} booked={booked} />;
+  else if (tab === 'binder') screen = <BinderScreen binder={binder} />;
   else if (tab === 'scan') screen = <ScanScreen binder={binder} userId={me.id} itemId={scanItem ? Number(scanItem) : null} onSent={() => void load()} />;
   else if (tab === 'alerts') screen = <AlertsScreen onRead={() => void load()} />;
-  else if (tab === 'me') screen = <ProfileScreen me={me} onSignOut={signOut} />;
-  else screen = statusScreen();
+  else if (tab === 'me') screen = <ProfileScreen me={me} onSignOut={signOut} schedule={!!sched?.groups.length} />;
+  else screen = <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} hasDraft={hasDraft} offlineSince={offlineSince} />;
 
   return (
     <div className="app">
       <nav className="tabs" aria-label="Main">
         <img className="rail-logo" src="/pilot/missinippi-mark-128.png" alt="" /><b className="rail-ptr" aria-hidden="true">PTR</b>
-        <Tab on={tab === 'status'} to="/" icon="status" label="Status" />
+        <Tab on={tab === 'status'} to="/" icon="status" label="Status" badge={(reading?.toSign.length ?? 0) + toSign.length + (sent ?? []).filter((e) => needsYou(e)).length} />
+        <Tab on={tab === 'binder'} to="/binder" icon="binder" label="Binder" />
         <Tab on={tab === 'scan'} to="/scan" icon="scan" label="Scan" />
-        <Tab on={tab === 'reading'} to="/my-reading" icon="reading" label="Library" badge={reading?.toSign.length} />
         <Tab on={tab === 'alerts'} to="/alerts" icon="alerts" label="Reminders" badge={me.unread} />
-        <Tab on={tab === 'me'} to="/me" icon="me" label="My info" />
+        <Tab on={tab === 'me' || tab === 'reading'} to="/me" icon="me" label="My info" />
       </nav>
       <main>{screen}</main>
+      {me.pilotId !== -1 && <TourHost role="pilot" seen={!!me.tourSeen} onSeen={tourSeen} home={goHome} />}
     </div>
   );
 }
 
-/** Tab icons drawn as lines in the tab's own colour. Text symbols (◉ ⎙ 🔔 ☺) came out as mismatched colour emoji on
- * an iPhone, the ☺ as a face. */
-const TAB_ICONS: Record<'status' | 'scan' | 'reading' | 'alerts' | 'me', ReactNode> = {
-  reading: <><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v14a1.6 1.6 0 0 0-1.6-1.6H5.5A1.5 1.5 0 0 1 4 16.9z" /><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v14a1.6 1.6 0 0 1 1.6-1.6h4.9a1.5 1.5 0 0 0 1.5-1.5z" /></>,
-  status: <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.8" /></>,
-  scan: <><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /><path d="M8.5 9h7M8.5 12h7M8.5 15h4.5" /></>,
-  alerts: <><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" /><path d="M10 20.5a2.2 2.2 0 0 0 4 0" /></>,
-  me: <><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20c.9-3.7 3.9-5.8 7.5-5.8s6.6 2.1 7.5 5.8" /></>,
-};
+const goHome = () => navigate('/');
+const tourSeen = () => { void api.post('/me/tour-seen').catch(() => { /* it plays once more next time: harmless */ }); };
 
-function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: keyof typeof TAB_ICONS; label: string; badge?: number }) {
+function Tab({ on, to, icon, label, badge }: { on: boolean; to: string; icon: IconName; label: string; badge?: number }) {
   return (
-    <a href={`/pilot${to === '/' ? '/' : to}`} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
+    <a href={`/pilot${to === '/' ? '/' : to}`} data-tour={icon} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
       onClick={(e) => { e.preventDefault(); navigate(to); }}>
-      <span className="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={on ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>{badge ? <i className="tab-badge">{badge > 9 ? '9+' : badge}</i> : null}</span>
+      <span className="tab-icon" aria-hidden="true"><Icon i={icon} w={on ? 2.1 : 1.7} />{badge ? <i className="tab-badge">{badge > 9 ? '9+' : badge}</i> : null}</span>
       <span>{label}</span>
     </a>
   );
@@ -187,6 +190,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     .then(() => navigator.serviceWorker.ready)
     .then((reg) => {
       const files = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src], link[rel=stylesheet], link[rel=modulepreload]')].map((e) => ('src' in e ? e.src : e.href));
+      for (const e of performance.getEntriesByType('resource')) if (e.name.endsWith('.woff2')) files.push(e.name); // the typeface, for no signal
       reg.active?.postMessage({ cache: files });
     })
     .catch(() => { /* the app still works without it */ });
@@ -215,4 +219,5 @@ window.addEventListener('resize', fitScreen);
 // innerHeight is stale straight after turning the phone: measure again once it has settled.
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
+startTouches();
 createRoot(document.getElementById('root')!).render(<StrictMode><App /><DocViewerHost /></StrictMode>);

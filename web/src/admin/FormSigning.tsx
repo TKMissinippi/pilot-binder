@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
+import { fmt, fmtShort, fmtTime, HowWorkedOut, Loading, Modal, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, FormField } from '../types';
-import { FieldInput, SignaturePad, dateField, resultField, type SignatureHandle } from './CheckForm';
+import { Done, Facts, FormIcon, StartForm, Steps } from './formParts';
+import { FieldInput, SignaturePad, Signer, dateField, resultField, type SignatureHandle } from './CheckForm';
 import { formResult, hasOwnResult } from '../../../server/src/lib/formRules';
-import { answerPatch } from './FormPage';
+import { GradeButton, answerPatch } from './FormPage';
 
 interface Row { id: number; template: string; version: number; pilot: string; pilotId: number; step: number; stepName: string; steps: number; sentBack: string | null; startedAt: string; outside?: boolean }
 interface Sub {
@@ -22,40 +23,42 @@ interface Sub {
 
 export function FormSigning({ me, path }: { me: Me; path: string }) {
   const m = path.match(/^\/signing\/(\d+)/);
-  return m ? <SignStep me={me} id={Number(m[1])} /> : <Inbox />;
+  return m ? <SignStep me={me} id={Number(m[1])} /> : <Inbox me={me} />;
 }
 
-function Inbox() {
+function Inbox({ me }: { me: Me }) {
   const q = useLoad(() => api.get<{ toSign: Row[]; waiting: Row[] }>('/forms/inbox'));
-  if (!q.data) return <Loading error={q.error} />;
+  const [starting, setStarting] = useState(false);
   const table = (rows: Row[], label: string, open: boolean) => (
-    <table className="list" aria-label={label}>
-      <thead><tr><th>Form</th><th>Pilot</th><th>Step</th><th>Started</th></tr></thead>
+    <table className="list cf-table" aria-label={label}>
+      <thead><tr><th>Form</th><th>Signatures</th><th>Started</th>{open && <th className="end"><span className="sr">Open</span></th>}</tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id} className={open ? 'click' : undefined} onClick={open ? () => navigate(`/signing/${r.id}`) : undefined}>
-          <td>{open ? <a href={`/signing/${r.id}`} onClick={(e) => { e.preventDefault(); navigate(`/signing/${r.id}`); }}><b>{r.template}</b></a> : <b>{r.template}</b>}<div className="tiny muted">version {r.version}</div></td>
-          <td>{r.pilot}</td>
-          <td>{r.step + 1} of {r.steps}: {r.stepName}{r.outside && <div className="tiny muted">An outside person signs: invite them, or have them sign here in person.</div>}{r.sentBack && <div className="tiny" style={{ color: 'var(--bad)' }}>Sent back. {r.sentBack}</div>}</td>
-          <td className="small">{fmtTime(r.startedAt)}</td>
+          <td className="cf-what">{open ? <a href={`/signing/${r.id}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(`/signing/${r.id}`); }}>{r.template}</a> : <b>{r.template}</b>}<span>{r.pilot}</span></td>
+          <td><span className="cf-dots" aria-hidden="true">{Array.from({ length: r.steps }, (_, i) => <i key={i} className={i < r.step ? 'done' : i === r.step ? 'now' : ''} />)}</span>
+            {r.stepName} <span className="muted small">{r.step + 1} of {r.steps}</span>
+            {r.outside && <div className="small muted">Signed by someone without a login</div>}
+            {r.sentBack && <div className="small cf-bad">Sent back. {r.sentBack}</div>}</td>
+          <td className="small">{fmtShort(r.startedAt)}</td>
+          {open && <td className="end"><span className="chev" aria-hidden="true">›</span></td>}
         </tr>
       ))}</tbody>
     </table>
   );
   return (
-    <>
-      <h1>Forms to sign</h1>
-      <section className="card col">
-        <h2>Waiting for you ({q.data.toSign.length})</h2>
-        {q.data.toSign.length ? table(q.data.toSign, 'Waiting for you', true) : <p className="small muted">Nothing to sign</p>}
-      </section>
-      {q.data.waiting.length > 0 && (
-        <section className="card col">
-          <h2>Waiting for someone else ({q.data.waiting.length})</h2>
-          <p className="small muted" style={{ margin: 0 }}>Forms you started or signed, waiting at a later step.</p>
-          {table(q.data.waiting, 'Waiting for someone else', false)}
+    <div className="cf col">
+      <div className="cf-head"><h1>Forms to sign</h1><button className="btn primary" onClick={() => setStarting(true)}>Start a check form</button></div>
+      {!q.data ? <Loading error={q.error} /> : <>
+        <section className="card">
+          {q.data.toSign.length ? table(q.data.toSign, 'Waiting for you', true) : <div className="cf-empty"><FormIcon pdf /><b>Nothing to sign</b></div>}
         </section>
-      )}
-    </>
+        {q.data.waiting.length > 0 && <section className="card">
+          <h2>With someone else</h2>
+          {table(q.data.waiting, 'Waiting for someone else', false)}
+        </section>}
+      </>}
+      {starting && <StartForm me={me} onClose={() => setStarting(false)} />}
+    </div>
   );
 }
 
@@ -73,6 +76,8 @@ function SignStep({ me, id }: { me: Me; id: number }) {
   const signer = useRef<SignatureHandle>(null);
   const candidate = useRef<SignatureHandle>(null);
   const { busy, err, run } = useAction();
+  const problemAt = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (err || sigErr) problemAt.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [err, sigErr]);
   useEffect(() => { if (s.data) setData({ ...s.data.data, ...s.data.prefill }); }, [s.data]);
   const sub = s.data;
   const fields = sub?.template.fields ?? [];
@@ -100,8 +105,8 @@ function SignStep({ me, id }: { me: Me; id: number }) {
     const sig = signer.current?.data();
     if (outsideHere && out.name.trim().length < 2) { setSigErr('Type the name of the person signing.'); return; }
     const cand = candidate.current?.data() ?? null;
-    if (!sig) { setSigErr(outsideHere ? `${out.name.trim()} signs in the signature box first.` : 'Sign in your signature box first.'); return; }
-    if (candidateBox?.required && !cand) { setSigErr(`This step needs ${sub!.pilot}'s signature too.`); return; }
+    if (!sig) { setSigErr(outsideHere ? `${out.name.trim()} has not signed yet` : 'You have not signed yet'); return; }
+    if (candidateBox?.required && !cand) { setSigErr(`${sub!.pilot} has not signed yet`); return; }
     setSigErr(null);
     const mine = Object.fromEntries(fields.filter((f) => (f.step ?? 0) === step && f.type !== 'signature').map((f) => [f.key, data[f.key]]));
     const r = await run(() => api.post<{ final: boolean; waitingFor: string | null; recordId: number | null; expiresOn: string | null; approved?: boolean }>(`/forms/submissions/${id}/sign`, { step, data: mine, signature: sig, candidateSignature: cand, ...(outsideHere ? { outsider: { name: out.name.trim(), email: out.email.trim() } } : {}) }));
@@ -111,7 +116,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
     else setDone('Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
   async function sendBack() {
-    if (!back?.trim()) { setSigErr('Say why it is being sent back.'); return; }
+    if (!back?.trim()) return;
     const r = await run(() => api.post<{ waitingFor: string }>(`/forms/submissions/${id}/send-back`, { reason: back }));
     if (r) setDone(`Sent back to ${r.waitingFor}, with your reason.`);
   }
@@ -122,114 +127,96 @@ function SignStep({ me, id }: { me: Me; id: number }) {
     if (r) { setInvited(r); s.reload(); }
   }
 
-  if (done) return <section className="card col"><div className="flash ok">{done}</div><div className="row"><button className="btn primary" onClick={() => navigate('/signing')}>Back to forms to sign</button><button className="btn" onClick={() => navigate(`/pilots/${sub.pilotId}`)}>Open {sub.pilot}'s binder</button></div></section>;
+  if (done) return <div className="cf"><Done text={done}><button className="btn primary" onClick={() => navigate('/signing')}>Back to forms to sign</button><button className="btn" onClick={() => navigate(`/pilots/${sub.pilotId}`)}>Open {sub.pilot}'s binder</button></Done></div>;
+  const canSign = step != null && (sub.canSign || outsideHere);
+  const go = last ? 'Sign and file' : step != null ? `Sign and send to ${sub.steps[step + 1].name}` : '';
   return (
-    <>
-      <button className="btn link" onClick={() => navigate('/signing')}>‹ Forms to sign</button>
-      <h1>{sub.template.name}: {sub.pilot}</h1>
-      {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
-      {sub.sentBack && step != null && <div className="flash warn" role="status">Sent back to this step. {sub.sentBack}</div>}
-      <section className="card col">
-        <ol className="row" aria-label="Sign-off steps" style={{ gap: 18, listStyle: 'none', padding: 0, margin: 0, flexWrap: 'wrap' }}>
+    <div className="cf col">
+      <button className="btn link cf-back" onClick={() => navigate('/signing')}>‹ Forms to sign</button>
+      <div className="cf-head"><h1>{sub.template.name}: {sub.pilot}</h1></div>
+      {sub.sentBack && step != null && <div className="flash warn" role="status">Sent back. {sub.sentBack}</div>}
+      <div className="cf-grid">
+        <section className="card col cf-setup"><Steps steps={sub.steps.map((x) => x.name)} now={step} you={sub.canSign} signed={sub.signatures.filter((x) => !x.candidate)} /></section>
+
+        <div className="cf-main col">
           {sub.steps.map((x, i) => {
-            const signed = sub.signatures.find((y) => y.step === i && !y.candidate);
-            return <li key={i} className="small" aria-current={i === step ? 'step' : undefined}><b>{i + 1}. {x.name}</b>{' '}
-              {signed ? <span className="muted">signed by {signed.name}, {fmtTime(signed.at)}</span> : i === step ? <span>(now{sub.canSign ? ', you' : ''})</span> : <span className="muted">(to come)</span>}</li>;
+            const list = fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === i);
+            const editable = i === step && canSign;
+            if (!list.length || (i > (step ?? sub.steps.length) && !editable)) return null;
+            return (
+              <section key={i} className="card" role="group" aria-label={`Step ${i + 1}: ${x.name}`}>
+                <div className="cf-list-bar"><h2>{x.name}</h2>
+                  {editable && <GradeButton fields={fields} step={i} grades={g.data!.grades} data={{ ...all, ...data }} onPatch={(p) => setData((d) => ({ ...d, ...p }))} />}</div>
+                <div className={`cf-list${editable ? '' : ' read'}`}>
+                  {list.map((f) => <FieldInput key={f.key} f={f} grades={g.data!.grades} value={editable ? data[f.key] : all[f.key]} readOnly={!editable} onChange={(v) => setData({ ...data, ...answerPatch(fields, f.key, v) })} />)}
+                </div>
+              </section>
+            );
           })}
-        </ol>
-        {sub.template.fromPdf && <div className="small muted">Answers are printed onto the original form (version {sub.template.version}) when the last step is signed.</div>}
-        {sub.steps.map((x, i) => {
-          const list = fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === i);
-          if (!list.length) return null;
-          const editable = i === step && (sub.canSign || outsideHere);
-          return (
-            <fieldset key={i} className="col" style={{ gap: 8, border: 0, padding: 0, margin: 0 }} aria-label={`Step ${i + 1}: ${x.name}`}>
-              <legend className="small"><b>Step {i + 1}: {x.name}</b> {!editable && <span className="muted">{i < (step ?? sub.steps.length) ? '(signed, locked)' : '(to come)'}</span>}</legend>
-              {list.map((f) => <FieldInput key={f.key} f={f} grades={g.data!.grades} value={editable ? data[f.key] : all[f.key]} readOnly={!editable} onChange={(v) => setData({ ...data, ...answerPatch(fields, f.key, v) })} />)}
-            </fieldset>
-          );
-        })}
-        {last && (
-          <div className="card" style={{ padding: 14, background: '#F8F9FB' }} role="region" aria-label="What gets filed">
-            <b className="small">What gets filed when {sub.outside ? 'they sign' : 'you sign'}</b>
-            <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>Pilot: {sub.pilot}</li>
-              <li>Date of the check: {date ? fmt(date) : <i>not filled in yet</i>}{df && <> (from “{df.label}”)</>}</li>
-              <li>Result: {res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf ? <> (from “{rf.label}”)</> : own && <> (from the form's own boxes)</>}</li>
-              {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
-              {res === 'fail' && <li>Not passed · expiry stays</li>}
-              {res === 'pass' && sub.steps.length > 1 && (sub.outside
-                ? <li>An outside signature does not approve the record: it waits in the approval queue for a second person.</li>
-                : <li>Your signature also approves the record.</li>)}
-            </ul>
-            {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
-          </div>
-        )}
-        {step != null && sub.outside && sub.canBringOutsider && !inPerson && (
-          <div className="col" style={{ gap: 10 }} role="region" aria-label="Outside signer">
-            <div className="small">Step {step + 1} ({sub.steps[step].name}) is signed by someone without a login. Email them a one-time link, or have them sign here in person.</div>
-            {sub.invite && <div className="flash ok" role="status"><span>Invitation for {sub.invite.name} ({sub.invite.email}), sent {fmtTime(sub.invite.sentAt)}; the link works until {fmtTime(sub.invite.expiresAt)}. {sub.invite.codeSentAt ? `They opened it and asked for their code (${fmtTime(sub.invite.codeSentAt)}).` : 'They have not opened it yet.'} Sending a new one cancels this link.</span></div>}
-            {invited && !invited.emailed && invited.link && (
-              <div className="flash warn" role="status"><div className="col grow" style={{ gap: 6 }}>
-                <span>{invited.why}. Pass this link on yourself; it works once, for this form only, and the six-digit code still goes to their email.</span>
-                <div className="row" style={{ gap: 8 }}><input readOnly value={invited.link} aria-label="Signing link" style={{ flex: 1 }} onFocus={(e) => e.target.select()} /><button className="btn small" onClick={() => navigator.clipboard?.writeText(invited.link!)}>Copy</button></div>
-              </div></div>
-            )}
-            {invited?.emailed && <div className="flash ok" role="status">Emailed. They get a code at the same address when they open the link.</div>}
-            <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <label className="field"><span>Their name</span><input value={out.name} maxLength={120} onChange={(e) => setOut({ ...out, name: e.target.value })} placeholder="e.g. J. Inspector" /></label>
-              <label className="field grow"><span>Their email</span><input type="email" value={out.email} maxLength={200} onChange={(e) => setOut({ ...out, email: e.target.value })} placeholder="name@example.com" /></label>
-              {sub.emailWorks && <button className="btn primary" disabled={busy} onClick={invite}>{sub.invite ? 'Send a new link' : 'Email a signing link'}</button>}
-              <button className="btn" disabled={busy} onClick={() => { setSigErr(null); setInPerson(true); }}>They sign here in person</button>
-            </div>
-            {!sub.emailWorks && <div className="small muted">Email is not set up, so they can only sign here in person.</div>}
-          </div>
-        )}
-        {step != null && outsideHere ? (
-          <>
-            <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <label className="field"><span>Name of the person signing</span><input value={out.name} maxLength={120} onChange={(e) => setOut({ ...out, name: e.target.value })} /></label>
-              <label className="field grow"><span>Their email (optional, for the record)</span><input type="email" value={out.email} maxLength={200} onChange={(e) => setOut({ ...out, email: e.target.value })} /></label>
-            </div>
-            <div className="col" style={{ gap: 6 }}><span className="small"><b>{sub.steps[step].name}: {out.name.trim() || 'the outside person'}</b> <span className="muted">(signing in person; you are recorded as the witness)</span></span><SignaturePad ref={signer} label="Outside person's signature" /></div>
-            <div className="row" style={{ gap: 8 }}>
-              <button className="btn primary" disabled={busy} onClick={sign}>{busy ? 'Signing…' : last ? 'Sign and file' : `Sign and send to ${sub.steps[step + 1].name}`}</button>
-              <button className="btn link" onClick={() => setInPerson(false)}>Cancel</button>
-            </div>
-          </>
-        ) : step != null && sub.canSign ? (
-          <>
-            <div className={candidateBox ? 'split' : 'sign-one'}>
-              <div className="col" style={{ gap: 6 }}><span className="small"><b>{sub.steps[step].name}: {me.name}</b></span><SignaturePad ref={signer} label="Your signature" /></div>
-              {candidateBox && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {sub.pilot}</b> {candidateBox.required ? '(required on this step)' : '(optional)'}</span><SignaturePad ref={candidate} label="Candidate signature" /></div>}
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-              <button className="btn primary" disabled={busy} onClick={sign}>{busy ? 'Signing…' : last ? 'Sign and file' : `Sign and send to ${sub.steps[step + 1].name}`}</button>
-              {sub.canSendBack && back == null && <button className="btn" disabled={busy} onClick={() => setBack('')}>Send back to {sub.steps[step - 1].name}</button>}
-            </div>
-            {back != null && (
-              <div className="col" style={{ gap: 6 }}>
-                <label className="field"><span>Why it is being sent back</span><textarea value={back} maxLength={500} onChange={(e) => setBack(e.target.value)} placeholder="e.g. The aircraft registration is wrong" /></label>
-                <div className="row" style={{ gap: 8 }}><button className="btn danger" disabled={busy} onClick={sendBack}>Send back</button><button className="btn link" onClick={() => setBack(null)}>Cancel</button></div>
+
+          {step != null && sub.outside && sub.canBringOutsider && !inPerson && (
+            <section className="card col" role="region" aria-label="Outside signer">
+              <h2>{sub.steps[step].name}</h2>
+              {sub.invite && <div className="flash ok" role="status"><span>Sent to {sub.invite.name} ({sub.invite.email}) {fmtTime(sub.invite.sentAt)}. {sub.invite.codeSentAt ? `Opened ${fmtTime(sub.invite.codeSentAt)}.` : 'Not opened yet.'} The link works until {fmtTime(sub.invite.expiresAt)}.</span></div>}
+              {invited && !invited.emailed && invited.link && (
+                <div className="flash warn" role="status"><div className="col grow" style={{ gap: 6 }}>
+                  <span>{invited.why}. Send them this link yourself. It works once, and their code still goes to their email.</span>
+                  <div className="row" style={{ gap: 8 }}><input readOnly value={invited.link} aria-label="Signing link" className="cf-search grow" onFocus={(e) => e.target.select()} /><button className="btn small" onClick={() => navigator.clipboard?.writeText(invited.link!)}>Copy</button></div>
+                </div></div>
+              )}
+              {invited?.emailed && <div className="flash ok" role="status">Emailed.</div>}
+              {sub.emailWorks && <div className="cf-two">
+                <label className="field"><span>Name</span><input value={out.name} maxLength={120} onChange={(e) => setOut({ ...out, name: e.target.value })} /></label>
+                <label className="field"><span>Email</span><input type="email" value={out.email} maxLength={200} onChange={(e) => setOut({ ...out, email: e.target.value })} /></label>
+              </div>}
+              {sigErr && <div className="flash err" role="alert">{sigErr}</div>}
+              <div className="row">
+                {sub.emailWorks && <button className="btn primary" disabled={busy} onClick={invite}>{sub.invite ? 'Send a new link' : 'Email a signing link'}</button>}
+                <button className={`btn${sub.emailWorks ? '' : ' primary'}`} disabled={busy} onClick={() => { setSigErr(null); setInPerson(true); }}>Sign in person</button>
               </div>
-            )}
-          </>
-        ) : step != null && sub.outside && sub.canBringOutsider ? null : step != null ? <div className="small muted">{sub.why}</div> : <div className="small muted">This form is complete.</div>}
-        {step != null && !sub.canSign && sub.canSendBack && !outsideHere && (back == null
-          ? <div><button className="btn" disabled={busy} onClick={() => setBack('')}>Send back to {sub.steps[step - 1].name}</button></div>
-          : <div className="col" style={{ gap: 6 }}>
-            <label className="field"><span>Why it is being sent back</span><textarea value={back} maxLength={500} onChange={(e) => setBack(e.target.value)} placeholder="e.g. The aircraft registration is wrong" /></label>
-            <div className="row" style={{ gap: 8 }}><button className="btn danger" disabled={busy} onClick={sendBack}>Send back</button><button className="btn link" onClick={() => setBack(null)}>Cancel</button></div>
-          </div>)}
-      </section>
-      {sub.history.some((h) => h.withdrawn_at) && (
-        <section className="card col">
-          <h2>History</h2>
-          <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-            {sub.history.map((h, i) => <li key={i}>Step {h.step + 1}{h.candidate ? ' (pilot, in person)' : ''}: {h.name} signed {fmtTime(h.signed_at)}{h.withdrawn_at && <>; sent back by {h.withdrawn_by} {fmtTime(h.withdrawn_at)}: {h.withdrawn_reason}</>}</li>)}
-          </ul>
+            </section>
+          )}
+
+          {canSign && step != null && <section className={`card cf-sigs${candidateBox && !outsideHere ? ' two' : ''}`} aria-label="Signatures">
+            {outsideHere ? <>
+              <div className="cf-two">
+                <label className="field"><span>Name of the person signing</span><input value={out.name} maxLength={120} onChange={(e) => setOut({ ...out, name: e.target.value })} /></label>
+                <label className="field"><span>Email, optional</span><input type="email" value={out.email} maxLength={200} onChange={(e) => setOut({ ...out, email: e.target.value })} /></label>
+              </div>
+              <div className="cf-sig"><Signer role={`${sub.steps[step].name}, witnessed by ${me.name}`} name={out.name.trim() || 'Name not filled in'} /><SignaturePad ref={signer} label="Outside person's signature" /></div>
+            </> : <>
+              <div className="cf-sig"><Signer role={sub.steps[step].name} name={me.name} /><SignaturePad ref={signer} label="Your signature" /></div>
+              {candidateBox && <div className="cf-sig"><Signer role={candidateBox.required ? 'Pilot' : 'Pilot, optional'} name={sub.pilot} /><SignaturePad ref={candidate} label="Candidate signature" /></div>}
+            </>}
+          </section>}
+
+          {sub.history.some((h) => h.withdrawn_at) && <section className="card"><h2>History</h2>
+            <ul className="cf-history">{sub.history.map((h, i) => <li key={i}><b>{h.name}</b> signed {sub.steps[h.step]?.name}{h.candidate ? ', as the pilot' : ''}<time>{fmtTime(h.signed_at)}</time>
+              {h.withdrawn_at && <div className="cf-bad">Sent back by {h.withdrawn_by}: {h.withdrawn_reason}<time>{fmtTime(h.withdrawn_at)}</time></div>}</li>)}</ul>
+          </section>}
+        </div>
+
+        <section className="card col cf-finish" aria-label="What gets filed">
+          {last && <Facts rows={[
+            ['Check date', date ? fmt(date) : null],
+            ['Result', res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : null],
+            res === 'pass' && calc && ['New expiry', <b>{calc.expiresOn ? fmt(calc.expiresOn) : 'None'}</b>],
+            res === 'fail' && ['New expiry', 'No change'],
+            res === 'pass' && sub.steps.length > 1 && ['Approval', sub.outside ? 'Goes to the approval queue' : 'Approved when you sign'],
+          ]} />}
+          {last && res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
+          {(err || (sigErr && canSign)) && back == null && <div className="flash err" role="alert" ref={problemAt}>{err ?? sigErr}</div>}
+          {canSign ? <button className="btn primary cf-go" disabled={busy} onClick={sign}>{busy ? 'Signing…' : go}</button>
+            : step == null ? <b>Complete</b> : !(sub.outside && sub.canBringOutsider) ? <div className="small muted">{sub.why}</div> : null}
+          {outsideHere && <button className="btn" onClick={() => setInPerson(false)}>Cancel</button>}
+          {step != null && sub.canSendBack && !outsideHere && <button className="btn" disabled={busy} onClick={() => { setSigErr(null); setBack(''); }}>Send back to {sub.steps[step - 1].name}</button>}
         </section>
-      )}
-    </>
+      </div>
+      {back != null && step != null && <Modal title={`Send back to ${sub.steps[step - 1].name}`} onClose={() => setBack(null)}>
+        <label className="field"><span>What needs fixing</span><textarea autoFocus value={back} maxLength={500} onChange={(e) => setBack(e.target.value)} /></label>
+        {err && <div className="flash err" role="alert">{err}</div>}
+        <div className="row cf-end"><button className="btn" onClick={() => setBack(null)}>Cancel</button><button className="btn danger" disabled={busy || !back.trim()} onClick={sendBack}>Send back</button></div>
+      </Modal>}
+    </div>
   );
 }

@@ -20,6 +20,8 @@ const real = (db.prepare("SELECT COUNT(*) n FROM pilots").get() as { n: number }
 if (real && !process.argv.includes('--force')) { console.error('There are already pilots in this database. Use --force only on a throwaway copy.'); process.exit(1); }
 const r = await seedDemo(db, cfg.masterKey);
 addSampleCalendar(db); // a few training bookings on the calendar
+// The demo people have been around: the tour does not jump in front of them (people added later are new and get it).
+db.prepare('UPDATE users SET tour_seen_at = ? WHERE tour_seen_at IS NULL').run(new Date().toISOString());
 if (!process.argv.includes('--no-documents')) {
   const docs = makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store: makeStore(cfg) });
   const d = await addSampleDocuments({ db, key: cfg.masterKey, docs });
@@ -28,6 +30,6 @@ if (!process.argv.includes('--no-documents')) {
   if (rd.documents) console.log(`${rd.documents} sample Required reading documents added.`);
   console.log(`${d.documents} sample documents added (marked SAMPLE). The server reads their text in the background after it starts.`);
 }
-console.log(`Demo data ready: ${r.pilots} pilots. Sign in as admin@demo.local, chief@demo.local, tc.be20@demo.local, auditor@demo.local or pilot1..9@demo.local with password ${r.password}`);
+console.log(`Demo data ready: ${r.pilots} staff. Sign in as admin@demo.local, chief@demo.local, tc.be20@demo.local, auditor@demo.local or pilot1..13@demo.local with password ${r.password}`);
 console.log('Two-step sign-in for staff is OFF in this demo. Turn it on in Admin settings before any real use.');
 db.close();

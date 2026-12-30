@@ -64,10 +64,10 @@ test('create tags, combine them, a pilot with the parts gets the position and it
 
 test('a pilot flying different seats on different aircraft gets positions set directly, not a mix', async () => {
   const { api } = await (async () => ({ api: await (await import('../lib')).signIn(ADMIN) }))();
-  const devon = (await api.get<any[]>('/pilots')).find((p) => p.name === 'Devon McKay');
-  const b = await api.get(`/pilots/${devon.id}`);
-  const positions = b.tags.filter((t: any) => t.kind === 'combined').map((t: any) => t.name).sort();
-  expect(positions).toEqual(['C550 Garmin F/O', 'C550 Proline Captain']);
-  expect(positions).not.toContain('C550 Garmin Captain');
-  expect(positions).not.toContain('C550 Proline F/O');
+  const riley = (await api.get<any[]>('/pilots')).find((p) => p.name === 'Riley Desjarlais');
+  const b = await api.get(`/pilots/${riley.id}`);
+  const positions = b.tags.filter((t: any) => t.kind === 'combined' && t.category === 'Position').map((t: any) => t.name).sort();
+  expect(positions).toEqual(['BE20 F/O', 'C208B Captain']);
+  expect(positions).not.toContain('BE20 Captain');
+  expect(positions).not.toContain('C208B F/O');
 });

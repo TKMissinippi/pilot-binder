@@ -3,6 +3,11 @@ import { openMemoryDb } from '../src/db/db.js';
 import { seedDefaults } from '../src/bootstrap.js';
 import { loadTagGraph, effectiveTags, tagsForPositions, positionsOf, tagSources } from '../src/lib/tags.js';
 import { testApp } from './helpers/app.js';
+import { applySync, requiredItemIds, waitingItems } from '../src/lib/assignment.js';
+import { binderFor } from '../src/lib/binder.js';
+import { pilotEffectiveTags } from '../src/lib/tags.js';
+
+const effectiveNames = (t: { db: any }, pid: number) => names(t.db, pilotEffectiveTags(t.db, pid));
 
 const setup = () => { const db = openMemoryDb(); seedDefaults(db); const id = (n: string) => (db.prepare('SELECT id FROM tags WHERE name = ?').get(n) as { id: number }).id; return { db, id }; };
 const names = (db: any, ids: Iterable<number>) => [...ids].map((i) => (db.prepare('SELECT name FROM tags WHERE id = ?').get(i) as any).name).sort();
@@ -71,16 +76,16 @@ describe('Medevac on any aircraft, and a tag that changes nothing says why', () 
     const t = await testApp();
     t.addUser('admin@x.ca', 'admin');
     const a = await t.login('admin@x.ca');
-    const resp = t.addItem('Respirator', { section: '03', any: ['BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O'], all: ['Medevac'] });
-    t.addItem('C550 Right Seat Conversion', { section: '21', any: ['C550 Garmin Captain', 'C550 Proline Captain'], all: ['Right seat'] });
-    const jet = t.addPilot('Casey Jet', ['C550 Proline F/O']);
+    const resp = t.addItem('Respirator', { section: '03', any: ['BE20 Captain', 'BE20 F/O', 'C550 Captain', 'C550 F/O', 'C208B Captain', 'C208B F/O'], all: ['Medevac'] });
+    t.addItem('C550 Right Seat Conversion', { section: '21', any: ['C550 Captain'], all: ['Right seat'] });
+    const jet = t.addPilot('Casey Jet', ['C550 F/O']);
     const given = (pid: number) => (t.db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?').all(pid) as { tag_id: number }[]).map((r) => r.tag_id);
 
     const put = await a.put(`/api/pilots/${jet.pid}/tags`, { tagIds: [...given(jet.pid), t.tagId('Medevac'), t.tagId('Right seat')] });
     expect(put.status).toBe(200);
     expect(put.body.changes).toEqual([{ itemId: resp, itemName: 'Respirator', change: 'assigned' }]);
     expect(put.body.autoSync).toBe(true);
-    expect(put.body.waiting).toEqual([{ itemId: expect.any(Number), itemName: 'C550 Right Seat Conversion', needs: 'C550 Garmin Captain or C550 Proline Captain' }]);
+    expect(put.body.waiting).toEqual([{ itemId: expect.any(Number), itemName: 'C550 Right Seat Conversion', needs: 'C550 Captain' }]);
     const w = await a.post(`/api/pilots/${jet.pid}/tags/waiting`, { tagIds: given(jet.pid) });
     expect(w.body.map((x: any) => x.itemName)).toEqual(['C550 Right Seat Conversion']);
     const binder = (await a.get(`/api/pilots/${jet.pid}`)).body;
@@ -88,3 +93,28 @@ describe('Medevac on any aircraft, and a tag that changes nothing says why', () 
     await t.close();
   });
 });
+
+describe('pilots not rated on an aircraft yet', () => {
+  it('still need every pilot item, and nothing for one aircraft; Medevac items wait on being a pilot', async () => {
+    const t = await testApp();
+    const ALL = ['BE20 Captain', 'BE20 F/O', 'C550 Captain', 'C550 F/O', 'C208B Captain', 'C208B F/O'];
+    const crm = t.addItem('CRM certificate', { section: '23', any: ALL });
+    t.addItem('BE20 PPC', { section: '15', any: ['BE20 Captain', 'BE20 F/O'] });
+    const med = t.addItem('Respirator', { section: '03', any: ALL, all: ['Medevac'] });
+    const fresh = t.addPilot('New Hire', ['Pilot']);
+    expect([...requiredItemIds(t.db, fresh.pid)]).toEqual([crm]);
+    applySync(t.db, fresh.pid, 'test');
+    const binder = binderFor(t.db, fresh.pid);
+    expect(binder.map((i) => i.name)).toEqual(['CRM certificate']);
+    expect(binder[0].why).toBe('Required because of Pilot');
+    // A ramp attendant with Medevac, not a pilot: the medevac item waits on being a pilot, said in one word.
+    const ramp = t.addPilot('Ramp Only', ['Ramp Attendant', 'Medevac']);
+    expect(requiredItemIds(t.db, ramp.pid).size).toBe(0);
+    expect(waitingItems(t.db, ramp.pid)).toEqual([{ itemId: med, itemName: 'Respirator', needs: 'Pilot' }]);
+    // A pilot who also works the ramp holds the combined job.
+    const both = t.addPilot('Both Jobs', ['BE20 F/O', 'Ramp Attendant']);
+    expect(effectiveNames(t, both.pid)).toEqual(expect.arrayContaining(['Pilot', 'Ramp Attendant', 'Pilot + Ramp Attendant']));
+    await t.close();
+  });
+});
+

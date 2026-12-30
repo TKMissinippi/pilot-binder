@@ -8,6 +8,7 @@
 // reach real records or accounts. Opt-in exceptions: PB_BETA_ALLOW_M365 (a Microsoft 365 test setup) and
 // PB_BETA_ALLOW_EMAIL (real invite emails for people onboarded with a real address; demo addresses stay in the outbox).
 import crypto from 'node:crypto';
+import { seedStaff } from '../lib/departments.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -26,7 +27,7 @@ export const BETA_LOGINS = [
   { email: 'chief@demo.local', role: 'Chief Pilot', what: 'all pilots, approvals, dashboard, audit packs' },
   { email: 'tc.be20@demo.local', role: 'Training Captain (BE20)', what: 'training records for BE20 pilots only, no medical or identity documents' },
   { email: 'auditor@demo.local', role: 'Auditor', what: 'read-only view for an inspection' },
-  { email: 'pilot1@demo.local', role: 'Pilot (pilot1 to pilot9)', what: 'the phone and iPad app: own expiry dates, sending documents, notifications' },
+  { email: 'pilot1@demo.local', role: 'Pilot (pilot1 to pilot9; pilot10 to pilot13 are other Flight Operations staff)', what: 'the phone and iPad app: own expiry dates, sending documents, notifications' },
 ];
 
 const GATE_COOKIE = (secure: boolean) => (secure ? '__Host-pb_beta' : 'pb_beta');
@@ -98,6 +99,7 @@ function emptyDir(dir: string) {
 
 async function seed(ctx: AppContext) {
   seedDefaults(ctx.db);
+  seedStaff(ctx.db); // jobs and departments come from migrations, which a reset wipes
   await seedDemo(ctx.db, ctx.key);
   await addSampleDocuments(ctx);
   await addSampleReading(ctx.db, ctx.key);
@@ -241,8 +243,8 @@ const HELP = `
   <ol>
     <li><b>Dashboard</b> (admin or chief): who is current, what expires in the next 30 days up to a year, and what is overdue.</li>
     <li><b>A pilot's binder</b>: open a pilot, see the 25 PTR sections, each item's status, how its expiry was worked out, and the sample documents.</li>
-    <li><b>Phone app</b>: on your phone or iPad, open this same link and sign in as <b>pilot1@demo.local</b>. The pilot sees only their expiry dates. Send a document with the scanner, then approve it as the admin under <b>Approval queue</b>.</li>
-    <li><b>Approval queue</b>: a few uploads are already waiting. Approve one, reject the other with a reason, and see the pilot's dates change.</li>
+    <li><b>Phone app</b>: on your phone or iPad, open this same link and sign in as <b>pilot1@demo.local</b>. The pilot sees only their expiry dates. Send a document with the scanner, then approve it as the admin under <b>Approvals</b>.</li>
+    <li><b>Approvals</b>: a few uploads are already waiting. Approve one, reject the other with a reason, and see the pilot's dates change.</li>
     <li><b>Tags and training sync</b>: under <b>Admin tools</b>, <b>Tags and positions</b>, give a pilot a new position (for example C208B Captain) and watch the training items they need appear in their binder.</li>
     <li><b>Reminders</b>: preview who would be reminded about what, and when, then press <b>Send today's reminders now</b>. The beta doesn't send real email: each email is kept in the <b>Email log</b> on that page so you can read it, and in-app reminders reach the pilots' phones.</li>
     <li><b>Crew currency and audit pack</b>: export an audit pack for a pilot as an inspector would ask for it.</li>

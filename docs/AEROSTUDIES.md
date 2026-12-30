@@ -10,7 +10,9 @@ Built on **AeroStudies API v4** (https://api.aerostudies.com/documentation, choo
 (Justin) confirmed v4 is the version integrators use and that the Training calls, not Express, are the ones for a
 company's ordinary courses.
 
-Admin page: **AeroStudies training** (`/integrations`), admins only.
+Admin page: **AeroStudies training** (`/integrations`), admins only. Its sections are Overview, Courses, People,
+Accounts and documents, Certificates (what came in and what became of it) and Settings (automation, connection and
+Technical details; `/integrations/automatic` and `/integrations/connection` still open it).
 
 ## Addresses
 
@@ -82,7 +84,7 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   matches the published course of the same name, or if there is none, its other versions (year, length and
   "(Eff. ...)" ignored). Newly published versions of linked courses are suggested for the same items. Nothing is
   linked until an admin accepts, and the workbook isn't stored.
-- **Finished training:** every 2 minutes (`PB_AEROSTUDIES_SYNC_MINUTES`), on **Sync now**, and at once when
+- **Finished training:** every 2 minutes (`PB_AEROSTUDIES_SYNC_MINUTES`), on **Check now**, and at once when
   AeroStudies calls back, the server reads the matched people's training assigned in the last year
   (`/training/progress/users`, 50 people and 100 rows at a time). A finished row carries its certificate link;
   otherwise `/training/generateCertificate` makes one. Only the certificate is filed: the exam report
@@ -97,9 +99,13 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
   files them straight in as approved instead. A course already in the binder from AeroStudies for the same pilot,
   item and day is not filed again. If the certificate can't be fetched, it is tried again on each sync and, after 5
   tries, the record is filed without it and its note says so. Every filing is in the audit log (`aerostudies.filed`).
-- **No flood of old certificates:** a course finished more than 30 days before AeroStudies was first connected is
-  listed but left out ("Finished more than 30 days before AeroStudies was connected"). An admin can **Put back** any
-  of them. Approving again later does not move that line.
+- **Older certificates (Transport Canada wants both dates):** a course finished more than 30 days before AeroStudies
+  was first connected is filed like any other if it still counts. If it has expired by the binder's own rule, or
+  something newer for the item is on file or came from AeroStudies, it goes straight into the item's history
+  (never the approval queue, never the current record), with the day it was done and the day it ran out. Its expiry
+  counts from the record before it in time. A course AeroStudies no longer lists still shows on the course list
+  ("no longer published") so it can be matched and its certificates filed. Approving again later does not move the
+  30-day line.
 - **Tokens left:** the page shows AeroStudies' token inventory (`/tokens/inventory`), read after an assignment and
   otherwise every half hour. The binder never requests tokens.
 - **Callbacks (instant):** AeroStudies POSTs `{ Action: { type, method }, Data }` to the callback address when
@@ -142,9 +148,10 @@ Note: `ascent.aerostudies.com/oauth/authorize` answers 502 (Cloudflare bad gatew
 
 Admin page: **Online courses** (`/courses`, main menu, admins only).
 
-- **Who has a course** lists every open enrolment (and those finished in the last 30 days). The four number boxes
-  (late, due in the next 14 days, to do in all, finished) are the filters. Each row starts with how long is left
-  ("6 days late", "5 days left"), then pilot, course, the item it renews and progress. The menu shows how many are late.
+- **Assigned** lists every open enrolment under Late, Due within 14 days, Due later and No deadline, with progress and
+  a **Remind** button. Pressing a row opens the course: deadline, reminders and Withdraw. The menu shows how many are late.
+- **Finished** lists the last 30 days and where each certificate is (waiting for approval, or in the binder), then
+  what could not be filed and what was withdrawn.
 - **Assign a course**: pick an item that has a course plan, tick pilots, set the deadline and reminders. Each pilot
   is enrolled exactly as Start the course would enrol them (`enrol`, so the first or the next course by the plan, one
   assignment per pilot, a course already open is reused). The deadline is each pilot's own expiry date (30 days from
@@ -157,9 +164,9 @@ Admin page: **Online courses** (`/courses`, main menu, admins only).
   at once, then 14, 7 and 1 days before the deadline, and once late every 3 days; the chief pilots are told once
   when it goes late. Each is a notice in the app (pushed to the phone) and an e-mail, with its own key so it goes
   once. A reminder whose day was missed (server off) goes on the next day. All of it is per enrolment and can be
-  changed with **Change**, which also moves the deadline or withdraws the course. **Remind now** sends one more.
-- **Courses you can assign**: every active item that has a course plan, in order, how many pilots need it and how
-  many are doing it now. Items with no course are counted in one line that leads to AeroStudies training > Courses.
+  changed by opening the row, which also moves the deadline or withdraws the course. **Remind** sends one more.
+- **Courses**: every active item that has a course plan, in order, how many pilots need it and how many have it now.
+  **Edit course setup** opens AeroStudies training > Courses.
 - The pilot app shows open courses first on Status ("Courses to do"), the deadline on the item, and an "Online
   course" tag on items that have a course.
 - **Assign the next course automatically** uses the same path: the deadline is the item's expiry date, with the
@@ -170,9 +177,9 @@ Code: `assignments.ts` (`overview`, `candidates`, `assignMany`, `assignmentList`
 `updateAssignment`), columns `lms_enrolments.due_on` / `remind_days` / `late_every` / `by_office` /
 `reminders_sent` / `reminded_at`, `web/src/admin/Courses.tsx`. Tests: `server/test/courseassign.test.ts`.
 
-## Sync with AeroStudies: accounts and licence dates (12 December 2026)
+## Accounts and documents: AeroStudies accounts and licence dates (12 December 2026)
 
-Admin page: AeroStudies training > **Sync with AeroStudies** (`/integrations/step`). Code: `keepInStep.ts` (`preview`, `apply`,
+Admin page: AeroStudies training > **Accounts and documents** (`/integrations/step`). Code: `keepInStep.ts` (`preview`, `apply`,
 `autoKeepInStep`), the `directory` calls in `adapter.ts`, tables `lms_accounts`, `lms_doc_types`, `lms_item_docs`,
 `lms_doc_sent`, `lms_doc_in`, column `lms_connections.keep_in_step`. Tests: `server/test/keepinstep.test.ts`,
 `e2e/tests/40-keep-in-step.spec.ts`.
@@ -307,7 +314,7 @@ The beta is made-up pilots, so use one short course and one person who already h
 4. Match the short course to a training item, and under **People** match your own AeroStudies account to a demo
    pilot (or give a demo pilot your e-mail).
 5. Assign the course to that pilot on **Online courses** (or press **Start the course** as that pilot in the phone app), finish the
-   course in Ascent, then press **Sync now**: the certificate is in the **Approval queue**, marked
+   course in Ascent, then press **Check now**: the certificate is in the **Approvals**, marked
    "from AeroStudies".
 6. When done: **Disconnect AeroStudies**, and in Ascent revoke the client.
 

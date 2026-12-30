@@ -25,7 +25,7 @@ export type RuleSet = typeof RULE_SETS[number];
  *  off: a day free from duty (protected days off, vacation, unavailable). other: its own thing, and not a day off.
  *  rules: for a duty code, the fatigue rules its rotations fall under. */
 export const CodeSchema = z.object({
-  code: z.string().trim().min(1).max(12),
+  code: z.string().trim().min(1, 'Every code needs a name.').max(12, 'A code can be 12 letters at most.'),
   label: z.string().trim().max(60).default(''),
   kind: z.enum(['duty', 'extends', 'off', 'other']),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().default(null),
@@ -51,13 +51,25 @@ export const RotationSettingsSchema = z.object({
    *  app, the chosen days before it is needed. people: who hears; null is every admin (they book the flights). */
   reminders: z.object({
     on: z.boolean().default(true),
-    days: z.array(z.number().int().min(0).max(60)).max(8).default([14, 7, 3, 1]).transform((d) => [...new Set(d)].sort((a, b) => b - a)),
+    days: z.array(z.number().int().min(0).max(60)).max(10).default([14, 7, 3, 1]).transform((d) => [...new Set(d)].sort((a, b) => b - a)),
     people: z.array(z.number().int().positive()).max(50).nullable().default(null),
   }).default({ on: true, days: [14, 7, 3, 1], people: null }),
   /** 2: training codes (TRN, PPC, GS) are done in Winnipeg, so they join a rotation and need a flight in.
    *  3: days off are their own kind, the legend's colour-only entries have codes, duty codes have a rule set. */
+  /** Who sees each group of the published schedule in the PTR app (Taiyo, 16 Dec: "the schedule depending on the
+   *  tag the employee has"). Keyed by the group's name in lower case; tag ids (jobs, aircraft, positions). A group
+   *  with no tags here is seen by everyone, as before; people on a group always see it. */
+  groupTags: z.record(z.string().max(120), z.array(z.number().int().positive()).max(40)).default({}),
   v: z.number().int().default(1),
 });
+
+/** Whether someone sees a group of the published schedule: they are on it, it is aimed at nobody in particular, or
+ *  they hold one of the tags it is aimed at. */
+export function seesGroup(s: Pick<RotationSettings, 'groupTags'>, group: string, onIt: boolean, tags: Set<number>): boolean {
+  if (onIt) return true;
+  const want = s.groupTags[group.trim().toLowerCase()] ?? [];
+  return want.length === 0 || want.some((t) => tags.has(t));
+}
 export type RotationSettings = z.infer<typeof RotationSettingsSchema>;
 
 // The legend of the December 2026 schedule. Three of its entries are a cell colour with no code in the spreadsheet
@@ -118,6 +130,16 @@ export function saveRotationSettings(db: DB, s: RotationSettings) {
   next.codes = withRules(next.codes.filter((c) => { const k = c.code.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }));
   db.prepare("INSERT INTO settings (key, value) VALUES ('rotations', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(next));
   return next;
+}
+
+/** Codes given another name in Settings: the days on the schedule, and in drafts, follow. */
+export function renameCodes(db: DB, renames: { from: string; to: string }[]) {
+  for (const table of ['roster_days', 'roster_draft_days']) {
+    const set = db.prepare(`UPDATE ${table} SET code = ? WHERE code = ? COLLATE NOCASE`);
+    // By way of a name nothing else has, so two codes can trade names.
+    renames.forEach((r, i) => set.run(`\u0001${i}`, r.from));
+    renames.forEach((r, i) => set.run(r.to, `\u0001${i}`));
+  }
 }
 
 // ---------- dates ----------

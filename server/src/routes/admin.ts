@@ -16,11 +16,14 @@ import { lostSealRange, signOffLostSeals } from '../security/audit.js';
 import { keyFingerprint } from '../security/crypto.js';
 import { getSettings, updateSettings, SettingsSchema } from '../lib/settings.js';
 import { syncAllPilots, previewSync, itemTagIds } from '../lib/assignment.js';
+import { DepartmentError, addDepartment, addJob, departmentsView, placeJob, removeDepartment, renameDepartment } from '../lib/departments.js';
 import { loadTagGraph, pilotEffectiveTags, effectiveTags, wouldCycle, fleetOfCombined, singlePilotTags, positionsOf } from '../lib/tags.js';
 import { recalcMedicals } from '../lib/records.js';
 import { requirementsView, reviewChanges, saveChanges, RequirementsError } from '../lib/requirements.js';
 import { ruleLabel, loadCatalog, defaultSuppliedBy } from '../lib/binder.js';
 import { reconcile, openStorageIssues } from '../lib/reconcile.js';
+import { copyRecords, lastRecordsCopy } from '../lib/recordsCopy.js';
+import { SharePointStore } from '../storage/sharepoint.js';
 import { previewReminders, previewByPerson, runReminders, emailLog, retryNotSent, buildSummaries } from '../lib/reminders.js';
 import { brandForEmail } from '../lib/branding.js';
 import { emailPreviewHtml } from '../lib/emailLayout.js';
@@ -75,7 +78,7 @@ export async function adminRoutes(app: FastifyInstance) {
    *  (the older single `role` and `fleet` still work and mean exactly that one). */
   function resolveAccess(want: { roles?: Role[]; role?: Role; fleets?: string[]; fleet?: string | null }, now: Access, hasBinder: boolean): Access {
     const asked = want.roles ?? (want.role ? [want.role] : null);
-    if (asked?.includes('pilot') && !hasBinder) throw new HttpError(400, 'Pilots are added from the Library with Onboard staff, so their binder is made at the same time.');
+    if (asked?.includes('pilot') && !hasBinder) throw new HttpError(400, 'Pilots are added from Binders with Onboard staff, so their binder is made at the same time.');
     let roles: Role[] = asked ? [...new Set(asked.filter((r) => r !== 'pilot'))] : now.roles.filter((r) => r !== 'pilot');
     if (roles.includes('auditor') && (roles.length > 1 || hasBinder)) throw new HttpError(400, 'An auditor only reads, for a set time, so auditor access cannot be combined with anything else. Invite them as a separate auditor account.');
     if (!roles.length) {
@@ -145,7 +148,7 @@ export async function adminRoutes(app: FastifyInstance) {
     const ready = kind === 'invite' ? accountReadyEmail(cfg, { name, email, link, pilot: false }) : null;
     if (ready) link = ready.link;
     if (!ctx.mailer.enabled) return { emailed: false, why: 'Email is not set up', link };
-    const subject = kind === 'invite' ? 'Your PTR account' : 'Reset your PTR password';
+    const subject = kind === 'invite' ? 'Your Missinippi Airways Portal account' : 'Reset your portal password';
     const body = ready ? ready.text
       : `Hello ${name},\n\nUse this link within 24 hours to set a new password:\n${link}\n\nIf you did not ask for this, tell your administrator.`;
     try { await ctx.mailer.send(email, subject, body); } catch (e) { return { emailed: false, why: `The email could not be sent (${(e as Error).message})`, link }; }
@@ -255,8 +258,8 @@ export async function adminRoutes(app: FastifyInstance) {
     if (id !== a.id) revokeAllSessions(db, id);
     g.log(req, 'user.email_changed', 'user', id, { changes: changesBetween({ email: u.email }, { email }) });
     if (ctx.mailer.enabled) {
-      const body = `Hello ${u.name},\n\nThe email you sign in to PTR with was changed from ${u.email} to ${email}. Sign in with the new address from now on; your password stays the same.\n\nIf you did not expect this, tell your administrator.`;
-      for (const to of [u.email, email]) await ctx.mailer.send(to, 'Your PTR sign-in email changed', body).catch(() => {});
+      const body = `Hello ${u.name},\n\nThe email you sign in to the portal with was changed from ${u.email} to ${email}. Sign in with the new address from now on; your password stays the same.\n\nIf you did not expect this, tell your administrator.`;
+      for (const to of [u.email, email]) await ctx.mailer.send(to, 'Your portal sign-in email changed', body).catch(() => {});
     }
     return { ok: true, changed: true, signedOut: id !== a.id };
   });
@@ -432,6 +435,52 @@ export async function adminRoutes(app: FastifyInstance) {
     })();
     g.log(req, 'tag.deleted', 'tag', id, { name: t.name, pilots, items, pilotsChanged: changes.size });
     return { ok: true, pilotsChanged: changes.size };
+  });
+
+  // ---------- Departments (lib/departments.ts) ----------
+  // Departments are made of jobs; people follow their jobs. Read by anyone who picks who a document is for.
+  const deptErr = <T>(f: () => T): T => { try { return f(); } catch (e) { if (e instanceof DepartmentError) throw new HttpError(e.status, e.message); throw e; } };
+  const DeptName = z.object({ name: z.string().trim().min(1).max(60) });
+  app.get('/departments', async (req) => { g.allow(req, 'pilots.list'); return departmentsView(db); });
+  app.post('/departments', async (req) => {
+    g.allow(req, 'tags.manage');
+    const b = DeptName.parse(req.body);
+    const id = deptErr(() => addDepartment(db, b.name));
+    g.log(req, 'department.created', 'department', id, { name: b.name });
+    return { id };
+  });
+  app.patch('/departments/:id', async (req) => {
+    g.allow(req, 'tags.manage');
+    const id = idParam(req);
+    const b = DeptName.parse(req.body);
+    const was = (db.prepare('SELECT name FROM departments WHERE id = ?').get(id) as { name: string } | undefined)?.name;
+    deptErr(() => renameDepartment(db, id, b.name));
+    g.log(req, 'department.renamed', 'department', id, { from: was, name: b.name });
+    return { ok: true };
+  });
+  app.delete('/departments/:id', async (req) => {
+    g.allow(req, 'tags.manage');
+    const id = idParam(req);
+    const d = deptErr(() => removeDepartment(db, id));
+    g.log(req, 'department.deleted', 'department', id, { name: d.name });
+    return { ok: true };
+  });
+  /** Moves a job to a department, or to none. */
+  app.put('/departments/jobs/:id', async (req) => {
+    g.allow(req, 'tags.manage');
+    const id = idParam(req);
+    const b = z.object({ departmentId: z.number().int().positive().nullable() }).parse(req.body);
+    const r = deptErr(() => placeJob(db, id, b.departmentId));
+    g.log(req, 'department.job_moved', 'tag', id, r);
+    return { ok: true };
+  });
+  /** A new job, placed in a department. */
+  app.post('/departments/jobs', async (req) => {
+    g.allow(req, 'tags.manage');
+    const b = DeptName.extend({ departmentId: z.number().int().positive().nullable() }).parse(req.body);
+    const id = deptErr(() => db.transaction(() => addJob(db, b.name, b.departmentId))());
+    g.log(req, 'department.job_added', 'tag', id, { name: b.name, department: (db.prepare('SELECT name FROM departments WHERE id = ?').get(b.departmentId) as { name: string } | undefined)?.name ?? null });
+    return { id };
   });
 
   // ---------- What each tag requires (lib/requirements.ts) ----------
@@ -910,7 +959,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const last = db.prepare("SELECT value FROM settings WHERE key = 'reconcile.last'").get() as { value: string } | undefined;
     const text = db.prepare('SELECT state, COUNT(*) n FROM document_text GROUP BY state').all() as { state: string; n: number }[];
     const textFailed = db.prepare("SELECT t.document_id AS id, d.filename, t.last_error, t.updated_at FROM document_text t JOIN documents d ON d.id = t.document_id WHERE t.state = 'failed' ORDER BY t.document_id DESC LIMIT 20").all();
-    return { kind: cfg.storage.kind, check: await ctx.docs.store.check(), counts, stuck: ctx.docs.stuck(), lastReconcile: last ? JSON.parse(last.value) : null, issues: openStorageIssues(db),
+    const store = ctx.docs.store as { sharing?: () => Promise<{ who: string[]; wide: string[] } | null> };
+    const sharing = cfg.storage.kind === 'sharepoint' && store.sharing ? await store.sharing().catch(() => null) : null;
+    return { kind: cfg.storage.kind, check: await ctx.docs.store.check(), counts, sharing, recordsCopy: cfg.recordsFolder ? { folder: cfg.recordsFolder, last: lastRecordsCopy(db) } : null, stuck: ctx.docs.stuck(), lastReconcile: last ? JSON.parse(last.value) : null, issues: openStorageIssues(db),
       text: { on: !!ctx.text, counts: Object.fromEntries(text.map((r) => [r.state, r.n])), failed: textFailed } };
   });
   app.post('/storage/reconcile', { config: { rateLimit: { max: 3, timeWindow: '10 minutes' } } }, async (req) => {
@@ -918,6 +969,14 @@ export async function adminRoutes(app: FastifyInstance) {
     await ctx.docs.flushPending();
     const r = await reconcile(db, ctx.docs, ctx.key);
     g.log(req, 'storage.reconcile_run', 'storage', undefined, r);
+    return r;
+  });
+  // The readable records copy in SharePoint, now rather than tonight.
+  app.post('/storage/records-copy', { config: { rateLimit: { max: 3, timeWindow: '10 minutes' } } }, async (req, reply) => {
+    g.allow(req, 'settings.manage');
+    if (!cfg.recordsFolder || cfg.storage.kind !== 'sharepoint') return reply.code(400).send({ error: 'The records copy needs SharePoint storage (PB_STORAGE=sharepoint).' });
+    const r = await copyRecords(db, new SharePointStore({ ...cfg.storage, rootFolder: cfg.recordsFolder, encryptFiles: false }), { tz: cfg.timezone });
+    g.log(req, 'storage.records_copied', 'storage', undefined, { ok: r.ok, files: r.files.length, error: r.error });
     return r;
   });
   // Read failed documents again (for example after an update to the reader).

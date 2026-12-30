@@ -9,7 +9,7 @@ interface Item { id: string; name: string; parent: string; folder: boolean; data
 export async function startFakeGraph() {
   const items = new Map<string, Item>();
   const sessions = new Map<string, { path: string; chunks: Buffer[]; total: number; replaceId?: string }>();
-  const state = { tokenRequests: 0, failNext429: 0, down: false, lastTokenBody: '' as string, requests: [] as string[], mail: [] as { from: string; message: any }[], mailboxes: new Set(['binder@contoso.ca']), mailDenied: false, rejectNextMailToken: false, deleted: [] as string[] };
+  const state = { tokenRequests: 0, failNext429: 0, down: false, lastTokenBody: '' as string, requests: [] as string[], mail: [] as { from: string; message: any }[], mailboxes: new Set(['binder@contoso.ca']), mailDenied: false, rejectNextMailToken: false, deleted: [] as string[], permissions: null as null | number | any[] };
   const root: Item = { id: 'root', name: 'root', parent: '', folder: true, versions: 1 };
   items.set('root', root);
 
@@ -77,8 +77,16 @@ export async function startFakeGraph() {
     if (p === '/v1.0/drives/drive1/root/delta') {
       return json(200, { value: [...items.values()].filter((i) => i.id !== 'root').map(view) });
     }
+    if ((m = p.match(/^\/v1\.0\/drives\/drive1\/(?:root:\/(.+):|root)\/permissions$/)) && req.method === 'GET') {
+      // state.permissions: a list to answer with, or an HTTP status (403 when the app may not see the sharing).
+      if (typeof state.permissions === 'number') return json(state.permissions, { error: { code: 'accessDenied', message: 'denied' } });
+      if (m[1] && !byPath(m[1])) return json(404, { error: { code: 'itemNotFound', message: 'not found' } });
+      return json(200, { value: state.permissions ?? [] });
+    }
     if ((m = p.match(/^\/v1\.0\/drives\/drive1\/root:\/(.+):\/content$/)) && req.method === 'PUT') {
-      if (byPath(m[1])) return json(409, { error: { code: 'nameAlreadyExists', message: 'exists' } });
+      const there = byPath(m[1]);
+      if (there && url.searchParams.get('@microsoft.graph.conflictBehavior') === 'replace') { there.data = body; there.versions++; return json(200, view(there)); }
+      if (there) return json(409, { error: { code: 'nameAlreadyExists', message: 'exists' } });
       const segs = m[1].split('/');
       const parent = ensureFolders(segs.slice(0, -1));
       const it: Item = { id: crypto.randomUUID(), name: segs.at(-1)!, parent: parent.id, folder: false, data: body, versions: 1 };

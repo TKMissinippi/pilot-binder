@@ -199,7 +199,7 @@ describe('Training Master import', () => {
     expect(get('G1 Critical Incident Reporting').personal).toBe(false);
     // MED: every medevac pilot, whatever aircraft (the BE20-only MED columns are not read as a fleet limit).
     expect(get('G1 Critical Incident Reporting')).toMatchObject({ all: ['Medevac'] });
-    expect(get('G1 Critical Incident Reporting').any).toHaveLength(8);
+    expect(get('G1 Critical Incident Reporting').any).toHaveLength(6);
     expect(get('CPR / First Aid')).toMatchObject({ rule: 'recurrent', months: 36, strict: false });
   });
 });

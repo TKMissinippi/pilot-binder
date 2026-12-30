@@ -5,7 +5,8 @@ at `/pilot/`, so it shares the admin app's sign-in (Microsoft 365 / Entra ID wit
 
 | Screen | What it does | API |
 |---|---|---|
-| Status | Expiry dates soonest first, colour + symbol + word, what was sent and whether it was accepted (with the reason) | `GET /api/my/binder`, `GET /api/my/submissions` |
+| Status | How the pilot stands, one To do list (sent back, courses, reading, forms, documents to send), booked training, what expires in 90 days, what was sent | `GET /api/my/binder`, `GET /api/my/submissions` |
+| Binder | Every item by section, with a search and filters; on an iPad on its side the chosen item opens beside it | `GET /api/my/binder` |
 | Scan | Camera (or photos / a PDF), automatic page edges, drag corners, turn, "Document" clean look, several pages into one PDF, sent to the approval queue | `POST /api/my/preview`, `POST /api/my/submit` |
 | Reminders | In-app reminders, phone notifications on/off and test | `GET /api/my/notifications`, `/api/my/push*`, `POST /api/my/notifications/read-all` |
 | My info | Personal details; date of birth and licence type go to admin approval | `GET/PATCH /api/my/profile` |

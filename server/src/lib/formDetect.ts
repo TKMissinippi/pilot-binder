@@ -13,7 +13,7 @@
 //
 // Nothing is saved here: the suggestions go back to the editor, and only those the admin keeps become fields
 // (drawn boxes, printed into on the original page when the form is filled; see lib/formPdf.ts).
-import { eachPdfPage, ocrImages, apply, type Word, type Line, type PageImage } from './doctext.js';
+import { eachPdfPage, ocrImages, apply, glyphOffsets, type Word, type Line, type PageImage } from './doctext.js';
 import { guessBind, keyOf, signerOf } from './formPdf.js';
 import type { FieldDef } from './forms.js';
 import { ridgeLines, gridCells, combsOf, squaresOf, skewOf, turn, levels, type Box, type HL, type VL, type PxLine } from './formGrid.js';
@@ -243,7 +243,8 @@ function scanLines(im: PageImage, pageW: number, look: Look): { lines: Line[]; c
 }
 
 // ---------- From lines and words to answer boxes ----------
-const TICK_CHARS = /[☐□❑❒⬜◻▢]/u;
+// (And the squares of the Wingdings font, which a PDF made from Word often keeps as private characters: o, q, r, ¨, ý, þ.)
+const TICK_CHARS = /[☐□❑❒⬜◻▢\uF06F\uF071\uF072\uF0A8\uF0FD\uF0FE]/u;
 const TICK_WORDS = /^(pass(ed)?|fail(ed)?|sat|unsat|s|u|yes|no|y|n|n\/?a|ok|done|c|nc|✓|✔|x|completed?)$/i;
 const area = (b: Box) => b.w * b.h;
 function overlap(a: Box, b: Box) {
@@ -265,7 +266,10 @@ const inside = (w: Word, b: Box, pad = 1) => { const c = { x: w.x + w.w / 2, y: 
 const isScrap = (ws: Word[]) => { const t = ws.map((w) => w.t).join(''); return ws.every((w) => w.sure != null) && (t.length <= 4 || (t.length <= 12 && ws.every((w) => w.sure! < 70))); };
 /** Answer boxes on one page, from its level lines, the words on it and the page size. look: what a picture of the
  *  page says about a place (scans only): a shaded cell is a heading band, not a blank. */
-export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: number }, tol = 1, look?: Pick<Look, 'shaded' | 'ink' | 'sides'> & { grain?: number; ticks?: Box[]; combs?: Box[] }): Found[] {
+export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: number }, tol = 1, look?: Pick<Look, 'shaded' | 'ink' | 'sides'> & { grain?: number; ticks?: Box[]; combs?: Box[] }, pictured: Box[] = [], tinted: Box[] = []): Found[] {
+  // Shaded: on a scan, as the picture shows; on a page drawn on a computer, filled in grey or a colour (well inside
+  // its edges: a fill often stops short of the lines round it).
+  const shadedAt = (c: Box) => { if (look) return look.shaded(c); const mid = { x: c.x + c.w * 0.2, y: c.y + c.h * 0.2, w: c.w * 0.6, h: c.h * 0.6 }; return tinted.some((f) => overlap(f, mid) >= area(mid) * 0.8); };
   // (A short piece of a blurred line on a scan can lean a point or two over its length.)
   // On a scan, the feet of a word in heavy or tiny print can run together into a
   // short broken "line": a ruled line that short is solid.
@@ -275,6 +279,9 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
   // row line), while the pieces of one faint line may wander that much (lib/formGrid.ts).
   const wide = look ? Math.min(5, Math.max(2.5, (look.grain ?? 1) * 1.6 + 1)) : 0;
   const cells = look ? gridCells(h, v, wide, wide + 1.5, wide * 0.5) : cellsOf(h, v, tol + 1.5);
+  // A ruled line read as a letter by whoever put text on a scan (an "I" or a "|" standing on an upright line) is no
+  // word: it would make an empty cell look written in.
+  words = words.filter((w) => !(/^[Il|!1[\]]$/.test(w.t) && v.some((l) => (Math.abs(w.x - l.x) <= 3 || Math.abs(w.x + w.w - l.x) <= 3) && w.y >= l.y0 - 3 && w.y <= l.y1 + 3)));
   const found: Found[] = [];
   // 0. Combs: a row of spaces for letters or digits is one answer.
   const combs = [...combsOf(h, v).boxes, ...(look?.combs ?? [])];
@@ -299,6 +306,12 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
     && !(look && c.w <= 14 && look.sides(c) < 0.85)
     && !(look && (look.ink(c, 0.25, 0.6, true) > (Math.min(c.w, c.h) < 5.5 ? 0.03 : 0.12) || (c.w <= 14 && corners(c) < 3))));
   for (const c of squares) found.push({ ...c, kind: 'tick', why: 'a small square' });
+  // Tick boxes printed as small pictures of a square (a "☐" Word saved as a picture): as big as a box to tick, about
+  // the square's middle, however small it is printed.
+  for (const c of pictured) {
+    const s = Math.min(10, Math.max(7.5, Math.max(c.w, c.h) * 2));
+    found.push({ x: c.x + c.w / 2 - s / 2, y: c.y + c.h / 2 - s / 2, w: s, h: s, kind: 'tick', why: 'a small square' });
+  }
   // 2. Cells and framed boxes with room to write in. A cell with a small label in its top band (a "Name" box)
   //    keeps the space under the label; a cell with words through it is a label or a heading, not an answer.
   // A cell in a table is named after its row (the words in the row's first cells) and its column heading; a
@@ -312,7 +325,14 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
     if (squares.includes(c) || c.w < 14 || c.h < 7.5) continue;
     if (c.w > page.w * 0.97 && c.h > page.h * 0.6) continue; // the page's own frame
     // A grey band: a heading or a blocked-out cell. (But a whole column of tinted blanks is a column to fill in.)
-    if (look?.shaded(c) && !(cells.some((o) => sameCol(o, c) && o.y > c.y + 2.5) && cells.filter((o) => sameCol(o, c) && !words.some((w) => inside(w, o)) && look.shaded(o)).length >= 4)) continue; // a grey band: a heading or a blocked-out cell
+    // (Nor is an empty grey cell right after a grey caption in its row ("Aircraft | ____ | Air time | ____"): a form
+    // that greys its answer boxes as well as its captions.)
+    // (Likewise any empty grey cell after the first in a row of such pairs: "... | Flight time | ___ | ___".)
+    const rowOf = (o: Box) => o !== c && Math.min(o.y + o.h, c.y + c.h) - Math.max(o.y, c.y) >= Math.min(o.h, c.h) * 0.7;
+    const greyCaption = (o: Box) => words.some((w) => inside(w, o) && /[\p{L}]{2}/u.test(w.t)) && shadedAt(o);
+    const captioned = () => !words.some((w) => inside(w, c)) && (cells.some((o) => rowOf(o) && near(o.x + o.w, c.x) && greyCaption(o))
+      || (cells.filter((o) => rowOf(o) && o.x < c.x && greyCaption(o)).length >= 2 && cells.some((o) => rowOf(o) && near(o.x + o.w, c.x) && !words.some((w) => inside(w, o)))));
+    if (shadedAt(c) && !(cells.some((o) => sameCol(o, c) && o.y > c.y + 2.5) && cells.filter((o) => sameCol(o, c) && !words.some((w) => inside(w, o)) && shadedAt(o)).length >= 4) && !captioned()) continue; // a grey band: a heading or a blocked-out cell
     if (cells.some((o) => o !== c && o.w < c.w && o.h < c.h && overlap(o, c) >= area(o) * 0.9 && !squares.includes(o))) continue; // has cells inside it: a table's outline
     if (combs.some((k) => overlap(k, c) > area(k) * 0.6)) continue;
     let ws = words.filter((w) => inside(w, c));
@@ -344,6 +364,16 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
       if (c.w < 40 && cells.filter((o) => near(o.x, c.x + c.w) && o.y >= c.y - 2.5 && o.y + o.h <= c.y + c.h + 2.5).length >= 3) continue;
       if (c.h <= 20 && (cells.filter((o) => across(o) && near(o.y + o.h, c.y)).length >= 3 || cells.filter((o) => across(o) && near(c.y + c.h, o.y)).length >= 3)) continue;
     }
+    // An empty cell in a column of row headings or numbers (a heading over a group of rows, the cells under it left
+    // empty) is
+    // part of that heading, not a blank: the column has headings in several of its cells, and every row it holds
+    // carries words in a cell further along.
+    if (!ws.length && table) {
+      const col = cells.filter((o) => sameCol(o, c));
+      const said = (o: Box) => words.some((w) => inside(w, o) && /[\p{L}]{2}|^\d{1,3}\.?$/u.test(w.t));
+      const worded = (o: Box) => cells.some((r) => r.y >= o.y - 2.5 && r.y + r.h <= o.y + o.h + 2.5 && r.x > o.x + o.w - 2.5 && said(r));
+      if (col.length >= 4 && col.filter(said).length >= 3 && col.filter(said).length >= col.length * 0.15 && col.every(worded)) continue;
+    }
     if (!ws.length && table) {
       // Named after its row: the words of the row's cells before it (a number, then what is checked), and its column.
       const row = cells.filter((o) => sameRow(o, c) && o.x < c.x && textOf(o)).sort((a, b) => a.x - b.x).map(textOf).join(' ').slice(0, 90);
@@ -369,6 +399,9 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
     // (A stroke read as a mark of punctuation on its own is not part of the caption.)
     const said = ws.filter((w) => /[\p{L}\p{N}]/u.test(w.t));
     if (!said.length) continue;
+    // A cell with words and lines to write on inside it ("I certify that ________ is competent") is answered on
+    // those lines (found below), not in the room left around its words.
+    if (h.some((l) => l.y > c.y + 2.5 && l.y < c.y + c.h - 2.5 && l.x0 >= c.x - 2 && l.x1 <= c.x + c.w + 2 && l.x1 - l.x0 >= 30 && (l.q ?? 1) >= 0.9)) continue;
     const tops = said.map((w) => wordBox(w).y + w.h), bottoms = said.map((w) => wordBox(w).y);
     const marks = said.map((w) => [wordBox(w).y, wordBox(w).y + w.h] as [number, number]).sort((a, b) => a[0] - b[0]);
     const gaps: { y: number; h: number; where: 'under' | 'over' | 'between' }[] = [{ y: c.y, h: Math.min(...bottoms) - c.y, where: 'under' }, { y: Math.max(...tops), h: c.y + c.h - Math.max(...tops), where: 'over' }];
@@ -378,6 +411,32 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
     // A cell lying over the headings of columns of blanks is a heading across them, whatever room it has.
     const heads = cells.filter((o) => near(o.y + o.h, c.y) && o.x >= c.x - 2.5 && o.x + o.w <= c.x + c.w + 2.5);
     if (heads.length >= 2 && heads.reduce((n, o) => n + o.w, 0) >= c.w * 0.8 && heads.every((o) => (words.some((w) => inside(w, o) && /[\p{L}]{3}/u.test(w.t)) || (look && look.ink(o, 0.12, 0.35) >= 0.008)) && cells.some((u) => sameCol(u, o) && near(u.y + u.h, o.y) && !words.some((w) => inside(w, u))))) continue;
+    // A low cell with its captions along one line ("Pilot's name ...... Licence # ...... Aircraft type ......") is
+    // written in beside each caption, the cell's whole height: the room from the end of one caption to the start of
+    // the next. (Not a cell with tick boxes in it, nor a tall box with room under a caption in its corner.)
+    {
+      const one = said.every((w) => Math.abs(w.y - said[0].y) <= Math.max(2.5, said[0].h * 0.6));
+      const under = gaps[0];
+      const blanksOn = cells.some((o) => sameRow(o, c) && o.x > c.x && !squares.includes(o) && !words.some((w) => inside(w, o)));
+      const ticked = [...squares, ...pictured].some((q) => overlap(q, c) > area(q) * 0.6) || ws.some((w) => TICK_CHARS.test(w.t));
+      if (one && c.h <= 40 && !blanksOn && !ticked && !(under.h >= 10.5 && under.h >= c.h * 0.55)) {
+        const parts: Word[][] = [];
+        for (const w of ws.filter((x) => Math.abs(x.y - said[0].y) <= Math.max(2.5, said[0].h * 0.6)).sort((a, b) => a.x - b.x)) { const last = parts[parts.length - 1]; if (last && w.x - (last[last.length - 1].x + last[last.length - 1].w) <= 24) last.push(w); else parts.push([w]); }
+        const rooms = parts.map((pt, i) => { const x0 = pt[pt.length - 1].x + pt[pt.length - 1].w + 4, x1 = i + 1 < parts.length ? parts[i + 1][0].x - 4 : c.x + c.w - 1.5; return { x: x0, w: x1 - x0, label: reading(pt), asks: /[:：]$/.test(pt[pt.length - 1].t) }; }).filter((r) => r.w >= 30);
+        // (One caption in capitals with nothing after it is a heading.)
+        // Nor is a cell over or under a row of several narrower cells: it spans a table's columns.
+        const spans = (edge: (o: Box) => boolean) => cells.filter((o) => o !== c && edge(o) && o.x >= c.x - 2.5 && o.x + o.w <= c.x + c.w + 2.5 && o.w < c.w * 0.8).length >= 2;
+        // Nor a cell in a row of headings, every cell of it worded ("Manoeuvre | Pass | Fail | Remarks"), unless its
+        // caption asks with a colon.
+        const mates = cells.filter((o) => o !== c && sameRow(o, c));
+        const headRow = mates.length >= 2 && mates.every((o) => words.some((w) => inside(w, o))) && !rooms.some((r) => r.asks);
+        const heading = headRow || (rooms.length === 1 && !/[a-z]/.test(rooms[0].label)) || spans((o) => near(o.y + o.h, c.y)) || spans((o) => near(o.y, c.y + c.h));
+        if (rooms.length && !heading && rooms.reduce((n, r) => n + r.w, 0) >= c.w * 0.3 && parts[0][0].x - c.x < 40) {
+          for (const r of rooms) found.push({ x: r.x, y: c.y + 0.5, w: r.w, h: c.h - 1, kind: 'box', label: r.label });
+          continue;
+        }
+      }
+    }
     if (c.h >= 20 && gap) { found.push({ x: c.x, y: gap.where === 'under' ? gap.y : gap.y + 1, w: c.w, h: gap.h - (gap.where === 'between' ? 2 : 1), kind: 'box' }); continue; }
     // "Company name: ........" in a box: the room after the words, when they end in a colon or the box stands alone.
     // (In a table row that has blanks further along, the cell is the row's label, colon or not.)
@@ -392,27 +451,38 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
   const edge = (l: HL) => cells.some((c) => (Math.abs(c.y - l.y) <= 2 || Math.abs(c.y + c.h - l.y) <= 2) && Math.min(c.x + c.w, l.x1) - Math.max(c.x, l.x0) >= (l.x1 - l.x0) * 0.5);
   // A line to write on that something crosses (a pen stroke on a sample, a crease) comes in pieces: pieces level
   // with each other and close together are one line, unless a printed mark stands between them ("__ / __ / __").
+  // (Strokes read as an "I", and typed underscores, are the line itself, not a mark between: a scan's text is often
+  // not quite where its print is.)
   const free = h.filter((l) => !edge(l)).sort((a, b) => a.x0 - b.x0).map((l) => ({ ...l }));
   const whole: HL[] = [];
   for (const l of free) {
     const m = whole.find((o) => Math.abs(o.y - l.y) <= tol + 0.5 && l.x0 - o.x1 <= 14 && l.x0 >= o.x1 - 2
-      && !words.some((w) => w.x + w.w / 2 > o.x1 && w.x + w.w / 2 < l.x0 && w.y <= l.y + 3 && w.y + w.h >= l.y));
+      && !words.some((w) => !/^[Il|!1_\[\]]+$|_{2,}/.test(w.t) && w.x + w.w / 2 > o.x1 && w.x + w.w / 2 < l.x0 && w.y <= l.y + 3 && w.y + w.h >= l.y)
+      // (On a scan, the mark itself shows in the picture: ink in the gap, just over the line.)
+      && !(look && l.x0 - o.x1 >= 3 && look.ink({ x: o.x1 + 0.5, y: l.y + 1.5, w: l.x0 - o.x1 - 1, h: 7 }, 0) > 0.04));
     if (m) { m.x1 = Math.max(m.x1, l.x1); if (l.q != null) m.q = Math.min(m.q ?? 1, l.q); } else whole.push(l);
   }
   for (const l of whole) {
     const len = l.x1 - l.x0;
-    if (len < 30) continue;
+    // (A short blank in the middle of a sentence, words on both sides of it, "as PF ____ as PNF ____", counts too.)
+    const beside = (dir: -1 | 1) => words.some((w) => Math.abs(w.y - l.y) <= 4 && /[\p{L}]/u.test(w.t) && (dir < 0 ? Math.abs(w.x + w.w - l.x0) <= 12 : Math.abs(w.x - l.x1) <= 12));
+    if (len < 30 && !(len >= 14 && beside(-1) && beside(1))) continue;
     // Words sitting on it: an underlined heading, not a blank.
     // (They cover it: one stray word on a long line does not make it a heading.)
     // On a scan the feet or the cross-strokes of a row of letters can run together into a "line": that one passes
     // through its words.
-    const on = words.filter((w) => w.y + w.h >= l.y && w.y <= l.y + 8 && !/^[_\W]+$/.test(w.t)).reduce((sum, w) => sum + Math.max(0, Math.min(w.x + w.w, l.x1) - Math.max(w.x, l.x0)), 0);
+    // (On a scan, only words it was read for here count: the text a scan comes with may lie well off its print, and
+    // the picture is checked for print on the line below.)
+    const on = words.filter((w) => !(look && w.sure == null) && w.y + w.h >= l.y && w.y <= l.y + 8 && !/^[_\W]+$|_{2,}/.test(w.t)).reduce((sum, w) => sum + Math.max(0, Math.min(w.x + w.w, l.x1) - Math.max(w.x, l.x0)), 0);
     if (on > len * 0.45) continue;
     // A rule across the page with nothing beside it separates sections.
     if (len > page.w * 0.6 && !words.some((w) => Math.abs(w.y - l.y) <= 8 && w.x + w.w <= l.x0 + 2 && w.x + w.w >= l.x0 - 150)) continue;
     // On a scan, a ruled line has clear paper just above it; a "line" with print right on top of it is the feet
     // of a row of letters nobody could read.
-    if (look && (look.ink({ x: l.x0 + 2, y: l.y + 1, w: len - 4, h: 2.5 }, 0) > 0.15 || look.ink({ x: l.x0 + 2, y: l.y - 3.6, w: len - 4, h: 1.8 }, 0) > 0.3)) continue;
+    // (Print just under it with clear paper above is a caption under a real line: "Date ______" over "(dd/mm/yr)".)
+    // (A line running through letters has print on both sides of it, as much as letters have.)
+    const over = look?.ink({ x: l.x0 + 2, y: l.y + 1, w: len - 4, h: 2.5 }, 0) ?? 0;
+    if (look && (over > 0.15 || (look.ink({ x: l.x0 + 2, y: l.y - 3.6, w: len - 4, h: 1.8 }, 0) > 0.3 && over > 0.12))) continue;
     // And a short one has clear paper over it for a line of writing: a stroke in a logo or a drawing has not.
     if (look && len < 80 && look.ink({ x: l.x0 + 1, y: l.y + 1.5, w: len - 2, h: 7 }, 0, 0.35) > 0.03) continue;
     const room = Math.min(48, ...h.filter((o) => o !== l && o.y > l.y + 2 && o.x0 < l.x1 && o.x1 > l.x0).map((o) => o.y - l.y - 2),
@@ -422,13 +492,22 @@ export function findBoxes(lines: Line[], words: Word[], page: { w: number; h: nu
     found.push({ x: l.x0, y: l.y + 0.5, w: len, h: Math.min(18, room), kind: 'line', room });
   }
   // 4. Typed underscores ("Date: ________") and tick-box characters.
+  // (A typed blank is given the height of a line of writing; a scan's words are only as tall as its reading says.)
   for (const w of words) {
     const per = w.w / Math.max(1, [...w.t].length);
-    for (const m of w.t.matchAll(/_{4,}/g)) found.push({ x: w.x + per * m.index!, y: w.y - 1, w: per * m[0].length, h: Math.max(12, w.h * 1.2), kind: 'line', why: 'a typed blank' });
+    // (On a scan, where the picture shows a line by the typed blank, the line stands: it is where the print is.)
+    for (const m of w.t.matchAll(/_{4,}/g)) {
+      // Where the run lies in the word: by the widths of its letters (an underscore is wider than most letters).
+      const n = m[0].length, at = m.index!, off = glyphOffsets(w.t), all = off[off.length - 1] || 1;
+      const [x, ww] = look ? [w.x + per * at, per * n] : [w.x + (w.w * off[at]) / all, (w.w * (off[at + n] - off[at])) / all];
+      if (!(look && found.some((f) => f.kind === 'line' && !f.why && Math.abs(f.y - w.y) <= 4 && f.x < x + ww && f.x + f.w > x))) found.push({ x, y: w.y - 1, w: ww, h: look ? Math.max(12, w.h * 1.2) : Math.max(12, Math.min(18, w.h * 1.5)), kind: 'line', why: 'a typed blank' });
+    }
     const chars = [...w.t];
     // The square is about as wide as it is printed: its own width when it stands alone, else a letter's height.
     chars.forEach((ch, i) => { if (TICK_CHARS.test(ch)) { const s = Math.max(6, Math.min(chars.length === 1 ? w.w : w.h * 0.8, 12)); found.push({ x: w.x + per * i, y: w.y - s * 0.1, w: s, h: s, kind: 'tick', why: 'a tick-box character' }); } });
   }
+  // A tick box printed smaller than a fingertip can aim at is given room to tick, about its middle.
+  for (const f of found) if (f.kind === 'tick' && Math.max(f.w, f.h) < 7.5) { const s = 7.5; f.x += f.w / 2 - s / 2; f.y += f.h / 2 - s / 2; f.w = s; f.h = s; }
   // Where two finds overlap, the first (tick boxes, then boxes, then lines) stays.
   const out: Found[] = [];
   // (What lies off the page, or hangs over its edge, is the scanner's lid or the desk, not the form.)
@@ -456,7 +535,7 @@ function reading(ws: Word[]): string {
   }
   return clean(lines.map((l) => l.sort((a, b) => a.x - b.x).map((w) => w.t).join(' ')).join(' '));
 }
-const clean = (s: string) => s.replace(/_{2,}/g, ' ').replace(/[☐□❑❒⬜◻▢]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s:.\-–]+|[\s:.\-–]+$/g, '').replace(/^[[|{]+(?=\w)/, '').trim();
+const clean = (s: string) => s.replace(/_{2,}/g, ' ').replace(/[☐□❑❒⬜◻▢\uF06F\uF071\uF072\uF0A8\uF0FD\uF0FE]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s:.\-–]+|[\s:.\-–]+$/g, '').replace(/^[[|{]+(?=\w)/, '').trim();
 /** The words of one line of text that run up to (or start from) x, stopping at a wide gap. */
 function phrase(ws: Word[], from: number, dir: -1 | 1, maxGap: number): string {
   const sorted = ws.filter((w) => (dir < 0 ? w.x + w.w <= from + 2 : w.x >= from - 2)).sort((a, b) => dir * (a.x - b.x));
@@ -526,6 +605,18 @@ export function toField(b: Found, label: string, used: Set<string>, page: number
 }
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+/** One line captioned "Signature and Date" is two answers: the signature first, then the date at its far end, where
+ *  a date is usually written a little past the line. (A scan may read "Signature" as "Sionatire" and the like.) */
+function signAndDate(f: { b: Found; label: string }, page: { w: number }): { b: Found; label: string }[] {
+  const m = /^(.*?)\b(s[il1][gqo]n(?:ature|atire|ed)?|s[il1][gqo]n\w*)\s*(?:and|&|\/|,)\s*(?:the\s*)?dated?\b/i.exec(f.label);
+  if (!m || f.b.kind === 'tick' || f.b.w < 120) return [f];
+  const { b } = f, cut = b.x + b.w * 0.68, h = Math.min(b.h, 20), who = m[1].trim();
+  return [
+    { b: { ...b, w: cut - b.x - 1, h, room: Math.min(b.room ?? 20, 20) }, label: `${who} signature`.trim() },
+    { b: { ...b, x: cut + 1, w: Math.min(page.w - 4, b.x + b.w + 10) - cut - 1, h, room: undefined }, label: `${who} date`.trim() },
+  ];
+}
+
 /** What was found on one page of a blank form. */
 export interface PageFound {
   /** Every answer box the page's drawing or scan shows (none left out, none cut off). */
@@ -546,7 +637,8 @@ export async function detectPages(pdf: Buffer, o: { used?: Set<string>; ocr?: bo
   const out: PageFound[] = [];
   const total = await eachPdfPage(pdf, async (p) => {
     try {
-      let lines = [...(await p.shapes()).lines];
+      const drawn = await p.shapes();
+      let lines = [...drawn.lines];
       let words = p.textWords;
       let tol = 1;
       let dpi: number | null = null;
@@ -577,6 +669,8 @@ export async function detectPages(pdf: Buffer, o: { used?: Set<string>; ocr?: bo
           words = [...words, ...read.filter((w) => look!.inked(wordBox(w)))];
         }
       }
+      // A page drawn on a computer may print its tick boxes as little pictures of a square.
+      const pictured = images.length ? [] : await p.squares();
       // A crooked scan is straightened: its lines and words are turned level about the middle of the page, the
       // boxes are found and named there, and each box is then put back where it lies on the page as scanned.
       const lean = images.length ? skewOf(lines) : 0;
@@ -585,8 +679,8 @@ export async function detectPages(pdf: Buffer, o: { used?: Set<string>; ocr?: bo
       const flat = level ? lines : lines.map((l) => { const [x0, y0] = turn(l.x0, l.y0, cx, cy, -lean), [x1, y1] = turn(l.x1, l.y1, cx, cy, -lean); return { ...l, x0, y0, x1, y1 }; });
       const moved = <T extends Box>(b: T, a: number): T => { const [mx, my] = turn(b.x + b.w / 2, b.y + b.h / 2, cx, cy, a); return { ...b, x: mx - b.w / 2, y: my - b.h / 2 }; };
       const flatWords = level ? words : words.map((w) => moved(w, -lean));
-      const boxes = findBoxes(flat, flatWords, p, tol, look && { grain, ticks: level ? ticks : ticks.map((b) => moved(b, -lean)), combs: level ? combs : combs.map((b) => moved(b, -lean)), shaded: (b) => look!.shaded(level ? b : moved(b, lean)), ink: (b, inset, depth, own) => look!.ink(level ? b : moved(b, lean), inset, depth, own), sides: (b, depth) => look!.sides(level ? b : moved(b, lean), depth) });
-      const order = boxes.map((b) => ({ b: level ? b : moved(b, lean), label: labelFor(b, flatWords, boxes) }))
+      const boxes = findBoxes(flat, flatWords, p, tol, look && { grain, ticks: level ? ticks : ticks.map((b) => moved(b, -lean)), combs: level ? combs : combs.map((b) => moved(b, -lean)), shaded: (b) => look!.shaded(level ? b : moved(b, lean)), ink: (b, inset, depth, own) => look!.ink(level ? b : moved(b, lean), inset, depth, own), sides: (b, depth) => look!.sides(level ? b : moved(b, lean), depth) }, pictured, images.length ? [] : drawn.fills);
+      const order = boxes.map((b) => ({ b: level ? b : moved(b, lean), label: labelFor(b, flatWords, boxes) })).flatMap((f) => signAndDate(f, p))
         .sort((a, c) => Math.round(c.b.y + c.b.h) - Math.round(a.b.y + a.b.h) || a.b.x - c.b.x);
       out[p.n - 1] = { boxes: order.map(({ b, label }) => toField(b, label, used, p.n - 1)), scanned: images.scans > 0, dpi: dpi == null ? null : Math.round(dpi), words: words.length, lines: lines.length, ...(undecoded ? { error: undecoded } : {}) };
     } catch (e) {

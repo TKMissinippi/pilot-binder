@@ -6,7 +6,7 @@
 //   - lines starting "- " or "• " become a list;
 //   - "Reason: …" is set apart in a box;
 //   - a link on a line of its own, or "Open it: <link>", becomes a button, with the address under it to copy;
-//   - "— PTR" at the end is left out: the footer says who it is from.
+//   - "— Missinippi Airways Portal" (or the old "— PTR") at the end is left out: the footer says who it is from.
 // Built for Outlook and Microsoft 365 first: tables for layout, inline styles, images attached inline (cid:) so
 // Outlook shows them without "download pictures", and nothing that needs scripts, web fonts or background images.
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ export interface EmailBrand {
   name: string;
   /** The logo uploaded at setup, or the built-in one. */
   logo: { data: Buffer; png: boolean } | null;
-  /** True for the built-in logo, which has "PTR, Flight Operations" drawn under the company name. */
+  /** True for the built-in logo, which has "Portal" drawn under the company name. */
   logoHasPtr?: boolean;
   /** The photo under the logo; leave out for none. */
   photo?: { data: Buffer; jpeg: boolean } | null;
@@ -73,11 +73,11 @@ const LABEL_URL = /^\s*([^:]{2,60}):\s*(https?:\/\/\S+)\s*$/;
 function labelFor(url: string, before?: string) {
   if (/\/welcome#/.test(url)) return /reset|new password|new one/i.test(before ?? '') ? 'Choose a new password' : 'Set your password';
   if (/\/outside-sign#/.test(url)) return 'Open the form';
-  if (/\/pilot\/?$/.test(url)) return 'Open the PTR app';
-  return 'Open PTR';
+  if (/\/pilot\/?$/.test(url)) return 'Open the My Binder app';
+  return 'Open the portal';
 }
 
-const withoutSignature = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\n+[—-]{1,2}\s*PTR\s*$/, '').trim();
+const withoutSignature = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\n+[—-]{1,2}\s*(?:PTR|Missinippi Airways Portal)\s*$/, '').trim();
 
 /** The plain text, read as headings, paragraphs, lists, notes and buttons. */
 export function blocksOf(text: string): Block[] {
@@ -104,7 +104,7 @@ export function blocksOf(text: string): Block[] {
       continue;
     }
     const lab = LABEL_URL.exec(line);
-    if (lab) { flush(); out.push({ t: 'button', label: /^open it$/i.test(lab[1].trim()) ? 'Open in PTR' : lab[1].trim(), url: lab[2] }); continue; }
+    if (lab) { flush(); out.push({ t: 'button', label: /^open it$/i.test(lab[1].trim()) ? 'Open in the portal' : lab[1].trim(), url: lab[2] }); continue; }
     const reason = /^\s*(Reason):\s*(.+)$/.exec(line);
     if (reason) { flush(); out.push({ t: 'note', label: reason[1], text: reason[2] }); continue; }
     // A short line ending with ":" right before a list is that list's heading.
@@ -146,13 +146,13 @@ export function renderEmail(subject: string, text: string, brand: EmailBrand): R
   if (photo) images.push(photo);
   const name = esc(brand.name);
   const preheader = esc(withoutSignature(text).replace(/\s+/g, ' ').replace(/^(Hello|Hi) [^,]*, ?/, '').slice(0, 110));
-  // The built-in logo already has "PTR, Flight Operations" under Missinippi Airways; a logo uploaded at setup gets
+  // The built-in logo already has "Portal" under Missinippi Airways; a logo uploaded at setup gets
   // it beside the logo instead.
   const mark = `<td valign="middle" style="padding:0 0 0 16px;border-left:1px solid ${C.line};font-family:${FONT};">`
-    + `<div style="font-size:26px;line-height:28px;font-weight:bold;letter-spacing:1px;color:${C.navy};">PTR</div>`
-    + `<div style="font-size:12px;line-height:16px;color:${C.muted};">Flight Operations</div></td>`;
+    + `<div style="font-size:26px;line-height:28px;font-weight:bold;letter-spacing:1px;color:${C.navy};">Portal</div>`
+    + `<div style="font-size:12px;line-height:16px;color:${C.muted};">Missinippi Airways</div></td>`;
   const head = logo && brand.logoHasPtr
-    ? `<img src="cid:${logo.cid}" width="240" alt="${name}, PTR Flight Operations" style="display:block;width:240px;max-width:240px;height:auto;border:0;outline:none;text-decoration:none;">`
+    ? `<img src="cid:${logo.cid}" width="240" alt="${name} Portal" style="display:block;width:240px;max-width:240px;height:auto;border:0;outline:none;text-decoration:none;">`
     : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
       + (logo
         ? `<td valign="middle" style="padding:0 16px 0 0;"><img src="cid:${logo.cid}" width="180" alt="${name}" style="display:block;width:180px;max-width:180px;height:auto;border:0;outline:none;text-decoration:none;"></td>`
@@ -190,8 +190,8 @@ ${blocksOf(text).map(blockHtml).join('\n')}
 </table>
 </td></tr>
 <tr><td class="pad" bgcolor="#F9FAFB" style="padding:16px 32px;background:#F9FAFB;border-top:1px solid ${C.line};font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">
-<b style="color:${C.ink};">${name}</b> &middot; PTR, Flight Operations<br>
-This email was sent automatically by PTR. For questions, contact Flight Ops.
+<b style="color:${C.ink};">${name}</b> &middot; Portal<br>
+This email was sent automatically by the Missinippi Airways Portal. For questions, contact Flight Ops.
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

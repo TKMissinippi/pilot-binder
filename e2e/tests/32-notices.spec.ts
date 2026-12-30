@@ -15,10 +15,8 @@ test('sent back with a reason: the chief pilot who entered it and the pilot both
   const { page, errors } = await pageAs(browser, CHIEF);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await nav.getByRole('button', { name: /^Approval queue/ }).click();
-  const tabs = page.getByRole('tablist', { name: 'Approval queue' });
-  await expect(tabs.getByTestId('unread-count')).toBeVisible();
-  await tabs.getByRole('tab', { name: /^Notifications/ }).click();
+  await expect(nav.getByTestId('unread-count')).toBeVisible();
+  await nav.getByRole('button', { name: /^Notifications/ }).click();
   const notice = page.getByTestId('notices').getByRole('button', { name: new RegExp(`Sent back: ${item.name} \\(Sam Okafor\\)`) });
   await expect(notice).toContainText('Reason: The date on the certificate is a day later');
   await notice.click();
@@ -33,4 +31,26 @@ test('sent back with a reason: the chief pilot who entered it and the pilot both
   await expect(mine).toContainText('Reason: The date on the certificate is a day later');
   await expect(mine).not.toContainText('.pdf');
   expect(pilot.errors).toEqual([]);
+});
+
+test('expiry reminders are apart from the inbox, open the item they are about, and are marked read by themselves', async ({ browser }) => {
+  await (await signIn(ADMIN)).post('/reminders/run');
+  const { page, api, errors } = await pageAs(browser, CHIEF);
+  const all = await api.get<any[]>('/my/notifications');
+  const reminder = all.find((n) => n.about?.expiresOn);
+  expect(reminder, 'an expiry reminder for the chief pilot').toBeTruthy();
+  await page.goto('/notices');
+  const inbox = page.getByRole('tab', { name: /^Inbox/ }), expiry = page.getByRole('tab', { name: /^Expiry reminders/ });
+  const before = await inbox.textContent();
+  await expiry.click();
+  await page.getByTestId('notices').getByRole('button', { name: new RegExp(`${reminder.about.pilot}, expire`) }).first().click();
+  await expect(page).toHaveURL(/\/pilots\/\d+\?item=\d+$/);
+  // Back returns to the reminders, not the inbox.
+  await page.goBack();
+  await expect(expiry).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Mark all read' }).click();
+  await expect(expiry).toHaveText('Expiry reminders');
+  await expect(inbox).toHaveText(before!); // the other tab keeps its count
+  expect((await api.get<any[]>('/my/notifications')).filter((n) => n.about && !n.read_at)).toEqual([]);
+  expect(errors).toEqual([]);
 });

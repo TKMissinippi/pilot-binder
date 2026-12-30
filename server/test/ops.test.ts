@@ -70,6 +70,8 @@ describe('spreadsheet import', () => {
     const pr = wb.addWorksheet('Pilot roles');
     pr.addRow(['Pilot', 'Department', 'Crew status', 'BE20 Captain', 'BE20 F/O', 'C550 Garmin Captain', 'C550 Garmin F/O', 'C550 Proline Captain', 'C550 Proline F/O', 'C208B Captain', 'C208B F/O', 'Right seat']);
     pr.addRow(['Test Pilot', 'Medevac', 'Active', '✓', '', '', '', '', '', '', '', '']);
+    // The old split Citation columns: one C550 position, with the avionics as an add-on.
+    pr.addRow(['Jet Pilot', '', 'Active', '', '', '', '', '', '✓', '', '', '']);
     const rs = wb.addWorksheet('Records');
     rs.addRow(['Pilot', 'Item', 'Completed on', 'Document expiry']);
     rs.addRow(['Test Pilot', 'BE20 Recurrent Training and PPC/PCC', new Date('2026-06-15T00:00:00Z'), null]);
@@ -84,11 +86,12 @@ describe('spreadsheet import', () => {
     const p = previewImport(db, parsed);
     expect(p.items.add).toHaveLength(3);
     expect(p.pilots.add[0]).toMatchObject({ name: 'Test Pilot', tags: ['BE20 Captain', 'Medevac'] });
+    expect(p.pilots.add[1]).toMatchObject({ name: 'Jet Pilot', tags: ['C550 F/O', 'Pro Line'] });
     expect(p.records).toMatchObject({ add: 1, problems: ['Row 3: unknown pilot "Ghost"'] });
     expect(db.prepare('SELECT COUNT(*) n FROM training_items').get()).toEqual({ n: 0 }); // preview writes nothing
     const r = applyImport(db, key, parsed, 1, { items: true, pilots: true, records: true });
-    expect(r).toMatchObject({ itemsAdded: 3, pilotsAdded: 1, recordsAdded: 1 });
-    const assigned = db.prepare("SELECT i.name FROM assignments a JOIN training_items i ON i.id = a.item_id WHERE a.status = 'active' ORDER BY i.name").all().map((x: any) => x.name);
+    expect(r).toMatchObject({ itemsAdded: 3, pilotsAdded: 2, recordsAdded: 1 });
+    const assigned = db.prepare("SELECT i.name FROM assignments a JOIN training_items i ON i.id = a.item_id JOIN pilots p ON p.id = a.pilot_id WHERE a.status = 'active' AND p.name = 'Test Pilot' ORDER BY i.name").all().map((x: any) => x.name);
     expect(assigned).toEqual(['BE20 Recurrent Training and PPC/PCC', 'Medical certificate', 'Respirator']);
     expect((db.prepare('SELECT status, expires_on FROM records').get() as any)).toEqual({ status: 'approved', expires_on: '2027-07-01' });
     expect(previewImport(db, parsed).items.unchanged).toBe(3);
@@ -164,7 +167,7 @@ describe('reminders and demo data', () => {
     // One summary email per person, not one per item: the chief pilot gets a single roll-up.
     const to = mailer.sent.map((m) => m.to);
     expect(new Set(to).size).toBe(to.length);
-    const chief = mailer.sent.find((m) => m.subject.startsWith('PTR daily summary'))!;
+    const chief = mailer.sent.find((m) => m.subject.startsWith('Missinippi Airways Portal daily summary'))!;
     expect(chief.text).toMatch(/Coming due \(\d+\):/);
     expect(plan.filter((n) => n.channel === 'email' && n.to === chief.to).length).toBeGreaterThan(1);
     // Office-filed items never tell the pilot to upload anything.

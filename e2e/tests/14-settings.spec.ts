@@ -53,7 +53,7 @@ test('switches and numbers save, out-of-range values are refused, each change is
   await page.goto('/settings/storage');
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Check finished.')).toBeVisible();
-  await expect(page.getByText(/^Storage:/)).toContainText('this server (encrypted) · working');
+  await expect(page.getByTestId('storage-state')).toContainText('This server, encrypted · working');
 
   const log = await api.get<any[]>('/audit?limit=50&action=settings.');
   expect(log.some((e) => (e.detail ?? '').includes('pilotsCanUpload'))).toBe(true);
@@ -65,23 +65,23 @@ test('the audit log screen filters by kind and checks the chain', async ({ brows
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
   // The chain is checked as the page opens.
-  await expect(page.getByText(/nothing altered/)).toBeVisible();
-  await page.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Sign-ins' });
+  await expect(page.getByText(/Nothing altered/)).toBeVisible();
+  await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Sign-ins' }).click();
   // Plain sentences: "Demo Admin signed in."
-  await expect(page.locator('tbody tr').first().locator('td').nth(1)).toContainText(/signed in|sign in|signed out|password|two-step/);
-  await page.getByRole('button', { name: 'Check for changes' }).click();
-  await expect(page.getByText(/nothing altered/)).toBeVisible();
+  await expect(page.locator('.adm-log summary').first()).toContainText(/signed in|sign in|signed out|password|two-step/);
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText(/Nothing altered/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test('every admin screen opens without errors for every staff role that can see it', async ({ browser }) => {
-  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Library'], ['/approvals', 'Approval queue'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/reports', 'Expiry reports'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/rotations', 'Rotations'], ['/forms', 'Check form templates'],
+  const screens: [string, string][] = [['/', 'Dashboard'], ['/library', 'Binders'], ['/approvals', 'Approvals'], ['/signing', 'Forms to sign'], ['/sent', 'Sent for approval'], ['/currency', 'Crew currency'], ['/reports', 'Expiry reports'], ['/training', 'Licences, certificates and training'], ['/requirements', 'What each tag requires'], ['/validity-rules', 'Validity rules'], ['/binder-layout', 'Binder layout'], ['/integrations', 'AeroStudies training'], ['/courses', 'Online courses'], ['/rotations', 'Crew schedule'], ['/reading', 'Required reading'], ['/documents', 'Memos and manuals'], ['/forms', 'Check form templates'],
     ['/tags', 'Tags and positions'], ['/reminders', 'Reminders'], ['/users', 'Users and access'], ['/import', 'Import spreadsheet'], ['/settings', 'Admin settings'], ['/audit', 'Audit log'], ['/admin-tools', 'Admin tools']];
   const access: Record<string, string[]> = {
     'admin@demo.local': screens.map((s) => s[0]),
-    'chief@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports'],
+    'chief@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports', '/rotations', '/reading', '/documents'],
     'tc.be20@demo.local': ['/', '/library', '/approvals', '/signing', '/sent', '/currency', '/reports'],
-    'auditor@demo.local': ['/', '/library', '/currency', '/reports'],
+    'auditor@demo.local': ['/', '/library', '/currency', '/reports', '/reading', '/documents'],
   };
   for (const [email, paths] of Object.entries(access)) {
     const { page, errors } = await pageAs(browser, email);
@@ -91,7 +91,8 @@ test('every admin screen opens without errors for every staff role that can see 
     }
     // Screens they can't use aren't in their menu.
     const nav = page.getByRole('navigation', { name: 'Main' });
-    for (const [p, h] of screens.filter(([p]) => !paths.includes(p))) await expect(nav.getByRole('button', { name: h }), `${email} ${p}`).toHaveCount(0);
+    // (A training captain's Memos and manuals is the reading page, not the one that manages them.)
+    for (const [p, h] of screens.filter(([p]) => !paths.includes(p) && p !== '/documents')) await expect(nav.getByRole('button', { name: h }), `${email} ${p}`).toHaveCount(0);
     if (!paths.includes('/admin-tools')) {
       await page.goto('/admin-tools');
       await expect(page.getByText('This page is for admins only.')).toBeVisible();
@@ -105,11 +106,13 @@ test('the left menu keeps daily screens; setup screens open from Admin tools and
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button')).toHaveText(['Dashboard', 'Library', 'Calendar', /^Approval queue/, 'Reports', 'Rotations', /^Online courses/, /^Document library/, 'Admin tools', 'Sign out']);
-  // Forms to sign, Sent for approval, Notifications and Offline forms are tabs of the Approval queue;
+  await expect(nav.getByRole('button')).toHaveText(['Dashboard', /^Approvals/, /^Notifications/, 'Binders', /^Check forms/, /^Required reading/, 'Reports', 'Calendar', /^Online courses/, 'Crew schedule', 'Memos and manuals', 'Admin tools', 'Sign out']);
+  // Sent for approval is a tab of Approvals; Forms to sign and Offline forms are tabs of Check forms;
   // Expiry reports, Crew currency and Check items are tabs of Reports.
-  await nav.getByRole('button', { name: /^Approval queue/ }).click();
-  await expect(page.getByRole('tablist', { name: 'Approval queue' }).getByRole('tab')).toHaveText([/^Waiting for you/, /^Forms to sign/, /^Sent by you/, /^Notifications/, 'Offline forms']);
+  await nav.getByRole('button', { name: /^Approvals/ }).click();
+  await expect(page.getByRole('tablist', { name: 'Approvals' }).getByRole('tab')).toHaveText([/^Waiting for you/, /^Sent by you/]);
+  await nav.getByRole('button', { name: /^Check forms/ }).click();
+  await expect(page.getByRole('tablist', { name: 'Check forms' }).getByRole('tab')).toHaveText([/^Forms to sign/, 'Offline forms']);
   await nav.getByRole('button', { name: 'Reports' }).click();
   await expect(page.getByRole('heading', { name: 'Expiry reports', exact: true })).toBeVisible();
   await page.getByRole('tablist', { name: 'Reports' }).getByRole('tab', { name: 'Crew currency' }).click();
@@ -148,7 +151,7 @@ test('only admins can reach anything behind Admin tools, at the server as well a
   for (const email of [CHIEF, TC, AUDITOR]) {
     const { page, errors } = await pageAs(browser, email);
     await page.goto('/library');
-    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Binders' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Onboard staff' })).toHaveCount(0);
     await page.goto(`/pilots/${pilot}`);
     await expect(page.getByRole('button', { name: /^(Edit tags|Offboard|Remove…|Reinstate|Permanently delete…)$/ })).toHaveCount(0);

@@ -1,4 +1,41 @@
 // The whole schema. Each migration runs once, in order, inside a transaction.
+/** The jobs of migration 34 (less Flight Operations, removed by 40), for a beta reset (which wipes them). Not run on an upgrade: a job an admin deleted
+ *  stays deleted. */
+export const FIRST_JOBS = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
+    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'),
+    ('Ramp Attendant','independent','Job','#0e7490'), ('Flight Follower','independent','Job','#0e7490'), ('Mechanic','independent','Job','#0e7490');
+`;
+/** The starting departments and the jobs added with them (migration 39, and a beta reset, which wipes them). A department is made of
+ *  jobs; a person's departments come from the jobs they hold. Never overwrites: a job or department already there,
+ *  or a job already placed in a department, is left as it is. */
+export const STAFF_SEED = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
+    ('CSR','independent','Job','#0e7490'), ('Training Records','independent','Job','#0e7490'), ('Technical Records','independent','Job','#0e7490'),
+    ('Stores','independent','Job','#0e7490'), ('HR','independent','Job','#0e7490'), ('Finance','independent','Job','#0e7490'),
+    ('Safety','independent','Job','#0e7490'), ('Quality Assurance','independent','Job','#0e7490'), ('Management','independent','Job','#0e7490');
+  INSERT OR IGNORE INTO departments (name, sort) VALUES ('Flight Operations', 1), ('Medical', 2), ('Maintenance', 3), ('Administration', 4);
+  INSERT OR IGNORE INTO department_jobs (job_id, department_id)
+    SELECT t.id, d.id FROM tags t JOIN departments d ON d.name = CASE
+      WHEN t.name IN ('Pilot','Ramp Attendant','Flight Follower','CSR','Training Records','Flight Operations') THEN 'Flight Operations'
+      WHEN t.name = 'Medic' THEN 'Medical'
+      WHEN t.name IN ('Mechanic','Technical Records','Stores') THEN 'Maintenance'
+      WHEN t.name IN ('HR','Finance','Safety','Quality Assurance','Management') THEN 'Administration' END
+    WHERE t.kind = 'independent' AND t.category = 'Job';
+`;
+
+/** Combined jobs (Taiyo, 18 Dec 2026): a pilot who also works the ramp or flight follows holds both jobs, and also
+ *  gets the combined tag, which can carry anything only such a person needs. Never overwrites. */
+export const JOB_COMBOS = `
+  INSERT OR IGNORE INTO tags (name, kind, category, color)
+    SELECT 'Pilot + ' || j.name, 'combined', 'Job', '#0e7490' FROM tags j
+    WHERE j.kind = 'independent' AND j.category = 'Job' AND j.name IN ('Ramp Attendant', 'Flight Follower')
+      AND EXISTS (SELECT 1 FROM tags p WHERE p.kind = 'independent' AND p.category = 'Job' AND p.name = 'Pilot');
+  INSERT OR IGNORE INTO tag_components (tag_id, component_id)
+    SELECT c.id, j.id FROM tags c JOIN tags j ON j.kind = 'independent' AND j.category = 'Job' AND j.name IN ('Pilot', substr(c.name, 9))
+    WHERE c.kind = 'combined' AND c.category = 'Job' AND c.name IN ('Pilot + Ramp Attendant', 'Pilot + Flight Follower');
+`;
+
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -709,5 +746,97 @@ export const MIGRATIONS: string[] = [
   // 37: Rotations: the office's own notes on a person, as short tags (Air Canada only, window seat): JSON ["..."].
   `
   ALTER TABLE roster_people ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+  `,
+  // 38: Rotations: a draft of a month (lib/rotationDraft.ts). roster_draft_days holds only the days that differ from the
+  // published schedule (code NULL: the day is emptied), so the published month stays what everything else reads until
+  // the draft is published. draft_at, draft_by: when it was last changed and by whom.
+  `
+  CREATE TABLE roster_draft_days (
+    person_id INTEGER NOT NULL REFERENCES roster_people(id),
+    day TEXT NOT NULL,                     -- YYYY-MM-DD
+    code TEXT,                             -- null: nothing on the day
+    PRIMARY KEY (person_id, day)
+  );
+  CREATE INDEX roster_draft_days_day ON roster_draft_days(day);
+  ALTER TABLE roster_months ADD COLUMN draft_at TEXT;
+  ALTER TABLE roster_months ADD COLUMN draft_by INTEGER REFERENCES users(id);
+  `,
+  // 39: departments (lib/departments.ts, Admin tools > Departments). A department (Flight Operations, Medical,
+  // Maintenance, Administration) is made of jobs, and a job sits in one department at most. People are not put in a
+  // department: it follows from their jobs. Documents and memos can be for one or more departments
+  // (reading_docs.audience, kind 'departments'). Everything here is changed in the app, with no update.
+  `
+  CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, sort INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE department_jobs (
+    job_id INTEGER PRIMARY KEY REFERENCES tags(id) ON DELETE CASCADE,
+    department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE
+  );
+  CREATE INDEX department_jobs_department ON department_jobs(department_id);
+  ` + STAFF_SEED,
+  // 40: one Citation (Taiyo, 18 Dec 2026). The C550 Garmin and C550 Proline aircraft had the same requirements, so they
+  // become one C550 aircraft (C550 Captain, C550 F/O), and the avionics become add-on tags, Garmin and Pro Line
+  // (category Avionics), for anything only one of them needs. Done before seedTags runs, so the new names are not
+  // seeded first. Everyone keeps what they had: a Garmin pilot gets C550 + Garmin, a Proline pilot C550 + Pro Line.
+  // Proline's requirements are added to C550's (never taken away), and the Garmin tags are renamed, so their ids,
+  // the reminders and documents aimed at them, and every pilot's history stay as they were. Then the combined jobs.
+  `
+  INSERT OR IGNORE INTO tags (name, kind, category, color)
+    SELECT 'Garmin', 'independent', 'Avionics', '#7a4fd0' WHERE EXISTS (SELECT 1 FROM tags WHERE name LIKE 'C550 Garmin%' OR name LIKE 'C550 Proline%')
+    UNION ALL SELECT 'Pro Line', 'independent', 'Avionics', '#7a4fd0' WHERE EXISTS (SELECT 1 FROM tags WHERE name LIKE 'C550 Garmin%' OR name LIKE 'C550 Proline%');
+  INSERT OR IGNORE INTO pilot_tags (pilot_id, tag_id)
+    SELECT pt.pilot_id, a.id FROM pilot_tags pt JOIN tags t ON t.id = pt.tag_id
+      JOIN tags a ON a.name = CASE WHEN t.name IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O') THEN 'Garmin'
+                                   WHEN t.name IN ('C550 Proline', 'C550 Proline Captain', 'C550 Proline F/O') THEN 'Pro Line' END;
+  -- An install that had only the Proline tags: they take the Garmin names, then go on as below.
+  UPDATE tags SET name = 'C550 Garmin' || substr(name, 13)
+    WHERE name IN ('C550 Proline', 'C550 Proline Captain', 'C550 Proline F/O')
+      AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550 Garmin' || substr(tags.name, 13));
+  CREATE TEMP TABLE c550_merge AS
+    SELECT o.id AS old_id, n.id AS new_id FROM tags o JOIN tags n ON n.name = 'C550 Garmin' || substr(o.name, 13)
+    WHERE o.name IN ('C550 Proline', 'C550 Proline Captain', 'C550 Proline F/O');
+  INSERT OR IGNORE INTO pilot_tags (pilot_id, tag_id) SELECT x.pilot_id, m.new_id FROM pilot_tags x JOIN c550_merge m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO item_any_tags (item_id, tag_id) SELECT x.item_id, m.new_id FROM item_any_tags x JOIN c550_merge m ON m.old_id = x.tag_id;
+  INSERT OR IGNORE INTO item_all_tags (item_id, tag_id) SELECT x.item_id, m.new_id FROM item_all_tags x JOIN c550_merge m ON m.old_id = x.tag_id;
+  -- Other combined tags made with a Proline tag (by an admin) are made with the C550 one instead.
+  INSERT OR IGNORE INTO tag_components (tag_id, component_id)
+    SELECT x.tag_id, m.new_id FROM tag_components x JOIN c550_merge m ON m.old_id = x.component_id WHERE x.tag_id NOT IN (SELECT old_id FROM c550_merge);
+  UPDATE reminder_rules SET scope_value = (SELECT 'C550 Garmin' || substr(t.name, 13) FROM tags t JOIN c550_merge m ON m.old_id = t.id WHERE t.name = reminder_rules.scope_value OR CAST(t.id AS TEXT) = reminder_rules.scope_value)
+    WHERE scope_type = 'tag' AND EXISTS (SELECT 1 FROM tags t JOIN c550_merge m ON m.old_id = t.id WHERE t.name = reminder_rules.scope_value OR CAST(t.id AS TEXT) = reminder_rules.scope_value);
+  UPDATE reading_docs SET audience = json_set(audience, '$.tags', (SELECT json_group_array(v) FROM (SELECT DISTINCT COALESCE(m.new_id, j.value) AS v FROM json_each(reading_docs.audience, '$.tags') j LEFT JOIN c550_merge m ON m.old_id = j.value)))
+    WHERE json_valid(audience) AND json_type(audience, '$.tags') = 'array'
+      AND EXISTS (SELECT 1 FROM json_each(reading_docs.audience, '$.tags') j JOIN c550_merge m ON m.old_id = j.value);
+  DELETE FROM tag_components WHERE tag_id IN (SELECT old_id FROM c550_merge) OR component_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM pilot_tags WHERE tag_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM item_any_tags WHERE tag_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM item_all_tags WHERE tag_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM department_jobs WHERE job_id IN (SELECT old_id FROM c550_merge);
+  DELETE FROM tags WHERE id IN (SELECT old_id FROM c550_merge);
+  DROP TABLE c550_merge;
+  -- The Garmin tags become the C550 ones (unless an admin already made a tag of that name).
+  UPDATE reminder_rules SET scope_value = 'C550' || substr(scope_value, 12)
+    WHERE scope_type = 'tag' AND scope_value IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O')
+      AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550' || substr(reminder_rules.scope_value, 12));
+  UPDATE tags SET name = 'C550' || substr(name, 12)
+    WHERE name IN ('C550 Garmin', 'C550 Garmin Captain', 'C550 Garmin F/O')
+      AND NOT EXISTS (SELECT 1 FROM tags g WHERE g.name = 'C550' || substr(tags.name, 12));
+  -- The "Flight Operations" job (Taiyo, 18 Dec 2026): Flight Operations is the department, made of Pilot, Ramp
+  -- Attendant, Flight Follower and the rest, so the job of the same name goes. Only when nothing uses it: nobody holds
+  -- it, no item, combined tag, reminder or document is aimed at it. Otherwise it is kept, for an admin to sort out.
+  DELETE FROM department_jobs WHERE job_id IN (SELECT id FROM tags t WHERE t.name = 'Flight Operations' AND t.kind = 'independent' AND t.category = 'Job'
+    AND NOT EXISTS (SELECT 1 FROM pilot_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM item_any_tags x WHERE x.tag_id = t.id)
+    AND NOT EXISTS (SELECT 1 FROM item_all_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_components x WHERE x.tag_id = t.id OR x.component_id = t.id)
+    AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (t.name, CAST(t.id AS TEXT)))
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = t.id));
+  DELETE FROM tags WHERE name = 'Flight Operations' AND kind = 'independent' AND category = 'Job'
+    AND NOT EXISTS (SELECT 1 FROM pilot_tags x WHERE x.tag_id = tags.id) AND NOT EXISTS (SELECT 1 FROM item_any_tags x WHERE x.tag_id = tags.id)
+    AND NOT EXISTS (SELECT 1 FROM item_all_tags x WHERE x.tag_id = tags.id) AND NOT EXISTS (SELECT 1 FROM tag_components x WHERE x.tag_id = tags.id OR x.component_id = tags.id)
+    AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (tags.name, CAST(tags.id AS TEXT)))
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = tags.id);
+  ` + JOB_COMBOS,
+  // "Show me around" plays by itself only for someone new to PTR (Taiyo, 18 Dec 2026), once per person whichever
+  // device they first open it on. Everyone who has already signed in counts as having seen it.
+  `
+  ALTER TABLE users ADD COLUMN tour_seen_at TEXT;
+  UPDATE users SET tour_seen_at = last_login_at WHERE last_login_at IS NOT NULL;
   `,
 ];

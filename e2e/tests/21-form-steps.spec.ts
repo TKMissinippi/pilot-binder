@@ -2,7 +2,7 @@
 // a training captain fills and signs step 1; the Chief Pilot sends it back with a reason; the captain fixes and signs
 // again; the Chief Pilot adds comments, sees the new expiry and countersigns, which files the form and approves the
 // record. Completed forms are then seen only by the people the form allows (Admin and Training Captains here).
-import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, today, fmt, uniq, showBoxList } from '../lib';
+import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotId, today, fmt, uniq, showBoxList, pickForm, uploadForm, formTab } from '../lib';
 import { fillablePdf } from '../../server/test/helpers/fillable';
 import type { Page } from '@playwright/test';
 
@@ -27,16 +27,19 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
 
   // Admin: upload, add a Chief Pilot countersign step, give it the comments box, publish.
   await admin.page.goto('/forms');
-  await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'two step.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
+  await uploadForm(admin.page, { name: 'two step.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fillablePdf({ title: name })) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
+  await formTab(admin.page, 'Details and signing');
   const steps = admin.page.getByRole('region', { name: 'Sign-off steps' });
-  await steps.getByText('Change who signs').click();
   await steps.getByRole('button', { name: 'Add a step' }).click();
   const step2 = steps.getByRole('group', { name: 'Step 2' });
   await expect(step2.getByRole('textbox')).toHaveValue('Chief Pilot countersign');
   await step2.getByLabel('Chief Pilot').check();
+  await formTab(admin.page, 'Layout');
   await admin.page.getByRole('group', { name: /Examiner comments/ }).getByLabel('Filled in by').selectOption({ label: '2. Chief Pilot countersign' });
-  await admin.page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
+  await formTab(admin.page, 'Details and signing');
+  await admin.page.getByLabel('Renews when passed').selectOption(String(item.itemId));
+  await formTab(admin.page, 'Layout');
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
   await admin.page.getByRole('button', { name: 'Publish' }).click();
@@ -45,10 +48,10 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   // Training captain: step 1, then it waits for the Chief Pilot.
   const tc = await pageAs(browser, TC);
   await tc.page.goto(`/pilots/${pid}/check`);
-  await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(tc.page, name);
   // This test fills the form as a list; filling on the page itself is 27-form-on-page.
   await tc.page.getByRole('button', { name: 'Fill in as a list' }).click();
-  await expect(tc.page.getByLabel('Sign-off steps')).toContainText('2. Chief Pilot countersign');
+  await expect(tc.page.getByLabel('Sign-off steps')).toContainText('Chief Pilot countersign');
   await expect(tc.page.getByLabel('Examiner comments')).toHaveCount(0);   // that is the Chief Pilot's
   await tc.page.getByLabel(/Aircraft type and registration/).fill('BE20 C-DEMO');
   await tc.page.getByLabel('Seat').selectOption('Left (PIC)');
@@ -62,15 +65,15 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   // Chief Pilot: it is in Forms to sign; send it back with a reason.
   const chief = await pageAs(browser, CHIEF);
   await chief.page.goto('/');
-  await chief.page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Approval queue/ }).click();
-  const forms = chief.page.getByRole('tablist', { name: 'Approval queue' }).getByRole('tab', { name: /^Forms to sign/ });
+  await chief.page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Check forms/ }).click();
+  const forms = chief.page.getByRole('tablist', { name: 'Check forms' }).getByRole('tab', { name: /^Forms to sign/ });
   await expect(forms).toHaveText(/^Forms to sign\s*\d+/);
   await forms.click();
   await chief.page.getByRole('table', { name: 'Waiting for you' }).getByRole('link', { name }).click();
   await expect(chief.page.getByRole('heading', { name: `${name}: Alex Gauthier` })).toBeVisible();
   await expect(chief.page.getByLabel('Aircraft type and registration')).toHaveValue('BE20 C-DEMO');
   await chief.page.getByRole('button', { name: 'Send back to Examiner' }).click();
-  await chief.page.getByLabel('Why it is being sent back').fill('Registration is C-GDEM');
+  await chief.page.getByLabel('What needs fixing').fill('Registration is C-GDEM');
   await chief.page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(chief.page.locator('.flash.ok')).toContainText('Sent back to Examiner');
 
@@ -93,8 +96,8 @@ test('a two-step form: examiner signs, Chief Pilot sends back, examiner fixes, C
   await expect(chief.page.getByLabel(/Aircraft type and registration/)).toHaveValue('BE20 C-GDEM');
   await chief.page.getByLabel(/Examiner comments/).fill('Reviewed. Good check.');
   const filed = chief.page.getByRole('region', { name: 'What gets filed' });
-  await expect(filed).toContainText(`New expiry: ${fmt(expected)}`);
-  await expect(filed).toContainText('Your signature also approves the record.');
+  await expect(filed).toContainText(`New expiry${fmt(expected)}`);
+  await expect(filed).toContainText('Approved when you sign');
   await sign(chief.page, 'Your signature');
   await chief.page.getByRole('button', { name: 'Sign and file' }).click();
   await expect(chief.page.locator('.flash.ok')).toContainText(`Signed and approved. New expiry ${fmt(expected)}.`);

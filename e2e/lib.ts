@@ -113,8 +113,10 @@ export async function signIn(email: string, password = PW, ip = freshIp(), base 
 }
 
 /** A browser page already signed in as this user (cookie copied from an API sign-in). */
-export async function pageAs(browser: Browser, email: string, password = PW, opts: { serviceWorkers?: 'allow' | 'block' } = {}): Promise<{ page: Page; api: Api; errors: string[] }> {
+/** `tour`: leave the first-time tour to play (37-tour). Otherwise it is marked seen, so it never covers a test's screen. */
+export async function pageAs(browser: Browser, email: string, password = PW, opts: { serviceWorkers?: 'allow' | 'block'; tour?: boolean } = {}): Promise<{ page: Page; api: Api; errors: string[] }> {
   const api = await signIn(email, password);
+  if (!opts.tour) await api.call('POST', '/me/tour-seen', {}); // an auditor's may be refused: they have no tour anyway
   const storageState = await api.ctx.storageState();
   // Service workers are off unless a test asks: only the no-signal test needs the app stored in the browser.
   const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: opts.serviceWorkers ?? 'block', timezoneId: TZ, viewport: { width: 1400, height: 900 }, storageState, extraHTTPHeaders: { 'x-forwarded-for': api.ip } });
@@ -173,6 +175,19 @@ export function adminsNeedSomeoneElse() {
 export async function showBoxList(page: Page) {
   await page.addInitScript(() => localStorage.setItem('pb.formBoxList', 'open'));
 }
+
+/** Check form for a pilot: picks the form to fill in from the list. */
+export const pickForm = (page: Page, name: string) => page.getByRole('region', { name: 'Pick a form' }).getByRole('button').filter({ has: page.getByText(name, { exact: true }) }).click();
+/** The button that checks the form and sends it: beside the form on a wide screen, above it on a tablet. */
+export const validate = (page: Page) => page.getByRole('button', { name: /^Validate/ }).first().click();
+/** Check form templates: New form, then the blank PDF. */
+export async function uploadForm(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, name?: string) {
+  await page.getByRole('button', { name: 'New form' }).click();
+  if (name) await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Blank form (PDF)').setInputFiles(file);
+}
+/** The form template editor's tabs: Layout, Details and signing, Versions. */
+export const formTab = (page: Page, name: 'Layout' | 'Details and signing' | 'Versions') => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
 
 /** The pilot page's More menu (Edit tags, Remove…, Reinstate, past records): opens it, then picks one. */
 export async function pilotMore(page: Page, name: string | RegExp) {

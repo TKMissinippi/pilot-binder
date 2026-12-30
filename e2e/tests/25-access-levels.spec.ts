@@ -41,7 +41,7 @@ test('the chief pilot is switched on from the screen, with a confirmation; fixed
   await expect(kinds.getByRole('button', { name: /Chief Pilot/ })).toHaveAttribute('aria-current', 'true');
   const own = page.locator('[data-rule=approveOwn]');
   await expect(own.getByRole('combobox')).toHaveAttribute('title', 'A record they entered waits for another person to approve it.');
-  await expect(page.getByRole('button', { name: 'Save Chief Pilot' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save Chief Pilot' })).toHaveCount(0);
   await own.getByRole('combobox').selectOption('yes');
   await expect(own.getByRole('combobox')).toHaveAttribute('title', /The audit pack marks it "entered and approved by the same person"\./);
   // Leaving with an unsaved change is stopped, with a reason.

@@ -32,11 +32,12 @@ export function adminToolStatus(db: DB, cfg: Pick<Config, 'offsite' | 'beta'>, k
   const admins = n(db, "SELECT COUNT(*) n FROM users u WHERE u.status IN ('active','invited','locked') AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role = 'admin'))");
   out['/who-can'] = { text: `${plural(admins, 'person', 'people')} with admin access`, tone: null };
   const positions = n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined'");
+  out['/departments'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM departments'), 'department')} · ${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'independent' AND category = 'Job'"), 'job')}`, tone: null };
   out['/tags'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM tags'), 'tag')} · ${plural(positions, 'position')}`, tone: null };
 
   // Training
   out['/validity-rules'] = { text: `${plural(n(db, 'SELECT COUNT(*) n FROM validity_rules WHERE fixed IS NULL'), 'company rule')} · 5 fixed`, tone: null };
-  out['/requirements'] = { text: `${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined' AND category = 'Position'"), 'position')} · ${plural(n(db, "SELECT COUNT(*) n FROM audit_log WHERE action = 'tag.requirements_changed'"), 'change')} saved`, tone: null };
+  out['/requirements'] = { text: `${plural(n(db, "SELECT COUNT(*) n FROM tags WHERE kind = 'combined' AND category = 'Position'"), 'position')}`, tone: null };
   const lastLayout = db.prepare("SELECT at, action FROM audit_log WHERE action IN ('binder.layout_changed', 'binder.layout_reset') ORDER BY id DESC LIMIT 1").get() as { at: string; action: string } | undefined;
   const customLayout = !!db.prepare('SELECT 1 FROM sections WHERE sort IS NOT NULL UNION ALL SELECT 1 FROM training_items WHERE sort IS NOT NULL LIMIT 1').get();
   out['/binder-layout'] = { text: lastLayout?.action === 'binder.layout_changed' ? `Company order, changed ${day(lastLayout.at)}` : customLayout && lastLayout?.action !== 'binder.layout_reset' ? 'Company order' : '', tone: null };

@@ -10,6 +10,7 @@
 //   examiner removes it on purpose.
 import type { Me } from '../api';
 import type { Binder, FormTemplate } from '../types';
+import { clearDrafts } from './drafts';
 
 export const KIT_DAYS = 14; // the server refuses forms older than this (routes/forms.ts OFFLINE_DAYS)
 export const MAX_TRIES = 10;
@@ -80,6 +81,8 @@ export const onVaultChange = (f: () => void) => { listeners.add(f); return () =>
 const changed = () => listeners.forEach((f) => f());
 export const isUnlocked = (userId?: number) => !!unlocked && (userId == null || unlocked.userId === userId);
 export function lock() { unlocked = null; changed(); }
+/** The kit's key while it is unlocked, for a form being filled in to keep its answers sealed (drafts.ts). */
+export const kitKey = () => unlocked?.key ?? null;
 
 /** Whose kit this iPad holds, if any. An expired kit is removed here (its forms waiting to send are kept). */
 export async function meta(): Promise<Meta | null> {
@@ -177,10 +180,12 @@ export async function dropKit() {
       c.onsuccess = () => { if (c.result) ms.put({ ...r.result, kit: undefined }, 'meta'); else ms.delete('meta'); };
     };
   }).catch(() => {});
+  await clearDrafts('offline'); // forms half filled in from the kit go with it
   changed();
 }
 async function wipeAll() {
   await tx(['meta', 'sealed', 'outbox'], 'readwrite', (t) => { t.objectStore('meta').clear(); t.objectStore('sealed').clear(); t.objectStore('outbox').clear(); });
+  await clearDrafts('offline');
   unlocked = null;
 }
 

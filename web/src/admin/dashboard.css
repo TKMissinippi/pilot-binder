@@ -1,0 +1,86 @@
+/* Dashboard: four counts, when things run out, the list; what is waiting for you, and binders, down the side. */
+.dash { display: flex; flex-direction: column; gap: 20px; }
+.dash ul { list-style: none; margin: 0; padding: 0; }
+.dash .bad { color: var(--bad); } .dash .warn { color: var(--warn); }
+.dash-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dash .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dash .kpi b.none { color: #9AA0B6; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.dash-main, .dash-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.dash-n { margin-left: 4px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.dash-none { margin: 0; padding: 8px 0; }
+.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dash-tools, .dash-look { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.dash-look select { min-height: 36px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; }
+
+/* The bars: essential items in navy at the foot, the rest above in a paler one. */
+.dash .hz-bars { margin-top: 14px; }
+.dash .hz-bar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.dash .hz-bar b, .dash .hz-bar span { align-self: center; line-height: 18px; }
+.dash .hz-bar i { width: 100%; align-self: center; max-width: 56px; display: flex; flex-direction: column; gap: 2px; background: none; overflow: hidden; min-height: 4px; }
+.dash .hz-bar:disabled i { background: var(--line); min-height: 2px; }
+.dash .hz-bar u { flex: 1 1 0; min-height: 3px; background: #A9B0DC; text-decoration: none; } .dash .hz-bar u.ess { background: var(--accent); }
+.hz-key { display: flex; gap: 14px; } .hz-key span { display: inline-flex; align-items: center; gap: 6px; }
+.hz-key i { width: 10px; height: 10px; border-radius: 3px; background: #A9B0DC; } .hz-key i.k-ess { background: var(--accent); }
+
+.dash .dash-list { padding: 16px 0 8px; } .dash-list > .dash-bar { padding: 0 20px 12px; } .dash-groups > .dash-none { padding: 8px 20px 16px; }
+.dash-ghead { display: flex; align-items: baseline; gap: 10px; padding: 9px 20px; background: #F8F9FC; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
+.dash-ghead b, .dash-ghead .btn.link { font-weight: 650; font-size: 14px; }
+.dash-when { font-size: 13px; color: var(--muted); } .dash-when.bad, .dash-when.warn { font-weight: 600; }
+.dash-row { display: flex; align-items: center; gap: 12px; padding: 0 20px 0 0; }
+.dash-row + .dash-row { border-top: 1px solid var(--soft); }
+.dash-row:hover { background: #FAFBFD; }
+.dash-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 9px 0 9px 20px; border: 0; background: none; color: inherit; text-align: left; font-size: 14px; cursor: pointer; }
+.dash-open.one { grid-template-columns: minmax(0, 1fr); }
+.dash-open:hover .dash-item > span { color: var(--link); }
+.dash-open:active { opacity: .65; }
+.dash-lead { font-weight: 550; font-variant-numeric: tabular-nums; }
+.dash-item { display: grid; } .dash-item small { font-size: 12px; color: var(--muted); }
+.dash-item em { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 5px; background: var(--tint); color: var(--accent); font-size: 11.5px; font-style: normal; font-weight: 600; line-height: 18px; }
+.dash-row .btn, .dash-row .badge { flex: none; }
+.dash-more { margin: 4px 20px 10px; min-height: 28px; }
+
+.dash .dash-alert { padding: 16px 0 6px; border-color: #F4B5AE; } .dash-alert h2 { padding: 0 20px 8px; }
+.dash .dash-restored { border-color: #F5C08A; }
+
+/* Down the side. */
+.dash-side .card { padding: 16px 18px; }
+.dash-todo ul, .dash-filling ul { margin: 6px -18px 0; }
+.dash-side .list-row { width: 100%; padding: 9px 18px; border: 0; background: none; color: inherit; text-align: left; font-size: 14px; cursor: pointer; }
+.dash-side .list-row:hover { background: #F8F9FC; }
+.dash-link { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.dash-link b { min-width: 28px; height: 28px; padding: 0 7px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--tint); color: var(--accent); font-variant-numeric: tabular-nums; }
+.dash-link b.it { background: var(--warn-bg); color: var(--warn); }
+.dash-link .chev { font-style: normal; font-size: 18px; line-height: 1; color: #A2A8BD; }
+.dash-ready { display: grid; gap: 8px; justify-items: start; } .dash-ready p { margin: 0; color: var(--muted); } .dash-ready .progress { width: 100%; }
+.dash-ready b { font-size: 30px; line-height: 1; font-weight: 650; letter-spacing: -.025em; color: var(--ink); }
+.dash-filling .list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: baseline; } .dash-filling .progress { grid-column: 1 / -1; }
+.dash-fname { font-weight: 550; } .dash-filling > .btn { margin-top: 6px; }
+
+.dash-skel { border-radius: 12px; background: #ECEEF4; }
+@media (prefers-reduced-motion: no-preference) { .dash-skel { animation: dash-wait 1.2s ease-in-out infinite alternate; } .dash-group ul { animation: tc-fade .25s ease-out; } }
+@keyframes dash-wait { to { opacity: .5; } }
+
+/* Installing PTR is offered under the work, not above it. */
+.main:has(> .dash) > .ig-card { order: 1; }
+
+/* No room for a side column: what is waiting comes first, the rest after the list. */
+@media (max-width: 1160px) {
+  .dash-grid { display: flex; flex-direction: column; align-items: stretch; } .dash-side { display: contents; }
+  .dash-todo { order: -1; }
+}
+@media (max-width: 700px) {
+  .dash, .dash-grid, .dash-main { gap: 14px; }
+  .dash .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dash .kpi:last-child { grid-column: auto; }
+  .dash .horizon { padding: 16px; } .dash .hz-key { order: 3; width: 100%; }
+  .dash-list > .dash-bar, .dash-ghead, .dash-alert h2 { padding-left: 16px; padding-right: 16px; }
+  .dash-list .dash-tools { width: 100%; justify-content: space-between; margin: 0; }
+  .dash-item em { display: block; width: fit-content; margin: 2px 0; }
+  .dash-open { grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 11px 0 11px 16px; } .dash-row { padding-right: 16px; }
+  .dash-row .btn.small { min-height: 40px; } .dash-more { margin: 4px 16px 10px; min-height: 40px; }
+  .dash-look select { min-height: 44px; font-size: 16px; }
+}
+@media (pointer: coarse) { .dash-look select { min-height: 44px; } }
+@media (max-width: 360px) { .dash-tools .chip, .dash-tools .seg button { padding: 0 10px; white-space: nowrap; } .dash-list .dash-tools { gap: 6px; } }
+/* A little air above when a tile or a bar jumps to the list. */
+.dash-list { scroll-margin-top: 12px; }

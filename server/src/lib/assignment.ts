@@ -4,7 +4,7 @@
 // needed are archived (never deleted), and an item needed again is restored with its history intact.
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
-import { effectiveTags, loadTagGraph, directTagIds, positionsOf, tagsForPositions, type TagGraph } from './tags.js';
+import { effectiveTags, loadTagGraph, directTagIds, pilotItemAny, positionsOf, tagsForPositions, type TagGraph } from './tags.js';
 import { POSITION_TAGS } from './sections.js';
 const POSITION_NAMES = new Set<string>(POSITION_TAGS.map((p) => p.name));
 import { binderFor, isDone, type BinderItem } from './binder.js';
@@ -28,12 +28,14 @@ export function itemTagIds(db: DB) {
 
 export function requiredItemIds(db: DB, pilotId: number, tagIdsOverride?: number[]): Set<number> {
   // Effective tags: what the pilot was given plus the positions those combine into (lib/tags.ts).
-  const tagIds = effectiveTags(loadTagGraph(db), tagIdsOverride ?? directTagIds(db, pilotId));
+  const g = loadTagGraph(db);
+  const tagIds = effectiveTags(g, tagIdsOverride ?? directTagIds(db, pilotId));
   const items = db.prepare('SELECT id FROM training_items WHERE active = 1').all() as { id: number }[];
   const tags = itemTagIds(db);
+  const anyOf = pilotItemAny(g);
   const out = new Set<number>();
   for (const { id } of items) {
-    const any = tags.any(id);
+    const any = anyOf(tags.any(id));
     const all = tags.all(id);
     if (any.length + all.length === 0) continue;
     if ((any.length === 0 || any.some((t) => tagIds.has(t))) && all.every((t) => tagIds.has(t))) out.add(id);
@@ -60,7 +62,9 @@ export function waitingItems(db: DB, pilotId: number, tagIdsOverride?: number[])
     if (!all.some((t) => held.has(t))) continue;
     const any = tags.any(it.id);
     const parts: string[] = [];
-    if (any.length && !any.some((t) => held.has(t))) parts.push(any.map(name).join(' or '));
+    // A pilot item (every position) waits on being a pilot, said in one word.
+    const pilotItem = pilotItemAny(g)(any).length > any.length;
+    if (any.length && !any.some((t) => held.has(t))) parts.push(pilotItem ? 'Pilot' : any.map(name).join(' or '));
     for (const t of all) if (!held.has(t)) parts.push(name(t));
     if (parts.length) out.push({ itemId: it.id, itemName: it.name, needs: parts.join(' and ') });
   }
@@ -119,7 +123,7 @@ export interface SwitchPreview {
   added: { itemId: number; itemName: string; change: 'assigned' | 'restored'; holds: Holds; expiresOn: string | null }[];
   archived: { itemId: number; itemName: string; hasRecord: boolean }[];
   waiting: WaitingItem[];
-  /** "Tags changed: BE20 Captain to C550 Garmin F/O", stored on the assignments a save touches. */
+  /** "Tags changed: BE20 Captain to C550 F/O", stored on the assignments a save touches. */
   reason: string;
 }
 
