@@ -221,9 +221,12 @@ test('on a phone: the buttons stay on the screen, back returns to the list, and 
   // Approving opens the next one at its top.
   await row(0).click();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const count = page.getByRole('tab', { name: /Waiting for you/ }).locator('.count');
+  const before = Number(await count.textContent());
   await approve.click();
   await expect(page.getByRole('status').filter({ hasText: 'approved and filed' })).toBeInViewport();
   await expect(page.locator('.ap-title h2')).toBeInViewport();
+  await expect(count).toHaveText(String(before - 1)); // the menu's own number follows
   await page.getByRole('button', { name: /^‹ All/ }).click();
 
   // Someone else decides it first: said on the screen, and the list no longer has it.
