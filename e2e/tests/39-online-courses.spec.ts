@@ -18,7 +18,8 @@ const DATA = {
     row(2, 'Blair Soon', 'WHMIS 2026', 'WHMIS', 60, 5, 'soon'),
     row(3, 'Casey Fine', 'CRM Recurrent', 'CRM', 0, 40, 'ontime'),
     row(4, 'Drew Done', 'WHMIS 2026', 'WHMIS', 100, 3, 'finished', { finishedOn: iso(-2), inQueue: true }),
-    row(5, 'Eden Gone', 'WHMIS 2026', 'WHMIS', 10, 9, 'withdrawn'),
+    row(5, 'Eden Gone', 'WHMIS 2026', 'WHMIS', 10, 9, 'withdrawn', { note: 'Closed by an admin. AeroStudies did not withdraw it (busy), so check it there.' }),
+    row(6, 'Frankie Refused', 'WHMIS 2026', 'WHMIS', 100, 3, 'finished', { finishedOn: iso(-2), rejected: true }),
   ],
   items: [item(1, 'WHMIS', ['WHMIS 2026']), item(2, 'CRM', ['CRM Initial', 'CRM Recurrent']), item(3, 'Pilot licence', []), item(4, 'Medical certificate', [])],
 };
@@ -67,7 +68,13 @@ test('Online courses: grouped by when each is due, a reminder in one press, and 
   // A row opens the course: its deadline and reminders, and withdrawing, which asks first.
   await list.getByRole('button', { name: 'Blair Soon', exact: true }).click();
   const one = page.getByRole('dialog', { name: 'WHMIS 2026' });
+  await one.getByLabel('Deadline', { exact: true }).fill(iso(-400));
+  await expect(one.getByText('Choose today or later')).toBeVisible();
+  await expect(one.getByRole('button', { name: 'Save' })).toBeDisabled();
   await one.getByLabel('Deadline', { exact: true }).fill(iso(9));
+  await one.getByLabel('Days before the deadline').fill('soon');
+  await expect(one.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await one.getByLabel('Days before the deadline').fill('14, 7, 1');
   await one.getByRole('switch', { name: 'Remind when late' }).click();
   await one.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'PATCH', url: '/enrolments/2', body: { dueOn: iso(9), remindDays: [14, 7, 1], lateEvery: null } });
@@ -84,7 +91,10 @@ test('Online courses: grouped by when each is due, a reminder in one press, and 
   const done = page.getByTestId('finished-courses');
   await expect(done).toContainText('Drew Done');
   await expect(done.getByRole('button', { name: 'Waiting for approval' })).toBeVisible();
+  await expect(done.getByRole('listitem').filter({ hasText: 'Frankie Refused' })).toContainText('Not approved');
+  await expect(done.getByText('In binder')).toHaveCount(0);
   await expect(done.getByRole('region', { name: 'Withdrawn' })).toContainText('Eden Gone');
+  await expect(done.getByRole('region', { name: 'Withdrawn' })).toContainText('check it there');
 
   // Courses lists only the items that have one.
   await tabs.getByRole('button', { name: /^Courses/ }).click();
@@ -102,6 +112,12 @@ test('Online courses: grouped by when each is due, a reminder in one press, and 
   await who.getByRole('checkbox', { name: 'All: Current' }).check();
   await expect(dlg.getByRole('button', { name: 'Assign to 2 pilots' })).toBeEnabled();
   await who.getByRole('checkbox', { name: 'All: Current' }).uncheck();
+  // A number that can't be right is said beside the box, before anything is sent.
+  await dlg.getByRole('button', { name: 'In days' }).click();
+  await dlg.getByLabel('Days from today').fill('9999');
+  await expect(dlg.getByText('1 to 730 days')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Assign to 1 pilot' })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'At expiry' }).click();
   await dlg.getByRole('button', { name: 'Assign to 1 pilot' }).click();
   await expect.poll(() => sent.find((s) => s.method === 'POST' && s.url === '/assignments')?.body).toMatchObject({ itemId: 2, pilotIds: [11], due: { kind: 'expiry' }, tellNow: true, remindDays: [14, 7, 1], lateEvery: 3 });
   await expect(page.getByText('Assigned to 1 pilot.')).toBeVisible();

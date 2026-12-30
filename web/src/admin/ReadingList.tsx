@@ -4,7 +4,7 @@ import { api } from '../api';
 import { navigate } from '../router';
 import { Loading, fmtShort, fmtDay, useLoad } from '../ui';
 import { Reader } from '../reading/Reader';
-import { CATEGORIES, DocIcon, RemindButton, SHELF, audienceNames, count, daysFrom, docDepartments, initials, shortList, useAudienceNames, type Category, type DocRow, type LateRow, type ListResp } from './readingShared';
+import { CATEGORIES, DocIcon, RemindButton, SHELF, audienceNames, count, daysFrom, docDepartments, docPath, initials, shortList, useAudienceNames, type Category, type DocRow, type LateRow, type ListResp } from './readingShared';
 
 const typeOf = (d: DocRow): Category => d.category ?? 'Other';
 
@@ -48,14 +48,14 @@ export function ReadingList({ canManage, library }: { canManage: boolean; librar
     <>
       <div className="row between">
         <h1>{library ? 'Memos and manuals' : 'Required reading'}</h1>
-        {canManage && <button className="btn primary" onClick={() => navigate(library ? '/reading/new?kind=reference' : '/reading/new')}>Add document</button>}
+        {canManage && <button className="btn primary" onClick={() => navigate(library ? '/documents/new?kind=reference' : '/reading/new')}>Add document</button>}
       </div>
       {tabs.length > 1 && (
         <div className="tabs" role="tablist" aria-label="Show">
           {tabs.map((t) => <button key={t.key} role="tab" aria-selected={view === t.key} className={view === t.key ? 'on' : ''} onClick={() => setView(t.key)}>{t.label}<span className={`dl-n${t.bad ? ' bad' : ''}`}>{t.n}</span></button>)}
         </div>
       )}
-      {view === 'late' ? <Late rows={late} canManage={canManage} /> : (
+      {view === 'late' ? <Late rows={late} canManage={canManage} onReminded={() => list.reload()} /> : (
         <div className="card dl-card">
           {all.length > 0 && (
             <div className="dl-filters">
@@ -88,7 +88,7 @@ function Row({ d, library, who, onRead }: { d: DocRow; library: boolean; who: st
     <div className="dl-row">
       <DocIcon category={d.category} memo={d.category === 'Memo' || !!rev?.memo} />
       <div className="dl-main">
-        <button className="dl-open" onClick={() => navigate(`/reading/${d.id}`)}>{d.title}</button>
+        <button className="dl-open" onClick={() => navigate(docPath(d.id, d.kind))}>{d.title}</button>
         <div className="small muted">{library ? '' : `${typeOf(d)} · `}{rev ? `${rev.rev} · ${count(rev.pages, 'page')}` : ''}{d.draft && d.current ? ` · ${d.draft.rev} in draft` : ''}</div>
       </div>
       <span className="dl-who small">{who}</span>
@@ -107,7 +107,7 @@ function Row({ d, library, who, onRead }: { d: DocRow; library: boolean; who: st
 }
 
 /** Everyone past their due date, a person at a time, with what they owe. */
-function Late({ rows, canManage }: { rows: LateRow[]; canManage: boolean }) {
+function Late({ rows, canManage, onReminded }: { rows: LateRow[]; canManage: boolean; onReminded: () => void }) {
   const people = [...new Set(rows.map((r) => r.userId))].map((id) => rows.filter((r) => r.userId === id));
   return (
     <div className="card dl-card dl-late">
@@ -123,7 +123,7 @@ function Late({ rows, canManage }: { rows: LateRow[]; canManage: boolean }) {
                   <div className="small muted">{r.pagesSeen ? `${r.pagesSeen} of ${count(r.pages, 'page')} read` : 'Not opened'}{r.remindedAt ? ` · last reminded ${fmtShort(r.remindedAt)}` : ''}</div>
                 </div>
                 <span className="dl-late-days">{count(r.daysLate, 'day')} late</span>
-                {canManage && <RemindButton docId={r.docId} userId={r.userId} />}
+                {canManage && <RemindButton docId={r.docId} userId={r.userId} onSent={onReminded} />}
               </div>
             ))}
           </div>
