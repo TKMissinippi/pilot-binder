@@ -75,3 +75,37 @@ test('the menu and the phone link back to the staff portal only once its address
   expect(p.errors).toEqual([]);
   await admin.patch('/settings', { staffPortalUrl: '' });
 });
+
+test('on a phone, every help text and More menu opens fully on the screen; the menu counts again when a page asks', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pilot = (await api.get<any[]>('/pilots'))[0].id;
+  for (const path of ['/backscan', '/departments', '/forms', '/binder-layout', '/tags', '/rotations', `/pilots/${pilot}`]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    for (const q of (await page.locator('.help-q:visible, .more-menu:visible').all()).slice(0, 6)) {
+      await q.locator('summary').click();
+      const pop = q.locator('.help-pop, .menu, .more-menu-list');
+      await expect(pop).toBeVisible();
+      await page.waitForTimeout(250); // it has arrived
+      const b = (await pop.boundingBox())!;
+      expect(b.x, path).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, path).toBeLessThanOrEqual(390);
+      await q.locator('summary').click();
+    }
+  }
+  // A press elsewhere closes one, and so does Escape.
+  await page.goto('/backscan');
+  const help = page.locator('.help-q').first();
+  await help.locator('summary').click();
+  await page.getByRole('heading').first().click();
+  await expect(help).not.toHaveAttribute('open');
+  await help.locator('summary').click();
+  await page.keyboard.press('Escape');
+  await expect(help).not.toHaveAttribute('open');
+  const counted = page.waitForRequest((r) => r.url().endsWith('/api/approvals'));
+  await page.evaluate(() => window.dispatchEvent(new Event('pb:counts')));
+  await counted;
+  expect(errors).toEqual([]);
+});

@@ -521,7 +521,7 @@ function Upcoming({ events, mine, today, openId, onOpen }: { events: CalEvent[];
                 <ul>
                   {evs.map((e) => (
                     <li key={e.id}><button className={`cal-up-row${look(e, today)}${openId === e.id ? ' open' : ''}`} onClick={() => onOpen(e)} data-testid="cal-row">
-                      <span className="cal-up-time">{e.endsOn ? <>{e.startsOn < today ? '' : hours(e)}<small>to {fmtShort(e.endsOn)}</small></> : hours(e) || 'All day'}</span>
+                      <span className="cal-up-time">{e.endsOn ? <>{e.startsOn < today ? '' : hours(e)}{' '}<small>to {fmtShort(e.endsOn)}</small></> : hours(e) || 'All day'}</span>
                       <span className="cal-up-what"><b>{e.title}</b>{e.place && <small>{e.place}</small>}</span>
                       <span className="cal-up-trainer">{e.trainer ? e.trainer.name : 'No trainer yet'}</span>
                       <span className="cal-up-who">{e.trainees.length ? <><Faces people={e.trainees.map((t) => t.name)} /><span>{names(e)}</span></> : 'No trainees yet'}</span>

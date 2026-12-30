@@ -9,11 +9,13 @@ import './approvals.css';
 
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase();
 
-/** What just happened, at the foot of the screen, so it is seen wherever the page is scrolled to. */
-export function Toast({ msg, onClose }: { msg: string | null; onClose: () => void }) {
+/** What just happened, at the foot of the screen, so it is seen wherever the page is scrolled to. What went wrong
+ *  (`err`) shows in the same place, and stays until it is dismissed or the next thing is tried. */
+export function Toast({ msg, onClose, err, onErrClose }: { msg: string | null; onClose: () => void; err?: string | null; onErrClose?: () => void }) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => { if (!msg) return; const t = setTimeout(() => close.current(), 9000); return () => clearTimeout(t); }, [msg]);
+  if (err) return <div className="ap-toast"><div className="flash err" role="alert"><span>{err}</span>{onErrClose && <button className="btn link" onClick={onErrClose}>Dismiss</button>}</div></div>;
   return msg ? <div className="ap-toast"><Flash msg={msg} onClose={onClose} /></div> : null;
 }
 

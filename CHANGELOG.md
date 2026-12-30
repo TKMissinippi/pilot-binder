@@ -13,6 +13,44 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - *Sign check form* on a booking shows only to people whose access level lets them sign check forms.
   - Smaller ones: training that is over no longer flashes up in the list when switching to it, initials no longer cover each other, and the message for a missing booking is laid out properly.
 
+- **Crew schedule: fixes from testing every screen on computer, iPad and phone (29 December).**
+  - **Print** came out as a blank page. It prints the month again.
+  - **Drafts:** a change made just before leaving the page, publishing or discarding could be lost, or come back after a discard. With no connection, the draft now tries again by itself, and Back says so instead of dropping the changes.
+  - **Undo** stopped working after Add person, and the picked days jumped to someone else. Both fixed.
+  - **Codes:** giving a code a new name in Settings now changes the days already on the schedule. Before, those days stopped counting as flying, and their flights and rest check were gone. A code still on this month or later can't be removed, and the same code can't be on the list twice.
+  - **Booking a flight:** the home airport typed at the top fills in the flight. Save needs a flight number, a time or a booking reference, so an empty form is no longer saved as booked. *Add connecting flight* leaves the stop between to fill in.
+  - **iPad and phone:** double-tap picks the whole rotation again on iPad, the handles no longer cover the codes, the month opens on today, and dates, times and code meanings are no longer cut off.
+  - **Removing a person** from a month who has days on it asks first. A draft with nothing left in it no longer shows as "Open draft 0".
+  - A month with no schedule says so on Flights and Rest check too, instead of "All flights are booked". The import check lists people who are not in a group. All ten reminder days can be picked. *Create binders* shows only to people who can use it.
+
+- **Dashboard, Notifications and Reminders: faults found by using every screen (29 December).**
+  - **Dashboard:** pressing Back from an item returns to the list as it was left. On a phone, pressing a count or a bar goes to its list, which was off the screen. A backup that failed counted as two items for IT.
+  - **Notifications:** an item picked by two reminders is one line, not two. A morning with many expiry reminders no longer pushes older approvals and sent back notices out of the inbox. Pressing Back returns to Expiry reminders. A message the office wrote itself is now shown.
+  - **Reminders, Today:** the counts by email and in the app are what each person was sent that day. Before, both were added together under email, and reminders from earlier days were counted again.
+  - **Reminders, changing one:** the days box can be cleared and typed in. A reminder for new items starts with its own message, not one about an expiry date. The browser's Back button returns to the list. A switch that could not be saved goes back.
+  - **Sent emails:** on a phone, pressing an email goes to it. The beta no longer says emails were sent when they stayed in its outbox. *Try again* counts the last 7 days, which is what it sends.
+  - The drop-down lists are easier to press on an iPad.
+
+- **Approvals and back-scan: fixes from testing every screen (29 December).**
+  - **Phone:** Approve and Send back now stay on the screen. The phone's own back button closes the record instead of leaving Approvals. After a decision, the next record opens at its top, and closing a record returns to the same place in the list.
+  - **Errors** show at the foot of the screen, where the buttons are. Before, they were at the top of the page, often off the screen. A record someone else has just decided leaves the list.
+  - **The message after approving** is white on dark blue again, so Dismiss can be read.
+  - **Searching the queue:** the arrows and the next record keep to what was searched for, and the search can always be cleared. Before, a short queue could show "No match" with no search box.
+  - "Nothing to approve" no longer shows under personal details that are waiting for approval.
+  - **Back-scan:** the pages of a finished scan no longer open an error. On a phone, the split screen no longer slides sideways, and the date and name on a scan no longer run together.
+  - **Sent by you:** the message for something sent over 90 days ago has its margins back.
+
+- **Reports, tested screen by screen on computer, iPad and phone (29 December).**
+  - **Check items:** the list to choose from had its names in the middle of the window; they are beside their boxes again. Coming back from a binder keeps *Include people who don't need them* and *Not complete*. An item that was since removed is no longer counted from an old link.
+  - **Phone:** Cancel and Done stay on the screen in the filter windows, the Skyline window has its button on the right as designed, *Not done* lines up with its row, and names and *Clear filters* are easier to press.
+  - **Printing:** the paper says when only some people are listed (*Not ready only*), and the lines under each name are back.
+  - **PDF report:** long training names are no longer cut short when there is room for them.
+
+- **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
+- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
+- **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.
+- **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.
@@ -21,6 +59,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
+- **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
 
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
   - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.

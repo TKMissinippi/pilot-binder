@@ -27,7 +27,7 @@ export function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Dat
   const { r, kind, c } = task;
   const s = data.settings;
   const existing = c.booking;
-  const [home, setHome] = useState(r.homeAirport ?? '');
+  const [home, setHomeOnly] = useState(r.homeAirport ?? '');
   const from = kind === 'in' ? home : s.airport;
   const to = kind === 'in' ? s.airport : home;
   const day = c.needBy;
@@ -39,15 +39,26 @@ export function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Dat
   const [note, setNote] = useState(existing?.note ?? '');
   const [found, setFound] = useState<{ options: Option[]; cached: boolean } | null>(null);
   const { busy, err, run } = useAction();
-  const setLeg = (i: number, p: Partial<Leg>) => setLegs(legs.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  /** One flight changed; where it lands is where the next one leaves from, until that is typed over. */
+  const setLeg = (i: number, p: Partial<Leg>) => setLegs(legs.map((l, j) => (j === i ? { ...l, ...p } : j === i + 1 && p.to !== undefined && l.from === legs[i].to ? { ...l, from: p.to } : l)));
+  /** Another flight on the way: the stop between them is left to fill in. */
+  const addLeg = () => { const last = legs[legs.length - 1]; const stop = last.to && last.to !== to ? last.to : ''; setLegs([...legs.slice(0, -1), { ...last, to: stop }, { ...blank(), from: stop, date: last.date }]); };
   const valid = /^[A-Z]{3}$/.test(home);
+  /** The home airport, and with it the end of the trip that was left blank or still says the old one. */
+  function setHome(v: string) {
+    const end = kind === 'in' ? 0 : legs.length - 1; const side = kind === 'in' ? 'from' : 'to';
+    setLegs(legs.map((l, i) => (i === end && (!l[side] || l[side] === home) ? { ...l, [side]: v } : l)));
+    setHomeOnly(v);
+  }
+  // Something to go by: a flight number, a time or a booking reference. Without one, Save would mark an empty form booked.
+  const filled = status === 'not_needed' || !!confirmation.trim() || legs.some((l) => l.flight.trim() || l.departs || l.arrives);
 
   async function saveHome() {
-    if (home === (r.homeAirport ?? '') || (home && !valid)) return;
-    await run(() => api.patch(`/rotations/people/${r.personId}`, { homeAirport: home }));
+    if (home === (r.homeAirport ?? '')) return true;
+    return !!(await run(() => api.patch(`/rotations/people/${r.personId}`, { homeAirport: home })));
   }
   async function suggest() {
-    await saveHome();
+    if (!(await saveHome())) return;
     const x = await run(() => api.get<{ options: Option[]; cached: boolean }>(`/rotations/suggest?personId=${r.personId}&kind=${kind}&day=${kind === 'in' ? r.start : r.end}&from=${home}`));
     if (x) setFound(x);
   }
@@ -55,12 +66,12 @@ export function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Dat
   async function fill(i: number) {
     // An airport left blank is the person's own (typed above after the flight was added).
     const l = { ...legs[i], from: legs[i].from || home, to: legs[i].to || home };
-    await saveHome();
+    if (!(await saveHome())) return;
     const x = await run(() => api.get<{ legs: Option['legs'] }>(`/rotations/flight?flight=${encodeURIComponent(l.flight)}&date=${l.date}&from=${l.from}&to=${l.to}`));
     if (x) setLegs([...legs.slice(0, i), ...x.legs.map((f) => ({ flight: f.flight, from: f.from, to: f.to, date: f.date, departs: f.departs, arrives: f.arrives })), ...legs.slice(i + 1)]);
   }
   async function save() {
-    await saveHome();
+    if (!(await saveHome())) return;
     const body = { personId: r.personId, kind, day: kind === 'in' ? r.start : r.end, status, legs: status === 'booked' ? legs.map((l) => ({ ...l, departs: l.departs || null, arrives: l.arrives || null })) : [], confirmation, note };
     if (await run(() => api.put('/rotations/bookings', body))) onSaved(`Saved: ${r.name}, flight ${kind === 'in' ? 'in' : 'home'}.`);
   }
@@ -79,7 +90,7 @@ export function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Dat
         {err && <div className="flash err">{err}</div>}
         <div className="row cs-find">
           <label className="field"><span>{kind === 'in' ? 'From' : 'Home to'}</span>
-            <input value={home} maxLength={3} placeholder="YYZ" onChange={(e) => setHome(e.target.value.toUpperCase())} onBlur={saveHome} aria-invalid={!!home && !valid} data-testid="rot-home" /></label>
+            <input value={home} maxLength={3} placeholder="YYZ" onChange={(e) => setHome(e.target.value.toUpperCase())} aria-invalid={!!home && !valid} data-testid="rot-home" /></label>
           {data.searchReady && <button className="btn" disabled={busy || !valid} onClick={suggest} data-testid="rot-suggest">Suggest flights</button>}
           <a className={`btn${valid ? '' : ' disabled'}`} href={valid ? googleFlights(from, to, day) : undefined} target="_blank" rel="noreferrer" aria-disabled={!valid}>Google Flights ↗</a>
         </div>
@@ -102,14 +113,14 @@ export function BookingForm({ data, task, onClose, onSaved, onDay }: { data: Dat
                 {legs.length > 1 && <button className="btn small" aria-label="Remove this flight" onClick={() => setLegs(legs.filter((_, j) => j !== i))}>✕</button>}
               </div>
             ))}
-            {legs.length < 4 && <div><button className="btn small" onClick={() => setLegs([...legs, { ...blank(), from: legs.at(-1)?.to ?? '', date: legs.at(-1)?.date ?? day }])}>Add connecting flight</button></div>}
+            {legs.length < 4 && <div><button className="btn small" onClick={addLeg}>Add connecting flight</button></div>}
             <label className="field" style={{ maxWidth: 260 }}><span>Booking reference</span><input value={confirmation} onChange={(e) => setConfirmation(e.target.value.toUpperCase())} /></label>
           </div>
         )}
         <label className="field"><span>{status === 'not_needed' ? 'Reason' : 'Note'}</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={status === 'not_needed' ? 'Driving, already in Winnipeg' : ''} /></label>
         <Foot danger={existing && <button className="btn danger" disabled={busy} onClick={remove}>Remove booking</button>}>
           {day >= data.first && day <= data.last && <button className="btn" onClick={onDay} data-testid="rot-edit-day">Change this day</button>}
-          <button className="btn primary" disabled={busy} onClick={save} data-testid="rot-save">Save</button>
+          <button className="btn primary" disabled={busy || !filled || (!!home && !valid)} onClick={save} data-testid="rot-save">Save</button>
         </Foot>
         {existing?.updatedBy && <span className="tiny muted">{existing.updatedBy}, {new Date(existing.updatedAt).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
       </div>
@@ -164,15 +175,15 @@ export function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (
           </>
         ) : (
           <>
-            <div><b>{p.title ?? monthName(p.month)}</b> <span className="small muted">· {p.people.length} people{p.replaces ? ` · replaces the one imported ${new Date(p.replaces.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}${p.replaces.draft ? ' and drops its draft' : ''}` : ''}</span></div>
+            <div><b>{p.title ?? monthName(p.month)}</b> <span className="small muted">· {p.people.length === 1 ? '1 person' : `${p.people.length} people`}{p.replaces ? ` · replaces the one imported ${new Date(p.replaces.importedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}${p.replaces.draft ? ' and drops its draft' : ''}` : ''}</span></div>
             {p.warnings.length > 0 && <div className="flash warn"><ul style={{ margin: 0 }}>{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
             {p.newCodes.length > 0 && <div className="flash warn">New codes: {p.newCodes.join(', ')}. Set what they mean in Settings, Codes.</div>}
             <div className="cs-scroll"><table className="list cs-import">
               <thead><tr><th>On the schedule</th><th>Binder</th><th>Flights</th><th>Days</th></tr></thead>
               <tbody>
-                {p.groups.map((g) => [
-                  <tr key={g} className="section-row"><td colSpan={4}>{g}</td></tr>,
-                  ...p.people.filter((x) => x.group === g).map((x) => (
+                {[...(p.people.some((x) => !x.group || !p.groups.includes(x.group)) ? [null] : []), ...p.groups].map((g) => [
+                  <tr key={g ?? '-'} className="section-row"><td colSpan={4}>{g ?? 'Not in a group'}</td></tr>,
+                  ...p.people.filter((x) => (g ? x.group === g : !x.group || !p.groups.includes(x.group))).map((x) => (
                     <tr key={x.name}>
                       <td>{x.name}</td>
                       <td><select className={x.how === 'guess' && links[x.name] === x.pilotId ? 'suggested guess' : ''} value={links[x.name] ?? ''} onChange={(e) => setLinks({ ...links, [x.name]: e.target.value ? Number(e.target.value) : null })} aria-label={`Person in PTR for ${x.name}`}>
@@ -195,7 +206,8 @@ export function ImportForm({ onClose, onDone }: { onClose: () => void; onDone: (
 }
 
 export function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: () => void; onSaved: (m: string) => void }) {
-  const [s, setS] = useState<Settings>(data.settings);
+  // Each code remembers the name it had, so a new name reaches the days already on the schedule.
+  const [s, setS] = useState<Omit<Settings, 'codes'> & { codes: (Code & { was?: string })[] }>(() => ({ ...data.settings, codes: data.settings.codes.map((c) => ({ ...c, was: c.code })) }));
   const [key, setKey] = useState('');
   const [part, setPart] = useState<'travel' | 'reminders' | 'rest' | 'codes'>('travel');
   const { busy, err, run } = useAction();
@@ -204,7 +216,8 @@ export function SettingsForm({ data, onClose, onSaved }: { data: Data; onClose: 
   const pick = (from: number, to: number, now: number) => [...new Set([...Array.from({ length: to - from + 1 }, (_, i) => from + i), now])].sort((a, b) => a - b);
   async function save() {
     if (key && !(await run(() => api.put('/rotations/search-key', { key })))) return;
-    if (await run(() => api.put('/rotations/settings', s))) onSaved('Settings saved.');
+    const renames = s.codes.filter((c) => c.was && c.code.trim() && c.was !== c.code.trim()).map((c) => ({ from: c.was!, to: c.code.trim() }));
+    if (await run(() => api.put('/rotations/settings', { ...s, codes: s.codes.map(({ was: _, ...c }) => c), renames }))) onSaved('Settings saved.');
   }
   return (
     <Modal title="Schedule settings" onClose={onClose} wide>
@@ -303,6 +316,9 @@ export function PersonForm({ data, person, onClose, onSaved }: { data: Data; per
   const [tag, setTag] = useState('');
   const { busy, err, run } = useAction();
   const rots = data.rotations.filter((r) => r.personId === person.id);
+  const daysHere = data.days.filter((x) => x.personId === person.id).length;
+  const [sure, setSure] = useState(false);
+  const remove = async () => { if (await run(() => api.del(`/rotations/months/${data.month}/people/${person.id}`))) onSaved(`${person.name} removed from ${monthName(data.month)}.`); };
   // Tags already used on someone, to pick from instead of typing them again.
   const used = [...new Set(data.people.flatMap((p) => p.tags))].filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase())).sort();
   const add = (t: string) => { const v = t.trim().slice(0, 40); if (v && !tags.some((x) => x.toLowerCase() === v.toLowerCase())) setTags([...tags, v]); setTag(''); };
@@ -326,7 +342,7 @@ export function PersonForm({ data, person, onClose, onSaved }: { data: Data; per
           </div>
           {used.length > 0 && <div className="chips">{used.map((t) => <button key={t} className="chip" disabled={tags.length >= 12} onClick={() => add(t)}>+ {t}</button>)}</div>}
         </div>
-        <Foot danger={data.sheet?.groups.some((g) => g.people.includes(person.id)) && <button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api.del(`/rotations/months/${data.month}/people/${person.id}`))) onSaved(`${person.name} removed from ${monthName(data.month)}.`); }}>Remove from {monthName(data.month)}</button>}>
+        <Foot danger={data.sheet?.groups.some((g) => g.people.includes(person.id)) && <button className="btn danger" disabled={busy} onClick={() => (daysHere && !sure ? setSure(true) : remove())} data-testid="rot-person-remove">{sure ? `Remove, and clear ${daysHere} day${daysHere === 1 ? '' : 's'}` : `Remove from ${monthName(data.month)}`}</button>}>
           <button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.patch(`/rotations/people/${person.id}`, { homeAirport: home, booksFlights: books, pilotId, tags }))) onSaved(`${person.name} saved.`); }}>Save</button>
         </Foot>
       </div>
