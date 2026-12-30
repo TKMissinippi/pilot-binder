@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Binders: faults found by using every screen on a computer, iPad and phone (29 December).**
+  - Going from one person's binder straight to another's with *Find a person* could show the first person's check forms under the second one's name. Each binder now starts afresh.
+  - **Phone:** the *More* menu (Edit tags, Remove) and the menu on a section's last item were cut off, a long invite link pushed the page sideways, and the "on file" line ran off the card. An item's history and signed forms now read as blocks instead of a squeezed table, and the open tab is always in view.
+  - Menus close when you press somewhere else or Escape. Only one is open at a time. A training captain no longer sees an empty *More* menu.
+  - The number on *To approve*, the licence and the dates at the top of a binder change as soon as something is approved or edited.
+  - Archived people are no longer counted as Ready or Not ready, their binder no longer says "to do", and Reset password is not offered for an account that is turned off.
+  - *‹ Binders* goes back to the list as you had filtered it. In Flip through, the open section's tab stays in view.
+  - In long dialogs (Onboard staff, Edit tags), nothing shows below the buttons any more.
+
 - **Required reading, memos and manuals: every screen tried on computer, iPad and phone, and what was wrong fixed (29 December).**
   - **Phone:** the *More* menu on a document ran off the right side of the screen, so Archive, Settings and Export could not be reached.
   - **Drafts:** changing a draft jumped to the next revision number, and saving it failed with a server error once anyone had opened it. *Edit draft* now carries on where it was left: same revision, words, file and note.

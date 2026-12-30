@@ -142,6 +142,14 @@ function Flip({ book }: { book: Book }) {
     ...(book.other.length ? [{ key: 'other', label: 'Other', name: 'documents', title: 'Other documents', dot: null }] : []),
   ], [book]);
   const curTab = shown[0]?.tab ?? null;
+  // The tab of the open section stays in view when the pages are turned some other way.
+  const tabList = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const list = tabList.current, on = list?.querySelector<HTMLElement>('.on');
+    if (!list || !on) return;
+    const l = list.getBoundingClientRect(), t = on.getBoundingClientRect();
+    if (t.top < l.top || t.bottom > l.bottom) list.scrollTop += t.top - l.top - (l.height - t.height) / 2;
+  }, [curTab]);
   const jump = (tab: string) => go(sheets.findIndex((s) => s.kind === 'divider' && s.tab === tab));
   const jumpItem = (itemId: number) => go(sheets.findIndex((s) => (s.kind === 'page' || s.kind === 'missing') && s.item?.itemId === itemId));
   const openDoc = shown.find((s): s is Extract<Sheet, { kind: 'page' }> => s.kind === 'page')?.doc;
@@ -172,7 +180,7 @@ function Flip({ book }: { book: Book }) {
           <button className="book-edge left" aria-label="Previous page" onClick={prev} disabled={at === 0}>‹</button>
           <button className="book-edge right" aria-label="Next page" onClick={next} disabled={at + step >= sheets.length}>›</button>
         </div>
-        <nav className="book-tabs" aria-label="Sections">
+        <nav className="book-tabs" aria-label="Sections" ref={tabList}>
           <button className={`book-tab ${curTab === null ? 'on' : ''}`} aria-current={curTab === null ? 'true' : undefined} onClick={() => go(0)} title="Cover">Cover</button>
           {tabs.map((t) => (
             <button key={t.key} className={`book-tab ${curTab === t.key ? 'on' : ''}`} aria-current={curTab === t.key ? 'true' : undefined} onClick={() => jump(t.key)} title={t.title}>
