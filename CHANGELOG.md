@@ -8,6 +8,46 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Gone:** the Medic, Mechanic, CSR, Training Records, Technical Records, Stores, HR, Finance, Safety, Quality Assurance and Management jobs, and the Medical, Maintenance and Administration departments. On a running system each is only removed where nothing uses it (nobody holds it, nothing is aimed at it); anything in use stays for an admin to sort out. Admin tools > Departments can still add a department or job later.
   - **Flight Ops Staff need 16 items**, from a flight ops staff member's crew licence report: Surface Contamination, CASAP (airport security), Company Indoctrination, CRM, Dangerous Goods, Disabilities, Flight Following, Harassment, Heavy lifting, Human Performance, Primary Security Line, Radio licence, Safe movement of passengers, Safety Reporting System, WHMIS and Work Place – YWG. They use the same items (and validity rules) as the pilots. **Flight Following** is a new item: 12 months, to the 1st of the following month, filed with the company training (section 04). None of the pilots' other items apply to them. Change any of it under What each tag requires.
   - The beta has a made-up Flight Ops Staff member.
+- **Admin tools, every screen tested and fixed on computer, iPad and phone (Taiyo, 29 December).**
+  - **Messages stay in view.** "Saved", an error, or a sign-in link to pass on showed at the top of the page, out of sight when you had scrolled down.
+  - **Changes are never lost without asking.** The menu, Back, another validity rule, or closing a person or an item now asks first.
+  - **Names:** a tag or item renamed to a name already used said "Something went wrong on the server". It now says the name is taken. A name of only spaces is refused.
+  - **Tags:** editing Garmin or Pro Line changed their category to Job when saved. Fixed.
+  - **Users:** an auditor can't be invited with an end date already gone by. A person opened from *Who can do what* no longer opens again after a reload.
+  - **Audit log:** the filters now cover every kind of entry, with new ones for Check forms, Reading and Schedule. Entries that showed code names are now in plain words.
+  - **Import:** each past record left out is listed with the reason, and the preview says when a medical needs a date of birth first.
+  - **Bring back from a backup:** settings show by their real names, with units.
+  - **Settings:** Enter saves a number. **Validity rules:** the length can be cleared while typing. **What each tag requires:** the "added" and "removed" count stays right when you switch tags.
+  - **Who can do what:** accented names open correctly in Excel.
+  - **On a phone:** picking a section in Binder layout goes to its items, item names are easier to read, and the way back to Admin tools is easier to tap.
+
+- **My Binder (phone and iPad) tested screen by screen, and fixed (29 December).**
+  - **Messages you could not see:** "Sign in the box first", a missing date when sending, and a refused or saved change in My info showed above or below the part of the screen in view. They now show next to the button that was pressed.
+  - **Reminders open what they are about:** an expiry reminder opens its item and "Please sign" opens the form. A document to read no longer reloads the whole app.
+  - **Back returns to the same place** on Status, the binder and the lists, with the same filter. Closing a memo goes back to where it was opened from.
+  - **Scan not sent** appears on Status as soon as you leave the Scan tab, and goes once the pages are removed. An unsent scan says which item it was made for.
+  - **After signing the last step of a form** the app says it is waiting for approval when it is, not that it is already filed.
+  - Tapping Binder or Scan while already on it starts afresh. "Nothing more to send" lowers the number on Status at once. On an iPad on its side, the binder list shows the item that is open. The crew schedule opens a new month on the 1st. Memos say they need a connection instead of loading forever.
+  - Tests: the one that reads a PDF itinerary gets a minute, like the other PDF tests. It ran out of time once on a slow Windows machine.
+
+- **Check forms: faults found by using every screen on computer, iPad and phone (29 December).**
+  - **Fixed: the wrong pilot on screen.** Pressing *Continue* on another pilot's unsigned form, or importing a PDF that belongs to another pilot, kept the first pilot's name and answers on screen. The form now changes to the right pilot.
+  - **Fixed: a form sent back lost its check date** and showed today instead.
+  - **Fixed: moving or removing a sign-off step** left its boxes with the wrong signer.
+  - **Fixed: the template editor dropped changes without asking.** It now asks before you leave, and before a draft is deleted. Uploading a new edition saves your changes first.
+  - **Fixed: an error from one form stayed** when another form was picked.
+  - **Signing without a login:** the right link pasted over a broken one now opens, errors show beside the Sign button, and answers stay when the code has to be confirmed again.
+  - **Phone:** the template editor's menu no longer opens off the screen, a box's settings fit on the screen, and small links are finger-sized.
+
+- **Binders: faults found by using every screen on a computer, iPad and phone (29 December).**
+  - Going from one person's binder straight to another's with *Find a person* could show the first person's check forms under the second one's name. Each binder now starts afresh.
+  - **Phone:** the *More* menu (Edit tags, Remove) and the menu on a section's last item were cut off, a long invite link pushed the page sideways, and the "on file" line ran off the card. An item's history and signed forms now read as blocks instead of a squeezed table, and the open tab is always in view.
+  - Menus close when you press somewhere else or Escape. Only one is open at a time. A training captain no longer sees an empty *More* menu.
+  - The number on *To approve*, the licence and the dates at the top of a binder change as soon as something is approved or edited.
+  - Archived people are no longer counted as Ready or Not ready, their binder no longer says "to do", and Reset password is not offered for an account that is turned off.
+  - *‹ Binders* goes back to the list as you had filtered it. In Flip through, the open section's tab stays in view.
+  - In long dialogs (Onboard staff, Edit tags), nothing shows below the buttons any more.
+
 - **Required reading, memos and manuals: every screen tried on computer, iPad and phone, and what was wrong fixed (29 December).**
   - **Phone:** the *More* menu on a document ran off the right side of the screen, so Archive, Settings and Export could not be reached.
   - **Drafts:** changing a draft jumped to the next revision number, and saving it failed with a server error once anyone had opened it. *Edit draft* now carries on where it was left: same revision, words, file and note.
@@ -84,6 +124,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
+- **A pilot is Ready only once their records are approved (Taiyo, 30 December).** Sending in a first record for an essential item used to turn them to Ready straight away. Now they stay Can't fly, with "waiting for approval" beside the item, until someone approves it. The binders list, a person's binder, Crew currency and the dashboard count all follow it. A renewal sent before the old record runs out changes nothing, and neither does a new item before its "New from" date.
 
 - **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
 
@@ -281,6 +323,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Fixed: the pilot app said "Expires today" on something already expired (bug sweep, 15 December).** The date shown is the first day an item is no longer valid, so on that day the badge said Expired while the line under it said "Expires today", and the top of the screen listed it as coming up next. It now says "Expired today", and "Next" is the next item still valid.
 - **Fixed: dates a day ahead in the evening (bug sweep, 15 December).** After 6 PM (midnight in UTC), a few places used tomorrow's date as today: "As of" on Who can do what and its file name, the date and due date on the Required reading preview, the starting date in the validity rule tester, and "Valid until" against "Expired" in the AeroStudies course check.
 - **Fixed: errors on dates that don't exist and on a pilot that doesn't exist (bug sweep, 15 December).** A date such as February 30 sent to the server gave "Something went wrong on the server" (seen on the reminders preview); it is now refused as not a real date, everywhere a date is sent. Asking for the audit pack of a pilot that doesn't exist gave the same error and now says there is no such pilot.
+
+- **One-click updates only install releases IT trusts (IT security review, 18 December).** The updater used to install any new release on GitHub whose checksum matched, and the checksum comes from the same release, so a compromised GitHub account or a bad merge could have become a program running on the company server. Now a release found on GitHub is only installed if it is signed with the code-signing certificate IT pinned on the server (`pb.cmd update-source --publisher <thumbprint>`). Until IT pins one, the Updates page still shows a new version and what changed, but says IT installs it, by hand or by copying the reviewed installer into a release folder (which still installs from the app as before). No setting turns this off. The release build no longer signs installers itself: a signing key kept in GitHub would sign whatever a stolen GitHub account builds, so the person who reviewed the release signs it. `docs/INSTALL.md`, Updates.
+- **The demo password in the public repository no longer opens the hosted beta (IT security review, 18 December).** Render now makes the beta's demo password (`PB_DEMO_PASSWORD`), shown on the beta's help page once past the access code. The README and BETA.md no longer print it. On your own computer the demo accounts keep the old password.
+- **Someone who only knows an email address can no longer lock its owner out (IT security review, 18 December).** Wrong passwords are now counted per place they come from: after 5 (the setting, now called "Wrong passwords allowed from one place") that place gets no more tries at that account for 15 minutes, with the same "Email or password is not right" as always, but the person signing in from anywhere else gets in as usual. The whole account is only locked when the wrong passwords come from many places (4 times the setting within 15 minutes), and it still opens again by itself after 15 minutes. An admin's Unlock, or a new password from the emailed link, lets the owner back in at once. Wrong authenticator codes are now counted until a complete sign-in, so someone who has the password cannot start the count again by typing it again.
+- **Common passwords refused (IT security review, 18 December).** The list of refused passwords was four words long. PTR now refuses about 17,000 of the most-used passwords (the UK National Cyber Security Centre's list), also with a year or symbols added ("Sunshine2026!", "P@ssw0rd-2026"). Passwords people already have keep working; this applies when a password is set.
+- **Tighter Content-Security-Policy for styles (IT security review, 18 December).** Pages may still use style attributes, but a `<style>` block is only accepted from the app's own files or the three fixed blocks in pages the server writes (allowed by their fingerprint), so injected styling is refused by the browser.
+- **No pull request merges without Taiyo's OK (IT security review, 18 December).** The rule that let Claude merge fix-only pull requests by itself is gone from the project's written rules (`CLAUDE.md`, `docs/MERGING.md`), and every release is reviewed by hand.
+- **CI actions pinned to exact versions (IT security review, 18 December).** Every GitHub Action the build and release use is now fixed to one exact, reviewed version (its commit), not a version name that its owner could move. Dependabot keeps them up to date with a pull request each month, as before.
 
 ## 0.6.1 (15 December 2026)
 
@@ -648,7 +698,6 @@ Every call the binder makes to AeroStudies was checked against AeroStudies' API 
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
 - **The Can/Cannot text follows the setting.** Invite and Change access no longer say admins "cannot approve their own records" while that is allowed.
 
-
 ### Added (check forms with no signal, Taiyo, 8 December)
 - **Fill in and sign check forms with no signal.** Before going to a hangar or an outstation, an examiner opens **Offline forms** (menu) and saves the forms and pilots they'll need on their iPad, locked with a PIN of 6 digits or more. With no connection to the office, the binder opens on those forms only: unlock with the PIN, pick the pilot, fill in the real page and sign with a finger or Pencil, as usual. Validate saves the signed form on the iPad instead of sending it.
 - **It sends itself when the signal is back.** Once the iPad reaches the office and the examiner is signed in, each waiting form is sent and filed, then goes to the approval queue (or to the next sign-off step) as usual. Every form carries its own id, so a form sent twice (the signal dropped before the answer came back) is filed once.
@@ -758,7 +807,6 @@ Every call the binder makes to AeroStudies was checked against AeroStudies' API 
 ### Added (updates from the app, Taiyo, 7 December)
 - **Admin tools > Updates.** Admins see the newest published version and what changed, and press Install now or Install tonight (2 to 3 AM server time). Nobody signs in to the server. A small updater on the server (a scheduled task) downloads the installer from GitHub's Releases page, or from a folder IT chooses for a server without internet, checks its SHA-256 and runs it. The installer still takes a backup first and puts the previous version back by itself if the new one doesn't start. The result goes in the audit log. Works with a private repository through a read-only key that IT stores once (`pb.cmd update-key`). On the server, `pb.cmd update --now` does the same from PowerShell.
 - The Windows installer test now also checks the updater on a clean server: it refuses a tampered installer, rolls back a broken version, and installs a good one.
-
 
 ### Changed (security test, last two findings, Taiyo, 7 December)
 - **Pilots send documents only from the phone app.** A pilot could also upload a file to their own binder through the office's upload route, where it skipped the approval queue and landed under Other documents. That is refused now; every pilot document goes through Send and the approval queue. Office uploads are unchanged. Security test, finding 4.

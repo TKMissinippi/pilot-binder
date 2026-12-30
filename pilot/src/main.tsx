@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, goToSignIn, type FormToSign, type Me, type MyBinder, type Sent } from './api';
 import { saveBinder, loadBinder, clearAll, loadDraft } from './store';
-import { navigate, usePath } from './router';
+import { goBack, navigate, usePath } from './router';
 import { Loading, errText, BrandLockup } from './ui';
 import { syncPush } from './push';
 import { Icon, type IconName } from './icons';
@@ -71,6 +71,10 @@ function App() {
   }, [load]);
   useEffect(() => { void load(); }, [load]);
 
+  // A scan started or removed on the Scan tab: Status says so as soon as the pilot is back on it.
+  const userId = me?.id;
+  useEffect(() => { if (userId != null) void loadDraft(userId).then((d) => setHasDraft(!!d)); }, [path, userId]);
+
   // Fresh dates whenever the pilot comes back to the app.
   useEffect(() => {
     const f = () => { if (document.visibilityState === 'visible') void load(); };
@@ -98,8 +102,8 @@ function App() {
   const sentMatch = path.match(/^\/sent(?:\/([rc]\d+))?\/?$/);
   const scanItem = new URLSearchParams(location.search).get('item');
   let screen;
-  if (readMatch) screen = <><ReadingScreen reading={reading} /><Reader api={api} revisionId={Number(readMatch[1])} onClose={() => { navigate('/my-reading', { replace: true }); void load(); }} onOpen={(r) => navigate(`/read/${r}`, { replace: true })} onSigned={() => void load()} key={readMatch[1]} /></>;
-  else if (tab === 'reading') screen = <ReadingScreen reading={reading} />;
+  if (readMatch) screen = <><ReadingScreen reading={reading} offline={!!offlineSince} /><Reader api={api} revisionId={Number(readMatch[1])} onClose={() => { goBack('/my-reading'); void load(); }} onOpen={(r) => navigate(`/read/${r}`, { replace: true })} onSigned={() => void load()} key={readMatch[1]} /></>;
+  else if (tab === 'reading') screen = <ReadingScreen reading={reading} offline={!!offlineSince} />;
   else if (path.startsWith('/schedule')) screen = <ScheduleScreen />;
   else if (signMatch) screen = <SignScreen id={Number(signMatch[1])} onDone={() => void load()} />;
   else if (sentMatch && split) {
@@ -111,7 +115,7 @@ function App() {
         <div className="split-detail">{id ? <SentDetail sent={sent} binder={binder} id={id} embedded onChange={() => setSentSeen((n) => n + 1)} /> : <div className="split-empty">Choose one from the list</div>}</div>
       </div>
     );
-  } else if (sentMatch) screen = sentMatch[1] ? <SentDetail sent={sent} binder={binder} id={sentMatch[1]} /> : <SentScreen sent={sent} />;
+  } else if (sentMatch) screen = sentMatch[1] ? <SentDetail sent={sent} binder={binder} id={sentMatch[1]} onChange={() => setSentSeen((n) => n + 1)} /> : <SentScreen sent={sent} />;
   else if (split && tab === 'binder') {
     // Wide screens: the binder stays on the left, the chosen item opens on the right.
     const id = itemMatch ? Number(itemMatch[1]) : null;
@@ -124,7 +128,7 @@ function App() {
   } else if (itemMatch) screen = <ItemScreen binder={binder} itemId={Number(itemMatch[1])} sent={sent ?? []} booked={booked} />;
   else if (tab === 'binder') screen = <BinderScreen binder={binder} />;
   else if (tab === 'scan') screen = <ScanScreen binder={binder} userId={me.id} itemId={scanItem ? Number(scanItem) : null} onSent={() => void load()} />;
-  else if (tab === 'alerts') screen = <AlertsScreen onRead={() => void load()} />;
+  else if (tab === 'alerts') screen = <AlertsScreen onRead={() => void load()} opens={(id) => binder.items.some((i) => i.itemId === id)} />;
   else if (tab === 'me') screen = <ProfileScreen me={me} onSignOut={signOut} schedule={!!sched?.groups.length} />;
   else screen = <StatusScreen binder={binder} name={me.name} sent={sent ?? []} toSign={toSign} reading={reading?.toSign ?? []} booked={booked} hasDraft={hasDraft} offlineSince={offlineSince} />;
 

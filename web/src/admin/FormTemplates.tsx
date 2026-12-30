@@ -6,6 +6,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { api } from '../api';
 import { navigate } from '../router';
 import { fmtShort, fmtTime, Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { useUnsaved } from './adminKit';
 import { FormIcon } from './formParts';
 import { openPdf } from '../pdf';
 import type { FormField, TagInfo, TrainingItem, Who, Workflow } from '../types';
@@ -160,6 +161,14 @@ function Editor({ id }: { id: number }) {
   const [tab, setTab] = useState<'layout' | 'details' | 'versions'>('layout');
   const wide = useWide();
   const [publishing, setPublishing] = useState(false);
+  const [asking, setAsking] = useState<'leave' | 'delete' | null>(null);
+  const more = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const away = (e: Event) => { if (more.current?.open && !more.current.contains(e.target as Node)) more.current.open = false; };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && more.current) more.current.open = false; };
+    document.addEventListener('pointerdown', away); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+  }, []);
   const asDraft = (x: Tpl) => ({ name: x.name, itemId: x.itemId, fields: x.fields, ...(x.workflow ? { workflow: x.workflow } : {}), review: x.review ?? {} });
   useEffect(() => { if (t.data) setDraft(asDraft(t.data)); }, [t.data]);
   // On a tablet the form sits above the list of fields: drawing a box for a field brings the form into view.
@@ -196,6 +205,7 @@ function Editor({ id }: { id: number }) {
   // row gets the same handlers every time (they look up the latest state when called) and is drawn again only when
   // its own field changes.
   const dirty = useMemo(() => !!t.data && !!draft && JSON.stringify(asDraft(t.data)) !== JSON.stringify(draft), [t.data, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useUnsaved(dirty);
   const steps = useMemo(() => draft?.workflow?.steps.map((x) => x.name) ?? [], [draft?.workflow]);
   const rowAct = useRef<RowActions>(null!);
   const rowFns = useMemo<RowActions>(() => ({
@@ -347,7 +357,8 @@ function Editor({ id }: { id: number }) {
   }
   async function replacePdf(f: File) {
     const fd = new FormData(); fd.append('file', f);
-    const r = await run(() => api.upload<Tpl>(`/forms/templates/${id}/pdf`, fd, 'PUT'));
+    // Changes not saved yet are saved first: the new edition takes over the names and settings from there.
+    const r = await run(async () => { if (dirty) await api.put<Tpl>(`/forms/templates/${id}`, draft); return api.upload<Tpl>(`/forms/templates/${id}/pdf`, fd, 'PUT'); });
     if (r) { setFlash(`New edition read: ${plural(r.fields.length, 'box', 'boxes')} on ${plural(r.pdf?.pages.length ?? 1, 'page')}. Your names and settings were kept where the box is still there.`); t.reload(); }
   }
   const itemsList = items.data?.filter((i) => i.active) ?? [];
@@ -376,7 +387,7 @@ function Editor({ id }: { id: number }) {
   const tabs: [typeof tab, string][] = [['layout', tpl.pdf ? 'Layout' : 'Questions'], ['details', 'Details and signing'], ...(tpl.versions.length ? [['versions', `Versions (${tpl.versions.length})`] as [typeof tab, string]] : [])];
   return (
     <div className="cf fe col">
-      <button className="btn link cf-back" onClick={() => navigate('/forms')}>‹ Check form templates</button>
+      <button className="btn link cf-back" onClick={() => (dirty ? setAsking('leave') : navigate('/forms'))}>‹ Check form templates</button>
       <header className="fe-head">
         <div className="fe-title"><h1>{draft.name.trim() || tpl.name}</h1><StatusOf t={tpl} />{tpl.version ? <span className="cf-ver">v{tpl.version}</span> : null}
           {dirty ? <span className="small fe-dirty" role="status">Not saved</span> : todo.length > 0 && <button type="button" className="btn link small" onClick={() => { setTab('layout'); setGoto({ page: todo[0].page, n: Date.now() }); }}>{plural(todo.length, 'page')} to settle before publishing</button>}</div>
@@ -384,13 +395,13 @@ function Editor({ id }: { id: number }) {
           {tpl.pdf && <button className="btn" disabled={!draft.fields.some((f) => f.place)} onClick={() => setTrying(true)}>Try it out</button>}
           <button className={`btn${dirty ? ' primary' : ''}`} disabled={busy || !dirty} onClick={save}>Save changes</button>
           {tpl.status !== 'retired' && <button className={`btn${dirty ? '' : ' primary'}`} disabled={!canPublish} title={dirty ? 'Save first' : todo.length ? `Settle ${pageList(todo.map((c) => c.page))} first` : undefined} onClick={() => (tpl.version ? setPublishing(true) : void publish())}>{tpl.version ? `Publish version ${tpl.version + 1}` : 'Publish'}</button>}
-          <details className="more-menu">
+          <details className="more-menu" ref={more}>
             <summary className="btn" role="button" aria-label="More">⋯</summary>
-            <div className="more-menu-list" role="menu">
-              {tpl.pdf && <label className="btn" role="menuitem" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void replacePdf(f); e.target.value = ''; }} /></label>}
-              {tpl.status === 'retired' ? <button className="btn" role="menuitem" disabled={busy} onClick={() => act('restore')}>Bring back</button>
-                : tpl.version ? <button className="btn danger" role="menuitem" disabled={busy} onClick={() => act('retire')}>Retire</button>
-                : <button className="btn danger" role="menuitem" disabled={busy} onClick={remove}>Delete draft</button>}
+            <div className="more-menu-list" role="menu" onClick={(e) => { if ((e.target as HTMLElement).closest('button')) more.current!.open = false; }}>
+              {tpl.pdf && <label className="btn" role="menuitem" style={{ cursor: 'pointer' }}>Upload a new edition<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; more.current!.open = false; if (f) void replacePdf(f); }} /></label>}
+              {tpl.status === 'retired' ? <button className="btn" role="menuitem" disabled={busy || dirty} title={dirty ? 'Save first' : undefined} onClick={() => act('restore')}>Bring back</button>
+                : tpl.version ? <button className="btn danger" role="menuitem" disabled={busy || dirty} title={dirty ? 'Save first' : undefined} onClick={() => act('retire')}>Retire</button>
+                : <button className="btn danger" role="menuitem" disabled={busy} onClick={() => setAsking('delete')}>Delete draft</button>}
             </div>
           </details>
         </div>
@@ -419,7 +430,7 @@ function Editor({ id }: { id: number }) {
             </div>
           ) : (
             <StepsEditor wf={draft.workflow} tags={tags.data ?? []} people={(people.data ?? []).filter((p) => p.role !== 'pilot' && p.status !== 'disabled')}
-              onChange={(workflow) => setDraft({ ...draft, workflow, fields: draft.fields.map((f) => (!isOffice(f) && (f.step ?? 0) >= workflow.steps.length ? { ...f, step: workflow.steps.length - 1 } : f)) })} />
+              onChange={(workflow, stepNow = (n) => n) => setDraft({ ...draft, workflow, fields: draft.fields.map((f) => { const now = isOffice(f) ? f.step : stepNow(f.step ?? 0) || undefined; return (now ?? 0) === (f.step ?? 0) ? f : { ...f, step: now }; }) })} />
           )}
         </section>
       </>}
@@ -532,6 +543,11 @@ function Editor({ id }: { id: number }) {
       </AllFields.Provider>}
 
       {trying && tpl.pdf && <TryOut id={id} stamp={tpl.updatedAt ?? ''} fields={draft.fields} onClose={() => setTrying(false)} />}
+      {asking && <Modal title={asking === 'leave' ? 'Leave without saving?' : 'Delete this draft?'} onClose={() => setAsking(null)}>
+        <p className="cf-p">{asking === 'leave' ? `Your changes to ${tpl.name} are not saved.` : `${tpl.name} and its boxes are removed.`}</p>
+        <div className="row cf-end"><button className="btn" onClick={() => setAsking(null)}>Cancel</button>
+          {asking === 'leave' ? <button className="btn primary" onClick={() => navigate('/forms')}>Leave</button> : <button className="btn danger" disabled={busy} onClick={() => { setAsking(null); void remove(); }}>Delete</button>}</div>
+      </Modal>}
       {publishing && <PublishBox version={(tpl.version ?? 0) + 1} changes={changesOf(tpl.published ?? [], draft.fields)} busy={busy} err={err} onCancel={() => setPublishing(false)} onPublish={(n) => void publish(n)} />}
     </div>
   );
@@ -1089,10 +1105,13 @@ function FormPreview({ moving = false, tools, bar, picked, also, id, stamp, page
   );
 }
 
-/** The form's steps in order, who signs each, who sees completed forms, and the safety rules. */
-function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagInfo[]; people: Person[]; onChange: (w: Workflow) => void }) {
+/** The form's steps in order, who signs each, who sees completed forms, and the safety rules. When a step moves or is
+ *  removed, `stepNow` says where each step is now, so its boxes go with it (a removed step's go to the one before). */
+function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagInfo[]; people: Person[]; onChange: (w: Workflow, stepNow?: (n: number) => number) => void }) {
   const setStep = (i: number, p: Partial<Workflow['steps'][number]>) => onChange({ ...wf, steps: wf.steps.map((x, k) => (k === i ? { ...x, ...p } : x)) });
-  const move = (i: number, d: -1 | 1) => { const s = [...wf.steps]; [s[i], s[i + d]] = [s[i + d], s[i]]; onChange({ ...wf, steps: s }); };
+  const move = (i: number, d: -1 | 1) => { const s = [...wf.steps]; [s[i], s[i + d]] = [s[i + d], s[i]]; onChange({ ...wf, steps: s }, (n) => (n === i ? i + d : n === i + d ? i : n)); };
+  // The first step is always the office's: the pilot or an outside person can't start a form.
+  const staff = (i: number) => !wf.steps[i]?.who.candidate && !wf.steps[i]?.who.outside;
   return (
     <>
       <ol className="fe-steps">
@@ -1103,9 +1122,9 @@ function StepsEditor({ wf, tags, people, onChange }: { wf: Workflow; tags: TagIn
               <div className="fe-step-top">
                 <input className="cf-search" aria-label={`Name of step ${i + 1}`} value={st.name} maxLength={60} onChange={(e) => setStep(i, { name: e.target.value })} placeholder="Chief Pilot countersign" />
                 {wf.steps.length > 1 && <>
-                  <button className="btn small" aria-label="Move step up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                  <button className="btn small" aria-label="Move step down" disabled={i === wf.steps.length - 1} onClick={() => move(i, 1)}>↓</button>
-                  <button className="btn small danger" onClick={() => onChange({ ...wf, steps: wf.steps.filter((_, k) => k !== i) })}>Remove</button></>}
+                  <button className="btn small" aria-label="Move step up" disabled={i === 0 || (i === 1 && !staff(1))} onClick={() => move(i, -1)}>↑</button>
+                  <button className="btn small" aria-label="Move step down" disabled={i === wf.steps.length - 1 || (i === 0 && !staff(1))} onClick={() => move(i, 1)}>↓</button>
+                  <button className="btn small danger" disabled={i === 0 && !staff(1)} onClick={() => onChange({ ...wf, steps: wf.steps.filter((_, k) => k !== i) }, (n) => (n >= i ? Math.max(0, n - 1) : n))}>Remove</button></>}
               </div>
               {i > 0 && (
                 <div className="fe-kind" role="radiogroup" aria-label={`Step ${i + 1}: who signs`}>
@@ -1202,6 +1221,7 @@ function TryOut({ id, stamp, fields, onClose }: { id: number; stamp: string; fie
   const [sigs, setSigs] = useState<Partial<Record<Signer, string | null>>>({});
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [focus, setFocus] = useState<{ key: string; n: number } | null>(null);
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.fp-full, .sign-back, .grade-back')) onClose(); }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const step0 = fields.filter((f) => (f.step ?? 0) === 0);
   const find = (d: Record<string, unknown>, sg: typeof sigs) => checkAnswers(withImplicitRules(step0), { ...d, ...signedBoxes(fields, 0, d, sg) });
   const validate = () => { const p = find(data, sigs); setProblems(p); const k = p.find((x) => x.key)?.key; if (k) setFocus({ key: k, n: Date.now() }); };

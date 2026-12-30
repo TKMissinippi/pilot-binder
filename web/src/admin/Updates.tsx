@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { CopyForIt, fmtDay, fmtTime, Loading, useAction, useLoad } from '../ui';
-import { Ico } from './adminKit';
+import { Ico, Said } from './adminKit';
 
 type State = 'idle' | 'waiting' | 'downloading' | 'installing' | 'done' | 'rolledback' | 'failed';
 interface Data {
@@ -20,7 +20,7 @@ const ASK_IT = 'Please turn on the Pilot Binder updater on the server, so new ve
 
 export function Updates() {
   const d = useLoad(() => api.get<Data>('/updates'));
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const [confirm, setConfirm] = useState(false);
   const busyState = !!d.data?.status && ['downloading', 'installing'].includes(d.data.status.state);
   const waitingNow = d.data?.request?.when === 'now' || d.data?.checkAsked;
@@ -44,7 +44,7 @@ export function Updates() {
   return (
     <>
       <h1>Updates</h1>
-      {err && <div className="flash err">{err}</div>}
+      <Said err={err} onErr={() => setErr(null)} />
       {lost && <div className="flash warn" role="status">PTR is restarting with the new version. This page carries on by itself.</div>}
       <section className="card adm-card">
         <div className="adm-state">

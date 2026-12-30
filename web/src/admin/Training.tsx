@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { ItemKind, Section, TagInfo, TrainingItem, ValidityRule } from '../types';
 import { ReviewItems, type Review, type Scope } from './Requirements';
-import { Flash, Loading, Modal, useAction, useLoad } from '../ui';
-import { Ico, Panel, people, Search } from './adminKit';
+import { Loading, Modal, useAction, useLoad } from '../ui';
+import { Ico, Panel, people, Said, Search } from './adminKit';
 import { carsEssential } from '../cars';
 
 const RULES: [string, string][] = [['recurrent', 'Months from completion'], ['medical', 'Age-based medical (CAR 404.04)'], ['document', 'Date on document'], ['initial', 'Initial only'], ['evidence', 'Evidence only'], ['confirm', 'Rule to confirm']];
@@ -33,7 +33,7 @@ export function Training() {
         <h1>Licences, certificates and training</h1>
         <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setKindsOpen(true)}>Kinds</button><button className="btn" onClick={() => setPicking(true)}>Choose essential certificates</button><button className="btn primary" onClick={() => setEdit('new')}>New item</button></div>
       </div>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
+      <Said msg={flash} onClose={() => setFlash(null)} />
       <section className="card adm-card">
         <div className="adm-bar">
           <Search label="Search items" value={q} onChange={setQ} />
@@ -83,7 +83,7 @@ function EssentialPicker({ items, onClose, onDone }: { items: TrainingItem[]; on
       }
       return true;
     });
-    if (r) onDone(`Saved. ${on.size} items are now essential certificates.`);
+    if (r) onDone(`Saved. ${on.size} ${on.size === 1 ? 'item is' : 'items are'} essential now.`);
   }
   return (
     <Modal title="Choose essential certificates" onClose={onClose} wide>
@@ -171,11 +171,11 @@ function KindsEditor({ kinds, onClose, onChanged }: { kinds: ItemKind[]; onClose
           <label className="field"><span>Name of the kind</span><input value={k.name} onChange={(e) => setK({ ...k, name: e.target.value })} placeholder="Dangerous goods card" /></label>
           <div className="split">
             <label className="field"><span>How long it lasts, for a new item</span><select value={k.rule ?? ''} onChange={(e) => setK({ ...k, rule: e.target.value || null })}><option value="">No default</option>{RULES.map(([r, l]) => <option key={r} value={r}>{l}</option>)}</select></label>
-            {k.rule === 'recurrent' && <label className="field"><span>Months</span><input type="number" min={1} max={240} value={k.months ?? 12} onChange={(e) => setK({ ...k, months: Number(e.target.value) })} /></label>}
+            {k.rule === 'recurrent' && <label className="field"><span>Months</span><input type="number" min={1} max={240} value={k.months || ''} onChange={(e) => setK({ ...k, months: Number(e.target.value) })} /></label>}
             <label className="field"><span>Who files it</span><select value={k.suppliedBy ?? ''} onChange={(e) => setK({ ...k, suppliedBy: (e.target.value || null) as 'pilot' | 'office' | null })}><option value="">No default</option><option value="pilot">The pilot sends it</option><option value="office">The office files it</option></select></label>
           </div>
           <label className="check small"><input type="checkbox" checked={!!k.personal} onChange={(e) => setK({ ...k, personal: e.target.checked })} /> Personal (medical or identity) by default</label>
-          <div className="row"><button className="btn primary" disabled={busy || !k.name.trim()} onClick={save}>{edit === 'new' ? 'Add kind' : 'Save kind'}</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button>
+          <div className="row"><button className="btn primary" disabled={busy || !k.name.trim() || (k.rule === 'recurrent' && !k.months)} onClick={save}>{edit === 'new' ? 'Add kind' : 'Save kind'}</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button>
             {edit !== 'new' && !edit.key && <button className="btn" disabled={busy || edit.items > 0} title={edit.items ? 'Move its items to another kind first' : undefined} onClick={() => remove(edit)}>Delete kind</button>}</div>
         </div>
       ) : <div className="row"><button className="btn" onClick={() => open('new')}>Add a kind</button><button className="btn" onClick={onClose}>Done</button></div>}
@@ -237,6 +237,7 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
   const ruleFor = (rule: string, months: number | null) => rules.find((r) => (rule === 'recurrent'
     ? !r.fixed && r.unit === 'months' && r.n === months && r.ends === 'end_of_month' && r.windowDays == null && r.lapseMonths === 24 : r.fixed === rule))?.id ?? null;
   const vr = rules.find((r) => r.id === b.validityRuleId) ?? null;
+  const [was] = useState(() => JSON.stringify(b));
   const [preview, setPreview] = useState<{ gain: string[]; lose: string[]; keep: number } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const { busy, err, run } = useAction();
@@ -263,7 +264,7 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
     const cols = vr ? vr.columns : { rule: b.rule, months: b.rule === 'recurrent' ? Number(b.months) : null, strict: b.strict };
     const body = { ...b, ...cols, validityRuleId: vr?.id, manualRef: b.manualRef || null, notes: b.notes || null, description: b.description.trim() || null, requiredFrom: b.requiredFrom || null };
     const r = await run(() => (item ? api.put<{ pilotsChanged: number }>(`/training/${item.id}`, body) : api.post<{ pilotsChanged: number }>('/training', body)));
-    if (r) onDone(`"${b.name}" saved. ${r.pilotsChanged} ${r.pilotsChanged === 1 ? 'binder' : 'binders'} changed.`);
+    if (r) onDone(`"${b.name.trim()}" saved. ${r.pilotsChanged} ${r.pilotsChanged === 1 ? 'binder' : 'binders'} changed.`);
   }
   const title = item ? item.name : 'New licence, certificate or training item';
   if (review) return (
@@ -274,9 +275,8 @@ function ItemEditor({ item, all, tags, sections, kinds, rules, onClose, onDone }
     </Modal>
   );
   return (
-    <Panel title={title} sub={item ? `${item.section_num} ${item.section_name} · ${people(item.assigned)}` : undefined} onClose={onClose} wide
-      foot={<><button className="btn primary" disabled={busy || !b.name} onClick={() => save()}>{tagsChanged ? 'Review and save' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></>}>
-      {err && <div className="flash err">{err}</div>}
+    <Panel title={title} sub={item ? `${item.section_num} ${item.section_name} · ${people(item.assigned)}` : undefined} onClose={onClose} wide err={err} unsaved={JSON.stringify(b) !== was && 'Your changes to this item are not saved.'}
+      foot={<><button className="btn primary" disabled={busy || !b.name.trim()} onClick={() => save()}>{tagsChanged ? 'Review and save' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></>}>
       <section className="adm-part">
       <div className="split">
         <label className="field"><span>Name</span><input value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>

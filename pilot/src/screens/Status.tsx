@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import type { BinderItem, FormToSign, MyBinder, Sent } from '../api';
 import { InstallCard } from '../../../web/src/install/InstallGuide';
-import { navigate } from '../router';
+import { cameBack, navigate } from '../router';
 import { Chev, Tile, type IconName } from '../icons';
 import type { MyReading } from './Reading';
 import { BookedTraining, bookedFor, type Booked } from './Booked';
@@ -51,9 +51,11 @@ export function todos(b: MyBinder, sent: Sent[], reading: MyReading['toSign'], t
 }
 
 const FIRST = 6;
+let wasAll = false; // "Show all" was open: it still is on coming Back
 
 export function StatusScreen({ binder, name, sent, toSign = [], reading = [], booked = [], hasDraft, offlineSince }: { binder: MyBinder; name: string; sent: Sent[]; toSign?: FormToSign[]; reading?: MyReading['toSign']; booked?: Booked[]; hasDraft: boolean; offlineSince: string | null }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(cameBack && wasAll);
+  wasAll = all;
   const items = binder.items;
   const count = (f: (i: BinderItem) => boolean) => items.filter(f).length;
   const todo = todos(binder, sent, offlineSince ? [] : reading, offlineSince ? [] : toSign);

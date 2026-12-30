@@ -29,7 +29,7 @@ function look(n: Notice): { icon: string; tone: string } {
   if (/^Approved/.test(n.subject)) return { icon: 'done', tone: 'ok' };
   if (!n.link) return { icon: 'alert', tone: 'warn' };
   const at = `/${n.link.split('/')[1].split('?')[0]}`;
-  return { icon: at === '/sent' ? '/approvals' : at === '/pilots' ? '/library' : at, tone: '' };
+  return { icon: at === '/sent' ? '/approvals' : at === '/pilots' ? '/library' : at === '/pilot' ? '/forms' : at, tone: '' };
 }
 const OWN: Record<string, string> = { done: 'M5 12.5l4.5 4.5L19 7.5', back: 'M9 6L4 11l5 5M4 11h10a6 6 0 0 1 6 6v1', alert: 'M12 4l9 16H3zM12 10v4.5M12 17.2v.1' };
 const Icon = ({ name }: { name: string }) => (OWN[name]
@@ -75,7 +75,8 @@ export function Notices({ onRead }: { onRead: () => void }) {
   const mark = (ids: number[]) => { list.setData((l) => l?.map((x) => (ids.includes(x.id) ? { ...x, read_at: x.read_at ?? new Date().toISOString() } : x)) ?? null); onRead(); };
   async function open(n: Notice) {
     if (!n.read_at) { await Promise.all(idsOf(n).map((id) => api.post(`/notifications/${id}/read`))).catch(() => {}); mark(idsOf(n)); }
-    if (n.link) navigate(n.link);
+    if (n.link?.startsWith('/pilot/')) location.assign(n.link); // their own binder is a separate app
+    else if (n.link) navigate(n.link);
     else if (n.about) navigate(`/pilots/${n.about.pilotId}?item=${n.about.itemId}`);
   }
   async function readAll() {

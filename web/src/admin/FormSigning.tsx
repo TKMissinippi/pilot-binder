@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
-import { fmt, fmtShort, fmtTime, HowWorkedOut, Loading, Modal, useAction, useLoad } from '../ui';
+import { fmt, fmtDay, fmtShort, fmtTime, HowWorkedOut, Loading, Modal, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, FormField } from '../types';
 import { Done, Facts, FormIcon, StartForm, Steps } from './formParts';
 import { FieldInput, SignaturePad, Signer, dateField, resultField, type SignatureHandle } from './CheckForm';
@@ -23,7 +23,7 @@ interface Sub {
 
 export function FormSigning({ me, path }: { me: Me; path: string }) {
   const m = path.match(/^\/signing\/(\d+)/);
-  return m ? <SignStep me={me} id={Number(m[1])} /> : <Inbox me={me} />;
+  return m ? <SignStep key={m[1]} me={me} id={Number(m[1])} /> : <Inbox me={me} />;
 }
 
 function Inbox({ me }: { me: Me }) {
@@ -78,7 +78,12 @@ function SignStep({ me, id }: { me: Me; id: number }) {
   const { busy, err, run } = useAction();
   const problemAt = useRef<HTMLDivElement>(null);
   useEffect(() => { if (err || sigErr) problemAt.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [err, sigErr]);
-  useEffect(() => { if (s.data) setData({ ...s.data.data, ...s.data.prefill }); }, [s.data]);
+  // A form sent back keeps the date of the check as it was typed: "today" is only for a date still empty.
+  useEffect(() => {
+    if (!s.data) return;
+    const kept = s.data.data, d = dateField(s.data.template.fields);
+    setData({ ...kept, ...s.data.prefill, ...(d && kept[d.key] ? { [d.key]: kept[d.key] } : {}) });
+  }, [s.data]);
   const sub = s.data;
   const fields = sub?.template.fields ?? [];
   const all = { ...(sub?.data ?? {}), ...data };
@@ -143,6 +148,8 @@ function SignStep({ me, id }: { me: Me; id: number }) {
             const list = fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === i);
             const editable = i === step && canSign;
             if (!list.length || (i > (step ?? sub.steps.length) && !editable)) return null;
+            // The step it waits at, for someone who can't fill it in: shown once there is something in it.
+            if (i === step && !editable && !list.some((f) => all[f.key] != null && all[f.key] !== '' && all[f.key] !== false)) return null;
             return (
               <section key={i} className="card" role="group" aria-label={`Step ${i + 1}: ${x.name}`}>
                 <div className="cf-list-bar"><h2>{x.name}</h2>
@@ -157,14 +164,13 @@ function SignStep({ me, id }: { me: Me; id: number }) {
           {step != null && sub.outside && sub.canBringOutsider && !inPerson && (
             <section className="card col" role="region" aria-label="Outside signer">
               <h2>{sub.steps[step].name}</h2>
-              {sub.invite && <div className="flash ok" role="status"><span>Sent to {sub.invite.name} ({sub.invite.email}) {fmtTime(sub.invite.sentAt)}. {sub.invite.codeSentAt ? `Opened ${fmtTime(sub.invite.codeSentAt)}.` : 'Not opened yet.'} The link works until {fmtTime(sub.invite.expiresAt)}.</span></div>}
+              {sub.invite && <div className="flash ok" role="status"><span>Sent to {sub.invite.name} ({sub.invite.email}), {fmtTime(sub.invite.sentAt)}<br />{sub.invite.codeSentAt ? `Opened ${fmtTime(sub.invite.codeSentAt)}` : 'Not opened yet'}. The link works until {fmtDay(sub.invite.expiresAt)}.</span></div>}
               {invited && !invited.emailed && invited.link && (
                 <div className="flash warn" role="status"><div className="col grow" style={{ gap: 6 }}>
                   <span>{invited.why}. Send them this link yourself. It works once, and their code still goes to their email.</span>
                   <div className="row" style={{ gap: 8 }}><input readOnly value={invited.link} aria-label="Signing link" className="cf-search grow" onFocus={(e) => e.target.select()} /><button className="btn small" onClick={() => navigator.clipboard?.writeText(invited.link!)}>Copy</button></div>
                 </div></div>
               )}
-              {invited?.emailed && <div className="flash ok" role="status">Emailed.</div>}
               {sub.emailWorks && <div className="cf-two">
                 <label className="field"><span>Name</span><input value={out.name} maxLength={120} onChange={(e) => setOut({ ...out, name: e.target.value })} /></label>
                 <label className="field"><span>Email</span><input type="email" value={out.email} maxLength={200} onChange={(e) => setOut({ ...out, email: e.target.value })} /></label>

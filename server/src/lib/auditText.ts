@@ -58,7 +58,33 @@ const VERB: Record<string, string> = {
   'aerostudies.keep_in_step': 'kept the binder and AeroStudies in step',
   'aerostudies.connected': 'connected AeroStudies', 'aerostudies.disconnected': 'disconnected AeroStudies', 'aerostudies.sync': 'brought in courses from AeroStudies',
   'aerostudies.filed': 'filed a course from AeroStudies', 'aerostudies.needs_approval': 'put an AeroStudies course in the approval queue', 'aerostudies.settings': 'changed the AeroStudies settings',
+  'aerostudies.registered': 'saved the AeroStudies connection details', 'aerostudies.approval_started': 'started connecting AeroStudies', 'aerostudies.approval_refused': 'could not connect AeroStudies: it said no',
+  'aerostudies.approval_failed': 'could not connect AeroStudies', 'aerostudies.auto_assigned': 'assigned an AeroStudies course by itself, for', 'aerostudies.carried_applied': 'put back the AeroStudies matches from the move file',
+  'aerostudies.course_matched': 'matched an AeroStudies course to a training item', 'aerostudies.course_plan': 'changed how an AeroStudies course is assigned', 'aerostudies.item_plan': 'changed how a training item is assigned in AeroStudies',
+  'aerostudies.course_reopened': 'reopened an AeroStudies course for', 'aerostudies.enrolled': 'assigned an AeroStudies course to', 'aerostudies.enrolment_reused': 'used the AeroStudies course already assigned to', 'aerostudies.enrolment_withdrawn': 'withdrew an AeroStudies course',
+  'aerostudies.links_added': 'added AeroStudies course links', 'aerostudies.links_suggested': 'read a file of AeroStudies course links', 'aerostudies.person_matched': 'matched an AeroStudies account to', 'aerostudies.skipped': 'set aside an AeroStudies course', 'aerostudies.unskipped': 'took back an AeroStudies course that was set aside',
+  'auth.password_changed_notice_failed': 'could not be emailed that their password changed',
+  'backscan.skipped': 'skipped part of a scanned binder', 'backscan.unskipped': 'took back a skipped part of a scanned binder',
+  'calendar.booked': 'booked', 'calendar.changed': 'changed the booking', 'calendar.cancelled': 'cancelled the booking', 'calendar.restored': 'put back the booking',
+  'form.voided': 'cancelled the check form', 'form_template.pages_reviewed': 'checked the pages of the check form', 'form_template.publish_refused': 'could not publish the check form, something is missing:',
+  'golive.recorded': 'marked done on the go-live checklist:', 'golive.cleared': 'put back to to-do on the go-live checklist:',
+  'move.exported': 'downloaded a move file', 'move.imported': 'imported a move file', 'training_setup.exported': 'exported the training setup', 'training_setup.imported': 'imported a training setup',
+  'reading.created': 'added the reading', 'reading.changed': 'changed the reading', 'reading.published': 'published the reading', 'reading.revision_added': 'added a new revision of the reading', 'reading.archived': 'archived the reading', 'reading.restored': 'brought back the reading',
+  'reading.reminded': 'reminded people to read', 'reading.exported': 'downloaded who has read', 'reading.file_uploaded': 'uploaded a file for reading', 'reading.signed': 'read and signed',
+  'reminders.retry_now': 'sent again the emails that failed',
+  'rotations.previewed': 'opened a crew schedule file for', 'rotations.imported': 'imported the crew schedule for', 'rotations.month_started': 'started the crew schedule for', 'rotations.draft_published': 'published the crew schedule for', 'rotations.draft_discarded': 'threw away the draft crew schedule for',
+  'rotations.booking_saved': 'saved travel for', 'rotations.booking_removed': 'removed travel for', 'rotations.day_changed': 'changed a day on the schedule of', 'rotations.schedule_changed': 'changed the schedule of',
+  'rotations.person_added': 'added to the crew schedule', 'rotations.person_changed': 'changed on the crew schedule', 'rotations.person_removed': 'took off the crew schedule', 'rotations.fly_in_changed': 'changed who flies in for their rotation', 'rotations.group_audience_changed': 'changed who each crew schedule group is for',
+  'rotations.settings_changed': 'changed the crew schedule settings', 'rotations.search_key_set': 'saved the flight search key', 'rotations.search_key_removed': 'removed the flight search key', 'rotations.searched': 'searched flights for', 'rotations.flight_looked_up': 'looked up a flight', 'rotations.itinerary_read': 'read an itinerary for', 'rotations.reminders_run': 'sent the travel reminders',
+  'settings.key_copies_second_check': 'checked the master key copies as the second person', 'user.email_changed': 'changed the sign-in email of',
+  'storage.stuck_upload': 'could not copy a document to storage yet', 'storage.check_failed': 'could not check document storage', 'storage.lost': 'found a document with no good copy', 'storage.missing_remote': 'put back a missing document', 'storage.changed_remote': 'put back the approved version of a document', 'storage.unknown_remote': 'found a file it does not know in document storage',
   'aerostudies.assigned': 'assigned an AeroStudies course with a deadline', 'aerostudies.deadline_changed': 'changed the deadline or reminders of an AeroStudies course', 'aerostudies.reminded': 'reminded a pilot about an AeroStudies course',
+};
+
+/** What each go-live item is called on the checklist (lib/golive.ts). */
+const GOLIVE: Record<string, string> = {
+  drill: 'Restore drill on a spare computer', pentest: 'Outside security test', 'stage-sharepoint': 'Documents reach SharePoint', 'stage-microsoft': 'Microsoft sign-in from outside', 'stage-guest': 'An inspector signs in as a guest',
+  'stage-signing': 'An outside examiner signs from an emailed link', 'stage-email': 'Reminder and invitation emails arrive', 'stage-camera': 'Scanning with a real phone camera', 'stage-push': 'Phone notifications', 'stage-installer': 'The Windows installer on the real server',
 };
 
 const nameOf = (db: DB, sql: string, id: unknown): string | null => { try { return ((db.prepare(sql).get(id) as any)?.n as string) ?? null; } catch { return null; } };
@@ -77,6 +103,10 @@ function subject(db: DB, r: AuditRow, d: any): string | null {
     case 'form_template': return nameOf(db, 'SELECT name n FROM form_templates WHERE id = ?', id) ?? d?.name ?? null;
     case 'record': return nameOf(db, "SELECT i.name || ' for ' || p.name n FROM records r JOIN training_items i ON i.id = r.item_id JOIN pilots p ON p.id = r.pilot_id WHERE r.id = ?", id);
     case 'document': { const p = nameOf(db, "SELECT p.name n FROM documents d JOIN pilots p ON p.id = d.pilot_id WHERE d.id = ?", id) ?? pilot(d?.pilotId); return p ? `of ${p}` : null; }
+    case 'department': case 'roster_person': return d?.name ?? null;
+    case 'roster_month': return id;
+    case 'calendar_event': case 'reading_doc': return d?.title ?? null;
+    case 'golive': return GOLIVE[id ?? ''] ?? id;
     case 'version': return id ? `version ${id}` : null;
     case 'backup': return id && /^\d{8}-\d{6}$/.test(id) ? `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)} ${id.slice(9, 11)}:${id.slice(11, 13)} UTC` : id;
     case 'form_submission': return nameOf(db, "SELECT t.name || ' for ' || p.name n FROM form_submissions s JOIN form_templates t ON t.id = s.template_id JOIN pilots p ON p.id = s.pilot_id WHERE s.id = ?", id);

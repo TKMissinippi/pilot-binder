@@ -16,7 +16,10 @@ import { iso, parse, today as todayFn } from '../rules/dates.js';
 import { updateSettings } from './settings.js';
 import type { RuleKind } from '../rules/engine.js';
 
-export const DEMO_PASSWORD = 'Demo-binder-2026!';
+// The demo accounts' password. The hosted beta sets its own, secret one (PB_DEMO_PASSWORD, made by Render and shown
+// on /beta/help behind the access code), so the password in this public repository opens nothing on the internet
+// (IT security review, Dec 2026). Local development and the tests use the default.
+export const DEMO_PASSWORD = process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!';
 const PILOTS: [string, string[], string][] = [
   ['Avery Tremblay', ['BE20 Captain', 'Medevac'], '1968-04-12'],
   ['Jordan Beaulieu', ['BE20 F/O', 'C208B F/O'], '1991-09-03'],

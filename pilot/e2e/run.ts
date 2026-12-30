@@ -307,6 +307,74 @@ await check('a rejected document shows the reason and a way to send it again', a
   await page.waitForURL(/\/pilot\/scan\?item=\d+/);
 });
 
+/** It is on the screen, and nothing lies over it. */
+async function inSight(p: Page, l: ReturnType<Page['locator']>, what: string) {
+  const ok = await l.evaluate((e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && e.contains(top); });
+  assert.ok(ok, `${what} can be seen`);
+}
+
+await check('a scan left unsent shows on Status at once, and goes once its pages are removed; the missing-date message is in sight', async () => {
+  await page.goto('/pilot/scan');
+  await page.getByTestId('pick-photos').setInputFiles({ name: 'IMG_0003.jpg', mimeType: 'image/jpeg', buffer: await pagePhoto(page) });
+  await page.getByRole('button', { name: 'Use page' }).click();
+  await page.getByText('1 page', { exact: true }).waitFor();
+  await page.waitForTimeout(300); // saved in the background
+  await page.getByRole('link', { name: 'Status' }).click(); // no reload
+  await page.getByTestId('unsent').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByTestId('item-select').selectOption(String(recurrentItem.itemId));
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await inSight(page, page.locator('.flash.err'), 'the missing-date message');
+  // Opened again for something else: it says what the pages were scanned for.
+  const other = (await (await page.request.get('/api/my/binder')).json()).items.find((i: any) => i.by === 'pilot' && i.status !== 'na' && i.itemId !== recurrentItem.itemId);
+  await page.waitForTimeout(300);
+  await page.goto(`/pilot/scan?item=${other.itemId}`);
+  await page.getByText(`Scanned for ${recurrentItem.name}.`).waitFor();
+  await page.getByRole('button', { name: 'Remove page 1' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('link', { name: 'Status' }).click();
+  await page.getByTestId('overall').waitFor();
+  await page.getByTestId('unsent').waitFor({ state: 'detached' });
+});
+
+await check('Back returns to the same place and filter; tapping Binder again shows everything', async () => {
+  await page.goto('/pilot/');
+  await page.getByTestId('overall').waitFor();
+  const main = page.locator('main');
+  await main.evaluate((m) => m.scrollTo(0, 400));
+  const at = await main.evaluate((m) => m.scrollTop);
+  assert.ok(at > 100, 'Status scrolls');
+  await page.evaluate(() => (document.querySelector('[data-testid=running-out] .list-row, [data-testid=todo] .list-row') as HTMLElement).click());
+  await page.waitForURL(/\/pilot\/(item|sent)\//);
+  await page.goBack();
+  await page.getByTestId('overall').waitFor();
+  await expect_poll(async () => Math.abs((await main.evaluate((m) => m.scrollTop)) - at) < 3, 'Status is where it was left');
+  await main.evaluate((m) => m.scrollTo(0, 0));
+  await page.locator('.hero-counts').getByRole('button', { name: /Missing/ }).click();
+  await page.waitForURL(/show=missing/);
+  await page.getByRole('link', { name: 'Binder' }).click();
+  await expect_poll(async () => (await page.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')) === 'true', 'the Binder tab shows all');
+});
+
+await check('a reminder opens what it is about, without loading the app again', async () => {
+  const item = (await (await page.request.get('/api/my/binder')).json()).items.find((i: any) => i.expiresOn);
+  const rule = db.prepare('SELECT id FROM reminder_rules LIMIT 1').get() as { id: number };
+  const add = db.prepare("INSERT INTO notifications (rule_id, user_id, recipient, channel, subject, body, dedupe_key, created_at, status, link) VALUES (?, ?, 'x', 'app', ?, 'e2e', ?, ?, 'delivered', ?)");
+  add.run(rule.id, pilot.uid, `${item.name} (e2e)`, `${rule.id}|${pilot.pid}|${item.itemId}|${item.expiresOn}:d30|app|${pilot.uid}`, nowIso(), null);
+  add.run(null, pilot.uid, 'To read and sign: e2e', `e2e-read-${Date.now()}`, nowIso(), '/my-reading');
+  await page.goto('/pilot/alerts');
+  let loads = 0;
+  const count = (r: { isNavigationRequest(): boolean }) => { if (r.isNavigationRequest()) loads++; };
+  page.on('request', count);
+  await page.getByText(`${item.name} (e2e)`).click();
+  await page.waitForURL(new RegExp(`/pilot/item/${item.itemId}$`));
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByText('To read and sign: e2e').click();
+  await page.waitForURL(/\/pilot\/my-reading$/);
+  page.off('request', count);
+  assert.equal(loads, 0, 'the app was not loaded again');
+});
+
 await check('with no signal, the app still opens and shows the last dates it saw', async () => {
   await page.goto('/pilot/');
   await page.getByTestId('overall').waitFor();
@@ -364,8 +432,14 @@ await check('my information: a phone number saves at once; date of birth goes to
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Phone', { exact: true }).fill('306-555-0142');
   await page.getByLabel(/Date of birth/).fill('1980-05-17');
+  // Refused: said beside Save, though the form is long. Saved: said at the top, which is where the screen is.
+  await page.getByLabel('Personal email').fill('a@b');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await inSight(page, page.locator('.flash.err'), 'why it was not saved');
+  await page.getByLabel('Personal email').fill('');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByText(/sent to the office for approval/).waitFor();
+  await inSight(page, page.locator('.flash.ok'), 'that it was saved');
   await page.getByText('306-555-0142').waitFor();
   await page.getByText('Change waiting for approval').waitFor();
   await shot(page, '10-profile');
@@ -673,6 +747,11 @@ await check('iPad mini landscape: the list and the chosen item side by side, and
   assert.ok(d.x >= l.x + l.width - 1 && d.width > 500, 'detail pane is to the right of the list');
   await noSidewaysScroll(t, 'split');
   await shot(t, 'ipad-04-split-landscape');
+  // Opened from somewhere else, an item far down the binder is in view in the list.
+  const far = (await (await t.request.get('/api/my/binder')).json()).items.sort((a: any, b: any) => b.pos - a.pos)[0];
+  await t.goto(`/pilot/item/${far.itemId}`);
+  await t.locator('.split-list .list-row.selected').waitFor();
+  await expect_poll(async () => { const b = (await t.locator('.split-list .list-row.selected').boundingBox())!; return b.y >= 0 && b.y + b.height <= 744; }, 'the chosen item is in view in the list');
   // Turn back to portrait: the item fills the screen with a Back button.
   await t.setViewportSize({ width: 744, height: 1133 });
   await t.getByRole('button', { name: 'Back' }).waitFor();
@@ -769,7 +848,7 @@ await check('the tab bar is sized like a phone\'s own: about 49pt, never more th
     assert.ok(nav.height <= 51 && nav.height <= vh * 0.12, `${name}: bar ${nav.height}px tall on a ${vh}px screen`);
     // As on an iPhone with a home bar (Chromium has no safe area): 49pt of buttons plus 34pt for the home bar.
     await tabsFit(p, name);
-    await p.addStyleTag({ content: ':root { --safe-b: 34px; }' });
+    await p.evaluate(() => document.documentElement.style.setProperty('--safe-b', '34px')); // the CSP refuses an injected <style>
     await shot(p, `19-tabs-${name}-home-bar`);
     await tabsFit(p, `${name} with home bar`);
     const withBar = (await p.locator('nav.tabs').boundingBox())!;
@@ -792,7 +871,7 @@ await check('tab bar icons and labels are never cut off, on an iPhone home-scree
     await p.getByTestId('overall').waitFor();
     session ??= await c.storageState();
     // Chromium has no safe area: give the bar the iPhone's 34pt home bar, as iOS's env() would.
-    await p.addStyleTag({ content: ':root { --home-bar: 34px; }' });
+    await p.evaluate(() => document.documentElement.style.setProperty('--home-bar', '34px')); // the CSP refuses an injected <style>
     await p.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<div role="note" style="background:#b42318;color:#fff;padding:6px 12px">BETA – demo data</div>'));
     const body = await p.evaluate(() => document.body.getBoundingClientRect().bottom);
     assert.ok(body <= vh + 0.5, `${name}: page not stretched past the viewport (${body} > ${vh})`);

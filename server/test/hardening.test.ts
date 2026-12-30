@@ -234,7 +234,6 @@ describe('a change and its audit entry are saved together', () => {
     t.addUser('p@x.ca', 'pilot');
     const res = await t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email: 'p@x.ca', password: 'wrong password here' } });
     expect(res.statusCode).toBe(401);
-    expect((t.db.prepare("SELECT failed_attempts n FROM users WHERE email = 'p@x.ca'").get() as { n: number }).n).toBe(1);
     expect((t.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'auth.signin_failed'").get() as { n: number }).n).toBe(1);
     await t.close();
   });

@@ -30,7 +30,7 @@ test('template, preview, apply: new pilots with their positions and past records
   await expect(page.getByText(name)).toBeVisible();
   // Nothing has changed yet.
   expect((await api.get<any[]>('/pilots')).length).toBe(before);
-  await expect(page.getByText(/1 rows with problems/)).toBeVisible();
+  await expect(page.getByText(/1 row with problems/)).toBeVisible();
   await page.getByLabel(/New pilots/).check();
   await page.getByLabel(/Past records/).check();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
