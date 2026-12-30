@@ -128,7 +128,7 @@ export function AeroCourses({ courses, plans, suggestions, items, busy, err, run
             </label>
             <button className="btn small primary" disabled={busy || !freeItems.length} onClick={() => setAdding(true)}>Add</button>
           </div>
-          <input type="search" className="oc-search" style={{ flex: '1 1 100%' }} aria-label="Search courses" placeholder="Search courses" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" className="oc-search" style={{ flex: '1 1 100%', maxWidth: 'none' }} aria-label="Search courses" placeholder="Search courses" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
 
         {tab !== 'unused' && (listed.length === 0 ? <div className="oc-empty">{q ? 'No matches' : 'No courses set up'}</div> : <>

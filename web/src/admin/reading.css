@@ -43,6 +43,7 @@
 .dl-title { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; } .dl-title > .grow { flex: 1 1 320px; }
 .dl-title .dl-icon { width: 48px; height: 48px; border-radius: 12px; } .dl-title .dl-icon svg { width: 26px; height: 26px; }
 .main > .dl-title { position: relative; z-index: 3; }
+.dl-draft { flex: none; gap: 8px; } .flash > .btn { flex: none; white-space: nowrap; }
 .more-menu .menu a { display: block; } .more-menu > summary { cursor: pointer; }
 .dl-page { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
 .dl-tally { padding: 18px 20px 16px; } .dl-tally-top { font-size: 14px; color: var(--muted); } .dl-tally-top b { font-size: 22px; font-weight: 650; letter-spacing: -.02em; color: var(--ink); }
@@ -135,9 +136,10 @@
 }
 @media (max-width: 640px) {
   .dl-filters, .dl-person, .dl-item, .dl-late-person { padding-left: 16px; padding-right: 16px; }
-  .dl-search { flex: 1 1 100%; font-size: 16px; } .dl-filters select { flex: 1 1 40%; font-size: 16px; min-width: 0; } .dl-filters select:first-of-type { margin-left: 0; }
+  .dl-search { flex: 1 1 100%; font-size: 16px; } .dl-filters select { flex: 1 1 40%; max-width: none; font-size: 16px; min-width: 0; } .dl-filters select:first-of-type { margin-left: 0; }
   .dl-title .dl-icon { display: none; } .dl-actions { width: 100%; } .dl-actions > .btn.primary { flex: 1; }
-  .more-menu .menu { max-width: calc(100vw - 32px); }
+  /* More is the last button on its line here, so its menu opens to the left. */
+  .dl-actions .more-menu:not(.row-menu) .menu { left: auto; right: 0; max-width: calc(100vw - 32px); }
   .dl-person { gap: 12px; } .dl-person > .chev { display: none; }
   .dl-person.open { flex-wrap: wrap; gap: 6px 12px; } .dl-person.open .dl-main { flex: 1 1 60%; } .dl-person.open > .badge { margin-left: 50px; } .dl-person > .btn { margin-left: auto; }
   .dl-line .seg button { flex: 1 1 auto; padding: 0 9px; }

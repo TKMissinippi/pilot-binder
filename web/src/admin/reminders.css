@@ -24,3 +24,5 @@
   .rem .rules-table td:last-child { position: absolute; right: 6px; top: 50%; width: auto; transform: translateY(-50%); }
   .rem-daily select, .rem-daily .btn { min-height: 44px; } .rem-daily { justify-content: space-between; }
 }
+@media (pointer: coarse) { .rem-daily select, .rem-late input[type=number] { min-height: 44px; } }
+.rem .panes > aside { scroll-margin-top: 12px; }

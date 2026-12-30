@@ -152,4 +152,25 @@ describe('Online courses: assigning with deadlines', () => {
     expect((await admin.get(`${A}/assignments`)).body.assigned).toMatchObject([{ id, status: 'withdrawn', nextReminder: null }]);
     expect((await admin.post(`${A}/enrolments/${id}/remind`)).status).toBe(400);
   });
+
+  it('a certificate an approver refused is not shown as in the binder, here or in what came from AeroStudies', async () => {
+    const { t, aero, ann, item, admin } = await ready();
+    await admin.post(`${A}/assignments`, { itemId: item, pilotIds: [ann.pid], due: { kind: 'days', days: 20 }, tellNow: false });
+    aero.finish([...aero.assignments.keys()][0]);
+    await admin.post(`${A}/sync`);
+    const row = async () => (await admin.get(`${A}/assignments`)).body.assigned[0];
+    expect(await row()).toMatchObject({ status: 'finished', inQueue: true, rejected: false });
+    const rec = (t.db.prepare('SELECT record_id FROM lms_enrolments').get() as any).record_id as number;
+    expect((await admin.post(`/api/records/${rec}/decide`, { approve: false, note: 'Wrong certificate' })).status).toBe(200);
+    expect(await row()).toMatchObject({ status: 'finished', inQueue: false, rejected: true });
+
+    // The same for one AeroStudies listed itself.
+    aero.completions = [{ key: 'c1', lmsUserId: '9', email: 'bob@x.ca', name: 'Bob Baker', moduleId: '501', moduleName: 'Dangerous Goods Recurrent', percent: 100, completedAt: new Date().toISOString() }];
+    aero.accounts.set('9', { email: 'bob@x.ca', firstName: 'Bob', lastName: 'Baker', suspended: false });
+    await admin.post(`${A}/sync`);
+    const came = async () => (await admin.get(A)).body.completions[0];
+    expect(await came()).toMatchObject({ state: 'filed', record_status: 'pending' });
+    await admin.post(`/api/records/${(await came()).record_id}/decide`, { approve: false, note: 'Wrong certificate' });
+    expect(await came()).toMatchObject({ state: 'filed', record_status: 'rejected' });
+  });
 });

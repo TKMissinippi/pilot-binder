@@ -80,3 +80,7 @@
   .dash-row .btn.small { min-height: 40px; } .dash-more { margin: 4px 16px 10px; min-height: 40px; }
   .dash-look select { min-height: 44px; font-size: 16px; }
 }
+@media (pointer: coarse) { .dash-look select { min-height: 44px; } }
+@media (max-width: 360px) { .dash-tools .chip, .dash-tools .seg button { padding: 0 10px; white-space: nowrap; } .dash-list .dash-tools { gap: 6px; } }
+/* A little air above when a tile or a bar jumps to the list. */
+.dash-list { scroll-margin-top: 12px; }

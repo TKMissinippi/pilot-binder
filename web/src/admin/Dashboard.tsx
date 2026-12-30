@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { api, type Me, type Status } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtDay, fmtShort, daysText, Loading, ProgressBar, useLoad } from '../ui';
+import { useKept } from './useKept';
 import './dashboard.css';
 
 /** Training booked on the calendar for this pilot and item, and whether this person may book it. */
@@ -29,13 +30,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const LOOK: [number, string][] = [[30, '30 days'], [60, '60 days'], [90, '90 days'], [180, '6 months'], [365, '1 year']];
 
 export function Dashboard({ me }: { me: Me }) {
-  const [days, setDays] = useState(90);
+  const [days, setDays] = useKept('days', 90);
   // Never less than 90 days: the "31 to 90 days" tile lists its items however short the look ahead is.
   const { data, error } = useLoad(() => api.get<Dash>(`/dashboard?days=${Math.max(days, 90)}`), [Math.max(days, 90)]);
-  const [win, setWin] = useState<Win>('all');
-  const [span, setSpan] = useState<Span | null>(null); // the week (or month) picked on the chart
-  const [by, setBy] = useState<'date' | 'person'>('date');
-  const [essentialOnly, setEssentialOnly] = useState(false);
+  const [win, setWin] = useKept<Win>('win', 'all');
+  const [span, setSpan] = useKept<Span | null>('span', null); // the week (or month) picked on the chart
+  const [by, setBy] = useKept<'date' | 'person'>('by', 'date');
+  const [essentialOnly, setEssentialOnly] = useKept('essential', false);
+  const listRef = useRef<HTMLElement>(null);
   if (!data) return error ? <Loading error={error} /> : <Skeleton />;
   const c = data.counts;
   const tiles: [Win, string, number, string][] = [
@@ -52,6 +54,11 @@ export function Dashboard({ me }: { me: Me }) {
   const title = span ? span.label : win === 'all' ? `Next ${LOOK.find((l) => l[0] === days)![1]}` : tiles.find((t) => t[0] === win)![1];
   const shown = win === 'missing' ? missing.length : rows.length;
   const pick = (w: Win) => { setWin(w); setSpan(null); };
+  // On a phone the list is below the screen, so picking a tile or a bar goes to it.
+  const showList = () => requestAnimationFrame(() => {
+    const el = listRef.current;
+    if (el && el.getBoundingClientRect().top > innerHeight * 0.7) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
 
   return (
     <div className="dash">
@@ -60,21 +67,21 @@ export function Dashboard({ me }: { me: Me }) {
       {data.dutyLapses && data.dutyLapses.length > 0 && <DutyLapses on={data.on} list={data.dutyLapses} />}
       <div className="kpis">
         {tiles.map(([k, label, n, tone]) => (
-          <button key={k} className={`kpi ${win === k ? 'sel' : ''}`} onClick={() => pick(win === k ? 'all' : k)} aria-pressed={win === k}>
+          <button key={k} className={`kpi ${win === k ? 'sel' : ''}`} onClick={() => { pick(win === k ? 'all' : k); if (win !== k) showList(); }} aria-pressed={win === k}>
             <span className="small muted">{label}</span><b className={n ? tone : 'none'}>{n}</b>
           </button>
         ))}
       </div>
       <div className="dash-grid">
         <div className="dash-main">
-          <Horizon on={data.on} days={days} items={ahead.filter((u) => u.days >= 0)} picked={span} onPick={(x) => { setSpan(x); setWin('all'); }}
+          <Horizon on={data.on} days={days} items={ahead.filter((u) => u.days >= 0)} picked={span} onPick={(x) => { setSpan(x); setWin('all'); if (x) showList(); }}
             onDays={(d) => { setDays(d); setSpan(null); setWin('all'); }} />
-          <section className="card dash-list" aria-label="What runs out">
+          <section ref={listRef} className="card dash-list" aria-label="What runs out">
             <div className="dash-bar">
               <h2>{title} <span className="dash-n">{shown}</span></h2>
               {(span || win !== 'all') && <button className="btn link small" onClick={() => pick('all')}>Show all</button>}
               <div className="dash-tools">
-                <button className={`chip ${essentialOnly ? 'on' : ''}`} aria-pressed={essentialOnly} onClick={() => setEssentialOnly((x) => !x)}>Essential only</button>
+                <button className={`chip ${essentialOnly ? 'on' : ''}`} aria-pressed={essentialOnly} onClick={() => setEssentialOnly(!essentialOnly)}>Essential only</button>
                 {win !== 'missing' && <div className="seg" role="group" aria-label="Group the list">
                   <button aria-pressed={by === 'date'} onClick={() => setBy('date')}>By date</button>
                   <button aria-pressed={by === 'person'} onClick={() => setBy('person')}>By person</button>
@@ -295,7 +302,8 @@ function ToDo({ me, d }: { me: Me; d: Dash }) {
     if (d.storage?.staged) it++;
     if (d.backup) it += d.backup.problems.length;
     if (d.keyCopies) it++;
-    else if (!d.lastBackup || d.lastBackup.ok === false || d.lastBackup.verified === false) it++;
+    // A backup that failed, or none yet, is already one of the problems above.
+    if (d.lastBackup?.ok && d.lastBackup.verified === false) it++;
     add(it, 'item for IT', 'items for IT', '/admin-tools', true);
   }
   return (

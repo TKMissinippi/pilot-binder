@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type React from 'react';
 import { navigate } from '../router';
 import { api, type Me } from '../api';
-import { fmtTime, Flash, Loading, Modal, useAction, useLoad } from '../ui';
-import './admin.css';
+import { fmtTime, Loading, Modal, useAction, useLoad } from '../ui';
+import { Said, useUnsaved } from './adminKit';
 
 interface S { renewalWindowDays: number; autoSync: boolean; pilotsCanSeeDocs: boolean; pilotsCurrencyOnly: boolean; pilotsCanUpload: boolean; pilotsCanEditProfile: boolean; idleMinutes: number; absoluteHours: number; maxFailedAttempts: number; minPasswordLength: number; twoStepStaff: boolean; twoStepPilots: boolean; selfServiceReset: boolean; reminderHour: number; backupHour: number; backupKeepDays: number; backupEveryHours: number; backupKeepMonths: number; retentionNote: string; staffPortalUrl: string; emailApproversQueue: boolean; emailSendersResults: boolean }
 interface Sharing { who: string[]; wide: string[] }
@@ -115,7 +115,9 @@ export function Settings({ path }: { me: Me; path: string }) {
   const k = useLoad(() => api.get<KeyCopiesData>('/key-copies'));
   const [flash, setFlash] = useState<string | null>(null);
   const [fixing, setFixing] = useState<Storage['issues'][number] | null>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
+  // "Saved." belongs to the section it was said in.
+  useEffect(() => { setFlash(null); setErr(null); }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!s.data) return <Loading error={s.error} />;
   const d = s.data;
   const save = async (patch: Partial<S>) => { const r = await run(() => api.patch<S>('/settings', patch)); if (r) { s.setData(r); setFlash('Saved.'); } };
@@ -141,8 +143,7 @@ export function Settings({ path }: { me: Me; path: string }) {
       <div className="set-head"><h1>Admin settings</h1></div>
       <button className="btn link set-back" onClick={() => navigate('/settings')}>‹ All settings</button>
       <h1 className="set-title">{section.label}</h1>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err">{err}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} err={err} onErr={() => setErr(null)} />
       <div className="set-layout">
         <nav className="card set-nav" aria-label="Settings sections">
           {SECTIONS.map((x) => {
@@ -233,6 +234,7 @@ function NumberField({ text, label, unit, value, min, max, onSave }: { text: Rea
   return (
     <label className="set-row">{text}
       <span className="set-num"><input className="set-input" type="number" aria-label={`${label} (${unit})`} aria-invalid={bad} min={min} max={max} value={v} onChange={(e) => { setV(e.target.value); setBad(false); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         onBlur={() => { const n = Number(v); if (n === value) return; if (v !== '' && Number.isInteger(n) && n >= min && n <= max) onSave(n); else setBad(true); }} />
         <span className="small muted">{unit}</span>
         {bad && <span className="tiny set-range">From {min} to {max}. <button type="button" className="btn link tiny" onClick={() => { setV(String(value)); setBad(false); }}>Put back {value}</button></span>}
@@ -243,6 +245,7 @@ function NumberField({ text, label, unit, value, min, max, onSave }: { text: Rea
 /** Where the staff portal on the company website is. PTR's menu and the phone app link back to it. */
 function PortalAddress({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
+  useUnsaved(v.trim() !== value);
   return (
     <form className="col" onSubmit={(e) => { e.preventDefault(); onSave(v.trim()); }}>
       <label className="field"><span>Web address</span><input type="url" value={v} placeholder="https://missinippiair.ca/portal" onChange={(e) => setV(e.target.value)} />
@@ -254,6 +257,7 @@ function PortalAddress({ value, onSave }: { value: string; onSave: (v: string) =
 
 function RetentionNote({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
+  useUnsaved(v !== value);
   return <><label className="field"><span className="sr-only">How long records are kept</span><textarea value={v} onChange={(e) => setV(e.target.value)} placeholder="Offboarded pilots' records: 5 years" /></label><div><button className="btn primary" disabled={v === value} onClick={() => onSave(v)}>Save note</button></div></>;
 }
 

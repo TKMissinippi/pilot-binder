@@ -311,7 +311,7 @@ AC 8572 Winnipeg (YWG) 10:10 AM  Toronto (YYZ) 1:45 PM`, '2026-12-01');
       ['Casey Moreau', 'in', '2026-12-19', 2, 'ZK4M9R'], ['Casey Moreau', 'home', '2027-01-02', 1, 'ZK4M9R']]);
     // Nothing saved until the office saves it.
     expect(t.db.prepare("SELECT COUNT(*) n FROM rotation_bookings WHERE confirmation = 'ZK4M9R'").get()).toEqual({ n: 0 });
-  });
+  }, 60_000); // the first PDF here loads the PDF reader, slow on a busy Windows machine (3 to 6 s as a rule, 23 s once)
 
   it('says plainly when nothing is found, and lets the office pick the person', async () => {
     expect((await admin.post('/api/rotations/itinerary', { text: 'Thank you for your payment.' })).body.error).toMatch(/No flights were found/);
