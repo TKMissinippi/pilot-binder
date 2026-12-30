@@ -50,7 +50,9 @@ describe('encrypted database', () => {
     for (const x of [f, `${f}-wal`]) for (const s of [NAME, 'SQLite format', 'CREATE TABLE', 'training_items']) expect(has(x, s), `${s} in ${x}`).toBe(false);
     db.close();
     expect(() => openDb(dir, other)).toThrow(/cannot be opened with this master key/);
-    expect(() => new Database(f).prepare('SELECT 1 FROM pilots').get()).toThrow(/not a database/);
+    const plain = new Database(f);
+    expect(() => plain.prepare('SELECT 1 FROM pilots').get()).toThrow(/not a database/);
+    plain.close(); // Windows can't delete an open file
     const again = openDb(dir, key);
     expect(people(again)).toEqual([`${NAME} II`]);
     again.close();
