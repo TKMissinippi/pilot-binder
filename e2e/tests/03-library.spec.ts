@@ -157,7 +157,7 @@ test("the pilot page says why they can't fly, and keeps one pilot's approvals, s
   const grounded = all.find((p) => p.cantFly.length > 0 && p.counts.pending > 0) ?? all.find((p) => p.cantFly.length > 0)!;
   await page.goto(`/pilots/${grounded.id}`);
   await expect(page.getByTestId('fly-state')).toHaveText("Can't fly");
-  await expect(page.getByTestId('todo-strip')).toContainText(grounded.cantFly[0].replace(/ (expired|not done)$/, ''));
+  await expect(page.getByTestId('todo-strip')).toContainText(grounded.cantFly[0].replace(/( (expired|not done)|, waiting for approval)$/, ''));
 
   // To approve: only this pilot's records.
   const tabs = page.getByRole('tablist', { name: 'Pilot page' });

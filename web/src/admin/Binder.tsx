@@ -64,7 +64,7 @@ function OneBinder({ me, pilotId }: { me: Me; pilotId: number }) {
 
   // Can they fly: an essential item expired or not done, or required reading overdue (the same rule as Crew currency).
   const activeItems = p.sections.flatMap((s) => s.items).filter((i) => i.assignment === 'active' && !i.na);
-  const blocking = activeItems.filter((i) => i.essential && (i.status === 'expired' || i.status === 'missing'));
+  const blocking = activeItems.filter((i) => i.blocks);
   const reading = p.readingOverdue ?? [];
   const grounded = blocking.length + reading.length > 0;
   const flies = positions.length > 0 || p.tags.some((t) => t.category === 'Job' && t.name.toLowerCase() === 'pilot');
@@ -117,8 +117,9 @@ function OneBinder({ me, pilotId }: { me: Me; pilotId: number }) {
         {active && (grounded || toSend.length > 0 || soon) && (
           <ul className="todo-strip" data-testid="todo-strip">
             {blocking.slice(0, 3).map((i) => (
-              <li key={i.itemId} className="bad"><div><b>{i.name}</b><span className="muted">{i.status === 'expired' ? `expired ${fmt(i.record?.expiresOn)}` : 'not done'}{i.pending > 0 ? ', waiting for approval' : i.by === 'pilot' ? `, ${first} sends this` : ''}</span></div>
-                {canEnter && <button className="btn small" aria-label={`Add record: ${i.name}`} onClick={() => setModal({ kind: 'record', item: i })}>Add record</button>}</li>
+              <li key={i.itemId} className="bad"><div><b>{i.name}</b><span className="muted">{i.status === 'expired' ? `expired ${fmt(i.record?.expiresOn)}` : i.status === 'pending' ? 'waiting for approval' : 'not done'}{i.status === 'pending' ? '' : i.pending > 0 ? ', waiting for approval' : i.by === 'pilot' ? `, ${first} sends this` : ''}</span></div>
+                {i.status === 'pending' ? canApprove && <button className="btn small" aria-label={`To approve: ${i.name}`} onClick={() => setTab('approve')}>To approve</button>
+                  : canEnter && <button className="btn small" aria-label={`Add record: ${i.name}`} onClick={() => setModal({ kind: 'record', item: i })}>Add record</button>}</li>
             ))}
             {blocking.length > 3 && <li className="bad"><button className="btn link" onClick={() => { setTab('binder'); pickView('list'); setToTodo((n) => n + 1); }}>{blocking.length - 3} more</button></li>}
             {reading.map((t) => <li key={t} className="bad"><div><b>{t}</b><span className="muted">reading overdue</span></div></li>)}

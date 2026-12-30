@@ -121,6 +121,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
 
+- **A pilot is Ready only once their records are approved (Taiyo, 30 December).** Sending in a first record for an essential item used to turn them to Ready straight away. Now they stay Can't fly, with "waiting for approval" beside the item, until someone approves it. The binders list, a person's binder, Crew currency and the dashboard count all follow it. A renewal sent before the old record runs out changes nothing, and neither does a new item before its "New from" date.
+
 - **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
 
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
