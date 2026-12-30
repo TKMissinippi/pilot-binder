@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports, tested screen by screen on computer, iPad and phone (29 December).**
+  - **Check items:** the list to choose from had its names in the middle of the window; they are beside their boxes again. Coming back from a binder keeps *Include people who don't need them* and *Not complete*. An item that was since removed is no longer counted from an old link.
+  - **Phone:** Cancel and Done stay on the screen in the filter windows, the Skyline window has its button on the right as designed, *Not done* lines up with its row, and names and *Clear filters* are easier to press.
+  - **Printing:** the paper says when only some people are listed (*Not ready only*), and the lines under each name are back.
+  - **PDF report:** long training names are no longer cut short when there is room for them.
+
 - **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
 - **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
 - **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.

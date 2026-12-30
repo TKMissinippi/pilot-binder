@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { openDocument } from '../DocViewer';
 import { navigate } from '../router';
-import { fmt, Loading, Modal, useLoad } from '../ui';
-import { downloadCsv, idsFromUrl, jobGroups, keepInUrl, PickMany, plural, useReportOptions, type Options } from './reportPick';
+import { fmt, Loading, useLoad } from '../ui';
+import { downloadCsv, idsFromUrl, jobGroups, keepInUrl, PickMany, plural, useReportOptions, Window, type Options } from './reportPick';
 import { Seg, SkylineReport } from './SkylineReport';
 import './reports.css';
 
@@ -53,16 +53,16 @@ function LeftOut({ names, canEdit, onSaved }: { names: string[]; canEdit: boolea
   }
   return (
     <>
-      <span data-testid="left-out">Left out: {names.length ? names.join(', ') : 'nobody'}</span>
-      {canEdit && <button type="button" className="btn link small" onClick={() => { setText(names.join('\n')); setError(''); setOpen(true); }}>Change</button>}
+      <span><span data-testid="left-out">Left out: {names.length ? names.join(', ') : 'nobody'}</span>
+        {canEdit && <button type="button" className="btn link small" onClick={() => { setText(names.join('\n')); setError(''); setOpen(true); }}>Change</button>}</span>
       {open && (
-        <Modal title="Left out of Practical training" onClose={() => setOpen(false)}>
+        <Window title="Left out of Practical training" onClose={() => setOpen(false)}>
           <label className="field"><span>Names, one per line</span>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} aria-label="Names to leave out" />
             <span className="hint">Also left out when you convert a Skyline report.</span></label>
           {error && <div className="flash err" role="alert">{error}</div>}
           <div className="row rp-foot rp-foot-end"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="btn primary" onClick={save}>Save</button></div>
-        </Modal>
+        </Window>
       )}
     </>
   );
