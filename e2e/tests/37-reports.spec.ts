@@ -1,5 +1,7 @@
 // Expiry reports (30/60/90 days, chosen sections and pilots) and the Library's item check (who is valid on the
 // chosen items). The numbers must agree with the binders.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect, ADMIN, pageAs } from '../lib';
 
 test('the expiry report checks the chosen sections and pilot, and agrees with the binder', async ({ browser }) => {
@@ -107,6 +109,22 @@ test('a file that is not a Skyline report is refused in the window, with the rea
   await expect(box.getByText('notes.xlsx')).toBeVisible();
   await box.getByRole('button', { name: 'Download PDF' }).click();
   await expect(box.getByRole('alert')).toContainText('.xlsx');
+});
+
+test('a scanned Skyline report (PDF) is read and comes back as a PDF, and the window says how far it is', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { page, errors } = await pageAs(browser, ADMIN);
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'Convert Skyline report' }).click();
+  const box = page.getByRole('dialog', { name: 'Convert a Skyline report' });
+  // A made-up report, as a paper copy scanned in.
+  await box.getByLabel('Skyline file').setInputFiles(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../server/test/fixtures/scan-crew-licence-report.pdf'));
+  const got = page.waitForEvent('download', { timeout: 150_000 });
+  await box.getByRole('button', { name: 'Download PDF' }).click();
+  await expect(box.getByRole('button', { name: /^Reading/ })).toBeDisabled();
+  expect((await got).suggestedFilename()).toMatch(/^Training to plan 90 days .*\.pdf$/);
+  await expect(box.getByRole('status')).toContainText('Downloaded');
+  expect(errors).toEqual([]);
 });
 
 test('Check items: names sit beside their boxes, and Back from a binder keeps every choice', async ({ browser }) => {

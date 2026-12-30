@@ -21,7 +21,10 @@ ENV NODE_ENV=production PB_DATA_DIR=/data/binder PB_BACKUP_DIR=/data/backups PB_
 # buffers (page pictures, decoded PDFs) go back to the system when they are freed.
 ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 # A smaller young generation for each JavaScript thread (main, PDF worker, OCR engine): about 40 MB less at the peak.
-ENV NODE_OPTIONS=--max-semi-space-size=2
+# A ceiling of 160 MB on each thread's JavaScript memory: by default Node lets each thread grow to half of the 512 MB
+# and tidies up late, so the server and its PDF worker together could reach 512 MB and Render restarted the beta
+# ("exceeded its memory limit"). With the ceiling it tidies up in time (deploy/beta/memory.mjs checks it).
+ENV NODE_OPTIONS="--max-semi-space-size=2 --max-old-space-size=160"
 WORKDIR /app
 COPY --from=build /src/node_modules ./node_modules
 COPY --from=build /src/server/dist ./server/dist

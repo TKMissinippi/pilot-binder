@@ -6,10 +6,13 @@
 //   node deploy/beta/memory.mjs <base url> <access code> --pid <server pid> ...       (a server run without Docker)
 //
 // It uploads a scanned binder as a back-scan, a scanned blank form (and asks for its answer boxes, which reads it
-// with OCR) and the same scan as a document of a pilot (whose text the server reads in the background), all at once,
-// and waits until the back-scan has been read. It fails if the server restarted or went past --limit MB at its peak.
+// with OCR), the same scan as a document of a pilot (whose text the server reads in the background) and a 20,000-row
+// training report spreadsheet (Reports, from a training export), all at once, and waits until the back-scan has been
+// read. Then a 60,000-row spreadsheet, too big to read on 512 MB, must be refused with the server still running.
+// It fails if the server restarted or went past --limit MB at its peak.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import ExcelJS from 'exceljs';
 
 const args = process.argv.slice(2);
 const [base, code] = args;
@@ -60,8 +63,23 @@ const upload = (url, file, name, fields = {}) => {
   fd.append('file', new Blob([fs.readFileSync(file)], { type: 'application/pdf' }), name);
   return fetch(`${base}${url}`, { method: 'POST', headers: S, body: fd });
 };
+/** A training report as Skyline exports it, with `rows` rows. */
+async function trainingReport(rows) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Report');
+  ws.addRow(['Pilot Name', 'Licence Description', 'Last Test', 'Next Test', 'Base', 'Notes']);
+  for (let i = 0; i < rows; i++) ws.addRow([`PILOT, TEST${i % 80}`, `C208B- AS & GH Practical ${i % 40}`, new Date(2026, 0, 1 + (i % 300)), new Date(2027, 0, 1 + (i % 300)), 'YQD', 'A note']);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+const sheet = (buf) => {
+  const fd = new FormData();
+  fd.append('file', new Blob([buf]), 'Pilot Training Report.xlsx');
+  return fetch(`${base}/api/reports/expiry/import.pdf?days=90`, { method: 'POST', headers: S, body: fd });
+};
+const [bigSheet, tooBigSheet] = [await trainingReport(20000), await trainingReport(60000)];
+
 const t0 = Date.now();
-const [scan, form, doc] = await Promise.all([
+const [scan, form, doc, report] = await Promise.all([
   upload('/api/backscan', scanPath, 'binder.pdf').then(async (x) => ({ ok: x.ok, body: await x.json().catch(() => null) })),
   upload('/api/forms/templates/upload', formPath, 'form.pdf', { name: `Memory test ${Date.now()}` }).then(async (x) => {
     const body = await x.json().catch(() => null);
@@ -70,10 +88,12 @@ const [scan, form, doc] = await Promise.all([
     return { ok: d.ok, body: await d.json().catch(() => null) };
   }),
   upload(`/api/pilots/${pilot.id}/documents`, scanPath, 'binder.pdf').then(async (x) => ({ ok: x.ok, body: await x.json().catch(() => null) })),
+  sleep(2000).then(() => sheet(bigSheet)).then(async (x) => ({ ok: x.ok && x.headers.get('content-type') === 'application/pdf', status: x.status })),
 ]);
 check(scan.ok, 'the back-scan uploads');
 check(form.ok && Array.isArray(form.body?.fields), `the scanned form's answer boxes are found (${form.body?.fields?.length ?? 'none'})`);
 check(doc.ok, 'the scan uploads as a pilot document');
+check(report.ok, `a 20,000-row training report spreadsheet makes its PDF (${report.status})`);
 
 let state = 'reading';
 for (let i = 0; i < 600 && state === 'reading' && scan.ok; i++) {
@@ -83,6 +103,8 @@ for (let i = 0; i < 600 && state === 'reading' && scan.ok; i++) {
 }
 check(state === 'ready', `the back-scan is read (${state}, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 await sleep(3000); // the pilot document's text is read in the background meanwhile
+const tooBig = await sheet(tooBigSheet).then(async (x) => ({ status: x.status, body: await x.json().catch(() => null) })).catch((e) => ({ status: 0, body: String(e) }));
+check(tooBig.status === 400, `a 60,000-row spreadsheet is refused, not read until the beta runs out of memory (${tooBig.status} ${tooBig.body?.error ?? tooBig.body ?? ''})`);
 clearInterval(sampler);
 const end = memory();
 const peak = Number.isFinite(end.peak) ? Math.max(end.peak, sampled) : sampled;
