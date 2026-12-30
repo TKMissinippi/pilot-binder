@@ -20,6 +20,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 - **A pilot is Ready only once their records are approved (Taiyo, 30 December).** Sending in a first record for an essential item used to turn them to Ready straight away. Now they stay Can't fly, with "waiting for approval" beside the item, until someone approves it. The binders list, a person's binder, Crew currency and the dashboard count all follow it. A renewal sent before the old record runs out changes nothing, and neither does a new item before its "New from" date.
 
+- **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
+
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
   - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
   - **Lists line up in columns:** who it is for, when it is due, how many signed. Late documents come first. Memos and manuals are shelved by type, with a Read button on each line.
