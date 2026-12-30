@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Training calendar, tested screen by screen (28 December).** Fixed:
+  - On a computer, the quick booking box now opens ready to type in. Before, what was typed went nowhere until the field was clicked.
+  - Weeks in another year read "Jan 4 – 10, 2027", not "Jan 4, 2027 – 10".
+  - A tap outside the booking form no longer throws away what was filled in.
+  - A booking with someone since archived, a training item turned off or a trainer who has left can be changed again: they show in the form, marked, and can be taken off.
+  - On an iPad on its side, the month shows the name of each training instead of only its time.
+  - *Sign check form* on a booking shows only to people whose access level lets them sign check forms.
+  - Smaller ones: training that is over no longer flashes up in the list when switching to it, initials no longer cover each other, and the message for a missing booking is laid out properly.
+
 - **Crew schedule: fixes from testing every screen on computer, iPad and phone (29 December).**
   - **Print** came out as a blank page. It prints the month again.
   - **Drafts:** a change made just before leaving the page, publishing or discarding could be lost, or come back after a discard. With no connection, the draft now tries again by itself, and Back says so instead of dropping the changes.
