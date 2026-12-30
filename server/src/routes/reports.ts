@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, contentDisposition, HttpError, realDate } from './util.js';
 import { buildExpiryPdf } from '../lib/reportPdf.js';
-import { parseTrainingExport, reportFromExport, type ExportRow } from '../lib/trainingExport.js';
+import { reportFromExport, type ExportRow } from '../lib/trainingExport.js';
 import { rowsFromText } from '../lib/trainingReportPdf.js';
 import { offthread } from '../lib/offthread.js';
 import crypto from 'node:crypto';
@@ -134,7 +134,8 @@ export async function reportRoutes(app: FastifyInstance) {
     }
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the training report as an .xlsx file or a PDF.');
     let rows;
-    try { rows = await parseTrainingExport(buf); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    // Read off the server's thread (lib/offthread.ts): a big sheet needs a lot of memory while it is read.
+    try { rows = await offthread('parseTrainingExport', buf); } catch (e) { throw new HttpError(400, (e as any).statusCode === 422 ? 'The workbook could not be read. It may be too big: export fewer people or a shorter period and try again.' : (e as Error).message); }
     const out = await makeReport(a, q, rows, `${fileName} (training export, ${rows.length} rows)`);
     g.log(req, 'report.exported', 'report', undefined, { kind: 'expiry-import', days: q.days, rows: rows.length, preset: q.preset || undefined });
     reply.header('content-type', 'application/pdf');
