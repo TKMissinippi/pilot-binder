@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { api, type Me } from '../api';
 import { usePath } from '../router';
 import { Flash, Loading, fmt, fmtShort, todayIso, useLoad } from '../ui';
-import { EventForm, QuickCreate, addDays, dayName, fromMin, hours, notified, time, toMin, weekday, type CalEvent, type Draft, type Options } from './CalendarForm';
+import { EventForm, QuickCreate, addDays, dayName, daySpan, fromMin, hours, notified, time, toMin, weekday, type CalEvent, type Draft, type Options } from './CalendarForm';
 import { EventDetail, Faces } from './CalendarDetail';
 import './calendar.css';
 
@@ -187,7 +187,7 @@ export function Calendar({ me }: { me: Me }) {
     if (isNew) go(e.startsOn); else if (back) goTo(`/calendar/${e.id}`);
   }
   const lastDay = weekDays[span - 1];
-  const name = view === 'month' ? monthName(month) : view === 'week' ? `${fmtShort(weekDays[0])} – ${weekDays[0].slice(0, 7) === lastDay.slice(0, 7) ? Number(lastDay.slice(8)) : fmtShort(lastDay)}` : 'Upcoming';
+  const name = view === 'month' ? monthName(month) : view === 'week' ? weekDays[0].slice(0, 7) === lastDay.slice(0, 7) ? daySpan(weekDays[0], lastDay).replace(/– \w+ /, '– ') : daySpan(weekDays[0], lastDay) : 'Upcoming';
   const what = view === 'month' ? 'month' : phone ? 'days' : 'week';
 
   return (
@@ -221,7 +221,7 @@ export function Calendar({ me }: { me: Me }) {
       ) : view === 'week' ? (
         <WeekGrid key={weekDays[0]} slide={slide} {...grid} events={shown} days={weekDays} />
       ) : (
-        <Upcoming events={shown} today={today} openId={openId} onOpen={open} />
+        <Upcoming events={shown} mine={mine} today={today} openId={openId} onOpen={open} />
       )}
       {openId && !editing && <EventDetail key={`${openId}-${tick}`} id={openId} me={me} onTap={editNow} onClose={() => goTo('/calendar')} onEdit={(e) => setEditing({ event: e, back: true })} onChanged={(m) => { setFlash(m); cal.reload(); }} />}
       {quick && !editing && opts.data && <QuickCreate key={`${quick.from}-${quick.to}-${quick.startTime}-${quick.endTime}`} o={opts.data} anchor={quick.anchor}
@@ -368,7 +368,7 @@ function DayPanel({ day, today, events, openId, onOpen, onBook }: { day: string;
   );
 }
 function Row({ e, today, open, onOpen, dated }: { e: CalEvent; today: string; open: boolean; onOpen: (e: CalEvent) => void; dated?: boolean }) {
-  const days = e.endsOn ? `${fmtShort(e.startsOn)} – ${fmtShort(e.endsOn)}` : dated ? fmtShort(e.startsOn) : '';
+  const days = e.endsOn ? daySpan(e.startsOn, e.endsOn) : dated ? fmtShort(e.startsOn) : '';
   return (
     <li>
       <button className={`cal-row${look(e, today)}${open ? ' open' : ''}`} onClick={() => onOpen(e)} data-testid="cal-row">
@@ -497,18 +497,18 @@ function WeekGrid({ events, days, today, canBook, held, openId, slide, onCreate,
 // ---------- List ----------
 
 /** What is coming up, by week: the day on the left, its bookings in columns that line up down the page. */
-function Upcoming({ events, today, openId, onOpen }: { events: CalEvent[]; today: string; openId: number | null; onOpen: (e: CalEvent) => void }) {
+function Upcoming({ events, mine, today, openId, onOpen }: { events: CalEvent[]; mine: boolean; today: string; openId: number | null; onOpen: (e: CalEvent) => void }) {
   const monday = addDays(today, -weekday(today));
   const groups: { name: string; days: Map<string, CalEvent[]> }[] = [];
   const day = (e: CalEvent) => (e.startsOn < today ? today : e.startsOn);
-  for (const e of [...events].sort((a, b) => day(a).localeCompare(day(b)) || byTime(a, b))) {
+  for (const e of events.filter((x) => endOf(x) >= today).sort((a, b) => day(a).localeCompare(day(b)) || byTime(a, b))) {
     const d = day(e);
     const name = d < addDays(monday, 7) ? 'This week' : d < addDays(monday, 14) ? 'Next week' : monthName(d.slice(0, 7));
     if (groups[groups.length - 1]?.name !== name) groups.push({ name, days: new Map() });
     const g = groups[groups.length - 1].days;
     g.set(d, [...(g.get(d) ?? []), e]);
   }
-  if (!groups.length) return <div className="card cal-none">No training booked in the next four months</div>;
+  if (!groups.length) return <div className="card cal-none">{mine ? 'You have no training' : 'No training booked'} in the next four months</div>;
   return (
     <div className="cal-up">
       {groups.map((g) => (
@@ -521,7 +521,7 @@ function Upcoming({ events, today, openId, onOpen }: { events: CalEvent[]; today
                 <ul>
                   {evs.map((e) => (
                     <li key={e.id}><button className={`cal-up-row${look(e, today)}${openId === e.id ? ' open' : ''}`} onClick={() => onOpen(e)} data-testid="cal-row">
-                      <span className="cal-up-time">{e.endsOn ? <>{e.startsOn < today ? '' : hours(e)}<small>to {fmtShort(e.endsOn)}</small></> : hours(e) || 'All day'}</span>
+                      <span className="cal-up-time">{e.endsOn ? <>{e.startsOn < today ? '' : hours(e)}{' '}<small>to {fmtShort(e.endsOn)}</small></> : hours(e) || 'All day'}</span>
                       <span className="cal-up-what"><b>{e.title}</b>{e.place && <small>{e.place}</small>}</span>
                       <span className="cal-up-trainer">{e.trainer ? e.trainer.name : 'No trainer yet'}</span>
                       <span className="cal-up-who">{e.trainees.length ? <><Faces people={e.trainees.map((t) => t.name)} /><span>{names(e)}</span></> : 'No trainees yet'}</span>

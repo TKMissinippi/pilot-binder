@@ -1,10 +1,10 @@
 // One document: who has signed it (or opened it), its settings and revisions, and everything one person did with it.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { navigate } from '../router';
 import { Flash, Loading, Modal, fmt, fmtDay, fmtShort, fmtTime, takeFlash, useAction, useLoad } from '../ui';
 import { Reader } from '../reading/Reader';
-import { DocIcon, RemindButton, audienceNames, count, home, initials, minutes, persons, useAudienceNames, type DocDetail, type PersonRow, type State } from './readingShared';
+import { DocIcon, RemindButton, audienceNames, count, docPath, home, initials, minutes, persons, useAudienceNames, type DocDetail, type PersonRow, type State } from './readingShared';
 
 const STATE_LABEL: Record<State, string> = { signed: 'Signed', reading: 'Reading', not_opened: 'Not opened', overdue: 'Late', withdrawn: 'No longer asked' };
 const STATE_CLASS: Record<State, string> = { signed: 'b-current', reading: 'b-pending', not_opened: 'b-na', overdue: 'b-expired', withdrawn: 'b-na' };
@@ -30,6 +30,9 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
   const [msg, setMsg] = useState<string | null>(takeFlash);
   const menu = useRef<HTMLDetailsElement>(null);
   const act = useAction();
+  // Opened by a link to the other list (a notice, or its kind was changed since): moved under its own list.
+  const here = doc.data && docPath(id, doc.data.kind);
+  useEffect(() => { if (here && location.pathname !== here) { history.replaceState(null, '', here); navigate(here); } }, [here]);
   if (!doc.data) return <Loading error={doc.error} />;
   const d = doc.data;
   const cur = d.current ?? d.draft;
@@ -42,7 +45,9 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
 
   async function publishDraft() { const r = await act.run(() => api.post<{ asked: number }>(`/reading/${id}/publish`)); if (r) { setMsg(sign ? `Published. ${persons(r.asked)} notified.` : 'Published.'); doc.reload(); } }
-  async function archive(archived: boolean) { if (await act.run(() => api.post(`/reading/${id}/archive`, { archived }))) { setArchiving(false); setMsg(archived ? 'Archived.' : 'Back in use.'); doc.reload(); } }
+  async function archive(archived: boolean) { if (await act.run(() => api.post(`/reading/${id}/archive`, { archived }))) { setArchiving(false); setMsg(archived ? null : 'Back in use.'); doc.reload(); } }
+  const at = docPath(id, d.kind);
+  const revise = d.draft ? 'Edit draft' : 'New revision';
   const go = (to: string) => () => { if (menu.current) menu.current.open = false; navigate(to); };
 
   return (
@@ -62,9 +67,9 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
             <summary className="btn" role="button">More</summary>
             <div className="menu">
               <a href={`/api/reading/${id}/export`} onClick={() => { if (menu.current) menu.current.open = false; }}>Export audit PDF</a>
-              <button onClick={go(`/reading/${id}/revision`)}>New revision</button>
-              {!sign && d.status !== 'archived' && <button onClick={go(`/reading/${id}/edit?require=1`)}>Make it required reading</button>}
-              <button onClick={go(`/reading/${id}/edit`)}>Settings</button>
+              <button onClick={go(`${at}/revision`)}>{revise}</button>
+              {!sign && d.status !== 'archived' && <button onClick={go(`${at}/edit?require=1`)}>Make it required reading</button>}
+              <button onClick={go(`${at}/edit`)}>Settings</button>
               {d.status !== 'archived' && <button onClick={() => { if (menu.current) menu.current.open = false; setArchiving(true); }}>Archive</button>}
             </div>
           </details>}
@@ -72,7 +77,7 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
       {act.err && <div className="flash err">{act.err}</div>}
-      {d.draft && canManage && d.status !== 'archived' && <div className="flash warn"><span><b>{d.draft.rev}</b> is a draft. Nobody has been asked to read it.</span><button className="btn small primary" disabled={act.busy} onClick={() => void publishDraft()}>Publish {d.draft.rev}</button></div>}
+      {d.draft && canManage && d.status !== 'archived' && <div className="flash warn"><span><b>{d.draft.rev}</b> is a draft. Nobody has been asked to read it.</span><span className="row dl-draft"><button className="btn small" onClick={() => navigate(`${at}/revision`)}>Edit</button><button className="btn small primary" disabled={act.busy} onClick={() => void publishDraft()}>Publish {d.draft.rev}</button></span></div>}
       {d.status === 'archived' && <div className="flash warn"><span>Archived. Signatures stay on file.</span>{canManage && <button className="btn small" disabled={act.busy} onClick={() => void archive(false)}>Put back in use</button>}</div>}
       <div className="dl-page">
         <div className="card dl-card">
@@ -93,8 +98,8 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
                   {d.people.length > 8 && <input type="search" className="dl-search" placeholder="Search" aria-label="Search people" value={q} onChange={(e) => setQ(e.target.value)} />}
                 </div>
               )}
-              {!shown.length ? <div className="dl-empty">{d.people.length ? 'Nobody matches.' : d.status === 'draft' ? 'Not published yet.' : 'Nobody has been asked to read it.'}</div>
-                : <div className="dl-people" key={on}>{shown.map((p) => <PersonLine key={p.userId} p={p} docId={id} canRemind={canManage && d.status === 'published'} onOpen={() => setPerson(p.userId)} />)}</div>}
+              {!shown.length ? <div className="dl-empty">{d.people.length ? 'Nobody matches.' : d.status === 'draft' ? 'Not published yet.' : d.status === 'archived' ? 'Nobody signed it.' : 'Nobody has been asked to read it.'}</div>
+                : <div className="dl-people" key={on}>{shown.map((p) => <PersonLine key={p.userId} p={p} docId={id} canRemind={canManage && d.status === 'published'} onReminded={() => doc.reload()} onOpen={() => setPerson(p.userId)} />)}</div>}
             </>
           ) : (
             <>
@@ -114,7 +119,7 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
         </div>
         <aside className="col">
           <div className="card col">
-            <div className="row between"><h2>Settings</h2>{canManage && <button className="btn link small" onClick={() => navigate(`/reading/${id}/edit`)}>Change</button>}</div>
+            <div className="row between"><h2>Settings</h2>{canManage && <button className="btn link small" onClick={() => navigate(`${at}/edit`)}>Change</button>}</div>
             <dl className="dl-facts">
               <dt>For</dt><dd>{audienceNames(d.audience, names.tags, names.depts).join(', ')}</dd>
               {sign ? <>
@@ -125,7 +130,7 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
             </dl>
           </div>
           <div className="card col">
-            <div className="row between"><h2>Revisions</h2>{canManage && <button className="btn link small" onClick={() => navigate(`/reading/${id}/revision`)}>New revision</button>}</div>
+            <div className="row between"><h2>Revisions</h2>{canManage && <button className="btn link small" onClick={() => navigate(`${at}/revision`)}>{revise}</button>}</div>
             {!d.revisions.length ? <div className="small muted">None published.</div> : (
               <ol className="dl-revs">
                 {d.revisions.map((r, i) => (
@@ -152,19 +157,19 @@ export function ReadingDoc({ id, canManage }: { id: number; canManage: boolean }
   );
 }
 
-function PersonLine({ p, docId, canRemind, onOpen }: { p: PersonRow; docId: number; canRemind: boolean; onOpen: () => void }) {
+function PersonLine({ p, docId, canRemind, onReminded, onOpen }: { p: PersonRow; docId: number; canRemind: boolean; onReminded: () => void; onOpen: () => void }) {
   const signed = p.state === 'signed';
   return (
     <div className={`dl-person${signed ? '' : ' open'}`}>
       <span className="avatar" aria-hidden="true">{initials(p.name)}</span>
       <div className="dl-main">
         <button className="dl-open" onClick={onOpen}>{p.name}</button>
-        <div className="small muted">{signed ? `${p.rev} · ${minutes(p.seconds)} reading` : `${p.pagesSeen ? `${p.pagesSeen} of ${count(p.pages, 'page')}` : 'Not opened'} · due ${fmtShort(p.dueOn)}${p.remindedAt ? ` · reminded ${fmtShort(p.remindedAt)}` : ''}`}</div>
+        <div className="small muted">{signed ? `${p.rev} · ${minutes(p.seconds)} reading` : [p.pagesSeen ? `${p.pagesSeen} of ${count(p.pages, 'page')}` : p.state === 'overdue' && 'Not opened', `due ${fmtShort(p.dueOn)}`, p.remindedAt && `reminded ${fmtShort(p.remindedAt)}`].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase())}</div>
       </div>
       {p.quick && <span className="badge b-due30" title="Under 5 seconds a page">Quick read</span>}
       {signed ? <span className="dl-when small"><span className="ok-text">✓ {fmtShort(p.signedAt)}</span>{p.daysLate > 0 && <span className="muted"> · {count(p.daysLate, 'day')} late</span>}</span>
         : <span className={`badge ${STATE_CLASS[p.state]}`}>{p.state === 'overdue' ? `${count(p.daysLate, 'day')} late` : STATE_LABEL[p.state]}</span>}
-      {canRemind && !signed ? <RemindButton docId={docId} userId={p.userId} /> : <span className="chev" aria-hidden="true">›</span>}
+      {canRemind && !signed ? <RemindButton docId={docId} userId={p.userId} onSent={onReminded} /> : <span className="chev" aria-hidden="true">›</span>}
     </div>
   );
 }

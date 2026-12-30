@@ -21,7 +21,7 @@ export interface Person { id: number; name: string; pilotId: number | null; pilo
 export interface Data {
   month: string; months: string[]; today: string; first: string; last: string;
   sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
-  settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
+  settings: Settings; searchReady: boolean; canOnboard: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
   rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[]; rest: Rest;
   staff: { id: number; name: string; email: string }[]; reminded: { id: number; name: string }[];
   /** The planner's draft of this month: the days that differ from what is published. */
@@ -113,6 +113,14 @@ export function Plane({ kind, state }: { kind: 'in' | 'home'; state: State }) {
       <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style={{ transform: `rotate(${kind === 'in' ? 125 : 50}deg)` }}><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
     </span>
   );
+}
+
+/** Opens the month on today, when it is wider than the screen (iPad, phone). Only the schedule itself scrolls. */
+export function showToday(wrap: HTMLElement | null) {
+  const th = wrap?.querySelector<HTMLElement>('thead th.today'); const names = wrap?.querySelector<HTMLElement>('thead .rot-name');
+  if (!wrap || !th || !names) return;
+  const room = wrap.clientWidth - names.offsetWidth;
+  wrap.scrollLeft = th.offsetLeft - names.offsetWidth - (room - th.offsetWidth) / 2;
 }
 
 /** The days across the top, shared with the planner. */

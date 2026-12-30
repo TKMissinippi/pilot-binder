@@ -5,10 +5,18 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { DB } from '../db/db.js';
 import { today as todayFn } from '../rules/dates.js';
 import { encryptBuffer, sha256 } from '../security/crypto.js';
+import { grayPng } from '../lib/png.js';
 import { addDays, saveFile, statementFor, sync } from '../lib/reading.js';
 
-// A 1 x 1 PNG stands in for a signature drawn on the demo.
-const DOT = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf00000301010018dd8db00000000049454e44ae426082', 'hex');
+/** A pen squiggle that stands in for a signature drawn on the demo, a little different for each person. */
+function squiggle(n: number): Buffer {
+  const w = 480; const h = 150; const g = new Uint8Array(w * h).fill(255);
+  for (let t = 0; t <= 1; t += 0.0004) {
+    const x = 60 + t * 340 + 26 * Math.sin(t * (30 + n * 3)); const y = 78 + (1 - t * 0.6) * 42 * Math.sin(t * (24 + n * 2) + n);
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (dx * dx + dy * dy <= 5) g[Math.round(y + dy) * w + Math.round(x + dx)] = 24;
+  }
+  return grayPng(g, w, h);
+}
 
 async function samplePdf(title: string, sections: [string, string][], pages: number): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -90,7 +98,7 @@ export async function addSampleReading(db: DB, key: Buffer, o: { today?: string 
     for (let p = 1; p <= pages; p++) view.run(bulletin.rev, a.user_id, p, at(day, `0${7 + (i % 3)}:${String(10 + p * 3).padStart(2, '0')}`), 20 + ((i * 7 + p * 11) % 50), i % 2 ? 'iPhone' : 'iPad');
     if (pages === 4) {
       db.prepare('UPDATE reading_assignments SET signed_at = ?, statement = ?, signature_enc = ?, signature_sha256 = ?, signed_device = ? WHERE id = ?')
-        .run(at(day, `0${7 + (i % 3)}:30`), statementFor(a.name, 'Ops Bulletin 2026-14: Winter de-icing procedures', 'Rev 1'), encryptBuffer(key, DOT).toString('base64'), sha256(DOT), i % 2 ? 'iPhone' : 'iPad', a.id);
+        .run(at(day, `0${7 + (i % 3)}:30`), statementFor(a.name, 'Ops Bulletin 2026-14: Winter de-icing procedures', 'Rev 1'), encryptBuffer(key, squiggle(i)).toString('base64'), sha256(squiggle(i)), i % 2 ? 'iPhone' : 'iPad', a.id);
     }
   });
   return { documents: 4 };

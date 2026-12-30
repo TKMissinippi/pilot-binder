@@ -108,3 +108,56 @@ test('a file that is not a Skyline report is refused in the window, with the rea
   await box.getByRole('button', { name: 'Download PDF' }).click();
   await expect(box.getByRole('alert')).toContainText('.xlsx');
 });
+
+test('Check items: names sit beside their boxes, and Back from a binder keeps every choice', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const opts = await api.get('/reports/options');
+  const item = opts.items.find((i: any) => i.name === 'Harassment') ?? opts.items[0];
+  await page.goto('/reports/items');
+  await page.getByRole('button', { name: 'Choose items' }).click();
+  const box = page.getByRole('dialog', { name: 'Items to check' });
+  await box.getByRole('searchbox', { name: 'Search items' }).fill(item.name);
+  const label = box.locator('.rp-option').filter({ has: page.getByRole('checkbox', { name: item.name, exact: true }) });
+  await expect(label.locator('span')).toHaveCSS('text-align', /^(start|left)$/);
+  await label.getByRole('checkbox').check();
+  await box.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('checkbox', { name: /^Include people/ }).check();
+  await page.getByRole('button', { name: /^Not complete/ }).click();
+  const rows = page.getByTestId('item-check').locator('tbody tr');
+  const without = (await api.get(`/reports/items?items=${item.id}&everyone=1`)).rows.filter((r: any) => !r.complete).length;
+  test.skip(!without, 'Everyone in the demo data has this item.');
+  await expect(rows).toHaveCount(without);
+  await rows.first().locator('.rp-name').click();
+  await expect(page).toHaveURL(/\/pilots\/\d+/);
+  await page.goBack();
+  await expect(page.getByRole('checkbox', { name: /^Include people/ })).toBeChecked();
+  await expect(page.getByRole('button', { name: /^Not complete/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveCount(without);
+  // The same from the Binders page, twice in a row.
+  await page.goto(`/library?view=items&items=${item.id}`);
+  await expect(page.getByTestId('item-check')).toBeVisible();
+  for (let i = 0; i < 2; i++) {
+    await rows.first().locator('.rp-name').click();
+    await expect(page).toHaveURL(/\/pilots\/\d+/);
+    await page.goBack();
+    await expect(page.getByRole('button', { name: `Items to check: ${item.name}` })).toBeVisible();
+  }
+  // A link with an item that no longer exists starts at the choice, not at a table of nothing.
+  await page.goto('/reports/items?items=999999');
+  await expect(page.getByRole('button', { name: 'Choose items' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('on a phone, the filter and Skyline windows keep their buttons on the screen, the main one last', async ({ browser }) => {
+  const { page } = await pageAs(browser, ADMIN);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'People: Everyone' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Convert Skyline report' }).click();
+  const box = page.getByRole('dialog', { name: 'Convert a Skyline report' });
+  const button = await box.getByRole('button', { name: 'Download PDF' }).boundingBox();
+  const note = await box.getByText('The file is not saved in PTR.').boundingBox();
+  expect(button!.x).toBeGreaterThan(note!.x);
+});
