@@ -35,7 +35,7 @@ test('the admin fills in the office boxes on the form in the approval queue, the
   await ed.page.goto(`/forms/${up.body.id}`);
   const row = ed.page.getByRole('group', { name: /Entered in PTR: initials/ });
   await expect(row.getByLabel('Filled in by')).toHaveValue('5');
-  await expect(row.getByTestId('office-note')).toContainText('with their initials filled in for them');
+  await expect(row.getByTestId('office-note')).toContainText('with their initials already in');
   await row.scrollIntoViewIfNeeded();
   await row.screenshot({ path: shot('1-form-editor-office-box') });
   await ed.page.close();

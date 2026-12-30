@@ -35,8 +35,9 @@ import { Health } from './Health';
 import { GoLive } from './GoLive';
 import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
+import { AdminTrail } from './adminKit';
 import { FormSigning } from './FormSigning';
-import { Notices } from './Notices';
+import { Notices, tabOf, type Notice } from './Notices';
 import { ReadingPage, MyReading } from './Reading';
 import { Rotations } from './Rotations';
 import { Calendar } from './Calendar';
@@ -133,8 +134,8 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const [waiting, setWaiting] = useState(0);
   const [toSign, setToSign] = useState(0);
   const [unread, setUnread] = useState(0);
-  const countUnread = () => api.get<{ read_at: string | null; link: string | null }[]>('/my/notifications').then((r) => setUnread(r.filter((n) => !n.read_at && n.link).length), () => {});
-  // Counts approval and form notices only: expiry reminders have their own tab and would drown the count.
+  const countUnread = () => api.get<Notice[]>('/my/notifications').then((r) => setUnread(r.filter((n) => !n.read_at && tabOf(n) !== 'expiry').length), () => {});
+  // Leaves out expiry reminders: they have their own tab and would drown the count.
   // Notices arrive without anyone navigating (a pilot sends something in), so the count is checked each minute too.
   useEffect(() => {
     void countUnread();
@@ -159,6 +160,12 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     api.get<{ toSign: unknown[]; library: unknown[]; signed: unknown[] }>('/my/reading').then((r) => setMine({ toSign: r.toSign.length }), () => {});
     if (me.roles.some((r) => r === 'admin' || r === 'chief_pilot')) api.get<{ totals: { overdue: number } }>('/reading').then((r) => setReadingLate(r.totals.overdue), () => {});
   }, [path, me.role, sentTick]);
+  // A page that settles something without going anywhere (Approvals) says so, and the menu's numbers follow.
+  useEffect(() => {
+    const again = () => { setSentTick((n) => n + 1); void countUnread(); };
+    window.addEventListener('pb:counts', again);
+    return () => window.removeEventListener('pb:counts', again);
+  }, []);
 
   const section = path === '/' ? '/' : path === '/reports/items' ? path : '/' + path.split('/')[1];
   const active = section === '/pilots' ? '/library' : section;
@@ -264,7 +271,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
         {path === '/' && me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'training_captain') && <InstallCard app="PTR" />}
         <OutboxBanner me={me} />
         <DraftBanner userId={me.id} mode="online" />
-        {allowed && isTool && <button className="btn link tools-back" onClick={() => navigate(TOOLS_PATH)}>‹ Admin tools</button>}
+        {allowed && isTool && <AdminTrail path={active} home={TOOLS_PATH} />}
         {allowed && hub && hubTabs(hub).length > 1 && (
           <div className="tabs hub-tabs no-print" role="tablist" aria-label={HUB_LABEL[hub]}>
             {hubTabs(hub).map((t) => (

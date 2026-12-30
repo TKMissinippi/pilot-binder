@@ -5,7 +5,7 @@
 // "Whole page" keep each box exactly on its place on the page; Copy and Paste and Repeat make new boxes from old
 // ones. A training captain then fills it on the page, down to page 6, signs one box in the signing window, puts the
 // same signature in a second box with one tap, and the filed form is accepted with only those two boxes signed.
-import { test, expect, ADMIN, TC, pageAs, pilotId, uniq, showBoxList } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, uniq, showBoxList, pickForm, validate, uploadForm, formTab } from '../lib';
 import { bigFormPdf } from '../../server/test/helpers/bigform';
 import type { Page } from '@playwright/test';
 
@@ -32,24 +32,23 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   const big = await bigFormPdf();
   expect(big.fields).toBe(665);
   await page.goto('/forms');
-  await page.getByRole('textbox', { name: /^Name/ }).fill(name);
-  await page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'training form.pdf', mimeType: 'application/pdf', buffer: big.pdf });
+  await uploadForm(page, { name: 'training form.pdf', mimeType: 'application/pdf', buffer: big.pdf }, name);
   await expect(page.getByRole('heading', { name })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText('665 fields read from all 6 pages of the form. 2 pages need a decision from you')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Fields (665)' })).toBeVisible();
+  await expect(page.getByText('665 boxes read from 6 pages. 2 pages need a decision from you')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Boxes (665)' })).toBeVisible();
   const id = Number(/\/forms\/(\d+)/.exec(page.url())![1]);
   const tpl = await admin.api.get(`/forms/templates/${id}`);
   expect(tpl.fields).toHaveLength(665);
 
   // The page-by-page check: pages 3 and 5 need a decision, the rest are ready; publishing waits.
   const check = page.getByRole('region', { name: 'Page-by-page check' });
-  await expect(check.getByRole('status')).toHaveText('2 of 6 pages not ready');
+  await expect(check.getByRole('status')).toHaveText('2 of 6 not ready');
   const states = await check.getByRole('listitem').evaluateAll((els) => els.map((e) => e.getAttribute('data-state')));
   expect(states).toEqual(['ok', 'ok', 'open', 'ok', 'empty', 'ok']);
-  await expect(check.getByRole('listitem', { name: 'Page 3' })).toContainText('2 more boxes seen on the page are not set up');
+  await expect(check.getByRole('listitem', { name: 'Page 3' })).toContainText('2 not set up');
   const publish = page.getByRole('button', { name: 'Publish', exact: true });
   await expect(publish).toBeDisabled();
-  await expect(publish).toHaveAttribute('title', 'Settle pages 3 and 5 in the page-by-page check first');
+  await expect(publish).toHaveAttribute('title', 'Settle pages 3 and 5 first');
   // The server refuses as well, whatever the screen shows.
   const refused = await admin.api.call('POST', `/forms/templates/${id}/publish`, {});
   expect(refused.status).toBe(400);
@@ -59,9 +58,9 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   await check.getByRole('listitem', { name: 'Page 3' }).getByRole('button', { name: 'Review the 2 boxes' }).click();
   await expect(page.getByText('Page 3 of 6')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Found: / })).toHaveCount(2);
-  await page.getByRole('region', { name: 'Answer boxes found on the form' }).getByRole('button', { name: 'Add 2 fields' }).click();
-  await check.getByRole('listitem', { name: 'Page 5' }).getByRole('button', { name: 'Nothing to fill in on this page' }).click();
-  await expect(check.getByRole('status')).toHaveText('All 6 pages ready');
+  await page.getByRole('region', { name: 'Answer boxes found on the form' }).getByRole('button', { name: 'Add 2 boxes' }).click();
+  await check.getByRole('listitem', { name: 'Page 5' }).getByRole('button', { name: 'Nothing to fill in' }).click();
+  await expect(check.getByRole('status')).toHaveText('All 6 ready');
 
   // Zoom: a box stays exactly on its place on the page at every zoom.
   const W = tpl.pdf.pages[0].w, H = tpl.pdf.pages[0].h;
@@ -86,7 +85,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   expect(await offset(page, cell, W, H)).toBeLessThan(1.5);
 
   // Repeat: three more boxes like this one, one under another.
-  const count = async () => Number(/\d+/.exec(await page.getByRole('heading', { name: /^Fields \(\d+\)$/ }).innerText())![0]);
+  const count = async () => Number(/\d+/.exec(await page.getByRole('heading', { name: /^Boxes \(\d+\)$/ }).innerText())![0]);
   await page.getByRole('button', { name: `Place of ${cell.label}`, exact: true }).click();
   await page.getByRole('button', { name: 'Move or add boxes' }).click();
   await page.getByRole('button', { name: 'Repeat…' }).click();
@@ -113,7 +112,9 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   await expect(page.getByText(/^Pasted “/)).toBeVisible();
   expect(await count()).toBe(671);
 
-  await page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
+  await formTab(page, 'Details and signing');
+  await page.getByLabel('Renews when passed').selectOption(String(item.itemId));
+  await formTab(page, 'Layout');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText(/^Saved\./)).toBeVisible();
   const saved = (await admin.api.get(`/forms/templates/${id}`)).fields as any[];
@@ -130,7 +131,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   // A training captain fills it on the page, down to page 6.
   const tc = await pageAs(browser, TC);
   await tc.page.goto(`/pilots/${pid}/check`);
-  await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(tc.page, name);
   await expect(tc.page.getByRole('img', { name: 'Form, page 6' })).toBeVisible({ timeout: 30_000 });
   await expect(tc.page.locator('[data-key]')).toHaveCount(671);
   const box = (k: string) => tc.page.locator(`[data-key="${k}"]`);
@@ -156,7 +157,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   await win.getByRole('button', { name: 'Use this signature' }).click();
   await expect(win).toHaveCount(0);
   await expect(box(sig.key).getByRole('img')).toBeVisible();
-  await expect(box(pasted.key)).toHaveText('Tap to put your signature here');
+  await expect(box(pasted.key)).toHaveText('Tap to sign here too');
   await box(pasted.key).click();
   await expect(tc.page.getByRole('dialog')).toHaveCount(0);
   await expect(box(pasted.key).getByRole('img')).toBeVisible();
@@ -165,7 +166,7 @@ test('a six-page form with 665 boxes is set up whole, checked page by page, and 
   await expect(tc.page.getByRole('dialog').getByRole('button', { name: 'Take it out of this box' })).toBeVisible();
   await tc.page.getByRole('dialog').getByRole('button', { name: 'Keep it' }).click();
 
-  await tc.page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(tc.page);
   await expect(tc.page.locator('.flash.ok')).toContainText('Signed', { timeout: 30_000 });
   const sub = (await tc.api.get<any[]>(`/pilots/${pid}/forms`)).find((x) => x.template === name)!;
   const filed = (await admin.api.get(`/forms/submissions/${sub.id}`)).data;

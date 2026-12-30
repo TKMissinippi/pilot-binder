@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Flash, Loading, Modal, fmt, todayIso, useAction, useLoad } from '../ui';
+import { useUnsaved } from './adminKit';
 import type { ExpiryCalc, ValidityRule } from '../types';
 
 type Form = { name: string; countsFrom: 'completion' | 'issue'; n: number; unit: 'months' | 'years' | 'days'; ends: 'end_of_month' | 'same_day'; windowDays: number | null; lapseMonths: number };
@@ -16,15 +17,10 @@ export function ValidityRules() {
   const [selId, setSelId] = useState<number | 'new' | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   if (!rules.data) return <Loading error={rules.error} />;
-  const sel = selId === 'new' ? null : rules.data.find((r) => r.id === selId) ?? rules.data[0];
+  const sel = selId === 'new' ? null : rules.data.find((r) => r.id === selId) ?? rules.data.find((r) => !r.fixed) ?? rules.data[0];
   const fixed = rules.data.filter((r) => r.fixed), company = rules.data.filter((r) => !r.fixed);
-  const pick = (r: ValidityRule) => (
-    <button key={r.id} onClick={() => setSelId(r.id)} aria-current={sel?.id === r.id && selId !== 'new' ? 'true' : undefined} data-testid="rule-pick"
-      style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8, minHeight: 36, padding: '6px 10px', border: 0, borderRadius: 8, cursor: 'pointer', fontSize: 13, textAlign: 'left',
-        background: sel?.id === r.id && selId !== 'new' ? '#ECEEFA' : 'transparent', fontWeight: sel?.id === r.id && selId !== 'new' ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
-      <span>{r.name}</span><span className="tiny muted">{r.items}</span>
-    </button>
-  );
+  const on = (r: ValidityRule) => sel?.id === r.id && selId !== 'new';
+  const pick = (r: ValidityRule) => <button key={r.id} onClick={() => setSelId(r.id)} aria-current={on(r) ? 'true' : undefined} data-testid="rule-pick"><span>{r.name}</span><span>{r.items}</span></button>;
   return (
     <>
       <div className="row between">
@@ -32,13 +28,11 @@ export function ValidityRules() {
         <button className="btn primary" onClick={() => setSelId('new')}>New company rule</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      <div className="row" style={{ alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        <section className="card col" style={{ flex: '1 1 240px', maxWidth: 320, gap: 2 }}>
-          <div className="tiny muted" style={{ padding: '4px 10px' }}>Fixed</div>
-          {fixed.map(pick)}
-          <div className="tiny muted" style={{ padding: '12px 10px 4px' }}>Company rules</div>
-          {company.map(pick)}
-        </section>
+      <div className="adm-split">
+        <nav className="card adm-side" aria-label="Validity rules"><h3>Company rules</h3>{company.map(pick)}<h3>Fixed</h3>{fixed.map(pick)}</nav>
+        <label className="adm-side-pick"><select className="adm-select" aria-label="Rule" value={selId === 'new' ? 'new' : sel?.id} onChange={(e) => setSelId(e.target.value === 'new' ? 'new' : Number(e.target.value))}>
+          {selId === 'new' && <option value="new">New company rule</option>}
+          <optgroup label="Company rules">{company.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup><optgroup label="Fixed">{fixed.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup></select></label>
         <RulePanel key={selId === 'new' ? 'new' : sel?.id} rule={selId === 'new' ? null : sel ?? null} all={rules.data}
           onSaved={(m, id) => { setFlash(m); rules.reload(); if (id) setSelId(id); }} />
       </div>
@@ -57,7 +51,7 @@ function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: Val
     const body = { ...f, name: f.name.trim(), n: Number(f.n), lapseMonths: Number(f.lapseMonths), windowDays: f.windowDays == null ? null : Number(f.windowDays) };
     if (!rule) {
       const r = await run(() => api.post<ValidityRule>('/validity-rules', body));
-      if (r) onSaved(`"${r.name}" made. Point items at it from Licences, certificates and training.`, r.id);
+      if (r) onSaved(`"${r.name}" made. Choose it on an item under Items.`, r.id);
       return;
     }
     const r = await run(() => api.put<ValidityRule & { queued: number }>(`/validity-rules/${rule.id}`, { ...body, recalc }));
@@ -70,42 +64,44 @@ function RulePanel({ rule, all, onSaved }: { rule: ValidityRule | null; all: Val
   async function remove() {
     if (await run(() => api.del(`/validity-rules/${rule!.id}`))) onSaved(`"${rule!.name}" deleted.`, all.find((x) => x.id !== rule!.id)?.id);
   }
+  useUnsaved(!!rule && dirty);
   const num = (v: string) => (v === '' ? 0 : Number(v));
   return (
-    <section className="card col" style={{ flex: '3 1 480px', gap: 12 }} data-testid="rule-panel">
-      <div className="row between" style={{ alignItems: 'flex-start' }}>
-        <div><h2 style={{ margin: 0 }}>{rule ? rule.name : 'New company rule'}</h2>
-          {rule && <div className="small muted">{rule.fixed ? 'Fixed rule. ' : ''}Used by {rule.items} {rule.items === 1 ? 'item' : 'items'} and {rule.records} approved {rule.records === 1 ? 'record' : 'records'}.</div>}</div>
-        {rule && !rule.fixed && <div className="row" style={{ gap: 8 }}><button className="btn" disabled={busy} onClick={duplicate}>Duplicate</button>
-          <button className="btn" disabled={busy || rule.items > 0} title={rule.items ? 'Items use this rule. Duplicate it and point them at the copy first.' : undefined} onClick={remove}>Delete</button></div>}
+    <section className="card adm-card" data-testid="rule-panel">
+      <div className="adm-head">
+        <div><h2>{rule ? rule.name : 'New company rule'}</h2>
+          {rule && <div className="small muted">{rule.fixed ? 'Fixed rule. ' : ''}Used by {rule.items} {rule.items === 1 ? 'item' : 'items'} and {rule.records} approved {rule.records === 1 ? 'record' : 'records'}</div>}</div>
+        {rule && !rule.fixed && <div className="row" style={{ gap: 2 }}><button className="adm-quiet" disabled={busy} onClick={duplicate}>Duplicate</button>
+          <button className="adm-quiet bad" disabled={busy || rule.items > 0} title={rule.items ? 'Items use this rule. Point them at another one first.' : undefined} onClick={remove}>Delete</button></div>}
       </div>
+      <div className="adm-body">
       {err && <div className="flash err">{err}</div>}
-      {rule?.fixed ? <p className="small" style={{ margin: 0 }}>{rule.sentence}</p> : (
+      {rule?.fixed ? rule.sentence !== rule.name && <p className="small" style={{ margin: 0 }}>{rule.sentence}</p> : (
         <>
-          <label className="field"><span>Name</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. 24 months, to the end of the month" /></label>
+          <label className="field"><span>Name</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="24 months, to the end of the month" /></label>
           <div className="split">
+            <div className="split">
+              <label className="field"><span>Lasts</span><input type="number" min={1} value={f.n} onChange={(e) => setF({ ...f, n: num(e.target.value) })} /></label>
+              <label className="field"><span>Unit</span><select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value as Form['unit'] })}><option value="months">Months</option><option value="years">Years</option><option value="days">Days</option></select></label>
+            </div>
             <label className="field"><span>Counts from</span><select value={f.countsFrom} onChange={(e) => setF({ ...f, countsFrom: e.target.value as Form['countsFrom'] })}><option value="completion">The completion date</option><option value="issue">The issue date on the document</option></select></label>
-            <label className="field"><span>Lasts</span><input type="number" min={1} value={f.n} onChange={(e) => setF({ ...f, n: num(e.target.value) })} /></label>
-            <label className="field"><span>Unit</span><select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value as Form['unit'] })}><option value="months">Months</option><option value="years">Years</option><option value="days">Days</option></select></label>
-            <label className="field"><span>Ends</span><select value={f.ends} onChange={(e) => setF({ ...f, ends: e.target.value as Form['ends'] })}><option value="end_of_month">At the end of the month (expires on the 1st of the next)</option><option value="same_day">To the day</option></select></label>
+            <label className="field"><span>Ends</span><select value={f.ends} onChange={(e) => setF({ ...f, ends: e.target.value as Form['ends'] })}><option value="end_of_month">At the end of the month</option><option value="same_day">To the day</option></select></label>
+            <label className="field"><span>Initial course again after a lapse of</span><input type="number" min={0} max={240} value={f.lapseMonths} onChange={(e) => setF({ ...f, lapseMonths: num(e.target.value) })} /><span className="hint">Months. 0 is never.</span></label>
+            <label className="field"><span>Early renewal keeps the date</span>
+              <select value={f.windowDays == null ? 'settings' : 'own'} onChange={(e) => setF({ ...f, windowDays: e.target.value === 'settings' ? null : 90 })}><option value="settings">As in Admin settings</option><option value="own">Set for this rule</option></select></label>
+            {f.windowDays != null && <label className="field"><span>Days before expiry</span><input type="number" min={0} max={365} value={f.windowDays} onChange={(e) => setF({ ...f, windowDays: num(e.target.value) })} /><span className="hint">0 is off.</span></label>}
           </div>
-          <div className="split">
-            <label className="field"><span>Early renewal keeps the anniversary within <span className="hint">days before expiry; 0 is off</span></span>
-              <select value={f.windowDays == null ? 'settings' : 'own'} onChange={(e) => setF({ ...f, windowDays: e.target.value === 'settings' ? null : 90 })}><option value="settings">The window in Settings</option><option value="own">A number of days for this rule</option></select></label>
-            {f.windowDays != null && <label className="field"><span>Days</span><input type="number" min={0} max={365} value={f.windowDays} onChange={(e) => setF({ ...f, windowDays: num(e.target.value) })} /></label>}
-            <label className="field"><span>Initial course needed after a lapse of <span className="hint">months; 0 is off</span></span><input type="number" min={0} max={240} value={f.lapseMonths} onChange={(e) => setF({ ...f, lapseMonths: num(e.target.value) })} /></label>
-          </div>
-          {rule && <div className="small muted">Now: {rule.sentence}</div>}
           <div className="row">
             <button className="btn primary" disabled={busy || !dirty || !f.name.trim() || !f.n} onClick={() => (rule && rule.items ? setConfirm(true) : save())}>{rule ? 'Save rule' : 'Make rule'}</button>
           </div>
         </>
       )}
+      </div>
       <Tester rule={rule} form={editable ? f : null} />
       {confirm && rule && (
         <Modal title="Change a rule in use" onClose={() => setConfirm(false)}>
           <p className="small" style={{ margin: 0 }}>"{rule.name}" is used by <b>{rule.items} {rule.items === 1 ? 'item' : 'items'}</b> and <b>{rule.records} approved {rule.records === 1 ? 'record' : 'records'}</b>. Approved records keep their dates. New records use the changed rule.</p>
-          <label className="check small"><input type="checkbox" checked={recalc} onChange={(e) => setRecalc(e.target.checked)} /> Also update current records (needs approval)</label>
+          <label className="check small"><input type="checkbox" checked={recalc} onChange={(e) => setRecalc(e.target.checked)} /> Also work out current records again (needs approval)</label>
           <div className="row"><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save rule'}</button><button className="btn" onClick={() => setConfirm(false)}>Cancel</button></div>
         </Modal>
       )}
@@ -129,8 +125,8 @@ function Tester({ rule, form }: { rule: ValidityRule | null; form: Form | null }
     return () => clearTimeout(h);
   }, [JSON.stringify(t), JSON.stringify(form), rule?.id]);
   return (
-    <div className="card col" style={{ gap: 8, background: 'var(--soft)' }} data-testid="rule-tester">
-      <h3 style={{ margin: 0 }}>Test a date</h3>
+    <div className="adm-test" data-testid="rule-tester">
+      <h3>Test a date</h3>
       <div className="split">
         {kind !== 'document' && <label className="field"><span>{kind === 'medical' ? 'Exam date' : form?.countsFrom === 'issue' ? 'Issue date' : 'Completion date'}</span><input type="date" value={t.completedOn} onChange={(e) => setT({ ...t, completedOn: e.target.value })} /></label>}
         {kind === 'recurrent' && <label className="field"><span>Current expiry <span className="hint">optional</span></span><input type="date" value={t.previousExpiry} onChange={(e) => setT({ ...t, previousExpiry: e.target.value })} /></label>}
@@ -140,9 +136,9 @@ function Tester({ rule, form }: { rule: ValidityRule | null; form: Form | null }
       </div>
       {out?.err && <div className="small warn-text">{out.err}</div>}
       {out?.r && (
-        <div data-testid="tester-result">
-          <div><b>{out.r.expiresOn ? `Expires ${fmt(out.r.expiresOn)}` : 'No expiry date'}</b>{out.r.needsReview ? <span className="small warn-text"> · needs a check by the approver</span> : null}</div>
-          <ol className="small" style={{ margin: '6px 0 0', paddingLeft: 20 }}>{out.r.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+        <div className="adm-answer" data-testid="tester-result">
+          <div><b>{out.r.expiresOn ? `Expires ${fmt(out.r.expiresOn)}` : 'No expiry date'}</b>{out.r.needsReview ? <span className="small warn-text"> · the approver checks it</span> : null}</div>
+          <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>{out.r.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
         </div>
       )}
     </div>

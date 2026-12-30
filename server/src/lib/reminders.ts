@@ -43,6 +43,12 @@ export const DEFAULT_RULES = [
     message: '{item} has been added to your requirements ({section}). {todo}' },
 ] as const;
 
+/** Rules whose message the office wrote itself: their notices show those words, not the usual short line. */
+export function ownMessages(db: DB) {
+  const stock = new Set<string>(DEFAULT_RULES.map((r) => r.message));
+  return new Set((db.prepare('SELECT id, message FROM reminder_rules').all() as { id: number; message: string }[]).filter((r) => !stock.has(r.message)).map((r) => r.id));
+}
+
 export function seedDefaultReminders(db: DB) {
   // Installs from before {todo}: the old default told pilots to upload even checks the office files.
   for (const [old, i] of OLD_MESSAGES) db.prepare('UPDATE reminder_rules SET message = ? WHERE message = ?').run(DEFAULT_RULES[i].message, old);
@@ -191,22 +197,28 @@ export function buildSummaries(notices: PlannedNotice[], onDate = today(), baseU
   return out.sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
-/** The Reminders page: per person, what today's run would send them, and the summary email itself. */
+/** The Reminders page: per person, what that day's run sends them (or has sent them already), and the summary email
+ *  still to go. What went out on an earlier day is left out. */
 export function previewByPerson(db: DB, onDate = today(), baseUrl?: string) {
-  const planned = previewReminders(db, onDate);
+  const wentOut = db.prepare('SELECT created_at FROM notifications WHERE dedupe_key = ?');
+  const planned = previewReminders(db, onDate).filter((n) => !n.alreadySent || today(new Date((wentOut.get(n.dedupeKey) as { created_at: string }).created_at)) === onDate);
   const fresh = planned.filter((n) => !n.alreadySent);
+  const listed = new Map(buildSummaries(planned, onDate, baseUrl).map((s) => [s.userId, s.items.length]));
   const emails = new Map(buildSummaries(fresh, onDate, baseUrl).map((s) => [s.userId, s]));
   const people = new Map<number, { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null; emailStatus: string | null }>();
+  const inApp = new Set<string>();
   // What happened to the summary email this person was sent on that day, if any: never "already sent" when it failed.
   const sentToday = db.prepare(`SELECT status FROM notifications WHERE channel = 'email' AND user_id = ? AND rule_id IS NULL AND dedupe_key LIKE ? ORDER BY id DESC LIMIT 1`);
   for (const n of planned) {
-    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: 0, appItems: 0, alreadySent: 0, email: null,
+    const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: listed.get(n.userId) ?? 0, appItems: 0, alreadySent: 0, email: null,
       emailStatus: (sentToday.get(n.userId, `summary|${n.userId}|${onDate}|%`) as { status: string } | undefined)?.status ?? null };
     if (n.alreadySent) p.alreadySent++;
-    else if (n.channel === 'app') p.appItems++;
+    // Two rules can pick the same item: one line in their notifications, so counted once, as in the email.
+    const k = `${n.userId}|${n.pilotId}|${n.itemId}`;
+    if (n.channel === 'app' && !inApp.has(k)) { inApp.add(k); p.appItems++; }
     people.set(n.userId, p);
   }
-  for (const [id, s] of emails) Object.assign(people.get(id)!, { emailItems: s.items.length, email: { subject: s.subject, body: s.body } });
+  for (const [id, s] of emails) Object.assign(people.get(id)!, { email: { subject: s.subject, body: s.body } });
   return [...people.values()].sort((a, b) => (a.role === 'pilot' ? 1 : 0) - (b.role === 'pilot' ? 1 : 0) || a.name.localeCompare(b.name));
 }
 

@@ -180,9 +180,9 @@ try {
   await page.getByRole('button', { name: 'Admin tools', exact: true }).click();
   await page.getByRole('button', { name: /^Server health/ }).click();
   await page.getByRole('heading', { name: 'Server health', exact: true }).waitFor();
-  await page.locator('.health-row').first().waitFor({ timeout: 120_000 });
+  await page.locator('[data-status]').first().waitFor({ timeout: 120_000 });
   await shot('health');
-  const rows = await page.locator('.health-row').evaluateAll((els) => els.map((e) => ({ status: e.getAttribute('data-status'), text: e.innerText.replace(/\s+/g, ' ') })));
+  const rows = await page.locator('[data-status]').evaluateAll((els) => els.map((e) => ({ status: e.getAttribute('data-status'), text: e.innerText.replace(/\s+/g, ' ') })));
   for (const r of rows) console.log(`  [${r.status}] ${r.text}`);
   const red = rows.filter((r) => r.status === 'fail');
   if (red.length) throw new Error(`Red health checks:\n${red.map((r) => r.text).join('\n')}`);

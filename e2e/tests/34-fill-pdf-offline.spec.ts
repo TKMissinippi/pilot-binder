@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { PDFDocument, PDFTextField, PDFCheckBox, rgb } from 'pdf-lib';
-import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, STATE } from '../lib';
+import { test, expect, ADMIN, TC, CHIEF, pageAs, pilotId, signIn, today, uniq, STATE, pickForm, validate } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 const ddmmyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
@@ -38,7 +38,7 @@ test('download a form as a PDF, fill it in and sign it in another app, import it
   const { page, errors } = await pageAs(browser, TC);
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await shot(page, '1-download');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-fillable').click()]);
   const file = await fs.promises.readFile((await dl.path())!);
@@ -70,7 +70,7 @@ test('download a form as a PDF, fill it in and sign it in another app, import it
   await expect(page.getByLabel('Check date', { exact: true })).toHaveValue(ddmmyy(today()));
   await expect(page.getByLabel('Passed', { exact: true })).toBeChecked();
   await shot(page, '2-imported');
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   await expect(page.getByTestId('check-done')).toContainText('Signed. Waiting for approval.');
   await shot(page, '3-filed');
 
@@ -82,7 +82,7 @@ test('download a form as a PDF, fill it in and sign it in another app, import it
   await page.goto(`/pilots/${pid}/check`);
   await page.getByLabel('Import a filled-in PDF').setInputFiles(filled);
   await expect(page.getByTestId('imported')).toBeVisible();
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   await expect(page.getByTestId('check-done')).toBeVisible();
   expect((await chief.get<any[]>('/approvals')).filter((r) => r.pilot_id === pid && r.item_id === item.itemId && r.form_submission_id).length).toBe(after.length);
 
@@ -105,7 +105,7 @@ test('on an iPad the form opens the share sheet (Save to Files, Acrobat) instead
     (navigator as any).share = async (d: any) => { (window as any).shared = { name: d.files[0].name, type: d.files[0].type, size: d.files[0].size }; };
   });
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: form.name });
+  await pickForm(page, form.name);
   await page.getByTestId('download-fillable').click();
   await expect.poll(() => page.evaluate(() => (window as any).shared)).toMatchObject({ type: 'application/pdf', name: expect.stringContaining('Alex Gauthier') });
   expect((await page.evaluate(() => (window as any).shared)).size).toBeGreaterThan(1000);

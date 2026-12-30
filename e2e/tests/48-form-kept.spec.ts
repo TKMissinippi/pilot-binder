@@ -4,7 +4,7 @@
 // signs and files as usual. With no signal the same is true, behind the kit's PIN, and what is kept on the iPad is
 // sealed: the answers cannot be read from the browser's storage.
 import type { BrowserContext, Page } from '@playwright/test';
-import { test, expect, ADMIN, TC, pageAs, pilotId, signIn, today, uniq, watchErrors } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, signIn, today, uniq, watchErrors, pickForm, validate } from '../lib';
 import { officialPdf } from '../../server/test/helpers/official';
 
 const ddmmyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
@@ -43,7 +43,7 @@ test('a check form half filled in comes back after the page is closed, signature
 
   await first.setViewportSize({ width: 1180, height: 820 });
   await first.goto(`/pilots/${pid}/check`);
-  await first.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'Line check' });
+  await pickForm(first, 'Line check');
   await first.getByRole('combobox', { name: 'Renews' }).selectOption(String(item.itemId));
   await first.getByLabel(/Aircraft type and registration/).fill('BE20 C-GKPT');
   await first.getByLabel(/^Route/).fill('CYWG-CYTH');
@@ -79,16 +79,16 @@ test('a check form half filled in comes back after the page is closed, signature
 
   // Start again empties it.
   await page.goto(`/pilots/${pid}/check`);
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: 'Line check' });
+  await pickForm(page, 'Line check');
   await page.getByLabel(/^Route/).fill('CYTH-CYWG');
   await page.waitForTimeout(1000);
   await page.reload();
   await expect(page.getByLabel(/^Route/)).toHaveValue('CYTH-CYWG');
   await page.getByRole('button', { name: 'Start again' }).click();
-  await expect(page.getByRole('combobox', { name: 'Form' })).toHaveValue('');
+  await expect(page.getByRole('region', { name: 'Pick a form' })).toBeVisible();
   await expect.poll(async () => JSON.parse(await storedDrafts(page))).toEqual([]);
   await page.reload();
-  await expect(page.getByRole('combobox', { name: 'Form' })).toHaveValue('');
+  await expect(page.getByRole('region', { name: 'Pick a form' })).toBeVisible();
   await expect(page.getByTestId('draft-restored')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -133,7 +133,7 @@ test('with no signal, a form half filled in comes back after the app is closed, 
   await page.getByLabel('Offline PIN').fill('246810');
   await page.getByRole('button', { name: 'Unlock' }).click();
   await page.getByRole('button', { name: /Alex Gauthier/ }).click();
-  await page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(page, name);
   await expect(page.getByLabel('Check date', { exact: true })).toHaveValue(ddmmyy(today()));
   await page.getByLabel('Aircraft type', { exact: true }).fill('BE20');
   await page.getByRole('button', { name: 'Examiner signature', exact: true }).click();
@@ -154,7 +154,7 @@ test('with no signal, a form half filled in comes back after the app is closed, 
   await expect(page.getByLabel('Aircraft type', { exact: true })).toHaveValue('BE20');
   await page.getByLabel('Passed', { exact: true }).check();
   // The signature is still in its box: Validate saves it to send, with nothing to sign again.
-  await page.getByRole('button', { name: 'Validate', exact: true }).click();
+  await validate(page);
   await expect(page.getByTestId('check-done')).toContainText('saved on this iPad');
   await page.getByRole('button', { name: 'Back to offline forms' }).click();
   await expect(page.getByTestId('outbox-row')).toContainText(name);

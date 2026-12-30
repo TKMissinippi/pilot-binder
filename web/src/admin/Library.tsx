@@ -1,3 +1,4 @@
+import './binders.css';
 import { DocLink } from '../DocViewer';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Me } from '../api';
@@ -10,21 +11,20 @@ import { ItemCheck } from './Reports';
 
 // The library is shelved like the company: each department (Flight Operations for now), then inside it the pilots by
 // position (BE20 Captain, C550 F/O, pilots not rated yet) and each other job (Ramp Attendants, Flight Followers...).
-// Everyone sits on one shelf, the first that fits them, most urgent first. A row of departments, a row of jobs and,
-// for pilots, a row of positions narrow it; quick filters cover the everyday questions; "More filters" holds the rest;
-// any view can be saved.
-type Quick = 'all' | 'cantfly' | 'approve' | 'due30';
+// Everyone sits on one shelf, the first that fits them, most urgent first. The list down the left (a drop-down on an
+// iPad or phone) opens a department, a job or a position; the tiles count who is ready and filter by it; "Filters"
+// holds the rest; any view can be saved.
+type Quick = 'all' | 'ready' | 'cantfly' | 'approve' | 'due30';
 interface Filters { q: string; dept: string; job: string; pos: string; quick: Quick; aircraft: string; seat: string; tag: string; section: string; show: 'active' | 'offboarded' | 'all'; sort: 'urgent' | 'name' }
 const EMPTY: Filters = { q: '', dept: '', job: '', pos: '', quick: 'all', aircraft: '', seat: '', tag: '', section: '', show: 'active', sort: 'urgent' };
 interface DeptView { departments: { id: number; name: string; jobs: { id: number; name: string }[] }[] }
 /** The position chip for pilots who hold the Pilot job but no aircraft yet. */
 const UNRATED = '-';
-// "Can't fly" when only pilots are shown; "Not ready" once other jobs are in the list.
-const QUICK: [Quick, string][] = [['all', 'Everyone'], ['cantfly', 'Not ready'], ['approve', 'Has something to approve'], ['due30', 'Due in 30 days']];
 /** Can't fly first (the same rule as Crew currency), then Ready with an essential item running out, then the rest. */
 const rank = (p: PilotRow) => (p.status === 'offboarded' ? 3 : p.cantFly.length ? 0 : p.essentialSoon ? 1 : 2);
+const works = (p: PilotRow) => p.status !== 'offboarded'; // someone archived is neither ready nor not ready
 const quickTest: Record<Quick, (p: PilotRow) => boolean> = {
-  all: () => true, cantfly: (p) => p.cantFly.length > 0, approve: (p) => p.counts.pending > 0, due30: (p) => p.counts.due > 0,
+  all: () => true, ready: (p) => works(p) && p.cantFly.length === 0, cantfly: (p) => works(p) && p.cantFly.length > 0, approve: (p) => p.counts.pending > 0, due30: (p) => works(p) && p.counts.due > 0,
 };
 const SAVED_KEY = 'pb.library.views';
 const URGENCY = ['expired', 'missing', 'due30', 'pending', 'due60', 'due90', 'confirm', 'current', 'on_file'];
@@ -41,6 +41,13 @@ function writeUrl(f: Filters) {
   history.replaceState(null, '', `/library${p.size ? `?${p}` : ''}`);
 }
 
+/** Where "‹ Binders" on a binder goes: back to the list as it was filtered, when the binder was opened from it. */
+const FROM_KEY = 'pb.library.from';
+export function listFor(pilotId: number): string {
+  const [id, search] = (sessionStorage.getItem(FROM_KEY) ?? '').split('|');
+  return `/library${Number(id) === pilotId ? search ?? '' : ''}`;
+}
+
 export function Library({ me }: { me: Me }) {
   const [f, setF] = useState<Filters>(readUrl);
   const [docQ, setDocQ] = useState('');
@@ -53,7 +60,7 @@ export function Library({ me }: { me: Me }) {
   const [flash, setFlash] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ name: string; f: Filters }[]>(() => { try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; } });
   const [saving, setSaving] = useState<string | null>(null);
-  // Pilots: open a binder. Check items: pick items and see who is valid on them (Reports.tsx).
+  // Staff: open a binder. Check items: pick items and see who is valid on them (Reports.tsx).
   const [view, setView] = useState<'pilots' | 'items'>(() => (new URLSearchParams(location.search).get('view') === 'items' ? 'items' : 'pilots'));
   useEffect(() => { if (view === 'pilots') writeUrl(f); else history.replaceState(null, '', `/library?view=items${location.search.match(/[?&](pilots=[\d,]+)/) ? `&${location.search.match(/[?&](pilots=[\d,]+)/)![1]}` : ''}`); }, [f, view]);
   // Pilots ticked in the list, for the bar of things to do for just them.
@@ -77,7 +84,6 @@ export function Library({ me }: { me: Me }) {
   const deptList = depts.data?.departments ?? [];
   const deptOfJob = new Map(deptList.flatMap((d) => d.jobs.map((j) => [j.name.toLowerCase(), d.name] as const)));
   const deptTest = (p: PilotRow, d: string) => jobsOf(p, jobs).some((j) => deptOfJob.get(j.toLowerCase()) === d);
-  const deptJobs = f.dept ? jobs.filter((j) => deptOfJob.get(j.toLowerCase()) === f.dept) : jobs;
   const posTest = (p: PilotRow, pos: string) => (pos === UNRATED ? p.positions.length === 0 : p.positions.includes(pos));
   const sections = useMemo(() => [...new Set((pilots.data ?? []).flatMap((p) => p.attention))].sort(), [pilots.data]);
 
@@ -131,7 +137,7 @@ export function Library({ me }: { me: Me }) {
   if (f.seat) active.push(['seat', f.seat]);
   if (f.tag) active.push(['tag', f.tag]);
   if (f.section) active.push(['section', `Section ${f.section}`]);
-  if (f.show !== 'active') active.push(['show', f.show === 'offboarded' ? 'Offboarded only' : 'Active and offboarded']);
+  if (f.show !== 'active') active.push(['show', f.show === 'offboarded' ? 'Archived' : 'Active and archived']);
   const dirty = JSON.stringify({ ...f, sort: 'urgent' }) !== JSON.stringify(EMPTY);
 
   function saveView() {
@@ -142,10 +148,45 @@ export function Library({ me }: { me: Me }) {
   }
   function removeView(name: string) { const next = saved.filter((s) => s.name !== name); setSaved(next); localStorage.setItem(SAVED_KEY, JSON.stringify(next)); }
 
+  const people = pilots.data ?? [];
+  // Who the tiles count: everyone in the department, job or position that is open.
+  const open = people.filter((p) => (!f.dept || deptTest(p, f.dept)) && (!f.job || jobTest(p, f.job)) && (!f.pos || !pilotsOnly || posTest(p, f.pos)));
+  const readyCount = open.filter(quickTest.ready).length;
+  const working = open.filter(works).length;
+  const TILES: [Quick, string, string][] = [['ready', 'Ready', 'ok'], ['cantfly', pilotsOnly ? "Can't fly" : 'Not ready', 'bad'], ['due30', 'Due in 30 days', 'warn'], ['approve', 'To approve', 'info']];
+  const archived = f.show === 'offboarded';
+
+  // Departments, the jobs in each, and the pilots' positions, as one list. Jobs nobody holds yet are left out.
+  const count = (t: (p: PilotRow) => boolean) => people.filter(t).length;
+  interface Place { key: string; label: string; n: number; level: 0 | 1 | 2; on: boolean; go: Partial<Filters> }
+  const places: Place[] = [{ key: 'all', label: 'All staff', n: people.length, level: 0, on: !f.dept && !f.job, go: { dept: '', job: '', pos: '' } }];
+  const addJob = (j: string) => {
+    const n = count((p) => jobTest(p, j));
+    if (!n && !isPilotJob(j) && f.job !== j) return;
+    places.push({ key: `job:${j}`, label: plural(j), n, level: 1, on: f.job === j && !(pilotsOnly && f.pos), go: { dept: '', job: j, pos: '' } });
+    if (!isPilotJob(j)) return;
+    for (const x of positions) { const k = count((p) => p.positions.includes(x)); if (k || f.pos === x) places.push({ key: `pos:${x}`, label: x, n: k, level: 2, on: pilotsOnly && f.pos === x, go: { dept: '', job: j, pos: x } }); }
+    const un = count((p) => jobTest(p, j) && posTest(p, UNRATED));
+    if (un || f.pos === UNRATED) places.push({ key: 'pos:none', label: 'Not rated yet', n: un, level: 2, on: pilotsOnly && f.pos === UNRATED, go: { dept: '', job: j, pos: UNRATED } });
+  };
+  for (const d of deptList) {
+    const n = count((p) => deptTest(p, d.name));
+    if (!n && f.dept !== d.name) continue;
+    places.push({ key: `dept:${d.name}`, label: d.name, n, level: 0, on: f.dept === d.name && !f.job, go: { dept: d.name, job: '', pos: '' } });
+    jobs.filter((j) => deptOfJob.get(j.toLowerCase()) === d.name).forEach(addJob);
+  }
+  jobs.filter((j) => !deptOfJob.has(j.toLowerCase())).forEach(addJob);
+  const noJob = count((p) => jobTest(p, NONE));
+  if (jobs.length && (noJob || f.job === NONE)) places.push({ key: 'none', label: 'No job set', n: noJob, level: 0, on: f.job === NONE, go: { dept: '', job: NONE, pos: '' } });
+
   return (
     <>
-      <div className="row between">
+      <div className="bd-top">
         <h1>Binders</h1>
+        {view === 'pilots' && (
+          <input type="search" placeholder="Search by name" value={f.q} aria-label="Search by name"
+            onChange={(e) => { set({ q: e.target.value }); if (docQ) setDocQ(e.target.value.trim()); }} />
+        )}
         {me.can.onboard && view === 'pilots' && <button className="btn primary" onClick={() => setOnboarding(true)}>Onboard staff</button>}
       </div>
       <div className="tabs no-print" role="group" aria-label="Binders view">
@@ -153,103 +194,87 @@ export function Library({ me }: { me: Me }) {
         <button className={view === 'items' ? 'on' : ''} aria-pressed={view === 'items'} onClick={() => setView('items')}>Check items</button>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
-      {view === 'items' ? <ItemCheck /> : <>
+      {view === 'items' ? <ItemCheck /> : !pilots.data ? <Loading error={pilots.error} /> : <>
 
-      <div className="binders">
-      <section className="card filterbar">
-        <div className="row">
-          <label className="field grow" style={{ minWidth: 200 }}><span className="sr">Search</span>
-            <input type="search" placeholder="Search by name" value={f.q} onChange={(e) => set({ q: e.target.value })} aria-label="Search by name" />
-          </label>
-          <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Fewer filters' : 'More filters'}{active.length > 0 && !more ? ` (${active.length})` : ''}</button>
-          {saved.length > 0 && (
-            <select className="btn" aria-label="Saved views" value="" onChange={(e) => { const s = saved.find((x) => x.name === e.target.value); if (s) { setF({ ...EMPTY, ...s.f }); setMore(!!(s.f.aircraft || s.f.seat || s.f.tag || s.f.section || s.f.show !== 'active')); } }}>
-              <option value="">Saved views…</option>{saved.map((s) => <option key={s.name}>{s.name}</option>)}
-            </select>
-          )}
+      {!archived && (
+        <div className="kpis bd-kpis" role="group" aria-label="Quick filters">
+          {TILES.map(([k, label, tone]) => { const n = open.filter(quickTest[k]).length; const on = f.quick === k; return (
+            <button key={k} className={`kpi ${on ? 'sel' : ''}`} aria-pressed={on} onClick={() => set({ quick: on ? 'all' : k })}>
+              <span className="small">{label}</span>
+              <b className={n ? tone : 'none'}>{n}{k === 'ready' && <small> of {working}</small>}</b>
+              {k === 'ready' && <span className="progress-bar" aria-hidden><i className="p-done" style={{ width: `${working ? (100 * readyCount) / working : 0}%` }} /></span>}
+            </button>); })}
         </div>
-        {deptList.length > 0 && pilots.data && (
-          // Only departments with someone in them: Flight Operations for now, the others as people join them.
-          <div className="chips job-chips" role="group" aria-label="Department">
-            <button className={`chip ${!f.dept ? 'on' : ''}`} aria-pressed={!f.dept} onClick={() => set({ dept: '', job: '', pos: '' })}>All departments</button>
-            {deptList.map((d) => { const n = pilots.data!.filter((p) => deptTest(p, d.name)).length; return n || f.dept === d.name ? (
-              <button key={d.id} className={`chip ${f.dept === d.name ? 'on' : ''}`} aria-pressed={f.dept === d.name} onClick={() => set({ dept: f.dept === d.name ? '' : d.name, job: '', pos: '' })}>{d.name} ({n})</button>) : null; })}
-          </div>
-        )}
-        {jobs.length > 0 && pilots.data && (
-          <div className="chips job-chips" role="group" aria-label="Job">
-            <button className={`chip ${!f.job ? 'on' : ''}`} aria-pressed={!f.job} onClick={() => set({ job: '', pos: '' })}>{f.dept ? `All of ${f.dept}` : 'All staff'} ({pilots.data.filter((p) => !f.dept || deptTest(p, f.dept)).length})</button>
-            {/* Jobs with someone in them (and Pilots, always): the others appear as people are given them. */}
-            {deptJobs.map((j) => { const n = pilots.data!.filter((p) => jobTest(p, j)).length; return n || isPilotJob(j) || f.job === j ? (
-              <button key={j} className={`chip ${f.job === j ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.job === j} onClick={() => set({ job: f.job === j ? '' : j, pos: '' })}>{plural(j)} ({n})</button>) : null; })}
-            {!f.dept && pilots.data.some((p) => jobTest(p, NONE)) && <button className={`chip ${f.job === NONE ? 'on' : ''}`} aria-pressed={f.job === NONE} onClick={() => set({ job: f.job === NONE ? '' : NONE, pos: '' })}>No job set ({pilots.data.filter((p) => jobTest(p, NONE)).length})</button>}
-          </div>
-        )}
-        {pilotsOnly && pilots.data && (
-          <div className="chips job-chips" role="group" aria-label="Position">
-            {positions.map((x) => { const n = pilots.data!.filter((p) => p.positions.includes(x)).length; return (
-              <button key={x} className={`chip ${f.pos === x ? 'on' : ''}${n ? '' : ' empty'}`} aria-pressed={f.pos === x} onClick={() => set({ pos: f.pos === x ? '' : x })}>{x} ({n})</button>); })}
-            {(() => { const n = pilots.data!.filter((p) => jobTest(p, f.job) && posTest(p, UNRATED)).length; return n || f.pos === UNRATED ? (
-              <button className={`chip ${f.pos === UNRATED ? 'on' : ''}`} aria-pressed={f.pos === UNRATED} onClick={() => set({ pos: f.pos === UNRATED ? '' : UNRATED })}>Not rated yet ({n})</button>) : null; })()}
-          </div>
-        )}
-        <div className="chips" role="group" aria-label="Quick filters">
-          {/* With the jobs row above, its All staff chip already means everyone: the quick chips switch off with a second tap. */}
-          {QUICK.filter(([k]) => !(jobs.length && k === 'all')).map(([k, label]) => <button key={k} className={`chip ${f.quick === k ? 'on' : ''}`} aria-pressed={f.quick === k} onClick={() => set({ quick: f.quick === k ? 'all' : k })}>{k === 'cantfly' && pilotsOnly ? "Can't fly" : label}{pilots.data ? ` (${pilots.data.filter((p) => (!f.job || jobTest(p, f.job)) && quickTest[k](p)).length})` : ''}</button>)}
-          <button className={`chip ${f.show === 'offboarded' ? 'on' : ''}`} aria-pressed={f.show === 'offboarded'} onClick={() => set({ show: f.show === 'offboarded' ? 'active' : 'offboarded' })}>Archived</button>
+      )}
+
+      <div className="bd-layout">
+      <nav className="card bd-places" aria-label="Browse">
+        {places.map((x) => (
+          <button key={x.key} className={`l${x.level}`} aria-current={!archived && x.on ? 'true' : undefined} aria-label={`${x.label} (${x.n})`} onClick={() => set({ ...x.go, ...(archived ? { show: 'active' } : {}) })}>
+            <span>{x.label}</span><span className="n">{archived ? '' : x.n}</span>
+          </button>
+        ))}
+        <button className="l0 bd-archived" aria-current={archived ? 'true' : undefined} onClick={() => set({ dept: '', job: '', pos: '', quick: 'all', show: archived ? 'active' : 'offboarded' })}><span>Archived</span></button>
+      </nav>
+
+      <div className="col bd-list">
+        <div className="bd-tools">
+          <select className="btn bd-jump" aria-label="Browse staff" value={archived ? 'archived' : places.find((x) => x.on)?.key ?? 'all'}
+            onChange={(e) => { const x = places.find((y) => y.key === e.target.value); set(x ? { ...x.go, ...(archived ? { show: 'active' } : {}) } : { dept: '', job: '', pos: '', quick: 'all', show: 'offboarded' }); }}>
+            {places.map((x) => <option key={x.key} value={x.key}>{'\u2003'.repeat(x.level)}{x.label}{archived ? '' : ` (${x.n})`}</option>)}
+            <option value="archived">Archived</option>
+          </select>
+          <span className="small muted" aria-live="polite">Showing {list.length} of {open.length} {archived ? 'archived ' : ''}{f.job && f.job !== NONE ? plural(f.job).toLowerCase() : 'staff'}</span>
+          <span className="grow" />
+          <select className="btn" aria-label="Sort" value={f.sort} onChange={(e) => set({ sort: e.target.value as Filters['sort'] })}><option value="urgent">Most urgent first</option><option value="name">A to Z</option></select>
+          <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>Filters{active.length > 0 ? ` (${active.length})` : ''}</button>
         </div>
         {more && (
-          <div className="filters-grid">
-            <label className="field" style={{ gridColumn: '1 / -1' }}><span className="small">Search inside documents</span>
-              <input type="search" placeholder="Words in a scanned document" value={docQ} onChange={(e) => setDocQ(e.target.value)} aria-label="Search inside documents" />
-            </label>
+          <section className="card filters-grid bd-filters" aria-label="Filters">
             <Select label="Aircraft" value={f.aircraft} onChange={(v) => set({ aircraft: v })} options={aircraft} any="Any aircraft" />
             <Select label="Seat" value={f.seat} onChange={(v) => set({ seat: v })} options={seats} any="Any seat" />
             <Select label="Other tag" value={f.tag} onChange={(v) => set({ tag: v })} options={[...others, ...positions, ...combos]} any="Any tag" />
             <Select label="Something to do in" value={f.section} onChange={(v) => set({ section: v })} options={sections} any="Any section" />
             <label className="field"><span className="small">Show</span>
-              <select value={f.show} onChange={(e) => set({ show: e.target.value as Filters['show'] })}><option value="active">Active staff</option><option value="offboarded">Offboarded (archive)</option><option value="all">Both</option></select>
+              <select value={f.show} onChange={(e) => set({ show: e.target.value as Filters['show'] })}><option value="active">Active</option><option value="offboarded">Archived</option><option value="all">Both</option></select>
             </label>
-            <label className="field"><span className="small">Sort</span>
-              <select value={f.sort} onChange={(e) => set({ sort: e.target.value as Filters['sort'] })}><option value="urgent">Most urgent first</option><option value="name">Name</option></select>
-            </label>
-          </div>
+          </section>
         )}
-        {(active.length > 0 || dirty) && (
-          <div className="row" style={{ gap: 8 }}>
+        {(active.length > 0 || dirty || saved.length > 0) && (
+          <div className="bd-chosen">
             {active.map(([k, label]) => <button key={k} className="chip" onClick={() => set({ [k]: EMPTY[k] } as Partial<Filters>)} aria-label={`Remove filter ${label}`}>{label} <span className="x" aria-hidden>×</span></button>)}
-            <button className="btn link small" onClick={() => setF({ ...EMPTY, sort: f.sort })}>Clear all</button>
-            {saving == null ? <button className="btn link small" onClick={() => setSaving('')}>Save this view</button> : (
+            {dirty && <button className="btn link small" onClick={() => setF({ ...EMPTY, sort: f.sort })}>Clear all</button>}
+            {dirty && (saving == null ? <button className="btn link small" onClick={() => setSaving('')}>Save this view</button> : (
               <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); saveView(); }}>
-                <input autoFocus placeholder="Name, e.g. BE20 due soon" value={saving} onChange={(e) => setSaving(e.target.value)} style={{ minHeight: 36, padding: '0 10px', border: '1px solid #CBCFDC', borderRadius: 8 }} />
+                <input className="bd-save" autoFocus placeholder="Name, e.g. BE20 due soon" aria-label="Name of the view" value={saving} onChange={(e) => setSaving(e.target.value)} />
                 <button className="btn small primary">Save</button><button type="button" className="btn small" onClick={() => setSaving(null)}>Cancel</button>
               </form>
-            )}
+            ))}
+            {saved.length > 0 && <span className="bd-saved" role="group" aria-label="Saved views">
+              {saved.map((x) => <span key={x.name} className="bd-saved-one">
+                <button className="chip" onClick={() => setF({ ...EMPTY, ...x.f })}>{x.name}</button>
+                <button className="icon-btn" aria-label={`Delete saved view ${x.name}`} onClick={() => removeView(x.name)}>×</button>
+              </span>)}
+            </span>}
           </div>
         )}
-      </section>
+        {f.q.trim().length >= 2 && docQ.length < 2 && <button className="btn bd-docs" onClick={() => setDocQ(f.q.trim())}>Search inside documents for “{f.q.trim()}”</button>}
+        {docQ.length >= 2 && <DocSearch q={docQ} onClear={() => setDocQ('')} />}
 
-      <div className="col binders-list">
-      {docQ.trim().length >= 2 && <DocSearch q={docQ.trim()} onClear={() => setDocQ('')} />}
-
-      <section className="card" style={{ padding: '8px 16px' }}>
-        {!pilots.data ? <Loading error={pilots.error} /> : (
-          <>
-            <div className="small muted" style={{ padding: '8px 8px 10px' }} aria-live="polite">Showing {list.length} of {pilots.data.length} {f.show === 'offboarded' ? 'offboarded ' : ''}{f.job && f.job !== NONE ? plural(f.job).toLowerCase() : 'staff'}</div>
-            {list.length === 0 && <p className="muted" style={{ padding: 8 }}>Nobody matches. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></p>}
-            {shelves.map((sh, i) => (
-              <div key={sh.key} className="shelf" role={sh.label ? 'region' : undefined} aria-label={sh.label ? `${sh.dept ? `${sh.dept}: ` : ''}${sh.label}` : undefined}>
-                {showDeptHeads && sh.dept && sh.dept !== shelves[i - 1]?.dept && <h2 className="shelf-dept">{sh.dept}</h2>}
-                {sh.label && <h3 className="shelf-head">{sh.label} <span className="muted">· {sh.people.length}</span></h3>}
+        {list.length === 0 && docQ.length < 2 && <section className="card bd-none">{people.length ? <>Nobody matches. <button className="btn link" onClick={() => setF(EMPTY)}>Clear filters</button></> : archived ? 'Nobody archived.' : 'No staff yet.'}</section>}
+        {shelves.map((sh, i) => {
+          const ready = sh.people.filter(quickTest.ready).length, here = sh.people.filter(works).length;
+          return (
+            <section key={sh.key} className="shelf" aria-label={sh.label ? `${sh.dept ? `${sh.dept}: ` : ''}${sh.label}` : undefined}>
+              {showDeptHeads && sh.dept && sh.dept !== shelves[i - 1]?.dept && <h2 className="shelf-dept">{sh.dept}</h2>}
+              {sh.label && <div className="shelf-head"><h3>{sh.label} <span>{sh.people.length}</span></h3>
+                {here > 0 && <span className="small muted">{ready} of {here} ready</span>}</div>}
+              <div className="card shelf-card">
                 {sh.people.map((p) => <PilotLine key={p.id} p={p} jobs={jobsOf(p, jobs)} avionics={p.effectiveTags.filter((n) => avionicsTags.includes(n))} ticked={ticked.includes(p.id)} onTick={(on) => setTicked((t) => (on ? [...t, p.id] : t.filter((x) => x !== p.id)))} />)}
               </div>
-            ))}
-            {saved.length > 0 && (
-              <div className="tiny muted" style={{ padding: 8 }}>Saved views on this device: {saved.map((s) => <span key={s.name}>{s.name} <button className="btn link tiny" onClick={() => removeView(s.name)}>remove</button>{' · '}</span>)}</div>
-            )}
-          </>
-        )}
-      </section>
+            </section>
+          );
+        })}
       </div>
       </div>
       {ticked.length > 0 && (
@@ -276,22 +301,22 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
   useEffect(() => { const h = setTimeout(() => setDebounced(q), 300); return () => clearTimeout(h); }, [q]);
   const r = useLoad(() => api.get<{ results: DocHit[]; more: boolean; waiting: number; reading: boolean }>(`/documents/search?q=${encodeURIComponent(debounced)}`), [debounced]);
   return (
-    <section className="card" aria-label="Documents found" style={{ padding: '8px 16px' }}>
-      <div className="row between" style={{ padding: '8px 8px 4px' }}>
-        <strong>Documents containing “{debounced}”</strong>
+    <section className="card bd-found" aria-label="Documents found">
+      <div className="row between">
+        <h2>Documents with “{debounced}”</h2>
         <button className="btn link small" onClick={onClear}>Close</button>
       </div>
       {!r.data ? <Loading error={r.error} /> : (
         <>
-          <div className="small muted" style={{ padding: '0 8px 8px' }} aria-live="polite">
+          <div className="small muted" aria-live="polite">
             {r.data.results.length === 0 ? 'No documents contain all of those words.' : `${r.data.results.length}${r.data.more ? '+' : ''} found.`}
             {r.data.waiting > 0 && ` ${r.data.waiting} newer document${r.data.waiting === 1 ? ' is' : 's are'} still being read and will show up shortly.`}
             {!r.data.reading && ' Reading new documents is turned off on this server.'}
           </div>
           {r.data.results.map((d) => (
             <div key={d.id} className="doc-hit">
-              <div className="row between">
-                <div><button className="btn link" onClick={() => navigate(`/pilots/${d.pilot_id}`)}>{d.pilot}</button>{d.pilot_status === 'offboarded' && <span className="muted small"> (offboarded)</span>}
+              <div className="doc-hit-top">
+                <div><button className="btn link" onClick={() => navigate(`/pilots/${d.pilot_id}`)}>{d.pilot}</button>{d.pilot_status === 'offboarded' && <span className="muted small"> (archived)</span>}
                   <span className="muted small"> · {d.item ?? d.section ?? 'Unsorted'}{d.expires_on ? ` · expires ${fmt(d.expires_on)}` : ''}</span></div>
                 <DocLink className="btn small" href={`/api/documents/${d.id}`}>Open</DocLink>
               </div>
@@ -307,29 +332,30 @@ function DocSearch({ q, onClear }: { q: string; onClear: () => void }) {
 
 /** One line per person: tick box, who, their job, and whether they can fly (or work) today. */
 function PilotLine({ p, jobs, avionics, ticked, onTick }: { p: PilotRow; jobs: string[]; avionics: string[]; ticked: boolean; onTick: (on: boolean) => void }) {
-  const c = p.counts;
-  const on = p.progress ? `${p.progress.done} of ${p.progress.total} on file` : '';
   const flies = p.positions.length > 0 || jobs.some(isPilotJob);
   // A pilot's line names their positions (BE20 Captain); everyone else's names their jobs. A pilot with another job
   // as well shows both: "BE20 F/O · Ramp Attendant".
-  const what = [p.positions.join(' and ') || (flies ? 'Pilot, not rated on an aircraft yet' : ''), ...avionics, ...jobs.filter((j) => !isPilotJob(j))].filter(Boolean).join(' · ') || 'No job yet';
-  const sub = [what, on].filter(Boolean).join(' · ');
+  const what = [p.positions.join(' and ') || (flies ? 'Pilot, no aircraft yet' : ''), ...avionics, ...jobs.filter((j) => !isPilotJob(j))].filter(Boolean).join(' · ') || 'No job yet';
   const cantFly = p.cantFly ?? [];
-  let end: ReactNode;
-  if (p.status === 'offboarded') end = <span className="badge b-on_file">Archived</span>;
-  else if (cantFly.length) end = <span className="fly-state"><span className="badge b-expired">{flies ? "Can't fly" : 'Not ready'}</span><span className="tiny muted">{cantFly[0]}{cantFly.length > 1 ? ` +${cantFly.length - 1}` : ''}</span></span>;
-  else if (p.essentialSoon) end = <span className="badge b-due30">Ready · {p.essentialSoon.item} due {p.essentialSoon.on ? fmtShort(p.essentialSoon.on) : 'soon'}</span>;
-  else end = <span className="badge b-current">Ready</span>;
+  const pr = p.progress;
+  let tone = 'ok', state = 'Ready', why: ReactNode = null;
+  if (p.status === 'offboarded') { tone = 'gone'; state = 'Archived'; why = p.offboarded_at ? fmtDay(p.offboarded_at) : null; }
+  else if (cantFly.length) { tone = 'bad'; state = flies ? "Can't fly" : 'Not ready'; why = <>{cantFly[0]}{cantFly.length > 1 && <b> +{cantFly.length - 1}</b>}</>; }
+  else if (p.essentialSoon) { tone = 'warn'; why = `${p.essentialSoon.item}, ${p.essentialSoon.on ? fmtShort(p.essentialSoon.on) : 'due soon'}`; }
   return (
     <div className={`pilot-line${ticked ? ' ticked' : ''}`}>
       <label className="tick"><input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} aria-label={`Select ${p.name}`} /></label>
-      <button className="pilot-row" onClick={() => navigate(`/pilots/${p.id}`)}>
-        <span className="avatar" aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2)}</span>
-        <span style={{ minWidth: 0 }}>
-          <span style={{ display: 'block', fontWeight: 600 }}>{p.name}{c.pending > 0 && <span className="pill-approve">{c.pending} to approve</span>}</span>
-          <span className="small muted" style={{ display: 'block' }}>{sub}</span>
+      <button className="pilot-row" onClick={() => { sessionStorage.setItem(FROM_KEY, `${p.id}|${location.search}`); navigate(`/pilots/${p.id}`); }}>
+        <span className="avatar" aria-hidden>{p.name.split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase()}</span>
+        <span className="pr-who">
+          <span className="pilot-name">{p.name}</span>{p.counts.pending > 0 && <span className="pill-approve">{p.counts.pending} to approve</span>}
+          <span className="small muted">{what}</span>
         </span>
-        <span className="end">{end}</span>
+        <span className="pr-file small">
+          {pr?.total ? <><span><b>{pr.done}</b> of {pr.total} on file</span><span className="progress-bar" aria-hidden><i className="p-done" style={{ width: `${(100 * pr.done) / pr.total}%` }} /></span></> : <span className="muted">Nothing required</span>}
+        </span>
+        <span className={`pr-state ${tone}`}><b>{state}</b>{why && <span className="small muted">{why}</span>}</span>
+        <span className="chev" aria-hidden>›</span>
       </button>
     </div>
   );
@@ -377,12 +403,15 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
   return (
     <Modal title="Onboard staff" onClose={onClose} wide>
       {err && <div className="flash err">{err}</div>}
-      {jobs.length > 0 && <>
-        <h3 style={{ marginTop: 0 }}>Job <span className="small muted" style={{ fontWeight: 400 }}>Pick one or more</span></h3>
-        <div className={`chips${started && need.includes('job') ? ' bad' : ''}`} role="group" aria-label="Job">
-          {jobs.map((j) => <button type="button" key={j.id} className={`chip ${jobIds.includes(j.id) ? 'on' : ''}`} aria-pressed={jobIds.includes(j.id)} onClick={() => toggleJob(j.id)}>{j.name}</button>)}
+      {jobs.length > 0 && (
+        <div className="bd-group">
+          <h3>Job</h3>
+          <div className={`chips${started && need.includes('job') ? ' bad' : ''}`} role="group" aria-label="Job">
+            {jobs.map((j) => <button type="button" key={j.id} className={`chip ${jobIds.includes(j.id) ? 'on' : ''}`} aria-pressed={jobIds.includes(j.id)} onClick={() => toggleJob(j.id)}>{j.name}</button>)}
+          </div>
         </div>
-      </>}
+      )}
+      <div className="bd-group"><h3>Details</h3>
       <div className="split">
         <label className="field"><span>Full name</span><input className={started && need.includes('name') ? 'bad' : ''} aria-invalid={started && need.includes('name')} value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} /></label>
         <label className="field"><span>Email</span><input type="email" className={started && need.includes('email') ? 'bad' : ''} aria-invalid={started && need.includes('email')} value={b.email} onChange={(e) => setB({ ...b, email: e.target.value })} /></label>
@@ -390,11 +419,12 @@ function Onboard({ tags, onClose, onDone }: { tags: TagInfo[]; onClose: () => vo
         {flies && <label className="field"><span>Licence</span><select value={b.licenceType} onChange={(e) => setB({ ...b, licenceType: e.target.value })}>{['ATPL', 'CPL', 'MPL', 'PPL'].map((x) => <option key={x}>{x}</option>)}</select></label>}
         <label className="field"><span>Start date</span><input type="date" value={b.onboardedAt} onChange={(e) => setB({ ...b, onboardedAt: e.target.value })} /></label>
         {flies && <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={b.singlePilotPax} onChange={(e) => setB({ ...b, singlePilotPax: e.target.checked })} /> Flies single-pilot with passengers</label>}
+      </div></div>
+      <div className="bd-group"><h3>{flies ? 'Aircraft, seat and other tags' : 'Other tags'}</h3>
+        <TagPicker tags={tags} value={tagIds} onChange={setTagIds} hide={['Job']} flying={flies} />
       </div>
-      <h3>{flies ? 'Aircraft, seat and other tags' : 'Other tags'}</h3>
-      <TagPicker tags={tags} value={tagIds} onChange={setTagIds} hide={['Job']} flying={flies} />
-      <div className="small muted">{preview ? `${preview.length} items to assign` : ''}</div>
-      <div className="row"><button className="btn primary" disabled={busy || need.length > 0} onClick={save}>Create and invite</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="bd-foot"><button className="btn primary" disabled={busy || need.length > 0} onClick={save}>Create and invite</button><button className="btn" onClick={onClose}>Cancel</button>
+        {preview && allTags.length > 0 && <span className="small muted">{preview.length} items to assign</span>}</div>
     </Modal>
   );
 }

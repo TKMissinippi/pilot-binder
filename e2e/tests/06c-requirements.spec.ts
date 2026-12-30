@@ -22,8 +22,8 @@ test('BE20: remove 1300 Differences, add TKS Training, review, save, Undo', asyn
   await expect(dlg.getByTestId('review-item').filter({ hasText: '1300 Differences' })).toContainText('Alex Gauthier');
   await expect(dlg.getByTestId('review-item').filter({ hasText: 'TKS Training' })).toContainText(/Alex Gauthier: (will show Not done|already on file)/);
   await expect(dlg).toContainText('Nothing is deleted');
-  await dlg.getByRole('button', { name: /^Save and re-sync \d+ pilots?$/ }).click();
-  await expect(page.getByText(/Saved\. \d+ pilots? re-synced\. No records were deleted\./)).toBeVisible();
+  await dlg.getByRole('button', { name: /^Save for \d+ (person|people)$/ }).click();
+  await expect(page.getByText(/Saved\. Updated for \d+ (person|people)\. No records were deleted\./)).toBeVisible();
   const after = await api.get<any>(`/pilots/${alex.id}`);
   expect(items(after).find((i: any) => i.name === 'TKS Training')).toMatchObject({ assignment: 'active' });
   const was1300 = items(before).find((i: any) => i.name === '1300 Differences');
@@ -36,7 +36,7 @@ test('BE20: remove 1300 Differences, add TKS Training, review, save, Undo', asyn
   await expect(entry).toContainText('no records deleted');
   await entry.getByRole('button', { name: 'Undo' }).click();
   await expect(dlg.getByTestId('review-item')).toHaveCount(2);
-  await dlg.getByRole('button', { name: /^Save and re-sync/ }).click();
+  await dlg.getByRole('button', { name: /^Save for/ }).click();
   await expect(page.getByText(/Saved\./)).toBeVisible();
   const back = await api.get<any>(`/pilots/${alex.id}`);
   const strip = (b: any) => items(b).filter((i: any) => i.assignment === 'active').map((i: any) => [i.itemId, i.status, i.record?.id ?? null]).sort();

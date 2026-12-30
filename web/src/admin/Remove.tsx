@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { Loading, Modal, todayIso, useAction, useLoad } from '../ui';
+import './admin.css';
 
 interface Check {
   name: string; userId: number | null; pilotId: number | null; archived: boolean;
@@ -47,11 +48,7 @@ export function RemoveModal({ kind, id, name, archive, isAdmin, onClose, onArchi
 
 function Choice({ on, onPick, title, text, danger }: { on: boolean; onPick: () => void; title: string; text: string; danger?: boolean }) {
   return (
-    <button type="button" role="radio" aria-checked={on} className="card" onClick={onPick}
-      style={{ textAlign: 'left', cursor: 'pointer', margin: 0, padding: '10px 12px', borderWidth: 2, borderColor: on ? (danger ? 'var(--red, #C0392B)' : 'var(--accent, #1F6FEB)') : 'var(--line)' }}>
-      <div style={{ fontWeight: 600, color: danger ? 'var(--red, #C0392B)' : undefined }}>{on ? '● ' : '○ '}{title}</div>
-      <div className="small muted">{text}</div>
-    </button>
+    <button type="button" role="radio" aria-checked={on} className={`adm-radio${danger ? ' bad' : ''}`} onClick={onPick}><i aria-hidden="true" /><span><b>{title}</b><small>{text}</small></span></button>
   );
 }
 
@@ -73,7 +70,7 @@ function Archive({ archive, name, onDone, onClose }: { archive: { pilotId: numbe
     <>
       {err && <div className="flash err">{err}</div>}
       {pilot && <label className="field"><span>Last day</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>}
-      {pilot && <label className="field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Resigned" /></label>}
+      {pilot && <label className="field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Resigned" /></label>}
       <div className="row"><button className="btn primary" disabled={busy || (pilot && !reason)} onClick={go}>Archive {name}</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </>
   );
@@ -95,9 +92,9 @@ function Delete({ kind, id, name, onDone, onClose }: { kind: 'user' | 'pilot'; i
   if (!allowed) {
     return (
       <>
-        <div className="flash" role="status" style={{ background: 'var(--grey-bg)', color: '#3A405A' }} data-testid="delete-not-yet">
+        <div className="flash" role="status" style={{ background: 'var(--grey-bg)', color: '#3A405A', display: 'block' }} data-testid="delete-not-yet">
           <div>{k.why}</div>
-          {k.mode === 'wait' && k.availableOn && <div className="small" style={{ marginTop: 4 }}>Until then, archived is as far as it goes. The binder stays read-only.</div>}
+          {k.mode === 'wait' && k.availableOn && <div className="small" style={{ marginTop: 4 }}>Until then the binder stays archived and read-only.</div>}
         </div>
         <div className="row"><button className="btn" onClick={onClose}>Close</button></div>
       </>
