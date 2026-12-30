@@ -3,7 +3,7 @@
 // an examiner fills it for a pilot and it files itself. The printing inside the boxes is checked in
 // server/test/formdrawn.test.ts.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { test, expect, ADMIN, TC, pageAs, pilotId, today, uniq, showBoxList } from '../lib';
+import { test, expect, ADMIN, TC, pageAs, pilotId, today, uniq, showBoxList, pickForm, uploadForm, formTab } from '../lib';
 import type { Page } from '@playwright/test';
 
 async function flatPdf(title: string) {
@@ -45,7 +45,7 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   const item = b.sections.flatMap((s: any) => s.items).find((i: any) => i.rule === 'recurrent' && i.assignment === 'active')!;
 
   await admin.page.goto('/forms');
-  await admin.page.getByLabel('Blank form (PDF)').setInputFiles({ name: 'flat.pdf', mimeType: 'application/pdf', buffer: await flatPdf(name) });
+  await uploadForm(admin.page, { name: 'flat.pdf', mimeType: 'application/pdf', buffer: await flatPdf(name) });
   await expect(admin.page.getByRole('heading', { name })).toBeVisible({ timeout: 20_000 });
   await expect(admin.page.getByText(/has no fillable fields/)).toBeVisible();
   await expect(admin.page.getByRole('img', { name: 'Blank form, page 1' })).toBeVisible();
@@ -81,7 +81,9 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   await admin.page.keyboard.press('Alt+Shift+ArrowRight');
   expect((await placeOf('Aircraft')).width).toBeGreaterThan(moved.width + 5);
 
-  await admin.page.getByLabel(/Renews this binder item/).selectOption(String(item.itemId));
+  await formTab(admin.page, 'Details and signing');
+  await admin.page.getByLabel('Renews when passed').selectOption(String(item.itemId));
+  await formTab(admin.page, 'Layout');
   await admin.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(admin.page.getByText(/^Saved\./)).toBeVisible();
   const tpl = (await admin.api.get<any[]>('/forms/templates/manage')).find((x) => x.name === name)!;
@@ -97,7 +99,7 @@ test('a flat PDF form: draw the boxes, move and resize them, publish, fill it fo
   // Examiner: fill and file.
   const tc = await pageAs(browser, TC);
   await tc.page.goto(`/pilots/${pid}/check`);
-  await tc.page.getByRole('combobox', { name: 'Form' }).selectOption({ label: name });
+  await pickForm(tc.page, name);
   // This test fills the form as a list; filling on the page itself is 27-form-on-page.
   await tc.page.getByRole('button', { name: 'Fill in as a list' }).click();
   await tc.page.getByLabel(/^Aircraft/).fill('BE20 C-DEMO');

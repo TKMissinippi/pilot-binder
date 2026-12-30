@@ -2,10 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
-import { HowWorkedOut, Loading, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
+import { HowWorkedOut, Loading, Modal, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 import { FormPage, GradeButton, answerPatch, signedBoxes, type Who } from './FormPage';
 import { checkAnswers, formResult, hasOwnResult, isOffice, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 import { addToOutbox, kitKey, type Kit } from '../offline/vault';
+import { Done, Facts, FormIcon, Steps } from './formParts';
 import { formDraft } from '../offline/drafts';
 import { ImportError, answersOf, holdImport, readFilled, signaturesOf, takeImport, DATE_FIELD, PASS_FIELD, FAIL_FIELD } from '../offline/importPdf';
 
@@ -80,6 +81,12 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   const [restored, setRestored] = useState<{ savedAt: string; newer: boolean; signed: boolean } | null>(null);
   const [impBusy, setImpBusy] = useState(false);
   const [impErr, setImpErr] = useState<string | null>(null);
+  // Something has been filled in by hand: changing the form asks first.
+  const [touched, setTouched] = useState(false);
+  const [changing, setChanging] = useState(false);
+  // An error from the button above the form is said beside the button below it: bring it into view.
+  const problemAt = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (err || sigErr) problemAt.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [err, sigErr]);
   const tpl = t.data?.templates.find((x) => x.id === tid) ?? null;
   // When the form has its own date and result questions, those are what gets filed: no second date or result to fill in.
   const df = tpl ? dateField(tpl.fields) : undefined;
@@ -196,7 +203,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   ];
   // Picking a form fills in what it can by itself: the pilot's details, the examiner, today's date.
   async function pick(id: number | null) {
-    setTid(id); setData({}); setSigs({}); setProblems(null); setImp(null); setPads({}); setPadsKey((n) => n + 1);
+    setTid(id); setData({}); setSigs({}); setTouched(false); setSigErr(null); setProblems(null); setImp(null); setPads({}); setPadsKey((n) => n + 1);
     // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
@@ -266,9 +273,9 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     await submit();
   }
   // After a first Validate, the list keeps itself up to date as boxes are fixed.
-  const patch = (p: Record<string, unknown>) => { const d = { ...data, ...p }; setData(d); if (problems) setProblems(findProblems(d, sigs)); };
+  const patch = (p: Record<string, unknown>) => { const d = { ...data, ...p }; setData(d); setTouched(true); if (problems) setProblems(findProblems(d, sigs)); };
   const change = (k: string, v: unknown) => patch(answerPatch(tpl!.fields, k, v));
-  const signed = (w: Who, png: string | null, boxes: Record<string, boolean>) => { const sg = { ...sigs, [w]: png }; const d = { ...data, ...boxes }; setSigs(sg); setData(d); if (problems) setProblems(findProblems(d, sg)); };
+  const signed = (w: Who, png: string | null, boxes: Record<string, boolean>) => { const sg = { ...sigs, [w]: png }; const d = { ...data, ...boxes }; setSigs(sg); setData(d); setTouched(true); if (problems) setProblems(findProblems(d, sg)); };
 
   async function submit() {
     const exBox = onPage ? sigBox('examiner') : undefined, caBox = onPage ? sigBox('candidate') : undefined;
@@ -276,8 +283,8 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
     const inBox = (who: Who) => tpl!.fields.some((f) => f.type === 'signature' && (f.signer === 'candidate') === (who === 'candidate') && boxes[f.key]);
     const sig = exBox ? (inBox('examiner') ? sigs.examiner ?? null : null) : padSig('examiner');
     const cand = (caBox ? (inBox('candidate') ? sigs.candidate : null) : padSig('candidate')) ?? null;
-    if (!sig) { setSigErr('Sign in the examiner box first.'); return; }
-    if (candidateRequired && !cand) { setSigErr(`This form needs ${b.data!.name}'s signature too.`); return; }
+    if (!sig) { setSigErr('The examiner has not signed yet'); return; }
+    if (candidateRequired && !cand) { setSigErr(`${b.data!.name} has not signed yet`); return; }
     setSigErr(null);
     if (kit) {
       const body = { templateId: tpl!.id, version: tpl!.version, pilotId, itemId: fileTo, ...(df ? {} : { completedOn }), ...(own ? {} : { result }),
@@ -295,108 +302,142 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
       : 'Signed, locked and filed. Not passed, so the expiry was not changed.');
   }
 
-  // Validate's list of what to fix: under the form, and at the top of it in full screen.
-  const toFix = <>
-    {problems && problems.length > 0 && <div className="fp-problems" role="alert" aria-label="What to fix">
-      <b style={{ color: 'var(--bad)' }}>{problems.length === 1 ? '1 thing to fix' : `${problems.length} things to fix`} before this can be sent</b>
-      <ol>{problems.map((p, i) => <li key={i}>{p.key ? <button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button> : <span className="small">{p.message}</span>}</li>)}</ol>
-    </div>}
-    {problems && problems.length === 0 && busy && <div className="flash ok" role="status">Everything checks out. Signing and sending…</div>}
-  </>;
-  if (done) return <section className="card col"><div className="flash ok" data-testid="check-done">{done}</div><div className="row"><button className="btn primary" onClick={() => navigate(back)}>{kit ? 'Back to offline forms' : 'Back to binder'}</button></div></section>;
+  // Validate's list of what to fix: beside the button, and at the top of the form in full screen.
+  const problem = err ?? sigErr;
+  const toFix = problems && problems.length > 0 && <div className="fp-problems" role="alert" aria-label="What to fix">
+    <b>{problems.length === 1 ? '1 thing to fix' : `${problems.length} things to fix`}</b>
+    <ol>{problems.map((p, i) => <li key={i}>{p.key ? <button type="button" className="btn link small" onClick={() => setFocus({ key: p.key, n: Date.now() })}>{p.message}</button> : <span className="small">{p.message}</span>}</li>)}</ol>
+  </div>;
+  if (done) return <div className="cf"><Done text={done} testid="check-done"><button className="btn primary" onClick={() => navigate(back)}>{kit ? 'Back to offline forms' : 'Back to binder'}</button></Done></div>;
+
+  const step0 = tpl?.fields.filter((f) => (f.step ?? 0) === 0) ?? [];
+  const asked = step0.filter((f) => f.required && f.type !== 'signature' && f.type !== 'checkbox' && !f.copyOf && !f.partOf);
+  const answered = asked.filter((f) => String(data[f.key] ?? '').trim()).length;
+  const errors = new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]));
+  const sendTo = kit ? 'save' : multi ? `send to ${steps[1]}` : null;
+  const atStep = (f: FormField) => <span className="cf-none">At step {(f.step ?? 0) + 1}, {steps[f.step ?? 0]}</span>;
   return (
-    <>
-      <button className="btn link" onClick={() => navigate(back)}>‹ Back to {kit ? 'offline forms' : b.data.name}</button>
-      <h1>Check form: {b.data.name}</h1>
-      {(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}
+    <div className="cf col">
+      <button className="btn link cf-back" onClick={() => navigate(back)}>‹ {kit ? 'Offline forms' : b.data.name}</button>
+      <div className="cf-head">
+        <h1>Check form: {b.data.name}</h1>
+        {!kit && <div className="row">
+          {tpl && !imp && <FillableDownload href={`/api/forms/templates/${tpl.id}/fillable?pilotId=${pilotId}${itemId ? `&itemId=${itemId}` : ''}`} name={`${tpl.name} - ${b.data.name}.pdf`} />}
+          <ImportBar busy={impBusy} onFile={(f) => void importFile(f)} />
+        </div>}
+      </div>
       {resigning && <div className="flash ok" data-testid="resigning">{resigning}</div>}
       {restored && tpl && <div className="flash ok" data-testid="draft-restored">
-        <span>Your answers{restored.signed ? ' and signatures' : ''} from {fmtTime(restored.savedAt)} were kept on this {kit ? 'iPad' : 'device'}.{restored.newer && ' The form has a newer version since, so check every answer and sign again.'}</span>
+        <span>Your answers{restored.signed ? ' and signatures' : ''} from {fmtTime(restored.savedAt)} were kept on this {kit ? 'iPad' : 'device'}.{restored.newer && ' The form has changed since: check every answer and sign again.'}</span>
         <button type="button" className="btn small" onClick={startAgain}>Start again</button>
       </div>}
-      {!kit && <ImportBar busy={impBusy} onFile={(f) => void importFile(f)} />}
       {impErr && <div className="flash err" role="alert" data-testid="import-error">{impErr}</div>}
-      {imp && tpl && <div className="flash ok" data-testid="imported">
-        Imported from {imp.name} (filled in {fmtTime(imp.filledAt)}). {imp.found ? `${imp.found === 1 ? '1 signature was' : `${imp.found} signatures were`} read from it.` : 'No signature was found in it: sign below or tap the signature box.'}{' '}
-        {imp.newer && ' The form has a newer version since it was downloaded, so check every answer.'}
-      </div>}
-      <section className="card col">
-        <label className="field"><span>Form</span><select value={tid ?? ''} onChange={(e) => { const id = Number(e.target.value) || null; void pick(id); }}>
-          <option value="">Pick a form</option>{t.data.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-        {tpl && <>
-          {!kit && !imp && <div className="row small" style={{ gap: 8 }}>
-            <FillableDownload href={`/api/forms/templates/${tpl.id}/fillable?pilotId=${pilotId}${itemId ? `&itemId=${itemId}` : ''}`} name={`${tpl.name} - ${b.data.name}.pdf`} />
-          </div>}
-          <div className="split">
+      {imp && tpl && <div className="flash ok" data-testid="imported"><span>
+        Imported from {imp.name}, filled in {fmtTime(imp.filledAt)}. {imp.found ? `${imp.found === 1 ? '1 signature was' : `${imp.found} signatures were`} read from it.` : 'It has no signature: sign it here.'}
+        {imp.newer && ' The form has changed since it was downloaded: check every answer.'}
+      </span></div>}
+
+      {!tpl ? <PickForm templates={t.data.templates} itemName={(id) => items.find((i) => i.itemId === id)?.name} onPick={(id) => void pick(id)} /> : <div className="cf-grid">
+        <section className="card col cf-setup" aria-label="The form">
+          <div className="cf-name"><FormIcon pdf={!!tpl.fromPdf} /><h2>{tpl.name}</h2>
+            <button type="button" className="btn small" onClick={() => (touched || restored || imp ? setChanging(true) : void pick(null))}>Change form</button></div>
+          {multi && <Steps steps={steps} now={0} you />}
+          <div className="cf-two">
             {!df && <label className="field"><span>Date</span><input type="date" value={completedOn} max={todayIso()} onChange={(e) => setCompletedOn(e.target.value)} />
-              {completedOn > todayIso() && <span className="small" style={{ color: 'var(--bad)' }} role="alert">This date is in the future. Check the year.</span>}</label>}
-            <label className="field"><span>Renews</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick one</option>
-              {suggested.length > 0 && <optgroup label="Suggested for this form">{suggested.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup>}
-              <optgroup label="All of this pilot's items">{items.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup></select>
-              {tpl.item_id ? <span className="hint">Set on this form.</span> : suggested.length > 0 && !itemId ? (
-                <span className="hint" data-testid="item-suggestion">Suggested:{' '}
-                  {suggested.map((i, n) => <span key={i.itemId}>{n > 0 && ' or '}<button type="button" className="btn link small" onClick={() => setItemId(i.itemId)}>{i.name}</button></span>)}
-                </span>) : null}
-            </label>
+              {completedOn > todayIso() && <span className="small cf-bad" role="alert">This date is in the future</span>}</label>}
+            <label className="field"><span>Renews</span><select value={itemId ?? ''} onChange={(e) => setItemId(Number(e.target.value) || null)}><option value="">Pick a binder item</option>
+              {suggested.length > 0 && <optgroup label="Suggested">{suggested.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup>}
+              <optgroup label="All items">{items.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}</optgroup></select></label>
+            {suggested.length > 0 && !itemId && <div className="chips cf-suggest" data-testid="item-suggestion">
+              {suggested.map((i) => <button key={i.itemId} type="button" className="chip" onClick={() => setItemId(i.itemId)}>{i.name}</button>)}</div>}
           </div>
-          {tpl.fromPdf && <div className="small muted">Your answers are printed onto the original form ({tpl.name}, version {tpl.version}), which is then locked and filed in the binder.</div>}
-          {multi && <div className="small" aria-label="Sign-off steps">This form is signed in {steps.length} steps: {steps.map((n, i) => <span key={i}>{i > 0 && ' → '}<b>{i + 1}. {n}</b>{i === 0 && ' (you, now)'}</span>)}.</div>}
+        </section>
+
+        <div className="cf-main col">
           {onPage ? <>
             <FormPage url={offline ? offline.pdfs[`${tpl.id}@${tpl.version}`] ?? new ArrayBuffer(0) : `/api/forms/templates/${tpl.id}/blank?version=${tpl.version}`} fields={tpl.fields} step={0} data={data} onPatch={patch}
-              errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} sigs={sigs} onSigned={signed} grades={t.data.grades} focus={focus}
+              errors={errors} sigs={sigs} onSigned={signed} grades={t.data.grades} focus={focus}
               locked={busy} names={{ examiner: me.name, candidate: b.data.name }}
-              fullNotice={<>{(err || sigErr) && <div className="flash err" role="alert">{err ?? sigErr}</div>}{toFix}</>}
-              toolbar={<><button type="button" className="btn link small" onClick={() => setAsList(true)}>Fill in as a list</button>
-                <button type="button" className="btn primary" disabled={busy} onClick={validate}>{busy ? 'Sending…' : 'Validate'}</button></>} />
+              fullNotice={<>{problem && <div className="flash err" role="alert">{problem}</div>}{toFix}</>}
+              toolbar={<><button type="button" className="btn small" onClick={() => setAsList(true)}>Fill in as a list</button>
+                <button type="button" className="btn small primary fp-go" disabled={busy} onClick={validate}>{busy ? 'Sending…' : 'Validate'}</button></>} />
             {/* Boxes the form has no place for are filled in here, and printed on the signing record page. */}
-            {tpl.fields.filter((f) => f.type !== 'signature' && (f.step ?? 0) === 0 && !f.place).map((f) => (
-              <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
-            ))}
-          </> : <>
-            <div className="row" style={{ gap: 8 }}>
-              {tpl.fromPdf && asList && <button type="button" className="btn link small" onClick={() => setAsList(false)}>Fill in on the form instead</button>}
-              <span className="grow" />
-              <GradeButton fields={tpl.fields} step={0} grades={t.data.grades} data={data} errors={new Map((problems ?? []).filter((p) => p.key).map((p) => [p.key, p.message]))} onPatch={patch} disabled={busy} />
+            {step0.some((f) => f.type !== 'signature' && !f.place) && <section className="card cf-list">
+              {step0.filter((f) => f.type !== 'signature' && !f.place).map((f) => (
+                <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
+              ))}</section>}
+          </> : <section className="card col">
+            <div className="cf-list-bar">
+              <GradeButton fields={tpl.fields} step={0} grades={t.data.grades} data={data} errors={errors} onPatch={patch} disabled={busy} />
+              {tpl.fromPdf && asList && <button type="button" className="btn small" onClick={() => setAsList(false)}>Fill in on the form</button>}
             </div>
             {/* A box the PDF repeats elsewhere (copyOf) is filled in once, in its first place. */}
-            {tpl.fields.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf && (f.step ?? 0) === 0).map((f) => (
+            <div className="cf-list">{step0.filter((f) => f.type !== 'signature' && !f.copyOf && !f.partOf).map((f) => (
               <FieldInput key={f.key} f={f} grades={t.data!.grades} value={data[f.key]} onChange={(v) => change(f.key, v)} />
-            ))}
-          </>}
-          {!own && <div className="chips" role="radiogroup" aria-label="Result">
-            <button type="button" className={`chip ${result === 'pass' ? 'on' : ''}`} aria-checked={result === 'pass'} role="radio" onClick={() => setResult('pass')}>Pass</button>
-            <button type="button" className={`chip ${result === 'fail' ? 'on' : ''}`} aria-checked={result === 'fail'} role="radio" onClick={() => setResult('fail')}>Not passed</button>
+            ))}</div>
+          </section>}
+          {(padExaminer || padCandidate) && <section className={`card cf-sigs${padExaminer && padCandidate ? ' two' : ''}`} aria-label="Signatures">
+            {padExaminer && <div className="cf-sig"><Signer role={multi ? steps[0] : 'Examiner'} name={me.name} />{imp?.pads.examiner ? <ImportedSig png={imp.pads.examiner} label="Examiner signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, examiner: undefined } })} /> : <SignaturePad key={`e${padsKey}`} ref={examiner} label="Examiner signature" initial={pads.examiner} onDraw={(png) => { setTouched(true); setPads((p) => ({ ...p, examiner: png })); }} />}</div>}
+            {padCandidate && <div className="cf-sig"><Signer role={candidateRequired ? 'Pilot' : 'Pilot, optional'} name={b.data.name} />{imp?.pads.candidate ? <ImportedSig png={imp.pads.candidate} label="Candidate signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, candidate: undefined } })} /> : <SignaturePad key={`c${padsKey}`} ref={candidate} label="Candidate signature" initial={pads.candidate} onDraw={(png) => { setTouched(true); setPads((p) => ({ ...p, candidate: png })); }} />}</div>}
+          </section>}
+        </div>
+
+        <section className="card col cf-finish" aria-label="What gets filed">
+          {asked.length > 0 && <div className="cf-progress"><span className="small">{answered} of {asked.length} required answered</span>
+            <div className="progress-bar" role="progressbar" aria-label="Required answers" aria-valuemin={0} aria-valuemax={asked.length} aria-valuenow={answered}><i className="p-done" style={{ width: `${(100 * answered) / asked.length}%` }} /></div></div>}
+          {!own && <div className="cf-result" role="radiogroup" aria-label="Result">
+            <button type="button" className={result === 'pass' ? 'on pass' : ''} aria-checked={result === 'pass'} role="radio" onClick={() => setResult('pass')}>Pass</button>
+            <button type="button" className={result === 'fail' ? 'on fail' : ''} aria-checked={result === 'fail'} role="radio" onClick={() => setResult('fail')}>Not passed</button>
           </div>}
-          <div className="card" style={{ padding: 14, background: '#F8F9FB' }} role="region" aria-label="What gets filed">
-            <b className="small">{multi ? 'What gets filed when the last step is signed' : 'What gets filed when you sign'}</b>
-            <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>Pilot: {b.data.name}</li>
-              <li>Date of the check: {later(df) ? <i>filled in at step {(df!.step ?? 0) + 1} ({steps[df!.step ?? 0]})</i> : date ? fmt(date) : <i>not filled in yet</i>}{df && <> (from “{df.label}”)</>}</li>
-              <li>Result: {later(rf) ? <i>filled in at step {(rf!.step ?? 0) + 1} ({steps[rf!.step ?? 0]})</i> : res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : <i>not filled in yet</i>}{rf ? <> (from “{rf.label}”)</> : own && <> (from the form's own boxes)</>}</li>
-              <li>Renews: {itemName ?? <i>pick a binder item</i>}</li>
-              {res === 'pass' && calc && <li><b>New expiry: {calc.expiresOn ? fmt(calc.expiresOn) : 'none'}</b></li>}
-              {res === 'pass' && kit && <li>New expiry: worked out by the office when the form is sent</li>}
-              {res === 'fail' && <li>Not passed · expiry stays</li>}
-              {multi && <li>The last signature ({steps[steps.length - 1]}) also approves the record.</li>}
-            </ul>
-            {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
-          </div>
-          {(padExaminer || padCandidate) && <div className={padExaminer && padCandidate ? 'split' : 'sign-one'}>
-            {padExaminer && <div className="col" style={{ gap: 6 }}><span className="small"><b>{multi ? steps[0] : 'Examiner'}: {me.name}</b></span>{imp?.pads.examiner ? <ImportedSig png={imp.pads.examiner} label="Examiner signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, examiner: undefined } })} /> : <SignaturePad key={`e${padsKey}`} ref={examiner} label="Examiner signature" initial={pads.examiner} onDraw={(png) => setPads((p) => ({ ...p, examiner: png }))} />}</div>}
-            {padCandidate && <div className="col" style={{ gap: 6 }}><span className="small"><b>Candidate: {b.data.name}</b> {candidateRequired ? '(required on this form)' : '(optional)'}</span>{imp?.pads.candidate ? <ImportedSig png={imp.pads.candidate} label="Candidate signature" onClear={() => setImp({ ...imp, pads: { ...imp.pads, candidate: undefined } })} /> : <SignaturePad key={`c${padsKey}`} ref={candidate} label="Candidate signature" initial={pads.candidate} onDraw={(png) => setPads((p) => ({ ...p, candidate: png }))} />}</div>}
-          </div>}
+          <Facts rows={[
+            ['Check date', later(df) ? atStep(df!) : date ? fmt(date) : null],
+            own && ['Result', later(rf) ? atStep(rf!) : res === 'pass' ? 'Pass' : res === 'fail' ? 'Not passed' : null],
+            ['Renews', itemName, 'cf-dup'],
+            res === 'pass' && kit && ['New expiry', 'Worked out when it is sent'],
+            res === 'pass' && calc && ['New expiry', <b>{calc.expiresOn ? fmt(calc.expiresOn) : 'None'}</b>],
+            res === 'fail' && ['New expiry', 'No change'],
+            multi && ['Approved by', steps[steps.length - 1]],
+          ]} />
+          {res === 'pass' && calc && calc.steps.length > 0 && <HowWorkedOut steps={calc.steps} />}
+          {problem && <div className="flash err" role="alert" ref={problemAt}>{problem}</div>}
           {onPage ? <>
             {toFix}
-            <div className="row"><button className="btn primary" disabled={busy} onClick={validate}>{busy ? (kit ? 'Saving…' : 'Sending…') : kit ? 'Validate and save to send later' : multi ? `Validate and send to ${steps[1]}` : 'Validate and send for approval'}</button>
-              <span className="small muted">Checks every box on the form. If nothing is wrong, it is signed and locked, and {kit ? 'saved on this iPad until there is signal' : multi ? `sent to ${steps[1]} at once` : 'sent to the approval queue at once'}.</span></div>
-          </> : <div className="row"><button className="btn primary" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : kit ? 'Sign and save to send later' : multi ? `Sign and send to ${steps[1]}` : 'Sign and file'}</button>
-            {!busy && todo.length > 0 && <span className="small muted" data-testid="sign-hint">{!multi && res === 'pass' && !fileTo ? 'Sign and file turns on once you ' : 'Still to do: '}{todo.join(', ')}.</span>}
-          </div>}
-        </>}
-      </section>
-    </>
+            <button className="btn primary cf-go" disabled={busy} onClick={validate}>{busy ? (kit ? 'Saving…' : 'Sending…') : `Validate and ${sendTo ?? 'send for approval'}`}</button>
+          </> : <>
+            <button className="btn primary cf-go" disabled={busy || (!multi && res === 'pass' && !fileTo)} onClick={submit}>{busy ? 'Signing…' : `Sign and ${sendTo ?? 'file'}`}</button>
+            {!busy && todo.length > 0 && <ul className="cf-todo" data-testid="sign-hint">{todo.map((x) => <li key={x}>{x[0].toUpperCase() + x.slice(1)}</li>)}</ul>}
+          </>}
+        </section>
+      </div>}
+      {changing && <Modal title="Change form?" onClose={() => setChanging(false)}>
+        <p className="cf-p">What is filled in on {tpl?.name} is cleared.</p>
+        <div className="row cf-end"><button className="btn" onClick={() => setChanging(false)}>Cancel</button><button className="btn primary" onClick={() => { setChanging(false); startAgain(); }}>Clear and change</button></div>
+      </Modal>}
+    </div>
   );
 }
+
+/** The published forms, one a row: tap one to fill it in. */
+function PickForm({ templates, itemName, onPick }: { templates: FormTemplate[]; itemName: (id: number) => string | undefined; onPick: (id: number) => void }) {
+  const [q, setQ] = useState('');
+  if (!templates.length) return <section className="card muted">No check forms are published yet.</section>;
+  const list = templates.filter((x) => x.name.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <section className="card cf-pick" aria-label="Pick a form">
+      <h2>Pick a form</h2>
+      {templates.length > 8 && <input className="cf-search" type="search" placeholder="Find a form" aria-label="Find a form" value={q} onChange={(e) => setQ(e.target.value)} />}
+      <ul className="cf-people">
+        {list.map((x) => {
+          const sub = [x.item_id && itemName(x.item_id) && `Renews ${itemName(x.item_id)}`, (x.steps?.length ?? 0) > 1 && `${x.steps!.length} sign-offs`].filter(Boolean).join(' · ');
+          return <li key={x.id}><button type="button" className="list-row cf-form" onClick={() => onPick(x.id)}>
+            <FormIcon pdf={!!x.fromPdf} /><span><b>{x.name}</b>{sub && <small>{sub}</small>}</span><span className="chev" aria-hidden="true">›</span></button></li>;
+        })}
+        {!list.length && <li className="muted small">No form by that name</li>}
+      </ul>
+    </section>
+  );
+}
+export const Signer = ({ role, name }: { role: string; name: string }) => <div className="cf-signer"><b>{name}</b><span>{role}</span></div>;
 
 /** The form as a PDF to fill in with no signal. On an iPad or phone it opens the share sheet (Save to Files, Adobe
  *  Acrobat, Markup): a plain download does not work in the app added to the home screen, and on an iPad Safari
@@ -435,19 +476,19 @@ function FillableDownload({ href, name }: { href: string; name: string }) {
 function ImportBar({ busy, onFile }: { busy: boolean; onFile: (f: File) => void }) {
   const id = useId();
   return (
-    <div className="row small" style={{ gap: 8 }}>
+    <>
       <label htmlFor={id} className="btn small" aria-disabled={busy}>{busy ? 'Reading…' : 'Import PDF'}</label>
       <input id={id} type="file" accept="application/pdf,.pdf" aria-label="Import a filled-in PDF" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} disabled={busy}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-    </div>
+    </>
   );
 }
 /** A signature read from an imported form, in place of a pad. */
 function ImportedSig({ png, label, onClear }: { png: string; label: string; onClear: () => void }) {
   return (
-    <div className="col" style={{ gap: 4 }}>
-      <img src={png} alt={`${label}, from the imported form`} className="sign" style={{ objectFit: 'contain', background: '#fff' }} />
-      <button type="button" className="btn link small" style={{ alignSelf: 'center' }} onClick={onClear}>Sign again instead</button>
+    <div className="sig">
+      <img src={png} alt={`${label}, from the imported form`} className="sign" />
+      <button type="button" className="btn small sig-clear" onClick={onClear}>Sign again</button>
     </div>
   );
 }
@@ -459,9 +500,10 @@ export function FieldInput({ f, grades, value, onChange, readOnly }: { f: FormFi
     <label className={f.type === 'checkbox' ? 'check' : 'field'}>
       {f.type === 'checkbox' ? <><input type="checkbox" disabled={readOnly} checked={value === true} onChange={(e) => onChange(e.target.checked)} />{f.label}</> : <>
         <span>{f.label}{f.required && !readOnly && ' *'}</span>
-        {f.type === 'textarea' ? <textarea readOnly={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
+        {f.type === 'textarea' ? <textarea readOnly={readOnly} placeholder={readOnly ? 'Blank' : undefined} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
           : f.type === 'select' ? <select disabled={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="" />{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
-          : <input readOnly={readOnly} type={f.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />}
+          : readOnly ? <input readOnly value={f.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? fmt(String(value)) : String(value ?? '')} placeholder="Blank" />
+          : <input type={f.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />}
       </>}
     </label>
   );
@@ -503,6 +545,7 @@ export interface SignatureHandle { data: () => string | null }
 export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<SignatureHandle>; label: string; initial?: string | null; onDraw?: (png: string | null) => void }) {
   const c = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
+  const [ink, setInk] = useState(false);
   // The signature as last drawn: shown again when the pad is made again (turned sideways, or a kept draft opened).
   const last = useRef<string | null>(initial ?? null);
   const told = useRef(onDraw);
@@ -521,7 +564,7 @@ export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<S
         const w = im.width / devicePixelRatio, h = im.height / devicePixelRatio;
         const k = Math.min(1, r.width / w, r.height / h);
         g.drawImage(im, (r.width - w * k) / 2, (r.height - h * k) / 2, w * k, h * k);
-        drawn.current = true;
+        drawn.current = true; setInk(true);
       };
       im.src = png;
     };
@@ -534,7 +577,7 @@ export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<S
       if (!r.width || `${r.width}x${r.height}` === size) return;
       size = `${r.width}x${r.height}`;
       el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#0F2233';
+      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
       down = false; drawn.current = false;
       if (last.current) paint(last.current);
     };
@@ -545,7 +588,7 @@ export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<S
     const start = (e: PointerEvent) => { fit(); down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
     const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
     const end = () => {
-      if (down && drawn.current) { last.current = el.toDataURL('image/png'); told.current?.(last.current); }
+      if (down && drawn.current) { last.current = el.toDataURL('image/png'); setInk(true); told.current?.(last.current); }
       down = false;
     };
     el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
@@ -554,9 +597,9 @@ export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<S
   const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
   if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<SignatureHandle | null>).current = handle;
   return (
-    <div className="col" style={{ gap: 4 }}>
+    <div className={`sig${ink ? ' inked' : ''}`}>
       <canvas ref={c} className="sign" aria-label={label} />
-      <button type="button" className="btn link small" style={{ alignSelf: 'center' }} onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; last.current = null; told.current?.(null); }}>Clear</button>
+      <button type="button" className="btn small sig-clear" disabled={!ink} onClick={() => { setInk(false); const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; last.current = null; told.current?.(null); }}>Clear</button>
     </div>
   );
 }

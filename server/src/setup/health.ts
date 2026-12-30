@@ -88,7 +88,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
     const t = getMailTest(db);
     const junk = cfg.smtp && junkRisk(cfg.smtp.from, cfg.smtp.user);
     if (junk && (!t || t.ok)) return { status: 'warn', detail: `Sending ${how}. ${junk}`, fix: 'Send through Microsoft 365 with PB_MAIL_FROM_GRAPH (docs/INSTALL.md), or set PB_SMTP_FROM to the mailbox that signs in to the mail server.' };
-    if (!t) return { status: 'warn', detail: `Sending ${how}. No test email has been sent yet.`, fix: 'Use "Send a test email" below.' };
+    if (!t) return { status: 'warn', detail: `Sending ${how}. No test email has been sent yet.`, fix: 'Use "Send a test email".' };
     return t.ok ? { status: 'ok', detail: `Sending ${how}. Test email to ${t.to} accepted on ${t.at.slice(0, 16).replace('T', ' ')} UTC.` }
       : { status: 'fail', detail: `Sending ${how}. The last test failed: ${t.detail}`, fix: 'A 403 from Graph means the Exchange step is not done or not applied yet (it can take up to 2 hours).' };
   });

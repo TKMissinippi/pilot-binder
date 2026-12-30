@@ -1,0 +1,28 @@
+/* Reminders (Admin tools): what goes out, who gets what today, and the emails sent. */
+.rem { display: flex; flex-direction: column; gap: 18px; } .rem-back { align-self: flex-start; }
+.rem .tabs .badge { padding: 1px 8px; }
+.rem-daily { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; } .rem-daily label { display: inline-flex; align-items: center; gap: 10px; }
+.rem-daily select { min-height: 36px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; }
+.rem .rem-card { padding: 8px 12px; }
+.rem .rules-table .btn.link { text-align: left; } .rem .rules-table td { padding: 12px 10px; vertical-align: middle; } .rem .rules-table :is(th, td):last-child { width: 72px; }
+.rem .rem-people td { vertical-align: middle; font-variant-numeric: tabular-nums; }
+.rem .reminder-form { display: flex; flex-direction: column; gap: 22px; }
+.rem .reminder-form .form-label, .rem .reminder-form .field > :is(span, label):first-child { font-size: 14px; font-weight: 600; margin: 0; } .rem .reminder-form .form-label { margin-bottom: 8px; }
+.rem .when-line { gap: 6px; margin: 0; }
+.rem-late { display: flex; align-items: center; gap: 8px; margin-top: 12px; } .rem-late input[type=checkbox] { width: 20px; height: 20px; }
+.rem-late input[type=number] { width: 60px; min-height: 36px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; color: var(--ink); } .rem-late input:disabled { opacity: .5; }
+.rem .reminder-form textarea { min-height: 76px; resize: vertical; }
+.rem-save { display: flex; gap: 10px; border-top: 1px solid var(--line); padding-top: 18px; }
+.rem-example { display: flex; flex-direction: column; gap: 18px; } .rem-example h2 { margin-bottom: 8px; font-size: 15px; }
+.rem .rem-note { display: flex; gap: 12px; padding: 14px 16px; font-size: 14px; } .rem-note .nav-icon { color: var(--accent); }
+.rem .mail-row > span:first-child { display: grid; } .rem .mail-row b { font-weight: 550; }
+@media (max-width: 700px) {
+  /* Each reminder as a block with its switch at the right, in place of a table wider than the phone. */
+  .rem .rules-table thead { display: none; } .rem .rules-table, .rem .rules-table tbody { display: block; }
+  .rem .rules-table tr { position: relative; display: block; padding: 12px 74px 12px 6px; border-bottom: 1px solid var(--soft); } .rem .rules-table tr:last-child { border-bottom: 0; }
+  .rem .rules-table td { display: block; padding: 1px 0; border: 0; color: var(--muted); } .rem .rules-table td:first-child { color: var(--ink); font-size: 15px; }
+  .rem .rules-table td:last-child { position: absolute; right: 6px; top: 50%; width: auto; transform: translateY(-50%); }
+  .rem-daily select, .rem-daily .btn { min-height: 44px; } .rem-daily { justify-content: space-between; }
+}
+@media (pointer: coarse) { .rem-daily select, .rem-late input[type=number] { min-height: 44px; } }
+.rem .panes > aside { scroll-margin-top: 12px; }

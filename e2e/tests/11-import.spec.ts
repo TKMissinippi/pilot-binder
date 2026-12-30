@@ -33,7 +33,7 @@ test('template, preview, apply: new pilots with their positions and past records
   await expect(page.getByText(/1 rows with problems/)).toBeVisible();
   await page.getByLabel(/New pilots/).check();
   await page.getByLabel(/Past records/).check();
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByRole('status').or(page.getByText(/imported|added|done/i)).first()).toBeVisible();
   const after = await api.get<any[]>('/pilots');
   const p = after.find((x) => x.name === name)!;

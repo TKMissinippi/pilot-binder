@@ -171,4 +171,21 @@ describe('the Reports page, with a PDF', () => {
     expect(other.status).toBe(400);
     expect(other.body.error).toMatch(/\.xlsx file or a PDF/);
   }, 60_000);
+
+  it('checks the file for viruses before opening it, and refuses it when the check cannot run', async () => {
+    t.addUser('a@x.ca', 'admin');
+    const a = await t.login('a@x.ca');
+    const real = t.app.ctx.scanner.scan;
+    try {
+      t.app.ctx.scanner.scan = async () => ({ engine: 'test', clean: false, threat: 'Eicar' });
+      for (const [f, n] of [[CREW, 'report.pdf'], [Buffer.from('PK'), 'report.xlsx']] as const) {
+        const r = await a.upload('/api/reports/expiry/import.pdf', f, n);
+        expect(r.status).toBe(400);
+        expect(r.body.error).toMatch(/virus scan flagged/);
+      }
+      t.app.ctx.scanner.scan = async () => { throw new Error('no scanner'); };
+      const down = await a.upload('/api/reports/expiry/import.pdf', CREW, 'report.pdf');
+      expect(down.status).toBe(503);
+    } finally { t.app.ctx.scanner.scan = real; }
+  }, 60_000);
 });

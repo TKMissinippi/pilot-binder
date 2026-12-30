@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { TagInfo } from '../types';
 import { categoryOrder } from '../tags';
-import { navigate } from '../router';
 import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { Ico, people, Search } from './adminKit';
 
 const CATS = ['Job', 'Aircraft', 'Seat', 'Department', 'Qualification', 'Base', 'Other'];
 const FLEETS = ['BE20', 'C550', 'C208B'];
@@ -15,6 +15,7 @@ export function Tags() {
   const [flash, setFlash] = useState<string | null>(null);
   const [edit, setEdit] = useState<TagInfo | 'new-independent' | 'new-combined' | null>(null);
   const [del, setDel] = useState<{ tag: TagInfo; impact: Impact[]; pilots: number; items: number } | null>(null);
+  const [q, setQ] = useState('');
   const { busy, err, run } = useAction();
   if (!t.data) return <Loading error={t.error} />;
   const tags = t.data;
@@ -28,38 +29,45 @@ export function Tags() {
   }
   async function confirmDelete() {
     const r = await run(() => api.del<{ pilotsChanged: number }>(`/tags/${del!.tag.id}?confirm=1`));
-    if (r) { setFlash(`"${del!.tag.name}" deleted. ${r.pilotsChanged} pilots' training re-synced; archived items keep their records.`); setDel(null); t.reload(); }
+    if (r) { setFlash(`"${del!.tag.name}" deleted. Training updated for ${people(r.pilotsChanged)}. Their records are kept.`); setDel(null); t.reload(); }
   }
 
-  const Row = ({ x }: { x: TagInfo }) => (
-    <tr>
-      <td><span className="tag"><i style={{ background: x.color ?? '#98A2B3' }} />{x.name}</span></td>
-      <td className="small">{x.kind === 'combined' ? x.components.map(name).join(' + ') : x.category ?? '—'}{x.single_pilot_pax ? ' · single-pilot with passengers' : ''}</td>
-      <td className="small">{x.pilots} pilots{x.kind === 'combined' && x.directly ? ` (${x.directly} set directly)` : ''}</td>
-      <td className="small">{x.items ? `${x.items} training items` : ''}</td>
-      <td className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><button className="btn small" onClick={() => setEdit(x)}>Edit</button><button className="btn small danger" disabled={busy} onClick={() => askDelete(x)}>Delete</button></td>
+  const hit = (x: TagInfo) => !q || x.name.toLowerCase().includes(q.toLowerCase());
+  const cats = [...new Set(indep.map((x) => x.category ?? 'Other'))];
+  const row = (x: TagInfo) => (
+    <tr key={x.id}>
+      <td><span className="adm-name"><i className="adm-swatch" style={{ background: x.color ?? '#969CB3' }} /><span><b>{x.name}</b>
+        {(x.kind === 'combined' || !!x.single_pilot_pax) && <span className="sub">{[x.kind === 'combined' && x.components.map(name).join(' + '), x.single_pilot_pax && 'Single-pilot with passengers'].filter(Boolean).join(' · ')}</span>}</span></span></td>
+      <td className="small muted">{x.pilots > 0 && people(x.pilots)}{x.kind === 'combined' && x.directly ? <span className="sub">{x.directly} set directly</span> : null}</td>
+      <td className="small muted">{x.items > 0 && `${x.items} ${x.items === 1 ? 'item' : 'items'}`}</td>
+      <td className="end"><button className="adm-quiet" onClick={() => setEdit(x)}>Edit</button><button className="adm-quiet icon bad" aria-label="Delete" title="Delete" disabled={busy} onClick={() => askDelete(x)}><Ico d="trash" /></button></td>
     </tr>
   );
+  const card = (title: string, list: TagInfo[], help?: ReactNode) => list.length > 0 && (
+    <section className="card adm-card" key={title} aria-label={title}><h2>{title}{help}</h2>
+      <table className="adm-table adm-tags"><tbody>{list.map(row)}</tbody></table></section>
+  );
+  const none = !tags.some(hit);
 
   return (
     <>
       <div className="row between">
         <h1>Tags and positions</h1>
-        <div className="row"><button className="btn" onClick={() => navigate('/requirements')}>What each tag requires</button><button className="btn" onClick={() => setEdit('new-independent')}>New tag</button><button className="btn primary" onClick={() => setEdit('new-combined')}>Combine tags</button></div>
+        <div className="row"><Search label="Search tags" value={q} onChange={setQ} /><button className="btn" onClick={() => setEdit('new-combined')}>Combine tags</button><button className="btn primary" onClick={() => setEdit('new-independent')}>New tag</button></div>
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {err && <div className="flash err">{err}</div>}
-      <section className="card"><h2>Independent tags</h2><table className="list"><tbody>{indep.map((x) => <Row key={x.id} x={x} />)}</tbody></table></section>
-      <section className="card">
-        <h2>Combined tags<Help>A person holding all the parts gets the combined tag. A combination with an aircraft or seat is a position (BE20 Captain); any other, such as Pilot + Ramp Attendant, can be given its own requirements under What each tag requires. For pilots who fly different seats on different aircraft, set their positions directly on their binder instead, so they don't pick up a mix they don't fly.</Help></h2>
-        <table className="list"><tbody>{combos.map((x) => <Row key={x.id} x={x} />)}</tbody></table>
-      </section>
+      {none && <section className="card adm-empty">No tag matches.</section>}
+      <div className="adm-pair">
+        {card('Positions and combined tags', combos.filter(hit), <Help>Anyone holding all the parts gets the combined tag. For someone who flies different seats on different aircraft, set their positions on their binder instead.</Help>)}
+        {cats.map((c) => card(c, indep.filter((x) => (x.category ?? 'Other') === c && hit(x))))}
+      </div>
       {edit && <TagEditor tags={tags} tag={typeof edit === 'string' ? null : edit} combined={edit === 'new-combined' || (typeof edit !== 'string' && edit.kind === 'combined')}
         onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setFlash(m); t.reload(); }} />}
       {del && (
         <Modal title={`Delete "${del.tag.name}"?`} onClose={() => setDel(null)}>
-          <p className="small" style={{ margin: 0 }}>Given to {del.pilots} pilots and used by {del.items} training items.</p>
-          {del.impact.length ? <ImpactList impact={del.impact} /> : <p className="small muted">No pilot's training would change.</p>}
+          <p className="small" style={{ margin: 0 }}>{people(del.pilots)} and {del.items} training {del.items === 1 ? 'item' : 'items'} will lose this tag.</p>
+          {del.impact.length ? <ImpactList impact={del.impact} /> : <p className="small muted">Nobody's training changes.</p>}
           <div className="row"><button className="btn danger" disabled={busy} onClick={confirmDelete}>Delete tag</button><button className="btn" onClick={() => setDel(null)}>Cancel</button></div>
         </Modal>
       )}
@@ -83,7 +91,7 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
   // Pilot + Ramp Attendant, it is a group whose items only people holding every part need. Until a category is picked.
   const flying = parts.some((id) => ['Aircraft', 'Seat'].includes(tags.find((x) => x.id === id)?.category ?? ''));
   const category = picked ?? (flying || !parts.length ? 'Position' : 'Department');
-  const [color, setColor] = useState(tag?.color ?? '#98A2B3');
+  const [color, setColor] = useState(tag?.color ?? '#969CB3');
   const [fleet, setFleet] = useState(tag?.fleet ?? '');
   const [spp, setSpp] = useState<boolean>(!!tag?.single_pilot_pax);
   const [impact, setImpact] = useState<Impact[] | null>(null);
@@ -99,7 +107,7 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
       else return;
     }
     const r = await run(() => (tag ? api.patch<{ pilotsChanged: number }>(`/tags/${tag.id}`, body()) : api.post<{ pilotsChanged: number }>('/tags', body())));
-    if (r) onDone(`Tag saved. ${r.pilotsChanged} pilots' training re-synced.`);
+    if (r) onDone(`Tag saved. Training updated for ${people(r.pilotsChanged)}.`);
   }
   return (
     <Modal title={tag ? `Edit ${tag.name}` : combined ? 'Combine tags' : 'New tag'} onClose={onClose}>
@@ -117,8 +125,8 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
         <label className="field"><span>Colour</span><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>
       </div>
       <label className="check small"><input type="checkbox" checked={spp} onChange={(e) => { setImpact(null); setSpp(e.target.checked); }} /> Single-pilot with passengers</label>
-      {impact && <><div className="small"><b>This changes training for {impact.length} pilots:</b></div><ImpactList impact={impact} /></>}
-      <div className="row"><button className="btn primary" disabled={busy || (combined && parts.length < 2)} onClick={save}>{impact ? 'Save and re-sync' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      {impact && <><div className="small"><b>This changes training for {people(impact.length)}:</b></div><ImpactList impact={impact} /></>}
+      <div className="row"><button className="btn primary" disabled={busy || (combined && parts.length < 2)} onClick={save}>{impact ? 'Save' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }

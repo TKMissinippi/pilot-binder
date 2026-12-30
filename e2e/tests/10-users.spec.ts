@@ -64,7 +64,7 @@ test('a line pilot is made a training captain from the screen, keeps their own b
   await (await anon()).post('/auth/redeem', { token: on.link.split('#')[1], password: 'Pilot passphrase 2026!' });
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/users');
-  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('main').getByRole('searchbox').fill(name);
   const row = page.locator('tr', { hasText: name });
   await expect(row).toContainText('Staff');
   await expect(row).toContainText('BE20 Captain');
@@ -117,7 +117,7 @@ test('taking Admin off a pilot: a change not yet saved is never dropped without 
   await admin.patch(`/users/${uid}`, { roles: ['admin'] });
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/users');
-  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('main').getByRole('searchbox').fill(name);
   const row = page.locator('tr', { hasText: name });
   await row.getByRole('button', { name: `Change ${name}` }).click();
   const dlg = page.getByRole('dialog');
@@ -144,7 +144,7 @@ test('changing access or turning someone off signs them out everywhere', async (
   expect((await admin.call('PATCH', `/users/${u.id}`, { roles: ['chief_pilot', 'auditor'] })).status).toBe(400);
   const { page } = await pageAs(browser, ADMIN);
   await page.goto('/users');
-  await page.getByRole('searchbox').fill(u.name);
+  await page.getByRole('main').getByRole('searchbox').fill(u.name);
   const row = page.locator('tr', { hasText: u.name });
   await row.getByRole('button', { name: `Change ${u.name}` }).click();
   const dlg = page.getByRole('dialog');
@@ -200,7 +200,7 @@ test('permanently delete a mistaken invite, only with the admin password', async
   const r = await admin.post('/users', { email: `${name.replace(/\W+/g, '.').toLowerCase()}@demo.local`, name, roles: ['chief_pilot'] });
   const { page, errors } = await pageAs(browser, ADMIN);
   await page.goto('/users');
-  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('main').getByRole('searchbox').fill(name);
   const row = page.locator('tr', { hasText: name });
   await row.getByRole('button', { name: `Change ${name}` }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove…' }).click();

@@ -2,7 +2,8 @@
 // items it requires on the right, review who is affected, save. Every save re-syncs pilots; nothing is ever deleted.
 import { useMemo, useState } from 'react';
 import { api } from '../api';
-import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { Flash, fmtTime, Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { people, SaveBar, Search, useUnsaved } from './adminKit';
 
 export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[]; job?: boolean }
 interface Item { id: number; name: string; sectionNum: string; sectionName: string; active: boolean; essential: boolean; lasts: string; pilots: number; any: number[]; all: number[]; who: string }
@@ -61,6 +62,7 @@ export function Requirements() {
   const allPositions = [...new Set((data?.scopes ?? []).filter((s) => s.kind === 'aircraft').flatMap((s) => s.positions))];
   const cur = (i: Item) => edits.get(i.id) ?? i;
   const changes: Change[] = useMemo(() => !data ? [] : [...edits].filter(([id, e]) => { const i = data.items.find((x) => x.id === id)!; return !same(i.any, e.any) || !same(i.all, e.all); }).map(([itemId, e]) => ({ itemId, ...e })), [edits, data]);
+  useUnsaved(changes.length > 0);
   if (!data || !scope) return <Loading error={v.error} />;
   const req = data.items.filter((i) => ticked(scope, cur(i)));
   // A row just ticked or unticked stays where it is until saved, so it doesn't jump away under the pointer.
@@ -83,7 +85,7 @@ export function Requirements() {
       return;
     }
     setReview(null); setEdits(new Map());
-    setMsg(r.autoSync ? `Saved. ${r.pilotsChanged} ${r.pilotsChanged === 1 ? 'pilot' : 'pilots'} re-synced. No records were deleted.` : 'Saved. Auto-sync is off: binders change when you press Sync training now on each binder.');
+    setMsg(r.autoSync ? `Saved. Updated for ${people(r.pilotsChanged)}. No records were deleted.` : 'Saved. Auto-sync is off: binders change when you press Sync training now on each binder.');
     v.reload(); hist.reload();
   }
   function copyFrom(from: Scope) {
@@ -92,81 +94,83 @@ export function Requirements() {
     setEdits(next); setCopyOpen(false);
   }
 
+  // Jobs (Medic, Mechanic...) get their own heading; they work like any other extra.
+  const groups = ([['all', false], ['aircraft', false], ['seat', false], ['position', false], ['job', true], ['extra', false]] as [Scope['kind'] | 'job', boolean][])
+    .map(([k, job]) => ({ title: k === 'job' ? 'Jobs' : GROUP[k as Scope['kind']], scopes: data.scopes.filter((s) => (job ? s.kind === 'extra' && s.job : s.kind === k && !s.job)) })).filter((g) => g.scopes.length);
+  const countOf = (s: Scope) => data.items.filter((i) => ticked(s, cur(i))).length;
+  const labelOf = (id: number) => data.scopes.find((s) => s.tagId === id)?.label;
+
   return (
     <>
       <div className="row between">
         <h1>What each tag requires</h1>
-        <button className="btn" onClick={() => setCopyOpen(true)}>Copy from another tag…</button>
+        <button className="btn" onClick={() => setCopyOpen(true)}>Copy from another tag</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
       {err && <div className="flash err">{err}</div>}
-      <div className="panes">
-        <nav className="card sec-list" style={{ padding: 10 }} aria-label="Tags">
-          {/* Jobs (Medic, Mechanic...) get their own heading after Everyone; they work like any other extra. */}
-          {([['all', false], ['job', true], ['aircraft', false], ['seat', false], ['position', false], ['extra', false]] as [Scope['kind'] | 'job', boolean][]).map(([k, job]) => {
-            const ss = data.scopes.filter((s) => (job ? s.kind === 'extra' && s.job : s.kind === k && !s.job));
-            return ss.length ? (
-              <div key={k}>
-                <div className="tiny muted" style={{ fontWeight: 600, margin: '10px 10px 4px' }}>{k === 'job' ? 'Jobs' : GROUP[k as Scope['kind']]}</div>
-                {ss.map((s) => (
-                  <button key={s.key} onClick={() => setScopeKey(s.key)} aria-current={s.key === scope.key ? 'true' : undefined}
-                    style={{ display: 'flex', width: '100%', justifyContent: 'space-between', minHeight: 36, padding: '0 10px', border: 0, borderRadius: 8, cursor: 'pointer', fontSize: 13, background: s.key === scope.key ? '#E6EEFB' : 'transparent', fontWeight: s.key === scope.key ? 600 : 400, color: 'var(--ink)', alignItems: 'center' }}>
-                    <span>{s.label}</span><span className="muted">{data.items.filter((i) => ticked(s, cur(i))).length}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null;
-          })}
+      <div className="adm-split">
+        <nav className="card adm-side" aria-label="Tags">
+          {groups.map((g) => (
+            <div key={g.title}><h3>{g.title}</h3>
+              {g.scopes.map((s) => <button key={s.key} onClick={() => setScopeKey(s.key)} aria-current={s.key === scope.key ? 'true' : undefined}><span>{s.label}</span><span>{countOf(s)}</span></button>)}</div>
+          ))}
         </nav>
-        <section className="card col" style={{ gap: 10 }}>
-          <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <div><h2 style={{ margin: 0 }} data-testid="scope-title">{scope.label} · {req.length} items</h2>
-              <div className="small muted">{scope.kind === 'extra' ? `Ticking an item makes it required for anyone with ${scope.label} as well. Nobody who already needs it loses it.` : <span title={scope.positions.map((p) => data.scopes.find((s) => s.tagId === p)?.label).join(', ')}>Applies to {scope.positions.length === 1 ? data.scopes.find((s) => s.tagId === scope.positions[0])?.label : `all ${scope.positions.length} positions`}</span>}</div></div>
-            <div className="row" role="group" aria-label="Show">
-              {(['required', 'not', 'all'] as const).map((k) => <button key={k} className={`btn small ${show === k ? 'primary' : ''}`} onClick={() => setShow(k)}>{k === 'required' ? `Required (${req.length})` : k === 'not' ? `Not required (${data.items.length - req.length})` : `All ${data.items.length}`}</button>)}
+        <label className="adm-side-pick"><select className="adm-select" aria-label="Tag" value={scope.key} onChange={(e) => setScopeKey(e.target.value)}>
+          {groups.map((g) => <optgroup key={g.title} label={g.title}>{g.scopes.map((s) => <option key={s.key} value={s.key}>{s.label} ({countOf(s)})</option>)}</optgroup>)}</select></label>
+        <div className="col" style={{ gap: 20, minWidth: 0 }}>
+          <section className="card adm-card">
+            <div className="adm-head" style={{ paddingBottom: 0 }}>
+              <div><h2 data-testid="scope-title">{scope.label} · {req.length} items</h2>
+                <div className="small muted">{scope.kind === 'extra' ? `Ticking an item makes it required for anyone with ${scope.label} as well.` : scope.positions.length === 1 ? labelOf(scope.positions[0]) : scope.positions.map(labelOf).join(', ')}</div></div>
             </div>
-          </div>
-          <label className="field"><span>Search items</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. de-ice, PPC, CRM" /></label>
-          <table className="list small">
-            <thead><tr><th>Req.</th><th>Item</th><th>Lasts</th><th>Who needs it</th><th>Pilots</th></tr></thead>
-            <tbody>
-              {sections.map((sk) => [
-                <tr key={sk}><td colSpan={5} className="muted" style={{ fontWeight: 600 }}>Section {sk.replace('|', ' ')}</td></tr>,
-                ...shown.filter((i) => `${i.sectionNum}|${i.sectionName}` === sk).map((i) => {
-                  const ex = extraOf(i);
-                  const c = cur(i);
-                  const changed = edits.has(i.id) && (!same(i.any, c.any) || !same(i.all, c.all));
-                  return (
-                    <tr key={i.id} style={{ background: changed ? '#FFF8E6' : undefined, opacity: ex ? 0.6 : 1 }}>
-                      <td><input type="checkbox" aria-label={`${scope.label} requires ${i.name}`} checked={ticked(scope, c)} disabled={!!ex} onChange={() => setEdits(new Map(edits).set(i.id, toggled(scope, c, allPositions)))} /></td>
-                      <td>{i.name}{!i.active && <span className="muted"> · turned off</span>}
-                        {ex && <div className="tiny muted">Only for {i.who}. Change it in Licences, certificates and training.</div>}
-                        {partly(i) && <div className="tiny muted">Partly ticked</div>}</td>
-                      <td>{i.lasts}</td>
-                      <td>{changed ? <i>changed, not saved</i> : i.who}</td>
-                      <td>{i.pilots}</td>
-                    </tr>
-                  );
-                }),
-              ])}
-            </tbody>
-          </table>
-          {changes.length > 0 && (
-            <div className="card row between" style={{ position: 'sticky', bottom: 0, background: 'white' }} data-testid="save-bar">
-              <span className="small"><b>{changes.length} {changes.length === 1 ? 'change' : 'changes'} not saved</b>{scope && `: ${added} added, ${changes.length - added} removed or changed.`}</span>
-              <div className="row"><button className="btn" onClick={() => setEdits(new Map())}>Undo changes</button><button className="btn primary" disabled={busy} onClick={() => openReview(changes, scope.label)}>Review who is affected</button></div>
+            <div className="adm-bar">
+              <Search label="Search items" value={q} onChange={setQ} />
+              <div className="seg" role="group" aria-label="Show">
+                {(['required', 'not', 'all'] as const).map((k) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{k === 'required' ? `Required ${req.length}` : k === 'not' ? `Not required ${data.items.length - req.length}` : `All ${data.items.length}`}</button>)}
+              </div>
             </div>
-          )}
+            <table className="adm-table adm-stack ticks">
+              <thead><tr><th><span className="sr-only">Required</span></th><th>Item</th><th>Lasts</th><th>Who needs it</th><th className="num">People</th></tr></thead>
+              <tbody>
+                {sections.map((sk) => [
+                  <tr key={sk} className="group"><td colSpan={5}><b>{sk.split('|')[0]}</b>{sk.split('|')[1]}</td></tr>,
+                  ...shown.filter((i) => `${i.sectionNum}|${i.sectionName}` === sk).map((i) => {
+                    const ex = extraOf(i);
+                    const c = cur(i);
+                    const changed = edits.has(i.id) && (!same(i.any, c.any) || !same(i.all, c.all));
+                    return (
+                      <tr key={i.id} className={changed ? 'changed' : ex ? 'dim' : undefined}>
+                        <td><input type="checkbox" id={`req-${i.id}`} aria-label={`${scope.label} requires ${i.name}`} checked={ticked(scope, c)} disabled={!!ex} onChange={() => setEdits(new Map(edits).set(i.id, toggled(scope, c, allPositions)))} /></td>
+                        <td><label htmlFor={`req-${i.id}`}>{i.name}</label>
+                          {ex && <span className="sub">Only for {i.who}. Change it under Items.</span>}
+                          {!i.active && <span className="sub">Turned off</span>}
+                          {partly(i) && <span className="sub">Some positions only</span>}</td>
+                        <td className="small">{i.lasts}</td>
+                        <td className="small">{changed ? 'Not saved yet' : i.who}</td>
+                        <td className="num small" data-l="People:">{i.pilots}</td>
+                      </tr>
+                    );
+                  }),
+                ])}
+              </tbody>
+            </table>
+            {!shown.length && <div className="adm-empty">{q ? 'No item matches.' : 'Nothing here.'}</div>}
+          </section>
           {(hist.data ?? []).length > 0 && (
-            <details className="small"><summary>Recent changes ({hist.data!.length})</summary>
-              <ul style={{ paddingLeft: 18 }}>{hist.data!.map((h) => <li key={h.id}>{new Date(h.at).toLocaleString()} · {h.text} <button className="btn small" disabled={busy} onClick={() => openReview(h.undo, null, h.id)}>Undo</button></li>)}</ul>
+            <details className="card adm-card adm-fold"><summary>Recent changes ({hist.data!.length})</summary>
+              <ul className="adm-hist">{hist.data!.map((h) => <li key={h.id}><span>{h.text}<span className="muted" style={{ display: 'block' }}>{fmtTime(h.at)}</span></span><button className="adm-quiet" disabled={busy} onClick={() => openReview(h.undo, null, h.id)}>Undo</button></li>)}</ul>
             </details>
           )}
-        </section>
+          {changes.length > 0 && (
+            <SaveBar testid="save-bar" text={`${changes.length} ${changes.length === 1 ? 'change' : 'changes'} not saved: ${[added && `${added} added`, changes.length - added && `${changes.length - added} removed`].filter(Boolean).join(', ')}`}>
+              <button className="btn" onClick={() => setEdits(new Map())}>Undo</button><button className="btn primary" disabled={busy} onClick={() => openReview(changes, scope.label)}>Review who is affected</button>
+            </SaveBar>
+          )}
+        </div>
       </div>
       {copyOpen && (
         <Modal title="Copy from another tag" onClose={() => setCopyOpen(false)}>
-          <p className="small">Adds every item the other tag requires to <b>{scope.label}</b>, as unsaved ticks. Nothing is removed.</p>
+          <p className="small" style={{ margin: 0 }}>Adds everything the other tag requires to <b>{scope.label}</b>. You review it before it is saved.</p>
           <div className="chips">{data.scopes.filter((s) => s.key !== scope.key).map((s) => <button key={s.key} className="chip" onClick={() => copyFrom(s)}>{s.label}</button>)}</div>
         </Modal>
       )}
@@ -174,36 +178,39 @@ export function Requirements() {
         <Modal title="Review before saving" onClose={() => setReview(null)} wide>
           {err && <div className="flash err">{err}</div>}
           <ReviewItems r={review.r} />
-          <div className="row"><button className="btn primary" disabled={busy || !review.r.items.length} onClick={save}>{review.r.autoSync ? `Save and re-sync ${review.r.pilotsAffected} ${review.r.pilotsAffected === 1 ? 'pilot' : 'pilots'}` : 'Save'}</button><button className="btn" onClick={() => setReview(null)}>Back to editing</button></div>
+          <div className="row"><button className="btn primary" disabled={busy || !review.r.items.length} onClick={save}>{review.r.autoSync ? `Save for ${people(review.r.pilotsAffected)}` : 'Save'}</button><button className="btn" onClick={() => setReview(null)}>Back to editing</button></div>
         </Modal>
       )}
     </>
   );
 }
 
-/** What a requirement change does to each pilot: the review shown before saving here and in the item editor. */
+/** What a requirement change does to each person: the review shown before saving here and in the item editor. */
 export function ReviewItems({ r }: { r: Review }) {
+  if (!r.items.length) return <p className="small">Nothing would change.</p>;
+  const lose = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'removed'));
+  const gain = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'added'));
+  const who = (xs: { pilotId: number }[]) => new Set(xs.map((p) => p.pilotId)).size;
   return (
     <>
-      {r.items.length === 0 && <p className="small">Nothing would change.</p>}
-      {(() => {
-        const lose = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'removed'));
-        const gain = r.items.flatMap((it) => it.pilots.filter((p) => p.change === 'added'));
-        if (!r.items.length) return null;
-        const who = (n: number) => `${n} ${n === 1 ? 'pilot' : 'pilots'}`;
-        return lose.length
-          ? <div className="flash err" data-testid="review-removes">This takes items away: {who(new Set(lose.map((p) => p.pilotId)).size)} would no longer need {lose.length === 1 ? 'an item' : 'some items'} they need today. Check this is what you meant before saving.</div>
-          : <div className="small" data-testid="review-removes">Nobody loses an item.{gain.length ? ` ${who(new Set(gain.map((p) => p.pilotId)).size)} start needing something new.` : ''}</div>;
-      })()}
-      {r.items.map((it) => (
-        <div key={it.itemId} className="card col" style={{ gap: 6 }} data-testid="review-item">
-          <div><b>{it.name}</b>: <span className="muted">{it.before.who}</span> → <b>{it.after.who}</b></div>
-          {it.pilots.length ? <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul> : <div className="small muted">No pilot gains or loses this item right now.</div>}
-          {it.essential && it.pilots.some((p) => p.outcome === 'not_done') && <div className="tiny" style={{ color: 'var(--bad)' }}>Essential: {it.pilots.filter((p) => p.outcome === 'not_done').length} {it.pilots.filter((p) => p.outcome === 'not_done').length === 1 ? 'pilot becomes' : 'pilots become'} Not ready as soon as this is saved.</div>}
-          {it.nobodyAfter && <div className="tiny" style={{ color: 'var(--warn)' }}>Nobody will need this item after this change.</div>}
-        </div>
-      ))}
-      <div className="flash"><b>Nothing is deleted</b><Help>Items no longer required move to each pilot's Archive with their records and documents. Items added show what is already on file. This is written to the audit log.</Help>{!r.autoSync && ' · Binders change when you press Sync training now.'}</div>
+      {lose.length
+        ? <div className="flash warn" data-testid="review-removes">{people(who(lose))} would no longer need {lose.length === 1 ? 'an item' : 'items'} they need today.</div>
+        : <div className="small" data-testid="review-removes">Nobody loses an item.{gain.length ? ` ${people(who(gain))} will need something new.` : ''}</div>}
+      <div className="adm-lines">
+        {r.items.map((it) => {
+          const notDone = it.pilots.filter((p) => p.outcome === 'not_done').length;
+          return (
+            <div key={it.itemId} className="adm-line" data-testid="review-item">
+              <div><b>{it.name}</b><span className="sub">{it.before.who} → {it.after.who}</span>
+                {it.pilots.length > 0 && <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{it.pilots.map((p) => <li key={p.pilotId}><b style={{ fontWeight: 550 }}>{p.name}</b>: {OUTCOME[p.outcome]}</li>)}</ul>}
+                {it.essential && notDone > 0 && <span className="sub bad">Essential: {people(notDone)} can't fly until it is done</span>}
+                {it.nobodyAfter && <span className="sub bad">Nobody will need this item</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="small muted">Nothing is deleted. Items no longer required move to the Archive with their records.{!r.autoSync && ' Binders change when you press Sync training now.'}</div>
     </>
   );
 }

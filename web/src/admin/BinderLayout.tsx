@@ -8,8 +8,8 @@
 //   - with the grip focused, the arrow keys (Home and End for the top and bottom).
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api } from '../api';
-import { navigate } from '../router';
-import { Flash, Help, Loading, fmtTime, useAction, useLoad } from '../ui';
+import { Flash, Help, Loading, Modal, fmtTime, useAction, useLoad } from '../ui';
+import { Ico, people, SaveBar, useUnsaved } from './adminKit';
 
 interface LItem { id: number; name: string; kind: string | null; pilots: number }
 interface LSection { id: number; num: string; name: string; items: LItem[] }
@@ -32,6 +32,7 @@ export function BinderLayout() {
   const [said, setSaid] = useState('');
   const act = useAction();
   useEffect(() => { if (saved.data) { setDraft(saved.data.sections); setSel((s) => s ?? saved.data!.sections[0]?.id ?? null); } }, [saved.data]);
+  useUnsaved(!!saved.data && !!draft && orderKey(draft) !== orderKey(saved.data.sections));
   if (!saved.data || !draft) return <Loading error={saved.error} />;
   const L = saved.data;
   const dirty = orderKey(draft) !== orderKey(L.sections);
@@ -52,42 +53,27 @@ export function BinderLayout() {
     const r = await act.run(() => api.put<{ changed: boolean; layout: Layout }>('/binder-layout', {
       sections: draft!.map((s) => s.id), items: Object.fromEntries(draft!.map((s) => [String(s.id), s.items.map((i) => i.id)])),
     }));
-    if (r) { saved.setData(r.layout); setFlash(`Saved. Every binder now shows this order (${L.pilots} active ${L.pilots === 1 ? 'pilot' : 'pilots'}).`); }
+    if (r) { saved.setData(r.layout); setFlash(`Saved. Every binder now shows this order (${people(L.pilots)}).`); }
   }
   async function reset() {
     const r = await act.run(() => api.post<{ layout: Layout }>('/binder-layout/reset', {}));
     setConfirmReset(false);
-    if (r) { saved.setData(r.layout); setFlash('Back to the Training Master order: sections by number, items by name.'); }
+    if (r) { saved.setData(r.layout); setFlash('Back to the Training Master order.'); }
   }
 
   return (
-    <div className="col" style={{ gap: 16 }}>
+    <>
       <div className="row between">
-        <h1>Binder layout</h1>
-        <button className="btn" onClick={() => navigate('/training')}>Licences, certificates and training</button>
+        <h1>Binder layout<Help>Every binder, the phone app, separator sheets and the audit pack follow this order. Drag a row, use its arrows, or select its grip and use the arrow keys.</Help></h1>
+        {L.custom && <button className="btn" onClick={() => setConfirmReset(true)}>Back to the Training Master order</button>}
       </div>
       <Flash msg={flash} onClose={() => setFlash(null)} />
       {act.err && <div className="flash err" role="alert">{act.err}{/changed since/.test(act.err) && <button className="btn small" onClick={() => { act.setErr(null); saved.reload(); }}>Reload</button>}</div>}
-      <section className="card row between layout-note" style={{ padding: '12px 20px' }}>
-        <div className="small">
-          {L.custom ? <><b>Company order.</b> </> : <><b>Training Master order</b> (sections by number, items by name). </>}
-          {L.last && <span className="muted">Last {L.last.action === 'binder.layout_reset' ? 'reset' : 'changed'} by {L.last.by}, {fmtTime(L.last.at).replace(/\.$/, '')}. </span>}
-          <Help>One layout for every pilot's binder: the list view, the flip-through view, the phone app, separator sheets and the audit pack. Section numbers stay as they are, so separator sheets and records still match. Only the order changes: nobody's requirements or records do. Drag a row by its grip, or use the arrows. With the grip selected, the arrow keys move it too.</Help>
-        </div>
-        {L.custom && !confirmReset && <button className="btn small" onClick={() => setConfirmReset(true)}>Back to the Training Master order…</button>}
-        {confirmReset && (
-          <div className="row" style={{ gap: 8 }}>
-            <span className="small">Put every binder back in the Training Master order?</span>
-            <button className="btn small danger" disabled={act.busy} onClick={reset}>Yes, reset</button>
-            <button className="btn small" onClick={() => setConfirmReset(false)}>Cancel</button>
-          </div>
-        )}
-      </section>
       <div aria-live="polite" className="sr-only">{said}</div>
 
       <div className="layout-panes">
-        <section className="card layout-pane" aria-labelledby="layout-sections">
-          <h2 id="layout-sections">Sections</h2>
+        <section className="card adm-card" aria-labelledby="layout-sections">
+          <h2 id="layout-sections">Sections{L.last && <small>Last {L.last.action === 'binder.layout_reset' ? 'reset' : 'changed'} by {L.last.by}, {fmtTime(L.last.at)}</small>}</h2>
           <SortList
             ids={draft.map((s) => s.id)} onMove={moveSection} testid="layout-sections"
             row={(i, grip) => {
@@ -96,7 +82,7 @@ export function BinderLayout() {
                 <div className={`layout-row${s.id === cur?.id ? ' on' : ''}`}>
                   {grip(`Move section ${label(s)}`)}
                   <button className="layout-name" aria-pressed={s.id === cur?.id} onClick={() => setSel(s.id)}>
-                    <span><b>{s.num}</b> {s.name}</span><span className="layout-sub tiny muted">{s.items.length} {s.items.length === 1 ? 'item' : 'items'}</span>
+                    <span><b>{s.num}</b> {s.name}</span><span className="layout-sub">{s.items.length}<span className="sr-only"> items</span></span>
                   </button>
                   <Arrows i={i} n={draft.length} what={label(s)} onMove={moveSection} />
                 </div>
@@ -105,9 +91,9 @@ export function BinderLayout() {
           />
         </section>
         {cur && (
-          <section className="card layout-pane" aria-labelledby="layout-items">
-            <h2 id="layout-items">In {label(cur)}</h2>
-            {cur.items.length === 0 ? <p className="muted small">No licences, certificates or training in this section yet.</p> : (
+          <section className="card adm-card" aria-labelledby="layout-items">
+            <h2 id="layout-items">{label(cur)}</h2>
+            {cur.items.length === 0 ? <div className="adm-empty">Nothing in this section yet.</div> : (
               <SortList
                 key={cur.id} ids={cur.items.map((x) => x.id)} onMove={moveItem} testid="layout-items"
                 row={(i, grip) => {
@@ -115,9 +101,7 @@ export function BinderLayout() {
                   return (
                     <div className="layout-row">
                       {grip(`Move ${it.name}`)}
-                      <span className="layout-name"><span className="layout-pos small muted">{i + 1}.</span>{it.name}
-                        <span className="layout-sub tiny muted">{[it.kind, `${it.pilots} ${it.pilots === 1 ? 'pilot' : 'pilots'}`].filter(Boolean).join(' · ')}</span>
-                      </span>
+                      <span className="layout-name"><span><b>{i + 1}</b>{it.name}</span><span className="layout-sub">{it.kind}</span></span>
                       <Arrows i={i} n={cur.items.length} what={it.name} onMove={moveItem} />
                     </div>
                   );
@@ -129,23 +113,26 @@ export function BinderLayout() {
       </div>
 
       {dirty && (
-        <div className="layout-save card row between" role="region" aria-label="Unsaved layout">
-          <span className="small"><b>Not saved yet</b></span>
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn" disabled={act.busy} onClick={() => { setDraft(L.sections); setSaid('Changes undone.'); }}>Undo changes</button>
-            <button className="btn primary" disabled={act.busy} onClick={save} data-testid="layout-save">{act.busy ? 'Saving…' : 'Save for all binders'}</button>
-          </div>
-        </div>
+        <SaveBar label="Unsaved layout" text="New order not saved">
+          <button className="btn" disabled={act.busy} onClick={() => { setDraft(L.sections); setSaid('Changes undone.'); }}>Undo</button>
+          <button className="btn primary" disabled={act.busy} onClick={save} data-testid="layout-save">{act.busy ? 'Saving…' : 'Save for all binders'}</button>
+        </SaveBar>
       )}
-    </div>
+      {confirmReset && (
+        <Modal title="Back to the Training Master order?" onClose={() => setConfirmReset(false)}>
+          <p style={{ margin: 0 }}>Every binder goes back to sections by number and items by name.</p>
+          <div className="row"><button className="btn primary" disabled={act.busy} onClick={reset}>Reset the order</button><button className="btn" onClick={() => setConfirmReset(false)}>Cancel</button></div>
+        </Modal>
+      )}
+    </>
   );
 }
 
 function Arrows({ i, n, what, onMove }: { i: number; n: number; what: string; onMove: (from: number, to: number) => void }) {
   return (
     <span className="layout-arrows">
-      <button className="btn small" disabled={i === 0} aria-label={`Move ${what} up`} title="Move up" onClick={() => onMove(i, i - 1)}>↑</button>
-      <button className="btn small" disabled={i === n - 1} aria-label={`Move ${what} down`} title="Move down" onClick={() => onMove(i, i + 1)}>↓</button>
+      <button className="adm-quiet icon" disabled={i === 0} aria-label={`Move ${what} up`} title="Move up" onClick={() => onMove(i, i - 1)}><Ico d="up" size={17} /></button>
+      <button className="adm-quiet icon" disabled={i === n - 1} aria-label={`Move ${what} down`} title="Move down" onClick={() => onMove(i, i + 1)}><Ico d="down" size={17} /></button>
     </span>
   );
 }

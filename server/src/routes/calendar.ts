@@ -82,7 +82,8 @@ export async function calendarRoutes(app: FastifyInstance) {
       const rec = done.get(t.pilotId, i.id, e.startsOn) as { id: number; status: string } | undefined;
       if (rec) return { ...base, state: 'entered' as ResultState, recordStatus: rec.status === 'pending' ? 'pending' : 'approved' };
       const b = binders.get(t.pilotId)?.find((x) => x.itemId === i.id);
-      if (!b || b.assignment !== 'active' || b.na || !policy.can(a, 'record.create', c) || hatFor(a, t.pilotId) === 'pilot') return { ...base, state: 'no' as ResultState };
+      // Signing a form and entering a record are separate on the Access levels page.
+      if (!b || b.assignment !== 'active' || b.na || !policy.can(a, hasForm.has(i.id) ? 'form.sign' : 'record.create', c) || hatFor(a, t.pilotId) === 'pilot') return { ...base, state: 'no' as ResultState };
       if (hasForm.has(i.id)) return { ...base, state: 'form' as ResultState };
       if (rule.get(i.id) === 'document' || rule.get(i.id) === 'medical') return { ...base, state: 'certificate' as ResultState };
       return { ...base, state: 'can' as ResultState };

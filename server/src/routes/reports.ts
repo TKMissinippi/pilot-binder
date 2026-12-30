@@ -104,6 +104,15 @@ export async function reportRoutes(app: FastifyInstance) {
     if (!file) throw new HttpError(400, 'No file was sent.');
     const buf = await file.toBuffer();
     const fileName = file.filename || 'Training report';
+    // Checked for viruses before it is opened, like every other upload.
+    const scan = await ctx.scanner.scan(buf).catch((e) => {
+      g.log(req, 'security.scan_failed', 'upload', undefined, { filename: file.filename, error: (e as Error).message.slice(0, 300) });
+      throw new HttpError(503, 'The file could not be checked for viruses right now. Try again in a few minutes.');
+    });
+    if (!scan.clean) {
+      g.log(req, 'security.malware_blocked', 'upload', undefined, { filename: file.filename, size: buf.length, engine: scan.engine, threat: scan.threat });
+      throw new HttpError(400, 'The virus scan flagged this file, so it was not accepted.');
+    }
     if (buf.subarray(0, 1024).includes('%PDF')) {
       forget();
       if ([...scanJobs.values()].filter((j) => !j.pdf && !j.error).length >= 3) throw new HttpError(429, 'Other reports are being read right now. Try again in a few minutes.');

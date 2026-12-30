@@ -44,15 +44,15 @@ test('a phone submission is approved from the queue; sending back needs a note t
   await page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${b.name}`) }).click();
   // Sending back asks for the reason where the button is, and nothing is sent without one.
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  const why = page.getByLabel(/Why is it being sent back/);
+  const why = page.getByLabel('Reason for sending it back');
   await expect(why).toBeFocused();
-  await page.getByRole('button', { name: 'Send back with this reason' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Write the reason first' })).toBeVisible();
+  await page.getByRole('button', { name: /^Send back to / }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'A reason is needed' })).toBeVisible();
   await expect(page.getByRole('button', { name: new RegExp(`Morgan Lavallee.*${b.name}`) })).toBeVisible(); // still in the queue
   await page.getByRole('button', { name: 'Blurry or cut off' }).click();
   await expect(why).toHaveValue(/blurry/);
   await why.fill('Photo is blurry, please rescan');
-  await page.getByRole('button', { name: 'Send back with this reason' }).click();
+  await page.getByRole('button', { name: /^Send back to / }).click();
   await expect(page.getByText(`${b.name} sent back to Morgan Lavallee with your reason. They see it under Sent for approval.`)).toBeVisible();
   expect(errors).toEqual([]);
 
@@ -79,7 +79,7 @@ test('a phone submission is approved from the queue; sending back needs a note t
   await expect(phone.page.getByTestId('sent-detail')).toContainText('Not filed');
   // The status screen says so at the top, and the list groups what needs the pilot, what waits and what was approved.
   await phone.page.goto('/pilot/');
-  await expect(phone.page.getByTestId('sent-back-alert')).toContainText(`${b.name} was sent back`);
+  await expect(phone.page.getByTestId('sent-back-alert')).toContainText(b.name);
   await phone.page.goto('/pilot/sent');
   await expect(phone.page.getByTestId('sent-needs')).toContainText(b.name);
   await expect(phone.page.getByTestId('sent-approved')).toContainText(a.name);
@@ -103,8 +103,8 @@ test('staff see what they entered under Sent for approval: waiting, approved, or
   const { page, errors } = await pageAs(browser, TC);
   await page.goto('/sent');
   await expect(page.getByRole('heading', { name: 'Sent for approval', exact: true })).toBeVisible();
-  // Sent for approval is a tab of the Approval queue, with the number that needs them.
-  await expect(page.getByRole('tablist', { name: 'Approval queue' }).getByRole('tab', { name: /Sent by you/ })).toContainText('1');
+  // Sent for approval is a tab of Approvals, with the number that needs them.
+  await expect(page.getByRole('tablist', { name: 'Approvals' }).getByRole('tab', { name: /Sent by you/ })).toContainText('1');
   await expect(page.getByTestId('sent-needs')).toContainText(items[1].name);
   await expect(page.getByTestId('sent-waiting')).toContainText(items[2].name);
   await expect(page.getByTestId('sent-approved')).toContainText(items[0].name);
@@ -115,10 +115,10 @@ test('staff see what they entered under Sent for approval: waiting, approved, or
   await page.goto(`/sent/r${recs[0].id}`);
   await expect(page.getByTestId('sent-result')).toContainText('Approved');
   await expect(page.getByTestId('sent-detail')).toContainText(`Filed in Alex Gauthier's binder`);
-  // "Nothing more to do" takes it off the count.
+  // "Mark as done" takes it off the count.
   await page.goto(`/sent/r${recs[1].id}`);
-  await page.getByRole('button', { name: 'Nothing more to do' }).click();
-  await expect(page.getByTestId('sent-tile-needs')).toContainText('0');
+  await page.getByRole('button', { name: 'Mark as done' }).click();
+  await expect(page.getByTestId('sent-needs')).toHaveCount(0);
   expect(errors).toEqual([]);
   await chief.post(`/records/${recs[2].id}/decide`, { approve: true });
 });
@@ -152,14 +152,14 @@ async function dobChange(browser: import('@playwright/test').Browser) {
   expect((await pilot.get('/my/profile')).dob).toBe('1983-12-01');
   const { page } = await pageAs(browser, ADMIN);
   await page.goto('/approvals');
-  const row = page.locator('tr', { hasText: 'Alex Gauthier' }).filter({ hasText: 'Date of birth' });
+  const row = page.getByRole('region', { name: 'Changes to personal details' }).getByRole('listitem').filter({ hasText: 'Alex Gauthier' }).filter({ hasText: 'Date of birth' });
   await expect(row).toContainText('Dec 2, 1983');
   // Declining asks for a reason, and the pilot reads it under Sent for approval (never the date itself).
   await row.getByRole('button', { name: 'Decline' }).click();
-  await row.getByRole('button', { name: 'Decline with this reason' }).click();
-  await expect(row.getByRole('alert')).toContainText('Write the reason first');
-  await row.getByLabel(/Why is it declined/).fill('Send a photo of your licence first');
-  await row.getByRole('button', { name: 'Decline with this reason' }).click();
+  await row.getByRole('button', { name: 'Decline change' }).click();
+  await expect(row.getByRole('alert')).toContainText('A reason is needed');
+  await row.getByLabel('Reason for declining').fill('Send a photo of your licence first');
+  await row.getByRole('button', { name: 'Decline change' }).click();
   await expect(page.getByText(/Date of birth change declined\. Alex Gauthier sees your reason/)).toBeVisible();
   const declined = (await pilot.get<{ entries: any[] }>('/my/sent?own=1')).entries.find((e) => e.kind === 'detail');
   expect(declined).toMatchObject({ item: 'Date of birth', result: 'sent_back', reason: 'Send a photo of your licence first' });
@@ -188,12 +188,54 @@ test('the queue shows what a scanned document says beside what the pilot entered
   const { page, errors } = await pageAs(browser, CHIEF);
   await page.goto('/approvals');
   await page.getByRole('button', { name: new RegExp(`${(await admin.get<any[]>('/approvals')).find((x) => x.id === r.body.recordId).pilot}.*${it.name}`) }).click();
-  const box = page.getByLabel('Read from the document');
-  await expect(box).toContainText('Issued / completed: Mar 14, 2026');
+  const box = page.getByLabel('Dates', { exact: true });
+  await expect(box).toContainText('Document says Mar 14, 2026');
   await expect(box.getByTitle('from “Date of examination 2026-03-14”')).toBeVisible();
-  await expect(box).toContainText('Expiry printed: Mar 31, 2027');
-  await expect(box).toContainText('Entered as');
-  await box.getByRole('button', { name: 'Write a send-back note' }).click();
-  await expect(page.getByLabel(/Why is it being sent back/)).toHaveValue(/The document shows Mar 14, 2026 as the date it was issued or completed/);
+  await expect(box).toContainText('Document says Mar 31, 2027');
+  await box.getByRole('button', { name: 'Ask to fix' }).first().click();
+  await expect(page.getByLabel('Reason for sending it back')).toHaveValue(/The document shows Mar 14, 2026 as the date it was issued or completed/);
+  expect(errors).toEqual([]);
+});
+
+test('on a phone: the buttons stay on the screen, back returns to the list, and a failure is seen where the button is', async ({ browser }) => {
+  // Made-up records on one pilot, by the training captain: the chief pilot approves them from a phone.
+  const tc = await signIn(TC);
+  const p = (await tc.get<any[]>('/pilots')).find((x) => x.name === 'Alex Gauthier')!;
+  const items = (await tc.get<any>(`/pilots/${p.id}`)).sections.flatMap((x: any) => x.items).filter((i: any) => i.rule === 'recurrent' && i.assignment === 'active' && !i.pending).slice(0, 3);
+  const recs: any[] = [];
+  for (const i of items) recs.push(await tc.post<any>('/records', { pilotId: p.id, itemId: i.itemId, completedOn: today(-2) }));
+
+  const { page, api, errors } = await pageAs(browser, CHIEF);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto('/approvals');
+  const row = (n: number) => page.getByRole('button', { name: `Alex Gauthier · ${items[n].name}` }).last();
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await row(0).click();
+  await expect(approve).toBeInViewport();
+  // The phone's back button closes the record, not the page.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/approvals$/);
+  await expect(row(0)).toBeVisible();
+  await expect(approve).toBeHidden();
+
+  // Approving opens the next one at its top.
+  await row(0).click();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const count = page.getByRole('tab', { name: /Waiting for you/ }).locator('.count');
+  const before = Number(await count.textContent());
+  await approve.click();
+  await expect(page.getByRole('status').filter({ hasText: 'approved and filed' })).toBeInViewport();
+  await expect(page.locator('.ap-title h2')).toBeInViewport();
+  await expect(count).toHaveText(String(before - 1)); // the menu's own number follows
+  await page.getByRole('button', { name: /^‹ All/ }).click();
+
+  // Someone else decides it first: said on the screen, and the list no longer has it.
+  await row(1).click();
+  await api.post(`/records/${recs[1].id}/decide`, { approve: true });
+  await approve.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'already been decided' })).toBeInViewport();
+  await expect(approve).toBeHidden();
+  await expect(row(2)).toBeVisible();
+  await api.post(`/records/${recs[2].id}/decide`, { approve: true });
   expect(errors).toEqual([]);
 });

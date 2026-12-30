@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, goToSignIn, type BinderItem, type MyBinder, type Preview } from '../api';
 import { navigate } from '../router';
-import { Header, errText, fmt, todayIso } from '../ui';
+import { Header, ItemChip, errText, fmt, itemLine, todayIso } from '../ui';
+import { Chev, Icon, Tile } from '../icons';
 import { Camera } from '../scan/Camera';
 import { Crop } from '../scan/Crop';
 import { pagesToPdf, photoFromFile, warmPdfMaker, type Page, type Photo } from '../scan/image';
@@ -11,13 +12,13 @@ const MAX_BYTES = 25 * 1024 * 1024;
 type Step = 'pages' | 'camera' | 'crop' | 'send' | 'done';
 
 /** What the date field means for each kind of item. */
-const DATE_FIELD: Record<string, { field: 'completedOn' | 'documentExpiry'; label: string; hint: string } | null> = {
-  recurrent: { field: 'completedOn', label: 'Date completed', hint: 'The day you did the training or check.' },
-  medical: { field: 'completedOn', label: 'Medical exam date', hint: 'The date of the exam on your medical certificate.' },
-  document: { field: 'documentExpiry', label: 'Expiry date printed on it', hint: 'For example the expiry on your passport.' },
-  initial: { field: 'completedOn', label: 'Date completed', hint: '' },
-  evidence: { field: 'completedOn', label: 'Date on the document (optional)', hint: '' },
-  confirm: { field: 'completedOn', label: 'Date completed', hint: '' },
+const DATE_FIELD: Record<string, { field: 'completedOn' | 'documentExpiry'; label: string } | null> = {
+  recurrent: { field: 'completedOn', label: 'Date completed' },
+  medical: { field: 'completedOn', label: 'Medical exam date' },
+  document: { field: 'documentExpiry', label: 'Expiry date printed on it' },
+  initial: { field: 'completedOn', label: 'Date completed' },
+  evidence: { field: 'completedOn', label: 'Date on the document (optional)' },
+  confirm: { field: 'completedOn', label: 'Date completed' },
 };
 
 /** Items the pilot sends from the phone (licence, medical, passport, outside courses), not ones the office files. */
@@ -97,58 +98,79 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
   if (step === 'done' && result) {
     return (
       <div className="screen">
-        <Header title="Sent" />
         <div className="done">
-          <div className="done-mark" aria-hidden="true">✓</div>
-          <h2>Sent. Waiting for approval.</h2>
+          <div className="done-mark"><Icon i="check" w={2.4} /></div>
+          <h1>Sent for approval</h1>
           <p><b>{result.item}</b></p>
-          {result.expiresOn && <p>Then current until <b>{fmt(result.expiresOn)}</b></p>}
-          <button className="btn primary block big" onClick={() => navigate('/')}>Back to my status</button>
+          {result.expiresOn && <p className="muted">Valid to {fmt(result.expiresOn)} once approved</p>}
+          <button className="btn primary block big" onClick={() => navigate('/')}>Done</button>
           {/* A new document starts with nothing chosen: keeping the last item would make it easy to send a WHMIS
               certificate as the CPR course just sent. */}
-          <button className="btn block" onClick={() => { setResult(null); setItemId(null); navigate('/scan', { replace: true }); setStep('pages'); }}>Scan another document</button>
+          <button className="btn block big" onClick={() => { setResult(null); setItemId(null); navigate('/scan', { replace: true }); setStep('pages'); }}>Scan another document</button>
         </div>
       </div>
     );
   }
 
+  const openCamera = () => { setNotice(null); setStep('camera'); };
+  // What the pilot is behind on, soonest first: one tap says what the scan is.
+  const needed = binder.items.filter((i) => pilotSends(i) && !i.pending && ['expired', 'due30', 'missing'].includes(i.status))
+    .sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999)).slice(0, 6);
   const move = (i: number, d: number) => setPages((ps) => { const a = [...ps]; const [x] = a.splice(i, 1); a.splice(i + d, 0, x); return a; });
   const remove = (i: number) => setPages((ps) => { URL.revokeObjectURL(ps[i].url); return ps.filter((_, j) => j !== i); });
 
+  const target = binder.items.find((i) => i.itemId === itemId && pilotSends(i));
   return (
-    <div className="screen">
-      <Header title="Scan a document" back={() => navigate('/')} />
+    <div className="screen scan">
+      <Header title={pages.length ? 'Pages' : 'Scan'} right={pages.length ? <span className="page-count">{pages.length} page{pages.length === 1 ? '' : 's'}</span> : undefined} />
       {notice && <div className="flash err" role="alert">{notice}</div>}
-      {restored && pages.length > 0 && <div className="flash info" role="status">These pages were saved on this phone and have not been sent yet.</div>}
-      {!pages.length ? (
-        <div className="scan-empty">
-          <div className="scan-illus" aria-hidden="true">▭</div>
-          <p>A photo of each page</p>
+      {restored && pages.length > 0 && <div className="flash info" role="status">Not sent yet. Saved on this phone.</div>}
+      {target && (
+        <div className="target" data-testid="scan-for">
+          <span className="grow"><span className="row-sub">Sending</span><span className="row-title">{target.name}</span></span>
+          <button className="icon-btn" aria-label="Choose something else" onClick={() => { setItemId(null); navigate('/scan', { replace: true }); }}><Icon i="close" /></button>
         </div>
+      )}
+      {!pages.length ? (
+        <>
+          <div className="sources">
+            <button className="source main" onClick={openCamera}><span className="finder"><i /><i /><i /><i /><Icon i="camera" w={1.5} /></span><b>Open camera</b></button>
+            <button className="source" onClick={() => pickPhotos.current?.click()}><Icon i="photos" /><b>Choose photos</b></button>
+            <button className="source" onClick={() => pickPdf.current?.click()}><Icon i="file" /><b>Choose a PDF</b></button>
+          </div>
+          {!target && needed.length > 0 && (
+            <section className="group" data-testid="scan-needed">
+              <h2>Needed from you</h2>
+              <ul className="list">
+                {needed.map((i) => <li key={i.itemId}><button className="list-row" onClick={() => setItemId(i.itemId)}>
+                  <Tile i="file" tone={i.status === 'due30' ? 'warn' : 'bad'} /><span className="grow"><span className="row-title">{i.name}</span><span className="row-sub">{i.status === 'missing' ? 'Not on file' : itemLine(i)}</span></span><ItemChip i={i} /><Chev />
+                </button></li>)}
+              </ul>
+            </section>
+          )}
+        </>
       ) : (
         <>
-          <h2 className="section-title">{pages.length} page{pages.length === 1 ? '' : 's'}</h2>
           <ol className="thumbs" aria-label="Scanned pages">
             {pages.map((p, i) => (
               <li key={p.id}>
                 <img src={p.url} alt={`Page ${i + 1}`} />
-                <span className="thumb-n">{i + 1}</span>
+                <button className="thumb-x" onClick={() => remove(i)} aria-label={`Remove page ${i + 1}`}><Icon i="close" w={2.4} /></button>
                 <div className="thumb-tools">
-                  <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move page ${i + 1} earlier`}>‹</button>
-                  <button onClick={() => remove(i)} aria-label={`Remove page ${i + 1}`}>✕</button>
-                  <button onClick={() => move(i, 1)} disabled={i === pages.length - 1} aria-label={`Move page ${i + 1} later`}>›</button>
+                  <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move page ${i + 1} earlier`}><Icon i="left" /></button>
+                  <span>{i + 1}</span>
+                  <button onClick={() => move(i, 1)} disabled={i === pages.length - 1} aria-label={`Move page ${i + 1} later`}><Icon i="right" /></button>
                 </div>
               </li>
             ))}
+            <li className="add"><button onClick={openCamera}><Icon i="plus" /><b>Add a page</b></button></li>
           </ol>
+          <div className="actions two">
+            <button className="btn big" onClick={() => pickPhotos.current?.click()}>Add photos</button>
+            <button className="btn primary big" onClick={() => setStep('send')}>Next</button>
+          </div>
         </>
       )}
-      <div className="col gap">
-        <button className="btn primary block big" onClick={() => { setNotice(null); setStep('camera'); }}>{pages.length ? 'Add another page' : 'Open camera'}</button>
-        <button className="btn block" onClick={() => pickPhotos.current?.click()}>Choose photos</button>
-        {!pages.length && <button className="btn block" onClick={() => pickPdf.current?.click()}>Choose a PDF</button>}
-        {pages.length > 0 && <button className="btn primary block big" onClick={() => setStep('send')}>Next: choose what this is</button>}
-      </div>
       <input ref={pickPhotos} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }} data-testid="pick-photos" />
       <input ref={takePhoto} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }} />
       <input ref={pickPdf} type="file" accept="application/pdf" hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }} data-testid="pick-pdf" />
@@ -219,49 +241,62 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
   }
 
   const sending = progress != null;
+  // The likely ones as buttons above the full list: what is expired, running out or missing.
+  const likely = items.filter((i) => !i.pending && ['expired', 'due30', 'missing'].includes(i.status)).slice(0, 4);
+  const choose = (v: number | '') => { setItemId(v); onItem(v || null); };
   return (
-    <div className="screen">
-      <Header title="Send for approval" back={sending ? undefined : onBack} />
-      <p className="muted small">{pdfFile ? `PDF file: ${pdfFile.name}` : `${pages.length} page${pages.length === 1 ? '' : 's'}`}</p>
-      <label className="field">
-        <span>What is this document?</span>
-        <select value={itemId} onChange={(e) => { const v = e.target.value ? Number(e.target.value) : ''; setItemId(v); onItem(v || null); }} disabled={sending} data-testid="item-select">
-          <option value="">Choose…</option>
-          {grouped.map(([sec, list]) => (
-            <optgroup key={sec} label={sec}>
-              {list.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-        <span className="hint">{items.length ? '' : 'Nothing to send from the phone. Ask the office.'}</span>
-      </label>
+    <div className="screen send">
+      <Header title="Details" back={sending ? undefined : onBack} />
+      <div className="sheaf">
+        {pdfFile ? <Tile i="file" /> : <span className="fan">{pages.slice(0, 3).map((p) => <img key={p.id} src={p.url} alt="" />)}</span>}
+        <span className="grow"><span className="row-title">{pdfFile ? pdfFile.name : `${pages.length} page${pages.length === 1 ? '' : 's'}`}</span><span className="row-sub">{pdfFile ? `PDF, ${pdfFile.size < 1048576 ? `${Math.max(1, Math.round(pdfFile.size / 1024))} KB` : `${(pdfFile.size / 1048576).toFixed(1)} MB`}` : 'Sent as one PDF'}</span></span>
+      </div>
+      {!items.length ? <p className="none">There is nothing for you to send. The office files your items.</p> : (
+        <div className="field">
+          <span id="what">Document</span>
+          {likely.length > 1 && (
+            <div className="chips" role="group" aria-label="Needed from you">
+              {likely.map((i) => <button key={i.itemId} type="button" className="chip" aria-pressed={itemId === i.itemId} disabled={sending} onClick={() => choose(i.itemId)}>{i.name}</button>)}
+            </div>
+          )}
+          <select value={itemId} onChange={(e) => choose(e.target.value ? Number(e.target.value) : '')} disabled={sending} aria-labelledby="what" data-testid="item-select">
+            <option value="">Choose…</option>
+            {grouped.map(([sec, list]) => (
+              <optgroup key={sec} label={sec}>
+                {list.map((i) => <option key={i.itemId} value={i.itemId}>{i.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+      )}
       {item && df && (
         <label className="field">
           <span>{df.label}</span>
           <input type="date" value={date} max={df.field === 'completedOn' ? todayIso() : undefined} onChange={(e) => setDate(e.target.value)} disabled={sending} data-testid="date" />
-          {df.hint && <span className="hint">{df.hint}</span>}
         </label>
       )}
       {item && (date || item.rule === 'evidence') && (
-        <div className="preview" aria-live="polite">
+        <div className={`preview ${preview && !previewErr ? 'in' : ''}`} aria-live="polite">
           {previewErr ? <span className="err-text">{previewErr}</span>
             : !preview ? <span className="muted">Working out the new date…</span>
-            : preview.expiresOn ? <>Once approved, current until <b data-testid="preview-date">{fmt(preview.expiresOn)}</b></>
-            : <span className="muted">{preview.steps?.[0] ?? 'No expiry date for this item.'}</span>}
+            : preview.expiresOn ? <><Icon i="calendar" /><span>Valid to <b data-testid="preview-date">{fmt(preview.expiresOn)}</b> once approved</span></>
+            : <span className="muted">{preview.steps?.[0] ?? 'No expiry date'}</span>}
         </div>
       )}
       <label className="field">
         <span>Note (optional)</span>
-        <textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} disabled={sending} placeholder="Anything they should know" />
+        <textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} disabled={sending} />
       </label>
       {err && <div className="flash err" role="alert">{err}</div>}
-      {sending ? (
-        <div className="progress" role="progressbar" aria-valuenow={Math.round(progress! * 100)} aria-valuemin={0} aria-valuemax={100}>
-          <div style={{ width: `${Math.max(4, progress! * 100)}%` }} /><span>{progress! < 1 ? `Sending… ${Math.round(progress! * 100)}%` : 'Saving at the office…'}</span>
-        </div>
-      ) : (
-        <button className="btn primary block big" onClick={send} disabled={!item}>Send for approval</button>
-      )}
+      <div className="actions">
+        {sending ? (
+          <div className="progress" role="progressbar" aria-label="Sending" aria-valuenow={Math.round(progress! * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <div style={{ width: `${Math.max(4, progress! * 100)}%` }} /><span>{progress! < 1 ? `Sending ${Math.round(progress! * 100)}%` : 'Saving…'}</span>
+          </div>
+        ) : (
+          <button className="btn primary block big" onClick={send} disabled={!item}>Send for approval</button>
+        )}
+      </div>
     </div>
   );
 }

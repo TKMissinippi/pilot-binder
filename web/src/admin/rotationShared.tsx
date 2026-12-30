@@ -1,5 +1,7 @@
-// Rotations: the shapes the server answers with (routes/rotations.ts) and the small helpers the page and the
+// The crew schedule: the shapes the server answers with (routes/rotations.ts) and the small helpers the page and the
 // schedule editor share.
+import type { CSSProperties, ReactNode } from 'react';
+
 export type Kind = 'duty' | 'extends' | 'off' | 'other';
 export type RuleSet = 'medevac' | 'sked';
 export interface Code { code: string; label: string; kind: Kind; color: string | null; rules: RuleSet | null }
@@ -19,7 +21,7 @@ export interface Person { id: number; name: string; pilotId: number | null; pilo
 export interface Data {
   month: string; months: string[]; today: string; first: string; last: string;
   sheet: { title: string | null; groups: { name: string; people: number[] }[]; file: string | null; importedAt: string; importedBy: string | null } | null;
-  settings: Settings; searchReady: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
+  settings: Settings; searchReady: boolean; canOnboard: boolean; people: Person[]; days: { personId: number; day: string; code: string }[];
   rotations: Rotation[]; strays: (Booking & { name: string })[]; pilots: { id: number; name: string }[]; rest: Rest;
   staff: { id: number; name: string; email: string }[]; reminded: { id: number; name: string }[];
   /** The planner's draft of this month: the days that differ from what is published. */
@@ -41,16 +43,30 @@ export const clock = (t: string | null) => { if (!t) return ''; const [h, m] = t
 export const hours = (min: number | null) => (min == null ? '' : `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`);
 export const googleFlights = (from: string, to: string, date: string) => `https://www.google.com/travel/flights?q=${encodeURIComponent(`one way flights from ${from} to ${to} on ${date}`)}`;
 /** Black or white text, whichever reads on the code's colour. */
-export const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#121A24' : '#fff'; };
+export const inkOn = (hex: string | null) => { if (!hex) return 'var(--ink)'; const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140 ? '#14182B' : '#fff'; };
+
+export const daysOf = (d: { first: string; last: string }) => { const out: string[] = []; for (let x = d.first; x <= d.last; x = addDays(x, 1)) out.push(x); return out; };
+export const isWeekend = (d: string) => [0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay());
+export const shortDay = (d: string) => dayText(d).slice(4);
+export const untilText = (today: string, d: string) => { const n = Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000); return n < 0 ? 'Past' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`; };
+
+const blend = (hex: string, onto: string, part: number) => { const c = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16); return `#${[1, 3, 5].map((i) => Math.round(c(hex, i) * part + c(onto, i) * (1 - part)).toString(16).padStart(2, '0')).join('')}`; };
+/** A code on screen: the office's colour, softened behind dark text, with the full colour as an edge. The printed sheet
+ *  keeps the spreadsheet's own colours. */
+export function codeStyle(hex: string | null): CSSProperties {
+  const c = hex ?? '#EFF0F6'; const n = parseInt(c.slice(1), 16);
+  const light = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+  return { background: blend(c, '#FFFFFF', 0.42), color: '#14182B', '--edge': light > 190 ? blend(c, '#14182B', 0.8) : c } as CSSProperties;
+}
 
 export const RULE: Record<RuleSet, { name: string; ref: string }> = { medevac: { name: 'Medevac', ref: 'CARs 700.119' }, sked: { name: 'Sked / charter', ref: 'CARs 700.29' } };
 /** The codes in the order of the key: rotations by their rules, then what joins a rotation, days off, the rest. */
 export function codeGroups(codes: Code[]): { title: string; codes: Code[] }[] {
   const all = codes.filter((c) => c.code);
   return [
-    { title: 'Medevac rotations', codes: all.filter((c) => c.kind === 'duty' && c.rules !== 'sked') },
-    { title: 'Sked and charter rotations', codes: all.filter((c) => c.kind === 'duty' && c.rules === 'sked') },
-    { title: 'Standby, extra days, training', codes: all.filter((c) => c.kind === 'extends') },
+    { title: 'Medevac', codes: all.filter((c) => c.kind === 'duty' && c.rules !== 'sked') },
+    { title: 'Sked and charter', codes: all.filter((c) => c.kind === 'duty' && c.rules === 'sked') },
+    { title: 'Standby and training', codes: all.filter((c) => c.kind === 'extends') },
     { title: 'Days off', codes: all.filter((c) => c.kind === 'off') },
     { title: 'Other work', codes: all.filter((c) => c.kind === 'other') },
   ].filter((g) => g.codes.length);
@@ -63,11 +79,11 @@ export function Tags({ tags }: { tags?: string[] }) {
 }
 
 export const BADGE: Record<State, { text: string; cls: string }> = {
-  missing: { text: 'Needs booking', cls: 'b-missing' },
+  missing: { text: 'To book', cls: 'b-missing' },
   late: { text: 'Check', cls: 'b-due30' },
   booked: { text: 'Booked', cls: 'b-current' },
   not_needed: { text: 'Not needed', cls: 'b-na' },
-  unknown: { text: 'Other month', cls: 'b-na' },
+  unknown: { text: 'Next import', cls: 'b-na' },
   not_ours: { text: 'Not ours', cls: 'b-na' },
 };
 
@@ -82,4 +98,32 @@ export function tasksOf(rotations: Rotation[], first: string, last: string): Tas
     }
   }
   return out.sort((a, b) => a.c.needBy.localeCompare(b.c.needBy) || a.r.name.localeCompare(b.r.name));
+}
+
+/** The codes of a rotation, without the standby and extra days joined on to it. */
+export function CodeChips({ codes, all }: { codes: string[]; all: Code[] }) {
+  const main = codes.filter((c) => all.find((x) => x.code === c)?.kind !== 'extends');
+  return <span className="rot-codes">{(main.length ? main : codes).map((c) => <span key={c} className="rot-code" style={codeStyle(all.find((x) => x.code === c)?.color ?? null)}>{c}</span>)}</span>;
+}
+
+/** A flight: nose down for in, up for home, in the colour of where it stands. */
+export function Plane({ kind, state }: { kind: 'in' | 'home'; state: State }) {
+  return (
+    <span className={`cs-plane ${state}`} aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style={{ transform: `rotate(${kind === 'in' ? 125 : 50}deg)` }}><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
+    </span>
+  );
+}
+
+/** Opens the month on today, when it is wider than the screen (iPad, phone). Only the schedule itself scrolls. */
+export function showToday(wrap: HTMLElement | null) {
+  const th = wrap?.querySelector<HTMLElement>('thead th.today'); const names = wrap?.querySelector<HTMLElement>('thead .rot-name');
+  if (!wrap || !th || !names) return;
+  const room = wrap.clientWidth - names.offsetWidth;
+  wrap.scrollLeft = th.offsetLeft - names.offsetWidth - (room - th.offsetWidth) / 2;
+}
+
+/** The days across the top, shared with the planner. */
+export function GridHead({ data, days, children }: { data: Data; days: string[]; children?: ReactNode }) {
+  return <thead><tr><th className="rot-name" />{days.map((x) => <th key={x} className={[isWeekend(x) ? 'we' : '', x === data.today ? 'today' : ''].filter(Boolean).join(' ') || undefined}><span>{DOW[new Date(`${x}T12:00:00Z`).getUTCDay()][0]}</span><b>{Number(x.slice(8))}</b></th>)}{children}</tr></thead>;
 }

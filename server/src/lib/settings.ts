@@ -26,6 +26,8 @@ export const SettingsSchema = z.object({
   backupKeepDays: z.number().int().min(7).max(3650).default(35),
   backupEveryHours: z.number().int().min(0).max(12).default(1),   // database snapshots between nightly backups; 0 = nightly only
   backupKeepMonths: z.number().int().min(0).max(240).default(36), // one snapshot per month kept this long (TC records: 3 years)
+  // The company's staff portal on the website: PTR links to it. Empty until it is online. Web addresses only.
+  staffPortalUrl: z.string().trim().max(300).refine((v) => v === '' || /^https:\/\/[^\s/]+\.[^\s/]+(\/\S*)?$/i.test(v), 'Write the whole address, starting with https://.').default(''),
   retentionNote: z.string().default(''),
   // Notices about the approval queue (lib/approvalNotices.ts) always show in the app; these add an email.
   emailApproversQueue: z.boolean().default(true),   // approvers: something new is waiting for them

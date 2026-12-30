@@ -150,21 +150,21 @@ export async function preview(d: AeroDeps, c: ConnectionRow, run: Run = runner(d
         if (!p.email) { notes.push({ ...base, text: 'No e-mail in PTR, so no AeroStudies account can be made. Add one on their profile.' }); continue; }
         if ((loginCount.get(p.email.toLowerCase()) ?? 0) > 1) { notes.push({ ...base, text: `Shares ${p.email} with another pilot, so no account is made. Give each pilot their own e-mail.` }); continue; }
         if (!names) { notes.push({ ...base, text: 'PTR has one name for them. AeroStudies needs a first and a last name.' }); continue; }
-        changes.push({ id: `create:${p.id}`, kind: 'create', ...base, what: 'Create their AeroStudies account', to: `${p.name}, ${p.email}`, ticked: true,
-          why: 'If AeroStudies already has someone with this e-mail, that account is linked instead.', p: { email: p.email, ...names } });
+        changes.push({ id: `create:${p.id}`, kind: 'create', ...base, what: 'Create account', to: `${p.name}, ${p.email}`, ticked: true,
+          why: 'Links the account if this e-mail already has one.', p: { email: p.email, ...names } });
         continue;
       }
-      if (a.suspendedHere) changes.push({ id: `unsuspend:${p.id}`, kind: 'unsuspend', ...base, what: 'Take the suspension off their AeroStudies account', why: 'Reinstated in PTR. PTR suspended it when they were offboarded.', ticked: true, p: { lmsUserId: a.id } });
+      if (a.suspendedHere) changes.push({ id: `unsuspend:${p.id}`, kind: 'unsuspend', ...base, what: 'Lift suspension', why: 'Reinstated in PTR.', ticked: true, p: { lmsUserId: a.id } });
       if (p.login && a.email && a.email.toLowerCase() !== p.login.toLowerCase()) {
         const taken = db.prepare('SELECT 1 FROM lms_people WHERE connection_id = ? AND email = ? AND lms_user_id <> ?').get(c.id, p.login, a.id);
         if (taken) notes.push({ ...base, text: `Signs in to PTR with ${p.login}, but someone else in AeroStudies already uses it.` });
-        else changes.push({ id: `email:${p.id}`, kind: 'email', ...base, what: 'Change the e-mail on their AeroStudies account', from: a.email, to: p.login, ticked: false,
-          why: 'They sign in to AeroStudies with it, so it changes how they sign in there.', p: { lmsUserId: a.id, email: p.login } });
+        else changes.push({ id: `email:${p.id}`, kind: 'email', ...base, what: 'Change e-mail', from: a.email, to: p.login, ticked: false,
+          why: 'Changes how they sign in to AeroStudies.', p: { lmsUserId: a.id, email: p.login } });
       }
       const names = splitName(p.name);
-      if (a.name && names && norm(a.name) !== norm(p.name)) changes.push({ id: `name:${p.id}`, kind: 'name', ...base, what: 'Change the name on their AeroStudies account', from: a.name, to: p.name, ticked: false, p: { lmsUserId: a.id, ...names } });
+      if (a.name && names && norm(a.name) !== norm(p.name)) changes.push({ id: `name:${p.id}`, kind: 'name', ...base, what: 'Change name', from: a.name, to: p.name, ticked: false, p: { lmsUserId: a.id, ...names } });
     } else if (a && !a.suspendedHere) {
-      changes.push({ id: `suspend:${p.id}`, kind: 'suspend', ...base, what: 'Suspend their AeroStudies account', from: a.email ?? a.name, why: 'Offboarded in PTR. Suspended, not archived or deleted: it can be undone, and their training history stays.', ticked: true, p: { lmsUserId: a.id } });
+      changes.push({ id: `suspend:${p.id}`, kind: 'suspend', ...base, what: 'Suspend account', from: a.email ?? a.name, why: 'Offboarded in PTR. Can be undone, and their history stays.', ticked: true, p: { lmsUserId: a.id } });
     }
   }
 
@@ -198,12 +198,12 @@ export async function preview(d: AeroDeps, c: ConnectionRow, run: Run = runner(d
         const p0 = { lmsUserId: a.id, documentId: i.documentId! };
         if (!ours && !theirs) continue;
         if (ours && !theirs) {
-          changes.push({ id: `doc_add:${p.id}:${i.id}`, kind: 'doc_add', ...base, what: `Put their ${i.name} on AeroStudies`, to: dates(ours.completed_on, ours.expires_on), ticked: true, p: { ...p0, issued: ours.completed_on, expires: ours.expires_on, recordId: ours.id } });
+          changes.push({ id: `doc_add:${p.id}:${i.id}`, kind: 'doc_add', ...base, what: `Add ${i.name}`, to: dates(ours.completed_on, ours.expires_on), ticked: true, p: { ...p0, issued: ours.completed_on, expires: ours.expires_on, recordId: ours.id } });
           continue;
         }
         if (ours && theirs && (ours.completed_on ?? null) === theirs.issued && (ours.expires_on ?? null) === theirs.expires) continue;
         if (!theirs!.issued && !theirs!.expires) {
-          if (ours) changes.push({ id: `doc_update:${p.id}:${i.id}`, kind: 'doc_update', ...base, what: `Put the dates of their ${i.name} on AeroStudies`, from: 'no dates', to: dates(ours.completed_on, ours.expires_on), ticked: true, p: { ...p0, assignmentId: theirs!.assignmentId, issued: ours.completed_on, expires: ours.expires_on, recordId: ours.id } });
+          if (ours) changes.push({ id: `doc_update:${p.id}:${i.id}`, kind: 'doc_update', ...base, what: `Add dates to ${i.name}`, from: 'no dates', to: dates(ours.completed_on, ours.expires_on), ticked: true, p: { ...p0, assignmentId: theirs!.assignmentId, issued: ours.completed_on, expires: ours.expires_on, recordId: ours.id } });
           continue;
         }
         // Newer in AeroStudies: a later issue date than the binder's, or the binder has none.
@@ -219,14 +219,14 @@ export async function preview(d: AeroDeps, c: ConnectionRow, run: Run = runner(d
             continue;
           }
           if (expiry !== theirs!.expires) why = ` PTR works the expiry out by its own rule: ${expiry ? fmt(expiry) : 'none'}.`;
-          changes.push({ id: `doc_in:${p.id}:${i.id}`, kind: 'doc_in', ...base, what: `Newer ${i.name} in AeroStudies: put it in PTR's approval queue`, from: ours ? `PTR: ${dates(ours.completed_on, ours.expires_on)}` : 'Not in PTR', to: `AeroStudies: ${dates(theirs!.issued, theirs!.expires)}`, ticked: true,
-            why: `Nothing in the binder changes until someone approves it. It has no file: AeroStudies' API does not send one.${why}`, p: { ...p0, assignmentId: theirs!.assignmentId, issued: theirs!.issued, expires: theirs!.expires } });
+          changes.push({ id: `doc_in:${p.id}:${i.id}`, kind: 'doc_in', ...base, what: `Send newer ${i.name} to Approvals`, from: ours ? `PTR: ${dates(ours.completed_on, ours.expires_on)}` : 'Not in PTR', to: `AeroStudies: ${dates(theirs!.issued, theirs!.expires)}`, ticked: true,
+            why: `Dates only, no file.${why}`, p: { ...p0, assignmentId: theirs!.assignmentId, issued: theirs!.issued, expires: theirs!.expires } });
           continue;
         }
         // The binder wins: its dates are put on AeroStudies' document (also when an approver sent AeroStudies' back).
         if (!ours) continue;
-        changes.push({ id: `doc_update:${p.id}:${i.id}`, kind: 'doc_update', ...base, what: `Correct their ${i.name} in AeroStudies to match PTR`, from: dates(theirs!.issued, theirs!.expires), to: dates(ours.completed_on, ours.expires_on), ticked: true,
-          why: before ? 'AeroStudies\' dates were sent back in the approval queue, so PTR\'s stand.' : 'PTR\'s approved record wins.', p: { ...p0, assignmentId: theirs!.assignmentId, issued: ours.completed_on, expires: ours.expires_on, recordId: ours.id } });
+        changes.push({ id: `doc_update:${p.id}:${i.id}`, kind: 'doc_update', ...base, what: `Correct ${i.name} dates`, from: dates(theirs!.issued, theirs!.expires), to: dates(ours.completed_on, ours.expires_on), ticked: true,
+          why: before ? 'AeroStudies\' dates were sent back in Approvals.' : undefined, p: { ...p0, assignmentId: theirs!.assignmentId, issued: ours.completed_on, expires: ours.expires_on, recordId: ours.id } });
       }
     }
   }
@@ -265,7 +265,7 @@ async function applyNow(d: AeroDeps, c: ConnectionRow, ids: string[] | 'ticked',
     const doc = docs.find((k) => k.active && k.documentId === x.p.documentId && k.issued === (x.p.issued ?? null) && k.expires === (x.p.expires ?? null)) ?? null;
     if (!doc) {
       const there = docs.filter((k) => k.documentId === x.p.documentId).map((k) => dates(k.issued, k.expires));
-      throw new AeroError(`AeroStudies said yes, but does not show those dates (it shows: ${there.join('; ') || 'no such document'}). Look at Technical details on the Connection section.`, 400, false, true);
+      throw new AeroError(`AeroStudies said yes, but does not show those dates (it shows: ${there.join('; ') || 'no such document'}). See Technical details under Settings.`, 400, false, true);
     }
     return doc.assignmentId;
   };
