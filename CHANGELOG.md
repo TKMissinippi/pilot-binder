@@ -4,6 +4,16 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Online courses and AeroStudies training: every screen used on computer, iPad and phone, and what was wrong fixed (29 December).**
+  - **A certificate an approver refused no longer says "In binder".** It says *Not approved*. On the Certificates page, one still in the approval queue says *Waiting for approval*, with a button to Approvals.
+  - **To do:** a finished course whose training the pilot does not need led to an empty course list. It now has its own line, says why, and opens the pilot's binder.
+  - **Deadlines and reminders:** a deadline in the past, or a number of days that can't be right, is pointed out beside the box before saving. Before, a mistyped year made the course years late, mistyped reminder days turned the reminders off, and others gave a technical error.
+  - **When AeroStudies refuses one pilot,** the pilots just assigned can no longer be ticked again.
+  - **Withdrawn:** when AeroStudies did not take the course away itself, the list says to check it there.
+  - **After approving in AeroStudies,** the page waits for the first check instead of still showing the last failed one.
+  - "Filing the waiting certificates" is said only when there are some. Messages go away when you change page, and an error far down a list comes into view.
+  - Certificate notes no longer squeeze into a narrow column. On a phone the dates on *Finished* line up, and small buttons are easier to press.
+
 - **Training calendar, tested screen by screen (28 December).** Fixed:
   - On a computer, the quick booking box now opens ready to type in. Before, what was typed went nowhere until the field was clicked.
   - Weeks in another year read "Jan 4 – 10, 2027", not "Jan 4, 2027 – 10".
