@@ -1,15 +1,21 @@
 // The whole schema. Each migration runs once, in order, inside a transaction.
-/** The jobs of migration 34 (less Flight Operations, removed by 40), for a beta reset (which wipes them). Not run on an upgrade: a job an admin deleted
- *  stays deleted. */
+/** The jobs and department a beta reset puts back (it wipes them). Flight operations only, for now (Taiyo, 18 Dec 2026):
+ *  pilots (with their aircraft, which are tags of their own), ramp attendants, flight followers and flight ops staff,
+ *  all in Flight Operations. Not run on an upgrade: a job an admin deleted stays deleted. */
 export const FIRST_JOBS = `
   INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
-    ('Pilot','independent','Job','#0e7490'), ('Medic','independent','Job','#0e7490'),
-    ('Ramp Attendant','independent','Job','#0e7490'), ('Flight Follower','independent','Job','#0e7490'), ('Mechanic','independent','Job','#0e7490');
+    ('Pilot','independent','Job','#0e7490'), ('Ramp Attendant','independent','Job','#0e7490'),
+    ('Flight Follower','independent','Job','#0e7490'), ('Flight Ops Staff','independent','Job','#0e7490');
 `;
-/** The starting departments and the jobs added with them (migration 39, and a beta reset, which wipes them). A department is made of
- *  jobs; a person's departments come from the jobs they hold. Never overwrites: a job or department already there,
- *  or a job already placed in a department, is left as it is. */
 export const STAFF_SEED = `
+  INSERT OR IGNORE INTO departments (name, sort) VALUES ('Flight Operations', 1);
+  INSERT OR IGNORE INTO department_jobs (job_id, department_id)
+    SELECT t.id, d.id FROM tags t JOIN departments d ON d.name = 'Flight Operations'
+    WHERE t.kind = 'independent' AND t.category = 'Job' AND t.name IN ('Pilot','Ramp Attendant','Flight Follower','Flight Ops Staff');
+`;
+/** Migration 39 as it ran: the first departments and the jobs added with them. Kept as it was, so a binder upgraded
+ *  from before 39 goes through the same steps as every other; migration 42 then trims them to flight operations. */
+const STAFF_SEED_39 = `
   INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES
     ('CSR','independent','Job','#0e7490'), ('Training Records','independent','Job','#0e7490'), ('Technical Records','independent','Job','#0e7490'),
     ('Stores','independent','Job','#0e7490'), ('HR','independent','Job','#0e7490'), ('Finance','independent','Job','#0e7490'),
@@ -23,6 +29,10 @@ export const STAFF_SEED = `
       WHEN t.name IN ('HR','Finance','Safety','Quality Assurance','Management') THEN 'Administration' END
     WHERE t.kind = 'independent' AND t.category = 'Job';
 `;
+
+/** The jobs migration 42 takes out: everything outside flight operations. */
+export const NON_FLIGHT_OPS_JOBS = ['Medic', 'Mechanic', 'CSR', 'Training Records', 'Technical Records', 'Stores', 'HR', 'Finance', 'Safety', 'Quality Assurance', 'Management'];
+const inList = (names: string[]) => names.map((n) => `'${n}'`).join(',');
 
 /** Combined jobs (Taiyo, 18 Dec 2026): a pilot who also works the ramp or flight follows holds both jobs, and also
  *  gets the combined tag, which can carry anything only such a person needs. Never overwrites. */
@@ -772,7 +782,7 @@ export const MIGRATIONS: string[] = [
     department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE
   );
   CREATE INDEX department_jobs_department ON department_jobs(department_id);
-  ` + STAFF_SEED,
+  ` + STAFF_SEED_39,
   // 40: one Citation (Taiyo, 18 Dec 2026). The C550 Garmin and C550 Proline aircraft had the same requirements, so they
   // become one C550 aircraft (C550 Captain, C550 F/O), and the avionics become add-on tags, Garmin and Pro Line
   // (category Avionics), for anything only one of them needs. Done before seedTags runs, so the new names are not
@@ -838,5 +848,28 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE users ADD COLUMN tour_seen_at TEXT;
   UPDATE users SET tour_seen_at = last_login_at WHERE last_login_at IS NOT NULL;
+  `,
+  // 42: flight operations only, for now (Taiyo, 18 Dec 2026). PTR tracks pilots (and their aircraft), ramp attendants,
+  // flight followers and the new Flight Ops Staff job; the other jobs and the Medical, Maintenance and Administration
+  // departments go. As in 40, a job goes only when nothing uses it (nobody holds it, no item, combined tag, reminder
+  // or document is aimed at it), and a department only when it has no jobs left and no document is for it. Anything
+  // in use is kept, for an admin to sort out. What Flight Ops Staff needs is set by lib/catalogUpdates.ts.
+  `
+  INSERT OR IGNORE INTO tags (name, kind, category, color) VALUES ('Flight Ops Staff','independent','Job','#0e7490');
+  INSERT OR IGNORE INTO departments (name, sort) VALUES ('Flight Operations', 1);
+  INSERT OR IGNORE INTO department_jobs (job_id, department_id)
+    SELECT t.id, d.id FROM tags t JOIN departments d ON d.name = 'Flight Operations'
+    WHERE t.name = 'Flight Ops Staff' AND t.kind = 'independent' AND t.category = 'Job';
+  CREATE TEMP TABLE gone_jobs AS SELECT id FROM tags t WHERE t.kind = 'independent' AND t.category = 'Job' AND t.name IN (${inList(NON_FLIGHT_OPS_JOBS)})
+    AND NOT EXISTS (SELECT 1 FROM pilot_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM item_any_tags x WHERE x.tag_id = t.id)
+    AND NOT EXISTS (SELECT 1 FROM item_all_tags x WHERE x.tag_id = t.id) AND NOT EXISTS (SELECT 1 FROM tag_components x WHERE x.tag_id = t.id OR x.component_id = t.id)
+    AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.scope_type = 'tag' AND r.scope_value IN (t.name, CAST(t.id AS TEXT)))
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.tags') j WHERE json_valid(d.audience) AND j.value = t.id);
+  DELETE FROM department_jobs WHERE job_id IN (SELECT id FROM gone_jobs);
+  DELETE FROM tags WHERE id IN (SELECT id FROM gone_jobs);
+  DROP TABLE gone_jobs;
+  DELETE FROM departments WHERE name IN ('Medical', 'Maintenance', 'Administration')
+    AND NOT EXISTS (SELECT 1 FROM department_jobs j WHERE j.department_id = departments.id)
+    AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.departments') j WHERE json_valid(d.audience) AND j.value = departments.id);
   `,
 ];

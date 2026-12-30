@@ -28,7 +28,7 @@ const S = { ...H, cookie: `${gate}; ${session}` };
 r = await fetch(`${base}/api/pilots`, { headers: S });
 const pilots = r.ok ? await r.json() : null;
 const list = Array.isArray(pilots) ? pilots : pilots?.pilots ?? [];
-check(list.length === 13, `thirteen demo staff: nine pilots and four Flight Operations staff (got ${list.length})`);
+check(list.length === 14, `fourteen demo staff: nine pilots and five Flight Operations staff (got ${list.length})`);
 r = await fetch(`${base}/api/approvals`, { headers: S });
 const approvals = r.ok ? await r.json() : null;
 const queue = Array.isArray(approvals) ? approvals : approvals?.records ?? approvals?.items ?? [];

@@ -98,7 +98,8 @@ const TPM: Record<string, [Rule, string]> = {
   'RNP-C, RNAV, UNS-1K & GTN650': R(12, 'Chief Pilot decision: all pilots, 12 months'),
 };
 
-const fleetsOf = (any: string[]) => [...new Set(any.map((t) => t.split(' ')[0]))].sort();
+// Positions only: a job such as Flight Ops Staff can need an item too (Taiyo, 18 Dec 2026), and is not a fleet.
+const fleetsOf = (any: string[]) => [...new Set(any.filter((t) => / (Captain|F\/O)$/.test(t)).map((t) => t.split(' ')[0]))].sort();
 
 describe('catalog matches the Training Programs Manual', () => {
   const byName = new Map(catalog.map((c) => [c.name, c]));

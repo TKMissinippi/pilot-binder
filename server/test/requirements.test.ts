@@ -99,11 +99,11 @@ describe('what each tag requires', () => {
     // Only the demo's ramp attendant who is not a pilot picks it up; the one who also flies had it already.
     expect(rv.items[0].pilots).toEqual([{ pilotId: expect.any(Number), name: 'Pat Linklater', change: 'added', outcome: 'not_done' }]);
     expect((await a.put('/api/tags/requirements', { changes, expect: rv.expect, scope: 'Ramp Attendant' })).status).toBe(200);
-    // A ramp attendant with no position picks it up; every pilot keeps it; the flight follower who doesn't fly never had it.
+    // A ramp attendant with no position picks it up; every pilot keeps it; the flight follower and the flight ops staff member, who don't fly, never had it.
     const pid = pilots[0].id;
     await a.put(`/api/pilots/${pid}/tags`, { tagIds: [ra] });
     expect(requiredItemIds(t.db, pid).has(lic.id)).toBe(true);
-    for (const p of pilots.slice(1)) expect(requiredItemIds(t.db, p.id).has(lic.id), p.name).toBe(p.name !== 'Robin Bear');
+    for (const p of pilots.slice(1)) expect(requiredItemIds(t.db, p.id).has(lic.id), p.name).toBe(!['Robin Bear', 'Kerry Spence'].includes(p.name));
     // An item nobody needed yet reads "Anyone with Ramp Attendant".
     const nobody = (await view()).items.find((i) => !i.any.length && !i.all.length);
     if (nobody) {
