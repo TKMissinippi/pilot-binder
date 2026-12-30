@@ -15,6 +15,8 @@ export interface BinderItem {
   na: null | { reason: string; at: string; byName: string | null };
   record: null | { id: number; completedOn: string | null; expiresOn: string | null; version: number; documentId: number | null; explanation: string | null; viaAlternate?: string; paper?: boolean; lms?: string };
   pending: number; status: Status; daysLeft: number | null;
+  /** Keeps them from flying today: essential, and expired, not done, or a first record still waiting for approval. */
+  blocks: boolean;
   /** For an item no longer required: since when, and why ("Tags changed: BE20 Captain to C550 F/O"). */
   archivedAt?: string | null; archivedReason?: string | null;
   /** A new item not done yet, required from this date ("New from"): due by it, not missing until then. */
@@ -146,7 +148,12 @@ export function bindersFor(db: DB, pilotIds: number[], onDate = today(), cat: Bi
         : r.na_reason ? 'na'
         : !rec ? (pend ? 'pending' : r.rule === 'confirm' ? 'confirm' : newDue ? dueStatus(daysBetween(onDate, r.required_from)) : 'missing')
         : statusFor(rec.expires_on, onDate, r.rule);
+      // The one rule for Ready, used by the binders list, a person's binder and Crew currency. A first record counts only
+      // once it is approved (Taiyo, 30 December). Before a "New from" date, or an item only to confirm, nothing blocks.
+      const firstWaiting = status === 'pending' && !newDue && r.rule !== 'confirm';
+      const blocks = r.assignment === 'active' && !!r.essential && (status === 'expired' || status === 'missing' || firstWaiting);
       return {
+        blocks,
         itemId: r.item_id, name: r.name, sectionNum: r.num, sectionName: r.section_name, rule: r.rule, months: r.months, strict: !!r.strict,
         essential: !!r.essential, personal: !!r.personal, assignment: r.assignment, why: why(r.item_id), pending: pend, status,
         by: r.supplied_by ?? (cat.office.has(r.item_id) ? 'office' : defaultSuppliedBy({ personal: r.personal, rule: r.rule, sectionNum: r.num })),
@@ -185,7 +192,7 @@ export function overallStatus(items: BinderItem[]): Status {
   return WORST.find((w) => active.some((i) => i.status === w)) ?? 'current';
 }
 
-/** Crew currency: a pilot is legal on a fleet today when they hold a position (combined tag) for it and no essential item is expired or missing. */
+/** Crew currency: a pilot is legal on a fleet today when they hold a position (combined tag) for it and no item blocks them (BinderItem.blocks). */
 // sees: for a training captain, the items they may see. Hidden items (medicals, passports, other fleets)
 // still count toward legality, but their names and dates are not shown.
 export function currency(db: DB, onDate = today(), sees?: (itemId: number) => boolean) {
@@ -197,7 +204,7 @@ export function currency(db: DB, onDate = today(), sees?: (itemId: number) => bo
   return pilots.map((p) => {
     const items = binders.get(p.id)!;
     const late = readingLate.get(p.id) ?? [];
-    const blockers = [...items.filter((i) => i.assignment === 'active' && i.essential && (i.status === 'expired' || i.status === 'missing')).map((i) => ({ itemId: i.itemId as number | null, name: i.name, status: i.status as string })),
+    const blockers = [...items.filter((i) => i.blocks).map((i) => ({ itemId: i.itemId as number | null, name: i.name, status: i.status as string })),
       ...late.map((r) => ({ itemId: null, name: `Required reading: ${r.title}`, status: 'overdue' }))];
     const positions = positionsOf(g, pilotEffectiveTags(db, p.id, g)).map((t) => ({ name: t.name, fleet: t.fleet ?? fleetOfCombined(g, t.id) ?? '' }));
     const nextLapse = items.filter((i) => i.assignment === 'active' && i.essential && (!sees || sees(i.itemId)) && i.record?.expiresOn && i.daysLeft != null && i.daysLeft > 0)

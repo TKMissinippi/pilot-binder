@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **A pilot is Ready only once their records are approved (Taiyo, 30 December).** Sending in a first record for an essential item used to turn them to Ready straight away. Now they stay Can't fly, with "waiting for approval" beside the item, until someone approves it. The binders list, a person's binder, Crew currency and the dashboard count all follow it. A renewal sent before the old record runs out changes nothing, and neither does a new item before its "New from" date.
+
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
   - **Binder:** a new tab with every item, section by section, with a search and filters. The numbers on Status open it on just those items.

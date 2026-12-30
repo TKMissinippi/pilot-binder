@@ -7,7 +7,7 @@ import './reports.css';
 
 interface Row { pilotId: number; name: string; positions: string[]; fleets: { fleet: string; legal: boolean }[]; blockers: { item: string; status: string }[]; nextLapse: { item: string; on: string; daysLeft: number } | null }
 type Show = '' | 'notready' | 'ready';
-const WHY: Record<string, string> = { missing: 'Not done', expired: 'Expired', overdue: 'Overdue', hidden: 'Ask the Chief Pilot' };
+const WHY: Record<string, string> = { missing: 'Not done', pending: 'Waiting for approval', expired: 'Expired', overdue: 'Overdue', hidden: 'Ask the Chief Pilot' };
 const isReady = (r: Row) => r.blockers.length === 0;
 
 /** Who is legal to fly which fleet today. Read-only, for crew scheduling. Those who can't fly come first, with why. */
@@ -37,7 +37,7 @@ export function Currency() {
       </div>
       <section className="card rp-results">
         <table className="list rp-crew">
-          <thead><tr><th>Pilot</th><th>Today</th><th>Missing or expired</th><th>Next to expire</th></tr></thead>
+          <thead><tr><th>Pilot</th><th>Today</th><th>Why not</th><th>Next to expire</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.pilotId} className="click" onClick={() => navigate(`/pilots/${r.pilotId}`)}>
               <td><button type="button" className="rp-name" onClick={(e) => { e.stopPropagation(); navigate(`/pilots/${r.pilotId}`); }}>{r.name}</button><div className="small muted">{r.positions.join(', ') || 'No position'}</div></td>
