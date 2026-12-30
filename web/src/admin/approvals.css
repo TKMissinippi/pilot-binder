@@ -5,8 +5,8 @@
 .ap .btn.ap-red { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
 .ap .btn.ap-red:not(:disabled):hover { background: #9A1C12; border-color: #9A1C12; }
 .ap-toast { position: fixed; z-index: 30; left: 0; right: 0; bottom: 92px; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
-.ap-toast .flash { pointer-events: auto; max-width: 640px; background: var(--nav); color: #fff; box-shadow: 0 8px 28px rgba(16, 16, 72, .28); }
-.ap-toast .flash .btn.link { color: #C9D0F7; flex: none; }
+.ap-toast .flash { pointer-events: auto; max-width: 640px; } .ap-toast .flash.ok, .ap-toast .flash.err { background: var(--nav); color: #fff; box-shadow: 0 8px 28px rgba(16, 16, 72, .28); }
+.ap-toast .flash .btn.link { color: #C9D0F7; flex: none; } .ap-toast .flash.err { background: var(--bad); } .ap-toast .flash.err .btn.link { color: #fff; }
 .ap .card.ap-none { display: flex; align-items: center; gap: 10px; color: var(--muted); } .ap-none .ap-ico { color: var(--ok); width: 20px; height: 20px; }
 
 /* Changes to personal details: one line each, what it was and what it becomes. */
@@ -88,6 +88,7 @@
 @media (max-width: 700px) {
   .ap-desk { grid-template-columns: minmax(0, 1fr); }
   .ap .card.ap-list { position: static; max-height: none; }
+  .ap .card.ap-review { overflow: visible; } /* a card that scrolls sideways would keep the buttons from staying on the screen */
   .ap[data-open=false] .ap-review { display: none; }
   .ap[data-open=true] > :not(.ap-desk, .ap-toast, .flash), .ap[data-open=true] .ap-list { display: none; }
   .ap-backto { display: block; }
@@ -140,6 +141,8 @@
   .bs .bs-table, .bs .bs-table tbody { display: block; } .bs .bs-table thead { display: none; }
   .bs .bs-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--soft); } .bs .bs-table tr:first-child { border-top: 0; } .bs .bs-table td { display: block; padding: 0; border: 0; grid-column: 1; } .bs .bs-table td.bs-go { grid-column: 2; grid-row: 1 / span 3; align-self: center; } .bs .bs-table td .tiny { display: inline; } .bs .bs-table .bs-file .tiny { display: block; }
 }
+
+@media (max-width: 700px) { .bs .bs-table td:not(.bs-file) .tiny::before { content: ' · '; } }
 
 /* Back-scan: page thumbnails grouped by document */
 .thumbs { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -213,6 +216,7 @@ fieldset.sides legend { margin-bottom: 4px; }
 @media (max-width: 640px) { .bsplit-start { flex-wrap: wrap; } .bsplit-start-text { flex-basis: calc(100% - 44px); } .bsplit-start .btn { margin-left: 40px; } }
 @media (max-width: 900px) { .bsplit-bar { margin: 0 -16px -48px; padding: 10px 16px; } .bsplit-bar .btn.primary { flex: 1 1 100%; order: -1; } .bsplit-keys { display: none; } }
 @media (hover: none) { .bsplit-keys { display: none; } }
+@media (max-width: 640px) { .bsplit-bar { margin: 0 -10px -48px; padding: 10px; } }
 .thumbs .thumb .bsplit-paper img { width: 100%; height: 100%; border: 0; border-radius: 0; }
 .thumb .bsplit-paper { border-radius: 4px; transition: box-shadow .2s; } .thumb-open:hover .bsplit-paper { box-shadow: 0 0 0 2px var(--accent), 0 6px 18px rgba(16, 16, 72, .16); }
 .bs-part .thumb { max-width: 100%; }

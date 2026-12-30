@@ -1,6 +1,6 @@
 // A training report from Skyline made into PTR's own expiry report (PDF). The server keeps nothing from the file.
 import { useState, type DragEvent } from 'react';
-import { Modal } from '../ui';
+import { Window } from './reportPick';
 
 const TYPES = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -39,7 +39,7 @@ export function SkylineReport({ days: pageDays, practical: pagePractical }: { da
     <>
       <button type="button" className="btn" onClick={start} data-testid="from-export">Convert Skyline report</button>
       {open && (
-        <Modal title="Convert a Skyline report" onClose={() => setOpen(false)}>
+        <Window title="Convert a Skyline report" onClose={() => setOpen(false)}>
           <label className={`rp-drop ${over ? 'over' : ''} ${file ? 'has' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
             <input type="file" className="sr" accept={TYPES} disabled={busy} aria-label="Skyline file" onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />
             <b>{file ? file.name : 'Choose a file'}</b>
@@ -47,14 +47,14 @@ export function SkylineReport({ days: pageDays, practical: pagePractical }: { da
           </label>
           <div className="rp-set"><span>Period</span><Seg label="Period" value={days} options={[[30, '30 days'], [60, '60 days'], [90, '90 days']]} onChange={setDays} /></div>
           <div className="rp-set"><span>Training</span><Seg label="Training" value={practical} options={[[false, 'All'], [true, 'Practical only']]} onChange={setPractical} /></div>
-          <label className="check"><input type="checkbox" checked={expired} onChange={(e) => setExpired(e.target.checked)} /> Include expired</label>
+          <label className="check rp-check"><input type="checkbox" checked={expired} onChange={(e) => setExpired(e.target.checked)} /> Include expired</label>
           {error && <div className="flash err" role="alert">{error}</div>}
           {saved && <div className="flash ok" role="status">Downloaded {saved}</div>}
           <div className="row between rp-foot">
             <span className="small muted">The file is not saved in PTR.</span>
             <button type="button" className="btn primary" disabled={!file || busy} onClick={make}>{busy ? 'Making PDF…' : 'Download PDF'}</button>
           </div>
-        </Modal>
+        </Window>
       )}
     </>
   );

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
 import { fmt, fmtShort, fmtTime, HowWorkedOut, Loading, useAction, useLoad } from '../ui';
@@ -35,9 +35,18 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   // The office boxes typed in, for the record they were typed for (like the note).
   const [office, setOffice] = useState<{ id: number; data: Record<string, unknown>; tried?: boolean; focus?: { key: string; n: number } } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const detail = useRef<HTMLElement>(null);
   const backBox = useRef<HTMLDivElement>(null);
+  // Where the list was scrolled to when a record was opened on a phone: closing the record goes back there.
+  const listAt = useRef(0);
+  // The phone's own back button closes the record first, instead of leaving the page.
+  useEffect(() => {
+    if (history.state?.apRecord) history.replaceState(null, '');
+    const back = () => { const on = !!history.state?.apRecord; setOpen(on); if (!on) requestAnimationFrame(() => window.scrollTo(0, listAt.current)); };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
   if (!q.data) return <Loading error={q.error} />;
   const queue = pilotId ? q.data.filter((r) => r.pilot_id === pilotId) : q.data;
   const profile = pilotId ? (pc.data ?? []).filter((c) => c.pilot_id === pilotId) : (pc.data ?? []);
@@ -61,15 +70,21 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
   const officeProblems = sel?.office ? checkAnswers(sel.office.fields, officeData) : [];
   const patchOffice = (p: Record<string, unknown>) => sel && setOffice({ id: sel.id, data: { ...officeData, ...p }, tried: office?.id === sel.id && office.tried });
 
-  const at = sel ? mine.findIndex((r) => r.id === sel.id) : -1;
   const words = find.trim().toLowerCase();
   const listed = words ? mine.filter((r) => `${r.pilot} ${r.item} ${r.section}`.toLowerCase().includes(words)) : mine;
+  // Previous, next and "3 of 11" follow the list as it is shown, unless the record is not in what was searched for.
+  const inOrder = sel && listed.some((r) => r.id === sel.id) ? listed : mine;
+  const at = sel ? inOrder.findIndex((r) => r.id === sel.id) : -1;
 
+  // The record starts above the screen when the page was scrolled down: bring its top back into view.
+  const showTop = () => requestAnimationFrame(() => { const el = detail.current; if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); });
   function pick(id: number) {
-    setSelId(id); setOpen(true);
-    // The record starts above the screen when the list was scrolled down: bring its top back into view.
-    requestAnimationFrame(() => { const el = detail.current; if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); });
+    if (!open && matchMedia('(max-width: 700px)').matches) { listAt.current = window.scrollY; history.pushState({ apRecord: true }, ''); }
+    setSelId(id); setOpen(true); showTop();
   }
+  // The queue again, and the menu's own count of it (Shell listens for this).
+  const refresh = () => { q.reload(); window.dispatchEvent(new Event('pb:counts')); };
+  const toList = () => { if (history.state?.apRecord) history.back(); else setOpen(false); };
   async function decide(r: Pending, approve: boolean, fix?: { completedOn?: string; documentExpiry?: string }) {
     if (!approve && !note.trim()) {
       // Shown at the box itself: a message at the top of the page is off the screen on a phone.
@@ -83,32 +98,32 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
       return;
     }
     const sender = r.entered_by === r.pilot ? r.pilot : r.entered_by;
-    const next = mine[at + 1] ?? mine[at - 1] ?? null;
+    const next = inOrder[at + 1] ?? inOrder[at - 1] ?? null;
     const ok = await run(() => api.post<{ expiresOn: string | null }>(`/records/${r.id}/decide`, { approve, note: note || undefined, ...(fix ? { fix } : {}), ...(approve && r.office ? { office: officeData } : {}) }));
     if (ok) {
       setFlash(!approve ? `${r.item} sent back to ${sender} with your reason. They see it under Sent for approval.`
         : fix ? `${r.item} approved with the date corrected. New expiry ${fmt(ok.expiresOn)}. Filed in ${r.pilot}'s binder.`
         : `${r.item} approved and filed in ${r.pilot}'s binder.${r.office ? ' The office boxes are printed on the filed form.' : ''}`);
-      setTyped({ id: null, note: '', fixDate: '' }); setOffice(null); setSelId(next?.id ?? null); if (!next) setOpen(false); q.reload();
-    }
+      setTyped({ id: null, note: '', fixDate: '' }); setOffice(null); setSelId(next?.id ?? null); refresh();
+      if (next) showTop(); else { setFind(''); if (open) toList(); }
+    } else refresh(); // someone else may have decided it: the list says what is still waiting
   }
   async function batch() {
     const r = await run(() => api.post<{ approved: number; skipped: { id: number; why: string }[] }>('/records/approve-batch', { ids: ticked }));
-    if (r) { setFlash(`${r.approved} approved.${r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s) => s.why).join(', ')}).` : ''}`); setChecked([]); q.reload(); }
+    if (r) { setFlash(`${r.approved} approved.${r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s) => s.why).join(', ')}).` : ''}`); setChecked([]); refresh(); }
   }
   async function decideProfile(c: ProfileChange, approve: boolean) {
     const why = decline?.id === c.id ? decline.note.trim() : '';
     if (!approve && !why) return setDecline({ id: c.id, note: '', err: decline?.id === c.id });
     const r = await run(() => api.post<{ recalculated: number }>(`/profile-changes/${c.id}/decide`, { approve, ...(approve ? {} : { note: why }) }));
-    if (r) { setDecline(null); setFlash(approve ? `${label(c.field)} change approved for ${c.pilot}.${r.recalculated ? ` ${r.recalculated} medical date recalculated and waiting for approval.` : ''}` : `${label(c.field)} change declined. ${c.requested_by} sees your reason under Sent for approval.`); pc.reload(); q.reload(); }
+    if (r) { setDecline(null); setFlash(approve ? `${label(c.field)} change approved for ${c.pilot}.${r.recalculated ? ` ${r.recalculated} medical date recalculated and waiting for approval.` : ''}` : `${label(c.field)} change declined. ${c.requested_by} sees your reason under Sent for approval.`); pc.reload(); refresh(); }
   }
 
 
   return (
-    <div className="ap" data-open={open && !!sel}>
+    <div className="ap" data-open={open && sel?.id === selId}>
       {!pilotId && <h1>Approvals</h1>}
-      <Toast msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err" role="alert">{err}</div>}
+      <Toast msg={flash} onClose={() => setFlash(null)} err={err} onErrClose={() => setErr(null)} />
       {profile.length > 0 && (
         <section className="card ap-changes" aria-label="Changes to personal details">
           <h2>Personal details</h2>
@@ -134,14 +149,14 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
           ))}</ul>
         </section>
       )}
-      {mine.length === 0 && <div className="card ap-none"><Tick />Nothing to approve</div>}
+      {mine.length === 0 && profile.length === 0 && (pc.data || pc.error) && <div className="card ap-none"><Tick />Nothing to approve</div>}
       {mine.length > 0 && (
         <div className="ap-desk">
           <section className="card ap-list" aria-label="To approve">
             <div className="ap-list-head">
               {ticked.length > 0
                 ? <><b>{ticked.length} selected</b><button className="btn small" onClick={() => setChecked([])}>Clear</button><button className="btn small primary" disabled={busy} onClick={batch}>Approve {ticked.length}</button></>
-                : mine.length > 6 ? <input type="search" aria-label="Find in this list" placeholder="Find a person or item" value={find} onChange={(e) => setFind(e.target.value)} />
+                : mine.length > 6 || find ? <input type="search" aria-label="Find in this list" placeholder="Find a person or item" value={find} onChange={(e) => setFind(e.target.value)} />
                 : <h2>To approve ({mine.length})</h2>}
             </div>
             <div className="ap-rows">
@@ -176,15 +191,15 @@ export function Approvals({ me, pilotId }: { me: Me; pilotId?: number }) {
           {sel && (
             <section className="card ap-review" ref={detail} key={sel.id} aria-label={`${sel.item}, ${sel.pilot}`}>
               <header className="ap-head">
-                <button className="ap-backto" onClick={() => setOpen(false)}>‹ All {mine.length}</button>
+                <button className="ap-backto" onClick={toList}>‹ All {mine.length}</button>
                 <div className="ap-title">
                   <h2>{sel.item}</h2>
                   <div className="small muted"><button className="btn link small" title="Open the binder" onClick={() => navigate(`/pilots/${sel.pilot_id}?item=${sel.item_id}`)}>{sel.pilot}</button> · {sel.section}</div>
                 </div>
                 <div className="ap-pager">
-                  <span className="small muted">{at + 1} of {mine.length}</span>
-                  <Step dir="prev" disabled={at <= 0} onClick={() => pick(mine[at - 1].id)} />
-                  <Step dir="next" disabled={at >= mine.length - 1} onClick={() => pick(mine[at + 1].id)} />
+                  <span className="small muted">{at + 1} of {inOrder.length}</span>
+                  <Step dir="prev" disabled={at <= 0} onClick={() => pick(inOrder[at - 1].id)} />
+                  <Step dir="next" disabled={at >= inOrder.length - 1} onClick={() => pick(inOrder[at + 1].id)} />
                 </div>
               </header>
               {sel.pilot_id === me.pilotId ? <div className="flash warn" data-testid="about-self">This is about you. Approving skips the second check.</div>

@@ -18,18 +18,22 @@ const STANDING: Record<Standing, [string, string]> = {
   valid: ['b-current', 'Valid'], expiring: ['b-due30', 'Expires soon'], expired: ['b-expired', 'Expired'],
   missing: ['b-missing', 'Not done'], pending: ['b-pending', 'Waiting for approval'], not_required: ['', 'Not required'],
 };
+type Only = 'all' | 'incomplete' | 'complete';
+const param = (k: string) => new URLSearchParams(location.search).get(k);
 const cellText = (c: Cell) => (c.na ? 'Not applicable' : STANDING[c.standing][1]);
 
 /** Pick one or more items and see, for each person, whether they are valid on each and complete on all. */
 export function ItemCheck() {
   const opts = useReportOptions();
-  const [items, setItems] = useState<number[]>(() => idsFromUrl('items'));
+  const [chosen, setItems] = useState<number[]>(() => idsFromUrl('items'));
   const [pilots, setPilots] = useState<number[]>(() => idsFromUrl('pilots'));
-  const [everyone, setEveryone] = useState(false);
-  const [only, setOnly] = useState<'all' | 'incomplete' | 'complete'>('all');
+  const [everyone, setEveryone] = useState(() => param('everyone') === '1');
+  const [only, setOnly] = useState<Only>(() => { const v = param('show'); return v === 'incomplete' || v === 'complete' ? v : 'all'; });
+  // An item in a saved link that has since been removed, or that this person may not see, is not counted.
+  const items = opts.data ? chosen.filter((id) => opts.data!.items.some((i) => i.id === id)) : chosen;
   const qs = `items=${items.join(',')}&pilots=${pilots.join(',')}&everyone=${everyone ? 1 : 0}`;
-  const r = useLoad(() => (items.length ? api.get<Check>(`/reports/items?${qs}`) : Promise.resolve(null)), [qs]);
-  useEffect(() => keepInUrl({ pilots: pilots.join(','), items: items.join(',') }), [items, pilots]);
+  const r = useLoad(() => (opts.data && items.length ? api.get<Check>(`/reports/items?${qs}`) : Promise.resolve(null)), [qs, !opts.data]);
+  useEffect(() => keepInUrl({ pilots: pilots.join(','), items: chosen.join(','), everyone: everyone ? '1' : '', show: only === 'all' ? '' : only }), [chosen, pilots, everyone, only, !opts.data]); // again once loaded: the Binders page tidies the address as it opens
   const sections = useMemo(() => Object.fromEntries((opts.data?.sections ?? []).map((s) => [s.num, `${s.num} ${s.name}`])), [opts.data]);
   if (!opts.data) return <Loading error={opts.error} />;
   const o = opts.data;
@@ -103,7 +107,7 @@ export function ItemCheck() {
               </tbody>
             </table>
           </div>
-          {printedLine(`As of ${fmt(r.data.on)}. ${plural(rows.length, 'person', 'people')}.`)}
+          {printedLine(`As of ${fmt(r.data.on)}. ${only === 'incomplete' ? 'Not complete only. ' : only === 'complete' ? 'Complete only. ' : ''}${plural(rows.length, 'person', 'people')}.`)}
         </section>
       )}
     </>
