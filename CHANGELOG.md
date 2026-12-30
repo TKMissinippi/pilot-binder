@@ -18,6 +18,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
 
+- **Security:** a library that matches file names (minimatch) updated for a weakness published this week that could make it slow. PTR's own screens are unchanged.
+
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
   - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
   - **Lists line up in columns:** who it is for, when it is due, how many signed. Late documents come first. Memos and manuals are shelved by type, with a Read button on each line.
