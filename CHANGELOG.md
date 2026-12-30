@@ -4,6 +4,15 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **My Binder (phone and iPad) tested screen by screen, and fixed (29 December).**
+  - **Messages you could not see:** "Sign in the box first", a missing date when sending, and a refused or saved change in My info showed above or below the part of the screen in view. They now show next to the button that was pressed.
+  - **Reminders open what they are about:** an expiry reminder opens its item and "Please sign" opens the form. A document to read no longer reloads the whole app.
+  - **Back returns to the same place** on Status, the binder and the lists, with the same filter. Closing a memo goes back to where it was opened from.
+  - **Scan not sent** appears on Status as soon as you leave the Scan tab, and goes once the pages are removed. An unsent scan says which item it was made for.
+  - **After signing the last step of a form** the app says it is waiting for approval when it is, not that it is already filed.
+  - Tapping Binder or Scan while already on it starts afresh. "Nothing more to send" lowers the number on Status at once. On an iPad on its side, the binder list shows the item that is open. The crew schedule opens a new month on the 1st. Memos say they need a connection instead of loading forever.
+  - Tests: the one that reads a PDF itinerary gets a minute, like the other PDF tests. It ran out of time once on a slow Windows machine.
+
 - **Check forms: faults found by using every screen on computer, iPad and phone (29 December).**
   - **Fixed: the wrong pilot on screen.** Pressing *Continue* on another pilot's unsigned form, or importing a PDF that belongs to another pilot, kept the first pilot's name and answers on screen. The form now changes to the right pilot.
   - **Fixed: a form sent back lost its check date** and showed today instead.
@@ -662,7 +671,6 @@ Every call the binder makes to AeroStudies was checked against AeroStudies' API 
 - **Marked everywhere.** The audit log says "approved by the pilot it is about" (and "entered and approved by the same person" when they also sent it in), the audit pack says the same on the record, and the approval queue warns before approving.
 - **The Can/Cannot text follows the setting.** Invite and Change access no longer say admins "cannot approve their own records" while that is allowed.
 
-
 ### Added (check forms with no signal, Taiyo, 8 December)
 - **Fill in and sign check forms with no signal.** Before going to a hangar or an outstation, an examiner opens **Offline forms** (menu) and saves the forms and pilots they'll need on their iPad, locked with a PIN of 6 digits or more. With no connection to the office, the binder opens on those forms only: unlock with the PIN, pick the pilot, fill in the real page and sign with a finger or Pencil, as usual. Validate saves the signed form on the iPad instead of sending it.
 - **It sends itself when the signal is back.** Once the iPad reaches the office and the examiner is signed in, each waiting form is sent and filed, then goes to the approval queue (or to the next sign-off step) as usual. Every form carries its own id, so a form sent twice (the signal dropped before the answer came back) is filed once.
@@ -772,7 +780,6 @@ Every call the binder makes to AeroStudies was checked against AeroStudies' API 
 ### Added (updates from the app, Taiyo, 7 December)
 - **Admin tools > Updates.** Admins see the newest published version and what changed, and press Install now or Install tonight (2 to 3 AM server time). Nobody signs in to the server. A small updater on the server (a scheduled task) downloads the installer from GitHub's Releases page, or from a folder IT chooses for a server without internet, checks its SHA-256 and runs it. The installer still takes a backup first and puts the previous version back by itself if the new one doesn't start. The result goes in the audit log. Works with a private repository through a read-only key that IT stores once (`pb.cmd update-key`). On the server, `pb.cmd update --now` does the same from PowerShell.
 - The Windows installer test now also checks the updater on a clean server: it refuses a tampered installer, rolls back a broken version, and installs a good one.
-
 
 ### Changed (security test, last two findings, Taiyo, 7 December)
 - **Pilots send documents only from the phone app.** A pilot could also upload a file to their own binder through the office's upload route, where it skipped the approval queue and landed under Other documents. That is refused now; every pilot document goes through Send and the approval queue. Office uploads are unchanged. Security test, finding 4.

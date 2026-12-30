@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, goToSignIn, type BinderItem, type MyBinder, type Preview } from '../api';
-import { navigate } from '../router';
+import { navigate, toTop, useAskedAgain } from '../router';
 import { Header, ItemChip, errText, fmt, itemLine, todayIso } from '../ui';
 import { Chev, Icon, Tile } from '../icons';
 import { Camera } from '../scan/Camera';
@@ -28,6 +28,7 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
   const [step, setStep] = useState<Step>('pages');
   const [pages, setPages] = useState<Page[]>([]);
   const [itemId, setItemId] = useState<number | null>(linkedItem);
+  const [scannedFor, setScannedFor] = useState<number | null>(null); // the item an unsent scan was made for
   const [restored, setRestored] = useState<boolean | null>(null); // null until the saved draft has been checked
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);   // queue waiting to be cropped
@@ -39,6 +40,14 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
   const pickPdf = useRef<HTMLInputElement>(null);
 
   useEffect(warmPdfMaker, []);
+  const first = useRef(true);
+  useEffect(() => { if (first.current) first.current = false; else toTop(); }, [step]);
+  // The Scan tab tapped again: after sending, or with nothing scanned yet, start afresh.
+  useAskedAgain('/scan', () => {
+    if (step !== 'done' && (step !== 'pages' || pages.length)) return;
+    const item = Number(new URLSearchParams(location.search).get('item')) || null;
+    setResult(null); setNotice(null); setItemId(item); setStep('pages');
+  });
   // Free the page images when leaving the screen.
   const pagesRef = useRef(pages); pagesRef.current = pages;
   useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
@@ -49,6 +58,7 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
       if (d) {
         setPages(d.pages.map((p) => ({ ...p, url: URL.createObjectURL(p.blob) })));
         if (!linkedItem && d.itemId) setItemId(d.itemId);
+        setScannedFor(d.itemId);
       }
       setRestored(!!d);
     });
@@ -119,12 +129,13 @@ export function ScanScreen({ binder, userId, itemId: linkedItem, onSent }: { bin
   const move = (i: number, d: number) => setPages((ps) => { const a = [...ps]; const [x] = a.splice(i, 1); a.splice(i + d, 0, x); return a; });
   const remove = (i: number) => setPages((ps) => { URL.revokeObjectURL(ps[i].url); return ps.filter((_, j) => j !== i); });
 
+  const other = scannedFor != null && scannedFor !== itemId ? binder.items.find((i) => i.itemId === scannedFor) : undefined;
   const target = binder.items.find((i) => i.itemId === itemId && pilotSends(i));
   return (
     <div className="screen scan">
       <Header title={pages.length ? 'Pages' : 'Scan'} right={pages.length ? <span className="page-count">{pages.length} page{pages.length === 1 ? '' : 's'}</span> : undefined} />
       {notice && <div className="flash err" role="alert">{notice}</div>}
-      {restored && pages.length > 0 && <div className="flash info" role="status">Not sent yet. Saved on this phone.</div>}
+      {restored && pages.length > 0 && <div className="flash info" role="status">Not sent yet. Saved on this phone.{other && ` Scanned for ${other.name}.`}</div>}
       {target && (
         <div className="target" data-testid="scan-for">
           <span className="grow"><span className="row-sub">Sending</span><span className="row-title">{target.name}</span></span>
@@ -287,8 +298,8 @@ function SendForm({ binder, initialItem, onItem, pages, pdfFile, onBack, onSent 
         <span>Note (optional)</span>
         <textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} disabled={sending} />
       </label>
-      {err && <div className="flash err" role="alert">{err}</div>}
       <div className="actions">
+        {err && <div className="flash err" role="alert">{err}</div>}
         {sending ? (
           <div className="progress" role="progressbar" aria-label="Sending" aria-valuenow={Math.round(progress! * 100)} aria-valuemin={0} aria-valuemax={100}>
             <div style={{ width: `${Math.max(4, progress! * 100)}%` }} /><span>{progress! < 1 ? `Sending ${Math.round(progress! * 100)}%` : 'Saving…'}</span>

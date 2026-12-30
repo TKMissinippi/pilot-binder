@@ -8,16 +8,16 @@ import { navigate } from '../router';
 
 /** A message's icon, from what it opens and the words the server starts it with. */
 function look(n: Notice): { i: IconName; tone: 'navy' | 'bad' | 'warn' | 'ok' } {
-  if (/^Sent back/i.test(n.subject)) return { i: 'back', tone: 'bad' };
+  if (/^(Sent back|Not approved|Overdue)/i.test(n.subject)) return { i: 'back', tone: 'bad' };
   if (/^Approved/i.test(n.subject)) return { i: 'check', tone: 'ok' };
   if (/^Training /i.test(n.subject)) return { i: 'calendar', tone: 'navy' };
   if (/reading|\/read\//.test(n.link ?? '')) return { i: 'read', tone: 'navy' };
-  if (/sign|form/.test(n.link ?? '')) return { i: 'sign', tone: 'navy' };
+  if (/^Please sign/i.test(n.subject) || /sign|form/.test(n.link ?? '')) return { i: 'sign', tone: 'navy' };
   return { i: 'clock', tone: 'warn' };
 }
 const clock = (d: string) => new Date(d).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
 
-export function AlertsScreen({ onRead }: { onRead: () => void }) {
+export function AlertsScreen({ onRead, opens }: { onRead: () => void; /** The item is in this pilot's binder. */ opens: (itemId: number) => boolean }) {
   const list = useLoad(() => api.get<Notice[]>('/my/notifications'));
   const [push, setPush] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,10 +49,12 @@ export function AlertsScreen({ onRead }: { onRead: () => void }) {
       onRead();
     }
     // An approval result opens what was sent in, in this app; a staff page (the approval queue) opens the office site.
-    // A course reminder opens the item the course is for.
+    // A course reminder opens the item the course is for, and so does an expiry reminder (it has no link of its own).
     if (n.link?.startsWith('/pilot/')) navigate(n.link.slice('/pilot'.length));
-    else if (n.link?.startsWith('/sent')) navigate(n.link);
+    else if (n.link && /^\/(sent|my-reading)(\/|$)/.test(n.link)) navigate(n.link);
     else if (n.link) location.assign(n.link);
+    else if (n.about && opens(n.about.itemId)) navigate(`/item/${n.about.itemId}`);
+    else if (/^Please sign/i.test(n.subject)) navigate('/'); // sent before these had a link: the form is on the To do list
   }
 
   const days: [string, Notice[]][] = [];

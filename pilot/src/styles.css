@@ -41,6 +41,7 @@ h2 { font-size: 16px; font-weight: 650; }
 .group > h2, .group-head { padding: 0 4px; display: flex; align-items: center; gap: 8px; }
 .group-head { justify-content: space-between; }
 .count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--nav); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.group-note { margin: -6px 4px 0; color: var(--muted); font-size: 13px; }
 .none { margin: 24px 0; text-align: center; color: var(--muted); font-size: 15px; }
 .empty { flex: 1; min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); }
 
@@ -78,7 +79,7 @@ h2 { font-size: 16px; font-weight: 650; }
 /* A screen's main button stays in reach at the bottom while the rest scrolls. */
 .actions { position: sticky; bottom: 0; z-index: 4; margin: auto -16px -24px; padding: 14px 16px 14px; display: flex; flex-direction: column; gap: 8px; background: linear-gradient(transparent, var(--bg) 14px); }
 .actions:empty { display: none; }
-.actions.two { flex-direction: row; } .actions.two .btn { flex: 1; } .actions.two .btn.primary { flex: 1.6; }
+.actions.two { flex-flow: row wrap; } .actions.two .flash { flex: 1 0 100%; } .actions.two .btn { flex: 1; } .actions.two .btn.primary { flex: 1.6; }
 
 /* ---------- Cards, rows, tags ---------- */
 .card { background: var(--card); border-radius: var(--r); padding: 16px; box-shadow: var(--shade); display: flex; flex-direction: column; gap: 10px; }
