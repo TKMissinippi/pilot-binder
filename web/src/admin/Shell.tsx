@@ -160,6 +160,12 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     api.get<{ toSign: unknown[]; library: unknown[]; signed: unknown[] }>('/my/reading').then((r) => setMine({ toSign: r.toSign.length }), () => {});
     if (me.roles.some((r) => r === 'admin' || r === 'chief_pilot')) api.get<{ totals: { overdue: number } }>('/reading').then((r) => setReadingLate(r.totals.overdue), () => {});
   }, [path, me.role, sentTick]);
+  // A page that settles something without going anywhere (Approvals) says so, and the menu's numbers follow.
+  useEffect(() => {
+    const again = () => { setSentTick((n) => n + 1); void countUnread(); };
+    window.addEventListener('pb:counts', again);
+    return () => window.removeEventListener('pb:counts', again);
+  }, []);
 
   const section = path === '/' ? '/' : path === '/reports/items' ? path : '/' + path.split('/')[1];
   const active = section === '/pilots' ? '/library' : section;

@@ -590,6 +590,11 @@ details.fold > summary .btn { white-space: nowrap; }
 .help-q[open] > summary { background: #ECEEFA; border-color: #84ADFF; color: #1A2675; }
 .help-q .help-pop { position: absolute; z-index: 40; top: 26px; left: -8px; width: min(360px, 80vw); background: var(--card); border: 1px solid var(--line);
   border-radius: 8px; box-shadow: 0 8px 24px rgba(16,24,40,.14); padding: 10px 12px; color: var(--ink); white-space: normal; text-transform: none; letter-spacing: normal; }
+/* A card that scrolls sideways on a phone would cut an opened help text or menu off (a table's own row menus aside:
+   there the scrolling is needed). */
+.card:has(.help-q[open]), .card:has(.more-menu[open]):not(:has(table .more-menu[open])) { overflow: visible; }
+/* A long link in a message (an invite link, when email is off) wraps instead of pushing the page sideways. */
+.flash > span { min-width: 0; overflow-wrap: anywhere; }
 .health-ok > summary { cursor: pointer; list-style: none; }
 .health-ok > summary::-webkit-details-marker { display: none; }
 @media (pointer: coarse) { .hide-touch { display: none !important; } }

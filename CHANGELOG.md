@@ -4,7 +4,10 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
-- **A pilot is Ready only once their records are approved (Taiyo, 30 December).** Sending in a first record for an essential item used to turn them to Ready straight away. Now they stay Can't fly, with "waiting for approval" beside the item, until someone approves it. The binders list, a person's binder, Crew currency and the dashboard count all follow it. A renewal sent before the old record runs out changes nothing, and neither does a new item before its "New from" date.
+- **Calendar list on a phone:** a space was missing between the times and the last day of training that runs several days ("4:30pmto Jan 11").
+- **Help texts ("?") and More menus stay on the screen:** near the right edge, on a phone above all, part of them was cut off. A press anywhere else, or Escape, closes them.
+- **A long link in a message** (an invite link, when email is off) no longer pushes a phone's page sideways.
+- **The numbers in the menu follow along:** Approvals can now tell the menu to count again after each decision, instead of only when you open another page.
 
 - **The PTR app rebuilt inside, on phone and iPad (Taiyo, 28 December).**
   - **Status:** one **To do** list, most pressing first: documents sent back, forms to sign, online courses, memos to sign, and what to send. Before, these were spread over six lists. Below it: booked training, what expires in 90 days (with the day it is booked), and what was sent.
@@ -14,6 +17,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
   - **Reminders** are grouped by day. **My info** is grouped, with the crew schedule and memos at the top. **Crew schedule** and **form signing** have clearer steps.
   - **iPad on its side:** Status in two columns; the binder with the chosen item beside it.
   - Shorter wording throughout, and small movements when things are pressed, opened or sent.
+
+- **A pilot is Ready only once their records are approved (Taiyo, 30 December).** Sending in a first record for an essential item used to turn them to Ready straight away. Now they stay Can't fly, with "waiting for approval" beside the item, until someone approves it. The binders list, a person's binder, Crew currency and the dashboard count all follow it. A renewal sent before the old record runs out changes nothing, and neither does a new item before its "New from" date.
 
 - **Required reading, and memos and manuals, rebuilt inside (Taiyo, 28 December).**
   - **Who is late has its own tab:** each person, what they owe, how many days late, how far they read, and a Remind button for that one person. Before, only everyone on a document could be reminded at once.
