@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp, pdfBytes, PW } from './helpers/app.js';
 import { totpAt } from '../src/security/totp.js';
+import { issueLink, networkOf } from '../src/security/auth.js';
 import { verifyAuditChain } from '../src/security/audit.js';
 import { updateSettings } from '../src/lib/settings.js';
 import { today, parse, iso } from '../src/rules/dates.js';
@@ -35,30 +36,80 @@ describe('sign-in', () => {
     expect(me.json()).toMatchObject({ role: 'admin', twoStep: true });
   });
 
-  it('locks the account after too many wrong passwords and gives the same message for unknown emails', async () => {
+  it('stops the guessing address after too many wrong passwords, gives the same message for unknown emails, and keeps the owner in', async () => {
     t.addUser('p@x.ca', 'pilot');
-    const tryPw = (email: string, password: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email, password } });
+    const tryPw = (email: string, password: string, ip = '203.0.113.7') => t.app.inject({ method: 'POST', url: '/api/auth/signin', remoteAddress: ip, headers: { 'x-pb-request': '1' }, payload: { email, password } });
     const unknown = await tryPw('nobody@x.ca', 'whatever');
     for (let i = 0; i < 5; i++) expect((await tryPw('p@x.ca', 'wrong password')).json().error).toBe(unknown.json().error);
-    expect((await tryPw('p@x.ca', PW)).statusCode).toBe(401); // locked now, even with the right password
-    expect((t.db.prepare("SELECT status FROM users WHERE email = 'p@x.ca'").get() as any).status).toBe('locked');
+    const blocked = await tryPw('p@x.ca', PW); // that address is stopped now, even with the right password
+    expect(blocked.statusCode).toBe(401);
+    expect(blocked.json().error).toBe(unknown.json().error);
+    // Someone who only knows the email address no longer locks its owner out: the account stays open elsewhere.
+    expect((t.db.prepare("SELECT status FROM users WHERE email = 'p@x.ca'").get() as any).status).toBe('active');
+    expect((await tryPw('p@x.ca', PW, '198.51.100.20')).statusCode).toBe(200);
   });
 
-  it('opens a locked account again by itself after 15 minutes, so a stranger cannot keep an admin out', async () => {
+  it('locks the whole account when the guessing is spread over many addresses, and opens it again after 15 minutes', async () => {
     t.addUser('boss@x.ca', 'admin');
-    const tryPw = (password: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email: 'boss@x.ca', password } });
-    for (let i = 0; i < 5; i++) await tryPw('a stranger guessing');
-    expect((await tryPw(PW)).statusCode).toBe(401);
+    const tryPw = (password: string, ip: string) => t.app.inject({ method: 'POST', url: '/api/auth/signin', remoteAddress: ip, headers: { 'x-pb-request': '1' }, payload: { email: 'boss@x.ca', password } });
+    // 4 tries from each of 5 addresses: no address reaches its own limit, but 20 in a row locks the account.
+    for (let a = 1; a <= 5; a++) for (let i = 0; i < 4; i++) await tryPw('a stranger guessing', `203.0.113.${a}`);
+    expect((t.db.prepare("SELECT status FROM users WHERE email = 'boss@x.ca'").get() as any).status).toBe('locked');
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(401);
     // 14 minutes later: still locked. 16 minutes later: open, and the right password works.
-    const ageLock = (min: number) => t.db.prepare("UPDATE audit_log SET at = ? WHERE action = 'auth.locked'").run(new Date(Date.now() - min * 60_000).toISOString());
+    const ageLog = (min: number) => t.db.prepare("UPDATE audit_log SET at = ? WHERE action IN ('auth.locked', 'auth.signin_failed')").run(new Date(Date.now() - min * 60_000).toISOString());
     t.db.exec('DROP TRIGGER IF EXISTS audit_no_update');
-    ageLock(14);
-    expect((await tryPw(PW)).statusCode).toBe(401);
-    ageLock(16);
-    expect((await tryPw(PW)).statusCode).toBe(200);
+    ageLog(14);
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(401);
+    ageLog(16);
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(200);
     const u = t.db.prepare("SELECT status, failed_attempts FROM users WHERE email = 'boss@x.ca'").get() as any;
     expect(u).toEqual({ status: 'active', failed_attempts: 0 });
     expect(t.db.prepare("SELECT 1 FROM audit_log WHERE action = 'auth.lock_expired'").get()).toBeTruthy();
+  });
+
+  it('never lets one address lock the account, however long it keeps guessing, and lets the owner straight back in after a mistyped password', async () => {
+    const id = t.addUser('p@x.ca', 'pilot');
+    t.addUser('boss@x.ca', 'admin');
+    const tryPw = (password: string, ip = '203.0.113.7') => t.app.inject({ method: 'POST', url: '/api/auth/signin', remoteAddress: ip, headers: { 'x-pb-request': '1' }, payload: { email: 'p@x.ca', password } });
+    const status = () => (t.db.prepare("SELECT status FROM users WHERE email = 'p@x.ca'").get() as any).status;
+    t.db.exec('DROP TRIGGER IF EXISTS audit_no_update');
+    const age = () => t.db.prepare('UPDATE audit_log SET at = ?').run(new Date(Date.now() - 16 * 60_000).toISOString());
+    // Five guesses every quarter of an hour, for an hour and a half: 30 wrong passwords, and still open.
+    for (let round = 0; round < 6; round++) { for (let i = 0; i < 5; i++) await tryPw('guess'); age(); }
+    expect(status()).toBe('active');
+    // The owner mistypes five times at their own desk. An admin's Unlock lets them in from there at once.
+    for (let i = 0; i < 5; i++) await tryPw('oops', '198.51.100.20');
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(401);
+    const boss = await t.login('boss@x.ca');
+    expect((await boss.post(`/api/users/${id}/unlock`)).status).toBe(200);
+    expect((await tryPw(PW, '198.51.100.20')).statusCode).toBe(200);
+    // So does a new password from the emailed link.
+    for (let i = 0; i < 5; i++) await tryPw('oops', '198.51.100.21');
+    const token = issueLink(t.db, id, 'reset');
+    expect((await t.app.inject({ method: 'POST', url: '/api/auth/redeem', headers: { 'x-pb-request': '1' }, payload: { token, password: 'Brand new passphrase 100' } })).statusCode).toBe(200);
+    expect((await tryPw('Brand new passphrase 100', '198.51.100.21')).statusCode).toBe(200);
+  });
+
+  it('counts an IPv6 connection as one place, whatever address it uses', () => {
+    expect(networkOf('2001:db8:1:2:aaaa::1')).toBe(networkOf('2001:0db8:1:2:bbbb:1:2:3'));
+    expect(networkOf('2001:db8::1')).toBe(networkOf('2001:db8:0:0:9::'));
+    expect(networkOf('2001:db8:1:2::1')).not.toBe(networkOf('2001:db8:1:3::1'));
+    expect(networkOf('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(networkOf(null)).toBe('');
+  });
+
+  it('does not start the count of wrong authenticator codes again when the password is entered again', async () => {
+    updateSettings(t.db, { twoStepStaff: true });
+    t.addUser('boss@x.ca', 'admin');
+    const signin = async () => { const r = await t.app.inject({ method: 'POST', url: '/api/auth/signin', headers: { 'x-pb-request': '1' }, payload: { email: 'boss@x.ca', password: PW } }); return r.cookies[0] && `${r.cookies[0].name}=${r.cookies[0].value}`; };
+    const code = (cookie: string, c: string) => t.app.inject({ method: 'POST', url: '/api/auth/code', headers: { cookie, 'x-pb-request': '1' }, payload: { code: c } });
+    let cookie = await signin();
+    await t.app.inject({ method: 'GET', url: '/api/auth/enrol', headers: { cookie } });
+    for (let i = 0; i < 4; i++) await code(cookie, '000000');
+    cookie = await signin();
+    await code(cookie, '000000');
+    expect((t.db.prepare("SELECT status FROM users WHERE email = 'boss@x.ca'").get() as any).status).toBe('locked');
   });
 
   it('ends a session after the idle timeout and on sign-out', async () => {

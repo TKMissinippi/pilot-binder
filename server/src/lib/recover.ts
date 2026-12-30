@@ -77,7 +77,7 @@ const SETTING: Record<string, [label: string, unit?: string]> = {
   renewalWindowDays: ['Early renewal keeps the date', 'days'], autoSync: ['Update binders when tags change'],
   pilotsCanSeeDocs: ['Pilots can see documents'], pilotsCurrencyOnly: ['Pilots see only what is current'], pilotsCanUpload: ['Pilots can send documents from their phone'],
   pilotsCanEditProfile: ['Pilots can edit their personal details'], idleMinutes: ['Sign out after idle', 'minutes'], absoluteHours: ['Longest session', 'hours'],
-  maxFailedAttempts: ['Lock after failed sign-ins', 'tries'], minPasswordLength: ['Shortest password', 'characters'], twoStepStaff: ['Two-step sign-in for staff'],
+  maxFailedAttempts: ['Wrong passwords allowed from one place', 'tries'], minPasswordLength: ['Shortest password', 'characters'], twoStepStaff: ['Two-step sign-in for staff'],
   twoStepPilots: ['Two-step sign-in for pilots'], selfServiceReset: ['Let people reset their own password by email'], reminderHour: ['Reminders go out at', ':00'],
   backupHour: ['Nightly backup at', ':00'], backupKeepDays: ['Keep daily backups', 'days'], backupEveryHours: ['Extra backup during the day, every', 'hours'], backupKeepMonths: ['Keep one backup a month for', 'months'],
   staffPortalUrl: ['Staff portal address'], retentionNote: ['How long records are kept'], emailApproversQueue: ['Email approvers when something is waiting'], emailSendersResults: ['Email the sender when it is approved or sent back'],

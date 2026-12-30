@@ -12,13 +12,14 @@ binder runs on Windows).
    is green again.
 3. **Fixes before features.** When several pull requests are waiting, merge the test, build and installer fixes
    first, then features.
-4. **Features and behaviour changes need Taiyo's approval** to merge. Fix-only pull requests (tests, CI, build,
-   install scripts) can merge once every check is green.
+4. **Every pull request needs Taiyo's explicit OK** to merge, fix-only ones included (IT security review, December
+   2026). Every release is reviewed by hand before it is installed.
 
 ## What GitHub enforces on main
 
-Branch protection on `main` requires these checks to pass, on a branch that is up to date with main, before a
-pull request can merge, for everyone including admins. Force-pushes and deleting main are blocked.
+Branch protection on `main` requires these checks to pass before a change can merge, for everyone including
+admins. Force-pushes and deleting main are blocked. GitHub does not check that the branch is up to date with main or
+that a person approved it: rules 1 and 4 are kept by whoever merges.
 
 | Check | Workflow | What it proves |
 | --- | --- | --- |

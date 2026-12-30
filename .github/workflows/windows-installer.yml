@@ -32,8 +32,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
       - name: Set the version
         id: version
@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Get-FileHash "release\PilotBinder-Setup-$env:VERSION.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  PilotBinder-Setup-$env:VERSION.exe" } | Set-Content "release\PilotBinder-Setup-$env:VERSION.exe.sha256"
           Get-Item release\*.exe | Format-Table Name, Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-installer
           path: |
@@ -89,7 +89,7 @@ jobs:
             if ($LASTEXITCODE) { throw "Inno Setup could not build the $($t.v) test installer." }
           }
           Get-Item kit\*.exe | Format-Table Name, Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: installer-test-kit, path: kit/*.exe, retention-days: 3 }
 
   # ---------------- Install, set up, upgrade and roll back, on a clean offline server ----------------
@@ -102,10 +102,10 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: installer-test-kit, path: kit }
       - uses: ./.github/actions/offline-install
       - name: Check the service, its account, the folder permissions and that it is offline
@@ -169,6 +169,7 @@ jobs:
           }
           # What the app does when an admin presses Install now (it runs as the service, which may write here).
           function Ask([string]$v) {
+            Remove-Item "$shared\status.json" -Force -ErrorAction SilentlyContinue   # so an earlier answer about the same version is not taken for this one
             @{ version = $v; when = 'now'; requestedBy = 'CI admin'; requestedAt = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content "$shared\request.json"
             Start-ScheduledTask -TaskName 'Pilot Binder updater'
             $until = (Get-Date).AddMinutes(12)
@@ -183,6 +184,20 @@ jobs:
             throw "The updater did not finish $v within 12 minutes."
           }
           $health = { curl.exe -sk https://localhost:8443/healthz }
+
+          # From GitHub, with no publisher pinned: shown, never installed (IT security review, Dec 2026).
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --github tkmissinippi/pilot-binder
+          $a = Get-Content "$shared\available.json" -Raw | ConvertFrom-Json
+          if ($a.installBlocked -notmatch 'pins the code-signing certificate') { throw 'The app is not told that installing from GitHub is off.' }
+          $s = Ask $bad
+          if ($s.state -ne 'failed' -or $s.message -notmatch 'pins the code-signing certificate') { throw 'An unsigned install straight from GitHub was not refused.' }
+          # With a publisher pinned, an installer it did not sign is refused, from the release folder too.
+          Publish $bad
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --folder D:\feed --publisher ('A' * 40)
+          $s = Ask $bad
+          if ($s.state -ne 'failed' -or $s.message -notmatch 'not signed by a trusted publisher') { throw 'An installer the pinned publisher did not sign was not refused.' }
+          & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --no-publisher
+          Remove-Item D:\feed\*
 
           Publish $bad ('0' * 64)
           & "$env:ROOT\app\deploy\windows\pb.ps1" update-source --folder D:\feed
@@ -218,7 +233,7 @@ jobs:
           Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-install-test-upgrade
           path: |
@@ -236,12 +251,12 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: installer-test-kit, path: kit }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: windows-installer, path: release }
       - uses: ./.github/actions/offline-install
       - name: Walk the setup wizard in a browser
@@ -338,7 +353,7 @@ jobs:
           Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-install-test-uninstall
           path: |

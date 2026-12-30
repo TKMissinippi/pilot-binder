@@ -21,7 +21,7 @@ const H = { cookie: gate, 'x-pb-request': '1', 'content-type': 'application/json
 r = await fetch(`${base}/`, { headers: { cookie: gate } });
 const html = await r.text();
 check(r.status === 200 && html.includes('BETA – demo data'), 'pages carry the BETA banner');
-r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'admin@demo.local', password: 'Demo-binder-2026!' }) });
+r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'admin@demo.local', password: process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!' }) });
 const session = cookieOf(r, '__Host-pb_session');
 check(r.ok && !!session, 'the demo admin can sign in');
 const S = { ...H, cookie: `${gate}; ${session}` };

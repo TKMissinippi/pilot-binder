@@ -8,6 +8,7 @@
 // reach real records or accounts. Opt-in exceptions: PB_BETA_ALLOW_M365 (a Microsoft 365 test setup) and
 // PB_BETA_ALLOW_EMAIL (real invite emails for people onboarded with a real address; demo addresses stay in the outbox).
 import crypto from 'node:crypto';
+import { BETA_BANNER_CSS, BETA_PAGE_CSS } from '../lib/inlineCss.js';
 import { seedStaff } from '../lib/departments.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -219,8 +220,8 @@ async function asString(payload: unknown): Promise<string | null> {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // On a phone the banner is one short line (the long sentence is on the help page), so it doesn't take two lines on
-// every screen. The CSP allows inline styles, not scripts.
-export const banner = (m365: boolean, resetLink = true) => `<style>@media (max-width:600px){.pb-beta-long{display:none}}</style><div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data.<span class="pb-beta-long"> Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''}</span> <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a>${resetLink ? ' · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a>' : ''}</div>`;
+// every screen. The CSP allows this <style> block by its hash (lib/inlineCss.ts), and no scripts.
+export const banner = (m365: boolean, resetLink = true) => `<style>${BETA_BANNER_CSS}</style><div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data.<span class="pb-beta-long"> Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''}</span> <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a>${resetLink ? ' · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a>' : ''}</div>`;
 
 function accessForm(next: string, error: string) {
   return `<p>This is the <b>beta</b> of Missinippi Airways' PTR, with made-up demo data. Enter the access code you were given.</p>
@@ -257,19 +258,6 @@ const HELP = `
 function page(reply: FastifyReply, title: string, body: string) {
   return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow').send(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}</title>
-<style>
-body{margin:0;background:#0f2233;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1b2733}
-main{max-width:760px;margin:0 auto;padding:24px 16px}
-.card{background:#fff;border-radius:12px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
-.beta{background:#b42318;color:#fff;font-weight:600;font-size:13px;text-align:center;padding:calc(6px + env(safe-area-inset-top)) 12px 6px}
-img{display:block;max-width:260px;width:100%;margin:0 auto 8px}
-h1{font-size:22px;margin:8px 0 12px}h2{font-size:17px;margin:20px 0 8px}
-input{font:inherit;padding:10px;border:1px solid #c7d0d9;border-radius:8px;width:100%;max-width:340px;box-sizing:border-box;margin:4px 0 12px}
-.btn{display:inline-block;font:inherit;font-weight:600;padding:10px 16px;border-radius:8px;border:1px solid #c7d0d9;background:#fff;color:#1b2733;text-decoration:none;cursor:pointer}
-.btn.primary{background:#0b5cad;border-color:#0b5cad;color:#fff}.btn.danger{background:#b42318;border-color:#b42318;color:#fff}
-.err{color:#b42318;font-weight:600}
-table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;border-bottom:1px solid #e3e8ee;padding:8px 6px;vertical-align:top}
-li{margin:6px 0}
-</style></head>
+<style>${BETA_PAGE_CSS}</style></head>
 <body><div class="beta">BETA – demo data</div><main><div class="card"><img src="/missinippi-logo.png" alt="Missinippi Airways"><h1>${esc(title)}</h1>${body}</div></main></body></html>`);
 }
