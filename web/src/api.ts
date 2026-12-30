@@ -1,6 +1,7 @@
 // Thin client for the binder API. Every state-changing call sends the X-PB-Request header the server's
 // CSRF check requires; cookies carry the session (HttpOnly, never readable here).
 import { busy } from './touch';
+import { activityPassedOn, lastActivity, newActivity } from './activity';
 export class ApiError extends Error {
   constructor(public status: number, message: string, public issues?: { path: string; message: string }[]) { super(message); }
 }
@@ -29,6 +30,10 @@ export const setSignedOutHandler = (f: () => void) => { onSignedOut = f; };
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} };
   if (method !== 'GET') (init.headers as Record<string, string>)['x-pb-request'] = '1';
+  // Nothing touched since the last answer: the page is asking by itself, which must not keep the session going.
+  const at = lastActivity();
+  const auto = !newActivity();
+  if (auto) (init.headers as Record<string, string>)['x-pb-auto'] = '1';
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) { (init.headers as Record<string, string>)['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   let res: Response;
@@ -37,6 +42,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   } catch {
     throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach the server. Try again in a moment.');
   }
+  if (!auto && res.status !== 401 && res.status < 500) activityPassedOn(at);
   // The hosted beta's access cookie lapsed (or its code changed): reload, which leads to the access page.
   if (res.status === 401 && res.headers.get('x-pb-beta-gate') === '1') { window.location.reload(); throw new ApiError(401, 'Opening the beta access page…'); }
   if (res.status === 401 && !url.startsWith('/auth/')) onSignedOut?.();

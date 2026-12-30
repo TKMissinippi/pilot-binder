@@ -63,6 +63,7 @@ test('a new admin gets the tour by itself the first time, covering their whole m
   const tour = page.getByTestId('tour');
   await expect(tour).toContainText('Welcome to PTR');
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('main').getByRole('heading', { name: 'Dashboard' })).toBeVisible(); // the page itself, not only the address
   await page.getByTestId('tour-next').click();
   await expect(tour.getByRole('heading')).toHaveText('Dashboard');
   await expect(async () => pointsAt(page, page.locator('[data-tour="/"]'))).toPass();

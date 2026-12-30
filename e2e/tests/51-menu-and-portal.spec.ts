@@ -104,7 +104,7 @@ test('on a phone, every help text and More menu opens fully on the screen; the m
   await help.locator('summary').click();
   await page.keyboard.press('Escape');
   await expect(help).not.toHaveAttribute('open');
-  const counted = page.waitForRequest((r) => r.url().endsWith('/api/approvals'));
+  const counted = page.waitForRequest((r) => r.url().endsWith('/api/menu-counts'));
   await page.evaluate(() => window.dispatchEvent(new Event('pb:counts')));
   await counted;
   expect(errors).toEqual([]);
