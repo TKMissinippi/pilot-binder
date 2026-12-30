@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
@@ -40,7 +40,7 @@ jobs:
         if: always()
         run: cat e2e/.state/stress-*/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         # .state is a hidden folder, which upload-artifact skips unless told otherwise (the reports never uploaded).
         with: { name: stress-reports, path: "e2e/.state/stress-*/report.*", retention-days: 30, include-hidden-files: true }
 
@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write, issues: write }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Record the result and raise or close the alert
         env:
           GH_TOKEN: ${{ github.token }}

@@ -40,7 +40,7 @@ export function WhoCan() {
     const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
     const head = ['Name', 'Email', 'Access', 'Account', ...r.rules.map((x) => `${x.area}: ${x.label}`)];
     const lines = [head, ...people.map((p) => [p.name, p.email, accessText(p), p.active ? 'Active' : 'Turned off or ended', ...r.rules.map((x) => p.can[x.key]?.label ?? '')])];
-    const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' });
+    const blob = new Blob(['\uFEFF' + lines.map((l) => l.map(esc).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `who-can-do-what-${todayIso()}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);

@@ -1,8 +1,8 @@
 // A check form waiting for the pilot's own signature (a "candidate" sign-off step the admin set up): the earlier steps
 // read-only, this step's questions, a signature box, and a way to send it back with a reason if something is wrong.
 import { useEffect, useId, useRef, useState } from 'react';
-import { api } from '../api';
-import { navigate } from '../router';
+import { api, ApiError } from '../api';
+import { navigate, toTop } from '../router';
 import { Icon } from '../icons';
 import { Header, Loading, errText, fmtWhen } from '../ui';
 
@@ -22,10 +22,13 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [gone, setGone] = useState(false); // signed already, or taken back: an old reminder still opens it
   const [back, setBack] = useState<string | null>(null);
   const pad = useRef<PadHandle>(null);
-  const load = () => api.get<Sub>(`/forms/submissions/${id}`).then((s) => { setSub(s); setData({ ...s.data }); setError(null); }, (e) => setError(errText(e)));
+  const load = () => api.get<Sub>(`/forms/submissions/${id}`).then((s) => { setSub(s); setData({ ...s.data }); setError(null); }, (e) => { if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setGone(true); else setError(errText(e)); });
   useEffect(() => { void load(); }, [id]);
+  useEffect(() => { if (done) toTop(); }, [done]);
+  if (gone) return <div className="screen"><Header title="Sign a form" back={() => navigate('/')} /><p className="none">This form is not waiting for you</p></div>;
   if (!sub) return <div className="screen"><Header title="Sign a form" back={() => navigate('/')} /><Loading error={error} onRetry={() => void load()} /></div>;
 
   const step = sub.step;
@@ -40,10 +43,10 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
     const mine = fields.filter((f) => (f.step ?? 0) === step);
     const missing = mine.filter((f) => f.required && (data[f.key] == null || data[f.key] === '' || data[f.key] === false));
     if (missing.length) return setMsg(`Fill in: ${missing.map((f) => f.label).join(', ')}.`);
-    const r = await act(() => api.post<{ final: boolean; waitingFor: string | null; recordId: number | null; expiresOn: string | null }>(`/forms/submissions/${id}/sign`,
+    const r = await act(() => api.post<{ final: boolean; approved?: boolean; waitingFor: string | null; recordId: number | null; expiresOn: string | null }>(`/forms/submissions/${id}/sign`,
       { step, data: Object.fromEntries(mine.map((f) => [f.key, data[f.key]])), signature: sig }));
     if (!r) return;
-    setDone(r.final ? 'Signed. The form is complete and filed in your binder.' : `Signed. The form now goes to ${r.waitingFor}.`);
+    setDone(r.final ? (r.approved ? 'Signed. The form is complete and filed in your binder.' : r.recordId ? 'Signed. The form is complete and waiting for approval.' : 'Signed. The form is complete.') : `Signed. The form now goes to ${r.waitingFor}.`);
     onDone();
   }
   async function sendBack() {
@@ -66,7 +69,6 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
         </ol>
       </section>
       {sub.sentBack && step != null && <div className="flash warn" role="status">Sent back to this step. {sub.sentBack}</div>}
-      {msg && <div className="flash err" role="alert">{msg}</div>}
       {sub.steps.map((x, i) => {
         const list = fields.filter((f) => (f.step ?? 0) === i);
         if (!list.length || (step != null && i > step)) return null;
@@ -83,12 +85,14 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
           <h2>Your signature</h2>
           <Pad ref={pad} name={sub.pilot} />
           <p className="muted small">Signing confirms you read the form.</p>
+          {msg && back == null && <div className="flash err" role="alert">{msg}</div>}
           <button className="btn primary block big" disabled={busy} onClick={() => void sign()}>{busy ? 'Signing…' : step === sub.steps.length - 1 ? 'Sign' : `Sign and send to ${sub.steps[step + 1].name}`}</button>
           {sub.canSendBack && (back == null
-            ? <button className="btn block" disabled={busy} onClick={() => setBack('')}>Send back</button>
+            ? <button className="btn block" disabled={busy} onClick={() => { setMsg(null); setBack(''); }}>Send back</button>
             : <>
               <label className="field"><span>What is wrong</span><textarea value={back} maxLength={500} onChange={(e) => setBack(e.target.value)} /></label>
-              <div className="row"><button className="btn danger grow" disabled={busy} onClick={() => void sendBack()}>Send back to {sub.steps[step - 1].name}</button><button className="btn" onClick={() => setBack(null)}>Cancel</button></div>
+              {msg && <div className="flash err" role="alert">{msg}</div>}
+              <div className="row"><button className="btn danger grow" disabled={busy} onClick={() => void sendBack()}>Send back to {sub.steps[step - 1].name}</button><button className="btn" onClick={() => { setMsg(null); setBack(null); }}>Cancel</button></div>
             </>)}
         </section>
       ) : <p className="muted small">{sub.why ?? 'This form is complete.'}</p>}

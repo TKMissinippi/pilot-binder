@@ -49,8 +49,10 @@ export type Sees = ((itemId: number) => boolean) | null;
 export interface ExpiryRow {
   pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string;
   expiresOn: string; days: number; band: Band; pending: boolean; essential: boolean;
+  /** The status another system's report gave it (a Skyline report read on the Reports page), when not Ok. */
+  status?: string;
 }
-export interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; essential: boolean; pending: boolean; dueBy: string | null }
+export interface MissingRow { pilotId: number; pilot: string; itemId: number; item: string; sectionNum: string; section: string; essential: boolean; pending: boolean; dueBy: string | null; status?: string }
 
 export interface ExpiryReport {
   on: string; days: number; sections: string[]; pilots: ReportPilot[];

@@ -16,7 +16,10 @@ import { iso, parse, today as todayFn } from '../rules/dates.js';
 import { updateSettings } from './settings.js';
 import type { RuleKind } from '../rules/engine.js';
 
-export const DEMO_PASSWORD = 'Demo-binder-2026!';
+// The demo accounts' password. The hosted beta sets its own, secret one (PB_DEMO_PASSWORD, made by Render and shown
+// on /beta/help behind the access code), so the password in this public repository opens nothing on the internet
+// (IT security review, Dec 2026). Local development and the tests use the default.
+export const DEMO_PASSWORD = process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!';
 const PILOTS: [string, string[], string][] = [
   ['Avery Tremblay', ['BE20 Captain', 'Medevac'], '1968-04-12'],
   ['Jordan Beaulieu', ['BE20 F/O', 'C208B F/O'], '1991-09-03'],
@@ -32,6 +35,7 @@ const PILOTS: [string, string[], string][] = [
   ['Pat Linklater', ['Ramp Attendant'], '1994-08-21'],
   ['Robin Bear', ['Flight Follower'], '1988-10-02'],
   ['Quinn Harper', ['C208B F/O', 'Ramp Attendant'], '1997-01-30'],
+  ['Kerry Spence', ['Flight Ops Staff'], '1990-04-18'],
 ];
 
 function rng(seed: number) { return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); }

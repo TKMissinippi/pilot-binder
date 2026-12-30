@@ -12,29 +12,43 @@ interface Check {
   lostKey?: { upTo: number; count: number; confirmWith: 'password' | 'code' | null };
 }
 
-const KINDS: [string, string][] = [['auth.', 'Sign-ins'], ['record.', 'Records'], ['document.', 'Documents'], ['pilot.', 'Pilots'], ['user.', 'Users'], ['tag.', 'Tags'], ['training.', 'Training'], ['settings.', 'Settings'], ['storage.', 'Storage'], ['backup.', 'Backups'], ['recover.', 'Brought back']];
+// What each filter takes in: the start of the stored action names, so every kind of entry is under one of them.
+const KINDS: [string, string][] = [
+  ['auth.,security.,audit.', 'Sign-ins'], ['record.,item.,import.', 'Records'], ['document.,auditpack.,report.,binder.flipped', 'Documents'],
+  ['form.,form_template.,backscan.', 'Check forms'], ['reading.', 'Reading'], ['pilot.,profile.', 'Pilots'], ['user.,person.,access.', 'Users'], ['tag.,department.', 'Tags'],
+  ['training.,training_setup.,validity_rule.,item_kind.,binder.layout,aerostudies.', 'Training'], ['calendar.,rotations.', 'Schedule'],
+  ['settings.,golive.,move.,reminder,mail.,push.,health.,update.,beta.', 'Settings'], ['storage.', 'Storage'], ['backup.,system.,restore.', 'Backups'], ['recover.', 'Brought back']];
+const PAGE = 100;
 const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
 
 /** The tamper-evident log: every sign-in, change, approval and document view, chained so edits show. */
 export function AuditLog() {
   const [action, setAction] = useState('');
-  const [rows, setRows] = useState<Entry[] | null>(null);
-  const first = useLoad(() => api.get<Entry[]>(`/audit?limit=100${action ? `&action=${encodeURIComponent(action)}` : ''}`).then((r) => { setRows(r); return r; }), [action]);
+  // One more than a page is asked for, to know if there is anything older.
+  const page = (before?: number) => api.get<Entry[]>(`/audit?limit=${PAGE + 1}${before ? `&before=${before}` : ''}${action ? `&action=${encodeURIComponent(action)}` : ''}`).then((r) => ({ action, rows: r.slice(0, PAGE), more: r.length > PAGE }));
+  const list = useLoad(() => page(), [action]);
+  const shown = list.data?.action === action ? list.data : null;
+  const rows = shown?.rows ?? null;
   const [check, setCheck] = useState<Check | null>(null);
-  const { busy, run } = useAction();
+  const { busy, err, run } = useAction();
+  const older = useAction();
   // The chain is checked as the page opens, so a problem (and, for a lost audit key, the sign-off) is in front of the
   // admin at once instead of behind a button.
   const verify = async () => setCheck((await run(() => api.get<Check>('/audit/verify'))) ?? null);
   useEffect(() => { void verify(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  async function more() { const last = rows![rows!.length - 1]; const r = await run(() => api.get<Entry[]>(`/audit?limit=100&before=${last.id}${action ? `&action=${encodeURIComponent(action)}` : ''}`)); if (r) setRows([...rows!, ...r]); }
+  async function more() {
+    const r = await older.run(() => page(rows![rows!.length - 1].id));
+    // Another filter may have been picked meanwhile: its entries are left alone.
+    if (r) list.setData((now) => (now?.action === r.action ? { ...r, rows: [...now.rows, ...r.rows] } : now));
+  }
   const days = [...new Set((rows ?? []).map((r) => fmtDay(r.at)))];
   return (
     <>
       <h1>Audit log</h1>
       <section className="card adm-card">
         <div className="adm-state">
-          <span className={`adm-seal ${check && !check.ok ? 'bad' : ''}`}><Ico d={check && !check.ok ? 'alert' : 'check'} size={22} /></span>
-          <div className="grow" role="status">{!check ? <><b>Checking…</b></> : check.ok
+          <span className={`adm-seal ${check && !check.ok ? 'bad' : !check ? 'warn' : ''}`}><Ico d={!check || !check.ok ? 'alert' : 'check'} size={22} /></span>
+          <div className="grow" role="status">{!check ? (err && !busy ? <><b>Not checked</b><span>{err}</span></> : <b>Checking…</b>) : check.ok
             ? <><b>Nothing altered</b><span>{check.checked.toLocaleString('en-CA')} entries checked{check.sealsLost && `. The seals of entries up to ${check.sealsLost.upTo} were lost, signed off in entry ${check.sealsLost.signedOffAt}`}</span></>
             : check.lostKey
               ? <><b>The check fails at entry {check.brokenAt}</b><span>The audit key that sealed the first {check.lostKey.count === 1 ? 'entry' : `${check.lostKey.count} entries`} is lost, so backups fail too. No entry has been changed. Sign it off below.</span></>
@@ -47,7 +61,7 @@ export function AuditLog() {
         <div className="adm-bar"><div className="chips" role="group" aria-label="Kind">
           {([['', 'Everything'], ...KINDS] as [string, string][]).map(([v, l]) => <button key={v} type="button" className={`chip ${action === v ? 'on' : ''}`} aria-pressed={action === v} onClick={() => setAction(v)}>{l}</button>)}
         </div></div>
-        {!rows ? <div className="adm-empty"><Loading error={first.error} /></div> : days.map((day) => (
+        {!rows ? <div className="adm-empty"><Loading error={list.error} /></div> : days.map((day) => (
           <div key={day}><div className="adm-day">{day}</div>
             {rows.filter((r) => fmtDay(r.at) === day).map((r) => (
               // The entry in plain words; opened, its details, then the stored entry for IT or an investigation.
@@ -59,7 +73,8 @@ export function AuditLog() {
             ))}</div>
         ))}
         {rows && !rows.length && <div className="adm-empty">Nothing of this kind yet.</div>}
-        {rows && rows.length >= 100 && <div style={{ padding: '12px 20px', borderTop: '1px solid var(--line)' }}><button className="btn" disabled={busy} onClick={more}>Show older</button></div>}
+        {older.err && <div style={{ padding: '12px 20px 0' }}><div className="flash err" role="alert">{older.err}</div></div>}
+        {shown?.more && <div style={{ padding: '12px 20px', borderTop: '1px solid var(--line)' }}><button className="btn" disabled={older.busy} onClick={more}>Show older</button></div>}
       </section>
     </>
   );

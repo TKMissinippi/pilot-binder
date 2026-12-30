@@ -31,25 +31,35 @@ beforeAll(async () => {
   t = await testApp();
   t.addUser('admin@x.ca', 'admin');
   t.addPilot('Pat Flyer', ['BE20', 'Captain']);
-  t.addPilot('Mo Medic', ['Medic']);
-  t.addPilot('Sal Stores', ['Stores']);
   admin = await t.login('admin@x.ca');
   pilot = await t.login('patflyer@x.ca');
-  medic = await t.login('momedic@x.ca');
-  clerk = await t.login('salstores@x.ca');
 });
 afterAll(async () => { await t.close(); });
 
 describe('departments', () => {
-  it('start with four departments made of jobs, and people counted through their jobs', async () => {
-    const v = await view();
-    expect(v.departments.map((d) => d.name)).toEqual(['Flight Operations', 'Medical', 'Maintenance', 'Administration']);
-    expect(v.departments[0].jobs.map((j) => j.name)).toEqual(['CSR', 'Flight Follower', 'Pilot', 'Ramp Attendant', 'Training Records']);
-    expect(v.departments[2].jobs.map((j) => j.name)).toEqual(['Mechanic', 'Stores', 'Technical Records']);
-    expect(v.departments[3].jobs.map((j) => j.name)).toEqual(['Finance', 'HR', 'Management', 'Quality Assurance', 'Safety']);
+  it('start with Flight Operations only, made of the flight ops jobs, and people counted through their jobs', async () => {
+    let v = await view();
+    expect(v.departments.map((d) => d.name)).toEqual(['Flight Operations']);
+    expect(v.departments[0].jobs.map((j) => j.name)).toEqual(['Flight Follower', 'Flight Ops Staff', 'Pilot', 'Ramp Attendant']);
     expect(v.unplaced).toEqual([]);
     // A BE20 Captain was never given the Pilot job, and still counts in Flight Operations.
-    expect(v.departments.map((d) => d.people)).toEqual([1, 1, 1, 0]);
+    expect(v.departments.map((d) => d.people)).toEqual([1]);
+
+    // The office adds the other departments and jobs it needs, in the app.
+    const add = async (name: string, jobs: string[]) => {
+      const id = (await admin.post('/api/departments', { name })).body.id as number;
+      for (const job of jobs) expect((await admin.post('/api/departments/jobs', { name: job, departmentId: id })).status).toBe(200);
+    };
+    await add('Medical', ['Medic']);
+    await add('Maintenance', ['Mechanic', 'Stores']);
+    t.addPilot('Mo Medic', ['Medic']);
+    t.addPilot('Sal Stores', ['Stores']);
+    medic = await t.login('momedic@x.ca');
+    clerk = await t.login('salstores@x.ca');
+    v = await view();
+    expect(v.departments.map((d) => d.name)).toEqual(['Flight Operations', 'Medical', 'Maintenance']);
+    expect(v.departments[2].jobs.map((j) => j.name)).toEqual(['Mechanic', 'Stores']);
+    expect(v.departments.map((d) => d.people)).toEqual([1, 1, 1]);
   });
 
   it('a memo for a department reaches its people only, labelled with the department', async () => {
@@ -102,8 +112,8 @@ describe('departments', () => {
   it('a beta reset puts the jobs and departments back', async () => {
     await resetBeta(t.ctx, 'test');
     const n = (sql: string) => (t.db.prepare(sql).get() as { n: number }).n;
-    expect(n('SELECT COUNT(*) n FROM departments')).toBe(4);
-    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(16); // 14 jobs and the two combined jobs
-    expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(14);
+    expect(n('SELECT COUNT(*) n FROM departments')).toBe(1);
+    expect(n("SELECT COUNT(*) n FROM tags WHERE category = 'Job'")).toBe(6); // 4 flight ops jobs and the two combined jobs
+    expect(n('SELECT COUNT(*) n FROM department_jobs')).toBe(4);
   });
 });

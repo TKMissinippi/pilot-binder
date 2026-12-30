@@ -23,6 +23,8 @@ export interface Available {
   source: string;                  // "GitHub" or "the release folder"
   latest: { version: string; publishedAt?: string; notes?: string } | null;
   error?: string;
+  /** Set by the updater when it will not install from this source: GitHub without a pinned code-signing publisher. */
+  installBlocked?: string;
 }
 export interface UpdaterStatus {
   state: 'idle' | 'waiting' | 'downloading' | 'installing' | 'done' | 'rolledback' | 'failed';
@@ -40,6 +42,7 @@ const availableSchema = z.object({
   checkedAt: z.string(), installed: z.string(), source: z.string(),
   latest: z.object({ version: z.string(), publishedAt: z.string().optional().nullable(), notes: z.string().optional().nullable() }).nullable(),
   error: z.string().optional().nullable(),
+  installBlocked: z.string().optional().nullable(),
 }).passthrough();
 const statusSchema = z.object({
   state: z.enum(STATES), version: z.string().optional().nullable(), from: z.string().optional().nullable(), message: z.string().optional().nullable(),

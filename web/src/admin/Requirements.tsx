@@ -2,8 +2,8 @@
 // items it requires on the right, review who is affected, save. Every save re-syncs pilots; nothing is ever deleted.
 import { useMemo, useState } from 'react';
 import { api } from '../api';
-import { Flash, fmtTime, Help, Loading, Modal, useAction, useLoad } from '../ui';
-import { people, SaveBar, Search, useUnsaved } from './adminKit';
+import { fmtTime, Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { people, Said, SaveBar, Search, useUnsaved } from './adminKit';
 
 export interface Scope { key: string; kind: 'all' | 'aircraft' | 'seat' | 'position' | 'extra'; label: string; tagId: number | null; positions: number[]; job?: boolean }
 interface Item { id: number; name: string; sectionNum: string; sectionName: string; active: boolean; essential: boolean; lasts: string; pilots: number; any: number[]; all: number[]; who: string }
@@ -55,7 +55,7 @@ export function Requirements() {
   const [review, setReview] = useState<{ r: Review; changes: Change[]; scope: string | null; undoOf?: number } | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const data = v.data;
   const scope = data?.scopes.find((s) => s.key === scopeKey) ?? data?.scopes[0];
   // Every seat of every aircraft: an item with all of them plus one extra (Medevac) is "anyone with Medevac".
@@ -68,7 +68,8 @@ export function Requirements() {
   // A row just ticked or unticked stays where it is until saved, so it doesn't jump away under the pointer.
   const shown = data.items.filter((i) => (show === 'all' || edits.has(i.id) || (show === 'required') === ticked(scope, cur(i))) && (!q || i.name.toLowerCase().includes(q.toLowerCase())));
   const sections = [...new Set(shown.map((i) => `${i.sectionNum}|${i.sectionName}`))];
-  const added = changes.filter((c) => { const i = data.items.find((x) => x.id === c.itemId)!; return ticked(scope, c) && !ticked(scope, i); }).length;
+  // Added or removed as it was ticked, whichever tag is on screen now.
+  const added = changes.filter((c) => { const i = data.items.find((x) => x.id === c.itemId)!; return data.scopes.some((s) => ticked(s, c) && !ticked(s, i)); }).length;
   const extraOf = (i: Item) => locked(cur(i), allPositions) ? data.scopes.filter((s) => s.kind === 'extra' && cur(i).all.includes(s.tagId!)).map((s) => s.label).join(' + ') : null;
   const partly = (i: Item) => scope.kind !== 'extra' && !ticked(scope, cur(i)) && !cur(i).all.length && scope.positions.some((p) => cur(i).any.includes(p));
 
@@ -106,8 +107,7 @@ export function Requirements() {
         <h1>What each tag requires</h1>
         <button className="btn" onClick={() => setCopyOpen(true)}>Copy from another tag</button>
       </div>
-      <Flash msg={msg} onClose={() => setMsg(null)} />
-      {err && <div className="flash err">{err}</div>}
+      <Said msg={msg} onClose={() => setMsg(null)} err={review ? null : err} onErr={() => setErr(null)} />
       <div className="adm-split">
         <nav className="card adm-side" aria-label="Tags">
           {groups.map((g) => (
@@ -120,7 +120,7 @@ export function Requirements() {
         <div className="col" style={{ gap: 20, minWidth: 0 }}>
           <section className="card adm-card">
             <div className="adm-head" style={{ paddingBottom: 0 }}>
-              <div><h2 data-testid="scope-title">{scope.label} · {req.length} items</h2>
+              <div><h2 data-testid="scope-title">{scope.label} · {req.length} {req.length === 1 ? 'item' : 'items'}</h2>
                 <div className="small muted">{scope.kind === 'extra' ? `Ticking an item makes it required for anyone with ${scope.label} as well.` : scope.positions.length === 1 ? labelOf(scope.positions[0]) : scope.positions.map(labelOf).join(', ')}</div></div>
             </div>
             <div className="adm-bar">

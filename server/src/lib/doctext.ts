@@ -568,10 +568,11 @@ export async function ocrImages(images: PageImage[], o: { sure?: boolean } = {})
   return { words, confidence: conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : null };
 }
 
-async function readPdf(data: Buffer): Promise<DocText> {
+async function readPdf(data: Buffer, onPage?: (done: number, total: number) => void): Promise<DocText> {
   const pages: PageText[] = [];
   const conf: number[] = [];
   await eachPdfPage(data, async (p) => {
+    onPage?.(p.n - 1, Math.min(p.total, MAX_PAGES));
     // A page with its own text keeps those words (for search); no text layer is added to it.
     if (p.pdfWords) { pages.push({ w: p.w, h: p.h, source: 'pdf', words: p.pdfWords }); return; }
     const r = await ocrImages(await p.images());
@@ -589,9 +590,9 @@ async function readImage(data: Buffer): Promise<DocText> {
   return { pages: [{ w, h, source: words.length ? 'ocr' : 'none', words }], confidence: words.length ? r.confidence : null };
 }
 
-/** All the text in a document, page by page. */
-export function readText(data: Buffer, mime: string): Promise<DocText> {
-  return mime === 'application/pdf' ? readPdf(data) : readImage(data);
+/** All the text in a document, page by page. onPage, if given, hears before each PDF page is read (pages done, of how many). */
+export function readText(data: Buffer, mime: string, onPage?: (done: number, total: number) => void): Promise<DocText> {
+  return mime === 'application/pdf' ? readPdf(data, onPage) : readImage(data);
 }
 
 export const plainText = (t: DocText) => t.pages.map((p) => p.words.map((w) => w.t).join(' ')).join('\n');

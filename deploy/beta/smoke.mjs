@@ -21,14 +21,14 @@ const H = { cookie: gate, 'x-pb-request': '1', 'content-type': 'application/json
 r = await fetch(`${base}/`, { headers: { cookie: gate } });
 const html = await r.text();
 check(r.status === 200 && html.includes('BETA – demo data'), 'pages carry the BETA banner');
-r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'admin@demo.local', password: 'Demo-binder-2026!' }) });
+r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'admin@demo.local', password: process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!' }) });
 const session = cookieOf(r, '__Host-pb_session');
 check(r.ok && !!session, 'the demo admin can sign in');
 const S = { ...H, cookie: `${gate}; ${session}` };
 r = await fetch(`${base}/api/pilots`, { headers: S });
 const pilots = r.ok ? await r.json() : null;
 const list = Array.isArray(pilots) ? pilots : pilots?.pilots ?? [];
-check(list.length === 13, `thirteen demo staff: nine pilots and four Flight Operations staff (got ${list.length})`);
+check(list.length === 14, `fourteen demo staff: nine pilots and five Flight Operations staff (got ${list.length})`);
 r = await fetch(`${base}/api/approvals`, { headers: S });
 const approvals = r.ok ? await r.json() : null;
 const queue = Array.isArray(approvals) ? approvals : approvals?.records ?? approvals?.items ?? [];

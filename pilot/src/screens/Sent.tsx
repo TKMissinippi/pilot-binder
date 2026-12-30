@@ -3,7 +3,7 @@
 // next. Never the document: this is part of how current the pilot is, so it shows the same for everyone.
 import { useState } from 'react';
 import type { BinderItem, MyBinder, Sent } from '../api';
-import { navigate } from '../router';
+import { goBack, navigate } from '../router';
 import { Chev, Icon, type IconName } from '../icons';
 import { Header, fmt, fmtWhen } from '../ui';
 
@@ -92,7 +92,7 @@ const canResend = (binder: MyBinder, e: Sent): BinderItem | undefined =>
 
 export function SentDetail({ sent, binder, id, embedded, onChange }: { sent: Sent[] | null; binder: MyBinder; id: string; embedded?: boolean; onChange?: () => void }) {
   const [, bump] = useState(0);
-  const back = embedded ? undefined : () => (history.length > 1 ? history.back() : navigate('/sent'));
+  const back = embedded ? undefined : () => goBack('/sent');
   const e = sent?.find((x) => x.key === id);
   if (!e) return <div className="screen"><Header title="Sent for approval" back={back} /><p className="none" data-testid="sent-missing">{sent ? 'No longer in your list, which goes back 90 days' : 'Shown when you are connected'}</p>{!embedded && <button className="btn block" onClick={() => navigate('/sent')}>See everything you sent</button>}</div>;
   const tone = RESULT_TONE[e.result];
