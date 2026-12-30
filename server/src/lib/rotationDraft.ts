@@ -16,6 +16,7 @@ export function loadDraft(db: DB, month: string): Draft | null {
   if (!m?.draft_at) return null;
   const [first, last] = bounds(month);
   const changes = db.prepare('SELECT person_id AS personId, day, code FROM roster_draft_days WHERE day BETWEEN ? AND ? ORDER BY person_id, day').all(first, last) as DraftDay[];
+  if (!changes.length) return null; // the only people it changed were taken off the month
   return { changes, at: m.draft_at, by: m.by_name };
 }
 

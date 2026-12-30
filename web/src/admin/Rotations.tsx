@@ -3,11 +3,11 @@
 // Winnipeg by 2:00 PM the day before the rotation starts at 00:00, and a flight home leaves after its last day; anything
 // not booked is flagged. Booking is done with the travel agency as before. Server: lib/rotations.ts, routes/rotations.ts.
 // The dialogs are in RotationForms.tsx, the planner in RotationEditor.tsx.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { Flash, Help, Loading, useAction, useLoad } from '../ui';
 
-import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, inkOn, codeStyle, daysOf, isWeekend, shortDay, untilText, RULE, codeGroups, Tags, BADGE, tasksOf, CodeChips, GridHead, Plane } from './rotationShared';
+import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, inkOn, codeStyle, daysOf, isWeekend, shortDay, untilText, RULE, codeGroups, Tags, BADGE, tasksOf, CodeChips, GridHead, Plane, showToday } from './rotationShared';
 import type { Code, Finding, Leg, Person, Data, Task } from './rotationShared';
 import { AddPersonForm, AudienceForm, BookingForm, DayForm, FlyInForm, ImportForm, ItineraryForm, OnboardForm, PersonForm, SettingsForm } from './RotationForms';
 import { SchedulePlanner } from './RotationEditor';
@@ -33,7 +33,7 @@ export function Rotations() {
   const data = d.data;
   // People on this month's schedule who aren't in PTR yet.
   const notInPtr = useMemo(() => {
-    if (!data?.sheet) return 0;
+    if (!data?.sheet || !data.canOnboard) return 0;
     const ids = new Set([...data.sheet.groups.flatMap((g) => g.people), ...data.days.map((x) => x.personId)]);
     return data.people.filter((p) => ids.has(p.id) && p.pilotId == null).length;
   }, [data]);
@@ -119,15 +119,14 @@ export function Rotations() {
                 ))}
               </section>
             )}
-            {view === 'flights' ? <Flights key={m} data={data} tasks={tasks} onOpen={setOpen} />
-              : view === 'rest' ? <RestCheck key={m} data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
-              : data.sheet ? <Grid key={m} data={data} focus={focus} onAdd={() => setModal('addperson')} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />
-              : (
+            {!data.sheet && (view === 'flights' ? !tasks.length : view === 'rest' ? !data.rest.findings.length : true) ? (
                 <Empty title={`Nothing scheduled for ${monthName(m)}`}>
                   <button className="btn primary" onClick={() => setModal('import')}>Import spreadsheet</button>
-                  <button className="btn" disabled={busy} data-testid="rot-start-month" onClick={build}>Start with last month's crew</button>
+                  <button className="btn" disabled={busy} data-testid="rot-start-month" onClick={build}>{data.months[0] < m ? "Start with last month's crew" : `Start ${monthName(m)}`}</button>
                 </Empty>
-              )}
+              ) : view === 'flights' ? <Flights key={m} data={data} tasks={tasks} onOpen={setOpen} />
+              : view === 'rest' ? <RestCheck key={m} data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
+              : <Grid key={m} data={data} focus={focus} onAdd={() => setModal('addperson')} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />}
           </>
         )}
         {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done}
@@ -286,9 +285,12 @@ function Grid({ data, focus, onAdd, onPerson, onDay, onTask }: { data: Data; foc
   const flagged = new Set(data.rest.findings.map((f) => f.personId));
   const used = data.settings.codes.filter((c) => data.days.some((x) => x.code === c.code));
   useEffect(() => { if (focus) document.querySelector('.rot-grid td.focus')?.scrollIntoView({ block: 'center', inline: 'center' }); }, [focus, data.month]);
+  const wrap = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!focus) showToday(wrap.current); }, []);
   return (
     <section className="card rot-grid-card">
-      <div className="rot-grid-wrap">
+      <div className="rot-grid-wrap" ref={wrap}>
         <table className="rot-grid cs-month-grid">
           <GridHead data={data} days={days} />
           <tbody>
@@ -420,7 +422,7 @@ function PrintSheet({ data, tasks }: { data: Data; tasks: Task[] }) {
                   <td>{dayText(t.c.needBy)}</td>
                   <td><b>{t.r.name}</b>{(people.get(t.r.personId)?.tags.length ?? 0) > 0 && <div className="muted">{people.get(t.r.personId)!.tags.join(', ')}</div>}</td>
                   <td>{t.kind === 'in' ? `In${t.r.homeAirport ? `: ${t.r.homeAirport} → ${data.settings.airport}` : ''}` : `Home${t.r.homeAirport ? `: ${data.settings.airport} → ${t.r.homeAirport}` : ''}`}</td>
-                  <td>{t.r.codes.join(', ')} {dayText(t.r.start)} to {dayText(t.r.end)}</td>
+                  <td>{t.r.codes.join(', ')} {dayText(t.r.start)}{t.r.end !== t.r.start && ` to ${dayText(t.r.end)}`}</td>
                   <td>{BADGE[t.c.state].text}</td>
                   <td>{b?.legs.length ? b.legs.map((l, i) => <div key={i}>{leg(l)}</div>) : <span className="muted">{t.c.state === 'missing' ? 'Not booked yet' : ''}</span>}</td>
                   <td>{b?.confirmation ?? ''}</td>

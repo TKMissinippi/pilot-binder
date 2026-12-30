@@ -4,6 +4,16 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Crew schedule: fixes from testing every screen on computer, iPad and phone (29 December).**
+  - **Print** came out as a blank page. It prints the month again.
+  - **Drafts:** a change made just before leaving the page, publishing or discarding could be lost, or come back after a discard. With no connection, the draft now tries again by itself, and Back says so instead of dropping the changes.
+  - **Undo** stopped working after Add person, and the picked days jumped to someone else. Both fixed.
+  - **Codes:** giving a code a new name in Settings now changes the days already on the schedule. Before, those days stopped counting as flying, and their flights and rest check were gone. A code still on this month or later can't be removed, and the same code can't be on the list twice.
+  - **Booking a flight:** the home airport typed at the top fills in the flight. Save needs a flight number, a time or a booking reference, so an empty form is no longer saved as booked. *Add connecting flight* leaves the stop between to fill in.
+  - **iPad and phone:** double-tap picks the whole rotation again on iPad, the handles no longer cover the codes, the month opens on today, and dates, times and code meanings are no longer cut off.
+  - **Removing a person** from a month who has days on it asks first. A draft with nothing left in it no longer shows as "Open draft 0".
+  - A month with no schedule says so on Flights and Rest check too, instead of "All flights are booked". The import check lists people who are not in a group. All ten reminder days can be picked. *Create binders* shows only to people who can use it.
+
 - **Dashboard, Notifications and Reminders: faults found by using every screen (29 December).**
   - **Dashboard:** pressing Back from an item returns to the list as it was left. On a phone, pressing a count or a bar goes to its list, which was off the screen. A backup that failed counted as two items for IT.
   - **Notifications:** an item picked by two reminders is one line, not two. A morning with many expiry reminders no longer pushes older approvals and sent back notices out of the inbox. Pressing Back returns to Expiry reminders. A message the office wrote itself is now shown.
