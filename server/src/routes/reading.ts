@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { guard, HttpError, idParam, contentDisposition } from './util.js';
 import { nowIso } from '../db/db.js';
-import { today, fmt, daysBetween } from '../rules/dates.js';
+import { today, fmt, daysBetween, timeZone } from '../rules/dates.js';
 import { requireActor } from '../app.js';
 import { sniffMime } from '../lib/documents.js';
 import { safeName } from '../storage/types.js';
@@ -46,6 +46,8 @@ const Settings = z.object({
 const Memo = z.object({ to: z.string().trim().max(300).default(''), from: z.string().trim().max(200).default(''), body: z.string().trim().min(1, 'Write the memo first.').max(40_000) });
 const Revision = z.object({ memo: Memo.nullable().default(null), file: z.string().regex(/^[0-9a-f]{64}$/), rev: z.string().trim().min(1).max(40), note: z.string().trim().max(1000).nullable().default(null), resign: z.boolean().default(true) });
 
+const ROLE_WORDS: Record<string, string> = { pilot: 'pilots', training_captain: 'training captains', chief_pilot: 'chief pilot', admin: 'admins' };
+
 /** What kind of screen a request came from, for the reading log ("opened on iPhone"). */
 export function deviceOf(ua: string | undefined): string {
   const u = ua ?? '';
@@ -71,7 +73,10 @@ export async function readingRoutes(app: FastifyInstance) {
     if (!r) throw new HttpError(404, 'No such document.');
     return r;
   };
-  const draftOf = (docId: number) => db.prepare('SELECT * FROM reading_revisions WHERE doc_id = ? AND published_at IS NULL ORDER BY id DESC LIMIT 1').get(docId) as RevRow | undefined;
+  /** The draft being prepared: newer than anything published. An older one is a draft that was replaced after someone
+   *  had opened it, kept only because the reading log points to it. */
+  const draftOf = (docId: number) => db.prepare(`SELECT * FROM reading_revisions WHERE doc_id = ? AND published_at IS NULL
+    AND id > COALESCE((SELECT MAX(id) FROM reading_revisions WHERE doc_id = ? AND published_at IS NOT NULL), 0) ORDER BY id DESC LIMIT 1`).get(docId, docId) as RevRow | undefined;
   const fileOr400 = (sha: string) => {
     const f = db.prepare('SELECT pages, filename, size FROM reading_files WHERE sha256 = ?').get(sha) as { pages: number; filename: string; size: number } | undefined;
     if (!f) throw new HttpError(400, 'Upload the PDF again: that file was not found.');
@@ -81,7 +86,7 @@ export async function readingRoutes(app: FastifyInstance) {
     id: d.id, title: d.title, kind: d.kind, audience: parseAudience(d.audience), dueDays: d.due_days, remindBefore: JSON.parse(d.remind_before) as number[],
     remindEvery: d.remind_every, tellChief: !!d.tell_chief, notCurrent: !!d.not_current, status: d.status, category: d.category,
   });
-  const revView = (r: RevRow | undefined) => r ? { id: r.id, rev: r.rev, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, memo: r.memo ? JSON.parse(r.memo) as z.infer<typeof Memo> : null, filename: (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(r.file_sha256) as { filename: string } | undefined)?.filename ?? null } : null;
+  const revView = (r: RevRow | undefined) => r ? { id: r.id, rev: r.rev, file: r.file_sha256, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, memo: r.memo ? JSON.parse(r.memo) as z.infer<typeof Memo> : null, filename: (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(r.file_sha256) as { filename: string } | undefined)?.filename ?? null } : null;
 
   /** Brings assignments in step and tells the people newly asked. Run before anything is listed. */
   function syncNow() {
@@ -164,8 +169,10 @@ export async function readingRoutes(app: FastifyInstance) {
       const reading = open.filter((x) => progressOf(db, x.user_id, x.revision_id).seen.length > 0 && x.due_on >= onDate).length;
       const overdue = open.filter((x) => x.due_on < onDate).length;
       const nextDue = open.map((x) => x.due_on).sort()[0] ?? null;
-      const opened = d.kind === 'reference' && cur ? (db.prepare('SELECT COUNT(DISTINCT user_id) n FROM reading_views WHERE revision_id = ?').get(cur.id) as { n: number }).n : null;
-      const audienceCount = d.kind === 'reference' ? all.filter((p) => inAudience(p, parseAudience(d.audience))).length : null;
+      // Of the people it is for: the office or an auditor looking at it is not one of them.
+      const audience = d.kind === 'reference' ? new Set(all.filter((p) => inAudience(p, parseAudience(d.audience))).map((p) => p.id)) : null;
+      const opened = audience && cur ? (db.prepare('SELECT DISTINCT user_id FROM reading_views WHERE revision_id = ?').all(cur.id) as { user_id: number }[]).filter((v) => audience.has(v.user_id)).length : null;
+      const audienceCount = audience?.size ?? null;
       return {
         ...settingsView(d), current: revView(cur), draft: revView(draft), publishedAt: cur?.published_at ?? null,
         signed: signedUsers.size, total: signedUsers.size + outstanding.size, reading, overdue, nextDue, opened, audienceCount,
@@ -181,7 +188,7 @@ export async function readingRoutes(app: FastifyInstance) {
     return {
       docs: list, late,
       totals: {
-        overdue: pub.reduce((n, d) => n + d.overdue, 0),
+        overdue: new Set(late.map((l) => l.userId)).size, // people, as on the Late tab
         onTime: pub.filter((d) => d.kind === 'sign').reduce((n, d) => n + (d.total - d.signed - d.overdue), 0),
         signed30: (db.prepare("SELECT COUNT(*) n FROM reading_assignments WHERE signed_at >= ?").get(since) as { n: number }).n,
         manuals: pub.filter((d) => d.kind === 'reference').length,
@@ -240,7 +247,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const b = Revision.extend({ publish: z.boolean().default(false) }).parse(req.body);
     const f = fileOr400(b.file);
     const old = draftOf(id);
-    if (old) db.prepare('DELETE FROM reading_revisions WHERE id = ? AND published_at IS NULL').run(old.id);
+    if (old) db.prepare('DELETE FROM reading_revisions WHERE id = ? AND published_at IS NULL AND NOT EXISTS (SELECT 1 FROM reading_views v WHERE v.revision_id = reading_revisions.id)').run(old.id);
     const revId = Number(db.prepare('INSERT INTO reading_revisions (doc_id, rev, note, file_sha256, pages, resign, created_at, memo) VALUES (?,?,?,?,?,?,?,?)').run(id, b.rev, b.note, b.file, f.pages, b.resign ? 1 : 0, nowIso(), b.memo ? JSON.stringify(b.memo) : null).lastInsertRowid);
     g.log(req, 'reading.revision_added', 'reading_doc', id, { title: d.title, rev: b.rev, pages: f.pages, file: f.filename, signAgain: b.resign, note: b.note });
     if (b.publish) return publish(req, id, revId);
@@ -263,7 +270,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const status = b.archived ? 'archived' : currentRevision(db, id) ? 'published' : 'draft';
     db.prepare('UPDATE reading_docs SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
     g.log(req, b.archived ? 'reading.archived' : 'reading.restored', 'reading_doc', id, { title: d.title });
-    sync(db);
+    syncNow(); // put back in use: the people asked again are told, with their new due date
     return { ok: true, status };
   });
 
@@ -292,17 +299,26 @@ export async function readingRoutes(app: FastifyInstance) {
     return { reminded: open.length };
   });
 
+  /** The company's calendar day of a moment: signing in the evening of the due date is on time. */
+  const dayOf = (at: string) => today(new Date(at));
+
   /** One person's line on a document's trail. */
   function personRow(a: AssignmentRow, rev: RevRow, name: string, onDate: string) {
     const p = progressOf(db, a.user_id, a.revision_id);
     const state = stateOf(a, p.seen.length > 0, onDate);
+    const signedOn = a.signed_at ? dayOf(a.signed_at) : null;
     return {
       userId: a.user_id, name, assignedAt: a.assigned_at, dueOn: a.due_on, firstOpened: p.firstOpened, pagesSeen: p.seen.length, pages: rev.pages,
       seconds: p.seconds, signedAt: a.signed_at, rev: rev.rev, state, remindedAt: a.reminded_at,
       quick: !!a.signed_at && p.seconds < rev.pages * QUICK_SECONDS_PER_PAGE,
-      daysLate: !a.signed_at && a.due_on < onDate ? daysBetween(a.due_on, onDate) : a.signed_at && a.signed_at.slice(0, 10) > a.due_on ? daysBetween(a.due_on, a.signed_at.slice(0, 10)) : 0,
+      daysLate: !a.signed_at && a.due_on < onDate ? daysBetween(a.due_on, onDate) : signedOn && signedOn > a.due_on ? daysBetween(a.due_on, signedOn) : 0,
     };
   }
+
+  /** Everyone who opened a revision, with how much of it they read. */
+  const readersOf = (revId: number, names: Map<number, string>) => (db.prepare(`SELECT v.user_id, COUNT(DISTINCT v.page) AS pages, SUM(v.seconds) AS seconds, MIN(v.at) AS first, MAX(v.at) AS last
+    FROM reading_views v WHERE v.revision_id = ? GROUP BY v.user_id`).all(revId) as { user_id: number; pages: number; seconds: number; first: string; last: string }[])
+    .map((v) => ({ userId: v.user_id, name: names.get(v.user_id) ?? '?', pagesSeen: v.pages, seconds: v.seconds, firstOpened: v.first, lastAt: v.last }));
 
   app.get('/reading/:id', async (req) => {
     g.allow(req, 'reading.view');
@@ -323,8 +339,7 @@ export async function readingRoutes(app: FastifyInstance) {
     }
     const rows = [...byUser.values()].map((a) => personRow(a, revById.get(a.revision_id)!, names.get(a.user_id) ?? '?', onDate)).sort((x, y) => x.name.localeCompare(y.name));
     const cur = currentRevision(db, id);
-    const views = d.kind === 'reference' && cur ? db.prepare(`SELECT v.user_id, COUNT(DISTINCT v.page) AS pages, SUM(v.seconds) AS seconds, MIN(v.at) AS first, MAX(v.at) AS last
-      FROM reading_views v WHERE v.revision_id = ? GROUP BY v.user_id`).all(cur.id).map((v: any) => ({ userId: v.user_id, name: names.get(v.user_id) ?? '?', pagesSeen: v.pages, seconds: v.seconds, firstOpened: v.first, lastAt: v.last })) : [];
+    const views = d.kind === 'reference' && cur ? readersOf(cur.id, names) : [];
     return {
       ...settingsView(d), current: revView(cur), draft: revView(draftOf(id)),
       revisions: revs.filter((r) => r.published_at).map((r) => ({ ...revView(r)!, signed: as.filter((a) => a.revision_id === r.id && a.signed_at).length })),
@@ -389,18 +404,27 @@ export async function readingRoutes(app: FastifyInstance) {
     const aud = parseAudience(d.audience);
     const tagNames = aud.kind === 'tags' ? (db.prepare(`SELECT name FROM tags WHERE id IN (${aud.tags.map(() => '?').join(',') || 'NULL'})`).all(...aud.tags) as { name: string }[]).map((t) => t.name)
       : aud.kind === 'departments' ? departmentRows(db).filter((x) => (aud.departments ?? []).includes(x.id)).map((x) => x.name) : [];
-    w.text(`${d.kind === 'sign' ? 'Must be read and signed' : 'Reference only, no sign-off'}. For: ${aud.kind === 'everyone' ? 'everyone' : aud.kind === 'roles' ? aud.roles.join(', ') : tagNames.join(', ')}. Due ${d.due_days} days after a person gets it.${d.not_current ? ' Overdue counts as not current.' : ''}`, { color: [0.35, 0.35, 0.4], gap: 4 });
-    w.text('Pages were shown one at a time, view only, with the reader\'s name and the time on each page. Signing was possible only after every page had been seen. Signatures cannot be changed or deleted.', { color: [0.35, 0.35, 0.4], gap: 10 });
+    w.text(`${d.kind === 'sign' ? 'Must be read and signed' : 'Reference only, no sign-off'}. For: ${aud.kind === 'everyone' ? 'everyone' : aud.kind === 'roles' ? aud.roles.map((r) => ROLE_WORDS[r] ?? r).join(', ') : tagNames.join(', ')}.${d.kind === 'sign' ? ` Due ${d.due_days} days after a person gets it.${d.not_current ? ' Overdue counts as not current.' : ''}` : ''}`, { color: [0.35, 0.35, 0.4], gap: 4 });
+    w.text(`Pages were shown one at a time, view only, and each page opened was logged. ${d.kind === 'sign' ? 'Signing was possible only after every page had been seen. Signatures cannot be changed or deleted. ' : ''}Times are ${timeZone().split('/').pop()!.replace(/_/g, ' ')} time.`, { color: [0.35, 0.35, 0.4], gap: 10 });
     w.bar('Revisions');
     w.table([{ h: 'Revision', w: 60 }, { h: 'Published', w: 90 }, { h: 'Pages', w: 40 }, { h: 'Everyone signed again', w: 80 }, { h: 'What changed', w: 220 }],
-      revs.map((r) => [r.rev, r.published_at ? fmt(r.published_at.slice(0, 10)) : '—', String(r.pages), r.resign ? 'Yes' : 'No', r.note ?? '']));
-    w.bar('People', `${as.filter((x) => x.signed_at).length} signature(s)`);
+      revs.map((r) => [r.rev, r.published_at ? fmt(dayOf(r.published_at)) : '—', String(r.pages), r.resign ? 'Yes' : 'No', r.note ?? '']));
+    const signatures = as.filter((x) => x.signed_at).length;
+    if (d.kind === 'sign' || signatures) w.bar('People', `${signatures} signature${signatures === 1 ? '' : 's'}`);
     const rows = as.filter((x) => x.signed_at || !x.withdrawn_at).map((x) => personRow(x, revById.get(x.revision_id)!, names.get(x.user_id) ?? '?', onDate))
       .sort((p, q) => p.name.localeCompare(q.name) || (p.signedAt ?? '').localeCompare(q.signedAt ?? ''));
     const STATE: Record<string, string> = { signed: 'Signed', reading: 'Reading', not_opened: 'Not opened', overdue: 'Overdue', withdrawn: 'No longer asked' };
     const mins = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
-    w.table([{ h: 'Name', w: 90 }, { h: 'Rev', w: 40 }, { h: 'Given', w: 60 }, { h: 'Due', w: 60 }, { h: 'Pages seen', w: 50 }, { h: 'Time reading', w: 50 }, { h: 'Signed', w: 90 }, { h: 'Status', w: 60 }],
-      rows.map((p) => [p.name, p.rev, fmt(p.assignedAt.slice(0, 10)), fmt(p.dueOn), `${p.pagesSeen} of ${p.pages}`, mins(p.seconds), p.signedAt ? `${p.signedAt.slice(0, 16).replace('T', ' ')} UTC` : '—', `${STATE[p.state]}${p.quick ? ' (quick read)' : ''}${p.daysLate ? `, ${p.daysLate} day(s) late` : ''}`]));
+    const stamp = (at: string) => `${dayOf(at)} ${new Date(at).toLocaleTimeString('en-CA', { timeZone: timeZone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+    if (d.kind === 'sign' || signatures) w.table([{ h: 'Name', w: 90 }, { h: 'Rev', w: 40 }, { h: 'Given', w: 60 }, { h: 'Due', w: 60 }, { h: 'Pages seen', w: 50 }, { h: 'Time reading', w: 50 }, { h: 'Signed', w: 90 }, { h: 'Status', w: 60 }],
+      rows.map((p) => [p.name, p.rev, fmt(dayOf(p.assignedAt)), fmt(p.dueOn), `${p.pagesSeen} of ${p.pages}`, mins(p.seconds), p.signedAt ? stamp(p.signedAt) : '—', `${STATE[p.state]}${p.quick ? ' (quick read)' : ''}${p.daysLate ? `, ${p.daysLate} day${p.daysLate === 1 ? '' : 's'} late` : ''}`]));
+    if (d.kind === 'reference') {
+      const cur = currentRevision(db, id);
+      const readers = cur ? readersOf(cur.id, names).sort((p, q) => p.name.localeCompare(q.name)) : [];
+      w.bar(`Opened ${cur?.rev ?? ''}`.trim(), `${readers.length} ${readers.length === 1 ? 'person' : 'people'}`);
+      w.table([{ h: 'Name', w: 150 }, { h: 'Pages seen', w: 70 }, { h: 'Time reading', w: 70 }, { h: 'First opened', w: 100 }, { h: 'Last opened', w: 100 }],
+        readers.map((r) => [r.name, `${r.pagesSeen} of ${cur!.pages}`, mins(r.seconds), stamp(r.firstOpened), stamp(r.lastAt)]));
+    }
     g.log(req, 'reading.exported', 'reading_doc', id, { title: d.title, people: rows.length });
     const bytes = Buffer.from(await doc.save());
     return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store')
@@ -421,7 +445,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const signed = mine.signed.map((s) => {
       const a = db.prepare('SELECT a.due_on, a.signed_at FROM reading_assignments a WHERE a.user_id = ? AND a.revision_id = ? AND a.signed_at IS NOT NULL').get(p.user_id, s.revisionId) as { due_on: string; signed_at: string };
       const pr = progressOf(db, p.user_id!, s.revisionId);
-      return { ...s, seconds: pr.seconds, pagesSeen: pr.seen.length, dueOn: a.due_on, daysLate: a.signed_at.slice(0, 10) > a.due_on ? daysBetween(a.due_on, a.signed_at.slice(0, 10)) : 0 };
+      return { ...s, seconds: pr.seconds, pagesSeen: pr.seen.length, dueOn: a.due_on, daysLate: Math.max(0, daysBetween(a.due_on, dayOf(a.signed_at))) };
     });
     return { userId: p.user_id, toSign: mine.toSign, signed, library: mine.library, notCurrent: blockers.map((b) => b.title) };
   });

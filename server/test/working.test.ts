@@ -86,6 +86,10 @@ describe('email', () => {
     expect(pilotMail.body).not.toMatch(/upload/i);
     const people = (await a.get('/api/reminders/people')).body;
     expect(people.every((p: any) => p.alreadySent > 0 && p.email === null)).toBe(true);
+    // Today's counts are what each person was sent, by email and in the app apart; tomorrow they are no longer listed.
+    expect(people.map((p: any) => [p.emailItems, p.appItems])).toEqual(people.map(() => [1, 1]));
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    expect((await a.get(`/api/reminders/people?date=${tomorrow}`)).body).toEqual([]);
     expect(t.mailer.sent.length).toBe(run.emailed);
     expect((await c.get('/api/reminders/emails')).status).toBe(403);
     // "See it as the email": the logo, the photo and the layout, with the pictures in the page.

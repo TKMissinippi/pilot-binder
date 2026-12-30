@@ -79,7 +79,7 @@ export function Sent({ me, path, onChange }: { me: Me; path: string; onChange?: 
             </div>
           </section>
           {sel ? <Detail key={sel.key} e={sel} me={me} innerRef={detail} onDone={() => { markDone(sel.key); bump((x) => x + 1); onChange?.(); }} />
-            : <section className="card ap-review muted" ref={detail} data-testid="sent-missing"><button className="ap-backto" onClick={() => navigate('/sent')}>‹ All</button>This one was sent more than 90 days ago.</section>}
+            : <section className="card ap-review sent-view muted" ref={detail} data-testid="sent-missing"><button className="ap-backto" onClick={() => navigate('/sent')}>‹ All</button>This one was sent more than 90 days ago.</section>}
         </div>
       )}
     </div>

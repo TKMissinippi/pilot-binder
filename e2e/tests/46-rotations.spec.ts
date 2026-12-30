@@ -2,7 +2,7 @@
 // booked flight that lands too late, fix it, and see the schedule grid. Admins only.
 import ExcelJS from 'exceljs';
 import { type Page } from '@playwright/test';
-import { test, expect, ADMIN, CHIEF, TC, pageAs, pilotEmail, signIn, today, uniq } from '../lib';
+import { test, expect, ADMIN, BASE, CHIEF, TC, pageAs, pilotEmail, signIn, today, uniq } from '../lib';
 
 /** Opens More and picks what isn't done every day: importing, crew travel, settings. */
 const more = async (page: Page, id: string) => { await page.getByTestId('rot-more').click(); await page.getByTestId(id).click(); };
@@ -423,4 +423,80 @@ test('who sees it: the chief pilot has the crew schedule, a training captain doe
   await expect(p.page.getByRole('cell', { name: /^Casey Nakamura, \w+ 6: JR3$/ })).toBeVisible();
   await expect(p.page.getByTestId('schedule')).not.toContainText(/flight|✈/i);
   expect(p.errors).toEqual([]);
+});
+
+test('what is changed is never lost: leaving at once, publishing while it saves, Undo after Add person, and Print', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const month = today(760).slice(0, 7);
+  const captain = uniq('Quick Captain');
+  const fo = uniq('Quick First');
+  await page.goto('/rotations');
+  await more(page, 'rot-import');
+  await page.getByTestId('rot-file').setInputFiles({ name: 'schedule.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await schedule(month, ['CAPTAINS (B-200 Medevac)', [captain, 6, 12, 'JR3'], 'FIRST OFFICERS (B-200 Medevac)', [fo, 1, 3, 'YTH']]) });
+  await page.getByTestId('rot-apply').click();
+  await expect(page.getByText(/Imported .*: 2 people/)).toBeVisible();
+  const editor = page.getByTestId('rot-editor');
+  const cell = (who: string, day: number) => editor.getByRole('button', { name: new RegExp(`^${who}, \\w+ \\w+ ${day}: `) });
+  const put = async (who: string, day: number, code: string) => { await cell(who, day).click(); await page.keyboard.type(code); await page.keyboard.press('Enter'); };
+
+  // Someone added to the group above: the picked day stays with its person, and Undo still goes all the way back.
+  await page.getByTestId('rot-build').click();
+  await put(fo, 20, 'VAC');
+  await expect(page.getByTestId('rot-saved')).toHaveText('Draft saved');
+  await cell(fo, 25).click();
+  await page.getByTestId('rot-plan-add').click();
+  await page.getByTestId('rot-add-name').fill(uniq('Quick Added'));
+  await page.getByTestId('rot-add-group').fill('CAPTAINS (B-200 Medevac)');
+  await page.getByTestId('rot-add-save').click();
+  await expect(editor.getByText('Quick Added')).toBeVisible();
+  await expect(page.getByTestId('rot-sel-what')).toContainText(fo);
+  await page.getByTestId('rot-undo').click();
+  await expect(page.getByTestId('rot-edit-count')).toHaveText('No changes');
+
+  // Published while the draft is still on its way to the server: all of it is published, and no draft is left behind.
+  await page.route('**/api/rotations/draft', async (r) => { if (r.request().method() === 'PUT') await new Promise((ok) => setTimeout(ok, 1200)); await r.continue(); });
+  await put(captain, 20, 'VAC');
+  await expect(page.getByTestId('rot-saved')).toHaveText('Saving…');
+  await page.getByTestId('rot-edit-save').click();
+  await page.getByTestId('rot-publish').click();
+  await expect(page.getByText(/published: 1 day changed for 1 person/)).toBeVisible();
+  await page.unroute('**/api/rotations/draft');
+  await expect.poll(async () => (await api.get(`/rotations?month=${month}`)).draft).toBeNull();
+
+  // The sheet Print prints is there at once: an arrival fade would print a blank page.
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => document.body.classList.add('print-rot'));
+  await expect(page.getByTestId('rot-print-sheet')).toBeVisible();
+  expect(await page.getByTestId('rot-print-sheet').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+  await page.evaluate(() => document.body.classList.remove('print-rot'));
+  await page.emulateMedia({ media: 'screen' });
+
+  // Off to another screen right after a change: it is in the draft.
+  await page.getByTestId('rot-build').click();
+  await put(captain, 22, 'VAC');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dashboard' }).click();
+  await expect.poll(async () => (await api.get(`/rotations?month=${month}`)).draft?.changes.map((c: any) => c.day)).toEqual([`${month}-22`]);
+  expect(errors).toEqual([]);
+});
+
+test('on an iPad: a double tap picks up the whole rotation', async ({ browser }) => {
+  const api = await signIn(ADMIN);
+  const month = today(800).slice(0, 7);
+  await api.post('/rotations/months', { month });
+  const who = uniq('Tablet Captain');
+  const p = await api.post(`/rotations/months/${month}/people`, { name: who, group: 'CAPTAINS (B-200 Medevac)' });
+  await api.put('/rotations/days', { personId: p.id, day: `${month}-04`, to: `${month}-12`, code: 'JR3' });
+  const ctx = await browser.newContext({ baseURL: BASE, ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, storageState: await api.ctx.storageState(), extraHTTPHeaders: { 'x-forwarded-for': api.ip } });
+  try {
+    const page = await ctx.newPage();
+    await page.route(/\/api\/rotations$/, (r) => r.continue({ url: `${r.request().url()}?month=${month}` }));
+    await page.goto('/rotations');
+    await page.getByTestId('rot-build').tap();
+    const day = page.getByTestId('rot-editor').getByRole('button', { name: new RegExp(`^${who}, \\w+ \\w+ 7: `) });
+    const box = (await day.boundingBox())!;
+    // Twice on the same spot, as a finger does: the page must not move under it.
+    await page.touchscreen.tap(box.x + 8, box.y + 8);
+    await page.touchscreen.tap(box.x + 8, box.y + 8);
+    await expect(page.getByTestId('rot-sel-what')).toContainText('9 days');
+  } finally { await ctx.close(); }
 });

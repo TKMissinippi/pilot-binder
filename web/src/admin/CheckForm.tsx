@@ -43,8 +43,12 @@ export function suggestItems<T extends { name: string; status: string }>(formNam
   return scored.filter((x) => x.n >= scored[0]?.n - 0.5).slice(0, 3).map((x) => x.i);
 }
 
+/** One person's check form. Going straight from one person's form to another's (Continue, or importing a PDF that is
+ *  someone else's) starts afresh, so nothing of the first can end up in the second's binder. */
+export function CheckForm(p: { me: Me; pilotId: number; offline?: OfflineSource }) { return <CheckFormFor key={p.pilotId} {...p} />; }
+
 /** PPC, line check and ground sign-off forms, filled and signed on a tablet. Pass creates a record for approval. */
-export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; offline?: OfflineSource }) {
+function CheckFormFor({ me, pilotId, offline }: { me: Me; pilotId: number; offline?: OfflineSource }) {
   const kit = offline?.kit;
   const t = useLoad(() => (kit ? Promise.resolve({ grades: kit.grades, templates: kit.templates }) : api.get<{ grades: string[]; templates: FormTemplate[] }>('/forms/templates')));
   const b = useLoad(() => {
@@ -60,7 +64,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   const [result, setResult] = useState<'pass' | 'fail'>('pass');
   const examiner = useRef<SignatureHandle>(null);
   const candidate = useRef<SignatureHandle>(null);
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const [sigErr, setSigErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [calc, setCalc] = useState<ExpiryCalc | null>(null);
@@ -203,7 +207,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   ];
   // Picking a form fills in what it can by itself: the pilot's details, the examiner, today's date.
   async function pick(id: number | null) {
-    setTid(id); setData({}); setSigs({}); setTouched(false); setSigErr(null); setProblems(null); setImp(null); setPads({}); setPadsKey((n) => n + 1);
+    setTid(id); setData({}); setSigs({}); setTouched(false); setErr(null); setSigErr(null); setProblems(null); setImp(null); setPads({}); setPadsKey((n) => n + 1);
     // The form's own item; otherwise suggestions by name, which the examiner confirms (a guess is never filed).
     setItemId(t.data!.templates.find((x) => x.id === id)?.item_id ?? null);
     if (!id) return;
@@ -222,7 +226,7 @@ export function CheckForm({ me, pilotId, offline }: { me: Me; pilotId: number; o
   /** Reads a form filled in outside PTR (a PDF downloaded from here) into this screen. Nothing is filed until
    *  Validate. A form for another pilot opens that pilot's page with the file. */
   async function importFile(file: File) {
-    setImpErr(null); setImpBusy(true);
+    setImpErr(null); setErr(null); setSigErr(null); setImpBusy(true);
     try {
       const f = await readFilled(file);
       if (f.meta.p !== pilotId) { holdImport(file); navigate(`/pilots/${f.meta.p}/check`); return; }

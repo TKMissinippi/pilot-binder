@@ -7,7 +7,7 @@ import { api } from '../api';
 import { openPdf } from '../pdf';
 import { fmt, useAction } from '../ui';
 import type { Section } from '../types';
-import { useAsk } from './reviewParts';
+import { Toast, useAsk } from './reviewParts';
 
 export interface SplitPage {
   n: number; kind: 'pilot' | 'section' | 'break' | 'blank' | 'content'; words: number; confidence?: number | null; thumb: boolean;
@@ -86,7 +86,7 @@ export function BackscanSplit(props: {
   onSaved: (msg: string) => void; onCancel: () => void;
 }) {
   const { batch, sections } = props;
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   const [asking, ask] = useAsk();
   // The pages there are to split: in the order of the paper, without separator sheets and what is already filed.
   const usable = useMemo(() => {
@@ -248,7 +248,7 @@ export function BackscanSplit(props: {
           {(Object.keys(SIZES) as Size[]).map((s) => <button key={s} type="button" aria-pressed={size === s} onClick={() => setSize(s)}>{s[0].toUpperCase() + s.slice(1)}</button>)}
         </div>
       </div>
-      {err && <div className="flash err">{err}</div>}
+      <Toast msg={null} onClose={() => {}} err={err} onErrClose={() => setErr(null)} />
       {open.length > 0 && (
         <div className="bsplit-hints" role="status">
           <b>{plural(open.length, 'page')} {open.length === 1 ? 'looks' : 'look'} like the start of a new document</b>

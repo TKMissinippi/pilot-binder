@@ -14,7 +14,7 @@ function data(items: { id: number; name: string; section: string; rule: string; 
     connection: { id: 1, status: 'connected', autoApprove: false, autoAssign: true, created_at: '2026-12-01T12:00:00Z', connected_at: '2026-12-01T12:00:00Z', last_sync_at: '2026-12-11T20:02:00Z', last_sync_ok: 1, last_error: null, tokens: [{ kind: 'Student', total: 40, used: 14, available: 26 }] },
     renewalWindowDays: 90,
     courses: [C('901', 'CRM Initial', [crm.id]), C('902', 'CRM 1st Year', [crm.id]), C('903', 'CRM 2nd Year', [crm.id]), C('910', 'CFIT Recurrent', [cfit.id]),
-      C('920', 'Dangerous Goods 2026', [dg.id]), C('930', 'High Altitude Indoctrination', [], { waiting: 1 }), C('931', 'Cold Weather Operations', [])],
+      C('920', 'Dangerous Goods 2026', [dg.id]), C('930', 'High Altitude Indoctrination', [], { waiting: 1 }), C('931', 'Cold Weather Operations', []), C('940', 'BE20 MEL 2026', [dg.id, cfit.id], { waiting: 1 })],
     plans: [
       { itemId: crm.id, noFirst: false, after: '902', courses: [K('901', 'CRM Initial', true, '902'), K('902', 'CRM 1st Year', false, '903'), K('903', 'CRM 2nd Year', false, '902')] },
       { itemId: cfit.id, noFirst: true, after: null, courses: [K('910', 'CFIT Recurrent', false, null, false)] },
@@ -27,7 +27,10 @@ function data(items: { id: number; name: string; section: string; rule: string; 
     ],
     completions: [
       { id: 1, module_id: '930', course: 'High Altitude Indoctrination', person: 'Avery Matched', email: null, pilot_id: 1, pilot: 'Avery Matched', percent: 100, completed_at: '2026-12-10T12:00:00Z', state: 'waiting_course', note: null, record_id: null, updated_at: '2026-12-10T12:00:00Z' },
-      { id: 2, module_id: '920', course: 'Dangerous Goods 2026', person: 'Avery Matched', email: null, pilot_id: 1, pilot: 'Avery Matched', percent: 100, completed_at: '2026-12-09T12:00:00Z', state: 'filed', note: null, record_id: 5, updated_at: '2026-12-09T12:00:00Z' },
+      { id: 2, module_id: '920', course: 'Dangerous Goods 2026', person: 'Avery Matched', email: null, pilot_id: 1, pilot: 'Avery Matched', percent: 100, completed_at: '2026-12-09T12:00:00Z', state: 'filed', note: null, record_id: 5, record_status: 'approved', updated_at: '2026-12-09T12:00:00Z' },
+      { id: 3, module_id: '901', course: 'CRM Initial', person: 'Avery Matched', email: null, pilot_id: 1, pilot: 'Avery Matched', percent: 100, completed_at: '2026-12-09T12:00:00Z', state: 'filed', note: 'In the approval queue, expires Dec 9, 2027.', record_id: 6, record_status: 'pending', updated_at: '2026-12-09T12:00:00Z' },
+      { id: 4, module_id: '902', course: 'CRM 1st Year', person: 'Avery Matched', email: null, pilot_id: 1, pilot: 'Avery Matched', percent: 100, completed_at: '2026-12-09T12:00:00Z', state: 'filed', note: 'In the approval queue, expires Dec 9, 2027.', record_id: 7, record_status: 'rejected', updated_at: '2026-12-09T12:00:00Z' },
+      { id: 5, module_id: '940', course: 'BE20 MEL 2026', person: 'Avery Matched', email: null, pilot_id: 1, pilot: 'Avery Matched', percent: 100, completed_at: '2026-12-08T12:00:00Z', state: 'waiting_course', note: null, record_id: null, updated_at: '2026-12-08T12:00:00Z' },
     ],
     items, pilots: [{ id: 1, name: 'Avery Matched' }],
   };
@@ -60,9 +63,12 @@ test('the AeroStudies page: needs-you list, course plans saved in one go, people
   const needs = page.getByTestId('needs-you');
   await expect(needs.getByTestId('need-people')).toContainText('1 person not matched to a pilot');
   await expect(needs.getByTestId('need-courses')).toContainText('High Altitude Indoctrination');
+  // A course that has its items is not sent to the course setup: the pilot needs none of them.
+  await expect(needs.getByTestId('need-courses')).not.toContainText('BE20 MEL');
+  await expect(needs.getByTestId('need-not-required')).toContainText('Avery Matched, BE20 MEL 2026');
   await expect(needs.getByTestId('need-first')).toContainText('CFIT course certificate');
   const nav = page.getByRole('navigation', { name: 'AeroStudies sections' });
-  await expect(nav.getByRole('button', { name: /^Overview/ })).toHaveText('Overview3');
+  await expect(nav.getByRole('button', { name: /^Overview/ })).toHaveText('Overview4');
 
   // Courses: the item with no course for new pilots, with a one-press fix.
   await needs.getByTestId('need-first').getByRole('button', { name: 'Set course' }).click();
@@ -106,7 +112,19 @@ test('the AeroStudies page: needs-you list, course plans saved in one go, people
   // Certificates: the waiting one first, left out.
   await page.goto('/integrations/history');
   await expect(page.getByTestId('aero-history')).toContainText('High Altitude Indoctrination');
-  await page.getByRole('button', { name: 'Leave out' }).click();
+  const history = page.getByTestId('aero-history');
+  await expect(history.locator('.oc-row').filter({ hasText: 'BE20 MEL 2026' })).toContainText('Not required');
+  await expect(history.getByRole('button', { name: 'Open binder' })).toBeVisible();
+  // A filed one follows its record: only an approved one is in the binder.
+  await page.getByRole('button', { name: 'For approval 1' }).click();
+  await expect(history).toContainText('Waiting for approval');
+  await expect(history).toContainText('Expires Dec 9, 2027.');
+  await page.getByRole('button', { name: 'In binder 1' }).click();
+  await expect(history).toContainText('Dangerous Goods 2026');
+  await page.getByRole('button', { name: 'Left out 1' }).click();
+  await expect(history).toContainText('Not approved');
+  await page.getByRole('button', { name: /^Waiting/ }).click();
+  await page.getByRole('button', { name: 'Leave out' }).first().click();
   await expect.poll(() => sent.at(-1)).toEqual({ method: 'POST', url: '/completions/1/skip', body: { skip: true } });
 
   // Settings (the old addresses still open it): the switches, tokens, and disconnecting asks first.

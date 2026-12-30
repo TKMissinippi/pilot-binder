@@ -90,9 +90,10 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
       (SELECT COUNT(*) FROM lms_completions x WHERE x.connection_id = pp.connection_id AND x.lms_user_id = pp.lms_user_id AND x.state = 'waiting_person') AS waiting
       FROM lms_people pp LEFT JOIN pilots p ON p.id = pp.pilot_id WHERE pp.connection_id = ? ORDER BY pp.name COLLATE NOCASE, pp.lms_user_id`).all(c.id);
     const completions = db.prepare(`SELECT x.id, x.module_id, k.name AS course, x.lms_user_id, pp.name AS person, pp.email, p.id AS pilot_id, p.name AS pilot,
-      x.percent, x.completed_at, x.state, x.note, x.record_id, x.updated_at
+      x.percent, x.completed_at, x.state, x.note, x.record_id, r.status AS record_status, x.updated_at
       FROM lms_completions x LEFT JOIN lms_courses k ON k.connection_id = x.connection_id AND k.module_id = x.module_id
       LEFT JOIN lms_people pp ON pp.connection_id = x.connection_id AND pp.lms_user_id = x.lms_user_id LEFT JOIN pilots p ON p.id = pp.pilot_id
+      LEFT JOIN records r ON r.id = x.record_id
       WHERE x.connection_id = ? ORDER BY x.updated_at DESC, x.id DESC LIMIT 300`).all(c.id);
     // Never the token or the link: they are the pilot's own way into the course.
     const enrolments = db.prepare(`SELECT e.id, e.pilot_id, p.name AS pilot, e.item_id, i.name AS item, e.module_id, k.name AS course, e.state, e.percent,
@@ -271,8 +272,9 @@ export async function aerostudiesRoutes(app: FastifyInstance) {
     if (!db.prepare('SELECT 1 FROM training_items WHERE id = ?').get(itemId)) throw new HttpError(404, 'No such training item');
     if (!savePlan(db, c.id, itemId, b)) throw new HttpError(400, 'That plan names a course AeroStudies does not have, or goes back to a course that is not in it.');
     g.log(req, 'aerostudies.item_plan', 'integration', c.id, { itemId, ...b });
-    // The page checks AeroStudies straight away when something was waiting for this.
-    return { ok: true, waiting: !!db.prepare("SELECT 1 FROM lms_completions WHERE connection_id = ? AND state = 'waiting_course' LIMIT 1").get(c.id) };
+    // The page checks AeroStudies straight away when finished courses were waiting for one of these.
+    const mine = db.prepare("SELECT 1 FROM lms_completions WHERE connection_id = ? AND module_id = ? AND state = 'waiting_course' LIMIT 1");
+    return { ok: true, waiting: [...b.steps, ...b.keep].some((m) => !!mine.get(c.id, m)) };
   });
 
   // A check before pilots see it: for one item, which course each pilot who holds it would be given today, and why.
