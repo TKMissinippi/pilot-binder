@@ -2,6 +2,7 @@ import { offthread } from '../lib/offthread.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, HttpError } from './util.js';
+import { getPilot, getProfile } from '../lib/pilots.js';
 import { previewImport, holdPreview, takePreview, applyImport, templateWorkbook } from '../lib/importMaster.js';
 
 export async function importRoutes(app: FastifyInstance) {
@@ -16,7 +17,7 @@ export async function importRoutes(app: FastifyInstance) {
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send an .xlsx workbook.');
     let parsed;
     try { parsed = await offthread('parseWorkbook', buf); } catch { throw new HttpError(400, 'The workbook could not be read.'); }
-    const preview = previewImport(ctx.db, parsed);
+    const preview = previewImport(ctx.db, parsed, (id) => !!getProfile(ctx.key, getPilot(ctx.db, id)!).dob);
     g.log(req, 'import.previewed', 'import', undefined, { file: file.filename, items: parsed.items.length, pilots: parsed.pilots.length, records: parsed.records.length });
     return { token: holdPreview(parsed, a.id), ...preview };
   });

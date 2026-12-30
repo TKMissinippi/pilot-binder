@@ -91,14 +91,20 @@ test.describe('accounts', () => {
     await ctx.close();
   });
 
-  test('lockout after repeated wrong passwords; an admin unlocks; a reset link signs out old sessions', async () => {
+  test('wrong passwords stop the guessing address, not the owner; spread guessing locks the account; an admin unlocks; a reset link signs out old sessions', async () => {
     const admin = await signIn(ADMIN);
     const email = `${uniq('lockme').replace(' ', '.')}@demo.local`;
     const { id, link } = await admin.post<{ id: number; link: string }>('/users', { email, name: 'E2E Lock', role: 'chief_pilot', fleet: null });
     await (await anon()).post('/auth/redeem', { token: link.split('#')[1], password: 'Correct horse battery 99' });
     const s = await admin.get('/settings');
-    const victim = await anon();
-    for (let i = 0; i < s.maxFailedAttempts; i++) await victim.call('POST', '/auth/signin', { email, password: 'wrong password!' });
+    // One address guessing is stopped there, even with the right password, but the owner still gets in from elsewhere.
+    const guesser = await anon();
+    for (let i = 0; i < s.maxFailedAttempts; i++) await guesser.call('POST', '/auth/signin', { email, password: 'wrong password!' });
+    expect((await guesser.call('POST', '/auth/signin', { email, password: 'Correct horse battery 99' })).status).toBe(401);
+    expect((await admin.get<any[]>('/users')).find((u) => u.id === id).status).toBe('active');
+    expect((await (await anon()).call('POST', '/auth/signin', { email, password: 'Correct horse battery 99' })).status).toBe(200);
+    // Guessing spread over many addresses (4 times the limit in a row) locks the whole account.
+    for (let i = 0; i < s.maxFailedAttempts * 4; i++) await (await anon()).call('POST', '/auth/signin', { email, password: 'wrong password!' });
     const locked = await (await anon()).call('POST', '/auth/signin', { email, password: 'Correct horse battery 99' });
     expect(locked.status).toBe(401);
     const users = await admin.get<any[]>('/users');
