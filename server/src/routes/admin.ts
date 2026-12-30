@@ -10,6 +10,7 @@ import { auditSentence, detailLines, type AuditRow } from '../lib/auditText.js';
 import { z } from 'zod';
 import { guard, idParam, HttpError, changesBetween, realDate } from './util.js';
 import { nowIso } from '../db/db.js';
+import { today } from '../rules/dates.js';
 import { issueLink, revokeAllSessions, releaseExpiredLocks } from '../security/auth.js';
 import { auditIntegrity } from '../lib/auditCheck.js';
 import { lostSealRange, signOffLostSeals } from '../security/audit.js';
@@ -159,11 +160,12 @@ export async function adminRoutes(app: FastifyInstance) {
   const AccessBody = { role: Role.optional(), roles: z.array(Role).max(5).optional(), fleet: Fleet, fleets: z.array(z.string().max(20)).max(20).optional() };
   app.post('/users', async (req) => {
     g.allow(req, 'users.manage');
-    const b = z.object({ email: z.string().email().max(200), name: z.string().min(1).max(120), ...AccessBody, accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
+    const b = z.object({ email: z.string().email().max(200), name: z.string().trim().min(1, 'Write their name.').max(120), ...AccessBody, accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
     if (!b.role && !b.roles?.length) throw new HttpError(400, 'Choose what access they get.');
     const acc = resolveAccess(b, { roles: [], fleets: [] }, false);
     const auditor = acc.roles.includes('auditor');
     if (auditor && !b.accessExpiresAt) throw new HttpError(400, 'Auditor access needs an end date.');
+    if (auditor && b.accessExpiresAt! < today()) throw new HttpError(400, 'That end date has already passed.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(b.email)) throw new HttpError(409, 'Someone already uses that email.');
     const id = db.transaction(() => {
       const id = Number(db.prepare('INSERT INTO users (email, name, role, access_expires_at) VALUES (?,?,?,?)')
@@ -181,7 +183,7 @@ export async function adminRoutes(app: FastifyInstance) {
   app.patch('/users/:id', async (req) => {
     const a = g.allow(req, 'users.manage');
     const id = idParam(req);
-    const b = z.object({ name: z.string().min(1).max(120).optional(), ...AccessBody, status: z.enum(['active', 'disabled']).optional(), accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
+    const b = z.object({ name: z.string().trim().min(1, 'Write their name.').max(120).optional(), ...AccessBody, status: z.enum(['active', 'disabled']).optional(), accessExpiresAt: isoDate.nullable().optional() }).parse(req.body);
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
     if (!u) throw new HttpError(404, 'No such user');
     const before = accessOf(db, id);
@@ -343,7 +345,7 @@ export async function adminRoutes(app: FastifyInstance) {
     }));
   });
   const TagBody = z.object({
-    name: z.string().min(1).max(60), kind: z.enum(['independent', 'combined']).default('independent'),
+    name: z.string().trim().min(1, 'Give the tag a name.').max(60), kind: z.enum(['independent', 'combined']).default('independent'),
     category: z.string().max(40).nullable().optional(), color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, singlePilotPax: z.boolean().optional(),
     components: z.array(z.number().int()).max(10).default([]),
   });
@@ -387,12 +389,13 @@ export async function adminRoutes(app: FastifyInstance) {
     const id = idParam(req);
     // Its own schema: no defaults, so a field left out stays as it is.
     const b = z.object({
-      name: z.string().min(1).max(60).optional(), kind: z.enum(['independent', 'combined']).optional(), category: z.string().max(40).nullable().optional(),
+      name: z.string().trim().min(1, 'Give the tag a name.').max(60).optional(), kind: z.enum(['independent', 'combined']).optional(), category: z.string().max(40).nullable().optional(),
       color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(), fleet: Fleet, components: z.array(z.number().int()).max(10).optional(),
       singlePilotPax: z.boolean().optional(),
     }).strict().parse(req.body);
     const t = db.prepare('SELECT * FROM tags WHERE id = ?').get(id) as any;
     if (!t) throw new HttpError(404, 'No such tag');
+    if (b.name !== undefined && db.prepare('SELECT 1 FROM tags WHERE name = ? AND id <> ?').get(b.name, id)) throw new HttpError(409, 'That tag already exists.');
     const compsBefore = [...(loadTagGraph(db).comps.get(id) ?? [])];
     const kind = b.kind ?? t.kind;
     if (kind === 'independent' && t.kind === 'combined' && db.prepare('SELECT 1 FROM tag_components WHERE tag_id = ?').get(id) && b.components === undefined) b.components = [];
@@ -541,7 +544,7 @@ export async function adminRoutes(app: FastifyInstance) {
     };
   };
   const ItemBody = z.object({
-    name: z.string().min(1).max(160), sectionId: z.number().int(), rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']),
+    name: z.string().trim().min(1, 'Give the item a name.').max(160), sectionId: z.number().int(), rule: z.enum(['recurrent', 'medical', 'document', 'initial', 'evidence', 'confirm']),
     months: z.number().int().min(1).max(240).nullable().optional(), strict: z.boolean().default(false), essential: z.boolean().default(true), personal: z.boolean().default(false),
     manualRef: z.string().max(200).nullable().optional(), notes: z.string().max(2000).nullable().optional(), active: z.boolean().default(true),
     // What kind of thing it is (Licence or permit, Medical...), and what it is and what to send, shown to pilots and approvers.
@@ -556,6 +559,8 @@ export async function adminRoutes(app: FastifyInstance) {
   }).refine((b) => b.rule !== 'recurrent' || !!b.months, { message: 'A recurrent item needs a number of months', path: ['months'] });
 
   function saveItem(id: number | null, b: z.infer<typeof ItemBody>) {
+    if (db.prepare('SELECT 1 FROM training_items WHERE name = ? AND id IS NOT ?').get(b.name, id)) throw new HttpError(409, 'An item with that name exists.');
+    if (!db.prepare('SELECT 1 FROM sections WHERE id = ?').get(b.sectionId)) throw new HttpError(400, 'No such section');
     if (b.kindId != null && !db.prepare('SELECT 1 FROM item_kinds WHERE id = ?').get(b.kindId)) throw new HttpError(400, 'No such kind');
     if (b.validityRuleId != null && !getRule(db, b.validityRuleId)) throw new HttpError(400, 'No such validity rule');
     const linked = id == null ? null : (db.prepare('SELECT v.* FROM training_items i JOIN validity_rules v ON v.id = i.validity_rule_id WHERE i.id = ?').get(id) as any);
@@ -595,7 +600,6 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/training', async (req) => {
     g.allow(req, 'training.manage');
     const b = ItemBody.parse(req.body);
-    if (db.prepare('SELECT 1 FROM training_items WHERE name = ?').get(b.name)) throw new HttpError(409, 'An item with that name exists.');
     const r = saveItem(null, b);
     g.log(req, 'training.created', 'training_item', r.id, b);
     return r;
@@ -910,10 +914,12 @@ export async function adminRoutes(app: FastifyInstance) {
   // ---------- Audit log ----------
   app.get('/audit', async (req) => {
     g.allow(req, 'audit.view');
-    const q = z.object({ before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), action: z.string().max(60).optional(), entity: z.string().max(40).optional(), entityId: z.string().max(40).optional(), pilotId: z.coerce.number().int().positive().optional() }).parse(req.query);
+    const q = z.object({ before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(500).default(100), action: z.string().max(200).optional(), entity: z.string().max(40).optional(), entityId: z.string().max(40).optional(), pilotId: z.coerce.number().int().positive().optional() }).parse(req.query);
     const where: string[] = []; const args: unknown[] = [];
     if (q.before) { where.push('id < ?'); args.push(q.before); }
-    if (q.action) { where.push('action LIKE ?'); args.push(`${q.action}%`); }
+    // One start of an action name ("record."), or several with commas: the log's filters take in more than one kind.
+    const starts = (q.action ?? '').split(',').filter(Boolean);
+    if (starts.length) { where.push(`(${starts.map(() => 'action LIKE ?').join(' OR ')})`); args.push(...starts.map((s) => `${s}%`)); }
     if (q.entity) { where.push('entity = ?'); args.push(q.entity); }
     if (q.entityId) { where.push('entity_id = ?'); args.push(q.entityId); }
     // One pilot's history (their binder page): changes to the pilot, and anything that names them (records, forms).

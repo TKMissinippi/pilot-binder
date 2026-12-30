@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { api, type Me, type Role } from '../api';
 import { navigate } from '../router';
-import { fmt as fmtDate, fmtTime, Flash, Loading, ROLE_LABEL, useAction, useLoad } from '../ui';
+import { fmt as fmtDate, fmtTime, Loading, ROLE_LABEL, todayIso, useAction, useLoad } from '../ui';
 import { RemoveModal } from './Remove';
-import { Ico, initials, Panel, Search, useUnsaved } from './adminKit';
+import { Ico, initials, Panel, Said, Search } from './adminKit';
 
 export interface User {
   id: number; email: string; name: string; role: Role; roles: Role[]; fleets: string[]; positions: string[]; status: string; totp_enabled: number;
@@ -82,11 +82,13 @@ export function Users({ me }: { me: Me }) {
   if (!u.data || !opts.data) return <Loading error={u.error ?? opts.error} />;
   const shown = u.data.filter((x) => (!q || `${x.name} ${x.email}`.toLowerCase().includes(q.toLowerCase())) && (!role || x.roles.includes(role)));
   const editing = u.data.find((x) => x.id === open);
+  // Closed: the address no longer names that person, so a reload stays on the list.
+  const close = () => { setOpen(null); if (location.search) history.replaceState(null, '', '/users'); };
   return (
     <>
       <div className="row between"><h1>Users and access</h1>
         <button className="btn primary" onClick={() => setInviting(true)}>Invite staff or auditor</button></div>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
+      <Said msg={flash} onClose={() => setFlash(null)} />
       <section className="card adm-card">
         <div className="adm-bar">
           <Search label="Search people" value={q} onChange={setQ} />
@@ -110,8 +112,8 @@ export function Users({ me }: { me: Me }) {
         {!shown.length && <div className="adm-empty">Nobody matches.</div>}
       </section>
       {inviting && <Invite fleets={opts.data.fleets} onClose={() => setInviting(false)} onDone={(m) => { setInviting(false); setFlash(m); u.reload(); }} />}
-      {editing && <Person key={editing.id} u={editing} me={me} fleets={opts.data.fleets} onClose={() => setOpen(null)}
-        onDone={(m) => { setFlash(m); u.reload(); setOpen(null); }} />}
+      {editing && <Person key={editing.id} u={editing} me={me} fleets={opts.data.fleets} onClose={close}
+        onDone={(m) => { setFlash(m); u.reload(); close(); }} />}
     </>
   );
 }
@@ -189,20 +191,17 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
   const valid = (roles.length > 0 || hasBinder) && (!tc || picked.length > 0);
   // A chip change counts only once saved. Closing the panel, or using a sign-in button below (each closes it), with a
   // change not yet saved used to drop the change without a word: Admin looked taken off but was still there.
-  const [leaving, setLeaving] = useState(false);
-  const close = () => (changed ? setLeaving(true) : onClose());
   // Every action closes the panel, so what happened (and a link to pass on, if it was not emailed) is in plain view.
   const act = async (label: string, f: () => Promise<LinkResult>) => {
     const r = await run(f);
     if (r) onDone(r.link ? `${label} ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}` : r.emailed ? `${label} Emailed to them.` : label);
   };
-  useUnsaved(changed);
   const line = (text: ReactNode, sub: ReactNode, button: ReactNode) => <div className="adm-line"><span>{text}{sub && <span className="sub">{sub}</span>}</span>{button}</div>;
   const off = busy || changed;
   const saveText = self ? 'Save access' : `Save and sign ${first} out`;
   return (
     <>
-      <Panel title={u.name} onClose={close} lead={<span className="avatar" aria-hidden="true">{initials(u.name)}</span>}
+      <Panel title={u.name} onClose={onClose} err={err} unsaved={changed && `${first}'s access change is not saved.`} lead={<span className="avatar" aria-hidden="true">{initials(u.name)}</span>}
         sub={<>{u.email}{u.positions.length > 0 && ` · ${u.positions.join(', ')}`}{hasBinder && <> · <button className="btn link small" onClick={() => navigate(`/pilots/${u.pilot_id}`)}>Open binder</button></>}</>}
         foot={auditor ? undefined : <>
           <button className="btn primary" disabled={busy || !changed || !valid}
@@ -210,16 +209,6 @@ function Person({ u, me, fleets, onClose, onDone }: { u: User; me: Me; fleets: s
           <button className="btn" onClick={onClose}>Cancel</button>
           {changed && <span className="small warn-text" data-testid="access-unsaved">Not saved</span>}
         </>}>
-        {err && <div className="flash err">{err}</div>}
-        {leaving && (
-          <div className="flash warn" role="alert">
-            <span>{first}'s access change is not saved.</span>
-            <span className="row" style={{ gap: 6 }}>
-              <button className="btn small" onClick={() => setLeaving(false)}>Keep editing</button>
-              <button className="btn small" onClick={onClose}>Close without saving</button>
-            </span>
-          </div>
-        )}
         <section className="adm-part">
           <h3>Access</h3>
           {auditor ? (
@@ -268,16 +257,15 @@ function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => 
   const [picked, setPicked] = useState<string[]>([]);
   const { busy, err, run } = useAction();
   const tc = roles.includes('training_captain');
-  const ready = !!b.name && !!b.email && (kind === 'auditor' ? !!b.accessExpiresAt : roles.length > 0 && (!tc || picked.length > 0));
+  const ready = !!b.name.trim() && !!b.email.trim() && (kind === 'auditor' ? b.accessExpiresAt >= todayIso() : roles.length > 0 && (!tc || picked.length > 0));
   async function go() {
     const r = await run(() => api.post<LinkResult>('/users', kind === 'auditor'
-      ? { name: b.name, email: b.email, roles: ['auditor'], accessExpiresAt: b.accessExpiresAt }
-      : { name: b.name, email: b.email, roles, fleets: tc ? picked : [] }));
+      ? { name: b.name.trim(), email: b.email.trim(), roles: ['auditor'], accessExpiresAt: b.accessExpiresAt }
+      : { name: b.name.trim(), email: b.email.trim(), roles, fleets: tc ? picked : [] }));
     if (r) onDone(r.emailed ? `Invite emailed to ${b.email}. The link works once and expires in 7 days.` : `Invite created. ${r.why ?? 'It was not emailed'}, so send this link yourself: ${r.link}`);
   }
   return (
-    <Panel title="Invite someone" onClose={onClose} foot={<><button className="btn primary" disabled={busy || !ready} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></>}>
-      {err && <div className="flash err">{err}</div>}
+    <Panel title="Invite someone" onClose={onClose} err={err} unsaved={!!(b.name || b.email || roles.length) && 'The invite is not sent.'} foot={<><button className="btn primary" disabled={busy || !ready} onClick={go}>Send invite</button><button className="btn" onClick={onClose}>Cancel</button></>}>
       <div className="row between">
         <div className="seg" role="group" aria-label="Kind of account">
           <button type="button" aria-pressed={kind === 'staff'} onClick={() => setKind('staff')}>Staff</button>
@@ -291,7 +279,7 @@ function Invite({ fleets, onClose, onDone }: { fleets: string[]; onClose: () => 
         ? <AccessPicker roles={roles} fleets={picked} allFleets={fleets} hasBinder={false} onChange={(r, f) => { setRoles(r); setPicked(f); }} />
         : (
           <>
-            <label className="field"><span>Access ends</span><input type="date" value={b.accessExpiresAt} onChange={(e) => setB({ ...b, accessExpiresAt: e.target.value })} /></label>
+            <label className="field"><span>Access ends</span><input type="date" min={todayIso()} value={b.accessExpiresAt} onChange={(e) => setB({ ...b, accessExpiresAt: e.target.value })} /></label>
             <CanCannot {...accessSummary(['auditor'], [])} />
           </>
         )}

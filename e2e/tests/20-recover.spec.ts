@@ -39,7 +39,7 @@ test('put back a deleted tag, a pilot\'s tags, a training item and a setting fro
   expect(find('tag', tag.id)).toMatchObject({ change: 'deleted', label: `Tag "${tagName}"` });
   expect(find('pilotTags', p2.id)).toMatchObject({ change: 'changed', now: 'none' });
   expect(find('training', item.id).before).toMatch(/12 months/);
-  expect(find('setting', 'renewalWindowDays')).toMatchObject({ before: String(settingsBefore.renewalWindowDays) });
+  expect(find('setting', 'renewalWindowDays')).toMatchObject({ label: 'Early renewal keeps the date', before: `${settingsBefore.renewalWindowDays} days` });
   // The pilot who held the deleted tag shows too, but can only be put back once the tag is back.
   expect(find('pilotTags', p1.id).note).toMatch(/deleted/);
 

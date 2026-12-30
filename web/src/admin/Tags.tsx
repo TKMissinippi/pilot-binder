@@ -2,10 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { TagInfo } from '../types';
 import { categoryOrder } from '../tags';
-import { Flash, Help, Loading, Modal, useAction, useLoad } from '../ui';
-import { Ico, people, Search } from './adminKit';
+import { Help, Loading, Modal, useAction, useLoad } from '../ui';
+import { Ico, people, Said, Search } from './adminKit';
 
-const CATS = ['Job', 'Aircraft', 'Seat', 'Department', 'Qualification', 'Base', 'Other'];
+const CATS = ['Job', 'Aircraft', 'Seat', 'Avionics', 'Department', 'Qualification', 'Base', 'Other'];
 const FLEETS = ['BE20', 'C550', 'C208B'];
 interface Impact { pilot: string; changes: { itemName: string; change: string }[] }
 
@@ -16,7 +16,7 @@ export function Tags() {
   const [edit, setEdit] = useState<TagInfo | 'new-independent' | 'new-combined' | null>(null);
   const [del, setDel] = useState<{ tag: TagInfo; impact: Impact[]; pilots: number; items: number } | null>(null);
   const [q, setQ] = useState('');
-  const { busy, err, run } = useAction();
+  const { busy, err, setErr, run } = useAction();
   if (!t.data) return <Loading error={t.error} />;
   const tags = t.data;
   const name = (id: number) => tags.find((x) => x.id === id)?.name ?? '?';
@@ -55,8 +55,7 @@ export function Tags() {
         <h1>Tags and positions</h1>
         <div className="row"><Search label="Search tags" value={q} onChange={setQ} /><button className="btn" onClick={() => setEdit('new-combined')}>Combine tags</button><button className="btn primary" onClick={() => setEdit('new-independent')}>New tag</button></div>
       </div>
-      <Flash msg={flash} onClose={() => setFlash(null)} />
-      {err && <div className="flash err">{err}</div>}
+      <Said msg={flash} onClose={() => setFlash(null)} err={err} onErr={() => setErr(null)} />
       {none && <section className="card adm-empty">No tag matches.</section>}
       <div className="adm-pair">
         {card('Positions and combined tags', combos.filter(hit), <Help>Anyone holding all the parts gets the combined tag. For someone who flies different seats on different aircraft, set their positions on their binder instead.</Help>)}
@@ -86,7 +85,7 @@ function ImpactList({ impact }: { impact: Impact[] }) {
 function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; tag: TagInfo | null; combined: boolean; onClose: () => void; onDone: (m: string) => void }) {
   const [name, setName] = useState(tag?.name ?? '');
   const [parts, setParts] = useState<number[]>(tag?.components ?? []);
-  const [picked, setCategory] = useState<string | null>(tag?.category ?? (combined ? null : 'Aircraft'));
+  const [picked, setCategory] = useState<string | null>(tag ? tag.category ?? 'Other' : combined ? null : 'Aircraft');
   // A new combination is a position (BE20 Captain) when it is made with an aircraft or seat; otherwise, such as
   // Pilot + Ramp Attendant, it is a group whose items only people holding every part need. Until a category is picked.
   const flying = parts.some((id) => ['Aircraft', 'Seat'].includes(tags.find((x) => x.id === id)?.category ?? ''));
@@ -96,6 +95,8 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
   const [spp, setSpp] = useState<boolean>(!!tag?.single_pilot_pax);
   const [impact, setImpact] = useState<Impact[] | null>(null);
   const { busy, err, run } = useAction();
+  // The tag's own category is always offered, even one that isn't in the usual list, so saving never changes it.
+  const cats = combined ? ['Position', ...CATS] : CATS;
   const candidates = tags.filter((x) => x.id !== tag?.id);
   const autoName = parts.map((id) => tags.find((x) => x.id === id)?.name).join(' ');
   const body = () => ({ name: name.trim() || autoName, category: category || null, color, fleet: fleet || null, singlePilotPax: spp, ...(combined ? { kind: 'combined', components: parts } : tag ? {} : { kind: 'independent' }) });
@@ -120,13 +121,13 @@ function TagEditor({ tags, tag, combined, onClose, onDone }: { tags: TagInfo[]; 
       )}
       <label className="field"><span>Name{combined && ' (optional)'}</span><input value={name} placeholder={combined ? autoName || undefined : undefined} onChange={(e) => { setImpact(null); setName(e.target.value); }} /></label>
       <div className="split">
-        <label className="field"><span>Category</span><select value={category} onChange={(e) => setCategory(e.target.value)}>{(combined ? ['Position', ...CATS] : CATS).map((c) => <option key={c}>{c}</option>)}</select></label>
-        <label className="field"><span>Fleet</span><select value={fleet} onChange={(e) => setFleet(e.target.value)}><option value="">{combined ? 'From its parts' : 'None'}</option>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select></label>
+        <label className="field"><span>Category</span><select value={category} onChange={(e) => { setImpact(null); setCategory(e.target.value); }}>{(tag?.category && !cats.includes(tag.category) ? [...cats, tag.category] : cats).map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label className="field"><span>Fleet</span><select value={fleet} onChange={(e) => { setImpact(null); setFleet(e.target.value); }}><option value="">{combined ? 'From its parts' : 'None'}</option>{FLEETS.map((f) => <option key={f}>{f}</option>)}</select></label>
         <label className="field"><span>Colour</span><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>
       </div>
       <label className="check small"><input type="checkbox" checked={spp} onChange={(e) => { setImpact(null); setSpp(e.target.checked); }} /> Single-pilot with passengers</label>
       {impact && <><div className="small"><b>This changes training for {people(impact.length)}:</b></div><ImpactList impact={impact} /></>}
-      <div className="row"><button className="btn primary" disabled={busy || (combined && parts.length < 2)} onClick={save}>{impact ? 'Save' : 'Save'}</button><button className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="row"><button className="btn primary" disabled={busy || (combined ? parts.length < 2 : !name.trim())} onClick={save}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
     </Modal>
   );
 }
