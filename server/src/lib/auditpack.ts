@@ -235,7 +235,7 @@ export async function buildAuditPack(ctx: AppContext, pilotId: number, o: { with
     const asItem = (id: number): BinderItem => {
       const r = recsOf.get(id)![0];
       const row = db.prepare('SELECT s.num, s.name FROM training_items i JOIN sections s ON s.id = i.section_id WHERE i.id = ?').get(id) as { num: string; name: string };
-      return { itemId: id, name: r.item, sectionNum: row.num, sectionName: row.name, rule: 'evidence', months: null, strict: false, essential: false, personal: !!r.personal, assignment: 'archived', why: 'Not assigned to this pilot', by: 'office', na: null, record: null, pending: 0, status: 'on_file', daysLeft: null };
+      return { itemId: id, name: r.item, sectionNum: row.num, sectionName: row.name, rule: 'evidence', months: null, strict: false, essential: false, personal: !!r.personal, blocks: false, assignment: 'archived', why: 'Not assigned to this pilot', by: 'office', na: null, record: null, pending: 0, status: 'on_file', daysLeft: null };
     };
     groups.push({ key: 'other', num: '', title: 'Other records', archive: true, items: strays.map(asItem), loose: unfiled });
   }
