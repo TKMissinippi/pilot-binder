@@ -4,9 +4,11 @@
 // turned into the report and dropped.
 import ExcelJS from 'exceljs';
 import { normaliseWorkbook } from './importMaster.js';
-import { bandOf, isAircraftTraining, isLeftOut, type ExpiryReport, type ExpiryRow } from './reports.js';
+import { bandOf, isAircraftTraining, isLeftOut, type ExpiryReport, type ExpiryRow, type MissingRow } from './reports.js';
 
-export interface ExportRow { pilot: string; item: string; next: string }
+/** One line of a training report: who, what, when it is next due (null: no date), and the report's own status, when it
+ *  has one (the Crew License Report's Ok, Pending, ...). */
+export interface ExportRow { pilot: string; item: string; next: string | null; status?: string }
 
 /** A date cell (a real date, or text like 1/2/2027 or 2027-01-02) to YYYY-MM-DD, or null. */
 function dateOf(v: unknown): string | null {
@@ -67,27 +69,37 @@ const fleetOf = (item: string) => /^(BE20|C208B?|C550|PA31)\b/i.exec(item)?.[1].
 
 /** The file's rows as PTR's expiry report: within `days` of `on`, already expired only with `expired`, and with
  *  `practical` only the training a chief pilot or training captain delivers, without the people left out of it
- *  (as the Practical training report). */
+ *  (as the Practical training report). A row whose report status is anything but Ok (Pending, Expired...) is always
+ *  in it: in its band when it has a date, otherwise with what is not done, showing its status. */
 export function reportFromExport(rows: ExportRow[], o: { on: string; days: number; expired: boolean; practical: boolean; leftOut?: string[] }): ExpiryReport {
   const seen = new Set<string>();
   const pilotIds = new Map<string, number>(); const itemIds = new Map<string, number>();
   const idOf = (m: Map<string, number>, k: string) => { if (!m.has(k)) m.set(k, m.size + 1); return m.get(k)!; };
-  const out: ExpiryRow[] = [];
+  const out: ExpiryRow[] = []; const missing: MissingRow[] = [];
   const totals = { expired: 0, d30: 0, d60: 0, d90: 0, later: 0, missing: 0 };
   for (const r of rows) {
     const key = `${r.pilot.toLowerCase()}|${r.item.toLowerCase()}|${r.next}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (o.practical && (!isAircraftTraining({ name: r.item, kindKey: null, personal: false }) || isLeftOut(o.leftOut ?? [], r.pilot))) continue;
+    const flagged = !!r.status && !/^ok$/i.test(r.status);
+    const fleet = fleetOf(r.item);
+    const where = { sectionNum: fleet, section: fleet === 'General' ? 'General' : `${fleet} training` };
+    if (!r.next) {
+      if (!flagged) continue;
+      missing.push({ pilotId: idOf(pilotIds, r.pilot), pilot: r.pilot, itemId: idOf(itemIds, r.item.toLowerCase()), item: r.item, ...where, essential: true, pending: false, dueBy: null, status: r.status });
+      totals.missing++;
+      continue;
+    }
     const days = daysBetween(o.on, r.next);
     const band = bandOf(days);
-    if (days > o.days || (band === 'expired' && !o.expired)) continue;
-    const fleet = fleetOf(r.item);
-    out.push({ pilotId: idOf(pilotIds, r.pilot), pilot: r.pilot, itemId: idOf(itemIds, r.item.toLowerCase()), item: r.item, sectionNum: fleet,
-      section: fleet === 'General' ? 'General' : `${fleet} training`, expiresOn: r.next, days, band, pending: false, essential: true });
+    if (!flagged && (days > o.days || (band === 'expired' && !o.expired))) continue;
+    out.push({ pilotId: idOf(pilotIds, r.pilot), pilot: r.pilot, itemId: idOf(itemIds, r.item.toLowerCase()), item: r.item, ...where,
+      expiresOn: r.next, days, band, pending: false, essential: true, ...(flagged ? { status: r.status } : {}) });
     totals[band]++;
   }
   out.sort((x, y) => x.expiresOn.localeCompare(y.expiresOn) || x.pilot.localeCompare(y.pilot) || x.item.localeCompare(y.item));
+  missing.sort((x, y) => x.pilot.localeCompare(y.pilot) || x.item.localeCompare(y.item));
   const pilots = [...pilotIds].map(([name, id]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  return { on: o.on, days: o.days, sections: [], pilots: pilots.filter((p) => out.some((r) => r.pilotId === p.id)), rows: out, missing: [], totals };
+  return { on: o.on, days: o.days, sections: [], pilots: pilots.filter((p) => out.some((r) => r.pilotId === p.id) || missing.some((r) => r.pilotId === p.id)), rows: out, missing, totals };
 }

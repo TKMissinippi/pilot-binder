@@ -41,9 +41,9 @@ interface Entry { pilotId: number; pilot: string; itemId: number; item: string; 
 export function entriesOf(r: ExpiryReport): Entry[] {
   return [
     ...r.rows.map((x) => ({ pilotId: x.pilotId, pilot: x.pilot, itemId: x.itemId, item: x.item, section: x.section, kind: x.band as Kind, date: x.expiresOn, days: x.days,
-      note: [x.pending ? 'Renewal waiting for approval' : '', x.essential ? '' : 'Not essential'].filter(Boolean).join(' · ') })),
+      note: [x.status ? `${x.status} in Skyline` : '', x.pending ? 'Renewal waiting for approval' : '', x.essential ? '' : 'Not essential'].filter(Boolean).join(' · ') })),
     ...r.missing.map((x) => ({ pilotId: x.pilotId, pilot: x.pilot, itemId: x.itemId, item: x.item, section: x.section, kind: 'missing' as Kind, date: x.dueBy, days: null,
-      note: [x.dueBy ? `New item, due by ${fmt(x.dueBy)}` : '', x.pending ? 'Sent, waiting for approval' : '', x.essential ? '' : 'Not essential'].filter(Boolean).join(' · ') })),
+      note: [x.status ? `${x.status} in Skyline` : '', x.dueBy ? `New item, due by ${fmt(x.dueBy)}` : '', x.pending ? 'Sent, waiting for approval' : '', x.essential ? '' : 'Not essential'].filter(Boolean).join(' · ') })),
   ];
 }
 const URGENT: Kind[] = ['expired', 'missing', 'd30', 'd60', 'd90', 'later'];
@@ -121,7 +121,10 @@ export async function buildExpiryPdf(db: DB, r: ExpiryReport, o: { generatedBy: 
 
   // Summary boxes
   const entries = entriesOf(r);
-  const kinds: Kind[] = [...(o.expired ? ['expired' as Kind] : []), 'd30', ...(r.days > 30 ? ['d60' as Kind] : []), ...(r.days > 60 ? ['d90' as Kind] : []), ...(o.missing ? ['missing' as Kind] : [])];
+  // A report read from another system also shows what that system flagged (Pending, Expired...) whatever its date.
+  const has = (k: Kind) => entries.some((e) => e.kind === k);
+  const kinds: Kind[] = [...(o.expired || has('expired') ? ['expired' as Kind] : []), 'd30', ...(r.days > 30 ? ['d60' as Kind] : []), ...(r.days > 60 ? ['d90' as Kind] : []),
+    ...(has('later') ? ['later' as Kind] : []), ...(o.missing || has('missing') ? ['missing' as Kind] : [])];
   const gap = 8; const bw = (W - gap * (kinds.length - 1)) / kinds.length; const bh = 54;
   kinds.forEach((k, i) => {
     const x = M + i * (bw + gap);
