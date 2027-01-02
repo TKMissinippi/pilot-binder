@@ -26,13 +26,14 @@ export function trainingToPlan(db: DB, on: string, until: string): PlanItem[] {
   // One row per PTR person, though the schedule may list them under two names.
   const pilots = [...new Map(people.map((p) => [p.id, { id: p.id, name: p.name }])).values()];
   const r = expiryReport(db, pilots, { on, days, sections: [], items, expired: true, missing: false, sees: () => null });
-  const booked = db.prepare(`SELECT MIN(e.starts_on) AS day FROM calendar_events e JOIN calendar_trainees t ON t.event_id = e.id JOIN calendar_items i ON i.event_id = e.id
-    WHERE e.status = 'booked' AND e.starts_on >= ? AND t.pilot_id = ? AND i.item_id = ?`);
+  // The first booking of each pilot and item, looked up once for everyone.
+  const booked = new Map((db.prepare(`SELECT t.pilot_id, i.item_id, MIN(e.starts_on) AS day FROM calendar_events e JOIN calendar_trainees t ON t.event_id = e.id JOIN calendar_items i ON i.event_id = e.id
+    WHERE e.status = 'booked' AND e.starts_on >= ? GROUP BY t.pilot_id, i.item_id`).all(addDays(on, -1)) as { pilot_id: number; item_id: number; day: string }[]).map((b) => [`${b.pilot_id}|${b.item_id}`, b.day]));
   const out: PlanItem[] = [];
   for (const row of r.rows) for (const p of people) {
     if (p.id !== row.pilotId) continue;
     out.push({ personId: p.personId, pilotId: p.id, itemId: row.itemId, item: row.item, expiresOn: row.expiresOn, days: row.days, band: row.band,
-      booked: (booked.get(addDays(on, -1), p.id, row.itemId) as { day: string | null }).day });
+      booked: booked.get(`${p.id}|${row.itemId}`) ?? null });
   }
   return out;
 }

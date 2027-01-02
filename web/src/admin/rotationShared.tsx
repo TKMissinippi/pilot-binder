@@ -1,6 +1,6 @@
 // The crew schedule: the shapes the server answers with (routes/rotations.ts) and the small helpers the page and the
 // schedule editor share.
-import type { CSSProperties, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 export type Kind = 'duty' | 'extends' | 'off' | 'other';
 export type RuleSet = 'medevac' | 'sked';
@@ -113,6 +113,25 @@ export function Plane({ kind, state }: { kind: 'in' | 'home'; state: State }) {
       <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style={{ transform: `rotate(${kind === 'in' ? 125 : 50}deg)` }}><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
     </span>
   );
+}
+
+/** The rows of the schedule that fit on the screen when it opens, and a few more. */
+export const rowsInView = (rowHeight: number) => Math.ceil(Math.max(420, window.innerHeight - 262) / rowHeight) + 1;
+
+/** Whether a person's row draws its days yet. A month is thousands of cells, most of them below the fold: a row off the
+ *  screen is its name and one empty cell until it is nearly scrolled to, and stays drawn from then on. */
+export function useDrawn(atOnce: boolean) {
+  const [near, setNear] = useState(atOnce);
+  const row = useRef<HTMLTableRowElement>(null);
+  const drawn = near || atOnce;
+  useLayoutEffect(() => {
+    if (drawn) { setNear(true); return; }
+    const el = row.current!;
+    const io = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) setNear(true); }, { root: el.closest('.rot-grid-wrap'), rootMargin: '400px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [drawn]);
+  return { row, drawn };
 }
 
 /** Opens the month on today, when it is wider than the screen (iPad, phone). Only the schedule itself scrolls. */

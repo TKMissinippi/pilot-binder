@@ -187,14 +187,18 @@ test('rest check: too long without days off is flagged, and every legend code ca
   await page.keyboard.press('Escape');
   // Print: the sheet it prints has the schedule, the legend, the flights and the rest check.
   await page.getByTestId('rot-more').click();
-  await expect(page.getByTestId('rot-print')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('rot-print-sheet')).toHaveCount(0);   // made when it is asked for, not each time the page opens
+  await page.evaluate(() => { window.print = () => { document.title = `printing ${!!document.querySelector('body.print-rot .rot-print')}`; }; });
+  await page.getByTestId('rot-print').click();
+  expect(await page.title()).toBe('printing true');   // it is there when the browser takes the page
   const sheet = page.getByTestId('rot-print-sheet');
   await expect(sheet).toContainText(`Pilot schedule, `);
   await expect(sheet).toContainText(tired);
   await expect(sheet).toContainText('Protected day off');
   await expect(sheet).toContainText('Rest check');
   await expect(sheet).toContainText('18 days');
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(sheet).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -464,11 +468,13 @@ test('what is changed is never lost: leaving at once, publishing while it saves,
   await expect.poll(async () => (await api.get(`/rotations?month=${month}`)).draft).toBeNull();
 
   // The sheet Print prints is there at once: an arrival fade would print a blank page.
+  await page.evaluate(() => { window.print = () => {}; });
+  await more(page, 'rot-print');
   await page.emulateMedia({ media: 'print' });
-  await page.evaluate(() => document.body.classList.add('print-rot'));
   await expect(page.getByTestId('rot-print-sheet')).toBeVisible();
   expect(await page.getByTestId('rot-print-sheet').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
-  await page.evaluate(() => document.body.classList.remove('print-rot'));
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('body')).not.toHaveClass(/print-rot/);
   await page.emulateMedia({ media: 'screen' });
 
   // Off to another screen right after a change: it is in the draft.
@@ -499,4 +505,47 @@ test('on an iPad: a double tap picks up the whole rotation', async ({ browser })
     await page.touchscreen.tap(box.x + 8, box.y + 8);
     await expect(page.getByTestId('rot-sel-what')).toContainText('9 days');
   } finally { await ctx.close(); }
+});
+
+test('a big crew: days are drawn as their row is scrolled to, on the page and in the planner', async ({ browser }) => {
+  const { page, api, errors } = await pageAs(browser, ADMIN);
+  const month = today(870).slice(0, 7);
+  await api.post('/rotations/months', { month });
+  const tag = uniq('Crew');
+  const names = Array.from({ length: 60 }, (_, i) => `${tag} ${String(i).padStart(2, '0')}`);
+  let last = 0;
+  for (const name of names) last = (await api.post(`/rotations/months/${month}/people`, { name, group: 'SKED' })).id;
+  await api.put('/rotations/days', { personId: last, day: `${month}-04`, to: `${month}-09`, code: 'Sched' });
+  await page.route(/\/api\/rotations$/, (r) => r.continue({ url: `${r.request().url()}?month=${month}` }));
+  await page.goto('/rotations');
+  const day = (root: string, who: string, n: number) => page.locator(root).getByRole('button', { name: new RegExp(`^${who}, \\w+ \\w+ ${n}: `) });
+  await expect(day('.rot-grid', names[0], 4)).toBeVisible();
+  await expect(day('.rot-grid', names[59], 4)).toHaveCount(0);
+  await expect(page.locator('.rot-grid').getByRole('button', { name: names[59], exact: true })).toHaveCount(1);   // everyone is listed from the start
+  const height = await page.locator('.rot-grid-wrap').evaluate((w) => w.scrollHeight);
+  await page.locator('.rot-grid-wrap').evaluate((w) => { w.scrollTop = w.scrollHeight; });
+  await expect(day('.rot-grid', names[59], 4)).toHaveAccessibleName(/: Sched$/);
+  expect(await page.locator('.rot-grid-wrap').evaluate((w) => w.scrollHeight)).toBe(height);   // nothing moved under the pointer
+
+  await page.getByTestId('rot-build').click();
+  await expect(day('.rot-edit', names[59], 4)).toHaveCount(0);
+  await page.locator('.rot-edit .rot-grid-wrap').evaluate((w) => { w.scrollTop = w.scrollHeight; });
+  await day('.rot-edit', names[59], 12).click();
+  await page.keyboard.type('sched'); await page.keyboard.press('Enter');
+  await expect(day('.rot-edit', names[59], 12)).toHaveAccessibleName(/: Sched, changed$/);
+  // Up through the whole crew with the keys: the active day is always there to see.
+  for (let i = 0; i < 59; i++) await page.keyboard.press('ArrowUp');
+  await expect(day('.rot-edit', names[0], 12)).toBeInViewport();
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('rot-edit-count')).toHaveText(/1 day changed/);
+  expect(errors).toEqual([]);
+});
+
+test('an infected schedule or itinerary is refused before it is opened', async () => {
+  const api = await signIn(ADMIN);
+  for (const url of ['/rotations/import/preview', '/rotations/itinerary']) {
+    const r = await api.ctx.fetch(`/api${url}`, { method: 'POST', failOnStatusCode: false, multipart: { file: { name: 'trip.eml', mimeType: 'message/rfc822', buffer: Buffer.from('X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*') } } });
+    expect(r.status(), url).toBe(400);
+    expect((await r.json()).error).toMatch(/virus scan flagged/);
+  }
 });

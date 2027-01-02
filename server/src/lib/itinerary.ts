@@ -3,8 +3,9 @@
 // flights into the meeting airport are the flight in for the rotation that starts next, the flights out of it are the
 // flight home for the rotation that ended just before. Nothing is saved here: the office checks it first.
 import type { DB } from '../db/db.js';
-import { readText, type DocText } from './doctext.js';
-import { addDays, getRotationSettings, loadPeople, loadRotations, nameKey, type Leg } from './rotations.js';
+import type { DocText } from './doctext.js';
+import { offthread } from './offthread.js';
+import { addDays, daysIn, getRotationSettings, loadPeople, loadRotations, nameKey, type Leg } from './rotations.js';
 
 export interface ReadItinerary { passenger: string | null; reference: string | null; legs: Leg[]; text: string }
 export interface Proposal { personId: number | null; name: string | null; kind: 'in' | 'home'; day: string | null; rotation: { start: string; end: string; codes: string[] } | null; legs: Leg[]; confirmation: string | null; why: string }
@@ -33,19 +34,41 @@ function lines(doc: DocText): string[] {
   return out;
 }
 
+/** The most text an itinerary is read from: what the page takes when one is pasted. */
+export const MAX_TEXT = 200_000;
+
+/** Styles and scripts, with what is in them. Walked once from start to end: an email made to be slow can't hold the
+ *  server up (nor can the patterns below: none looks past the next "<"). */
+function withoutCode(raw: string) {
+  const open = /<(style|script)\b/gi;
+  const ends: Record<string, number> = {};
+  let out = ''; let at = 0; let m: RegExpExecArray | null;
+  while ((m = open.exec(raw))) {
+    const tag = m[1].toLowerCase();
+    if (ends[tag] === -1) continue; // never closed: nothing further on closes it either
+    const close = new RegExp(`</${tag}>`, 'gi'); close.lastIndex = open.lastIndex;
+    const end = close.exec(raw);
+    ends[tag] = end ? end.index : -1;
+    if (!end) continue;
+    out += `${raw.slice(at, m.index)} `;
+    at = open.lastIndex = close.lastIndex;
+  }
+  return out + raw.slice(at);
+}
+
 /** An email's text: tags, styles and entities taken out. */
 export function emailText(raw: string) {
-  return raw.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  return withoutCode(raw).replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^<>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/=\r?\n/g, '')
     .split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
 /** The text of an itinerary: a PDF (its text, or OCR when it is a scan), a photo or screenshot (OCR), a calendar file,
- *  or an email. */
+ *  or an email. PDFs and pictures are read in the background worker, so nobody else waits for them. */
 export async function itineraryText(buf: Buffer): Promise<string> {
-  if (buf.subarray(0, 5).toString() === '%PDF-') return lines(await readText(buf, 'application/pdf')).join('\n');
-  if (buf[0] === 0x89 && buf.subarray(1, 4).toString() === 'PNG') return lines(await readText(buf, 'image/png')).join('\n');
-  if (buf[0] === 0xff && buf[1] === 0xd8) return lines(await readText(buf, 'image/jpeg')).join('\n');
+  if (buf.subarray(0, 5).toString() === '%PDF-') return lines(await offthread('readText', buf, 'application/pdf')).join('\n');
+  if (buf[0] === 0x89 && buf.subarray(1, 4).toString() === 'PNG') return lines(await offthread('readText', buf, 'image/png')).join('\n');
+  if (buf[0] === 0xff && buf[1] === 0xd8) return lines(await offthread('readText', buf, 'image/jpeg')).join('\n');
   const raw = buf.toString('utf8');
   return /^\s*BEGIN:VCALENDAR/.test(raw) ? raw : emailText(raw);
 }
@@ -94,7 +117,7 @@ function dates(t: string, on: string): { at: number; d: string }[] {
   // No year written: the first one that puts the date no more than 60 days back. So a January trip read in December is
   // next year's, and a December flight read in January is last month's.
   const guess = (m: number, d: number) => [year - 1, year].find((y) => `${y}-${pad(m)}-${pad(d)}` >= addDays(on, -60)) ?? year + 1;
-  const push = (at: number, y0: number | null, m: number, d: number) => { const y = y0 ?? guess(m, d); if (m >= 1 && m <= 12 && d >= 1 && d <= 31) out.push({ at, d: `${y}-${pad(m)}-${pad(d)}` }); };
+  const push = (at: number, y0: number | null, m: number, d: number) => { const y = y0 ?? guess(m, d); if (m >= 1 && m <= 12 && d >= 1 && d <= daysIn(`${y}-${pad(m)}`)) out.push({ at, d: `${y}-${pad(m)}-${pad(d)}` }); };
   let m: RegExpExecArray | null;
   const re = [
     [/\b(\d{4})-(\d{2})-(\d{2})\b/g, (x: RegExpExecArray) => push(x.index, Number(x[1]), Number(x[2]), Number(x[3]))],
@@ -238,8 +261,10 @@ function referenceIn(text: string): string | null {
 /** A line that starts a flight's part of the page: "Flight 2", "DEPARTURE: SATURDAY 19 DEC", "Segment 3", "OTHER:". */
 const MARK = /^[ \t]*(?:Flight\s+\d+\b|DEPARTURE:|OTHER:|Segment\s+\d+\b|Leg\s+\d+\b).*$/gim;
 
-export function parseItinerary(text: string, on: string): ReadItinerary {
-  if (/^\s*BEGIN:VCALENDAR/.test(text)) return parseCalendar(text);
+export function parseItinerary(raw: string, on: string): ReadItinerary {
+  if (/^\s*BEGIN:VCALENDAR/.test(raw)) return parseCalendar(raw.slice(0, MAX_TEXT));
+  // Never more than one empty line in a row: the patterns that look for a line's start would try each of them.
+  const text = raw.slice(0, MAX_TEXT).replace(/\r\n?/g, '\n').replace(/^[^\S\n]+$/gm, '').replace(/\n{3,}/g, '\n\n');
   const passenger = passengerIn(text);
   const reference = referenceIn(text);
   const found = flightsIn(text);

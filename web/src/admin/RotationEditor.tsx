@@ -4,10 +4,10 @@
 // rest check follow the published month until Publish. The planner also says what the draft would do (rest problems,
 // booked flights that no longer fit, flights to book) and shows the practical training coming due for each person,
 // with days it would fit. Server: routes/rotations.ts (draft, days/batch), lib/rotationTraining.ts.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react';
 import { ApiError, api } from '../api';
 import { Help, Modal, errText } from '../ui';
-import { BADGE, addDays, codeGroups, codeStyle, dayText, daysOf, GridHead, isWeekend, monthName, Plane, shortDay, showToday, tasksOf } from './rotationShared';
+import { BADGE, addDays, codeGroups, codeStyle, dayText, daysOf, GridHead, isWeekend, monthName, Plane, rowsInView, shortDay, showToday, tasksOf, useDrawn } from './rotationShared';
 import type { Booking, Code, Data, Finding, Person, PlanItem, Rest, Rotation, Task } from './rotationShared';
 
 /** Days that differ from the published month: "person|day" to the code, null for nothing on the day. */
@@ -482,9 +482,12 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
 
   const rotations = pv && changes.length ? pv.rotations : data.rotations;
   const rest = pv && changes.length ? pv.rest : data.rest;
-  const travel = new Map<string, Task>();
-  for (const r of rotations) if (r.booksFlights) for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) if (c.state !== 'not_ours' && c.state !== 'unknown') travel.set(key(r.personId, c.needBy), { r, kind, c });
-  const prot = new Set(rest.protected.map((x) => key(x.personId, x.day)));
+  const travel = useMemo(() => {
+    const out = new Map<string, Task>();
+    for (const r of rotations) if (r.booksFlights) for (const [kind, c] of [['in', r.flyIn], ['home', r.flyHome]] as const) if (c.state !== 'not_ours' && c.state !== 'unknown') out.set(key(r.personId, c.needBy), { r, kind, c });
+    return out;
+  }, [rotations]);
+  const prot = useMemo(() => new Set(rest.protected.map((x) => key(x.personId, x.day))), [rest]);
   const flagged = new Set(rest.findings.map((f) => f.personId));
   /** How many people are on each rotation code each day, for the codes in use this month. */
   const cover = useMemo(() => {
@@ -493,7 +496,6 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
     return data.settings.codes.filter((c) => out.has(c.code)).map((c) => ({ c, n: out.get(c.code)! }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, rows, days]);
-  const worked = (id: number) => days.reduce((n, day) => { const k = kindOf(see(id, day)); return n + (k && k !== 'off' ? 1 : 0); }, 0);
   const selWho = q ? (oneRow ? people.get(rows[q.r0])?.name ?? '' : `${q.r1 - q.r0 + 1} people`) : '';
   const bq = box ?? q;
 
@@ -503,6 +505,20 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
       onClick={() => { if (q && brush === undefined) paint(q, c.code); else setBrush(brush === c.code ? undefined : c.code); }}>{c.code}</button>
   );
   let rowAt = -1;
+  const atOnce = rowsInView(34);
+  const handles = !!q && !drag && brush === undefined && !typing;
+  // What the rows do, always as the planner is now, without giving them anything new to draw.
+  const now = useRef<RowActs>(null!);
+  now.current = {
+    pick: (r, d) => { if (brush !== undefined) paint({ r0: r, r1: r, d0: d, d1: d }, brush); else setSel({ a: { r, d }, b: { r, d } }); },
+    train: (id) => setTrain(id),
+    type: (text) => setTyping({ text, bad: false }),
+    typed: () => { if (typing && codeFor(typing.text) !== undefined) commit(typing.text, 'stay'); else setTyping(null); },
+    typeKey: (e) => {
+      if (!typing) return;
+      if (e.key === 'Enter') { e.preventDefault(); commit(typing.text, 'down'); } else if (e.key === 'Tab') { e.preventDefault(); commit(typing.text, 'right'); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setTyping(null); }
+    },
+  };
 
   return (
     <div className={`rot-edit${brush !== undefined ? ' painting' : ''}${drag ? ' dragging' : ''}`} data-testid="rot-editor">
@@ -600,46 +616,15 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
                     if (!p) return null;
                     const r = ++rowAt;
                     const todo = todoOf(id); const all = training.get(id) ?? [];
+                    const sx = bq && r >= bq.r0 && r <= bq.r1 ? bq : null; const gx = ghost && r >= ghost.r0 && r <= ghost.r1 ? ghost : null;
+                    const active = !!sel && !drag && sel.a.r === r;
                     return (
-                      <tr key={`${g.name}-${id}`} className={bq && r >= bq.r0 && r <= bq.r1 ? 'focus' : undefined}>
-                        <th className="rot-name"><div><span className="cs-nm" title={p.name}>{p.name}</span>{flagged.has(id) && <span className="rot-flag" title="Rest problem" aria-label="Rest problem">!</span>}
-                          {all.length > 0 && <button className={`rot-train ${todo.length ? BAND[todo[0].band] : 'done'}`} data-testid="rot-train-badge" onClick={() => setTrain(id)}
-                            title={all.map((t) => `${t.item}: ${t.days <= 0 ? 'expired' : `expires ${shortDay(t.expiresOn)}`}`).join('\n')} aria-label={`${p.name}: ${todo.length ? `${todo.length} training to plan` : 'training planned'}`}>{todo.length || '✓'}</button>}</div></th>
-                        {days.map((x, d) => {
-                          const c = see(id, x);
-                          const k = c ? codes.get(c) : undefined;
-                          const t = travel.get(key(id, x));
-                          const off = !c || k?.kind === 'off';
-                          const inSel = !!bq && inRect(bq, r, d);
-                          const inGhost = !!ghost && inRect(ghost, r, d);
-                          const diff = shown.has(key(id, x));
-                          const active = !!sel && !drag && sel.a.r === r && sel.a.d === d;
-                          const due = dueOn.get(key(id, x));
-                          const cls = [isWeekend(x) ? 'we' : '', x === data.today ? 'today' : '', inSel ? 'sel' : '', inSel && r === bq!.r0 ? 'sel-t' : '', inSel && r === bq!.r1 ? 'sel-b' : '', inSel && d === bq!.d0 ? 'sel-a' : '', inSel && d === bq!.d1 ? 'sel-z' : '', inGhost ? 'ghost sel-t sel-b' : '', diff ? 'diff' : '', active ? 'cur' : ''].filter(Boolean).join(' ');
-                          const handles = inSel && !drag && brush === undefined && !typing;
-                          return (
-                            <td key={x} className={cls || undefined}>
-                              <button className={`rot-cell${c && !(t && off) ? ` bar${c.length > 4 ? ' longer' : c.length > 3 ? ' long' : ''}` : ''}${prot.has(key(id, x)) && !c ? ' rot-prot' : ''}`} data-r={r} data-d={d} tabIndex={active || (!sel && r === 0 && d === 0) ? 0 : -1} style={c && !(t && off) ? codeStyle(k?.color ?? null) : undefined}
-                                aria-pressed={inSel} title={due ? `${due.item} expires` : undefined}
-                                aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${diff ? ', changed' : ''}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${due ? `, ${due.item} expires` : ''}`}
-                                onClick={(e) => { if (e.detail !== 0) return; if (brush !== undefined) paint({ r0: r, r1: r, d0: d, d1: d }, brush); else setSel({ a: { r, d }, b: { r, d } }); }}>
-                                {t && off ? <Plane kind={t.kind} state={t.c.state} /> : c ?? ''}{t && !off && <i className={`rot-dot ${t.c.state}`} aria-hidden="true" />}
-                                {due && <span className={`rot-due ${BAND[due.band]}`} aria-hidden="true" />}
-                                {handles && !selEmpty && r === bq!.r0 && d === bq!.d0 && <span className="rot-grab move" data-grab="move" title="Drag to move" aria-hidden="true" />}
-                                {handles && r === bq!.r1 && d === bq!.d1 && <span className="rot-grab fill" data-grab="fill" title="Drag to repeat" aria-hidden="true" />}
-                                {handles && bq!.r0 === bq!.r1 && d === bq!.d0 && <span className="rot-handle a" data-grab="a" aria-hidden="true" />}
-                                {handles && bq!.r0 === bq!.r1 && d === bq!.d1 && <span className="rot-handle z" data-grab="z" aria-hidden="true" />}
-                              </button>
-                              {active && typing && (
-                                <input className={`rot-type${typing.bad ? ' bad' : ''}`} autoFocus value={typing.text} aria-label="Code" data-testid="rot-type" title={typing.bad ? 'Not a code on the list' : undefined}
-                                  onChange={(e) => setTyping({ text: e.target.value.toUpperCase(), bad: false })} onBlur={() => { if (typing && codeFor(typing.text) !== undefined) commit(typing.text, 'stay'); else setTyping(null); }}
-                                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(typing.text, 'down'); } else if (e.key === 'Tab') { e.preventDefault(); commit(typing.text, 'right'); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setTyping(null); } }} />
-                              )}
-                            </td>
-                          );
-                        })}
-                        <td className="rot-sum">{worked(id) || ''}</td>
-                      </tr>
+                      <PlanRow key={`${g.name}-${id}`} id={id} name={p.name} r={r} days={days} today={data.today} codes={codes} travel={travel} prot={prot} dueOn={dueOn} flagged={flagged.has(id)}
+                        cells={days.map((x) => see(id, x) ?? '').join('\n')} diff={days.map((x) => (shown.has(key(id, x)) ? '1' : '0')).join('')}
+                        s0={sx ? sx.d0 : -1} s1={sx ? sx.d1 : -1} top={!!sx && r === sx.r0} bottom={!!sx && r === sx.r1} g0={gx ? gx.d0 : -1} g1={gx ? gx.d1 : -1}
+                        cur={active ? sel.a.d : !sel && r === 0 ? 'first' : null} handles={!!sx && handles} selEmpty={!!sx && selEmpty} typing={active ? typing : null}
+                        due={all.length ? (todo.length ? BAND[todo[0].band] : 'done') : null} todo={todo.length} dueText={all.map((t) => `${t.item}: ${t.days <= 0 ? 'expired' : `expires ${shortDay(t.expiresOn)}`}`).join('\n')}
+                        atOnce={r < atOnce || (!!sel && (r === sel.a.r || r === sel.b.r))} now={now} />
                     );
                   }),
                 ])}
@@ -715,6 +700,64 @@ export function SchedulePlanner({ data, onLeave, onAdd }: { data: Data; onLeave:
     </div>
   );
 }
+
+interface RowActs { pick: (r: number, d: number) => void; train: (id: number) => void; type: (text: string) => void; typed: () => void; typeKey: (e: RKeyboardEvent) => void }
+
+/** One person's month in the planner. Everything it is given is plain text and numbers, or the same from one change to the
+ *  next, so moving about, selecting and typing draw only the rows they touch. */
+const PlanRow = memo(function PlanRow({ id, name, r, days, today, codes, travel, prot, dueOn, flagged, cells, diff, s0, s1, top, bottom, g0, g1, cur, handles, selEmpty, typing, due: band, todo, dueText, atOnce, now }: {
+  id: number; name: string; r: number; days: string[]; today: string; codes: Map<string, Code>; travel: Map<string, Task>; prot: Set<string>; dueOn: Map<string, PlanItem>; flagged: boolean;
+  /** The code of each day, a line each, and whether it differs from the published month, a 1 or 0 each. */
+  cells: string; diff: string;
+  /** The days selected on this row (-1: none), whether the block starts or ends at it, and the days being filled in. */
+  s0: number; s1: number; top: boolean; bottom: boolean; g0: number; g1: number;
+  /** The active day. first: nothing is selected yet, and Tab lands on the first day. */
+  cur: number | 'first' | null; handles: boolean; selEmpty: boolean; typing: { text: string; bad: boolean } | null;
+  due: string | null; todo: number; dueText: string; atOnce: boolean; now: { current: RowActs };
+}) {
+  const { row, drawn } = useDrawn(atOnce);
+  const list = cells.split('\n');
+  const worked = list.filter((c) => c && (codes.get(c)?.kind ?? 'other') !== 'off').length;
+  return (
+    <tr ref={row} className={s0 >= 0 ? 'focus' : undefined}>
+      <th className="rot-name"><div><span className="cs-nm" title={name}>{name}</span>{flagged && <span className="rot-flag" title="Rest problem" aria-label="Rest problem">!</span>}
+        {band && <button className={`rot-train ${band}`} data-testid="rot-train-badge" onClick={() => now.current.train(id)} title={dueText} aria-label={`${name}: ${todo ? `${todo} training to plan` : 'training planned'}`}>{todo || '✓'}</button>}</div></th>
+      {!drawn ? <td colSpan={days.length} /> : days.map((x, d) => {
+        const c = list[d] || null;
+        const k = c ? codes.get(c) : undefined;
+        const t = travel.get(key(id, x));
+        const off = !c || k?.kind === 'off';
+        const inSel = s0 >= 0 && d >= s0 && d <= s1;
+        const inGhost = g0 >= 0 && d >= g0 && d <= g1;
+        const changed = diff[d] === '1';
+        const active = cur === d;
+        const due = dueOn.get(key(id, x));
+        const cls = [isWeekend(x) ? 'we' : '', x === today ? 'today' : '', inSel ? 'sel' : '', inSel && top ? 'sel-t' : '', inSel && bottom ? 'sel-b' : '', inSel && d === s0 ? 'sel-a' : '', inSel && d === s1 ? 'sel-z' : '', inGhost ? 'ghost sel-t sel-b' : '', changed ? 'diff' : '', active ? 'cur' : ''].filter(Boolean).join(' ');
+        const grips = inSel && handles;
+        return (
+          <td key={x} className={cls || undefined}>
+            <button className={`rot-cell${c && !(t && off) ? ` bar${c.length > 4 ? ' longer' : c.length > 3 ? ' long' : ''}` : ''}${prot.has(key(id, x)) && !c ? ' rot-prot' : ''}`} data-r={r} data-d={d} tabIndex={active || (cur === 'first' && d === 0) ? 0 : -1} style={c && !(t && off) ? codeStyle(k?.color ?? null) : undefined}
+              aria-pressed={inSel} title={due ? `${due.item} expires` : undefined}
+              aria-label={`${name}, ${dayText(x)}: ${c ?? 'nothing'}${changed ? ', changed' : ''}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${due ? `, ${due.item} expires` : ''}`}
+              onClick={(e) => { if (e.detail === 0) now.current.pick(r, d); }}>
+              {t && off ? <Plane kind={t.kind} state={t.c.state} /> : c ?? ''}{t && !off && <i className={`rot-dot ${t.c.state}`} aria-hidden="true" />}
+              {due && <span className={`rot-due ${BAND[due.band]}`} aria-hidden="true" />}
+              {grips && !selEmpty && top && d === s0 && <span className="rot-grab move" data-grab="move" title="Drag to move" aria-hidden="true" />}
+              {grips && bottom && d === s1 && <span className="rot-grab fill" data-grab="fill" title="Drag to repeat" aria-hidden="true" />}
+              {grips && top && bottom && d === s0 && <span className="rot-handle a" data-grab="a" aria-hidden="true" />}
+              {grips && top && bottom && d === s1 && <span className="rot-handle z" data-grab="z" aria-hidden="true" />}
+            </button>
+            {active && typing && (
+              <input className={`rot-type${typing.bad ? ' bad' : ''}`} autoFocus value={typing.text} aria-label="Code" data-testid="rot-type" title={typing.bad ? 'Not a code on the list' : undefined}
+                onChange={(e) => now.current.type(e.target.value.toUpperCase())} onBlur={() => now.current.typed()} onKeyDown={(e) => now.current.typeKey(e)} />
+            )}
+          </td>
+        );
+      })}
+      <td className="rot-sum">{worked || ''}</td>
+    </tr>
+  );
+});
 
 interface EffectList {
   fresh: Finding[]; fixed: Finding[]; hadOne: Set<number>; toBook: { t: Task; was: string | null }[]; adrift: (Booking & { name: string })[]; left: number; clear: boolean;

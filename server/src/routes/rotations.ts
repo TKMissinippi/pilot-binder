@@ -13,7 +13,7 @@ import {
 import { auditRest } from '../lib/rotationRest.js';
 import { dropDraft, dropDraftOf, loadDraft, saveDraft } from '../lib/rotationDraft.js';
 import { trainingToPlan } from '../lib/rotationTraining.js';
-import { itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
+import { MAX_TEXT, emailText, itineraryText, nameFromFile, parseItinerary, proposeBookings } from '../lib/itinerary.js';
 import { POSITION_TAGS } from '../lib/sections.js';
 import { tagsForPositions, seedTags, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
 import { folderName, setPilotTags } from '../lib/pilots.js';
@@ -29,14 +29,27 @@ export async function rotationRoutes(app: FastifyInstance) {
   const { db } = app.ctx;
   const g = guard(app.ctx);
 
+  /** Checked for viruses before it is opened, like every other upload, though nothing of it is kept. */
+  async function scanned(req: FastifyRequest, file: { filename: string }, data: Buffer) {
+    const scan = await app.ctx.scanner.scan(data).catch((e) => {
+      req.log.error(e, 'virus scan failed');
+      g.log(req, 'security.scan_failed', 'upload', undefined, { filename: file.filename, error: (e as Error).message.slice(0, 300) });
+      throw new HttpError(503, 'The file could not be checked for viruses right now. Try again in a few minutes.');
+    });
+    if (scan.clean) return;
+    g.log(req, 'security.malware_blocked', 'upload', undefined, { filename: file.filename, size: data.length, engine: scan.engine, threat: scan.threat });
+    throw new HttpError(400, 'The virus scan flagged this file, so it was not accepted.');
+  }
+
   /** One month as the page shows it: the schedule, its rotations with their flights, and the rest check. */
   function monthView(month: string | undefined) {
     const s = getRotationSettings(db);
-    const { rotations, strays, months } = loadRotations(db, s);
+    const months = (db.prepare('SELECT month FROM roster_months ORDER BY month').all() as { month: string }[]).map((r) => r.month);
     const now = today();
     const m = month ?? (months.includes(now.slice(0, 7)) ? now.slice(0, 7) : months.at(-1) ?? now.slice(0, 7));
     const first = `${m}-01`;
     const last = `${m}-${String(daysIn(m)).padStart(2, '0')}`;
+    const { rotations, strays } = loadRotations(db, s, addDays(first, -1));
     return {
       s, month: m, months, today: now, first, last,
       // Rotations with a flight in or home this month, or on duty in it.
@@ -104,6 +117,7 @@ export async function rotationRoutes(app: FastifyInstance) {
     const file = await req.file();
     if (!file) throw new HttpError(400, 'No file was sent.');
     const buf = await file.toBuffer();
+    await scanned(req, file, buf);
     if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new HttpError(400, 'Send the schedule as an .xlsx workbook.');
     let parsed;
     try { parsed = await offthread('parseSchedule', buf, getRotationSettings(db).codes); }
@@ -542,11 +556,12 @@ export async function rotationRoutes(app: FastifyInstance) {
       fileName = file.filename;
       const buf = await file.toBuffer();
       if (buf.length > 10_000_000) throw new HttpError(400, 'That file is too big for an itinerary.');
+      await scanned(req, file, buf);
       try { text = await itineraryText(buf); } catch { throw new HttpError(400, 'The itinerary could not be read. Try the PDF, or paste the email text.'); }
     } else {
-      const b = z.object({ text: z.string().max(200_000), personId: z.number().int().positive().nullable().default(null), fileName: z.string().max(200).nullable().default(null) }).parse(req.body);
+      const b = z.object({ text: z.string().max(MAX_TEXT), personId: z.number().int().positive().nullable().default(null), fileName: z.string().max(200).nullable().default(null) }).parse(req.body);
       fileName = b.fileName;
-      text = b.text.includes('<') && !/^\s*BEGIN:VCALENDAR/.test(b.text) ? (await import('../lib/itinerary.js')).emailText(b.text) : b.text;
+      text = b.text.includes('<') && !/^\s*BEGIN:VCALENDAR/.test(b.text) ? emailText(b.text) : b.text;
       personId = b.personId;
     }
     const it = parseItinerary(text, today());

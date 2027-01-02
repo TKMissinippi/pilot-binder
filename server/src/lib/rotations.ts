@@ -144,7 +144,16 @@ export function renameCodes(db: DB, renames: { from: string; to: string }[]) {
 
 // ---------- dates ----------
 
-export const addDays = (d: string, n: number) => { const t = parse(d); t.setUTCDate(t.getUTCDate() + n); return iso(t); };
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/;
+/** Most steps stay inside a month, where no calendar is needed: reading a year of schedule takes tens of thousands. */
+export const addDays = (d: string, n: number) => {
+  const to = Number(d.slice(8)) + n;
+  if (n !== 0 && to >= 1 && to <= 28 && to - n >= 1 && to - n <= 28 && DAY.test(d)) return `${d.slice(0, 8)}${to < 10 ? '0' : ''}${to}`;
+  const t = parse(d);
+  t.setUTCDate(t.getUTCDate() + n); return iso(t);
+};
+/** A date as typed in a booking: one that exists, or the page could not be drawn with it. */
+const calendarDay = (message: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message).refine((d) => { try { parse(d); return true; } catch { return false; } }, { message });
 const monthOf = (d: string) => d.slice(0, 7);
 export const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -450,14 +459,14 @@ const LEG = z.object({
   flight: z.string().trim().max(20).default(''),
   from: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use 3-letter airport codes.').default(''),
   to: z.string().trim().toUpperCase().regex(/^([A-Z]{3})?$/, 'Use 3-letter airport codes.').default(''),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date of each flight.'),
+  date: calendarDay('Choose the date of each flight.'),
   departs: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null),
   arrives: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null),
 });
 export const BookingBody = z.object({
   personId: z.number().int().positive(),
   kind: z.enum(['in', 'home']),
-  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  day: calendarDay('That is not a real date.'),
   status: z.enum(['booked', 'not_needed']),
   legs: z.array(LEG).max(4).default([]),
   confirmation: z.string().trim().max(30).nullable().default(null).transform((v) => v || null),
@@ -521,16 +530,22 @@ export function checkHome(s: RotationSettings, end: string, b: Booking | undefin
   return { state: 'missing', needBy, says: `Needs a flight home on ${dayText(needBy)} or after`, booking: null };
 }
 
-/** Every rotation of every person, from all the imported months, with what is booked for it. */
-export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations: Rotation[]; strays: (Booking & { name: string })[]; months: string[] } {
+/** Every rotation of every person, from all the imported months, with what is booked for it.
+ *  since: only what ends on or after this day is wanted (older ones may be missing or cut short), so a page about this
+ *  month doesn't read through the years before it. strays (bookings that fit no rotation) are always complete. */
+export function loadRotations(db: DB, s = getRotationSettings(db), since?: string): { rotations: Rotation[]; strays: (Booking & { name: string })[]; months: string[] } {
   const kind = new Map(s.codes.map((c) => [c.code.toUpperCase(), c.kind]));
   const months = (db.prepare('SELECT month FROM roster_months ORDER BY month').all() as { month: string }[]).map((r) => r.month);
   const known = new Set(months);
   const people = new Map(loadPeople(db).map((p) => [p.id, p]));
-  const days = db.prepare('SELECT person_id, day, code FROM roster_days ORDER BY person_id, day').all() as { person_id: number; day: string; code: string }[];
+  const onDuty = (code: string | null) => { const k = code ? kind.get(code.toUpperCase()) ?? 'other' : null; return k === 'duty' || k === 'extends'; };
+  const read = db.prepare('SELECT person_id, day, code FROM roster_days WHERE day >= ? ORDER BY person_id, day');
+  // From a month before; further back while someone is in the middle of a rotation on the first day read.
+  let from = since ? addDays(since, -31) : '';
+  let days = read.all(from) as { person_id: number; day: string; code: string }[];
+  while (from && days.some((d) => d.day === from && onDuty(d.code))) { from = addDays(from, -62); days = read.all(from) as typeof days; }
   const bookings = loadBookings(db);
   const bookingFor = new Map(bookings.map((b) => [`${b.personId}|${b.kind}|${b.day}`, b]));
-  const used = new Set<number>();
   const rotations: Rotation[] = [];
   let run: { personId: number; start: string; end: string; codes: string[]; duty: boolean } | null = null;
   const close = () => {
@@ -539,8 +554,6 @@ export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations:
     const startsBefore = !known.has(monthOf(addDays(run.start, -1)));
     const endsAfter = !known.has(monthOf(addDays(run.end, 1)));
     const bIn = bookingFor.get(`${p.id}|in|${run.start}`); const bHome = bookingFor.get(`${p.id}|home|${run.end}`);
-    if (bIn) used.add(bIn.id);
-    if (bHome) used.add(bHome.id);
     const local = !!p.homeAirport && p.homeAirport === s.airport;
     const ours = p.booksFlights && !local;
     rotations.push({ personId: p.id, name: p.name, pilotId: p.pilotId, group: p.group, homeAirport: p.homeAirport, booksFlights: p.booksFlights,
@@ -549,8 +562,7 @@ export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations:
     run = null;
   };
   for (const d of days) {
-    const k = kind.get(d.code.toUpperCase()) ?? 'other';
-    const onRotation = k === 'duty' || k === 'extends';
+    const onRotation = onDuty(d.code);
     if (run && (run.personId !== d.person_id || d.day !== addDays(run.end, 1) || !onRotation)) close();
     if (!onRotation) continue;
     if (!run) run = { personId: d.person_id, start: d.day, end: d.day, codes: [], duty: false };
@@ -559,7 +571,11 @@ export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations:
     run.duty = true; // standby on its own is a rotation too: the captain is at base (Jan 2027: 13 days of STBY)
   }
   close();
-  const strays = bookings.filter((b) => !used.has(b.id)).map((b) => ({ ...b, name: people.get(b.personId)?.name ?? '' }));
+  // A booking fits when its day is the first of a rotation (flight in) or the last (flight home).
+  const fits = new Set((db.prepare(`SELECT b.id, d.code, n.code AS beyond FROM rotation_bookings b JOIN roster_days d ON d.person_id = b.person_id AND d.day = b.day
+    LEFT JOIN roster_days n ON n.person_id = b.person_id AND n.day = date(b.day, CASE b.kind WHEN 'in' THEN '-1 day' ELSE '+1 day' END)`).all() as { id: number; code: string; beyond: string | null }[])
+    .filter((b) => onDuty(b.code) && !onDuty(b.beyond)).map((b) => b.id));
+  const strays = bookings.filter((b) => !fits.has(b.id)).map((b) => ({ ...b, name: people.get(b.personId)?.name ?? '' }));
   return { rotations, strays, months };
 }
 
@@ -567,7 +583,7 @@ export function loadRotations(db: DB, s = getRotationSettings(db)): { rotations:
 export function toBook(db: DB, on: string) {
   const s = getRotationSettings(db);
   const until = addDays(on, s.lookAheadDays);
-  const { rotations } = loadRotations(db, s);
+  const { rotations } = loadRotations(db, s, addDays(on, -1));
   let n = 0; let late = 0;
   for (const r of rotations) for (const c of [r.flyIn, r.flyHome]) {
     if (c.needBy < on || c.needBy > until) continue;
