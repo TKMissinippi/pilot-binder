@@ -4,6 +4,11 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **New Year fixes (2 January).**
+  - **Fixed: trips with no year written.** A flight itinerary read in January that said only "18 Dec" was filed under next December. It now goes to the December just past. A January trip read in December still goes to the new year.
+  - **Package update:** glob, which the web server and the spreadsheet download use to find files, moved to the version that fixes four newly published security notices. There are again no known security problems in any package.
+  - Three automatic tests depended on the date they were run. Two began failing on 1 January and one would have in February. They now pass on any day.
+
 - **PTR opens faster, and an open page nobody is at now signs out for certain (30 December).**
   - **Each screen loads when you open it**, not all of them when PTR starts. On a slow connection something shows on the screen after about 1 second instead of 2, and the Dashboard is ready after about 2 seconds instead of 3. Nothing looks different.
   - **The numbers in the menu come in one request** instead of six or seven every time you change screens. Each number still has its own permission check, and a test compares every number with its page for every kind of access. All of them now refresh each minute, not just Notifications.

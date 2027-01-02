@@ -91,8 +91,9 @@ function dates(t: string, on: string): { at: number; d: string }[] {
   const out: { at: number; d: string }[] = [];
   const mon = (s: string) => MONTHS.indexOf(s.slice(0, 3).toLowerCase()) + 1;
   const y4 = (s?: string) => (!s ? null : s.length === 2 ? 2000 + Number(s) : Number(s));
-  // No year written: the one that puts the date nearest ahead (a January trip on an itinerary read in December).
-  const guess = (m: number, d: number) => (`${year}-${pad(m)}-${pad(d)}` < addDays(on, -60) ? year + 1 : year);
+  // No year written: the first one that puts the date no more than 60 days back. So a January trip read in December is
+  // next year's, and a December flight read in January is last month's.
+  const guess = (m: number, d: number) => [year - 1, year].find((y) => `${y}-${pad(m)}-${pad(d)}` >= addDays(on, -60)) ?? year + 1;
   const push = (at: number, y0: number | null, m: number, d: number) => { const y = y0 ?? guess(m, d); if (m >= 1 && m <= 12 && d >= 1 && d <= 31) out.push({ at, d: `${y}-${pad(m)}-${pad(d)}` }); };
   let m: RegExpExecArray | null;
   const re = [

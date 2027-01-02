@@ -201,7 +201,8 @@ describe('the guards on the Users screen', () => {
 
   it('an auditor made staff is no longer cut off on the old end date, and one role and fleet still work as before', async () => {
     const admin = await t.login('admin@x.ca');
-    const inv = await admin.post('/api/users', { email: 'insp@x.ca', name: 'Inspector', role: 'auditor', accessExpiresAt: '2027-01-31' });
+    const inAMonth = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const inv = await admin.post('/api/users', { email: 'insp@x.ca', name: 'Inspector', role: 'auditor', accessExpiresAt: inAMonth });
     expect(inv.status).toBe(200);
     await admin.patch(`/api/users/${inv.body.id}`, { role: 'training_captain', fleet: 'C208B' });
     expect(t.db.prepare('SELECT role, fleet, access_expires_at FROM users WHERE id = ?').get(inv.body.id)).toEqual({ role: 'training_captain', fleet: 'C208B', access_expires_at: null });
