@@ -24,8 +24,8 @@ Overview: `README.md`. Design: `docs/DESIGN.md`. History: `CHANGELOG.md`.
 - Never commit real data. `*.xlsx` (Training Master) is ignored; the beta is made-up data only.
 
 ## Deploy
-- Beta: https://pilot-binder-beta.onrender.com auto-deploys from main after all main's checks pass (~15-20 min).
-  `docs/BETA.md`.
+- Beta: https://pilot-binder-beta.onrender.com does not update itself: someone with Render access presses
+  Manual Deploy, Deploy latest commit, once main is green. `docs/BETA.md`.
 - Real install: Windows installer from GitHub Releases (`release.yml`, push tag `vX.Y.Z`). `docs/INSTALL.md`,
   `docs/OPERATIONS.md`. One-click updates: `server/src/lib/updates.ts`.
 

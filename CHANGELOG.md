@@ -359,6 +359,7 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 - **Tighter Content-Security-Policy for styles (IT security review, 18 December).** Pages may still use style attributes, but a `<style>` block is only accepted from the app's own files or the three fixed blocks in pages the server writes (allowed by their fingerprint), so injected styling is refused by the browser.
 - **No pull request merges without Taiyo's OK (IT security review, 18 December).** The rule that let Claude merge fix-only pull requests by itself is gone from the project's written rules (`CLAUDE.md`, `docs/MERGING.md`), and every release is reviewed by hand.
 - **CI actions pinned to exact versions (IT security review, 18 December).** Every GitHub Action the build and release use is now fixed to one exact, reviewed version (its commit), not a version name that its owner could move. Dependabot keeps them up to date with a pull request each month, as before.
+- **The beta no longer updates itself (Taiyo, 2 January).** A merged change reaches the beta only when someone presses Manual Deploy in Render, to match the security rules. `docs/BETA.md`, Updating the beta.
 
 ## 0.6.1 (15 December 2026)
 

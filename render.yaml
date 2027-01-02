@@ -11,7 +11,7 @@ services:
     plan: 0.5c-512mb
     region: ohio
     healthCheckPath: /healthz
-    autoDeployTrigger: checksPass   # each change merged into main goes live once all of main's checks pass
+    autoDeployTrigger: 'off'   # a person puts each new version on the beta (docs/BETA.md, Updating the beta)
     disk:
       name: binder-data
       mountPath: /data
