@@ -6,6 +6,7 @@ import { api, type Me } from '../api';
 import { navigate } from '../router';
 import type { PilotRow } from '../types';
 import { fmtTime, Loading, Modal, useLoad } from '../ui';
+import type { Tpl } from './formEdit';
 
 /** A page from a PDF, or a list of questions. */
 export function FormIcon({ pdf }: { pdf: boolean }) {
@@ -17,6 +18,12 @@ export function FormIcon({ pdf }: { pdf: boolean }) {
     </span>
   );
 }
+
+type FormState = Pick<Tpl, 'status' | 'version' | 'changed'>;
+const badgeOf = (t: FormState): [string, string] =>
+  t.status === 'retired' ? ['b-on_file', 'Retired'] : !t.version ? ['b-pending', 'Draft'] : t.changed ? ['b-due60', 'Changes not published'] : ['b-current', 'In use'];
+/** Whether a form is a draft, in use, changed since, or retired. */
+export const StatusOf = ({ t }: { t: FormState }) => { const [c, l] = badgeOf(t); return <span className={`badge ${c}`}>{l}</span>; };
 
 /** The people who sign a form, in order: who has signed and when, whose turn it is, who is still to come. */
 export function Steps({ steps, now, signed, you }: { steps: string[]; now: number | null; signed?: { step: number; name: string; at: string }[]; you?: boolean }) {

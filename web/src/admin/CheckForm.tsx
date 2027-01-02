@@ -4,11 +4,14 @@ import { navigate } from '../router';
 import type { Binder, ExpiryCalc, FormField, FormTemplate } from '../types';
 import { HowWorkedOut, Loading, Modal, useAction, useLoad, todayIso, fmt, fmtTime } from '../ui';
 import { FormPage, GradeButton, answerPatch, signedBoxes, type Who } from './FormPage';
-import { checkAnswers, formResult, hasOwnResult, isOffice, parseDate, resultField, resultOf, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
+import { checkAnswers, formResult, hasOwnResult, parseDate, resultField, withImplicitRules, type Problem } from '../../../server/src/lib/formRules';
 import { addToOutbox, kitKey, type Kit } from '../offline/vault';
 import { Done, Facts, FormIcon, Steps } from './formParts';
+import { FieldInput, SignaturePad, Signer, dateField, type SignatureHandle } from './formInputs';
 import { formDraft } from '../offline/drafts';
 import { ImportError, answersOf, holdImport, readFilled, signaturesOf, takeImport, DATE_FIELD, PASS_FIELD, FAIL_FIELD } from '../offline/importPdf';
+
+export { FieldInput }; // the approval queue takes it from here
 
 /** Filling in with no signal (web/src/offline): the forms, the pilot and the blank PDFs come from the iPad's saved
  *  kit, and Validate puts the signed form in the outbox instead of sending it. */
@@ -21,11 +24,6 @@ export interface CheckDraft {
   tid: number; version: number; form: string; pilot: string; data: Record<string, unknown>; sigs: Partial<Record<Who, string | null>>;
   pads: Partial<Record<Who, string | null>>; itemId: number | null; completedOn: string; result: 'pass' | 'fail'; asList: boolean; imp: Imported | null;
 }
-
-// The same rules the server uses to read a filled form: its own date of the check and its own pass or fail question
-// (a choice, or Passed and Failed tick boxes). One copy of the code: server/src/lib/formRules.ts.
-export { resultField, resultOf };
-export const dateField = (fields: FormField[]) => fields.find((f) => f.type === 'date' && f.bind === 'today' && !isOffice(f));
 
 // Which binder items a form most likely renews, from the words they share ("BE20 PPC" → "BE20 Recurrent Training
 // and PPC/PCC"). PPC and PCC are the same check; short filler words don't count.
@@ -441,7 +439,6 @@ function PickForm({ templates, itemName, onPick }: { templates: FormTemplate[]; 
     </section>
   );
 }
-export const Signer = ({ role, name }: { role: string; name: string }) => <div className="cf-signer"><b>{name}</b><span>{role}</span></div>;
 
 /** The form as a PDF to fill in with no signal. On an iPad or phone it opens the share sheet (Save to Files, Adobe
  *  Acrobat, Markup): a plain download does not work in the app added to the home screen, and on an iPad Safari
@@ -493,117 +490,6 @@ function ImportedSig({ png, label, onClear }: { png: string; label: string; onCl
     <div className="sig">
       <img src={png} alt={`${label}, from the imported form`} className="sign" />
       <button type="button" className="btn small sig-clear" onClick={onClear}>Sign again</button>
-    </div>
-  );
-}
-
-/** One question of a form, as an input. */
-export function FieldInput({ f, grades, value, onChange, readOnly }: { f: FormField; grades: string[]; value: unknown; onChange: (v: unknown) => void; readOnly?: boolean }) {
-  if (f.type === 'grade') return <GradePick label={`${f.label}${f.required && !readOnly ? ' *' : ''}`} grades={grades} value={String(value ?? '')} onChange={onChange} readOnly={readOnly} />;
-  return (
-    <label className={f.type === 'checkbox' ? 'check' : 'field'}>
-      {f.type === 'checkbox' ? <><input type="checkbox" disabled={readOnly} checked={value === true} onChange={(e) => onChange(e.target.checked)} />{f.label}</> : <>
-        <span>{f.label}{f.required && !readOnly && ' *'}</span>
-        {f.type === 'textarea' ? <textarea readOnly={readOnly} placeholder={readOnly ? 'Blank' : undefined} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
-          : f.type === 'select' ? <select disabled={readOnly} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}><option value="" />{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>
-          : readOnly ? <input readOnly value={f.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? fmt(String(value)) : String(value ?? '')} placeholder="Blank" />
-          : <input type={f.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />}
-      </>}
-    </label>
-  );
-}
-
-/** A grade from 1 to 4 as four buttons side by side: one tap each on a tablet, instead of opening a list 18 times.
- *  Tapping the chosen grade again clears it. The arrow keys move between grades, as in any set of radio buttons. */
-export function GradePick({ label, grades, value, onChange, readOnly }: { label: string; grades: string[]; value: string; onChange: (v: string) => void; readOnly?: boolean }) {
-  const id = useId();
-  const at = grades.indexOf(value);
-  const key = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
-    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    if (!step || readOnly) return;
-    e.preventDefault();
-    const n = (i + step + grades.length) % grades.length;
-    onChange(grades[n]);
-    (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
-  };
-  return (
-    <div className="field">
-      <span id={id}>{label}</span>
-      <div className="grades" role="radiogroup" aria-labelledby={id} aria-readonly={readOnly || undefined}>
-        {grades.map((g, i) => {
-          const [num, ...rest] = g.split(/\s+[–-]\s+/);
-          return (
-            <button key={g} type="button" role="radio" aria-checked={value === g} aria-label={g} disabled={readOnly && value !== g}
-              tabIndex={(at < 0 ? i === 0 : at === i) ? 0 : -1} className={value === g ? 'on' : ''}
-              onClick={() => { if (!readOnly) onChange(value === g ? '' : g); }} onKeyDown={(e) => key(e, i)}>
-              <b>{rest.length ? num : g}</b>{rest.length > 0 && <span>{rest.join(' – ')}</span>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-export interface SignatureHandle { data: () => string | null }
-export function SignaturePad({ ref, label, initial, onDraw }: { ref: React.Ref<SignatureHandle>; label: string; initial?: string | null; onDraw?: (png: string | null) => void }) {
-  const c = useRef<HTMLCanvasElement>(null);
-  const drawn = useRef(false);
-  const [ink, setInk] = useState(false);
-  // The signature as last drawn: shown again when the pad is made again (turned sideways, or a kept draft opened).
-  const last = useRef<string | null>(initial ?? null);
-  const told = useRef(onDraw);
-  told.current = onDraw;
-  useEffect(() => {
-    const el = c.current!;
-    const g = el.getContext('2d')!;
-    let down = false;
-    let live = true;
-    // Draws a kept signature back, centred, made smaller if the box is now smaller (never larger).
-    const paint = (png: string) => {
-      const im = new Image();
-      im.onload = () => {
-        if (!live || last.current !== png) return;
-        const r = el.getBoundingClientRect();
-        const w = im.width / devicePixelRatio, h = im.height / devicePixelRatio;
-        const k = Math.min(1, r.width / w, r.height / h);
-        g.drawImage(im, (r.width - w * k) / 2, (r.height - h * k) / 2, w * k, h * k);
-        drawn.current = true; setInk(true);
-      };
-      im.src = png;
-    };
-    // The drawing surface matches the box's size on screen. When the box changes size (a tablet or phone turned
-    // sideways), it is made again: otherwise the ink lands away from the finger, or not at all. What was signed is
-    // drawn back into it.
-    let size = '';
-    const fit = () => {
-      const r = el.getBoundingClientRect();
-      if (!r.width || `${r.width}x${r.height}` === size) return;
-      size = `${r.width}x${r.height}`;
-      el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
-      down = false; drawn.current = false;
-      if (last.current) paint(last.current);
-    };
-    fit();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
-    ro?.observe(el);
-    const pt = (e: PointerEvent) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] as const; };
-    const start = (e: PointerEvent) => { fit(); down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
-    const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
-    const end = () => {
-      if (down && drawn.current) { last.current = el.toDataURL('image/png'); setInk(true); told.current?.(last.current); }
-      down = false;
-    };
-    el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { live = false; ro?.disconnect(); el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
-  }, []);
-  const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
-  if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<SignatureHandle | null>).current = handle;
-  return (
-    <div className={`sig${ink ? ' inked' : ''}`}>
-      <canvas ref={c} className="sign" aria-label={label} />
-      <button type="button" className="btn small sig-clear" disabled={!ink} onClick={() => { setInk(false); const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; last.current = null; told.current?.(null); }}>Clear</button>
     </div>
   );
 }

@@ -29,6 +29,17 @@ describe('go-live checklist', () => {
     expect(item((await admin.get('/api/go-live')).body, 'two-step').status).toBe('done');
   });
 
+  it('does not ask for a public signing address: without one, emailed links are off and not counted', async () => {
+    await t.close();
+    t = await testApp();
+    t.addUser('admin@x.ca', 'admin');
+    const r = (await (await t.login('admin@x.ca')).get('/api/go-live')).body;
+    expect(item(r, 'signing-address')).toMatchObject({ status: 'na', detail: expect.stringMatching(/^Off: .*in person.*on paper or a PDF/) });
+    expect(item(r, 'signing-address').askIt).toBeUndefined();
+    expect(item(r, 'stage-signing')).toMatchObject({ status: 'na' });
+    expect(r.summary.total).toBe(13);
+  });
+
   it('records a restore drill, the outside security test and the staging tests, and can undo them', async () => {
     t.addUser('admin@x.ca', 'admin');
     const admin = await t.login('admin@x.ca');

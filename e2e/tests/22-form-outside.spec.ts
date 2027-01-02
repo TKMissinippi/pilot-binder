@@ -1,8 +1,8 @@
 // A three-step form in the browser: the examiner signs step 1; the pilot the form is about signs step 2 in their own
 // phone app (Forms to sign); an outside person (here a made-up inspector) signs step 3 in person on the examiner's
 // tablet, with the examiner recorded as witness. The form files itself; an outside signature never approves, so
-// the record waits for a second person. The emailed-link flow needs email, which this test server does not have:
-// server/test/formflow.test.ts covers it, and the page for a dead link is checked here.
+// the record waits for a second person. The emailed link is off without a signing address, which this test server does
+// not have: server/test/formflow.test.ts covers it, and the page for a dead link is checked here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, ADMIN, BASE, STATE, TC, freshIp, pageAs, pilotEmail, pilotId, today, uniq, pickForm, uploadForm, formTab } from '../lib';
@@ -86,19 +86,25 @@ test('examiner, then the pilot in their app, then an outside person in person: t
   await pilot.page.getByRole('button', { name: 'Sign and send to Inspector' }).click();
   await expect(pilot.page.getByRole('alert')).toBeInViewport();
   await sign(pilot.page, 'Your signature');
+  // Turning the phone sideways and back keeps the signature (it used to be wiped).
+  await pilot.page.setViewportSize({ width: 844, height: 390 });
+  await pilot.page.waitForTimeout(300);
+  await pilot.page.setViewportSize({ width: 390, height: 844 });
+  await pilot.page.waitForTimeout(300);
   await pilot.page.getByRole('button', { name: 'Sign and send to Inspector' }).click();
   await expect(pilot.page.getByRole('status')).toContainText('The form now goes to Inspector.');
   await pilot.page.getByRole('button', { name: 'Done' }).click();
   await expect(pilot.page.getByTestId('todo')).not.toContainText(name);
   // The pilot cannot open the completed paperwork later (pilots do not see their own documents by default).
 
-  // Examiner: the outside person signs here, in person; no email on this server.
+  // Examiner: the outside person signs here, in person.
   await tc.page.goto('/signing');
   const row = tc.page.getByRole('table', { name: 'Waiting for you' }).getByRole('row', { name: new RegExp(name) });
   await expect(row).toContainText('Signed by someone without a login');
   await row.getByRole('link', { name }).click();
   await expect(tc.page.getByLabel('Sign-off steps')).toContainText('Alex Gauthier, ');
   const out = tc.page.getByRole('region', { name: 'Outside signer' });
+  await expect(out.getByRole('button')).toHaveText(['Sign in person']);   // no emailed link is offered
   await out.getByRole('button', { name: 'Sign in person' }).click();
   await tc.page.getByLabel('Name of the person signing').fill('Jo Inspector');
   await tc.page.getByLabel(/^Email/).fill('jo@inspect.example');
@@ -122,7 +128,7 @@ test('a signing link that no longer works says so, without an account', async ({
   const page = await ctx.newPage();
   await page.goto(`/outside-sign#${'x'.repeat(43)}`);
   await expect(page.getByRole('heading', { name: 'Link not working' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('Ask the person who sent it for a new link.');
+  await expect(page.getByRole('alert')).toContainText('Ask the person who sent it to have you sign in person.');
   await page.goto('/outside-sign');
   await expect(page.getByRole('alert')).toContainText('This signing link does not work.');
   // A link cut short when copied: the same plain message, not "Some fields are not valid."

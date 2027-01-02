@@ -5,6 +5,7 @@ import { api, ApiError } from '../api';
 import { navigate, toTop } from '../router';
 import { Icon } from '../icons';
 import { Header, Loading, errText, fmtWhen } from '../ui';
+import { useSignature, type SignatureHandle } from '../../../web/src/signature';
 
 // partOf: the Month or Year box of a date printed as three blanks; the date itself is asked once, in its Day box.
 interface Field { key: string; label: string; type: string; required?: boolean; options?: string[]; step?: number; partOf?: string }
@@ -24,7 +25,7 @@ export function SignScreen({ id, onDone }: { id: number; onDone: () => void }) {
   const [done, setDone] = useState<string | null>(null);
   const [gone, setGone] = useState(false); // signed already, or taken back: an old reminder still opens it
   const [back, setBack] = useState<string | null>(null);
-  const pad = useRef<PadHandle>(null);
+  const pad = useRef<SignatureHandle>(null);
   const load = () => api.get<Sub>(`/forms/submissions/${id}`).then((s) => { setSub(s); setData({ ...s.data }); setError(null); }, (e) => { if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setGone(true); else setError(errText(e)); });
   useEffect(() => { void load(); }, [id]);
   useEffect(() => { if (done) toTop(); }, [done]);
@@ -144,43 +145,14 @@ function Grades({ label, grades, value, onChange, readOnly }: { label: string; g
   );
 }
 
-interface PadHandle { data: () => string | null }
-/** A finger or stylus signature box. */
-function Pad({ ref, name }: { ref: React.Ref<PadHandle>; name: string }) {
-  const c = useRef<HTMLCanvasElement>(null);
-  const drawn = useRef(false);
-  useEffect(() => {
-    const el = c.current!;
-    const g = el.getContext('2d')!;
-    let down = false;
-    // The drawing surface matches the box's size on screen. When the box changes size (a tablet or phone turned
-    // sideways), it is made again and cleared: otherwise the ink lands away from the finger, or not at all.
-    let size = '';
-    const fit = () => {
-      const r = el.getBoundingClientRect();
-      if (!r.width || `${r.width}x${r.height}` === size) return;
-      size = `${r.width}x${r.height}`;
-      el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
-      down = false; drawn.current = false;
-    };
-    fit();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
-    ro?.observe(el);
-    const pt = (e: PointerEvent) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] as const; };
-    const start = (e: PointerEvent) => { fit(); down = true; el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
-    const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
-    const end = () => { down = false; };
-    el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { ro?.disconnect(); el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
-  }, []);
-  const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
-  if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<PadHandle | null>).current = handle;
+/** The phone's signature box (web/src/signature.ts). */
+function Pad({ ref, name }: { ref: React.Ref<SignatureHandle>; name: string }) {
+  const pad = useSignature({ ref });
   return (
     <div className="pad">
-      <canvas ref={c} className="sign-pad" aria-label="Your signature" />
+      <canvas ref={pad.canvas} className="sign-pad" aria-label="Your signature" />
       <span className="pad-name" aria-hidden="true">{name}</span>
-      <button type="button" className="btn link small" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+      <button type="button" className="btn link small" onClick={pad.clear}>Clear</button>
     </div>
   );
 }

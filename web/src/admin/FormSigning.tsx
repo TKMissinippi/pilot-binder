@@ -6,7 +6,7 @@ import { navigate } from '../router';
 import { fmt, fmtDay, fmtShort, fmtTime, HowWorkedOut, Loading, Modal, useAction, useLoad } from '../ui';
 import type { ExpiryCalc, FormField } from '../types';
 import { Done, Facts, FormIcon, StartForm, Steps } from './formParts';
-import { FieldInput, SignaturePad, Signer, dateField, resultField, type SignatureHandle } from './CheckForm';
+import { FieldInput, SignaturePad, Signer, dateField, type SignatureHandle } from './formInputs';
 import { formResult, hasOwnResult } from '../../../server/src/lib/formRules';
 import { GradeButton, answerPatch } from './FormPage';
 
@@ -17,7 +17,9 @@ interface Sub {
   signatures: { step: number; candidate: boolean; name: string; at: string }[];
   history: { step: number; candidate: number; name: string; signed_at: string; withdrawn_at: string | null; withdrawn_reason: string | null; withdrawn_by: string | null }[];
   prefill: Record<string, string>; canSign: boolean; why: string | null; canSendBack: boolean;
-  outside: boolean; canBringOutsider: boolean; emailWorks: boolean;
+  outside: boolean; canBringOutsider: boolean;
+  /** Emailed signing links are on (the server has a signing address, and email). Off: sign in person only. */
+  canEmailLink: boolean;
   invite: { name: string; email: string; sentAt: string; expiresAt: string; codeSentAt: string | null } | null;
 }
 
@@ -87,7 +89,7 @@ function SignStep({ me, id }: { me: Me; id: number }) {
   const sub = s.data;
   const fields = sub?.template.fields ?? [];
   const all = { ...(sub?.data ?? {}), ...data };
-  const df = dateField(fields), rf = resultField(fields);
+  const df = dateField(fields);
   const date = df && /^\d{4}-\d{2}-\d{2}$/.test(String(all[df.key] ?? '')) ? String(all[df.key]) : (all.completedOn as string | undefined) ?? '';
   // The form's own result: a pass or fail question, or a Passed and a Failed box (radio buttons of the PDF included),
   // read the same way the server reads it when the last step is signed.
@@ -171,14 +173,14 @@ function SignStep({ me, id }: { me: Me; id: number }) {
                   <div className="row" style={{ gap: 8 }}><input readOnly value={invited.link} aria-label="Signing link" className="cf-search grow" onFocus={(e) => e.target.select()} /><button className="btn small" onClick={() => navigator.clipboard?.writeText(invited.link!)}>Copy</button></div>
                 </div></div>
               )}
-              {sub.emailWorks && <div className="cf-two">
+              {sub.canEmailLink && <div className="cf-two">
                 <label className="field"><span>Name</span><input value={out.name} maxLength={120} onChange={(e) => setOut({ ...out, name: e.target.value })} /></label>
                 <label className="field"><span>Email</span><input type="email" value={out.email} maxLength={200} onChange={(e) => setOut({ ...out, email: e.target.value })} /></label>
               </div>}
               {sigErr && <div className="flash err" role="alert">{sigErr}</div>}
               <div className="row">
-                {sub.emailWorks && <button className="btn primary" disabled={busy} onClick={invite}>{sub.invite ? 'Send a new link' : 'Email a signing link'}</button>}
-                <button className={`btn${sub.emailWorks ? '' : ' primary'}`} disabled={busy} onClick={() => { setSigErr(null); setInPerson(true); }}>Sign in person</button>
+                {sub.canEmailLink && <button className="btn primary" disabled={busy} onClick={invite}>{sub.invite ? 'Send a new link' : 'Email a signing link'}</button>}
+                <button className={`btn${sub.canEmailLink ? '' : ' primary'}`} disabled={busy} onClick={() => { setSigErr(null); setInPerson(true); }}>Sign in person</button>
               </div>
             </section>
           )}

@@ -210,7 +210,7 @@ Who needs to reach the binder from outside, and how:
 |---|---|---|
 | Pilots and staff | Yes | The main address (D1): Microsoft sign-in first, then the binder. With "Microsoft accounts only" (D3) that is one sign-in. |
 | A Transport Canada inspector, or a pilot without a company account | No | Invite them as a **guest** in Entra (D4). They then pass the same Microsoft sign-in with a code emailed to their own address. |
-| An outside examiner signing one check form | No | The **signing address** (D2): no Microsoft sign-in, and nothing there but signing links. Or they sign in person on a staff tablet. |
+| An outside examiner signing one check form | No | They don't need to: they sign in person on a staff tablet, or on paper or a PDF that the training captain files. (Emailed signing links are off: D2.) |
 
 #### D1. The main address
 
@@ -225,7 +225,11 @@ Who needs to reach the binder from outside, and how:
 
 If the company prefers its VPN instead, skip this step and publish `https://pilotbinder.example.ca` on the internal DNS only. Inspectors and outside examiners then cannot reach it from outside: they use it in the office, or the examiner signs in person on a staff tablet.
 
-#### D2. The signing address for outside examiners
+#### D2. The signing address for outside examiners (off)
+
+**Leave this out.** An emailed signing link needs an address anyone on the internet can reach, which the IT security review (December 2026) rules out: PTR is reached only through the application proxy or the VPN. With no signing address, PTR offers no emailed link, the server refuses to send one, and any link sent earlier no longer opens. Outside examiners sign in person, on the tablet of the staff member who signed the step before, or mark the form on paper or as a PDF, which the training captain adds to the record (Binder, **Add record**).
+
+If IT later agrees to a public signing address, the steps below bring the links back. Nothing else has to be changed or installed.
 
 The main address asks for a company Microsoft account, which an outside examiner (another company's check pilot, a Transport Canada examiner) does not have, so the emailed signing link would stop there. The signing address is a **second door**: a separate port on the same server that answers only the signing page, its files and the four calls it makes. Sign-in, the binders, the API and everything else answer "not found" there, before any other code runs, and no session cookie is read. The examiner proves who they are with the one-time link and a six-digit code emailed to them (7 days, used once, 5 tries per code).
 
@@ -238,7 +242,7 @@ The main address asks for a company Microsoft account, which an outside examiner
 3. If the connector is on another server, open the port: `New-NetFirewallRule -Name PilotBinder-Signing -DisplayName "Pilot Binder signing (8444)" -Direction Inbound -Protocol TCP -LocalPort 8444 -Action Allow -Profile Domain`.
 4. Server health, **Signing links for outside examiners**, must be green: it opens the address and checks it reaches the signing door with no Microsoft sign-in in front. From a phone on mobile data, `https://sign.example.ca/healthz` shows `{"ok":true,"door":"sign"}` and `https://sign.example.ca/` shows "This address is only for signing links".
 
-Leave it out and outside examiners sign in person, on the tablet of the staff member who signed the step before. The signing address is in the penetration test's scope ([PENTEST-SCOPE.md](PENTEST-SCOPE.md)).
+When it is set up, the signing address is in the penetration test's scope ([PENTEST-SCOPE.md](PENTEST-SCOPE.md)).
 
 #### D3. How people sign in
 
@@ -265,7 +269,7 @@ Microsoft's guest accounts (Entra B2B) let someone use their own email to pass t
 |---|---|
 | HTTPS only | `http://` on port 8443 refuses; the browser shows the company certificate. |
 | Sign-in with Microsoft | From outside, go to the external URL, sign in, land on the dashboard. |
-| Signing address | From a phone on mobile data, `https://sign.example.ca/healthz` shows `{"ok":true,"door":"sign"}` and `https://sign.example.ca/` shows "This address is only for signing links". |
+| Signing address (only if set up, D2) | From a phone on mobile data, `https://sign.example.ca/healthz` shows `{"ok":true,"door":"sign"}` and `https://sign.example.ca/` shows "This address is only for signing links". |
 | Guest sign-in | A test guest (D4) added as an auditor signs in from a phone on mobile data with Microsoft's emailed code. |
 | Two-step for local accounts | A local staff account is asked for an authenticator code. |
 | Upload reaches SharePoint | Add a record with a PDF on a test pilot; it shows in the site under `Pilot Binders\<Pilot>\<NN Section>` within 5 minutes. |
