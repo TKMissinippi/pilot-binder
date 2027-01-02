@@ -41,6 +41,7 @@ import { registerBeta } from './demo/beta.js';
 import { healthRoutes, serveCustomLogo } from './setup/healthRoutes.js';
 import { goLiveRoutes } from './routes/golive.js';
 import { updateRoutes } from './routes/updates.js';
+import { menuCountRoutes } from './routes/menuCounts.js';
 import { describeCertificate } from './setup/x509.js';
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? '__Host-pb_session' : 'pb_session');
@@ -153,7 +154,10 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   app.addHook('preHandler', async (req) => {
     if (!req.url.startsWith('/api/') || door) return; // the signing door has no sessions: its routes check their own link
     const token = req.cookies[cookieName];
-    const sess = getSession(ctx.db, token);
+    // What the page asks by itself (the menu's numbers every minute, a list that refreshes) carries x-pb-auto, and
+    // does not count as the person being there: otherwise an open page nobody is at would never reach the idle limit
+    // (web/src/activity.ts). The header can only end a session sooner, never keep one going.
+    const sess = getSession(ctx.db, token, { touch: req.headers['x-pb-auto'] !== '1' });
     if (sess) { req.actor = actorFor(ctx.db, sess.user_id); req.sessionToken = token; }
     // Everything outside sign-in needs a session, before any lookup, so a stranger can't tell what exists. The
     // exceptions are an outside signer's form link (routes/forms.ts), which checks its own one-time token and emailed code,
@@ -198,6 +202,7 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   await app.register(healthRoutes, { prefix: '/api' });
   await app.register(goLiveRoutes, { prefix: '/api' });
   await app.register(updateRoutes, { prefix: '/api' });
+  await app.register(menuCountRoutes, { prefix: '/api' });
   serveCustomLogo(app, cfg.dataDir);
 
   // The web app (built React PWA) at /, and the pilot phone app (its own build) at /pilot/.
@@ -209,11 +214,18 @@ export async function buildApp(ctx: AppContext, opts: { webDir?: string; pilotDi
   const hasPilot = fs.existsSync(path.join(pilotDir, 'index.html'));
   // The build leaves a compressed copy (.br) beside each text file (scripts/precompress.mjs). A browser that asks
   // for it gets the small copy and unpacks it to the same file; any other gets the file as before.
-  const compressed = { preCompressed: true, globIgnore: ['**/*.br'] };
+  // Built files carry a hash of what is in them in their name, so a browser never needs to ask for one twice.
+  const setHeaders = (reply: FastifyReply, file: string) => {
+    if (/[\\/]assets[\\/][^\\/]+$/.test(file)) reply.header('cache-control', 'private, max-age=31536000, immutable');
+  };
+  const compressed = { preCompressed: true, globIgnore: ['**/*.br'], setHeaders };
   if (hasWeb) await app.register(fstatic, { root: webDir, wildcard: false, index: ['index.html'], ...compressed });
   if (hasPilot) await app.register(fstatic, { root: pilotDir, prefix: '/pilot/', wildcard: false, index: ['index.html'], decorateReply: !hasWeb, ...compressed });
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(404).send({ error: 'Not found' });
+    // A screen's file from before an update is gone. Said plainly, not answered with the app's page, so the page still
+    // open can tell and asks the person to reload (web/src/screen.tsx).
+    if (/^\/(pilot\/)?assets\//.test(req.url)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
     if (hasPilot && (req.url === '/pilot' || req.url.startsWith('/pilot/'))) return reply.sendFile('index.html', pilotDir);
     if (hasWeb) return reply.sendFile('index.html', webDir);
     return reply.code(404).send({ error: 'Not found' });

@@ -1,16 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, setSignedOutHandler, type Me } from './api';
-import { navigate, usePath } from './router';
+import { isSetupPath, navigate, usePath } from './router';
 import { SignIn, SIGNED_OUT } from './pages/SignIn';
-import { Welcome } from './pages/Welcome';
 import { Forgot } from './pages/Forgot';
-import { OutsideSign } from './pages/OutsideSign';
-import { AdminShell } from './admin/Shell';
-import { Loading } from './ui';
-import { Setup, isSetupPath } from './setup/Setup';
-import { OfflineApp } from './offline/OfflineForms';
+import { AdminShell, preloadOffice } from './admin/screens';
+import { screen } from './screen';
+import { lastActivity } from './activity';
+import { Opening } from './ui';
 import { dropKit, lock, meta as offlineMeta } from './offline/vault';
 import { clearDrafts } from './offline/drafts';
+
+const Welcome = screen(() => import('./pages/Welcome'), 'Welcome', { wait: <Opening /> });
+const OutsideSign = screen(() => import('./pages/OutsideSign'), 'OutsideSign', { wait: <Opening /> });
+const Setup = screen(() => import('./setup/Setup'), 'Setup', { wait: <Opening /> });
+const OfflineApp = screen(() => import('./offline/OfflineForms'), 'OfflineApp', { wait: <Opening /> });
+
+// The office app and the screen asked for start loading at once, beside the question of who is signed in.
+if (!/^\/(welcome|forgot|outside-sign)/.test(location.pathname) && !isSetupPath(location.pathname)) preloadOffice(location.pathname);
 
 export function App() {
   const path = usePath();
@@ -58,24 +64,20 @@ export function App() {
   if (path.startsWith('/outside-sign')) return <OutsideSign />;
   if (isSetupPath(path)) return <Setup />;
   if (offline && me === undefined) return <OfflineApp retrying={retrying} onRetry={loadMe} />;
-  if (me === undefined) return <div className="center-page"><div className="auth-card"><Loading error={error} /></div></div>;
+  if (me === undefined) return <Opening error={error} />;
   // A link from a notice (a result, the queue, a form to sign) opens that page after signing in.
   if (me === null) return <SignIn onSignedIn={() => { loadMe(); navigate(/^\/(sent|approvals|signing|reading|my-reading|calendar)(\/|$)/.test(path) ? path : '/'); }} />;
   // Pilots use the phone app, a separate build served at /pilot/ (same session cookie).
   if (me.role === 'pilot') { location.replace(/^\/(sent|my-reading)(\/|$)/.test(path) ? `/pilot${path}` : '/pilot/'); // a result link (/sent/r12) opens the same result there
-    return <div className="center-page"><div className="auth-card"><Loading>Opening your binder…</Loading></div></div>; }
+    return <Opening>Opening your binder…</Opening>; }
   return <AdminShell me={me} onSignOut={() => void signOut(true)} />;
 }
 
 /** Signs out in this browser after the idle time the admin set. The server enforces the same limit on its side. */
 function useIdleSignOut(minutes: number | null, signOut: () => void) {
-  const last = useRef(Date.now());
   useEffect(() => {
     if (!minutes) return;
-    const bump = () => { last.current = Date.now(); };
-    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-    evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
-    const t = window.setInterval(() => { if (Date.now() - last.current > minutes * 60_000) signOut(); }, 30_000);
-    return () => { evs.forEach((e) => window.removeEventListener(e, bump)); window.clearInterval(t); };
+    const t = window.setInterval(() => { if (Date.now() - lastActivity() > minutes * 60_000) signOut(); }, 30_000);
+    return () => window.clearInterval(t);
   }, [minutes, signOut]);
 }

@@ -1,9 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import './allStyles';
 import { App } from './App';
 import { DocViewerHost } from './DocViewer';
-import './theme.css';
-import './styles.css';
 import { startTouches } from './touch';
 
 startTouches();

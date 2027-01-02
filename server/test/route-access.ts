@@ -80,6 +80,8 @@ export const ROUTE_ACCESS: { public: string[]; pilot: string[]; staff: string[] 
   ],
   // Office only: a pilot is refused (403).
   staff: [
+    // The menu's numbers (routes/menuCounts.ts): each one keeps its own page's permission check.
+    'GET /api/menu-counts',
     // Training calendar: see it, book and change training (Access levels decide who books).
     'GET /api/calendar',
     'GET /api/calendar/options',

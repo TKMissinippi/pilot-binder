@@ -55,6 +55,11 @@ export function Loading({ error, children }: { error?: string | null; children?:
   return <div className="muted small">{children ?? 'Loading…'}</div>;
 }
 
+/** The whole screen while PTR, or one of the pages outside its menu, is opening. */
+export const Opening = ({ children, error }: { children?: ReactNode; error?: string | null }) => (
+  <div className="center-page"><div className="auth-card"><Loading error={error}>{children}</Loading></div></div>
+);
+
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
