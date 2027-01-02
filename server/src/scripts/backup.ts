@@ -5,7 +5,7 @@ import { openDb } from '../db/db.js';
 import { runBackup, getJson, backupHealth } from '../lib/backupRun.js';
 
 const cfg = loadConfig();
-const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
+const db = useAuditKey(openDb(cfg.dataDir, cfg.masterKey), cfg.masterKey);
 const r = await runBackup(db, cfg, cfg.masterKey, 'manual');
 const last = getJson<any>(db, 'backup.last');
 if (last?.stamp) console.log(`Backup ${last.stamp}: ${last.docs} documents (${last.newDocs} new), ${(last.bytes / 1e6).toFixed(1)} MB`);

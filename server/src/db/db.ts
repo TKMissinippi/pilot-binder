@@ -1,17 +1,22 @@
-import Database from 'better-sqlite3';
+import Database from 'better-sqlite3-multiple-ciphers';
 import path from 'node:path';
 import fs from 'node:fs';
 import { MIGRATIONS } from './schema.js';
 import { SECTIONS } from '../lib/sections.js';
+import { openEncrypted } from './encrypt.js';
 
 export type DB = Database.Database;
 
-export function openDb(dataDir: string, file = 'binder.db'): DB {
+/** The live database, encrypted with the master key (db/encrypt.ts). */
+export function openDb(dataDir: string, masterKey: Buffer): DB {
   fs.mkdirSync(dataDir, { recursive: true });
-  const db = new Database(path.join(dataDir, file));
+  const db = openEncrypted(path.join(dataDir, 'binder.db'), masterKey);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = FULL');
+  // 32 MB of the database kept decrypted in memory (SQLite's own default is 2 MB), so pages are not decrypted over
+  // and over. Only what is read is kept.
+  db.pragma('cache_size = -32000');
   // The service and a command-line tool (backup, import, create-admin) can write at the same moment. Wait up to 5
   // seconds for the other to finish instead of failing at once with "database is locked".
   db.pragma('busy_timeout = 5000');

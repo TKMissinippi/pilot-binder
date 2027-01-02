@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeZone } from './rules/dates.js';
 import { readSecrets } from './setup/configfiles.js';
+import { isLockedText, unlockText } from './security/keyLock.js';
 
 // All settings come from environment variables (or a .env-style file the service manager loads).
 // Nothing secret has a default: the server refuses to start without a master key.
@@ -32,9 +33,8 @@ export interface Config {
   authModes: ('local' | 'entra')[];
   avScan: { mode: 'off' | 'defender' | 'command'; command?: string }; // virus scan of uploads (lib/scan.ts)
   ocr: boolean;             // read the text in uploads on this server (lib/doctext.ts); PB_OCR=off turns it off
-  // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset). See demo/beta.ts. m365: PB_BETA_ALLOW_M365=true,
-  // the beta may also use Microsoft sign-in and a SharePoint test folder; admin is the Microsoft account kept as its admin.
-  beta?: { accessCode: string; m365?: { admin: string }; email?: boolean };
+  // PB_BETA=true: the hosted demo (made-up data, access code, banner, reset, nothing real connected). See demo/beta.ts.
+  beta?: { accessCode: string };
 }
 
 // Where documents go. SharePoint is the primary store in production; 'local' keeps encrypted files on the
@@ -154,17 +154,13 @@ function loadOffsite(storage: StorageConfig, dataDir: string, backupDir: string)
 }
 
 /** PB_SHAREPOINT_RECORDS_FOLDER: the readable records copy in SharePoint (lib/recordsCopy.ts). On by default with
- *  SharePoint storage ("PTR Records", in the same library); "off" turns it off. In the beta only when named, as a test folder. */
+ *  SharePoint storage ("PTR Records", in the same library); "off" turns it off. */
 function loadRecordsFolder(cfg: Config): string | undefined {
   const v = env('PB_SHAREPOINT_RECORDS_FOLDER')?.replace(/^\/+|\/+$/g, '');
   if (v?.toLowerCase() === 'off') return undefined;
   if (cfg.storage.kind !== 'sharepoint') {
     if (v) throw new Error('PB_SHAREPOINT_RECORDS_FOLDER uses the SharePoint storage connection: set PB_STORAGE=sharepoint, or remove it.');
     return undefined;
-  }
-  if (process.env.PB_BETA === 'true') {
-    if (!v) return undefined;
-    if (!/\b(beta|test)\b/i.test(v)) throw new Error('In the beta, PB_SHAREPOINT_RECORDS_FOLDER must name a test folder with "beta" or "test" in its name.');
   }
   const folder = v || 'PTR Records';
   const under = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
@@ -218,7 +214,7 @@ export function readKey(): Buffer {
   const file = process.env.PB_MASTER_KEY_FILE;
   const raw = fromEnv ?? (file ? fs.readFileSync(file, 'utf8').trim() : undefined);
   if (!raw) throw new Error('PB_MASTER_KEY or PB_MASTER_KEY_FILE must be set (32 random bytes, base64). Run `npm run setup` to create one.');
-  const key = masterKeyFromText(raw);
+  const key = isLockedText(raw) ? unlockText(raw) : masterKeyFromText(raw);
   if (!key) throw new Error('The master key must be exactly 32 bytes (base64-encoded).');
   return key;
 }
@@ -254,38 +250,38 @@ export function loadSignDoor(cfg: Pick<Config, 'port' | 'publicUrl'>): Config['s
   return { port: n, url: u.origin };
 }
 
+// What would connect the beta to anything real: Microsoft sign-in, SharePoint, a mailbox, AeroStudies, and the switches
+// that once allowed them (IT security review, Dec 2026: the beta has none of these).
+const NEVER_ON_BETA = /^PB_(ENTRA_|GRAPH_|SHAREPOINT_|OFFSITE_SHAREPOINT_|SMTP_|MAIL_FROM_GRAPH$|AEROSTUDIES_|BETA_ALLOW_|BETA_M365_)/;
+/** Settings like these left on the beta's host are taken out before anything reads them, so there is no way to switch
+ *  one on, and an old one does not stop the beta from starting. Returns their names, never their values. */
+export function dropRealConnections(e: NodeJS.ProcessEnv = process.env): string[] {
+  const out = Object.keys(e).filter((k) => NEVER_ON_BETA.test(k) && e[k]);
+  if (e.PB_STORAGE && e.PB_STORAGE !== 'local') out.push('PB_STORAGE');
+  if (e.PB_AUTH_MODES && e.PB_AUTH_MODES.trim() !== 'local') out.push('PB_AUTH_MODES');
+  for (const k of out) delete e[k];
+  return out.sort();
+}
+
 /** The hosted beta only ever runs on made-up data: it refuses anything that could reach real records or accounts. */
 function loadBeta(cfg: Config): NonNullable<Config['beta']> {
   const accessCode = (process.env.PB_BETA_ACCESS_CODE ?? '').trim();
   if (accessCode.length < 8) throw new Error('PB_BETA=true needs PB_BETA_ACCESS_CODE (8 characters or more): the code people type to open the beta.');
   if (process.env.PB_ENV === 'production') throw new Error('PB_BETA=true is refused when PB_ENV=production.');
   if (cfg.signDoor) throw new Error('The beta has no separate signing address: remove PB_SIGN_URL and PB_SIGN_PORT.');
-  // Real email is opt-in (PB_BETA_ALLOW_EMAIL=true), so people onboarded on the beta get a real invite. The made-up demo
-  // accounts' email still stays in the outbox (lib/mailer.ts, betaMailer).
-  const email = process.env.PB_BETA_ALLOW_EMAIL === 'true';
-  if ((cfg.smtp || cfg.graphMail) && !email) throw new Error('The beta does not send email: remove the PB_SMTP_* and PB_MAIL_FROM_GRAPH settings, or set PB_BETA_ALLOW_EMAIL=true to send real invites.');
-  if (email && !cfg.smtp && !cfg.graphMail) throw new Error('PB_BETA_ALLOW_EMAIL=true needs a way to send: PB_SMTP_HOST (with PB_SMTP_FROM) or PB_MAIL_FROM_GRAPH.');
-  if (cfg.offsite.some((o) => o.kind === 'sharepoint')) throw new Error('The beta keeps no off-site copies in SharePoint: remove PB_OFFSITE_SHAREPOINT_FOLDER.');
-  if (process.env.PB_BETA_ALLOW_M365 !== 'true') {
-    if (cfg.storage.kind !== 'local') throw new Error('The beta keeps demo files on its own disk: set PB_STORAGE=local (or PB_BETA_ALLOW_M365=true to test a SharePoint test folder).');
-    if (cfg.entra || cfg.authModes.includes('entra')) throw new Error('The beta does not use Microsoft sign-in: remove the PB_ENTRA_* settings (or set PB_BETA_ALLOW_M365=true to test it).');
-    return { accessCode, ...(email ? { email } : {}) };
-  }
-  // Opt-in for testing Microsoft 365 before the real server: still demo data, still no email; SharePoint only in a
-  // folder named as a test, so a beta pointed at the real site can never write into the real binders.
-  const admin = (process.env.PB_BETA_M365_ADMIN ?? '').trim().toLowerCase();
-  if (!/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(admin)) throw new Error('PB_BETA_ALLOW_M365=true needs PB_BETA_M365_ADMIN: the Microsoft work email that is the beta\'s admin.');
-  if (!cfg.entra && cfg.storage.kind !== 'sharepoint') throw new Error('PB_BETA_ALLOW_M365=true is for testing Microsoft sign-in (PB_ENTRA_*) or SharePoint (PB_STORAGE=sharepoint): set at least one.');
-  if (cfg.entra && !cfg.authModes.includes('local')) throw new Error('The beta keeps its demo sign-ins: PB_AUTH_MODES must include local.');
-  if (cfg.storage.kind === 'sharepoint' && (!process.env.PB_SHAREPOINT_ROOT || !/\b(beta|test)\b/i.test(cfg.storage.rootFolder)))
-    throw new Error('In the beta, PB_SHAREPOINT_ROOT must name a test folder with "beta" or "test" in its name (for example "PTR beta"), so demo files never land in real binders.');
-  return { accessCode, m365: { admin }, ...(email ? { email } : {}) };
+  // dropRealConnections has already taken these settings out; this is the second lock.
+  if (cfg.smtp || cfg.graphMail || cfg.entra || cfg.authModes.includes('entra') || cfg.storage.kind !== 'local' || cfg.offsite.some((o) => o.kind === 'sharepoint'))
+    throw new Error('The beta connects to nothing real: no Microsoft sign-in, SharePoint or email.');
+  return { accessCode };
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
+  const isBeta = process.env.PB_BETA === 'true';
+  const dropped = isBeta ? dropRealConnections() : [];
+  if (dropped.length) console.warn(`Beta: these settings are not used and can be deleted from the host: ${dropped.join(', ')}.`);
   const dataDir = path.resolve(process.env.PB_DATA_DIR ?? './data');
   const masterKey = overrides.masterKey ?? readKey();
-  secrets = overrides.masterKey ? {} : readSecrets(masterKey);
+  secrets = overrides.masterKey || isBeta ? {} : readSecrets(masterKey);
   const cfg: Config = {
     dataDir,
     backupDir: path.resolve(process.env.PB_BACKUP_DIR ?? path.join(dataDir, '..', 'backups')),
@@ -329,7 +325,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     if (cfg.authModes.length === 0) throw new Error('PB_AUTH_MODES must include local and/or entra.');
   }
   if (!('signDoor' in overrides)) cfg.signDoor = loadSignDoor(cfg);
-  if (!('beta' in overrides) && process.env.PB_BETA === 'true') cfg.beta = loadBeta(cfg);
+  if (!('beta' in overrides) && isBeta) cfg.beta = loadBeta(cfg);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   setTimeZone(cfg.timezone);
   return cfg;

@@ -12,7 +12,7 @@ const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i 
 const email = arg('email'); const name = arg('name');
 if (!email || !name) { console.error('Usage: npm run create-admin -- --email you@company.ca --name "Your Name"'); process.exit(1); }
 const cfg = loadConfig();
-const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
+const db = useAuditKey(openDb(cfg.dataDir, cfg.masterKey), cfg.masterKey);
 seedDefaults(db);
 const r = makeFirstAdmin(db, email, name, process.argv.includes('--only-if-none'));
 if (r.kind === 'exists') console.log('An admin already exists: no new admin made. PB_FIRST_ADMIN_EMAIL can be removed.');

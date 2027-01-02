@@ -4,7 +4,7 @@ import { useAuditKey } from './security/audit.js';
 import { makeStore } from './storage/index.js';
 import { makeDocuments } from './lib/documents.js';
 import { makePolicy } from './security/permissions.js';
-import { makeMailer, demoOutbox, betaMailer, type Mailer } from './lib/mailer.js';
+import { makeMailer, demoOutbox, type Mailer } from './lib/mailer.js';
 import { makeEntra } from './security/entra.js';
 import { seedDefaultReminders } from './lib/reminders.js';
 import { seedFormTemplates } from './lib/forms.js';
@@ -33,9 +33,9 @@ export function seedDefaults(db: DB) {
 
 export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store?: DocumentStore } = {}): AppContext {
   setTimeZone(cfg.timezone);
-  const db = useAuditKey(over.db ?? openDb(cfg.dataDir), cfg.masterKey);
+  const db = useAuditKey(over.db ?? openDb(cfg.dataDir, cfg.masterKey), cfg.masterKey);
   seedDefaults(db);
-  afterRestore(db, cfg.dataDir); // the first start after a full restore (does nothing otherwise)
+  afterRestore(db, cfg.dataDir, cfg.masterKey); // the first start after a full restore (does nothing otherwise)
   const store = over.store ?? makeStore(cfg);
   const brand = () => brandForEmail(db, cfg.dataDir); // read per email, so a logo uploaded later is used
   return {
@@ -43,8 +43,8 @@ export function makeContext(cfg: Config, over: { db?: DB; mailer?: Mailer; store
     docs: makeDocuments({ db, dataDir: cfg.dataDir, key: cfg.masterKey, store }),
     batches: makeBatchFiles(cfg.dataDir, cfg.masterKey),
     policy: makePolicy(db),
-    // The beta sends no real email, unless PB_BETA_ALLOW_EMAIL is on: then real people's invites go out for real.
-    mailer: over.mailer ?? (cfg.beta ? (cfg.beta.email ? betaMailer(makeMailer(cfg, brand)) : demoOutbox()) : makeMailer(cfg, brand)),
+    // The beta sends no real email: what it would send stays in the outbox (Reminders, Email log).
+    mailer: over.mailer ?? (cfg.beta ? demoOutbox() : makeMailer(cfg, brand)),
     scanner: makeScanner({ ...cfg.avScan, workDir: path.join(cfg.dataDir, 'scan') }),
     entra: cfg.entra && cfg.authModes.includes('entra') ? makeEntra(cfg.entra, cfg.masterKey, { selectAccount: cfg.authModes.includes('local') }) : undefined,
   };

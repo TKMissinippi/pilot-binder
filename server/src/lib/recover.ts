@@ -15,7 +15,8 @@
 // so it is checked, logged and synced exactly as if typed in by hand. The live data is never replaced.
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3-multiple-ciphers';
+import { openCopy } from '../db/encrypt.js';
 import type { DB } from '../db/db.js';
 import { readManifest, listSnapshots, stampTime } from './backup.js';
 import { decryptBuffer, sha256 } from '../security/crypto.js';
@@ -44,8 +45,7 @@ export function openSnapshot(o: { backupDir: string; scratchDir: string; key: Bu
   if (sha256(enc) !== m.dbSha256) throw new Error(`Backup ${o.stamp} is damaged (checksum).`);
   fs.mkdirSync(o.scratchDir, { recursive: true });
   const file = path.join(o.scratchDir, `recover-${o.stamp}-${process.pid}.db`);
-  fs.writeFileSync(file, decryptBuffer(o.key, enc), { mode: 0o600 });
-  const db = new Database(file, { readonly: true });
+  const db = openCopy(decryptBuffer(o.key, enc), file, o.key);
   const timer = setTimeout(() => closeSnapshot(o.stamp), 10 * 60_000);
   timer.unref();
   open.set(o.stamp, { db, file, timer });

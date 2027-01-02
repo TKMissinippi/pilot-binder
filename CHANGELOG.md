@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
+  - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
+  - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.
+  - **Changing the master key** missed the server's saved passwords (Microsoft, email), so PTR would not have started afterwards. Fixed, and it can now be run again if interrupted.
+- **The beta has two-step sign-in and nothing real can be connected to it (IT security review, 30 December).** Each demo account asks for a 6-digit code, shown beside the account on the beta's Demo sign-ins page, past the access code. The switches for Microsoft sign-in, SharePoint, real email and AeroStudies are gone from the beta: settings for them are ignored, and an AeroStudies connection made earlier is forgotten.
+
 - **New Year fixes (2 January).**
   - **Fixed: trips with no year written.** A flight itinerary read in January that said only "18 Dec" was filed under next December. It now goes to the December just past. A January trip read in December still goes to the new year.
   - **Package update:** glob, which the web server and the spreadsheet download use to find files, moved to the version that fixes four newly published security notices. There are again no known security problems in any package.

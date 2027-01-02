@@ -14,7 +14,7 @@
 // audit log's tamper check still reads it (lib/auditCheck.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
+import { openFile } from '../db/encrypt.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { audit } from '../security/audit.js';
@@ -52,10 +52,10 @@ export function readMarker(dataDir: string): RestoreMarker | null {
 }
 
 /** The audit entries made after the backup, read from the replaced database. */
-function whatWasUndone(previousData: string, headId: number | null | undefined, liveHeadId: number): RestoreReport['afterBackup'] {
+function whatWasUndone(key: Buffer, previousData: string, headId: number | null | undefined, liveHeadId: number): RestoreReport['afterBackup'] {
   const file = path.join(previousData, 'binder.db');
   if (!fs.existsSync(file)) return null;
-  const old = new Database(file, { readonly: true, fileMustExist: true });
+  const old = openFile(file, key, { readonly: true, fileMustExist: true });
   try {
     const from = headId ?? liveHeadId;
     const rows = old.prepare('SELECT id, at, actor_label, action, entity, entity_id, detail FROM audit_log WHERE id > ? ORDER BY id').all(from) as AuditRow[];
@@ -72,14 +72,14 @@ function whatWasUndone(previousData: string, headId: number | null | undefined, 
 }
 
 /** Run once on the first start after a restore. Returns the report when it ran, null otherwise. */
-export function afterRestore(db: DB, dataDir: string): RestoreReport | null {
+export function afterRestore(db: DB, dataDir: string, key: Buffer): RestoreReport | null {
   const m = readMarker(dataDir);
   if (!m || m.applied) return null;
   const liveHead = (db.prepare('SELECT MAX(id) n FROM audit_log').get() as { n: number | null }).n ?? 0;
   let afterBackup: RestoreReport['afterBackup'] = null;
   let note: string | undefined;
   if (m.previousData) {
-    try { afterBackup = whatWasUndone(m.previousData, m.auditHeadId, liveHead); }
+    try { afterBackup = whatWasUndone(key, m.previousData, m.auditHeadId, liveHead); }
     catch (e) { note = `The replaced data could not be read (${(e as Error).message}). It is in ${m.previousData}.`; }
   }
   const now = nowIso();

@@ -23,7 +23,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pb-ops-'));
 describe('backups', () => {
   it('backs up, passes a trial restore, catches tampering, and restores', async () => {
     const dir = tmp(); const data = path.join(dir, 'data'); const backups = path.join(dir, 'backups');
-    const db = openDb(data); seedDefaults(db);
+    const db = openDb(data, key); seedDefaults(db);
     db.prepare("INSERT INTO users (id, email, name, role, status) VALUES (1, 'a@x', 'A', 'admin', 'active')").run();
     db.prepare("INSERT INTO pilots (id, name, folder) VALUES (1, 'P', 'P')").run();
     const docs = makeDocuments({ db, dataDir: data, key, store: new LocalStore(data) });
@@ -48,7 +48,7 @@ describe('backups', () => {
     for (const f of ['binder.db-wal', 'binder.db-shm']) fs.rmSync(path.join(data, f), { force: true });
     const r = restoreBackup({ backupDir: backups, dataDir: data, key, stamp: listSnapshots(backups)[0] });
     expect(r.documentsRestored).toBe(1);
-    const db2 = openDb(data);
+    const db2 = openDb(data, key);
     const docs2 = makeDocuments({ db: db2, dataDir: data, key, store: new LocalStore(data) });
     expect((await docs2.read(id))!.data.equals(file)).toBe(true);
     expect(verifyAuditChain(db2).ok).toBe(true);

@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type { DB } from '../db/db.js';
 import { hashPassword, passwordProblems } from '../security/auth.js';
 import { audit } from '../security/audit.js';
+import { canLock, isLockedFile, keyCopyText, lockKeyFile } from '../security/keyLock.js';
 import { getSettings } from '../lib/settings.js';
 import { graphMailer, makeMailer } from '../lib/mailer.js';
 import { SharePointStore } from '../storage/sharepoint.js';
@@ -207,14 +208,9 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
   // The one time the key can be downloaded from the web: during setup, by the person holding the setup code,
   // so it can go straight into the vault. Afterwards it is only on the server, readable by administrators.
   app.get('/api/setup/master-key', async (_req, reply) => {
-    const file = envNow().get('PB_MASTER_KEY_FILE') ?? path.join(configDir, 'master.key');
     log('setup.master_key_downloaded');
     reply.header('content-disposition', `attachment; filename="pilot-binder-master-key-${os.hostname()}.txt"`);
-    return reply.type('text/plain').send(
-      `PTR master key for ${os.hostname()} (${new Date().toISOString().slice(0, 10)})\r\n` +
-      `Keep this in the company password vault, and a sealed copy offline. Never email it.\r\n` +
-      `Without it, the database, the server copy of documents and every backup are unreadable.\r\n\r\n` +
-      `${fs.readFileSync(file, 'utf8').trim()}\r\n`);
+    return reply.type('text/plain').send(keyCopyText(deps.key, os.hostname()));
   });
 
   app.post('/api/setup/master-key/confirm', async () => {
@@ -222,6 +218,12 @@ export async function setupRoutes(app: FastifyInstance, deps: SetupDeps) {
     s.keyBackedUpAt = new Date().toISOString();
     writeSetupState(configDir, s);
     log('setup.master_key_confirmed');
+    // A copy is stored, so the file on the server can be locked to it. If Windows refuses, the key keeps working as it
+    // is and Server health says so.
+    const file = envNow().get('PB_MASTER_KEY_FILE') ?? path.join(configDir, 'master.key');
+    if (canLock() && fs.existsSync(file) && !isLockedFile(file)) {
+      try { lockKeyFile(file, deps.key); log('security.master_key_locked'); } catch (e) { app.log.warn(e, 'The master key file could not be locked to this server.'); }
+    }
     return { ok: true, keyBackedUpAt: s.keyBackedUpAt };
   });
 

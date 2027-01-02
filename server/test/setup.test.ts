@@ -439,7 +439,7 @@ describe('the setup wizard, from the setup code to Finish', () => {
 
   it('manual entry: checks the IDs and keeps a client secret encrypted', async () => {
     const dir = path.join(root, 'config2');
-    const code2 = initConfig({ configDir: dir, port: 8443, fqdn: 'binder.contoso.ca' })!;
+    const code2 = initConfig({ configDir: dir, dataDir: path.join(root, 'data2'), port: 8443, fqdn: 'binder.contoso.ca' })!;
     for (const [k, v] of readEnvFile(dir)) process.env[k] = v;
     const s2 = await buildSetupApp({ configDir: dir, logger: false, webDir: path.join(root, 'no-web'), endpoints: { authorityHost: entra.base, graphBase: `${entra.base}/v1.0`, clientId: 'setup-client' }, propagationMs: 0 });
     try {
