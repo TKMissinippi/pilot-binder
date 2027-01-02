@@ -53,7 +53,7 @@ jobs:
           # The updater on the server shows what is above the first "---" as "What changed".
           $notes += "`n`n---`n`n**To install or upgrade:** IT reviews this release, then runs PilotBinder-Setup-$v.exe on the server as an administrator, or puts it in the server's release folder so it can be installed from Admin tools > Updates. Upgrades keep all settings and data, take a backup first, and put the previous version back by themselves if the new one does not start. Check the SHA-256 against the .sha256 file first (docs/INSTALL.md)."
           Set-Content release-notes.md $notes
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           body_path: release-notes.md
           prerelease: ${{ contains(env.TAG, '-') }}
