@@ -1,7 +1,7 @@
 // Rotations (lib/rotations.ts, routes/rotations.ts): reading the monthly schedule workbook, rotations and the flights
 // booked for them, the 2 PM arrival check, a changed schedule keeping its bookings, suggested flights, and who may see it.
 // Every name here is made up.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import { testApp } from './helpers/app.js';
 import { toBook, loadRotations } from '../src/lib/rotations.js';
@@ -60,7 +60,10 @@ async function importSheet(buf: Buffer, links: Record<string, number | null> = {
 const rot = async (name: string, month = '2026-12') => (await admin.get(`/api/rotations?month=${month}`)).body.rotations.filter((r: any) => r.name === name);
 const person = async (name: string) => (await admin.get('/api/rotations?month=2026-12')).body.people.find((p: any) => p.name === name);
 
+// The schedules below are for December 2026 and January 2027, so this file always runs on a day in that December.
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T18:00:00Z') });
+
   t = await testApp();
   t.addUser('admin@x.ca', 'admin');
   t.addUser('chief@x.ca', 'chief_pilot');
@@ -70,7 +73,7 @@ beforeAll(async () => {
   chief = await t.login('chief@x.ca');
   pilot = await t.login('averytremblay@x.ca');
 });
-afterAll(async () => { useSearchFetch(fetch); await t.close(); });
+afterAll(async () => { vi.useRealTimers(); useSearchFetch(fetch); await t.close(); });
 
 describe('rotations', () => {
   it('is for admins and the chief pilot (unless Access levels says no); pilots have no Rotations page', async () => {
@@ -312,6 +315,16 @@ AC 8572 Winnipeg (YWG) 10:10 AM  Toronto (YYZ) 1:45 PM`, '2026-12-01');
     // Nothing saved until the office saves it.
     expect(t.db.prepare("SELECT COUNT(*) n FROM rotation_bookings WHERE confirmation = 'ZK4M9R'").get()).toEqual({ n: 0 });
   }, 60_000); // the first PDF here loads the PDF reader, slow on a busy Windows machine (3 to 6 s as a rule, 23 s once)
+
+  it('with no year written, takes the year that fits the day it is read, either side of New Year', async () => {
+    const { parseItinerary } = await import('../src/lib/itinerary.js');
+    const read = (on: string) => parseItinerary('18Dec WS 588 Calgary (YYC) Winnipeg (YWG) 09:30 12:40\n03Jan WS 589 Winnipeg (YWG) Calgary (YYC) 14:00 15:20', on).legs.map((l) => l.date);
+    expect(read('2026-12-10')).toEqual(['2026-12-18', '2027-01-03']);
+    expect(read('2026-12-31')).toEqual(['2026-12-18', '2027-01-03']);
+    expect(read('2027-01-01')).toEqual(['2026-12-18', '2027-01-03']);
+    expect(read('2027-01-20')).toEqual(['2026-12-18', '2027-01-03']);
+    expect(read('2027-07-01')).toEqual(['2027-12-18', '2028-01-03']);
+  });
 
   it('says plainly when nothing is found, and lets the office pick the person', async () => {
     expect((await admin.post('/api/rotations/itinerary', { text: 'Thank you for your payment.' })).body.error).toMatch(/No flights were found/);

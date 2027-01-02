@@ -1,6 +1,6 @@
 // Features that must really work from the app, not only from the server: manual sync with auto-sync off,
 // correcting an approved record, the email log and "send reminders now", and honest invite emails.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { updateSettings } from '../src/lib/settings.js';
 import { demoOutbox } from '../src/lib/mailer.js';
@@ -8,7 +8,7 @@ import { demoOutbox } from '../src/lib/mailer.js';
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
 beforeEach(async () => { t = await testApp(); });
-afterEach(async () => { await t.close(); });
+afterEach(async () => { vi.useRealTimers(); await t.close(); });
 
 describe('sync with auto-sync off', () => {
   it('shows what is waiting in the binder, and Sync applies it', async () => {
@@ -62,13 +62,16 @@ describe('correcting an approved record', () => {
 
 describe('email', () => {
   it('runs the reminders now, once, and lists each email and its outcome', async () => {
+    // A fixed day, 53 days before the expiry (1 February). Run on, say, 1 January it is 31 days away, and the 30-day
+    // reminder is rightly due "tomorrow".
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T18:00:00Z') });
     t.addUser('a@x.ca', 'admin');
     const item = t.addItem('Wing inspection', { any: ['BE20'], months: 12 });
     const { pid } = t.addPilot('Pat Pilot', ['BE20']);
     t.addUser('c@x.ca', 'chief_pilot');
     const a = await t.login('a@x.ca'); const c = await t.login('c@x.ca');
     await a.post(`/api/pilots/${pid}/sync`);
-    // Expires in exactly 30 days: the default "Coming due" reminder emails the pilot and the chief pilot today.
+    // Completed a year less 30 days ago, good to the 1st of the month after: the default "Coming due" reminder emails the pilot and the chief pilot today.
     const done = new Date(Date.now() + 30 * 86_400_000); done.setUTCFullYear(done.getUTCFullYear() - 1);
     const r = (await a.post('/api/records', { pilotId: pid, itemId: item, completedOn: done.toISOString().slice(0, 10) })).body;
     await c.post(`/api/records/${r.id}/decide`, { approve: true });

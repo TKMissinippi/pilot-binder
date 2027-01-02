@@ -1,55 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { InstallCard } from '../install/InstallGuide';
 import { TourHost } from '../tour/Tour';
 import { tourRole } from '../tour/steps';
 import { api, type Me } from '../api';
 import { navigate, usePath } from '../router';
 import { ROLE_LABEL, BrandLockup } from '../ui';
-import { Dashboard } from './Dashboard';
-import { Library } from './Library';
-import { BinderPage } from './Binder';
-import { Approvals } from './Approvals';
-import { Currency } from './Currency';
-import { ItemCheck, Reports } from './Reports';
-import { Training } from './Training';
-import { Integrations } from './Integrations';
-import { Courses } from './Courses';
-import { Tags } from './Tags';
-import { Departments } from './Departments';
-import { Requirements } from './Requirements';
-import { ValidityRules } from './ValidityRules';
-import { BinderLayout } from './BinderLayout';
-import { TrainingSetup } from './TrainingSetup';
-import { Reminders } from './Reminders';
-import { Users } from './Users';
-import { AccessLevels } from './AccessLevels';
-import { WhoCan } from './WhoCan';
-import { Backscan } from './Backscan';
-import { FormTemplates } from './FormTemplates';
-import { Import } from './Import';
-import { Settings } from './Settings';
-import { AuditLog } from './AuditLog';
-import { Recover } from './Recover';
-import { CheckForm } from './CheckForm';
-import { Health } from './Health';
-import { GoLive } from './GoLive';
-import { Updates } from './Updates';
 import { AdminTools } from './AdminTools';
 import { AdminTrail } from './adminKit';
-import { FormSigning } from './FormSigning';
-import { Notices, tabOf, type Notice } from './Notices';
-import { ReadingPage, MyReading } from './Reading';
-import { Rotations } from './Rotations';
-import { Calendar } from './Calendar';
 import { NavIcon } from './navIcons';
 import { FindBox } from './FindBox';
-import { Sent, needsYou, type SentEntry } from './Sent';
-import { DraftBanner, OfflineForms, OutboxBanner } from '../offline/OfflineForms';
+import { sentDone } from './Sent';
+import { isPilotPage, pageAt, sectionOf } from './screens';
+import { screen } from '../screen';
+import { listDrafts, onDraftsChange } from '../offline/drafts';
+import { onVaultChange, outboxCount } from '../offline/vault';
 
 // The left menu holds the screens people use every day, under three headings (Day): what needs them today, the
 // records themselves, and planned training. Setup and records screens live on the
-// Admin tools page, grouped. To add a screen there, add a line with its group: it shows on that
-// page, and its menu entry (Admin tools) and permissions work like any other screen.
+// Admin tools page, grouped. To add a screen there, add a line with its group (and its page in screens.tsx): it shows on
+// that page, and its menu entry (Admin tools) and permissions work like any other screen.
 export const GROUPS = ['People and access', 'Training', 'Getting records in', 'System'] as const;
 type Group = (typeof GROUPS)[number];
 // The staff portal is on the company website: people sign in there and pick PTR. The crew schedule, and memos and
@@ -106,6 +75,25 @@ const ALL: Screen[] = [
 const TOOLS_PATH = '/admin-tools';
 const DAYS: readonly Day[] = ['Today', 'Records', 'Training', 'Company'];
 
+// The numbers beside the menu, from one request (server/src/routes/menuCounts.ts says what each one is).
+interface Counts { unread: number; approvals: number; toSign: number; sentBack: string[]; reading: number; readingLate: number; coursesLate: number }
+const NONE: Counts = { unread: 0, approvals: 0, toSign: 0, sentBack: [], reading: 0, readingLate: 0, coursesLate: 0 };
+
+// Check forms still on this device: signed offline and not sent, or started and not signed. Their code (the whole
+// check form) is loaded only when there is one.
+const OutboxBanner = screen(() => import('../offline/OfflineForms'), 'OutboxBanner', { quiet: true });
+const DraftBanner = screen(() => import('../offline/OfflineForms'), 'DraftBanner', { quiet: true });
+function FormsOnDevice({ me }: { me: Me }) {
+  const [any, setAny] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const look = () => { void Promise.all([outboxCount(me.id), listDrafts(me.id, 'online')]).then(([o, d]) => { if (live && (o.mine > 0 || d.length > 0)) setAny(true); }, () => {}); };
+    look();
+    const off = [onVaultChange(look), onDraftsChange(look)];
+    return () => { live = false; off.forEach((f) => f()); };
+  }, [me.id]);
+  return any && <><OutboxBanner me={me} /><DraftBanner userId={me.id} mode="online" /></>;
+}
 
 const goHome = () => navigate('/');
 const tourSeen = () => { void api.post('/me/tour-seen').catch(() => { /* it plays once more next time: harmless */ }); };
@@ -114,9 +102,16 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   const path = usePath().split('?')[0];
   const screens = ALL.filter((n) => n.roles.includes(me.role) && (n.path !== '/rotations' || me.can.rotations));
   const tools = screens.filter((n) => n.group);
-  // My reading: what this person must read and sign; Required reading: overdue signatures (office).
-  const [mine, setMine] = useState<{ toSign: number }>({ toSign: 0 });
-  const [readingLate, setReadingLate] = useState(0);
+  const [counts, setCounts] = useState<Counts>(NONE);
+  const asked = useRef(0);
+  const recount = useCallback(() => {
+    const n = ++asked.current; // an older answer arriving late never replaces a newer one
+    api.get<Counts>('/menu-counts').then((r) => { if (n === asked.current) setCounts(r); }, () => {});
+  }, []);
+  const { unread, approvals: waiting, toSign, readingLate, coursesLate: lateCourses } = counts;
+  // What this person sent that was sent back, without those they marked done on this device (Sent for approval).
+  const done = sentDone();
+  const sentBack = counts.sentBack.filter((k) => !done.includes(k)).length;
   // Each hub is one menu entry, in the place of its first screen, opening the first of its tabs this person may see.
   const HUB_LABEL: Record<Hub, string> = { '/approvals': 'Approvals', '/signing': 'Check forms', '/reports': 'Reports' };
   const hubTabs = (h: Hub) => screens.filter((n) => n.hub === h);
@@ -124,99 +119,37 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
   for (const n of screens) {
     if (n.group) continue;
     if (n.hub) { if (!nav.some((x) => x.hub === n.hub)) { const first = hubTabs(n.hub)[0]; nav.push({ path: first.path, label: HUB_LABEL[n.hub], hub: n.hub, day: n.day }); } continue; }
-    if (n.path === '/my-reading' && !mine.toSign) continue;
+    if (n.path === '/my-reading' && !counts.reading) continue;
     nav.push(n);
   }
   // Someone who doesn't manage the company's memos and manuals still reads them.
-  if (me.role === 'training_captain' && !mine.toSign) nav.push({ path: '/my-reading', label: 'Memos and manuals', day: 'Company' });
+  if (me.role === 'training_captain' && !counts.reading) nav.push({ path: '/my-reading', label: 'Memos and manuals', day: 'Company' });
   // Screens with no heading (the chief pilot's go-live checklist) and Admin tools sit at the end.
   if (tools.length) nav.push({ path: TOOLS_PATH, label: 'Admin tools' });
-  const [waiting, setWaiting] = useState(0);
-  const [toSign, setToSign] = useState(0);
-  const [unread, setUnread] = useState(0);
-  const countUnread = () => api.get<Notice[]>('/my/notifications').then((r) => setUnread(r.filter((n) => !n.read_at && tabOf(n) !== 'expiry').length), () => {});
-  // Leaves out expiry reminders: they have their own tab and would drown the count.
-  // Notices arrive without anyone navigating (a pilot sends something in), so the count is checked each minute too.
+  // Asked again when another screen opens, and each minute while the page is in view: a pilot sends something in without
+  // anyone here navigating. (Those minute checks don't keep a session going, see activity.ts.)
   useEffect(() => {
-    void countUnread();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void countUnread(); }, 60_000);
+    recount();
+    const look = () => { if (document.visibilityState === 'visible') recount(); };
+    const t = setInterval(look, 60_000);
     return () => clearInterval(t);
-  }, [path]);
-  // What this person sent that was sent back and still needs them (Sent for approval).
-  const [sentBack, setSentBack] = useState(0);
-  const [sentTick, setSentTick] = useState(0);
-  // AeroStudies courses the office assigned that are past their deadline (admins).
-  const [lateCourses, setLateCourses] = useState(0);
+  }, [path, recount]);
   // On a phone the menu folds into one "Menu" button, so a page starts at the top of the screen.
   const [menuOpen, setMenuOpen] = useState(false);
   const role = tourRole(me.role);
   useEffect(() => { setMenuOpen(false); }, [path]);
-  useEffect(() => {
-    if (me.role === 'auditor') return;
-    api.get<{ canApprove: boolean }[]>('/approvals').then((r) => setWaiting(r.filter((x) => x.canApprove).length), () => {});
-    api.get<{ toSign: unknown[] }>('/forms/inbox').then((r) => setToSign(r.toSign.length), () => {});
-    api.get<{ entries: SentEntry[] }>('/my/sent').then((r) => setSentBack(r.entries.filter((e) => needsYou(e)).length), () => {});
-    if (me.roles.includes('admin')) api.get<{ late: number }>('/integrations/aerostudies/assignments/late').then((r) => setLateCourses(r.late), () => {});
-    api.get<{ toSign: unknown[]; library: unknown[]; signed: unknown[] }>('/my/reading').then((r) => setMine({ toSign: r.toSign.length }), () => {});
-    if (me.roles.some((r) => r === 'admin' || r === 'chief_pilot')) api.get<{ totals: { overdue: number } }>('/reading').then((r) => setReadingLate(r.totals.overdue), () => {});
-  }, [path, me.role, sentTick]);
   // A page that settles something without going anywhere (Approvals) says so, and the menu's numbers follow.
   useEffect(() => {
-    const again = () => { setSentTick((n) => n + 1); void countUnread(); };
-    window.addEventListener('pb:counts', again);
-    return () => window.removeEventListener('pb:counts', again);
-  }, []);
+    window.addEventListener('pb:counts', recount);
+    return () => window.removeEventListener('pb:counts', recount);
+  }, [recount]);
 
-  const section = path === '/' ? '/' : path === '/reports/items' ? path : '/' + path.split('/')[1];
-  const active = section === '/pilots' ? '/library' : section;
+  const active = sectionOf(path);
   const hub = screens.find((n) => n.path === active)?.hub;
   const isTool = tools.some((t) => t.path === active);
-  const pilotMatch = path.match(/^\/pilots\/(\d+)(\/check)?$/);
 
-  let page;
-  if (pilotMatch?.[2]) page = <CheckForm me={me} pilotId={Number(pilotMatch[1])} />;
-  else if (pilotMatch) page = <BinderPage me={me} pilotId={Number(pilotMatch[1])} />;
-  else switch (active) {
-    case '/library': page = <Library me={me} />; break;
-    case '/rotations': page = <Rotations />; break;
-    case '/calendar': page = <Calendar me={me} />; break;
-    case '/approvals': page = <Approvals me={me} />; break;
-    case '/reading': page = <ReadingPage me={me} path={path} key="required" />; break;
-    case '/documents': page = <ReadingPage me={me} path={path} library key="library" />; break;
-    case '/my-reading': page = <MyReading />; break;
-    case '/notices': page = <Notices onRead={() => void countUnread()} />; break;
-    case '/currency': page = <Currency />; break;
-    case '/reports': page = <Reports />; break;
-    case '/reports/items': page = <><h1>Check items</h1><ItemCheck /></>; break;
-    case '/training': page = <Training />; break;
-    case '/integrations': page = <Integrations path={path} />; break;
-    case '/courses': page = <Courses path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
-    case '/departments': page = <Departments />; break;
-    case '/tags': page = <Tags />; break;
-    case '/requirements': page = <Requirements />; break;
-    case '/binder-layout': page = <BinderLayout />; break;
-    case '/training-setup': page = <TrainingSetup />; break;
-    case '/validity-rules': page = <ValidityRules />; break;
-    case '/reminders': page = <Reminders path={path} />; break;
-    case '/users': page = <Users me={me} />; break;
-    case '/access-levels': page = <AccessLevels />; break;
-    case '/who-can': page = <WhoCan />; break;
-    case '/import': page = <Import />; break;
-    case '/backscan': page = <Backscan path={path} />; break;
-    case '/forms': page = <FormTemplates path={path} />; break;
-    case '/signing': page = <FormSigning me={me} path={path} />; break;
-    case '/offline': page = <OfflineForms me={me} />; break;
-    case '/sent': page = <Sent me={me} path={path} onChange={() => setSentTick((n) => n + 1)} />; break;
-    case '/settings': page = <Settings me={me} path={path} />; break;
-    case '/audit': page = <AuditLog />; break;
-    case '/recover': page = <Recover />; break;
-    case TOOLS_PATH: page = <AdminTools tools={tools} groups={GROUPS} />; break;
-    case '/health': page = <Health />; break;
-    case '/go-live': page = <GoLive />; break;
-    case '/updates': page = <Updates />; break;
-    default: page = <Dashboard me={me} />;
-  }
-  const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || !!pilotMatch;
+  const page = active === TOOLS_PATH ? <AdminTools tools={tools} groups={GROUPS} /> : pageAt({ me, path, recount });
+  const allowed = screens.some((n) => n.path === active) || (active === TOOLS_PATH && tools.length > 0) || isPilotPage(path);
   const lit = isTool ? TOOLS_PATH : active;
   const tabCount: Record<string, number> = { '/approvals': waiting, '/signing': toSign, '/sent': sentBack };
   const count: Record<string, { n: number; text?: string; late?: boolean; id?: string; title?: string }> = {
@@ -225,7 +158,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
     '/notices': { n: unread, id: 'unread-count' },
     '/courses': { n: lateCourses, text: `${lateCourses} late`, late: true, title: 'Past their deadline' },
     '/reading': { n: readingLate, text: `${readingLate} late`, late: true, title: 'Overdue signatures' },
-    '/my-reading': { n: mine.toSign },
+    '/my-reading': { n: counts.reading },
   };
   const everything = waiting + toSign + sentBack + unread;
   const [finding, setFinding] = useState(false);
@@ -269,8 +202,7 @@ export function AdminShell({ me, onSignOut }: { me: Me; onSignOut: () => void })
       <main className="main">
         {/* Installing is for the people who work in PTR every day, not an auditor's visit. */}
         {path === '/' && me.roles.some((r) => r === 'admin' || r === 'chief_pilot' || r === 'training_captain') && <InstallCard app="PTR" />}
-        <OutboxBanner me={me} />
-        <DraftBanner userId={me.id} mode="online" />
+        <FormsOnDevice me={me} />
         {allowed && isTool && <AdminTrail path={active} home={TOOLS_PATH} />}
         {allowed && hub && hubTabs(hub).length > 1 && (
           <div className="tabs hub-tabs no-print" role="tablist" aria-label={HUB_LABEL[hub]}>
