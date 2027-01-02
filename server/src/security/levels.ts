@@ -148,6 +148,12 @@ export function levelReader(db: DB): (role: Role, key: string) => string {
   };
 }
 
+/** The same, read once: for the checks of one request (security/permissions.ts, gather). */
+export function levelsNow(db: DB): (role: Role, key: string) => string {
+  const stored = storedLevels(db);
+  return (role, key) => stored[role]?.[key] ?? BY_KEY.get(key)!.roles[role].def;
+}
+
 /** Sets the choices for one role. Returns what changed, or throws with the reason in words. */
 export function setLevels(db: DB, role: Role, values: Record<string, string>): { key: string; label: string; from: string; to: string }[] {
   const stored = storedLevels(db);

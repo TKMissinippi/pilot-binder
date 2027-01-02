@@ -1,9 +1,10 @@
 import './binders.css';
 import { BinderReadingSection } from './Reading';
 import { DocLink } from '../DocViewer';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Me } from '../api';
 import { navigate } from '../router';
+import { screen } from '../screen';
 import type { Binder, BinderItem, ExpiryCalc, Holds, OtherDocument, SwitchPreview, SyncChange, TagInfo, WaitingItem } from '../types';
 import { effectiveIds } from '../tags';
 import { RemoveModal } from './Remove';
@@ -14,8 +15,9 @@ import { BookView } from './Book';
 import { Approvals } from './Approvals';
 import { PilotCourses, PilotHistory, SignInAccess } from './PilotTabs';
 import type { Page } from '../../../pilot/src/scan/image';
-// The phone app's scanner, loaded only when someone opens the camera (it brings the page finder and the PDF maker).
-const ScanCapture = lazy(() => import('../../../pilot/src/scan/ScanCapture').then((m) => ({ default: m.ScanCapture })));
+// The phone app's scanner, loaded only when someone opens the camera (it brings the page finder and the PDF maker). When
+// PTR was updated meanwhile and it is gone, only its own place in the form says so: what is filled in stays.
+const ScanCapture = screen(() => import('../../../pilot/src/scan/ScanCapture'), 'ScanCapture');
 
 type Tab = 'binder' | 'approve' | 'courses' | 'forms' | 'profile' | 'access' | 'reading' | 'history';
 const TABS: Tab[] = ['binder', 'approve', 'courses', 'forms', 'profile', 'access', 'reading', 'history'];
@@ -394,10 +396,10 @@ function RecordModal({ pilotId, item, canOverride, replaces, onClose, onDone }: 
         )}
         {scanMsg && <span className="small" style={{ color: 'var(--bad)' }} role="alert">{scanMsg}</span>}
       </div>
-      {scanning && <Suspense fallback={null}><ScanCapture count={pages.length}
+      {scanning && <ScanCapture count={pages.length}
         onPage={(p) => { setPages((ps) => [...ps, p]); setFile(null); setFileKey((k) => k + 1); }}
         onClose={() => setScanning(false)}
-        onUnavailable={(why) => { setScanning(false); setScanMsg(`${why.replace(/ Use "Choose photos" instead\.| You can allow it.*$/, '')} Choose a file instead.`.trim()); }} /></Suspense>}
+        onUnavailable={(why) => { setScanning(false); setScanMsg(`${why.replace(/ Use "Choose photos" instead\.| You can allow it.*$/, '')} Choose a file instead.`.trim()); }} />}
       <label className="field"><span>{replaces ? 'What was wrong' : 'Note'}</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={replaces ? 'e.g. Wrong completion date typed in' : undefined} /></label>
       {calc && (
         <div className="bd-result">

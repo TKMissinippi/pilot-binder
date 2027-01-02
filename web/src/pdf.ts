@@ -7,6 +7,9 @@ export function pdfjs() {
   return (pdfjsP ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([lib, worker]) => {
     lib.GlobalWorkerOptions.workerSrc = worker.default;
     return lib;
+  }).catch(() => {
+    pdfjsP = null; // tried again the next time, not refused until the page is reloaded
+    throw new Error('The document could not be shown. PTR may have been updated since you opened this page, or the connection dropped. Reload PTR and try again.');
   }));
 }
 

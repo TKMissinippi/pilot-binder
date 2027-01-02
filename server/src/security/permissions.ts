@@ -1,9 +1,9 @@
 // Every request is checked here, on the server. The web app hides buttons a user can't use,
 // but hiding is convenience only: this module is what actually enforces access.
 import type { DB } from '../db/db.js';
-import { loadTagGraph, pilotEffectiveTags, fleetsOf } from '../lib/tags.js';
-import { suppliedByOf } from '../lib/binder.js';
-import { levelReader } from './levels.js';
+import { loadTagGraph, pilotEffectiveTags, effectiveTags, directTagsByPilot, fleetsOf } from '../lib/tags.js';
+import { suppliedByOf, suppliedByAll, type SuppliedBy } from '../lib/binder.js';
+import { levelReader, levelsNow } from './levels.js';
 import { getSettings } from '../lib/settings.js';
 
 export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'auditor';
@@ -52,36 +52,97 @@ const ADMIN_ONLY: Action[] = ['settings.manage', 'users.manage', 'tags.manage', 
 
 export class Forbidden extends Error { statusCode = 403; }
 
+/** What the rules below look up. The rules are written once; only where the facts come from differs. */
+interface Facts {
+  /** Whether an item is a medical or identity document. undefined: no such item. */
+  personal(itemId: number): boolean | undefined;
+  itemFleets(itemId: number): string[];
+  pilotFleets(pilotId: number): Set<string>;
+  suppliedBy(itemId: number): SuppliedBy | null;
+  /** What an admin has chosen on the Access levels page, for the rules that are a choice (security/levels.ts). */
+  level(role: Role, key: string): string;
+  /** Admin settings: "Pilots see only how current they are" (on unless an admin turns it off). */
+  pilotsCurrencyOnly(): boolean;
+}
+
+/** Asks the database every time, so a change applies to the very next check. */
+function liveFacts(db: DB): Facts {
+  const fleets = db.prepare('SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL');
+  const info = db.prepare('SELECT personal FROM training_items WHERE id = ?');
+  const settingsRow = db.prepare("SELECT value FROM settings WHERE key = 'app'");
+  let seenSettings: string | null | undefined; let currencyOnlyOn = true;
+  return {
+    personal: (itemId) => { const r = info.get(itemId) as { personal: number } | undefined; return r && !!r.personal; },
+    itemFleets: (itemId) => (fleets.all(itemId) as { fleet: string }[]).map((r) => r.fleet),
+    pilotFleets: (pilotId) => { const g = loadTagGraph(db); return fleetsOf(g, pilotEffectiveTags(db, pilotId, g)); },
+    suppliedBy: (itemId) => suppliedByOf(db, itemId),
+    level: levelReader(db),
+    pilotsCurrencyOnly: () => {
+      const raw = (settingsRow.get() as { value: string } | undefined)?.value ?? null;
+      if (raw !== seenSettings) { seenSettings = raw; currencyOnlyOn = getSettings(db).pilotsCurrencyOnly; }
+      return currencyOnlyOn;
+    },
+  };
+}
+
+/** Reads each kind of fact once, for everyone, the first time a rule needs it. */
+function gatheredFacts(db: DB): Facts {
+  const once = <T>(read: () => T) => { let v: { is: T } | null = null; return () => (v ??= { is: read() }).is; };
+  const personal = once(() => new Map((db.prepare('SELECT id, personal FROM training_items').all() as { id: number; personal: number }[]).map((r) => [r.id, !!r.personal])));
+  const itemFleets = once(() => {
+    const m = new Map<number, string[]>();
+    for (const r of db.prepare('SELECT DISTINCT it.item_id, t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE t.fleet IS NOT NULL').all() as { item_id: number; fleet: string }[])
+      (m.get(r.item_id) ?? m.set(r.item_id, []).get(r.item_id)!).push(r.fleet);
+    return m;
+  });
+  const graph = once(() => loadTagGraph(db));
+  const direct = once(() => directTagsByPilot(db));
+  const pilots = new Map<number, Set<string>>();
+  const supplied = once(() => suppliedByAll(db));
+  const level = once(() => levelsNow(db));
+  const settings = once(() => getSettings(db).pilotsCurrencyOnly);
+  return {
+    personal: (itemId) => personal().get(itemId),
+    itemFleets: (itemId) => itemFleets().get(itemId) ?? [],
+    pilotFleets: (pilotId) => {
+      let f = pilots.get(pilotId);
+      if (!f) pilots.set(pilotId, (f = fleetsOf(graph(), effectiveTags(graph(), direct().get(pilotId) ?? []))));
+      return f;
+    },
+    suppliedBy: (itemId) => supplied().get(itemId) ?? null,
+    level: (role, key) => level()(role, key),
+    pilotsCurrencyOnly: settings,
+  };
+}
+
+/** The permission checks the server uses. Each asks the database afresh.
+ *
+ *  gather(): the same checks for a screen that asks hundreds of times (every pilot, every document). What they look
+ *  up is read once and kept in the object it returns. Make one inside a request, use it before anything is written or
+ *  awaited, and let it go: kept any longer, it would go on answering from before someone's access was taken away. */
 export function makePolicy(db: DB) {
+  return { ...makeChecks(liveFacts(db)), gather: (): Checks => makeChecks(gatheredFacts(db)),
+    /** For a training captain reading many items: which items their fleet and role let them see, read once (the same
+     *  rule as record.view). The pilot side is checked separately with pilot.view. */
+    captainItems: (a: Actor) => makeChecks(gatheredFacts(db)).captainItems(a) };
+}
+export type Policy = ReturnType<typeof makePolicy>;
+export type Checks = ReturnType<typeof makeChecks>;
 
-  const itemFleets = db.prepare(`SELECT DISTINCT t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? AND t.fleet IS NOT NULL`);
-  const itemInfo = db.prepare('SELECT personal FROM training_items WHERE id = ?');
-  // What an admin has chosen on the Access levels page, for the rules that are a choice (security/levels.ts).
-  const level = levelReader(db);
-
+function makeChecks(facts: Facts) {
+  const { level, pilotsCurrencyOnly } = facts;
   const captainCoversPilot = (a: Actor, pilotId?: number) => {
     if (!a.fleets.length || pilotId == null) return false;
-    const g = loadTagGraph(db);
-    const flown = fleetsOf(g, pilotEffectiveTags(db, pilotId, g));
+    const flown = facts.pilotFleets(pilotId);
     return a.fleets.some((f) => flown.has(f));
   };
   const captainCoversItem = (a: Actor, itemId?: number) => {
     if (itemId == null) return false;
-    const info = itemInfo.get(itemId) as { personal: number } | undefined;
-    if (!info || info.personal) return false;                     // never medical or identity documents
-    const fleets = (itemFleets.all(itemId) as { fleet: string }[]).map((r) => r.fleet);
+    if (facts.personal(itemId) !== false) return false;           // never medical or identity documents (nor an item that is not there)
+    const fleets = facts.itemFleets(itemId);
     return fleets.length === 0 || fleets.some((f) => a.fleets.includes(f)); // general items (no fleet) or their own fleets
   };
   const own = (a: Actor, pilotId?: number) => a.pilotId != null && a.pilotId === pilotId;
-  // Admin settings: "Pilots see only how current they are" (on unless an admin turns it off). Read on every check,
-  // so turning it off or on applies at once.
-  const settingsRow = db.prepare("SELECT value FROM settings WHERE key = 'app'");
-  let seenSettings: string | null | undefined; let currencyOnlyOn = true;
-  const pilotsCurrencyOnly = () => {
-    const raw = (settingsRow.get() as { value: string } | undefined)?.value ?? null;
-    if (raw !== seenSettings) { seenSettings = raw; currencyOnlyOn = getSettings(db).pilotsCurrencyOnly; }
-    return currencyOnlyOn;
-  };
   /** Whether this person sees this binder as its pilot under the currency-only rule: their own binder, seen as its
    *  pilot (a line pilot, or a training captain's own binder), with the setting on. They see each item's status
    *  and dates, and their own personal details; no documents, no record history or check forms. Staff
@@ -161,26 +222,14 @@ export function makePolicy(db: DB) {
           // outside courses): it is their own information. Checks, flight training and anything else the office
           // files, with its scores and comments, stay closed: the pilot sees the status and dates, never the
           // document. (Without an item, e.g. a loose document, routes/pilots.ts allows only what the pilot uploaded.)
-          case 'document.view': return ctx.itemId == null || suppliedByOf(db, ctx.itemId) === 'pilot';
+          case 'document.view': return ctx.itemId == null || facts.suppliedBy(ctx.itemId) === 'pilot';
           default: return false;
         }
     }
     return false;
   }
 
-  /** For a training captain reading many items: which items their fleet and role let them see, worked out once
-   *  (the same rule as captainCoversItem). The pilot side is checked separately with pilot.view. */
-  function captainItems(a: Actor): (itemId: number) => boolean {
-    const personal = new Map((db.prepare('SELECT id, personal FROM training_items').all() as { id: number; personal: number }[]).map((r) => [r.id, !!r.personal]));
-    const fleets = new Map<number, string[]>();
-    for (const r of db.prepare('SELECT DISTINCT it.item_id, t.fleet FROM item_any_tags it JOIN tags t ON t.id = it.tag_id WHERE t.fleet IS NOT NULL').all() as { item_id: number; fleet: string }[])
-      (fleets.get(r.item_id) ?? fleets.set(r.item_id, []).get(r.item_id)!).push(r.fleet);
-    return (itemId) => {
-      if (!personal.has(itemId) || personal.get(itemId)) return false;
-      const f = fleets.get(itemId) ?? [];
-      return f.length === 0 || f.some((x) => a.fleets.includes(x));
-    };
-  }
+  const captainItems = (a: Actor) => (itemId: number) => captainCoversItem(a, itemId);
 
   /** Whether this person may see a document of this pilot's that is attached to records of these items. A document
    *  can be attached to more than one record, so it is visible only if every one of those items lets this person
@@ -192,7 +241,7 @@ export function makePolicy(db: DB) {
     return a.roles.some((role) => {
       switch (role) {
         case 'training_captain': return !own(a, pilotId) && captainCoversPilot(a, pilotId) && itemIds.every((id) => captainCoversItem(a, id));
-        case 'pilot': return own(a, pilotId) && !pilotsCurrencyOnly() && itemIds.every((id) => suppliedByOf(db, id) === 'pilot');
+        case 'pilot': return own(a, pilotId) && !pilotsCurrencyOnly() && itemIds.every((id) => facts.suppliedBy(id) === 'pilot');
         default: return itemIds.every((itemId) => canAs(role, a, 'document.view', { pilotId, itemId }));
       }
     });
@@ -205,4 +254,3 @@ export function makePolicy(db: DB) {
   const approvesOwnEntries = (a: Actor) => a.roles.some((r) => (r === 'admin' || r === 'chief_pilot') && level(r, 'approveOwn') === 'yes');
   return { can, assert, captainItems, canSeeDocumentOf, approvesOwnEntries, currencyOnly };
 }
-export type Policy = ReturnType<typeof makePolicy>;
