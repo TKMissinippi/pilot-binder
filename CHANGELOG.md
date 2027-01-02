@@ -4,6 +4,8 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Someone onboarded by mistake can be deleted even if a memo is waiting for them (Taiyo, 2 January).** PTR sends new people every memo and manual meant for them, and that alone used to block a permanent delete. Now an unopened one is removed along with the account. Once they have opened or signed one, it is a record and they can only be archived, as before. Training records, documents and anything else on file still block it too, and the message now says when it is a memo or manual. Only an admin can do it, with their password.
+
 - **Package updates (30 December).** Thirteen of the building blocks PTR is made with moved to their latest small releases, among them the web server and the password hashing. Nothing looks or works differently, and there are no known security problems in them.
 - **Flight operations only, and a Flight Ops Staff job (Taiyo, 18 December).** For now PTR tracks flight operations: pilots (with their aircraft), ramp attendants, flight followers and the new **Flight Ops Staff** job, all in the Flight Operations department.
   - **Gone:** the Medic, Mechanic, CSR, Training Records, Technical Records, Stores, HR, Finance, Safety, Quality Assurance and Management jobs, and the Medical, Maintenance and Administration departments. On a running system each is only removed where nothing uses it (nobody holds it, nothing is aimed at it); anything in use stays for an admin to sort out. Admin tools > Departments can still add a department or job later.

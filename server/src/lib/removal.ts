@@ -5,7 +5,8 @@
 //
 //   delete  Nothing was ever filed, sent or decided by or for this person (a mistaken invite, a test account, someone
 //           who left before anything was entered). Their account, binder and every working row are removed for good.
-//           Allowed at once, archived or not.
+//           Allowed at once, archived or not. A memo or manual that is only waiting for them, never opened or signed,
+//           does not count: it goes with the account. Once they open a page or sign, it is a record and is kept.
 //   erase   Something is on file. Allowed only once they have been archived for the keeping period (three years, or
 //           longer if backups are kept longer). Their sign-in, personal profile, stored files and the AeroStudies link
 //           are removed. Their training records stay under a stand-in name ("Former pilot 12"), with the document rows
@@ -47,13 +48,15 @@ function refs(db: DB): Ref[] {
   }
   return out.filter((r, i) => out.findIndex((o) => o.table === r.table && o.column === r.column) === i && tables.includes(r.table));
 }
+/** Counted by what was done with them, not by row (removalCheck). */
+const READING = new Set(['reading_assignments', 'reading_views']);
 const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 export interface RemovalCheck {
   name: string; userId: number | null; pilotId: number | null;
   archived: boolean; archivedAt: string | null;
   /** What is on file: rows that can never be deleted, or that name this person on someone else's records. */
-  onFile: { records: number; documents: number; other: number };
+  onFile: { records: number; documents: number; /** Memos and manuals they opened or signed. */ reading: number; other: number };
   keepMonths: number;
   /** 'delete': nothing on file, deleted for good now. 'erase': on file and past the keeping period. 'wait': on file,
    *  not yet. 'refused': not allowed at all (themselves, the last admin, already deleted). */
@@ -99,7 +102,7 @@ export function removalCheck(db: DB, p: Person, actorId: number): RemovalCheck |
 
   // What is on file.
   const own = { users: new Set(GOES_WITH.users.concat(UNLINK.users)), pilots: new Set(GOES_WITH.pilots.concat(UNLINK.pilots)) };
-  const onFile = { records: 0, documents: 0, other: 0 };
+  const onFile = { records: 0, documents: 0, reading: 0, other: 0 };
   let onOthers = 0; // rows naming this user on someone else's binder, or on nobody's (a form, a connection)
   const all = refs(db);
   const cols = (t: string) => (db.prepare(`PRAGMA table_info(${q(t)})`).all() as { name: string }[]).map((c) => c.name);
@@ -113,17 +116,24 @@ export function removalCheck(db: DB, p: Person, actorId: number): RemovalCheck |
     if (r.target === 'users') e.userCols.push(r.column);
     byTable.set(r.table, e);
   }
+  // Required reading counts once they opened a page or signed. One still waiting, unopened, was only asked of them.
+  let unread = 0;
+  if (user) {
+    onFile.reading = (db.prepare(`SELECT COUNT(*) n FROM (SELECT doc_id FROM reading_assignments WHERE user_id = ? AND signed_at IS NOT NULL
+      UNION SELECT r.doc_id FROM reading_views v JOIN reading_revisions r ON r.id = v.revision_id WHERE v.user_id = ?)`).get(user.id, user.id) as { n: number }).n;
+    unread = (db.prepare('SELECT COUNT(*) n FROM reading_assignments WHERE user_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(user.id) as { n: number }).n;
+  }
   for (const [table, e] of byTable) {
     const n = (db.prepare(`SELECT COUNT(*) n FROM ${q(table)} WHERE ${e.sql.join(' OR ')}`).get(...e.args) as { n: number }).n;
     if (!n) continue;
-    if (table === 'records') onFile.records += n; else if (table === 'documents') onFile.documents += n; else onFile.other += n;
+    if (table === 'records') onFile.records += n; else if (table === 'documents') onFile.documents += n; else if (!READING.has(table)) onFile.other += n;
     if (e.userCols.length && user) {
       const named = e.userCols.map((c) => `${q(c)} = ?`).join(' OR ');
       onOthers += (db.prepare(`SELECT COUNT(*) n FROM ${q(table)} WHERE (${named})${cols(table).includes('pilot_id') ? ' AND pilot_id IS NOT ?' : ''}`)
         .get(...e.userCols.map(() => user.id), ...(cols(table).includes('pilot_id') ? [pilot?.id ?? null] : [])) as { n: number }).n;
     }
   }
-  const nothing = onFile.records + onFile.documents + onFile.other === 0;
+  const nothing = onFile.records + onFile.documents + onFile.reading + onFile.other === 0;
   const keepsName = onOthers > 0;
 
   const refuse = (why: string): RemovalCheck => ({ ...base, archived, archivedAt, onFile, mode: 'refused', availableOn: null, why, keepsName });
@@ -136,7 +146,8 @@ export function removalCheck(db: DB, p: Person, actorId: number): RemovalCheck |
   }
 
   if (nothing) return { ...base, archived, archivedAt, onFile, mode: 'delete', availableOn: null, keepsName,
-    why: 'Nothing has been filed, sent or approved by or for them, so their account can be deleted for good now.' };
+    why: 'Nothing has been filed, sent or approved by or for them, so their account can be deleted for good now.'
+      + (unread ? ` ${unread === 1 ? 'The memo or manual' : `The ${unread} memos or manuals`} waiting for them, never opened, ${unread === 1 ? 'goes' : 'go'} with it.` : '') };
   const what = describe(onFile);
   if (!archived) return { ...base, archived, archivedAt, onFile, mode: 'wait', availableOn: null, keepsName,
     why: `They have ${what} on file, which Transport Canada audits need. Archive them first: permanent delete opens ${keepMonths / 12 === Math.floor(keepMonths / 12) ? `${keepMonths / 12} years` : `${keepMonths} months`} after that.` };
@@ -152,6 +163,7 @@ function describe(o: RemovalCheck['onFile']) {
   const parts = [
     o.records ? `${o.records} training ${o.records === 1 ? 'record' : 'records'}` : '',
     o.documents ? `${o.documents} ${o.documents === 1 ? 'document' : 'documents'}` : '',
+    o.reading ? `${o.reading} ${o.reading === 1 ? 'memo or manual' : 'memos or manuals'} they opened or signed` : '',
   ].filter(Boolean);
   if (o.other && !parts.length) parts.push('entries');
   else if (o.other) parts.push('other entries');
@@ -171,6 +183,8 @@ export function deleteNow(db: DB, c: RemovalCheck) {
     for (const tc of UNLINK[target]) { const [t, col] = tc.split('.'); if (exists(db, t)) db.prepare(`UPDATE ${q(t)} SET ${q(col)} = NULL${t === 'lms_people' ? ', matched_by = NULL' : ''} WHERE ${q(col)} = ?`).run(id); }
   };
   del('pilots', c.pilotId);
+  // Reading asked of them and never opened. The database refuses if any was signed.
+  if (c.userId != null) db.prepare('DELETE FROM reading_assignments WHERE user_id = ?').run(c.userId);
   del('users', c.userId);
   if (c.pilotId != null) db.prepare('DELETE FROM pilots WHERE id = ?').run(c.pilotId);
   if (c.userId != null) db.prepare('DELETE FROM users WHERE id = ?').run(c.userId);

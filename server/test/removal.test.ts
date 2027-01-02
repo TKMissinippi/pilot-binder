@@ -5,6 +5,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { testApp, pdfBytes, PW } from './helpers/app.js';
 import { verifyAuditChain } from '../src/security/audit.js';
 import { reconcile } from '../src/lib/reconcile.js';
+import { readingNotices, sync } from '../src/lib/reading.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
@@ -66,6 +67,60 @@ describe('permanent delete', () => {
     expect(t.db.prepare('SELECT 1 FROM pilots WHERE id = ?').get(p.pid)).toBeUndefined();
     expect(t.db.prepare('SELECT 1 FROM users WHERE id = ?').get(p.uid)).toBeUndefined();
     expect(t.db.prepare('SELECT COUNT(*) n FROM assignments WHERE pilot_id = ?').get(p.pid)).toEqual({ n: 0 });
+  });
+
+  /** A published memo for everyone, asked of whoever is there. */
+  function publishMemo() {
+    const at = new Date().toISOString();
+    t.db.prepare("INSERT INTO reading_files (sha256, data_enc, size, pages, filename, created_at) VALUES ('f1', 'x', 1, 2, 'memo.pdf', ?)").run(at);
+    const doc = Number(t.db.prepare("INSERT INTO reading_docs (title, audience, status, category, created_at, updated_at) VALUES ('Winter ops', '{\"kind\":\"everyone\"}', 'published', 'Memo', ?, ?)").run(at, at).lastInsertRowid);
+    const rev = Number(t.db.prepare("INSERT INTO reading_revisions (doc_id, rev, file_sha256, pages, published_at, created_at) VALUES (?, 'Rev 1', 'f1', 2, ?, ?)").run(doc, at, at).lastInsertRowid);
+    readingNotices(t.db, { newly: sync(t.db) });
+    return { doc, rev };
+  }
+  const asked = (uid: number) => (t.db.prepare('SELECT COUNT(*) n FROM reading_assignments WHERE user_id = ?').get(uid) as { n: number }).n;
+
+  it('deletes someone onboarded by mistake who was only sent a memo, and leaves everyone else\'s', async () => {
+    const adminId = t.addUser('admin@x.ca', 'admin');
+    const p = t.addPilot('Wrong Hire', ['BE20 Captain']);
+    publishMemo();
+    expect([asked(p.uid), asked(adminId)]).toEqual([1, 1]);
+    const admin = await t.login('admin@x.ca');
+    const c = (await admin.get(`/api/pilots/${p.pid}/removal`)).body;
+    expect(c).toMatchObject({ mode: 'delete', onFile: { records: 0, documents: 0, reading: 0, other: 0 } });
+    expect(c.why).toContain('The memo or manual waiting for them, never opened, goes with it.');
+    expect((await admin.post(`/api/pilots/${p.pid}/delete`, { password: PW })).body).toMatchObject({ ok: true, mode: 'delete' });
+    expect(t.db.prepare('SELECT 1 FROM users WHERE id = ?').get(p.uid)).toBeUndefined();
+    expect([asked(p.uid), asked(adminId)]).toEqual([0, 1]);
+    expect(t.db.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('keeps someone who opened or signed a memo', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const opened = t.addPilot('Opened It', ['BE20 Captain']);
+    const signed = t.addPilot('Signed It', ['BE20 Captain']);
+    const { rev } = publishMemo();
+    const o = await t.login(opened.email);
+    expect((await o.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 0 })).status).toBe(200);
+    t.db.prepare("UPDATE reading_assignments SET signed_at = 'x', statement = 'x' WHERE user_id = ?").run(signed.uid);
+    const admin = await t.login('admin@x.ca');
+    for (const p of [opened, signed]) {
+      const c = (await admin.get(`/api/pilots/${p.pid}/removal`)).body;
+      expect(c).toMatchObject({ mode: 'wait', onFile: { reading: 1, other: 0 } });
+      expect(c.why).toContain('They have 1 memo or manual they opened or signed on file');
+      expect((await admin.post(`/api/pilots/${p.pid}/delete`, { password: PW })).status).toBe(409);
+      expect(asked(p.uid)).toBe(1);
+    }
+  });
+
+  it('keeps someone with a training record, even when their memo is unopened', async () => {
+    t.addUser('admin@x.ca', 'admin');
+    const p = await pilotWithApprovedRecord();
+    publishMemo();
+    const admin = await t.login('admin@x.ca');
+    expect((await admin.get(`/api/pilots/${p.pid}/removal`)).body).toMatchObject({ mode: 'wait', onFile: { records: 1, documents: 1, reading: 0 } });
+    expect((await admin.post(`/api/pilots/${p.pid}/delete`, { password: PW })).status).toBe(409);
+    expect(asked(p.uid)).toBe(1);
   });
 
   it('keeps anyone with records until they have been archived for the keeping period, then erases them', async () => {

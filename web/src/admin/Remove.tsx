@@ -1,7 +1,7 @@
 // Removing a person: "Archive or permanently delete?" (server/src/lib/removal.ts).
 // Archive is offboarding (a pilot) or turning the account off (staff): nothing is deleted and it can be undone.
 // Permanent delete is for admins, needs their own password (or authenticator code), and the server decides when it
-// is allowed: at once for someone with nothing on file, otherwise only after the records keeping period.
+// is allowed: at once for someone with nothing on file (an unopened memo does not count), otherwise only after the records keeping period.
 import { useState } from 'react';
 import { api } from '../api';
 import { Loading, Modal, todayIso, useAction, useLoad } from '../ui';
@@ -9,7 +9,7 @@ import './admin.css';
 
 interface Check {
   name: string; userId: number | null; pilotId: number | null; archived: boolean;
-  onFile: { records: number; documents: number; other: number };
+  onFile: { records: number; documents: number; reading: number; other: number };
   mode: 'delete' | 'erase' | 'wait' | 'refused'; availableOn: string | null; why: string; keepsName: boolean;
   confirmWith: 'password' | 'code' | null; keepMonths: number;
 }
