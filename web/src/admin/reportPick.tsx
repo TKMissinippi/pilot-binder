@@ -1,5 +1,5 @@
-// What the Reports screens share: the filter button that opens a list to tick, the options they load, and the
-// spreadsheet download.
+// What the Reports screens share: the filter button that opens a list to tick, and the options they
+// load.
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
@@ -16,15 +16,6 @@ export function jobGroups(o: Options) {
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-export function downloadCsv(name: string, lines: string[][]) {
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  // The mark at the start tells Excel the file is UTF-8, so names with accents come out right.
-  const blob = new Blob(['\uFEFF' + lines.map((l) => l.map(esc).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 
 /** Numbers (or section numbers) in the page's address: ?pilots=1,2,3. */
 export const idsFromUrl = (key: string) => (new URLSearchParams(location.search).get(key) ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { downloadCsv } from '../csv';
 import { openDocument } from '../DocViewer';
 import { navigate } from '../router';
 import { fmt, Loading, useLoad } from '../ui';
-import { downloadCsv, idsFromUrl, jobGroups, keepInUrl, PickMany, plural, useReportOptions, Window, type Options } from './reportPick';
+import { idsFromUrl, jobGroups, keepInUrl, PickMany, plural, useReportOptions, Window, type Options } from './reportPick';
 import { Seg, SkylineReport } from './SkylineReport';
 import './reports.css';
 

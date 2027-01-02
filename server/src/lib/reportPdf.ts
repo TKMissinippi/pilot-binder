@@ -59,9 +59,11 @@ export function byTraining(entries: Entry[]) {
 
 class Doc {
   page!: PDFPage; y = 0; pages: PDFPage[] = [];
+  /** The font set on this page. Naming the font on every drawText writes it into the page again, twice, each time. */
+  private set: PDFFont | null = null;
   constructor(public doc: PDFDocument, public font: PDFFont, public bold: PDFFont, public running: string) {}
   newPage() {
-    this.page = this.doc.addPage([PAGE.w, PAGE.h]); this.pages.push(this.page);
+    this.page = this.doc.addPage([PAGE.w, PAGE.h]); this.pages.push(this.page); this.set = null;
     this.y = PAGE.h - M;
     if (this.pages.length > 1) { this.say(this.running, M, this.y - 8, 8, { color: MUTED }); this.y -= 22; }
   }
@@ -70,7 +72,8 @@ class Doc {
     const f = o.bold ? this.bold : this.font;
     let s = clean(t);
     if (o.max) while (s.length > 1 && f.widthOfTextAtSize(s, size) > o.max) s = s.slice(0, -2) + '…';
-    this.page.drawText(s, { x, y, size, font: f, color: o.color ?? INK });
+    if (this.set !== f) { this.page.setFont(f); this.set = f; }
+    this.page.drawText(s, { x, y, size, color: o.color ?? INK });
     return f.widthOfTextAtSize(s, size);
   }
   pill(k: Kind, x: number, y: number) {

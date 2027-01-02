@@ -1,12 +1,18 @@
 // Reports page: the 30/60/90-day expiry report (chosen sections and pilots) and the item check (who is valid for
 // the chosen items). Both on a fixed date so the bands never drift.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { PDFDocument } from 'pdf-lib';
 import ExcelJS from 'exceljs';
 import { parseTrainingExport, reportFromExport } from '../src/lib/trainingExport.js';
 import { bandOf, isAircraftTraining, isLeftOut } from '../src/lib/reports.js';
 import { byTraining, entriesOf } from '../src/lib/reportPdf.js';
+import { readText } from '../src/lib/doctext.js';
+import { actorFor, setAccess } from '../src/security/access.js';
+import type { Role } from '../src/security/permissions.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
@@ -14,6 +20,8 @@ beforeEach(async () => { t = await testApp(); });
 afterEach(async () => { await t.close(); });
 
 const ON = '2027-01-01';
+/** Sets every kind of access a person holds, and a training captain's aircraft. */
+const give = (userId: number, roles: Role[], fleets: string[]) => setAccess(t.db, userId, roles, fleets);
 function setup() {
   const admin = t.addUser('a@x.ca', 'admin');
   const med = t.addItem('Medical certificate', { section: '03', rule: 'document', any: ['BE20', 'C208B'], personal: true });
@@ -210,5 +218,133 @@ describe('item check', () => {
     expect((await admin.get(`/api/reports/items?on=${ON}&items=${s.ppc}&everyone=1`)).body.rows.map((x: any) => x.pilot)).toEqual(['Ann Able', 'Bob Baker', 'Cat Cole']);
     expect((await admin.get(`/api/reports/items?on=${ON}&items=${s.ppc}&pilots=${s.bob.pid}`)).body.rows.map((x: any) => x.pilot)).toEqual(['Bob Baker']);
     expect((await admin.get('/api/reports/items')).status).toBe(400);
+  });
+});
+
+// IT security review (Dec 2026): a training captain's reports never show anyone's medical or another aircraft, however
+// they are asked for, and looking everything up together gives the same answers as asking about one pilot at a time.
+describe('who and what each person sees in the reports', () => {
+  /** setup() with a pilot on both aircraft and one on a third. */
+  function more() {
+    const s = setup();
+    const admin = t.addUser('enter@x.ca', 'admin');
+    const caravan = t.addItem('C208B PPC', { section: '15', months: 12, any: ['C208B'] });
+    const dee = t.addPilot('Dee Dual', ['BE20', 'C208B']);
+    const eve = t.addPilot('Eve Jet', ['C550']);
+    for (const item of [s.med, s.ppc, s.cpr, caravan]) {
+      t.db.prepare("INSERT INTO assignments (pilot_id, item_id, status, assigned_at) VALUES (?, ?, 'active', 'x')").run(dee.pid, item);
+      t.db.prepare("INSERT INTO records (pilot_id, item_id, completed_on, expires_on, status, version, entered_by, created_at) VALUES (?, ?, '2026-01-01', '2027-01-25', 'approved', 1, ?, 'x')").run(dee.pid, item, admin);
+    }
+    return { ...s, caravan, dee, eve };
+  }
+  const names = (r: any) => r.body.pilots.map((p: any) => p.name);
+
+  it('lists exactly the pilots the permission check allows, for every kind of access', async () => {
+    const s = more();
+    const people: [string, Role[], string[], number | null][] = [
+      ['admin', ['admin'], [], null], ['chief', ['chief_pilot'], [], null], ['auditor', ['auditor'], [], null],
+      ['be20', ['training_captain'], ['BE20'], null], ['both', ['training_captain'], ['BE20', 'C208B'], null], ['nofleet', ['training_captain'], [], null],
+      ['cheftc', ['chief_pilot', 'training_captain'], ['BE20'], null],
+      ['tcpilot', ['training_captain'], ['BE20'], s.cat.pid], ['tcsame', ['training_captain'], ['BE20'], s.ann.pid],
+    ];
+    const all = t.db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[];
+    for (const [who, roles, fleets, pilotId] of people) {
+      const email = pilotId ? (t.db.prepare('SELECT u.email FROM pilots p JOIN users u ON u.id = p.user_id WHERE p.id = ?').get(pilotId) as { email: string }).email : `${who}@x.ca`;
+      const id = pilotId ? (t.db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number }).id : t.addUser(email, roles[0]);
+      give(id, roles, fleets);
+      const actor = actorFor(t.db, id);
+      const may = all.filter((p) => t.ctx.policy.can(actor, 'pilot.view', { pilotId: p.id })).map((p) => p.name);
+      const c = await t.login(email);
+      expect(names(await c.get('/api/reports/options')), who).toEqual(may);
+      expect(names(await c.get(`/api/reports/expiry?on=${ON}`)), who).toEqual(may);
+      // Asking for everyone by number gives no more.
+      expect(names(await c.get(`/api/reports/expiry?on=${ON}&pilots=${all.map((p) => p.id).join(',')}`)), who).toEqual(may);
+      expect((await c.get(`/api/reports/items?on=${ON}&items=${s.ppc}&everyone=1`)).body.rows.map((r: any) => r.pilot), who).toEqual(may);
+    }
+  });
+
+  it("keeps medicals and other aircraft out of a training captain's report, PDF and item check, even asked for by number", async () => {
+    const s = more();
+    t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const tc = await t.login('tc@x.ca');
+    const ask = `on=${ON}&days=90&missing=1&items=${s.med},${s.ppc},${s.cpr},${s.caravan}&pilots=${[s.ann, s.bob, s.cat, s.dee, s.eve].map((p) => p.pid).join(',')}`;
+    const r = (await tc.get(`/api/reports/expiry?${ask}`)).body;
+    expect(r.rows.map((x: any) => `${x.pilot}|${x.item}`).sort()).toEqual(['Ann Able|BE20 PPC', 'Ann Able|CPR / First Aid', 'Bob Baker|BE20 PPC', 'Dee Dual|BE20 PPC', 'Dee Dual|CPR / First Aid']);
+    expect(r.missing).toEqual([]); // Bob's medical is not done: not theirs to know
+    const check = await tc.get(`/api/reports/items?${ask}&everyone=1`);
+    expect(check.body.items.map((i: any) => i.name)).toEqual(['CPR / First Aid', 'BE20 PPC']);
+    const pdf = await tc.get(`/api/reports/expiry.pdf?${ask}`);
+    const text = (await readText(pdf.raw.rawPayload, 'application/pdf')).pages.flatMap((p) => p.words.map((w) => w.t)).join(' ');
+    expect(text).toContain('BE20 PPC');
+    expect(text).not.toMatch(/Medical|C208B|Cole|Jet/);
+    // The admin's own report does have them, so the words above would be found if they were there.
+    const full = await (await t.login('a@x.ca')).get(`/api/reports/expiry.pdf?${ask}`);
+    expect((await readText(full.raw.rawPayload, 'application/pdf')).pages.flatMap((p) => p.words.map((w) => w.t)).join(' ')).toMatch(/Medical.*C208B|C208B.*Medical/s);
+  }, 60_000);
+
+  it('tells a training captain who is left out only when it is someone they may see', async () => {
+    more(); // adds the admin a@x.ca too
+    t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const admin = await t.login('a@x.ca'); const tc = await t.login('tc@x.ca');
+    await admin.put('/api/reports/practical/left-out', { names: ['BAKER, BOB', 'Cat Cole', 'Office Person'] });
+    expect((await admin.get('/api/reports/options')).body.leftOut).toEqual(['BAKER, BOB', 'Cat Cole', 'Office Person']);
+    expect((await tc.get('/api/reports/options')).body.leftOut).toEqual(['BAKER, BOB']);
+  });
+
+  it('follows a change of access or aircraft on the very next request', async () => {
+    const s = more();
+    const id = t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const tc = await t.login('tc@x.ca');
+    expect(names(await tc.get(`/api/reports/expiry?on=${ON}`))).toEqual(['Ann Able', 'Bob Baker', 'Dee Dual']);
+    t.db.prepare('DELETE FROM pilot_tags WHERE pilot_id = ?').run(s.bob.pid);
+    expect(names(await tc.get(`/api/reports/expiry?on=${ON}`))).toEqual(['Ann Able', 'Dee Dual']);
+    give(id, ['training_captain'], ['C208B']);
+    expect(names(await tc.get(`/api/reports/expiry?on=${ON}`))).toEqual(['Cat Cole', 'Dee Dual']);
+  });
+
+  it('makes no more lookups for forty pilots than for five', async () => {
+    more();
+    t.addUser('tc@x.ca', 'training_captain', 'BE20');
+    const tc = await t.login('tc@x.ca');
+    const urls = ['/api/reports/options', `/api/reports/expiry?on=${ON}&missing=1`];
+    const count = async () => {
+      let n = 0;
+      const proto = Object.getPrototypeOf(t.db.prepare('SELECT 1'));
+      const spies = (['get', 'all'] as const).map((m) => { const real = proto[m]; return vi.spyOn(proto, m).mockImplementation(function (this: unknown, ...a: unknown[]) { n++; return real.apply(this, a); }); });
+      try { for (const u of urls) expect((await tc.get(u)).status).toBe(200); } finally { spies.forEach((x) => x.mockRestore()); }
+      return n;
+    };
+    await count(); // anything read only the first time
+    const few = await count();
+    for (let i = 0; i < 35; i++) t.addPilot(`Extra ${i}`, ['BE20']);
+    expect(await count()).toBe(few);
+  });
+});
+
+describe('what the reports leave behind', () => {
+  it('drops a converted report nobody came back for after half an hour', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    const t2 = await testApp();
+    const jobs = every.mock.calls.filter((c) => c[1] === 60_000).map((c) => c[0] as () => void);
+    every.mockRestore();
+    try {
+      t2.addUser('a@x.ca', 'admin');
+      const a = await t2.login('a@x.ca');
+      const start = await a.upload('/api/reports/expiry/import.pdf', Buffer.from('%PDF-1.4 not really'), 'x.pdf');
+      expect(start.status).toBe(202);
+      const at = Date.now();
+      const now = vi.spyOn(Date, 'now');
+      try { now.mockReturnValue(at + 31 * 60_000); jobs.forEach((f) => f()); } finally { now.mockRestore(); }
+      const r = await a.get(`/api/reports/expiry/import/${start.body.job}`);
+      expect(r.status).toBe(404);
+      expect(r.body.error).toMatch(/no longer here/);
+    } finally { await t2.close(); }
+  });
+
+  it('every spreadsheet goes through the guard against typed Excel formulas (web/src/csv.ts)', () => {
+    const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/src');
+    const own = (fs.readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && fs.readFileSync(path.join(src, f), 'utf8').includes('text/csv')).map((f) => path.basename(f));
+    // WhoCan.tsx switches with the sign-in and users work; take it off this list then.
+    expect(own.filter((f) => f !== 'WhoCan.tsx')).toEqual(['csv.ts']);
   });
 });
