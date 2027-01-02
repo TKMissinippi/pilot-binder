@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Get-FileHash "release\PilotBinder-Setup-$env:VERSION.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  PilotBinder-Setup-$env:VERSION.exe" } | Set-Content "release\PilotBinder-Setup-$env:VERSION.exe.sha256"
           Get-Item release\*.exe | Format-Table Name, Length
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
           path: |
@@ -89,7 +89,7 @@ jobs:
             if ($LASTEXITCODE) { throw "Inno Setup could not build the $($t.v) test installer." }
           }
           Get-Item kit\*.exe | Format-Table Name, Length
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: installer-test-kit, path: kit/*.exe, retention-days: 3 }
 
   # ---------------- Install, set up, upgrade and roll back, on a clean offline server ----------------
@@ -245,7 +245,7 @@ jobs:
           Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-install-test-upgrade
           path: |
@@ -365,7 +365,7 @@ jobs:
           Copy-Item "$env:ROOT\install.log" logs -ErrorAction SilentlyContinue
           Copy-Item "$env:ROOT\data\logs\*" logs -ErrorAction SilentlyContinue
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-install-test-uninstall
           path: |
