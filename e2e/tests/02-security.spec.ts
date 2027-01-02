@@ -1,8 +1,6 @@
 // Permissions enforced on the server for every role, request forgery checks, headers, upload screening,
 // pilots not seeing documents, and the tamper-evident audit log.
-import Database from 'better-sqlite3';
-import path from 'node:path';
-import { test, expect, ADMIN, AUDITOR, BASE, CHIEF, TC, anon, pilotEmail, pilotId, serverEnv, signIn, tinyPdf, tinyPng, today } from '../lib';
+import { test, expect, ADMIN, AUDITOR, BASE, CHIEF, TC, anon, pilotEmail, pilotId, openServerDb, signIn, tinyPdf, tinyPng, today } from '../lib';
 
 test.describe('requests', () => {
   test('nothing in the API answers without a session', async () => {
@@ -174,7 +172,7 @@ test.describe('audit log', () => {
   test('the chain checks out, changes are blocked, and a forced edit is detected', async () => {
     const admin = await signIn(ADMIN);
     expect((await admin.get('/audit/verify')).ok).toBe(true);
-    const db = new Database(path.join(serverEnv().PB_DATA_DIR, 'binder.db'));
+    const db = openServerDb();
     try {
       expect(() => db.prepare("UPDATE audit_log SET detail = 'x' WHERE id = 1").run()).toThrow(/append-only/);
       expect(() => db.prepare('DELETE FROM audit_log WHERE id = 1').run()).toThrow(/append-only/);

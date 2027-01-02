@@ -5,7 +5,7 @@ import { it, expect } from 'vitest';
 import { testApp } from './helpers/app.js';
 import { seedDemo } from '../src/lib/demo.js';
 import { requiredItemIds } from '../src/lib/assignment.js';
-import Database from 'better-sqlite3';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { openMemoryDb, type DB } from '../src/db/db.js';
 import { MIGRATIONS } from '../src/db/schema.js';
 import { applyCatalogUpdates, FLIGHT_OPS_STAFF_ITEMS } from '../src/lib/catalogUpdates.js';

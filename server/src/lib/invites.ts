@@ -1,4 +1,4 @@
-// The "your account is ready" email, for staff (routes/admin.ts) and for pilots onboarded in the Library
+// The "your account is ready" email, for staff (routes/admin/users.ts) and for pilots onboarded in the Library
 // (routes/pilots.ts). When Microsoft accounts are the only way in, there is no password to set: the email says
 // to open the binder and sign in with the company Microsoft account, and carries the binder's address, not a link.
 import type { Config } from '../config.js';

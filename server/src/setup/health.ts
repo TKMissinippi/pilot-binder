@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { AppContext } from '../context.js';
 import { VERSION } from '../version.js';
 import { readSetupState } from './configfiles.js';
+import { canLock, isLockedFile } from '../security/keyLock.js';
 import { servedCertificate, judgeCertificate, probeFolder, freeSpace, sameDisk, probeAppCredential, probePublicUrl, probeSignDoor } from './probes.js';
 import { getMailTest } from './mailtest.js';
 import { writeAndReadBack } from '../storage/writeTest.js';
@@ -34,9 +35,11 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
 
   await guard('key', 'Master key', () => {
     if (!setup) return { status: 'ok', detail: 'Loaded. Keep a copy in the company password vault: without it the data and every backup are unreadable.' };
+    const file = process.env.PB_MASTER_KEY_FILE;
+    if (setup.keyBackedUpAt && canLock() && file && !isLockedFile(file)) return { status: 'warn', detail: 'Loaded, but its file is not locked to this server: anyone who copies the file has the key.', fix: 'On the server, as administrator, run: .\\pb.cmd protect-key --yes' };
     return setup.keyBackedUpAt
-      ? { status: 'ok', detail: `Loaded. A copy was confirmed in the vault on ${setup.keyBackedUpAt.slice(0, 10)}.` }
-      : { status: 'warn', detail: 'Loaded, but nobody has confirmed a copy is in the company password vault.', fix: `Copy ${process.env.PB_MASTER_KEY_FILE ?? 'master.key'} into the vault, then run the setup again to confirm it.` };
+      ? { status: 'ok', detail: `Loaded${file && isLockedFile(file) ? ', and its file is locked to this server' : ''}. A copy was confirmed in the vault on ${setup.keyBackedUpAt.slice(0, 10)}.` }
+      : { status: 'warn', detail: 'Loaded, but nobody has confirmed a copy is in the company password vault.', fix: 'On the server, as administrator, run .\\pb.cmd protect-key --save-copy <file>, put that file in the vault and delete it from the server, then run the setup again to confirm it.' };
   });
 
   await guard('https', 'HTTPS certificate', async () => {
@@ -82,7 +85,7 @@ export async function runHealthChecks(ctx: AppContext, opts: { deep?: boolean } 
   });
 
   await guard('email', 'Email', () => {
-    if ((cfg.beta && !cfg.beta.email) || ctx.mailer.demo) return { status: 'off', detail: 'Not used in the beta: it sends no real email. Every email it would send is kept in Reminders, Email log, so you can read it.' };
+    if (cfg.beta || ctx.mailer.demo) return { status: 'off', detail: 'Not used in the beta: it sends no real email. Every email it would send is kept in Reminders, Email log, so you can read it.' };
     if (!ctx.mailer.enabled) return { status: 'warn', detail: 'No email is set up: reminders and invitations are not sent.', fix: 'Set up email in the setup wizard.' };
     const how = cfg.graphMail ? `as ${cfg.graphMail.from} through Microsoft Graph` : cfg.smtp ? `as ${senderAddress(cfg.smtp.from)} through ${cfg.smtp.host}` : 'configured';
     const t = getMailTest(db);

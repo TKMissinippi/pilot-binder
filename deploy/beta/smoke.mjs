@@ -1,12 +1,12 @@
 // Smoke test of a running beta: node deploy/beta/smoke.mjs <base url> <access code> [docker container name]
-// Checks the access code gate, the banner, the demo sign-in and data, the sample documents, and that the
+// Checks the access code gate, the banner, the demo sign-in (with its code) and data, the sample documents, and that the
 // server process does not run as root. Used by the beta-image job in .github/workflows/ci.yml.
 import { execFileSync } from 'node:child_process';
+import { cookieOf, signIn } from './signin.mjs';
 
 const [base, code, container] = process.argv.slice(2);
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
-const cookieOf = (res, name) => (res.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).find((c) => c.startsWith(`${name}=`));
 
 let r = await fetch(`${base}/`, { redirect: 'manual' });
 check(r.status === 302 && r.headers.get('location')?.startsWith('/beta/access'), 'a visitor without the code is sent to the access page');
@@ -22,9 +22,12 @@ r = await fetch(`${base}/`, { headers: { cookie: gate } });
 const html = await r.text();
 check(r.status === 200 && html.includes('BETA – demo data'), 'pages carry the BETA banner');
 r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'admin@demo.local', password: process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!' }) });
-const session = cookieOf(r, '__Host-pb_session');
-check(r.ok && !!session, 'the demo admin can sign in');
-const S = { ...H, cookie: `${gate}; ${session}` };
+check(r.ok, 'the demo admin\'s password is accepted');
+r = await fetch(`${base}/api/pilots`, { headers: { ...H, cookie: `${gate}; ${cookieOf(r, '__Host-pb_session')}` } });
+check(r.status === 401, 'the password alone opens nothing: two-step sign-in is on');
+const session = await signIn(base, gate, 'admin@demo.local');
+check(!!session, 'the demo admin signs in with the code from the help page');
+const S = { ...H, cookie: session ?? gate };
 r = await fetch(`${base}/api/pilots`, { headers: S });
 const pilots = r.ok ? await r.json() : null;
 const list = Array.isArray(pilots) ? pilots : pilots?.pilots ?? [];

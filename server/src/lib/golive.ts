@@ -74,8 +74,8 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     why: 'One key unlocks the data and every backup. Lose it and no backup can be read; one person alone must not be the only one who knows where it is.',
     ...key,
     steps: [
-      'IT copies the key file (config\\master.key) into the company password vault, in an entry two named people can open, and makes a second sealed copy (printed or USB) kept in the safe or another building.',
-      'One person checks a copy on the server. Open PowerShell as administrator (right-click it, "Run as administrator"), go to the install\'s app\\deploy\\windows folder (usually cd C:\\PilotBinder\\app\\deploy\\windows, or D:\\PilotBinder\\... if it was installed on D:), and run .\\pb.cmd key-check --key-file <the copy>. The copy can be master.key or the file setup downloaded, as it is. It shows a short fingerprint, never the key, and it must match the one shown here.',
+      'IT puts the key file that setup downloaded into the company password vault (no longer have it? .\\pb.cmd protect-key --save-copy <file> makes another; the server\'s own master.key is locked to the server and is no use as a copy), in an entry two named people can open, and makes a second sealed copy (printed or USB) kept in the safe or another building.',
+      'One person checks a copy on the server. Open PowerShell as administrator (right-click it, "Run as administrator"), go to the install\'s app\\deploy\\windows folder (usually cd C:\\PilotBinder\\app\\deploy\\windows, or D:\\PilotBinder\\... if it was installed on D:), and run .\\pb.cmd key-check --key-file <the copy>. It shows a short fingerprint, never the key, and it must match the one shown here.',
       'That person records where the copies are and who can open them (below).',
       'A second, different person (an admin or the chief pilot) looks at the copies too, and presses "I am the second person: I checked them".',
     ],
@@ -89,7 +89,7 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
     detail: !drill ? 'Not done yet.' : `Done ${day(drill.date ?? drill.at)} by ${drill.by}${drill.hours ? `, in ${drill.hours} hours` : ''}${drill.note ? `: ${drill.note}` : '.'}${Date.now() - Date.parse(drill.date ?? drill.at) > YEAR ? ' Over a year ago: do it again.' : ''}`,
     steps: [
       'Take a spare PC or a test virtual machine that is not the binder server. Do not use the live server.',
-      'Install PTR on it from the installer (docs\\INSTALL.md), and put the master key from the vault in its config folder as master.key. Using the vault copy proves the stored key works.',
+      'Install PTR on it from the installer (docs\\INSTALL.md), and put the master key from the vault in its config folder as master.key (in place of the one there). Using the vault copy proves the stored key works.',
       'Pull the newest off-site backup: .\\pb.cmd offsite --pull E:\\Restore (it checks the download with a trial restore).',
       'Restore it: .\\pb.cmd restore --from E:\\Restore --stamp <the stamp it printed> --yes, then start the service.',
       'Sign in on that PC, open two pilots\' binders and open one document. Write down how long it all took (the target is one working day).',

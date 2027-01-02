@@ -19,7 +19,7 @@ export function accessOf(db: DB, userId: number): Access {
   return { roles, fleets: roles.includes('training_captain') ? sortFleets([...fleets]) : [] };
 }
 
-/** Replaces what this account holds. The caller has checked the combination is allowed (routes/admin.ts). */
+/** Replaces what this account holds. The caller has checked the combination is allowed (routes/admin/users.ts). */
 export function setAccess(db: DB, userId: number, roles: Role[], fleets: string[]) {
   const main = primaryRole(roles);
   const f = roles.includes('training_captain') ? sortFleets([...new Set(fleets)]) : [];

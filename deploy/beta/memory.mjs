@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import ExcelJS from 'exceljs';
+import { cookieOf, signIn } from './signin.mjs';
 
 const args = process.argv.slice(2);
 const [base, code] = args;
@@ -26,7 +27,6 @@ const pid = opt('pid');
 
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
-const cookieOf = (res, name) => (res.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).find((c) => c.startsWith(`${name}=`));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The server's memory now and at its peak, in MB. */
@@ -51,9 +51,9 @@ console.log(`memory at the start: ${atStart.now.toFixed(0)} MB`);
 let r = await fetch(`${base}/beta/access`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `code=${encodeURIComponent(code)}&next=%2F` });
 const gate = cookieOf(r, '__Host-pb_beta');
 const H = { cookie: gate, 'x-pb-request': '1' };
-r = await fetch(`${base}/api/auth/signin`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@demo.local', password: process.env.PB_DEMO_PASSWORD || 'Demo-binder-2026!' }) });
-const S = { ...H, cookie: `${gate}; ${cookieOf(r, '__Host-pb_session')}` };
-check(r.ok, 'the demo admin signs in');
+const session = await signIn(base, gate, 'admin@demo.local');
+const S = { ...H, cookie: session ?? gate };
+check(!!session, 'the demo admin signs in');
 const pilots = await (await fetch(`${base}/api/pilots`, { headers: S })).json();
 const pilot = (Array.isArray(pilots) ? pilots : pilots.pilots)[0];
 

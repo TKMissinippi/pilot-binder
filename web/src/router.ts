@@ -24,7 +24,11 @@ export function usePath() {
   useEffect(() => {
     const f = () => setP(location.pathname + location.search);
     window.addEventListener('popstate', f); window.addEventListener('pb:nav', f);
+    f(); // something on the page may have gone elsewhere as it was first drawn, before this listened (the tour, which starts on the Dashboard)
     return () => { window.removeEventListener('popstate', f); window.removeEventListener('pb:nav', f); };
   }, []);
   return p;
 }
+
+/** The setup wizard's address: known here so the wizard itself is loaded only by the people who open it. */
+export const isSetupPath = (p: string) => p === '/setup' || p.startsWith('/setup?') || p.startsWith('/setup/');
