@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Check forms: tidier and safer (2 January).**
+  - **Emailed signing links for outside examiners are off.** They need an address anyone on the internet can reach, which the IT security review rules out. The button is gone, the server refuses to send a link, and one sent earlier no longer opens. Examiners sign in person on a staff tablet, or mark the form on paper or as a PDF and the training captain adds it to the record. If IT ever agrees to a public signing address, setting it up brings the links back (INSTALL.md, D2). The go-live checklist and Server health no longer ask IT for that address.
+  - **Fixed: forms saved on an iPad could stay unlocked after it had been asleep.** If someone tapped the screen within half a minute of waking it, the PIN was not asked for. It now is, whenever the idle time has passed.
+  - **Saved forms are now tested for what a lost iPad gives away:** nothing readable without the PIN, removed after 14 days and after ten wrong PINs.
+  - **A signature stays when the phone or tablet is turned sideways**, also in the phone app and in Required reading, where it used to be wiped. All the signature boxes now run on one piece of code instead of three copies.
+  - Behind the scenes: the 1,244-line form editor is now eight smaller files. It works as before.
+
 - **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
   - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
   - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.

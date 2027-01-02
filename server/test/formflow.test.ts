@@ -5,6 +5,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { testApp } from './helpers/app.js';
 import { fillablePdf } from './helpers/fillable.js';
 import { grayPng } from '../src/lib/png.js';
+import { sha256 } from '../src/security/crypto.js';
 
 type T = Awaited<ReturnType<typeof testApp>>;
 let t: T;
@@ -225,7 +226,33 @@ describe('sign-off steps', () => {
     expect((await pat.get(`/api/pilots/${s.p.pid}/forms`)).status).toBe(403);
   });
 
-  it('an outside person signs by a one-time link and an emailed code, or in person on the tablet', async () => {
+  it('with no signing address, an outside person signs in person only: no link is sent, and an old one is dead', async () => {
+    const s = await setup();
+    await twoSteps(s, { steps: [{ name: 'Examiner', who: who({ roles: ['training_captain'] }) }, { name: 'Inspector', who: { ...who({}), outside: true } }] });
+    const sid = (await s.tc.post('/api/forms/submissions', step1(s))).body.submissionId;
+    // Not offered, and refused when asked for directly.
+    expect((await s.admin.get(`/api/forms/templates/${s.id}`)).body.signLinks).toBe(false);
+    const inv = await s.tc.post(`/api/forms/submissions/${sid}/invite`, { name: 'Ina Spector', email: 'ina@inspect.example' });
+    expect(inv.status).toBe(409);
+    expect(inv.body.error).toMatch(/turned off.*in person/);
+    expect(t.mailer.sent.filter((m) => m.to === 'ina@inspect.example')).toEqual([]);
+    // A link sent while there was an address: confirmed and unexpired, it still opens and signs nothing.
+    const token = 'k'.repeat(43), later = new Date(Date.now() + 86_400_000).toISOString();
+    t.db.prepare('INSERT INTO form_invites (submission_id, step, token_hash, name, email, expires_at, created_by, created_at, verified_until) VALUES (?,1,?,?,?,?,1,?,?)')
+      .run(sid, sha256(token), 'Ina Spector', 'ina@inspect.example', later, new Date().toISOString(), later);
+    for (const [u, more] of [['form', {}], ['code', {}], ['verify', { code: '123456' }], ['sign', { signature: signature() }]] as const) {
+      const r = await t.app.inject({ method: 'POST', url: `/api/outside/${u}`, headers: { 'x-pb-request': '1' }, payload: { token, ...more } });
+      expect([u, r.statusCode]).toEqual([u, 410]);
+    }
+    expect((await s.tc.get(`/api/forms/submissions/${sid}`)).body).toMatchObject({ step: 1, outside: true, canBringOutsider: true, canEmailLink: false, invite: null });
+    // In person still works.
+    const r = await s.tc.post(`/api/forms/submissions/${sid}/sign`, { step: 1, data: {}, signature: signature(), outsider: { name: 'Ina Spector', email: '' } });
+    expect(r.body).toMatchObject({ final: true });
+  });
+
+  it('with a signing address, an outside person signs by a one-time link and an emailed code, or in person on the tablet', async () => {
+    await t.close();
+    t = await testApp({ signDoor: { port: 9444, url: 'https://sign.binder.test' } });
     const s = await setup();
     const bad = await s.admin.put(`/api/forms/templates/${s.id}`, { name: s.tpl.name, itemId: s.ppc, fields: s.tpl.fields,
       workflow: { steps: [{ name: 'Inspector', who: { ...who({}), outside: true } }, { name: 'Mixed', who: { ...who({ roles: ['chief_pilot'] }), outside: true } }], view: who({}) } });

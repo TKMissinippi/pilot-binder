@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
-import { fmtTime, Loading, useAction } from '../ui';
+import { Loading, useAction } from '../ui';
 import type { FormField } from '../types';
-import { FieldInput, SignaturePad, Signer, type SignatureHandle } from '../admin/CheckForm';
+import { FieldInput, SignaturePad, Signer, type SignatureHandle } from '../admin/formInputs';
 import { Steps } from '../admin/formParts';
 import { answerPatch } from '../admin/FormPage';
 

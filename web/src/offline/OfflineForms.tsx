@@ -345,13 +345,17 @@ export function OfflineApp({ retrying, onRetry }: { retrying: boolean; onRetry: 
   // Locks itself after the idle time the office set, like signing out does online.
   useEffect(() => {
     if (!kit) return;
+    const mins = kit.kit.me.settings?.idleMinutes || 15;
     let last = Date.now();
-    const bump = () => { last = Date.now(); };
+    const check = () => { if (Date.now() - last > mins * 60_000) lock(); };
+    // Checked before a touch counts, and as the page comes back into view: no timer runs while the iPad sleeps, so the
+    // first tap after a night in a bag used to keep the forms open.
+    const bump = () => { check(); last = Date.now(); };
     const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
     evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
-    const mins = kit.kit.me.settings?.idleMinutes || 15;
-    const t = window.setInterval(() => { if (Date.now() - last > mins * 60_000) lock(); }, 30_000);
-    return () => { evs.forEach((e) => window.removeEventListener(e, bump)); window.clearInterval(t); };
+    document.addEventListener('visibilitychange', check);
+    const t = window.setInterval(check, 30_000);
+    return () => { document.removeEventListener('visibilitychange', check); evs.forEach((e) => window.removeEventListener(e, bump)); window.clearInterval(t); };
   }, [kit]);
 
   const m = v?.meta;

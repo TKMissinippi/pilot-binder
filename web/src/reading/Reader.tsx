@@ -5,6 +5,7 @@
 // - "I have read and understood" appears once every page has been seen; signing is with a finger or a mouse.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './reader.css';
+import { useSignature, type SignatureHandle } from '../signature';
 
 export interface ReaderApi { get: <T>(u: string) => Promise<T>; post: <T>(u: string, b?: unknown) => Promise<T> }
 interface Meta {
@@ -179,7 +180,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
 }
 
 function SignStep({ api, meta, onBack, onSigned }: { api: ReaderApi; meta: Meta; onBack: () => void; onSigned: (r: { signedAt: string; statement: string; next: NextDoc | null }) => void }) {
-  const pad = useRef<{ data: () => string | null }>(null);
+  const pad = useRef<SignatureHandle>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function sign() {
@@ -205,42 +206,14 @@ function SignStep({ api, meta, onBack, onSigned }: { api: ReaderApi; meta: Meta;
   );
 }
 
-/** A finger, pencil or mouse signature box. */
-function Pad({ ref, name, onDraw }: { ref: React.Ref<{ data: () => string | null }>; name: string; onDraw: () => void }) {
-  const begun = useRef(onDraw);
-  begun.current = onDraw;
-  const c = useRef<HTMLCanvasElement>(null);
-  const drawn = useRef(false);
-  useEffect(() => {
-    const el = c.current!;
-    const g = el.getContext('2d')!;
-    let down = false;
-    let size = '';
-    const fit = () => {
-      const r = el.getBoundingClientRect();
-      if (!r.width || `${r.width}x${r.height}` === size) return;
-      size = `${r.width}x${r.height}`;
-      el.width = Math.round(r.width * devicePixelRatio); el.height = Math.round(r.height * devicePixelRatio);
-      g.setTransform(el.width / r.width, 0, 0, el.height / r.height, 0, 0); g.lineWidth = 2.2; g.lineCap = 'round'; g.strokeStyle = '#101048';
-      down = false; drawn.current = false;
-    };
-    fit();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
-    ro?.observe(el);
-    const pt = (e: PointerEvent) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] as const; };
-    const start = (e: PointerEvent) => { fit(); down = true; begun.current(); el.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
-    const move = (e: PointerEvent) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); drawn.current = true; };
-    const end = () => { down = false; };
-    el.addEventListener('pointerdown', start); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { ro?.disconnect(); el.removeEventListener('pointerdown', start); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
-  }, []);
-  const handle = { data: () => (drawn.current ? c.current!.toDataURL('image/png') : null) };
-  if (typeof ref === 'function') ref(handle); else if (ref) (ref as React.RefObject<{ data: () => string | null } | null>).current = handle;
+/** The reader's signature box (../signature.ts). */
+function Pad({ ref, name, onDraw }: { ref: React.Ref<SignatureHandle>; name: string; onDraw: () => void }) {
+  const pad = useSignature({ ref, onStart: onDraw });
   return (
     <div className="rd-padwrap">
-      <canvas ref={c} className="rd-pad" aria-label="Your signature" />
+      <canvas ref={pad.canvas} className="rd-pad" aria-label="Your signature" />
       <span className="rd-padname">{name}</span>
-      <button type="button" className="rd-link rd-clear" onClick={() => { const el = c.current!; el.getContext('2d')!.clearRect(0, 0, el.width, el.height); drawn.current = false; }}>Clear</button>
+      <button type="button" className="rd-link rd-clear" onClick={pad.clear}>Clear</button>
     </div>
   );
 }

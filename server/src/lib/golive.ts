@@ -107,20 +107,20 @@ export function goLiveItems(db: DB, cfg: Pick<Config, 'offsite' | 'beta' | 'auth
   add({
     id: 'signing-address', group: GROUPS[0], kind: 'auto', who: 'it', label: 'Signing links work for outside examiners',
     why: 'An examiner from outside the company has no company Microsoft account, so their emailed link needs its own address.',
-    status: !o.mailOn ? 'na' : cfg.signDoor ? 'done' : 'todo',
-    detail: !o.mailOn ? 'Email is not set up, so outside examiners sign in person on a staff tablet.' : cfg.signDoor ? `Set up: links use ${cfg.signDoor.url}. Server health tests it; try one from a phone below.` : 'No signing address: an emailed link stops at Microsoft sign-in. Signing in person on a staff tablet still works.',
-    askIt: 'Please set up the PTR signing address for outside examiners: run the setup again on the server (Start menu, "PTR setup"), step "Outside access", fill in the signing address, and publish it in Entra as a second application with Passthrough pre-authentication (docs\\INSTALL.md, D2).',
+    // Off is the normal answer: the signing address is reachable from the internet, which the IT review rules out.
+    status: !cfg.signDoor || !o.mailOn ? 'na' : 'done',
+    detail: !cfg.signDoor ? 'Off: outside examiners sign in person on a staff tablet, or on paper or a PDF that the training captain files.' : !o.mailOn ? 'Email is not set up, so no signing link can be sent.' : `Set up: links use ${cfg.signDoor.url}. Server health tests it; try one from a phone below.`,
   });
 
   // ---- Things that can only be tried for real, on staging and real phones ----
-  const stage = (id: RecordedId, label: string, how: string) => {
+  const stage = (id: RecordedId, label: string, how: string, off?: string) => {
     const r = recordOf(db, id);
-    add({ id, group: GROUPS[1], kind: 'record', who: 'office', label, why: how, record: r, status: r ? 'done' : 'todo', detail: r ? `Tried ${day(r.date ?? r.at)} by ${r.by}${r.note ? `: ${r.note}` : '.'}` : 'Not tried yet.' });
+    add({ id, group: GROUPS[1], kind: off ? 'auto' : 'record', who: 'office', label, why: how, record: r, status: off ? 'na' : r ? 'done' : 'todo', detail: off ? off : r ? `Tried ${day(r.date ?? r.at)} by ${r.by}${r.note ? `: ${r.note}` : '.'}` : 'Not tried yet.' });
   };
   stage('stage-sharepoint', 'Documents reach SharePoint', 'Add a record with a PDF on a test pilot. Within 5 minutes it shows in the SharePoint site, in that pilot\'s folder and the right section.');
   stage('stage-microsoft', 'Microsoft sign-in from outside', 'On a phone on mobile data (Wi-Fi off), open the binder\'s address, sign in with a company account, and land on the binder.');
   stage('stage-guest', 'An inspector signs in as a guest', 'Invite a test outside email as a guest in Entra and as an auditor in Users and access. From a phone on mobile data, they sign in with the emailed Microsoft code and can open binders but change nothing.');
-  stage('stage-signing', 'An outside examiner signs from an emailed link', 'Invite an outside email to sign a test check form. On a phone on mobile data, open the link, enter the emailed code and sign.');
+  stage('stage-signing', 'An outside examiner signs from an emailed link', 'Invite an outside email to sign a test check form. On a phone on mobile data, open the link, enter the emailed code and sign.', cfg.signDoor ? undefined : 'Not needed: emailed signing links are off.');
   stage('stage-email', 'Reminder and invitation emails arrive', 'Invite a test user and send the day\'s reminders. The emails arrive (check the junk folder too) and read well.');
   stage('stage-camera', 'Scanning with a real phone camera', 'A test pilot scans a document with an iPhone and with an Android phone, sends it, and it reads clearly in the approval queue.');
   stage('stage-push', 'Phone notifications', 'A test pilot turns on notifications in the phone app; approve one of their records and the notification arrives.');

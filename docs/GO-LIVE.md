@@ -16,7 +16,7 @@ Every release goes to staging first, then production after a quick check. Never 
 
 ## Steps
 
-1. **Security approval.** The security team reviews SECURITY.md and INSTALL.md and agrees the outside-access route (application proxy or VPN), how people without a company account get in (guests for inspectors, the signing address for outside examiners: INSTALL.md, D), and whether everyone signs in with Microsoft only.
+1. **Security approval.** The security team reviews SECURITY.md and INSTALL.md and agrees the outside-access route (application proxy or VPN), how people without a company account get in (guests for inspectors; outside examiners sign in person or on paper: INSTALL.md, D), and whether everyone signs in with Microsoft only.
 2. **Staging install** (INSTALL.md), with demo data. Flight Ops admin and chief pilot try every page.
 3. **Load the real catalogue.** Import the Training Master on staging and check the 25 sections, items, rules and tags. Fix anything in the workbook or in the app's Training page.
 4. **Production install.** Import the Training Master with pilots (no invites yet). Check every pilot's tags and positions, especially pilots who fly different seats on different aircraft (set their positions directly).
@@ -36,7 +36,7 @@ The automated tests run against stand-ins for these. Try each one on staging, on
 - Documents reach SharePoint (a record with a PDF shows in the pilot's folder within 5 minutes).
 - Microsoft sign-in from a phone on mobile data, Wi-Fi off.
 - A guest (a test inspector account) signs in with Microsoft's emailed code.
-- An outside examiner opens an emailed signing link on a phone on mobile data and signs.
+- An outside examiner signs a test check form in person on a staff tablet. (Only if a signing address is set up: from an emailed link, on a phone on mobile data.)
 - Reminder and invitation emails arrive (check junk folders) and read well.
 - Scanning with a real iPhone and Android camera.
 - Phone notifications arrive.
@@ -57,7 +57,7 @@ The app is version 0.x until go-live. The production install starts at **1.0.0**
 ## Ready for production when
 
 - [ ] The security team has signed off and outside access works from a phone on mobile data.
-- [ ] An outside examiner's emailed link opens on a phone on mobile data (signing address set up), and a guest inspector can sign in.
+- [ ] A guest inspector can sign in. Only if a signing address is set up: an outside examiner's emailed link opens on a phone on mobile data.
 - [ ] Two-step sign-in is on for staff (or everyone signs in with Microsoft accounts).
 - [ ] The virus scan of uploads is on.
 - [ ] The outside penetration test is done and its serious findings fixed (PENTEST-SCOPE.md).

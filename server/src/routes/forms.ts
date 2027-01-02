@@ -43,6 +43,11 @@ export async function formRoutes(app: FastifyInstance) {
   const { db, key } = ctx;
   const g = guard(ctx);
   const notices = makeApprovalNotices(db, ctx.policy, ctx.cfg.publicUrl);
+  // Emailed signing links for outside examiners need an address the public can reach, which the IT security review
+  // (December 2026) rules out. So they are off, here and on screen, unless a signing address is set up (PB_SIGN_URL and
+  // PB_SIGN_PORT: docs/INSTALL.md, D2): setting one brings them back. Off, outside examiners sign in person on a
+  // staff tablet, and a link sent earlier no longer opens.
+  const signLinks = !!ctx.cfg.signDoor;
 
   const templateOr404 = (id: number) => {
     const t = db.prepare('SELECT * FROM form_templates WHERE id = ?').get(id) as TemplateRow | undefined;
@@ -106,7 +111,7 @@ export async function formRoutes(app: FastifyInstance) {
   /** One form for the editor, with what the app saw on each page (the editor runs the page-by-page check live). */
   async function editView(t: TemplateRow) {
     const seen = t.pdf_sha256 ? await seenOn(t.pdf_sha256) : null;
-    return { ...manageView(t), seen, soft: softPages(seen) };
+    return { ...manageView(t), seen, soft: softPages(seen), signLinks };
   }
   app.get('/forms/templates/:id', async (req) => {
     g.allow(req, 'training.manage');
@@ -627,9 +632,9 @@ export async function formRoutes(app: FastifyInstance) {
       canSendBack: sub.step != null && sub.step > 0 && (!why || a.role === 'admin' || mayBringOutsider(db, a, wf, sub)),
       // An outside person's step: who may bring them in (invite, or sign here in person), and the invitation sent.
       outside: sub.step != null && !!wf.steps[sub.step]?.who.outside, canBringOutsider: mayBringOutsider(db, a, wf, sub),
-      invite: sub.step == null ? null : (db.prepare(`SELECT name, email, created_at AS sentAt, expires_at AS expiresAt, code_sent_at AS codeSentAt FROM form_invites
+      invite: sub.step == null || !signLinks ? null : (db.prepare(`SELECT name, email, created_at AS sentAt, expires_at AS expiresAt, code_sent_at AS codeSentAt FROM form_invites
         WHERE submission_id = ? AND step = ? AND used_at IS NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1`).get(id, sub.step) ?? null),
-      emailWorks: ctx.mailer.enabled, grades: gradeOptions,
+      canEmailLink: signLinks && ctx.mailer.enabled, grades: gradeOptions,
     };
   });
 
@@ -774,6 +779,7 @@ export async function formRoutes(app: FastifyInstance) {
     const t = versionOf(sub.template_id, sub.template_version);
     const wf = workflowOf(t.workflow);
     if (!mayBringOutsider(db, a, wf, sub)) throw new HttpError(403, 'Only an admin, or someone who signed an earlier step, can invite the outside person.');
+    if (!signLinks) throw new HttpError(409, 'Signing by emailed link is turned off. The outside person signs here in person.');
     if (!ctx.mailer.enabled) throw new HttpError(409, 'Email is not set up, so the outside person can only sign here in person.');
     const token = randomToken();
     const now = nowIso();
@@ -785,8 +791,7 @@ export async function formRoutes(app: FastifyInstance) {
       return invite;
     })();
     const pilot = (db.prepare('SELECT name FROM pilots WHERE id = ?').get(sub.pilot_id) as { name: string }).name;
-    // The signing address when there is one: the main address needs a company Microsoft account (INSTALL.md, D2).
-    const link = `${(ctx.cfg.signDoor?.url ?? ctx.cfg.publicUrl).replace(/\/$/, '')}/outside-sign#${token}`;
+    const link = `${ctx.cfg.signDoor!.url.replace(/\/$/, '')}/outside-sign#${token}`;
     let emailed = true, why: string | undefined;
     try {
       await ctx.mailer.send(b.email, `Please sign: ${t.name} for ${pilot}`,
@@ -804,6 +809,7 @@ export async function formRoutes(app: FastifyInstance) {
   const outsideLimit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
   /** The invitation behind a link, if it can still be used: not expired, not used, not cancelled, the form still waiting at its step. */
   function inviteOf(token: string) {
+    if (!signLinks) throw new HttpError(410, 'Signing by emailed link is turned off. Ask the person who sent it to have you sign in person.');
     const inv = db.prepare('SELECT * FROM form_invites WHERE token_hash = ?').get(sha256(token)) as any;
     const gone = new HttpError(410, 'This link no longer works. It may have been used, replaced by a newer one, or expired. Ask the person who sent it for a new link.');
     if (!inv || inv.used_at || inv.revoked_at || inv.expires_at < nowIso()) throw gone;

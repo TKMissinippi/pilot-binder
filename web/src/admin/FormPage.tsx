@@ -22,7 +22,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openPdf } from '../pdf';
 import type { FormField } from '../types';
 import { FORMATS, boxText, dateOwner, datePartText, formatDate, isOffice, parseDate, withDatePart, type DatePart } from '../../../server/src/lib/formRules';
-import { SignaturePad, type SignatureHandle } from './CheckForm';
+import { SignaturePad, type SignatureHandle } from './formInputs';
 
 export type Who = 'examiner' | 'candidate';
 const whoOf = (f: FormField): Who => (f.signer === 'candidate' ? 'candidate' : 'examiner');
