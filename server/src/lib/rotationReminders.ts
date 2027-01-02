@@ -12,7 +12,7 @@ import { nowIso } from '../db/db.js';
 import { today, parse } from '../rules/dates.js';
 import { actorFor } from '../security/access.js';
 import { makePolicy } from '../security/permissions.js';
-import { getRotationSettings, loadRotations, dayText, clock, type Rotation, type LegCheck, type RotationSettings } from './rotations.js';
+import { addDays, getRotationSettings, loadRotations, dayText, clock, type Rotation, type LegCheck, type RotationSettings } from './rotations.js';
 
 export interface FlightToBook { rotation: Rotation; kind: 'in' | 'home'; check: LegCheck; daysLeft: number; stage: number }
 export interface Reminded { id: number; name: string; email: string; admin: boolean }
@@ -25,7 +25,7 @@ export const flightKey = (personId: number, kind: 'in' | 'home', day: string) =>
 export function flightsToRemind(db: DB, on = today(), s: RotationSettings = getRotationSettings(db)): FlightToBook[] {
   if (!s.reminders.on || !s.reminders.days.length) return [];
   const out: FlightToBook[] = [];
-  for (const r of loadRotations(db, s).rotations) {
+  for (const r of loadRotations(db, s, addDays(on, -1)).rotations) {
     for (const [kind, check] of [['in', r.flyIn], ['home', r.flyHome]] as const) {
       if (check.state !== 'missing') continue;
       const daysLeft = daysBetween(on, check.needBy);

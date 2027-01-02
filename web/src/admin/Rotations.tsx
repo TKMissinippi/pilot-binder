@@ -3,11 +3,12 @@
 // Winnipeg by 2:00 PM the day before the rotation starts at 00:00, and a flight home leaves after its last day; anything
 // not booked is flagged. Booking is done with the travel agency as before. Server: lib/rotations.ts, routes/rotations.ts.
 // The dialogs are in RotationForms.tsx, the planner in RotationEditor.tsx.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { api } from '../api';
 import { Flash, Help, Loading, useAction, useLoad } from '../ui';
 
-import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, inkOn, codeStyle, daysOf, isWeekend, shortDay, untilText, RULE, codeGroups, Tags, BADGE, tasksOf, CodeChips, GridHead, Plane, showToday } from './rotationShared';
+import { MONTHS, DOW, addDays, dayText, monthName, nextMonth, prevMonth, clock, inkOn, codeStyle, daysOf, isWeekend, shortDay, untilText, RULE, codeGroups, Tags, BADGE, tasksOf, CodeChips, GridHead, Plane, rowsInView, showToday, useDrawn } from './rotationShared';
 import type { Code, Finding, Leg, Person, Data, Task } from './rotationShared';
 import { AddPersonForm, AudienceForm, BookingForm, DayForm, FlyInForm, ImportForm, ItineraryForm, OnboardForm, PersonForm, SettingsForm } from './RotationForms';
 import { SchedulePlanner } from './RotationEditor';
@@ -28,6 +29,7 @@ export function Rotations() {
   const [dayOpen, setDayOpen] = useState<{ person: Person; day: string; code: string | null } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const { busy, err, run } = useAction();
 
   const data = d.data;
@@ -40,10 +42,16 @@ export function Rotations() {
   const tasks = useMemo(() => (data ? tasksOf(data.rotations, data.first, data.last) : []), [data]);
   const todo = tasks.filter((t) => t.c.state === 'missing' || t.c.state === 'late');
 
-  /** Prints the month on its own: the schedule, the legend, every flight with its details, and the rest check. */
+  // The schedule is drawn again only when it changes, not each time a window opens over it.
+  const addPerson = useCallback(() => setModal('addperson'), []);
+  const openDay = useCallback((person: Person, day: string, code: string | null) => setDayOpen({ person, day, code }), []);
+
+  /** Prints the month on its own: the schedule, the legend, every flight with its details, and the rest check. The sheet
+   *  is as big as the page itself, so it is made when it is asked for. */
   function printSchedule() {
+    flushSync(() => setPrinting(true));
     document.body.classList.add('print-rot');
-    const after = () => { document.body.classList.remove('print-rot'); window.removeEventListener('afterprint', after); };
+    const after = () => { document.body.classList.remove('print-rot'); setPrinting(false); window.removeEventListener('afterprint', after); };
     window.addEventListener('afterprint', after);
     window.print();
   }
@@ -126,7 +134,7 @@ export function Rotations() {
                 </Empty>
               ) : view === 'flights' ? <Flights key={m} data={data} tasks={tasks} onOpen={setOpen} />
               : view === 'rest' ? <RestCheck key={m} data={data} onShow={(f) => { setMonth(f.day.slice(0, 7)); setFocus({ personId: f.personId, day: f.day }); setView('schedule'); }} />
-              : <Grid key={m} data={data} focus={focus} onAdd={() => setModal('addperson')} onPerson={setPersonOpen} onDay={(person, day, code) => setDayOpen({ person, day, code })} onTask={setOpen} />}
+              : <Grid key={m} data={data} focus={focus} onAdd={addPerson} onPerson={setPersonOpen} onDay={openDay} onTask={setOpen} />}
           </>
         )}
         {open && <BookingForm data={data} task={open} onClose={() => setOpen(null)} onSaved={done}
@@ -141,7 +149,7 @@ export function Rotations() {
         {personOpen && <PersonForm data={data} person={personOpen} onClose={() => setPersonOpen(null)} onSaved={done} />}
         {dayOpen && <DayForm data={data} {...dayOpen} onClose={() => setDayOpen(null)} onSaved={done} />}
       </div>
-      {data.sheet && <PrintSheet data={data} tasks={tasks} />}
+      {data.sheet && printing && <PrintSheet data={data} tasks={tasks} />}
     </>
   );
 }
@@ -274,7 +282,7 @@ function RestCheck({ data, onShow }: { data: Data; onShow: (f: Finding) => void 
 
 /** The month, a row per person. Days in a row on one code are one bar; a plane marks each travel day; the days off kept
  *  around each rotation are hatched. */
-function Grid({ data, focus, onAdd, onPerson, onDay, onTask }: { data: Data; focus: { personId: number; day: string } | null; onAdd: () => void; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void }) {
+const Grid = memo(function Grid({ data, focus, onAdd, onPerson, onDay, onTask }: { data: Data; focus: { personId: number; day: string } | null; onAdd: () => void; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void }) {
   const days = daysOf(data);
   const code = new Map(data.days.map((x) => [`${x.personId}|${x.day}`, x.code]));
   const codes = new Map(data.settings.codes.map((c) => [c.code, c]));
@@ -288,6 +296,8 @@ function Grid({ data, focus, onAdd, onPerson, onDay, onTask }: { data: Data; foc
   const wrap = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { if (!focus) showToday(wrap.current); }, []);
+  const atOnce = rowsInView(42);
+  let row = 0;
   return (
     <section className="card rot-grid-card">
       <div className="rot-grid-wrap" ref={wrap}>
@@ -299,40 +309,8 @@ function Grid({ data, focus, onAdd, onPerson, onDay, onTask }: { data: Data; foc
               ...g.people.map((id) => {
                 const p = people.get(id);
                 if (!p) return null;
-                const at = (i: number) => (i < 0 || i >= days.length ? null : code.get(`${id}|${days[i]}`) ?? null);
-                let start = 0;
-                return (
-                  <tr key={`${g.name}-${id}`} className={focus?.personId === id ? 'focus' : undefined}>
-                    <th className="rot-name"><div>
-                      <button onClick={() => onPerson(p)} aria-label={p.name}>{p.name}</button>{flagged.has(id) && <span className="rot-flag" title="Rest problem" aria-label="Rest problem">!</span>}
-                      <span className="cs-sub">{p.homeAirport && <span>{p.homeAirport}</span>}{!p.homeAirport && p.booksFlights && <span className="warn">No airport</span>}<Tags tags={p.tags} /></span>
-                    </div></th>
-                    {days.map((x, i) => {
-                      const c = at(i);
-                      const k = c ? codes.get(c) : undefined;
-                      const t = travel.get(`${id}|${x}`);
-                      const pr = prot.get(`${id}|${x}`);
-                      // A day off (or nothing) with a flight on it shows the flight; work with a flight keeps its code.
-                      const isOff = !c || k?.kind === 'off';
-                      const flight = !!t && isOff;
-                      const joins = (j: number) => at(j) === c && !(isOff && travel.has(`${id}|${days[j]}`));
-                      const a = !!c && !flight && !joins(i - 1); const z = !!c && !flight && !joins(i + 1);
-                      if (a) start = i;
-                      let run = 0;
-                      if (a) { run = 1; while (joins(i + run) && i + run < days.length) run++; }
-                      return (
-                        <td key={x} className={[isWeekend(x) ? 'we' : '', x === data.today ? 'today' : '', a ? 'a' : '', z ? 'z' : '', focus?.personId === id && focus.day === x ? 'focus' : ''].filter(Boolean).join(' ') || undefined}>
-                          <button className={`rot-cell${c && !flight ? ' bar' : ''}${pr && !pr.conflict && !c ? ' rot-prot' : ''}`} style={c && !flight ? codeStyle(k?.color ?? null) : undefined}
-                            title={`${dayText(x)}${c ? ` · ${c}${k?.label ? `, ${k.label}` : ''}` : pr ? ' · Protected day off' : ''}${t ? ` · Flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}`}
-                            onClick={() => (flight ? onTask(t!) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${pr && !c ? ', protected day off' : ''}`}>
-                            {flight ? <Plane kind={t!.kind} state={t!.c.state} /> : a ? <span className="cs-label">{c}{run >= 5 && <i>{run} days</i>}</span> : c && (i - start) % 7 === 0 && at(i + 2) === c ? <span className="cs-label again">{c}</span> : null}
-                            {t && !flight && <i className={`rot-dot ${t.c.state}`} aria-hidden="true" />}
-                          </button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
+                return <GridRow key={`${g.name}-${id}`} p={p} days={days} today={data.today} code={code} codes={codes} travel={travel} prot={prot} flagged={flagged.has(id)}
+                  focus={focus?.personId === id ? focus.day : null} atOnce={row++ < atOnce} onPerson={onPerson} onDay={onDay} onTask={onTask} />;
               }),
             ])}
           </tbody>
@@ -352,6 +330,50 @@ function Grid({ data, focus, onAdd, onPerson, onDay, onTask }: { data: Data; foc
         </div>
       </details>
     </section>
+  );
+});
+
+/** One person's month. */
+function GridRow({ p, days, today, code, codes, travel, prot, flagged, focus, atOnce, onPerson, onDay, onTask }: {
+  p: Person; days: string[]; today: string; code: Map<string, string>; codes: Map<string, Code>; travel: Map<string, Task>; prot: Map<string, Data['rest']['protected'][number]>; flagged: boolean;
+  /** The day to point at on this row. */
+  focus: string | null; atOnce: boolean; onPerson: (p: Person) => void; onDay: (p: Person, day: string, code: string | null) => void; onTask: (t: Task) => void;
+}) {
+  const { row, drawn } = useDrawn(atOnce || !!focus);
+  const id = p.id;
+  const at = (i: number) => (i < 0 || i >= days.length ? null : code.get(`${id}|${days[i]}`) ?? null);
+  let start = 0;
+  return (
+    <tr ref={row} className={focus ? 'focus' : undefined}>
+      <th className="rot-name"><div>
+        <button onClick={() => onPerson(p)} aria-label={p.name}>{p.name}</button>{flagged && <span className="rot-flag" title="Rest problem" aria-label="Rest problem">!</span>}
+        <span className="cs-sub">{p.homeAirport && <span>{p.homeAirport}</span>}{!p.homeAirport && p.booksFlights && <span className="warn">No airport</span>}<Tags tags={p.tags} /></span>
+      </div></th>
+      {!drawn ? <td colSpan={days.length} /> : days.map((x, i) => {
+        const c = at(i);
+        const k = c ? codes.get(c) : undefined;
+        const t = travel.get(`${id}|${x}`);
+        const pr = prot.get(`${id}|${x}`);
+        // A day off (or nothing) with a flight on it shows the flight; work with a flight keeps its code.
+        const isOff = !c || k?.kind === 'off';
+        const flight = !!t && isOff;
+        const joins = (j: number) => at(j) === c && !(isOff && travel.has(`${id}|${days[j]}`));
+        const a = !!c && !flight && !joins(i - 1); const z = !!c && !flight && !joins(i + 1);
+        if (a) start = i;
+        let run = 0;
+        if (a) { run = 1; while (joins(i + run) && i + run < days.length) run++; }
+        return (
+          <td key={x} className={[isWeekend(x) ? 'we' : '', x === today ? 'today' : '', a ? 'a' : '', z ? 'z' : '', focus === x ? 'focus' : ''].filter(Boolean).join(' ') || undefined}>
+            <button className={`rot-cell${c && !flight ? ' bar' : ''}${pr && !pr.conflict && !c ? ' rot-prot' : ''}`} style={c && !flight ? codeStyle(k?.color ?? null) : undefined}
+              title={`${dayText(x)}${c ? ` · ${c}${k?.label ? `, ${k.label}` : ''}` : pr ? ' · Protected day off' : ''}${t ? ` · Flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}`}
+              onClick={() => (flight ? onTask(t!) : onDay(p, x, c))} aria-label={`${p.name}, ${dayText(x)}: ${c ?? 'nothing'}${t ? `, flight ${t.kind}: ${BADGE[t.c.state].text}` : ''}${pr && !c ? ', protected day off' : ''}`}>
+              {flight ? <Plane kind={t!.kind} state={t!.c.state} /> : a ? <span className="cs-label">{c}{run >= 5 && <i>{run} days</i>}</span> : c && (i - start) % 7 === 0 && at(i + 2) === c ? <span className="cs-label again">{c}</span> : null}
+              {t && !flight && <i className={`rot-dot ${t.c.state}`} aria-hidden="true" />}
+            </button>
+          </td>
+        );
+      })}
+    </tr>
   );
 }
 

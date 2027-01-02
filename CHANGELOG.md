@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The crew schedule opens faster, and its uploads are checked for viruses (2 January).**
+  - **Faster:** the page draws the people on the screen first and the rest as you scroll to them, and makes the printed sheet only when you press Print. With a crew of 50, a slow computer now freezes for about a quarter of a second when the schedule opens instead of half a second, and opening a day no longer stalls. In the planner, selecting and typing redraw only the rows they touch. The server prepares a month in about half the time, and years of old schedules no longer slow it down. Nothing looks different.
+  - **Virus check:** a schedule spreadsheet or itinerary is now checked before it is opened, like every other upload. If the check can't run, the file is refused.
+  - **Fixed: an email could freeze PTR.** One made to be awkward (thousands of blank lines or "<" signs), read as an itinerary, stopped the whole server for 10 seconds or more. It is now read in a moment. PDF and photo itineraries are read in the background, so nobody else waits for them.
+  - **Fixed: a flight on a date that doesn't exist** (31 February) could be saved by another program and the schedule page would then not open. It is now refused, and never taken from an itinerary.
+  - **Checked:** pilots are sent names and published days only, for the groups they may see. Drafts, flights, home airports and office notes never reach them. New automatic tests keep it that way.
+
 - **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
   - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
   - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.
