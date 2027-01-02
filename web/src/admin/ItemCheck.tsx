@@ -2,9 +2,10 @@
 // server (lib/reports.ts) from the same binders as the dashboard.
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { downloadCsv } from '../csv';
 import { navigate } from '../router';
 import { fmt, Loading, useLoad } from '../ui';
-import { downloadCsv, idsFromUrl, jobGroups, keepInUrl, PickMany, plural, printedLine, useReportOptions } from './reportPick';
+import { idsFromUrl, jobGroups, keepInUrl, PickMany, plural, printedLine, useReportOptions } from './reportPick';
 import './reports.css';
 
 type Standing = 'valid' | 'expiring' | 'expired' | 'missing' | 'pending' | 'not_required';

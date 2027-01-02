@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Reports: safer downloads, and lighter on the server (2 January).**
+  - **Spreadsheets** from Expiry reports and Check items can no longer run a typed name as a formula in Excel (IT security review).
+  - **A training captain's reports** were tested on the screen's data, the PDF and Check items: nobody else's medical and no other aircraft shows, even when asked for by number. *Left out* on the Practical training report now names only people they may see.
+  - **A converted Skyline report nobody came back for** is removed from the server's memory after half an hour. Before, it stayed until someone converted another one.
+  - **Fewer database lookups:** about 35 instead of 240 each time a training captain opens a report with 70 people in PTR, and the number no longer grows with each person. The printed report is made about a tenth faster and looks exactly the same.
+
 - **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
   - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
   - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.

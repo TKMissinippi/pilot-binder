@@ -12,7 +12,7 @@ import { today } from '../rules/dates.js';
 import { hatFor, type Actor } from '../security/permissions.js';
 import { expiryReport, isAircraftTraining, isLeftOut, itemCheck, practicalLeftOut, setPracticalLeftOut, type Sees } from '../lib/reports.js';
 import { SECTION_ORDER, ITEM_ORDER } from '../lib/sections.js';
-import { jobNamesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
+import { effectiveTags, fleetsOf, jobNamesOf, loadTagGraph, type TagGraph } from '../lib/tags.js';
 
 const DATE = realDate();
 /** "1,2,3" (or repeated) to a list; empty means all. */
@@ -23,10 +23,28 @@ export async function reportRoutes(app: FastifyInstance) {
   const { db } = ctx;
   const g = guard(ctx);
 
-  const pilotsFor = (a: Actor) => (db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[])
-    .filter((p) => ctx.policy.can(a, 'pilot.view', { pilotId: p.id }));
+  /** The active pilots this person may see, and each one's tags. Everything is read fresh for each request, once for
+   *  all pilots: asking policy.can about one pilot at a time reads every tag again for each of them. Nothing is kept
+   *  for the next request, so taking away someone's access works at once. */
+  const peopleFor = (a: Actor) => {
+    const all = db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[];
+    let graph: TagGraph | undefined; let direct: Map<number, number[]> | undefined;
+    const tagGraph = () => (graph ??= loadTagGraph(db));
+    const tagsOf = (pilotId: number) => {
+      if (!direct) {
+        direct = new Map();
+        for (const r of db.prepare('SELECT pilot_id, tag_id FROM pilot_tags').all() as { pilot_id: number; tag_id: number }[]) (direct.get(r.pilot_id) ?? direct.set(r.pilot_id, []).get(r.pilot_id)!).push(r.tag_id);
+      }
+      return effectiveTags(tagGraph(), direct.get(pilotId) ?? []);
+    };
+    // A training captain (and nothing higher): their own binder, and pilots who fly their aircraft. The same rule as
+    // pilot.view in security/permissions.ts, and a test compares the two for every kind of access.
+    const covers = (p: { id: number }) => { const flown = fleetsOf(tagGraph(), tagsOf(p.id)); return a.fleets.some((f) => flown.has(f)); };
+    const pilots = all.filter((p) => (a.role === 'training_captain' ? p.id === a.pilotId || covers(p) : ctx.policy.can(a, 'pilot.view', { pilotId: p.id })));
+    return { pilots, jobsOf: (pilotId: number) => jobNamesOf(tagGraph(), tagsOf(pilotId)) };
+  };
   /** Pilots asked for, kept to those this person may see. */
-  const chosen = (a: Actor, ids: number[]) => { const all = pilotsFor(a); return ids.length ? all.filter((p) => ids.includes(p.id)) : all; };
+  const chosen = (a: Actor, ids: number[]) => { const all = peopleFor(a).pilots; return ids.length ? all.filter((p) => ids.includes(p.id)) : all; };
   const seesFor = (a: Actor) => {
     const captainItems = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
     return (pilotId: number): Sees => (captainItems && hatFor(a, pilotId) === 'training_captain' ? captainItems : null);
@@ -45,10 +63,12 @@ export async function reportRoutes(app: FastifyInstance) {
       // aircraft: in the Practical training report (checks, flight and ground training, no online courses) unless changed.
       .map(({ personal, kindKey, ...i }) => ({ ...i, aircraft: isAircraftTraining({ name: i.name, kindKey, personal }) }));
     // Each person's jobs, so the report can pick everyone with one job in a tap.
-    const tg = loadTagGraph(db);
-    const pilots = pilotsFor(a).map((p) => ({ ...p, jobs: jobNamesOf(tg, pilotEffectiveTags(db, p.id, tg)) }));
-    // The people left out of the Practical training report, and whether this person may change the list.
-    return { sections, items, pilots, leftOut: practicalLeftOut(db), canEditLeftOut: ctx.policy.can(a, 'training.manage') };
+    const people = peopleFor(a);
+    const pilots = people.pilots.map((p) => ({ ...p, jobs: people.jobsOf(p.id) }));
+    // The people left out of the Practical training report, and whether this person may change the list. A training
+    // captain is told only of those they may see: the others' names are not theirs to read.
+    const leftOut = practicalLeftOut(db).filter((n) => a.role !== 'training_captain' || pilots.some((p) => isLeftOut([n], p.name)));
+    return { sections, items, pilots, leftOut, canEditLeftOut: ctx.policy.can(a, 'training.manage') };
   });
 
   const expiryQuery = z.object({
@@ -58,8 +78,10 @@ export async function reportRoutes(app: FastifyInstance) {
     preset: z.enum(['', 'practical']).default(''),
     expired: z.enum(['0', '1']).default('1'), missing: z.enum(['0', '1']).default('0'),
   });
-  const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) =>
-    expiryReport(db, q.preset === 'practical' ? chosen(a, q.pilots).filter((p) => !isLeftOut(practicalLeftOut(db), p.name)) : chosen(a, q.pilots), { on: q.on ?? today(), days: q.days, sections: q.sections, items: q.items, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+  const runExpiry = (a: Actor, q: z.infer<typeof expiryQuery>) => {
+    const leftOut = q.preset === 'practical' ? practicalLeftOut(db) : [];
+    return expiryReport(db, chosen(a, q.pilots).filter((p) => !isLeftOut(leftOut, p.name)), { on: q.on ?? today(), days: q.days, sections: q.sections, items: q.items, expired: q.expired === '1', missing: q.missing === '1', sees: seesFor(a) });
+  };
 
   app.get('/reports/expiry', async (req) => {
     const a = g.allow(req, 'dashboard.view');
@@ -89,6 +111,11 @@ export async function reportRoutes(app: FastifyInstance) {
   const scanJobs = new Map<string, ScanJob>();
   const JOB_KEPT_MS = 30 * 60_000;
   const forget = () => { for (const [id, j] of scanJobs) if (Date.now() - j.started > JOB_KEPT_MS) scanJobs.delete(id); };
+  // A report nobody came back for (the window was closed) holds people's names and dates: it goes after half an hour
+  // by itself, not only when the next file is sent.
+  const sweep = setInterval(forget, 60_000);
+  sweep.unref();
+  app.addHook('onClose', async () => { clearInterval(sweep); scanJobs.clear(); });
 
   const makeReport = async (a: Actor, q: z.infer<typeof expiryQuery>, rows: ExportRow[], from: string) => {
     const r = reportFromExport(rows, { on: q.on ?? today(), days: q.days, expired: q.expired === '1', practical: q.preset === 'practical', leftOut: practicalLeftOut(db) });
