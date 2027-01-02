@@ -872,4 +872,10 @@ export const MIGRATIONS: string[] = [
     AND NOT EXISTS (SELECT 1 FROM department_jobs j WHERE j.department_id = departments.id)
     AND NOT EXISTS (SELECT 1 FROM reading_docs d, json_each(d.audience, '$.departments') j WHERE json_valid(d.audience) AND j.value = departments.id);
   `,
+  // 43: notices are kept for good, and the menu's count, Notifications and the minute jobs read the whole table to find
+  // a few of them. One person's own, newest first; and emails by where they stand (waiting, failed).
+  `
+  CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, channel, id);
+  CREATE INDEX IF NOT EXISTS notifications_email ON notifications(status, id) WHERE channel = 'email';
+  `,
 ];

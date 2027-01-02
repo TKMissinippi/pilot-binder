@@ -4,6 +4,14 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Dashboard, Notifications and Reminders are faster, and old notices follow a change of access (2 January).**
+  - **Reminders, Today tab:** opens about three to four times faster with 59 people in PTR. It asked the database thousands of questions, one for each reminder. It now asks about 40.
+  - **Dashboard:** *Ready to fly today* comes with the page instead of being worked out again by a second request. The number is the same as on Crew currency.
+  - **Notifications and the menu's numbers** stay quick however many years of notices PTR keeps. With 200,000 of them, each open page cost the server about a fifth of a second every minute. That is now a few thousandths of a second. The first start after updating builds two indexes for this, and nothing in the data changes.
+  - **Fixed: old notices kept naming what someone may no longer see.** A chief pilot who became a training captain could still read earlier reminders about medicals. Notices are now checked against the person's access each time they are shown or sent to a phone. Reminders they may no longer see are left out, and other notices say only *No longer available*.
+  - **Fixed: emails that failed and were tried again.** One is no longer sent to someone who has been turned off or may no longer see what it names, and it goes to the person's corrected address when that was the problem.
+  - **SECURITY.md** now lists every outside service PTR talks to, with what each one gets and how to leave it off. Phone notifications and email were missing from that list. Its note on who approves their own entries now matches Access levels.
+
 - **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
   - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
   - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.

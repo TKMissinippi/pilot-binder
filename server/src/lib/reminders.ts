@@ -13,8 +13,9 @@ import { today, fmt } from '../rules/dates.js';
 import { heldBack, type Mailer } from './mailer.js';
 import { audit } from '../security/audit.js';
 import { makePolicy } from '../security/permissions.js';
-import { accessOf } from '../security/access.js';
-import { loadTagGraph, pilotEffectiveTags, fleetsOf } from './tags.js';
+import { accessOf, actorFor } from '../security/access.js';
+import { effectiveTags, fleetsOf } from './tags.js';
+import { aboutOf, noticeAccess } from './noticeAccess.js';
 
 export interface ReminderRule {
   id: number; name: string; scope_type: 'all' | 'tag' | 'item' | 'rule' | 'assigned'; scope_value: string | null;
@@ -83,12 +84,16 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   const captainSees = new Map(staff.filter((s) => s.fleets.length)
     .map((s) => [s.id, policy.captainItems({ id: s.id, role: 'training_captain', roles: ['training_captain'], fleets: s.fleets, pilotId: null, name: s.name })]));
   const binders = bindersFor(db, pilots.map((p: { id: number }) => p.id), onDate, cat);
-  const assignedAt = db.prepare("SELECT assigned_at FROM assignments WHERE pilot_id = ? AND item_id = ? AND status = 'active'");
+  // Read together, not once per pilot and item.
+  const assignedAt = new Map(rules.some((r) => r.scope_type === 'assigned')
+    ? (db.prepare("SELECT pilot_id, item_id, assigned_at FROM assignments WHERE status = 'active'").all() as { pilot_id: number; item_id: number; assigned_at: string }[]).map((r) => [`${r.pilot_id}:${r.item_id}`, r.assigned_at]) : []);
+  const given = new Map<number, number[]>();
+  for (const r of db.prepare('SELECT pilot_id, tag_id FROM pilot_tags').all() as { pilot_id: number; tag_id: number }[]) (given.get(r.pilot_id) ?? given.set(r.pilot_id, []).get(r.pilot_id)!).push(r.tag_id);
   const out: PlannedNotice[] = [];
 
   for (const p of pilots) {
     const items = binders.get(p.id)!.filter((i) => i.assignment === 'active');
-    const eff = pilotEffectiveTags(db, p.id, g);
+    const eff = effectiveTags(g, given.get(p.id) ?? []);
     // A rule's tag is saved by name from the screen (older rules may hold the id): match either.
     const tags = new Set([...eff].flatMap((id) => [String(id), g.tags.get(id)?.name ?? '']));
     const fleets = fleetsOf(g, eff);
@@ -101,7 +106,7 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
         let mark: string | null = null;
         if (rule.scope_type === 'assigned') {
           if (it.record || it.pending) continue;
-          mark = `assigned:${(assignedAt.get(p.id, it.itemId) as { assigned_at: string } | undefined)?.assigned_at ?? ''}`;
+          mark = `assigned:${assignedAt.get(`${p.id}:${it.itemId}`) ?? ''}`;
         } else {
           const exp = it.record?.expiresOn;
           if (!exp || it.daysLeft == null || it.pending) continue; // a renewal waiting for approval silences reminders
@@ -147,10 +152,16 @@ export function planReminders(db: DB, onDate = today()): PlannedNotice[] {
   return out;
 }
 
+/** When each of these notices went out, for those that did. */
+function wentOut(db: DB, planned: PlannedNotice[]): Map<string, string> {
+  return new Map((db.prepare('SELECT dedupe_key, created_at FROM notifications WHERE dedupe_key IN (SELECT value FROM json_each(?))')
+    .all(JSON.stringify(planned.map((n) => n.dedupeKey))) as { dedupe_key: string; created_at: string }[]).map((r) => [r.dedupe_key, r.created_at]));
+}
+
 export function previewReminders(db: DB, onDate?: string) {
   const planned = planReminders(db, onDate);
-  const already = db.prepare('SELECT 1 FROM notifications WHERE dedupe_key = ?');
-  return planned.map((n) => ({ ...n, alreadySent: !!already.get(n.dedupeKey) }));
+  const sent = wentOut(db, planned);
+  return planned.map((n) => ({ ...n, alreadySent: sent.has(n.dedupeKey) }));
 }
 
 export interface Summary { userId: number; to: string; name: string; role: string; items: PlannedNotice[]; subject: string; body: string }
@@ -166,7 +177,7 @@ const bullet = (x: PlannedNotice, staff: boolean) => {
 export function buildSummaries(notices: PlannedNotice[], onDate = today(), baseUrl?: string): Summary[] {
   const base = baseUrl?.replace(/\/$/, '');
   const byUser = new Map<number, PlannedNotice[]>();
-  for (const n of notices) if (n.channel === 'email') byUser.set(n.userId, [...(byUser.get(n.userId) ?? []), n]);
+  for (const n of notices) if (n.channel === 'email') (byUser.get(n.userId) ?? byUser.set(n.userId, []).get(n.userId)!).push(n);
   const out: Summary[] = [];
   for (const [userId, all] of byUser) {
     // The same item can be picked by two rules (say "Coming due" and a BE20 rule): list it once.
@@ -200,18 +211,25 @@ export function buildSummaries(notices: PlannedNotice[], onDate = today(), baseU
 /** The Reminders page: per person, what that day's run sends them (or has sent them already), and the summary email
  *  still to go. What went out on an earlier day is left out. */
 export function previewByPerson(db: DB, onDate = today(), baseUrl?: string) {
-  const wentOut = db.prepare('SELECT created_at FROM notifications WHERE dedupe_key = ?');
-  const planned = previewReminders(db, onDate).filter((n) => !n.alreadySent || today(new Date((wentOut.get(n.dedupeKey) as { created_at: string }).created_at)) === onDate);
+  const all = planReminders(db, onDate);
+  const sent = wentOut(db, all);
+  // The company's day for a time, worked out once per minute of the clock: one run writes hundreds of notices together.
+  const days = new Map<string, string>();
+  const dayOf = (at: string) => { const k = at.slice(0, 16); return days.get(k) ?? days.set(k, today(new Date(at))).get(k)!; };
+  const planned = all.map((n) => ({ ...n, alreadySent: sent.has(n.dedupeKey) })).filter((n) => !n.alreadySent || dayOf(sent.get(n.dedupeKey)!) === onDate);
   const fresh = planned.filter((n) => !n.alreadySent);
   const listed = new Map(buildSummaries(planned, onDate, baseUrl).map((s) => [s.userId, s.items.length]));
   const emails = new Map(buildSummaries(fresh, onDate, baseUrl).map((s) => [s.userId, s]));
   const people = new Map<number, { userId: number; name: string; role: string; emailItems: number; appItems: number; alreadySent: number; email: { subject: string; body: string } | null; emailStatus: string | null }>();
   const inApp = new Set<string>();
   // What happened to the summary email this person was sent on that day, if any: never "already sent" when it failed.
-  const sentToday = db.prepare(`SELECT status FROM notifications WHERE channel = 'email' AND user_id = ? AND rule_id IS NULL AND dedupe_key LIKE ? ORDER BY id DESC LIMIT 1`);
+  // Found by the start of the key (the unique index on it), for everyone at once; the newest wins.
+  const sentToday = new Map((db.prepare(`SELECT n.user_id, n.status FROM json_each(?) k CROSS JOIN notifications n ON n.dedupe_key >= k.value AND n.dedupe_key < k.value || '~'
+    WHERE +n.channel = 'email' AND n.rule_id IS NULL ORDER BY n.id`).all(JSON.stringify([...new Set(planned.map((n) => n.userId))].map((id) => `summary|${id}|${onDate}|`))) as
+    { user_id: number; status: string }[]).map((r) => [r.user_id, r.status]));
   for (const n of planned) {
     const p = people.get(n.userId) ?? { userId: n.userId, name: n.recipientName, role: n.recipientRole, emailItems: listed.get(n.userId) ?? 0, appItems: 0, alreadySent: 0, email: null,
-      emailStatus: (sentToday.get(n.userId, `summary|${n.userId}|${onDate}|%`) as { status: string } | undefined)?.status ?? null };
+      emailStatus: sentToday.get(n.userId) ?? null };
     if (n.alreadySent) p.alreadySent++;
     // Two rules can pick the same item: one line in their notifications, so counted once, as in the email.
     const k = `${n.userId}|${n.pilotId}|${n.itemId}`;
@@ -264,12 +282,39 @@ export async function deliver(db: DB, mailer: Mailer, id: number, to: string, su
 
 export const EMAIL_MAX_ATTEMPTS = 4;
 
+interface FailedEmail { id: number; user_id: number | null; recipient: string; subject: string; body: string; rule_id: number | null; dedupe_key: string; created_at: string; email: string | null; active: number }
+const FAILED = `SELECT n.id, n.user_id, n.recipient, n.subject, n.body, n.rule_id, n.dedupe_key, n.created_at, u.email,
+  (u.status = 'active' AND (u.access_expires_at IS NULL OR u.access_expires_at > ?)) AS active
+  FROM notifications n LEFT JOIN users u ON u.id = n.user_id WHERE n.channel = 'email' AND n.status = 'failed' AND n.created_at >= ?`;
+
+/** Of the emails that failed, those that may still go, to the address the person has now. An email can wait a week, and
+ *  by then its reader may have left or may no longer see what it names: that one is set aside and never sent. */
+function stillToSend(db: DB, rows: FailedEmail[]): FailedEmail[] {
+  const policy = makePolicy(db);
+  const access = new Map<number, ReturnType<typeof noticeAccess>>();
+  const lines = db.prepare(`SELECT rule_id, dedupe_key FROM notifications WHERE user_id = ? AND channel = 'email_item' AND created_at <= ? AND created_at >= ?`);
+  return rows.filter((r) => {
+    if (r.user_id == null) return true; // not about anyone's account
+    let ok = !!r.active;
+    if (ok) {
+      const a = access.get(r.user_id) ?? access.set(r.user_id, noticeAccess(db, policy, actorFor(db, r.user_id))).get(r.user_id)!;
+      // A daily summary names every item recorded with it, in the same run.
+      ok = r.dedupe_key.startsWith('summary|')
+        ? (lines.all(r.user_id, r.created_at, new Date(Date.parse(r.created_at) - 10 * 60_000).toISOString()) as { rule_id: number | null; dedupe_key: string }[])
+          .every((l) => { const about = aboutOf(l); return !about || a.item(about.pilotId, about.itemId); })
+        : a.notice(r);
+    }
+    if (!ok) { db.prepare("UPDATE notifications SET status = 'not_needed' WHERE id = ?").run(r.id); return false; }
+    if (r.email && r.email !== r.recipient) { db.prepare('UPDATE notifications SET recipient = ? WHERE id = ?').run(r.email, r.id); r.recipient = r.email; }
+    return true;
+  });
+}
+
 /** Hourly: tries again any reminder email that failed in the last 7 days, up to EMAIL_MAX_ATTEMPTS in all. */
 export async function retryFailedEmails(db: DB, mailer: Mailer) {
   if (!mailer.enabled) return { retried: 0, sent: 0 };
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const rows = db.prepare("SELECT id, recipient, subject, body FROM notifications WHERE channel = 'email' AND status = 'failed' AND attempts < ? AND created_at >= ? ORDER BY id")
-    .all(EMAIL_MAX_ATTEMPTS, since) as { id: number; recipient: string; subject: string; body: string }[];
+  const rows = stillToSend(db, db.prepare(`${FAILED} AND n.attempts < ? ORDER BY n.id`).all(nowIso(), since, EMAIL_MAX_ATTEMPTS) as FailedEmail[]);
   let sent = 0;
   for (const r of rows) if (await deliver(db, mailer, r.id, r.recipient, r.subject, r.body)) sent++;
   if (rows.length) audit(db, { actorLabel: 'system:reminders', action: 'reminders.retry', detail: { retried: rows.length, sent } });
@@ -280,15 +325,15 @@ export async function retryFailedEmails(db: DB, mailer: Mailer) {
 export function emailLog(db: DB, limit = 200) {
   return db.prepare(`SELECT n.id, n.recipient, u.name, n.subject, n.body, n.created_at, n.sent_at, n.status, n.error, n.attempts, r.name AS rule,
     CASE WHEN n.dedupe_key LIKE 'summary|%' THEN 'summary' ELSE 'notice' END AS kind
-    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id LEFT JOIN users u ON u.id = n.user_id WHERE n.channel = 'email' AND n.status NOT IN ('queued', 'not_needed') ORDER BY n.id DESC LIMIT ?`).all(limit) as
+    FROM notifications n LEFT JOIN reminder_rules r ON r.id = n.rule_id LEFT JOIN users u ON u.id = n.user_id
+    WHERE n.id IN (SELECT id FROM notifications INDEXED BY notifications_email WHERE channel = 'email' AND status NOT IN ('queued', 'not_needed') ORDER BY id DESC LIMIT ?) ORDER BY n.id DESC`).all(limit) as
     { id: number; recipient: string; name: string | null; subject: string; body: string; created_at: string; sent_at: string | null; status: string; error: string | null; attempts: number; rule: string | null; kind: 'summary' | 'notice' }[];
 }
 
 /** Try again: every email of the last 7 days that was not sent, whatever its tries (for once email is fixed). */
 export async function retryNotSent(db: DB, mailer: Mailer) {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const rows = db.prepare("SELECT id, recipient, subject, body FROM notifications WHERE channel = 'email' AND status = 'failed' AND created_at >= ? ORDER BY id")
-    .all(since) as { id: number; recipient: string; subject: string; body: string }[];
+  const rows = stillToSend(db, db.prepare(`${FAILED} ORDER BY n.id`).all(nowIso(), since) as FailedEmail[]);
   let sent = 0;
   for (const r of rows) if (await deliver(db, mailer, r.id, r.recipient, r.subject, r.body)) sent++;
   return { tried: rows.length, sent };

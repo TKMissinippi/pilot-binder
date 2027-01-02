@@ -5,7 +5,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { guard, idParam, HttpError, contentDisposition, realDate } from './util.js';
 import { bindersFor, currency, progressOf } from '../lib/binder.js';
-import { fliesOf, loadTagGraph, pilotEffectiveTags } from '../lib/tags.js';
+import { effectiveTags, fliesOf, loadTagGraph } from '../lib/tags.js';
+import { overdueBlockers } from '../lib/reading.js';
+import { aboutOf, noticeAccess, WITHHELD } from '../lib/noticeAccess.js';
 import { today, daysBetween } from '../rules/dates.js';
 import { openStorageIssues } from '../lib/reconcile.js';
 import { buildAuditPack } from '../lib/auditpack.js';
@@ -38,6 +40,14 @@ export async function overviewRoutes(app: FastifyInstance) {
   const pilotsFor = (a: Actor) => (db.prepare("SELECT id, name FROM pilots WHERE status = 'active' ORDER BY name").all() as { id: number; name: string }[])
     .filter((p) => ctx.policy.can(a, 'pilot.view', { pilotId: p.id }));
 
+  /** Of these pilots, the ones Crew currency is about: those who fly, not medics, mechanics or other staff. */
+  const flying = (ids: number[]) => {
+    const tg = loadTagGraph(db);
+    const given = new Map<number, number[]>(ids.map((id) => [id, []]));
+    for (const r of db.prepare('SELECT pilot_id, tag_id FROM pilot_tags').all() as { pilot_id: number; tag_id: number }[]) given.get(r.pilot_id)?.push(r.tag_id);
+    return ids.filter((id) => fliesOf(tg, effectiveTags(tg, given.get(id)!)));
+  };
+
   app.get('/dashboard', async (req) => {
     const a = g.allow(req, 'dashboard.view');
     const q = z.object({ days: z.coerce.number().int().min(7).max(400).default(90), on: realDate().optional() }).parse(req.query);
@@ -55,10 +65,14 @@ export async function overviewRoutes(app: FastifyInstance) {
     const mayBook = ctx.policy.can(a, 'calendar.edit');
     // Nobody books a medical, a passport or a licence as training.
     const papers = new Set((db.prepare("SELECT id FROM training_items WHERE rule IN ('medical', 'document')").all() as { id: number }[]).map((i) => i.id));
+    // Asked once per pilot and once per item, for this request only: a list repeats the same few many times over.
+    const once = (ask: (id: number) => boolean) => { const m = new Map<number, boolean>(); return (id: number) => { let y = m.get(id); if (y === undefined) m.set(id, (y = ask(id))); return y; }; };
+    const bookPilot = once((pilotId) => ctx.policy.can(a, 'calendar.edit', { pilotId }));
+    const bookItem = once((itemId) => ctx.policy.can(a, 'calendar.edit', { itemId }));
     const link = (pilotId: number, itemId: number) => {
       const b = bookings.get(bookedKey(pilotId, itemId));
       return { booked: b && seesBooking(a, b, pilotId) ? { id: b.eventId, on: b.startsOn } : null,
-        canBook: mayBook && !papers.has(itemId) && ctx.policy.can(a, 'calendar.edit', { pilotId }) && ctx.policy.can(a, 'calendar.edit', { itemId }) };
+        canBook: mayBook && !papers.has(itemId) && bookItem(itemId) && bookPilot(pilotId) };
     };
     for (const p of pilots) {
       const captainSees = hatFor(a, p.id) === 'training_captain' ? captainItems : null; // their own binder counts in full
@@ -89,8 +103,15 @@ export async function overviewRoutes(app: FastifyInstance) {
     const pendingProfile = ctx.policy.can(a, 'pilot.approveProfile') ? (db.prepare("SELECT COUNT(*) n FROM profile_changes WHERE status = 'pending'").get() as { n: number }).n : 0;
     const admin = a.role === 'admin';
     const backup = admin ? db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get() as { value: string } | undefined : undefined;
+    // Ready to fly today, by Crew currency's own rule (lib/binder.ts currency), from the binders already read above.
+    let ready: { ready: number; of: number } | undefined;
+    if (ctx.policy.can(a, 'currency.view')) {
+      const late = overdueBlockers(db, undefined, on);
+      const crew = flying(pilots.map((p) => p.id));
+      ready = { of: crew.length, ready: crew.filter((id) => !late.get(id)?.length && !binders.get(id)!.some((i) => i.blocks)).length };
+    }
     return {
-      on, counts, upcoming, missing, progress, pendingProfile, pendingForYou,
+      on, ready, counts, upcoming, missing, progress, pendingProfile, pendingForYou,
       storage: admin ? { issues: openStorageIssues(db).length, staged: (db.prepare("SELECT COUNT(*) n FROM documents WHERE state = 'staged'").get() as { n: number }).n } : undefined,
       lastBackup: backup ? JSON.parse(backup.value) : undefined,
       backup: admin ? { ...backupHealth(db, ctx.cfg), offsiteDetail: getJson(db, 'backup.offsite') } : undefined,
@@ -124,9 +145,7 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   app.get('/currency', async (req) => {
     const a = g.allow(req, 'currency.view');
-    // Crew currency is about flying: pilots only, not medics, mechanics or other staff.
-    const tg = loadTagGraph(db);
-    const vis = new Set(pilotsFor(a).map((p) => p.id).filter((id) => fliesOf(tg, pilotEffectiveTags(db, id, tg))));
+    const vis = new Set(flying(pilotsFor(a).map((p) => p.id)));
     const sees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : undefined;
     return currency(db, undefined, sees).filter((c) => vis.has(c.pilotId));
   });
@@ -138,14 +157,24 @@ export async function overviewRoutes(app: FastifyInstance) {
     const rows = db.prepare(`SELECT id, subject, body, created_at, read_at, link, rule_id, dedupe_key FROM notifications
       WHERE id IN (${newest('NULL', 100)} UNION ALL ${newest('NOT NULL', 200)}) ORDER BY id DESC`).all({ me: req.actor.id }) as
       { id: number; subject: string; body: string; created_at: string; read_at: string | null; link: string | null; rule_id: number | null; dedupe_key: string }[];
-    const name = db.prepare('SELECT p.name AS pilot, i.name AS item FROM pilots p, training_items i WHERE p.id = ? AND i.id = ?');
+    // An expiry reminder's key says whose and which item it is about, and the date it runs out (lib/reminders.ts).
+    const about = new Map(rows.flatMap((n) => { const x = aboutOf(n); return x ? [[n.id, x] as const] : []; }));
+    const names = (table: 'pilots' | 'training_items', ids: number[]) => new Map((db.prepare(`SELECT id, name FROM ${table} WHERE id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify([...new Set(ids)])) as { id: number; name: string }[]).map((r) => [r.id, r.name]));
+    const pilots = names('pilots', [...about.values()].map((x) => x.pilotId)), items = names('training_items', [...about.values()].map((x) => x.itemId));
     const own = ownMessages(db);
-    return rows.map(({ rule_id, dedupe_key, ...n }) => {
-      // An expiry reminder's key says whose and which item it is about, and the date it runs out (lib/reminders.ts).
-      const [, pilotId, itemId, mark] = rule_id == null ? [] : dedupe_key.split('|');
-      const names = pilotId && itemId ? name.get(Number(pilotId), Number(itemId)) as { pilot: string; item: string } | undefined : undefined;
-      return { ...n, about: names ? { pilotId: Number(pilotId), itemId: Number(itemId), ...names, expiresOn: /^\d{4}-\d{2}-\d{2}:/.test(mark ?? '') ? mark.slice(0, 10) : null,
-        message: names.pilot && own.has(rule_id!) && n.subject !== names.item ? n.body : null } : null };
+    // What someone may see can have changed since a notice was written (lib/noticeAccess.ts). A reminder that is no longer
+    // theirs is left out; any other stays as a line that says nothing, so the menu's count still matches the page.
+    const may = noticeAccess(db, ctx.policy, req.actor);
+    interface About { pilotId: number; itemId: number; pilot: string; item: string; expiresOn: string | null; message: string | null }
+    return rows.flatMap(({ rule_id, dedupe_key, ...n }): (typeof n & { about: About | null })[] => {
+      const x = about.get(n.id);
+      const pilot = x && pilots.get(x.pilotId), item = x && items.get(x.itemId);
+      const ok = may.notice({ rule_id, dedupe_key, subject: n.subject, body: n.body });
+      if (!x || pilot == null || item == null) return [{ ...n, ...(ok ? {} : { ...WITHHELD, link: null }), about: null }];
+      if (!ok) return [];
+      return [{ ...n, about: { pilotId: x.pilotId, itemId: x.itemId, pilot, item, expiresOn: /^\d{4}-\d{2}-\d{2}:/.test(x.mark) ? x.mark.slice(0, 10) : null,
+        message: pilot && own.has(rule_id!) && n.subject !== item ? n.body : null } }];
     });
   });
   app.post('/notifications/:id/read', async (req) => {

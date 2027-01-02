@@ -18,6 +18,8 @@ interface Dash {
   pendingProfile: number; pendingForYou: number; rotations?: { missing: number; late: number; days: number; rest?: number }; storage?: { issues: number; staged: number }; lastBackup?: { at: string; ok: boolean; verified?: boolean; error?: string };
   backup?: { ok: boolean; problems: { code: string; message: string }[] }; keyCopies?: string | null;
   restore?: RestoreReport | null;
+  /** Ready to fly today, as Crew currency counts it. */
+  ready?: { ready: number; of: number };
 }
 interface RedoItem { at: string; who: string; text: string }
 interface RestoreReport {
@@ -98,7 +100,7 @@ export function Dashboard({ me }: { me: Me }) {
         </div>
         <aside className="dash-side">
           {me.role !== 'auditor' && <ToDo me={me} d={data} />}
-          <ReadyToday />
+          <ReadyToday r={data.ready} />
           <Filling d={data} />
         </aside>
       </div>
@@ -319,15 +321,13 @@ function ToDo({ me, d }: { me: Me; d: Dash }) {
 }
 
 /** How many pilots are ready to fly today, by the same rule as Crew currency. */
-function ReadyToday() {
-  const { data } = useLoad(() => api.get<{ blockers: unknown[] }[]>('/currency'));
-  if (!data?.length) return null;
-  const ready = data.filter((r) => !r.blockers.length).length;
+function ReadyToday({ r }: { r: Dash['ready'] }) {
+  if (!r?.of) return null;
   return (
     <section className="card dash-ready" data-testid="ready-today">
       <h2>Ready to fly today</h2>
-      <p><b>{ready}</b> of {plural(data.length, 'pilot')}</p>
-      <ProgressBar p={{ total: data.length, done: ready, waiting: 0 }} compact label="ready" />
+      <p><b>{r.ready}</b> of {plural(r.of, 'pilot')}</p>
+      <ProgressBar p={{ total: r.of, done: r.ready, waiting: 0 }} compact label="ready" />
       <button className="btn link small" onClick={() => navigate('/currency')}>Crew currency</button>
     </section>
   );
