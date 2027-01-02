@@ -4,6 +4,12 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **Required reading: fewer database lookups, and a signature the server checks for itself (2 January).**
+  - **Lookups:** with 60 pilots and 20 documents, the Required reading page now makes 36 database lookups instead of 990, a document's page 31 instead of 376, and a person's own reading 36 instead of about 580. The number no longer grows with every person and document added. Tests compare the answers with looking people up one at a time, for every kind of access and every document.
+  - **Pages really read:** the server used to take the browser's word for which pages were on the screen and for how long, so someone who knew how could have signed without opening a page. Now a page counts only if PTR sent it to that person, and never for more time than has passed. If PTR restarts while a page is open, the page is fetched again by itself.
+  - **Access ends at once:** someone taken off the tag, role or department a document is for could still open and sign it until the next check, up to ten minutes later. Now it closes straight away.
+  - **Nothing half done:** publishing, reminding and signing each save everything or nothing, so nobody is asked without being told, and no signature is without its line in the audit log. Two people opening the same page at once no longer draw it twice.
+
 - **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
   - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
   - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.

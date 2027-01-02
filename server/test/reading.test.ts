@@ -1,6 +1,6 @@
 // Required reading (lib/reading.ts, routes/reading.ts): publish, read every page, sign, the trail, revisions,
 // overdue counting as not current, and what the database refuses.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { testApp } from './helpers/app.js';
 import { addDays, clearUnusedFiles, loadFile, readingNotices, sync } from '../src/lib/reading.js';
@@ -26,9 +26,18 @@ async function upload(pages: number, name = 'bulletin.pdf') {
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body as { file: string; pages: number };
 }
+/** Opens a page and stays on it this long. The server counts no more time than has passed, so its clock is moved on. */
+let ahead = 0;
+const realNow = Date.now.bind(Date);
+async function read(c: Awaited<ReturnType<T['login']>>, rev: number, page: number, seconds: number) {
+  expect((await c.get(`/api/reading/rev/${rev}/page/${page}`)).status).toBe(200);
+  ahead += seconds * 1000;
+  return c.post(`/api/reading/rev/${rev}/view`, { page, seconds });
+}
 const BASE = { kind: 'sign', dueDays: 14, remindBefore: [7, 2], remindEvery: 3, tellChief: true, notCurrent: true };
 
 beforeAll(async () => {
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead);
   t = await testApp();
   t.addUser('admin@x.ca', 'admin');
   samIds = t.addPilot('Sam Okafor', ['BE20']);
@@ -37,7 +46,7 @@ beforeAll(async () => {
   sam = await t.login('samokafor@x.ca');
   morgan = await t.login('morganlavallee@x.ca');
 });
-afterAll(async () => { await t.close(); });
+afterAll(async () => { vi.restoreAllMocks(); await t.close(); });
 
 describe('required reading', () => {
   let docId: number;
@@ -72,13 +81,13 @@ describe('required reading', () => {
   }, 30_000);
 
   it('refuses a signature until every page has been seen', async () => {
-    await sam.post(`/api/reading/rev/${revId}/view`, { page: 1, seconds: 20 });
-    await sam.post(`/api/reading/rev/${revId}/view`, { page: 2, seconds: 0 }); // flicked past: not seen
+    await read(sam, revId, 1, 20);
+    await read(sam, revId, 2, 0); // flicked past: not seen
     const early = await sam.post(`/api/reading/rev/${revId}/sign`, { signature: SIG });
     expect(early.status).toBe(409);
     expect(early.body.error).toContain('2 pages still to go');
-    await sam.post(`/api/reading/rev/${revId}/view`, { page: 2, seconds: 15 });
-    const v = await sam.post(`/api/reading/rev/${revId}/view`, { page: 3, seconds: 12 });
+    await read(sam, revId, 2, 15);
+    const v = await read(sam, revId, 3, 12);
     expect(v.body.seen).toEqual([1, 2, 3]);
     const ok = await sam.post(`/api/reading/rev/${revId}/sign`, { signature: SIG });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
@@ -244,8 +253,8 @@ describe('document library', () => {
     const r = await admin.post('/api/reading', { ...BASE, kind: 'reference', title: 'Long manual', audience: { kind: 'everyone', tags: [], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
     const rev = (await morgan.get('/api/my/reading')).body.library.find((l: any) => l.docId === r.body.id).revisionId;
     expect((await morgan.get(`/api/reading/rev/${rev}`)).body.lastPage).toBeNull();
-    await morgan.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 3 });
-    await morgan.post(`/api/reading/rev/${rev}/view`, { page: 4, seconds: 3 });
+    await read(morgan, rev, 1, 3);
+    await read(morgan, rev, 4, 3);
     expect((await morgan.get(`/api/reading/rev/${rev}`)).body.lastPage).toBe(4);
     expect((await sam.get(`/api/reading/rev/${rev}`)).body.lastPage).toBeNull(); // each reader has their own place
   });
@@ -256,7 +265,7 @@ describe('document library', () => {
     const r = await admin.post('/api/reading', { ...BASE, title: 'Drafted', audience, revision: { file: f1.file, rev: 'Rev 1', note: null } });
     const first = (await admin.get(`/api/reading/${r.body.id}`)).body.draft;
     expect(first.file).toBe(f1.file);
-    await admin.post(`/api/reading/rev/${first.id}/view`, { page: 1, seconds: 4 });
+    await read(admin, first.id, 1, 4);
     const f2 = await upload(2, 'draft-b.pdf');
     const again = await admin.post(`/api/reading/${r.body.id}/revision`, { file: f2.file, rev: 'Rev 1', note: null });
     expect(again.status, JSON.stringify(again.body)).toBe(200);
@@ -294,10 +303,10 @@ describe('document library', () => {
     const f = await upload(1, 'for-nobody-here.pdf');
     const r = await admin.post('/api/reading', { ...BASE, kind: 'reference', title: 'C208B notes', audience: { kind: 'tags', tags: [t.tagId('C208B')], roles: [] }, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true });
     const rev = (await admin.get(`/api/reading/${r.body.id}`)).body.current.id;
-    await admin.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 3 });
+    await read(admin, rev, 1, 3);
     const row = async () => (await admin.get('/api/reading')).body.docs.find((d: any) => d.id === r.body.id);
     expect(await row()).toMatchObject({ opened: 0, audienceCount: 1 });
-    await morgan.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 3 });
+    await read(morgan, rev, 1, 3);
     expect(await row()).toMatchObject({ opened: 1, audienceCount: 1 });
     expect((await admin.get(`/api/reading/${r.body.id}/export`)).status).toBe(200);
     // Morgan is late on every document asked of them: one person.
@@ -305,5 +314,64 @@ describe('document library', () => {
     const list = (await admin.get('/api/reading')).body;
     expect(list.late.length).toBeGreaterThan(1);
     expect(list.totals.overdue).toBe(new Set(list.late.map((l: any) => l.userId)).size);
+  });
+});
+
+describe('who can open and sign what (security plan, part 8)', () => {
+  const everyone = { kind: 'everyone', tags: [], roles: [] };
+  const publish = async (title: string, pages: number, more: object = {}) => {
+    const f = await upload(pages, `${title}.pdf`);
+    const r = await admin.post('/api/reading', { ...BASE, title, audience: everyone, revision: { file: f.file, rev: 'Rev 1', note: null }, publish: true, ...more });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return { id: r.body.id as number, rev: (await admin.get(`/api/reading/${r.body.id}`)).body.current.id as number };
+  };
+
+  it('counts a page only if it was sent to that person, and never more time than has passed', async () => {
+    const { rev } = await publish('Claimed, not read', 3);
+    const say = (c: typeof sam, page: number, seconds: number) => c.post(`/api/reading/rev/${rev}/view`, { page, seconds });
+    // Never sent: refused, and nothing is logged. Somebody else having opened it does not help.
+    await read(morgan, rev, 1, 5);
+    const claimed = await say(sam, 1, 60);
+    expect(claimed.status).toBe(409);
+    expect((await sam.get(`/api/reading/rev/${rev}`)).body).toMatchObject({ seen: [], seconds: 0 });
+    // All pages fetched at once, then an hour claimed on each: only the time that really passed, once.
+    for (const n of [1, 2, 3]) await sam.get(`/api/reading/rev/${rev}/page/${n}`);
+    ahead += 10_000;
+    for (const n of [1, 2, 3]) expect((await say(sam, n, 3600)).status).toBe(200);
+    const p = (await sam.get(`/api/reading/rev/${rev}`)).body;
+    expect(p.seen).toEqual([1]);
+    expect(p.seconds).toBeGreaterThanOrEqual(10);
+    expect(p.seconds).toBeLessThan(15);
+    const early = await sam.post(`/api/reading/rev/${rev}/sign`, { signature: SIG });
+    expect(early.status).toBe(409);
+    expect(early.body.error).toContain('2 pages still to go (2, 3)');
+    for (const n of [2, 3]) await read(sam, rev, n, 6);
+    expect((await sam.post(`/api/reading/rev/${rev}/sign`, { signature: SIG })).status).toBe(200);
+  });
+
+  it('someone taken off the job can no longer open or sign it, at once', async () => {
+    const jo = t.addPilot('Jo Cardinal', ['C208B']);
+    const c = await t.login(jo.email);
+    const { rev } = await publish('C208B only', 1, { audience: { kind: 'tags', tags: [t.tagId('C208B')], roles: [] } });
+    await read(c, rev, 1, 5);
+    t.db.prepare('DELETE FROM pilot_tags WHERE pilot_id = ?').run(jo.pid);
+    // Nothing has brought the assignments in step yet: it is still open in the database.
+    expect(t.db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND withdrawn_at IS NULL').get(jo.uid, rev)).toBeTruthy();
+    expect((await c.get(`/api/reading/rev/${rev}`)).status).toBe(404);
+    expect((await c.get(`/api/reading/rev/${rev}/page/1`)).status).toBe(404);
+    expect((await c.post(`/api/reading/rev/${rev}/view`, { page: 1, seconds: 1 })).status).toBe(404);
+    expect((await c.post(`/api/reading/rev/${rev}/sign`, { signature: SIG })).status).toBe(409);
+  });
+
+  it('a draft, an old revision and an archived document stay closed to the people they were not given to', async () => {
+    const f = await upload(1, 'closed.pdf');
+    const draft = await admin.post('/api/reading', { ...BASE, title: 'Still a draft', audience: everyone, revision: { file: f.file, rev: 'Rev 1', note: null } });
+    const draftRev = (await admin.get(`/api/reading/${draft.body.id}`)).body.draft.id;
+    const doc = await publish('Revised', 1);
+    const f2 = await upload(1, 'closed2.pdf');
+    await admin.post(`/api/reading/${doc.id}/revision`, { file: f2.file, rev: 'Rev 2', note: null, resign: true, publish: true });
+    const gone = await publish('Put away', 1);
+    await admin.post(`/api/reading/${gone.id}/archive`, { archived: true });
+    for (const rev of [draftRev, doc.rev, gone.rev]) for (const u of [`/api/reading/rev/${rev}`, `/api/reading/rev/${rev}/page/1`]) expect((await morgan.get(u)).status, u).toBe(404);
   });
 });

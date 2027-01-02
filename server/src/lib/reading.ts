@@ -15,9 +15,8 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { today, parse, iso, daysBetween } from '../rules/dates.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
-import { loadTagGraph, pilotEffectiveTags, pilotJobId } from './tags.js';
+import { effectiveTags, loadTagGraph, pilotJobId } from './tags.js';
 import { audienceDepartments, departmentRows, departmentsOf, jobDepartments } from './departments.js';
-import { accessOf } from '../security/access.js';
 import type { Role } from '../security/permissions.js';
 
 export type AudienceKind = 'everyone' | 'roles' | 'tags' | 'departments';
@@ -80,24 +79,38 @@ export function loadFile(db: DB, key: Buffer, sha: string): Buffer {
 interface Person { id: number; name: string; email: string; status: string; pilotId: number | null; roles: Set<Role>; tags: Set<number>; departments: Set<number> }
 
 /** Everyone who could be asked to read something: active, invited or locked accounts (not turned off), auditors left
- *  out. A binder that is archived does not count as a pilot. */
-export function people(db: DB): Person[] {
-  const rows = db.prepare(`SELECT u.id, u.name, u.email, u.status, p.id AS pilot_id, p.status AS pilot_status
-    FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.status <> 'disabled' AND u.erased_at IS NULL ORDER BY u.name`).all() as { id: number; name: string; email: string; status: string; pilot_id: number | null; pilot_status: string | null }[];
+ *  out. A binder that is archived does not count as a pilot. Worked out fresh each time it is called, from a handful
+ *  of lookups however many people there are. `only`: just this person. */
+export function people(db: DB, only?: number): Person[] {
+  const one = only === undefined ? [] : [only];
+  const rows = db.prepare(`SELECT u.id, u.name, u.email, u.status, u.role, p.id AS pilot_id, p.status AS pilot_status
+    FROM users u LEFT JOIN pilots p ON p.user_id = u.id WHERE u.status <> 'disabled' AND u.erased_at IS NULL${one.length ? ' AND u.id = ?' : ''} ORDER BY u.name`).all(...one) as { id: number; name: string; email: string; status: string; role: Role; pilot_id: number | null; pilot_status: string | null }[];
+  if (!rows.length) return [];
+  // The roles of security/access.ts accessOf: users.role and user_roles together (test/readingLookups.test.ts compares).
+  const extra = gather(db.prepare(`SELECT user_id AS k, role AS v FROM user_roles${one.length ? ' WHERE user_id = ?' : ''}`).all(...one) as { k: number; v: Role }[]);
+  const direct = gather(db.prepare(`SELECT pilot_id AS k, tag_id AS v FROM pilot_tags${one.length ? ' WHERE pilot_id IN (SELECT id FROM pilots WHERE user_id = ?)' : ''}`).all(...one) as { k: number; v: number }[]);
   const g = loadTagGraph(db);
   const pilotJob = pilotJobId(g);
   const byJob = jobDepartments(db);
   const out: Person[] = [];
   for (const r of rows) {
-    const roles = new Set<Role>(accessOf(db, r.id).roles);
+    const roles = new Set<Role>([r.role, ...(extra.get(r.id) ?? [])]);
     const pilotId = r.pilot_id != null && r.pilot_status === 'active' ? r.pilot_id : null;
-    const tags = pilotId != null ? pilotEffectiveTags(db, pilotId, g) : new Set<number>();
+    const tags = pilotId != null ? effectiveTags(g, direct.get(pilotId) ?? []) : new Set<number>();
     // A binder alone no longer makes someone a pilot here: a mechanic has one too.
     const flies = pilotId != null && (pilotJob == null || tags.has(pilotJob));
     if (flies) roles.add('pilot'); else roles.delete('pilot');
     if (roles.has('auditor') || (roles.size === 0 && pilotId == null)) continue;
     out.push({ id: r.id, name: r.name, email: r.email, status: r.status, pilotId, roles, tags, departments: departmentsOf(byJob, tags) });
   }
+  return out;
+}
+const personOf = (db: DB, userId: number): Person | undefined => people(db, userId)[0];
+
+/** Rows of (key, value) as key -> its values, in the order read. */
+function gather<V>(rows: { k: number; v: V }[]): Map<number, V[]> {
+  const out = new Map<number, V[]>();
+  for (const r of rows) (out.get(r.k) ?? out.set(r.k, []).get(r.k)!).push(r.v);
   return out;
 }
 
@@ -110,9 +123,10 @@ export function inAudience(p: Person, a: Audience): boolean {
 
 export const currentRevision = (db: DB, docId: number) =>
   db.prepare('SELECT * FROM reading_revisions WHERE doc_id = ? AND published_at IS NOT NULL ORDER BY id DESC LIMIT 1').get(docId) as RevRow | undefined;
+/** currentRevision for every document at once, by document. */
+export const currentRevisions = (db: DB) => new Map((db.prepare('SELECT * FROM reading_revisions WHERE id IN (SELECT MAX(id) FROM reading_revisions WHERE published_at IS NOT NULL GROUP BY doc_id)').all() as RevRow[]).map((r) => [r.doc_id, r]));
 /** The oldest revision a signature still counts for: the newest one published with "sign again", or the first. */
-export function requiredRevisionId(db: DB, docId: number): number | null {
-  const revs = db.prepare('SELECT id, resign FROM reading_revisions WHERE doc_id = ? AND published_at IS NOT NULL ORDER BY id').all(docId) as { id: number; resign: number }[];
+function requiredRevisionId(revs: { id: number; resign: number }[]): number | null {
   if (!revs.length) return null;
   let req = revs[0].id;
   for (const r of revs) if (r.resign) req = r.id;
@@ -121,8 +135,10 @@ export function requiredRevisionId(db: DB, docId: number): number | null {
 
 /** Brings assignments in step with each published document's audience. New people get the current revision, due
  *  due_days from today; people who left the audience have their open assignment withdrawn (and given back if they
- *  return). Returns who was newly asked, per document, so the caller can tell them. */
-export function sync(db: DB, onDate = today()): { docId: number; userIds: number[] }[] {
+ *  return). Returns who was newly asked, per document, so the caller can tell them. All of it is saved, or none. */
+export const sync = (db: DB, onDate = today()): { docId: number; userIds: number[] }[] => db.transaction(() => syncAll(db, onDate)).immediate();
+
+function syncAll(db: DB, onDate: string): { docId: number; userIds: number[] }[] {
   const docs = db.prepare("SELECT * FROM reading_docs WHERE status = 'published' AND kind = 'sign'").all() as DocRow[];
   const at = nowIso();
   const out: { docId: number; userIds: number[] }[] = [];
@@ -130,14 +146,19 @@ export function sync(db: DB, onDate = today()): { docId: number; userIds: number
   // Archived documents: nothing is asked any more.
   db.prepare(`UPDATE reading_assignments SET withdrawn_at = ? WHERE signed_at IS NULL AND withdrawn_at IS NULL
     AND doc_id IN (SELECT id FROM reading_docs WHERE status <> 'published' OR kind <> 'sign')`).run(at);
+  if (!docs.length) return out;
+  const revsOf = gather((db.prepare('SELECT id, doc_id, resign FROM reading_revisions WHERE published_at IS NOT NULL ORDER BY id').all() as { id: number; doc_id: number; resign: number }[]).map((r) => ({ k: r.doc_id, v: r })));
+  type Asked = Pick<AssignmentRow, 'id' | 'doc_id' | 'user_id' | 'revision_id' | 'due_on' | 'signed_at' | 'withdrawn_at'>;
+  const askedOf = gather((db.prepare(`SELECT id, doc_id, user_id, revision_id, due_on, signed_at, withdrawn_at FROM reading_assignments
+    WHERE doc_id IN (SELECT id FROM reading_docs WHERE status = 'published' AND kind = 'sign') ORDER BY id`).all() as Asked[]).map((a) => ({ k: a.doc_id, v: a })));
   for (const d of docs) {
-    const cur = currentRevision(db, d.id);
-    const req = requiredRevisionId(db, d.id);
+    const revs = revsOf.get(d.id) ?? [];
+    const cur = revs.at(-1);
+    const req = requiredRevisionId(revs);
     if (!cur || req == null) continue;
     const aud = parseAudience(d.audience);
-    const mine = db.prepare('SELECT * FROM reading_assignments WHERE doc_id = ?').all(d.id) as AssignmentRow[];
-    const byUser = new Map<number, AssignmentRow[]>();
-    for (const a of mine) (byUser.get(a.user_id) ?? byUser.set(a.user_id, []).get(a.user_id)!).push(a);
+    const mine = askedOf.get(d.id) ?? [];
+    const byUser = gather(mine.map((a) => ({ k: a.user_id, v: a })));
     const newly: number[] = [];
     const wanted = new Set(everyone.filter((p) => inAudience(p, aud)).map((p) => p.id));
     for (const uid of wanted) {
@@ -172,6 +193,45 @@ export function progressOf(db: DB, userId: number, revisionId: number) {
   return { seen, seconds: rows.reduce((t, r) => t + (r.s ?? 0), 0), firstOpened: rows.length ? rows.map((r) => r.first).sort()[0] : null, lastAt: rows.length ? rows.map((r) => r.last).sort().at(-1)! : null };
 }
 
+export interface Read { pages: number; seconds: number; firstOpened: string | null }
+const UNREAD: Read = { pages: 0, seconds: 0, firstOpened: null };
+/** progressOf for many people and revisions in one lookup: how many pages were seen, the time, and when it was first
+ *  opened. For the assignments picked by `where` (a condition on reading_assignments). */
+export function progressWhere(db: DB, where: string, ...params: unknown[]): (userId: number, revisionId: number) => Read {
+  const rows = db.prepare(`SELECT user_id, revision_id, SUM(s >= 1) AS pages, SUM(s) AS seconds, MIN(first) AS first FROM (
+      SELECT v.user_id, v.revision_id, v.page, SUM(v.seconds) AS s, MIN(v.at) AS first
+      FROM (SELECT DISTINCT user_id, revision_id FROM reading_assignments WHERE ${where}) a
+      CROSS JOIN reading_views v ON v.user_id = a.user_id AND v.revision_id = a.revision_id GROUP BY v.user_id, v.revision_id, v.page
+    ) GROUP BY user_id, revision_id`).all(...params) as { user_id: number; revision_id: number; pages: number; seconds: number; first: string }[];
+  const m = new Map(rows.map((r) => [`${r.user_id}:${r.revision_id}`, { pages: r.pages, seconds: r.seconds, firstOpened: r.first }]));
+  return (u, r) => m.get(`${u}:${r}`) ?? UNREAD;
+}
+
+/** The pages really sent to each person, and when. The reader says how long a page was on screen, and that is what a
+ *  signature rests on, so it is checked here: a page this person was never sent can't be counted, and nobody gets more
+ *  reading time than has passed since the page was sent or since the last time counted for them (one page is read at a
+ *  time). Kept in memory only: after a restart the reader is asked to fetch the page again, and does by itself. */
+export class PagesSent {
+  private sent_ = new Map<string, number>();
+  private counted = new Map<number, number>();
+  constructor(private max = 20_000) {}
+  sent(userId: number, revisionId: number, page: number) {
+    const k = `${userId}:${revisionId}:${page}`;
+    const at = this.sent_.get(k) ?? Date.now(); // fetched ahead, then shown: the first time counts
+    this.sent_.delete(k); this.sent_.set(k, at);
+    if (this.sent_.size > this.max) this.sent_.delete(this.sent_.keys().next().value!);
+  }
+  /** The seconds to record for a page said to have been on screen this long, or null if it was never sent. */
+  seconds(userId: number, revisionId: number, page: number, said: number): number | null {
+    const at = this.sent_.get(`${userId}:${revisionId}:${page}`);
+    if (at === undefined) return null;
+    const now = Date.now();
+    const since = Math.max(at, this.counted.get(userId) ?? 0);
+    this.counted.set(userId, now);
+    return Math.max(0, Math.min(said, Math.round((now - since) / 1000)));
+  }
+}
+
 export type PersonState = 'signed' | 'reading' | 'not_opened' | 'overdue' | 'withdrawn';
 export function stateOf(a: Pick<AssignmentRow, 'signed_at' | 'withdrawn_at' | 'due_on'>, opened: boolean, onDate = today()): PersonState {
   if (a.signed_at) return 'signed';
@@ -201,7 +261,8 @@ export const withReading = <S extends string>(overall: S, late: unknown[] | unde
 
 /** The documents this person must read and sign, their Library of reference manuals, and what they signed. */
 export function myReading(db: DB, userId: number, onDate = today()) {
-  const me = people(db).find((p) => p.id === userId);
+  const me = personOf(db, userId);
+  const current = currentRevisions(db);
   // The departments each document is for, by name, to label and filter the lists. None: it is for everyone, or for
   // roles or tags outside any department.
   const byJob = jobDepartments(db);
@@ -210,13 +271,14 @@ export function myReading(db: DB, userId: number, onDate = today()) {
   const open = db.prepare(`SELECT a.*, d.title, d.category, r.rev, r.note, r.pages, r.published_at FROM reading_assignments a
     JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id
     WHERE a.user_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL AND d.status = 'published' ORDER BY a.due_on, d.title`).all(userId) as (AssignmentRow & { title: string; category: string | null; rev: string; note: string | null; pages: number; published_at: string })[];
+  const read = progressWhere(db, 'user_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL', userId);
   const toSign = open.map((a) => {
-    const p = progressOf(db, userId, a.revision_id);
-    return { docId: a.doc_id, revisionId: a.revision_id, title: a.title, category: a.category, rev: a.rev, note: a.note, pages: a.pages, dueOn: a.due_on, daysLeft: daysBetween(onDate, a.due_on), overdue: a.due_on < onDate, seen: p.seen.length };
+    const p = read(userId, a.revision_id);
+    return { docId: a.doc_id, revisionId: a.revision_id, title: a.title, category: a.category, rev: a.rev, note: a.note, pages: a.pages, dueOn: a.due_on, daysLeft: daysBetween(onDate, a.due_on), overdue: a.due_on < onDate, seen: p.pages };
   });
   const library = me ? (db.prepare("SELECT * FROM reading_docs WHERE status = 'published' AND kind = 'reference' ORDER BY title").all() as DocRow[])
     .filter((d) => inAudience(me, parseAudience(d.audience)))
-    .map((d) => { const r = currentRevision(db, d.id)!; return r ? { docId: d.id, revisionId: r.id, title: d.title, rev: r.rev, pages: r.pages, publishedAt: r.published_at, category: d.category, departments: deptsFor(d.audience) } : null; })
+    .map((d) => { const r = current.get(d.id); return r ? { docId: d.id, revisionId: r.id, title: d.title, rev: r.rev, pages: r.pages, publishedAt: r.published_at, category: d.category, departments: deptsFor(d.audience) } : null; })
     .filter((x): x is NonNullable<typeof x> => !!x) : [];
   const signed = (db.prepare(`SELECT a.doc_id, a.revision_id, a.signed_at, d.title, d.category, d.status, r.rev, r.pages FROM reading_assignments a
     JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id
@@ -225,13 +287,14 @@ export function myReading(db: DB, userId: number, onDate = today()) {
   // The memo board: every memo meant for this person (or once asked of them), current while published and past once
   // archived, newest first. Past memos stay readable here, unlike archived manuals, which are replaced, not history.
   const asked = new Set((db.prepare('SELECT DISTINCT doc_id FROM reading_assignments WHERE user_id = ?').all(userId) as { doc_id: number }[]).map((r) => r.doc_id));
+  const signedDocs = new Set(signed.map((x) => x.docId));
   const memos = (db.prepare("SELECT * FROM reading_docs WHERE category = 'Memo' AND status IN ('published','archived')").all() as DocRow[])
     .filter((d) => asked.has(d.id) || (me && inAudience(me, parseAudience(d.audience))))
     .map((d) => {
-      const r = currentRevision(db, d.id);
+      const r = current.get(d.id);
       if (!r) return null;
       const state: 'sign' | 'signed' | 'read' = toSign.some((x) => x.docId === d.id) && d.status === 'published' ? 'sign'
-        : db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND doc_id = ? AND signed_at IS NOT NULL').get(userId, d.id) ? 'signed' : 'read';
+        : signedDocs.has(d.id) ? 'signed' : 'read';
       // A memo for signing that this person was never asked to sign (they joined after it was archived) is read only.
       return { docId: d.id, revisionId: r.id, title: d.title, rev: r.rev, pages: r.pages, publishedAt: r.published_at, current: d.status === 'published', state, departments: deptsFor(d.audience) };
     })
@@ -244,7 +307,7 @@ export function myReading(db: DB, userId: number, onDate = today()) {
 export function onMemoBoard(db: DB, userId: number, doc: { id: number; category: string | null; status: string; audience: string }): boolean {
   if (doc.category !== 'Memo' || (doc.status !== 'published' && doc.status !== 'archived')) return false;
   if (db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND doc_id = ? LIMIT 1').get(userId, doc.id)) return true;
-  const me = people(db).find((p) => p.id === userId);
+  const me = personOf(db, userId);
   return !!me && inAudience(me, parseAudience(doc.audience));
 }
 
@@ -254,7 +317,9 @@ export function accessTo(db: DB, userId: number, revisionId: number, staff: bool
   const r = db.prepare('SELECT r.*, d.status, d.kind, d.audience, d.category FROM reading_revisions r JOIN reading_docs d ON d.id = r.doc_id WHERE r.id = ?').get(revisionId) as (RevRow & { status: string; kind: string; audience: string; category: string | null }) | undefined;
   if (!r) return null;
   const open = db.prepare('SELECT id FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(userId, revisionId);
-  if (open && r.status === 'published') return 'sign';
+  // Asked of them, and still for them: someone just taken off its tag, role or department can't open it, even before
+  // sync() has withdrawn it.
+  if (open && r.status === 'published' && r.kind === 'sign') { const me = personOf(db, userId); if (me && inAudience(me, parseAudience(r.audience))) return 'sign'; }
   if (staff) return 'read';
   // The memo board: a past (archived) memo's last revision stays readable by the people it was for.
   if (r.status === 'archived' && r.published_at && currentRevision(db, r.doc_id)?.id === revisionId
@@ -262,7 +327,7 @@ export function accessTo(db: DB, userId: number, revisionId: number, staff: bool
   if (r.status !== 'published' || !r.published_at) return null;
   const cur = currentRevision(db, r.doc_id);
   if (cur?.id !== revisionId) return null; // only the current revision is shown
-  if (r.kind === 'reference') { const me = people(db).find((p) => p.id === userId); return me && inAudience(me, parseAudience(r.audience)) ? 'read' : null; }
+  if (r.kind === 'reference') { const me = personOf(db, userId); return me && inAudience(me, parseAudience(r.audience)) ? 'read' : null; }
   // A signed document stays readable while it is published.
   return db.prepare('SELECT 1 FROM reading_assignments WHERE user_id = ? AND doc_id = ? AND signed_at IS NOT NULL').get(userId, r.doc_id) ? 'read' : null;
 }
@@ -310,7 +375,10 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-
 /** In-app notices (and emails, sent by the approval notices' flush) for people newly asked to read something,
  *  reminders before the due date and after it is missed, and the chief pilot told when someone goes overdue. Runs
  *  once a day from the scheduler and straight after publishing (newly asked only). */
-export function readingNotices(db: DB, o: { onDate?: string; publicUrl?: string; newly?: { docId: number; userIds: number[] }[]; remind?: boolean } = {}) {
+interface NoticeOptions { onDate?: string; publicUrl?: string; newly?: { docId: number; userIds: number[] }[]; remind?: boolean }
+export const readingNotices = (db: DB, o: NoticeOptions = {}): { sent: number } => db.transaction(() => sendNotices(db, o)).immediate();
+
+function sendNotices(db: DB, o: NoticeOptions) {
   const onDate = o.onDate ?? today();
   const base = o.publicUrl?.replace(/\/$/, '');
   const ins = db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status, link) VALUES (?,?,?,?,?,?,?,?,?)`);
@@ -326,7 +394,8 @@ export function readingNotices(db: DB, o: { onDate?: string; publicUrl?: string;
   for (const n of o.newly ?? []) {
     const a = db.prepare(`SELECT a.id, a.user_id, a.due_on, d.title, r.rev FROM reading_assignments a JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id
       WHERE a.doc_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL`).all(n.docId) as { id: number; user_id: number; due_on: string; title: string; rev: string }[];
-    for (const x of a.filter((y) => n.userIds.includes(y.user_id))) {
+    const asked = new Set(n.userIds);
+    for (const x of a.filter((y) => asked.has(y.user_id))) {
       const u = userQ.get(x.user_id) as any;
       if (u) tell(u, `reading:new:${x.id}:${x.due_on}`, `To read and sign: ${x.title}`, `Please read ${x.title} (${x.rev}) and sign that you have read it by ${fmtDay(x.due_on)}.\nOpen it from Required reading in the app.`);
     }
