@@ -4,6 +4,20 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **New Year fixes (2 January).**
+  - **Fixed: trips with no year written.** A flight itinerary read in January that said only "18 Dec" was filed under next December. It now goes to the December just past. A January trip read in December still goes to the new year.
+  - **Package update:** glob, which the web server and the spreadsheet download use to find files, moved to the version that fixes four newly published security notices. There are again no known security problems in any package.
+  - Three automatic tests depended on the date they were run. Two began failing on 1 January and one would have in February. They now pass on any day.
+
+- **PTR opens faster, and an open page nobody is at now signs out for certain (30 December).**
+  - **Each screen loads when you open it**, not all of them when PTR starts. On a slow connection something shows on the screen after about 1 second instead of 2, and the Dashboard is ready after about 2 seconds instead of 3. Nothing looks different.
+  - **The numbers in the menu come in one request** instead of six or seven every time you change screens. Each number still has its own permission check, and a test compares every number with its page for every kind of access. All of them now refresh each minute, not just Notifications.
+  - **A page left open while PTR is updated:** a screen that can no longer open says so and offers *Reload PTR*. It never reloads by itself, and a check form half filled in is kept.
+  - **Fixed: idle sign-out on the server.** The menu's check every minute counted as someone using PTR, so while a page was in view only the browser signed people out, never the server. Checks the page makes by itself no longer count. Typing, tapping and scrolling do, so nobody is signed out in the middle of a long form.
+  - **Fixed: the first-time tour** goes to the Dashboard first, but could leave another page showing behind it. The Dashboard now always shows.
+  - **Spreadsheet downloads:** the shared guard that stops a typed name running as a formula in Excel is in place. The report and *Who can do what* downloads switch to it in their own updates.
+  - Behind the scenes: the server's 1,000-line admin file is now eleven files, one per topic. No rule in them changed.
+
 - **Package updates (30 December).** Thirteen of the building blocks PTR is made with moved to their latest small releases, among them the web server and the password hashing. Nothing looks or works differently, and there are no known security problems in them.
 - **Flight operations only, and a Flight Ops Staff job (Taiyo, 18 December).** For now PTR tracks flight operations: pilots (with their aircraft), ramp attendants, flight followers and the new **Flight Ops Staff** job, all in the Flight Operations department.
   - **Gone:** the Medic, Mechanic, CSR, Training Records, Technical Records, Stores, HR, Finance, Safety, Quality Assurance and Management jobs, and the Medical, Maintenance and Administration departments. On a running system each is only removed where nothing uses it (nobody holds it, nothing is aimed at it); anything in use stays for an admin to sort out. Admin tools > Departments can still add a department or job later.

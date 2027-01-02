@@ -78,8 +78,24 @@ describe('the app\'s files, compressed', () => {
 
     it(`${prefix || '/'}: the compressed copy has no address of its own`, async () => {
       const r = await get(`${prefix}/assets/index-abc123.js.br`);
-      expect(String(r.headers['content-type'])).toMatch(/text\/html/); // the app's page, like any unknown address
-      expect(r.body).toBe(PAGE);
+      expect(r.statusCode).toBe(404);
+    });
+
+    it(`${prefix || '/'}: a built file is kept by the browser for good; the page itself is always checked`, async () => {
+      for (const enc of [undefined, 'br']) {
+        const r = await get(`${prefix}/assets/index-abc123.js`, enc);
+        expect(r.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+      }
+      for (const url of [`${prefix}/`, `${prefix}/some/screen`, `${prefix}/logo.png`]) expect(String((await get(url)).headers['cache-control'])).not.toMatch(/immutable/);
+    });
+
+    // A page left open during an update asks for a screen's old file. It must be told the file is gone, not given the
+    // app's page: that is how it knows to ask the person to reload (web/src/screen.tsx).
+    it(`${prefix || '/'}: a built file from an older version is "not found", never the page, and is not remembered`, async () => {
+      const r = await get(`${prefix}/assets/Library-old00000.js`);
+      expect(r.statusCode).toBe(404);
+      expect(String(r.headers['content-type'])).not.toMatch(/text\/html/);
+      expect(r.headers['cache-control']).toBe('no-store');
     });
   }
 

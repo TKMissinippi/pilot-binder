@@ -12,7 +12,7 @@ export type Role = 'admin' | 'chief_pilot' | 'training_captain' | 'pilot' | 'aud
  *  aircraft they are a training captain on. Anyone with a binder holds 'pilot' for that binder. */
 export interface Actor { id: number; role: Role; roles: Role[]; fleets: string[]; pilotId: number | null; name: string; }
 
-/** Highest first. An auditor is never combined with anything else (routes/admin.ts refuses it). */
+/** Highest first. An auditor is never combined with anything else (routes/admin/users.ts refuses it). */
 export const ROLE_RANK: Role[] = ['admin', 'chief_pilot', 'auditor', 'training_captain', 'pilot'];
 export const primaryRole = (roles: Role[]): Role => ROLE_RANK.find((r) => roles.includes(r)) ?? 'pilot';
 
