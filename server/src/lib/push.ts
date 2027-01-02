@@ -10,6 +10,9 @@ import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptText, decryptText } from '../security/crypto.js';
 import { audit } from '../security/audit.js';
+import { makePolicy } from '../security/permissions.js';
+import { actorFor } from '../security/access.js';
+import { noticeAccess } from './noticeAccess.js';
 
 // Tables: push_subscriptions and push_sent, created by migration 3 in db/schema.ts.
 
@@ -24,6 +27,7 @@ export const webPushSender: PushSender = (sub, payload, vapid) =>
 
 export function makePush(db: DB, key: Buffer, publicUrl: string, sender: PushSender = webPushSender) {
   let send = sender;
+  const policy = makePolicy(db);
 
   function keys(): { publicKey: string; privateKey: string } {
     const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(KEY_SETTING) as { value: string } | undefined;
@@ -74,15 +78,22 @@ export function makePush(db: DB, key: Buffer, publicUrl: string, sender: PushSen
   /** Delivers every recent in-app notification not pushed yet. Safe to run repeatedly and from one process. */
   async function sweep(): Promise<{ notifications: number; phones: number }> {
     const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
-    const rows = db.prepare(`SELECT n.id, n.user_id, n.subject, n.body, n.link FROM notifications n JOIN users u ON u.id = n.user_id AND u.status = 'active'
-      WHERE n.channel = 'app' AND n.user_id IS NOT NULL AND n.read_at IS NULL AND n.created_at >= ?
+    // Starts after the newest notice that is already too old, so it reads two days of them and not the whole table.
+    const old = (db.prepare('SELECT id FROM notifications WHERE created_at < ? ORDER BY id DESC LIMIT 1').get(since) as { id: number } | undefined)?.id ?? 0;
+    const rows = db.prepare(`SELECT n.id, n.user_id, n.subject, n.body, n.link, n.rule_id, n.dedupe_key FROM notifications n JOIN users u ON u.id = n.user_id AND u.status = 'active'
+      WHERE n.id > ? AND n.channel = 'app' AND n.user_id IS NOT NULL AND n.read_at IS NULL AND n.created_at >= ?
         AND NOT EXISTS (SELECT 1 FROM push_sent p WHERE p.notification_id = n.id)
         AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = n.user_id)
-      ORDER BY n.id LIMIT 500`).all(since) as { id: number; user_id: number; subject: string; body: string; link: string | null }[];
+      ORDER BY n.id LIMIT 500`).all(old, since) as { id: number; user_id: number; subject: string; body: string; link: string | null; rule_id: number | null; dedupe_key: string }[];
+    // Checked against what each person may see now: they may have turned phone notifications on, or lost access, since.
+    const access = new Map<number, ReturnType<typeof noticeAccess>>();
+    for (const n of rows) if (!access.has(n.user_id)) access.set(n.user_id, noticeAccess(db, policy, actorFor(db, n.user_id)));
+    const mayRead = new Map(rows.map((n) => [n.id, access.get(n.user_id)!.notice(n)]));
     let phones = 0;
     for (const n of rows) {
       // Mark first, so a crash mid-send never causes a repeat.
       db.prepare('INSERT OR IGNORE INTO push_sent (notification_id, sent_at, delivered) VALUES (?,?,0)').run(n.id, nowIso());
+      if (!mayRead.get(n.id)) continue;
       // A notice with a link (an approval result, the queue) opens that page; reminders open the pilot app's list.
       const got = await sendTo(n.user_id, { title: n.subject, body: n.body, tag: `n${n.id}`, url: n.link ?? undefined });
       db.prepare('UPDATE push_sent SET delivered = ? WHERE notification_id = ?').run(got, n.id);

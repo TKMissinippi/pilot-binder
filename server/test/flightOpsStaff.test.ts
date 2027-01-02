@@ -41,7 +41,7 @@ it('Flight Ops Staff need the 16 items of the licence report, and nothing a pilo
 it('an upgrade removes the unused jobs and departments, keeps one in use, and sets what Flight Ops Staff need', () => {
   const db = new Database(':memory:') as unknown as DB; // a binder just before migration 42
   db.pragma('foreign_keys = ON');
-  for (const m of MIGRATIONS.slice(0, -1)) db.exec(m);
+  for (const m of MIGRATIONS.slice(0, 41)) db.exec(m);
   for (const s of SECTIONS) db.prepare('INSERT OR IGNORE INTO sections (num, name) VALUES (?, ?)').run(s.num, s.name);
   const sec = (db.prepare("SELECT id FROM sections WHERE num = '02'").get() as { id: number }).id;
   db.prepare("INSERT INTO training_items (name, section_id, rule, months) VALUES ('WHMIS CCOHS', ?, 'recurrent', 24)").run(sec);
@@ -50,7 +50,7 @@ it('an upgrade removes the unused jobs and departments, keeps one in use, and se
   const p = Number(db.prepare("INSERT INTO pilots (user_id, name, folder) VALUES (?, 'M', 'M')").run(u).lastInsertRowid);
   db.prepare("INSERT INTO pilot_tags SELECT ?, id FROM tags WHERE name = 'Mechanic'").run(p);
 
-  db.exec(MIGRATIONS[MIGRATIONS.length - 1]);
+  db.exec(MIGRATIONS[41]);
   expect(jobs(db)).toEqual(['Flight Follower', 'Flight Ops Staff', 'Mechanic', 'Pilot', 'Ramp Attendant']);
   expect((db.prepare('SELECT name FROM departments ORDER BY sort').all() as { name: string }[]).map((r) => r.name)).toEqual(['Flight Operations', 'Maintenance']);
 
