@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { testApp } from './helpers/app.js';
+import { demoCode } from './helpers/beta.js';
 import { prepareBeta } from '../src/demo/beta.js';
 import { samplePdf } from '../src/demo/sampleDocs.js';
 import { readText, saveText } from '../src/lib/doctext.js';
@@ -46,6 +47,8 @@ describe('demo sample documents', () => {
     let r = await app.inject({ method: 'POST', url: '/beta/access', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'code=beta-test-code&next=%2F' });
     const gc = r.cookies.find((x) => x.name.endsWith('pb_beta'))!;
     r = await app.inject({ method: 'POST', url: '/api/auth/signin', headers: { cookie: `${gc.name}=${gc.value}`, 'x-pb-request': '1' }, payload: { email: 'chief@demo.local', password: DEMO_PASSWORD } });
+    const half = r.cookies.find((x) => x.name.endsWith('pb_session'))!, gate = `${gc.name}=${gc.value}`;
+    r = await app.inject({ method: 'POST', url: '/api/auth/code', headers: { cookie: `${gate}; ${half.name}=${half.value}`, 'x-pb-request': '1' }, payload: { code: await demoCode(app, gate, 'chief@demo.local') } });
     const sc = r.cookies.find((x) => x.name.endsWith('pb_session'))!;
     const q = (await app.inject({ method: 'GET', url: '/api/approvals', headers: { cookie: `${gc.name}=${gc.value}; ${sc.name}=${sc.value}` } })).json() as any[];
     const row = q.find((r) => r.id === pass.id);

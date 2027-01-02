@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import Database from 'better-sqlite3';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { openDb, openMemoryDb } from '../src/db/db.js';
 import { seedDefaults } from '../src/bootstrap.js';
 import { audit, verifyAuditChain, useAuditKey, auditHead } from '../src/security/audit.js';
@@ -85,7 +85,7 @@ describe('audit log compared with the last backup', () => {
   async function setup() {
     const dir = tmp(); const data = path.join(dir, 'data'); const backups = path.join(dir, 'backups');
     const key = crypto.randomBytes(32);
-    const db = useAuditKey(openDb(data), key); seedDefaults(db);
+    const db = useAuditKey(openDb(data, key), key); seedDefaults(db);
     for (let i = 0; i < 4; i++) audit(db, { actorLabel: 'admin', action: 'record.approved', entityId: i });
     const b = await createBackup(db, { dataDir: data, backupDir: backups, key, storage: 'local', keepDays: 35 });
     const places = { backupDir: backups, dataDir: data, key };
@@ -130,7 +130,7 @@ describe('audit log compared with the last backup', () => {
     await createBackup(s.db, { dataDir: s.data, backupDir: s.backups, key: s.key, storage: 'local', keepDays: 35 });
     s.db.close();
     restoreBackup({ backupDir: s.backups, dataDir: s.data, key: s.key, stamp: s.stamp });
-    const db2 = useAuditKey(openDb(s.data), s.key);
+    const db2 = useAuditKey(openDb(s.data, s.key), s.key);
     const r = auditIntegrity(db2, s.places);
     expect(r.ok, r.reason).toBe(true);
     expect(r.backup?.stamp).toBe(s.stamp);
@@ -188,8 +188,8 @@ describe('two processes writing at once', () => {
   it('waits for the other writer instead of failing, and keeps one chain', () => {
     const dir = tmp();
     const key = crypto.randomBytes(32);
-    const a = useAuditKey(openDb(dir), key);
-    const b = useAuditKey(openDb(dir), key); // a second connection, as a command-line tool would open
+    const a = useAuditKey(openDb(dir, key), key);
+    const b = useAuditKey(openDb(dir, key), key); // a second connection, as a command-line tool would open
     audit(a, { actorLabel: 'service', action: 'one' });
     expect(b.pragma('busy_timeout', { simple: true })).toBe(5000);
     // b holds the write lock for a moment; a's entry waits for it, then chains onto b's.

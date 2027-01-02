@@ -1,10 +1,9 @@
 // Backups: make one with the command the nightly job uses, verify it with a trial restore, then restore it
 // into an empty folder and check the data and documents came back.
 import { execFileSync } from 'node:child_process';
-import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, ADMIN, STATE, serverEnv, signIn, tinyPdf } from '../lib';
+import { test, expect, ADMIN, STATE, openServerDb, serverEnv, signIn, tinyPdf } from '../lib';
 
 const dist = path.resolve(STATE, '..', '..', 'server', 'dist', 'scripts');
 const run = (script: string, args: string[], env: Record<string, string>) =>
@@ -36,8 +35,8 @@ test('backup, verify, restore into a fresh folder', async () => {
   fs.mkdirSync(target, { recursive: true });
   const restored = run('restore.js', ['--stamp', stamp, '--yes'], { ...env, PB_DATA_DIR: target });
   expect(restored).toMatch(/Restored/);
-  const live = new Database(path.join(env.PB_DATA_DIR, 'binder.db'), { readonly: true });
-  const copy = new Database(path.join(target, 'binder.db'), { readonly: true });
+  const live = openServerDb({ readonly: true });
+  const copy = openServerDb({ dir: target, readonly: true });
   try {
     for (const t of ['pilots', 'users', 'training_items', 'documents'])
       expect((copy.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as any).n, t).toBeGreaterThan(0);

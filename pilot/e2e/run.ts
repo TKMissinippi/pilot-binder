@@ -38,7 +38,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-e2e-'));
 const port = 18000 + Math.floor(Math.random() * 1000);
 const base = `http://127.0.0.1:${port}`;
 const cfg = loadConfig({ dataDir: dir, backupDir: path.join(dir, 'backups'), masterKey: crypto.randomBytes(32), publicUrl: base, storage: { kind: 'local' }, authModes: ['local'], entra: undefined, devInsecureCookies: true, port, host: '127.0.0.1' });
-const db = openDb(dir);
+const db = openDb(dir, cfg.masterKey);
 const ctx = makeContext(cfg, { db, mailer: memoryMailer(), store: new LocalStore(dir) });
 const demo = await seedDemo(db, cfg.masterKey);
 // The demo people have used PTR before: the first-time tour plays only where a check makes someone new (newToPtr).

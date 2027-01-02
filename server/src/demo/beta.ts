@@ -4,9 +4,10 @@
 //   - Banner: every page says "BETA – demo data", with links to the demo sign-ins and the reset.
 //   - Demo data: seeded on first start (made-up pilots, sample scanned certificates marked SAMPLE, see sampleDocs.ts), and reset on
 //     demand by an admin at /beta/reset, which wipes everything and seeds it again.
-// config.ts refuses PB_BETA with production, SharePoint, Microsoft sign-in or real email, so a beta can never
-// reach real records or accounts. Opt-in exceptions: PB_BETA_ALLOW_M365 (a Microsoft 365 test setup) and
-// PB_BETA_ALLOW_EMAIL (real invite emails for people onboarded with a real address; demo addresses stay in the outbox).
+//   - Two-step sign-in is on for every account, as on the real server. The demo accounts are shared, so their codes
+//     are on /beta/help, past the access code.
+// config.ts takes out every setting for Microsoft sign-in, SharePoint, real email and AeroStudies and refuses production,
+// so a beta can never reach real records or accounts. There is no switch that allows one (IT security review, Dec 2026).
 import crypto from 'node:crypto';
 import { BETA_BANNER_CSS, BETA_PAGE_CSS } from '../lib/inlineCss.js';
 import { seedStaff } from '../lib/departments.js';
@@ -20,6 +21,9 @@ import { addSampleDocuments } from './sampleDocs.js';
 import { addSampleReading } from './sampleReading.js';
 import { addSampleCalendar } from './sampleCalendar.js';
 import { getSession, actorFor } from '../security/auth.js';
+import { base32Encode, totpAt } from '../security/totp.js';
+import { decryptText, encryptText } from '../security/crypto.js';
+import { updateSettings } from '../lib/settings.js';
 import { audit } from '../security/audit.js';
 import { localNow } from '../jobs/scheduler.js';
 
@@ -42,21 +46,43 @@ const OPEN = ['/healthz', '/beta/access', '/missinippi-logo.png', '/robots.txt',
 /** Seeds the demo on a fresh disk. Returns false when there is already data (a restart keeps it). */
 export async function prepareBeta(ctx: AppContext) {
   const n = (ctx.db.prepare('SELECT COUNT(*) AS n FROM pilots').get() as { n: number }).n;
-  if (n) { m365Admin(ctx); return false; }
-  await seed(ctx);
-  return true;
+  if (!n) await seed(ctx);
+  else twoStep(ctx);
+  forgetAeroStudies(ctx);
+  return !n;
 }
 
-/** With PB_BETA_ALLOW_M365: the Microsoft account that is the beta's admin, added on the first start and after a
- *  reset. It has no password; it signs in with Microsoft only (matched by email on first sign-in).
- *  Only added when missing: an account that is already there keeps the access an admin gave it on Users and access.
- *  (This used to make it admin again on every restart, so taking admin away lasted only until the next deploy.) */
-function m365Admin(ctx: AppContext) {
-  const m = ctx.cfg.beta?.m365;
-  if (!m) return;
-  if (ctx.db.prepare('SELECT 1 FROM users WHERE email = ?').get(m.admin)) return;
-  ctx.db.prepare("INSERT INTO users (email, name, role, status) VALUES (?, 'Microsoft test admin', 'admin', 'active')").run(m.admin);
-  audit(ctx.db, { actorLabel: 'system', action: 'beta.m365_admin', detail: { email: m.admin } });
+/** The seeded demo accounts, whose passwords and codes are on the help page. */
+const DEMO_ACCOUNT = /^(admin|chief|tc\.be20|auditor|pilot\d+)@demo\.local$/;
+
+/** Two-step sign-in on, and an authenticator for each demo account that has none. An account's secret is made from the
+ *  master key, so someone who added it to their own authenticator app keeps it through a reset. */
+function twoStep(ctx: AppContext) {
+  const { db, key } = ctx;
+  updateSettings(db, { twoStepStaff: true, twoStepPilots: true });
+  for (const u of db.prepare("SELECT id, email FROM users WHERE totp_enabled = 0 AND email LIKE '%@demo.local'").all() as { id: number; email: string }[]) {
+    if (!DEMO_ACCOUNT.test(u.email)) continue;
+    const secret = base32Encode(crypto.createHmac('sha256', key).update(`beta two-step ${u.email}`).digest().subarray(0, 20));
+    db.prepare('UPDATE users SET totp_secret_enc = ?, totp_enabled = 1, totp_last_step = NULL WHERE id = ?').run(encryptText(key, secret), u.id);
+  }
+}
+
+/** The code each demo account can sign in with now. A code works once, so after someone used the current one this is
+ *  the next (accepted already), or null for the few seconds until there is one. */
+function demoCodes(ctx: AppContext, now = Date.now()): Map<string, string | null> {
+  const step = Math.floor(now / 30_000);
+  const rows = ctx.db.prepare("SELECT email, totp_secret_enc AS enc, totp_last_step AS last FROM users WHERE totp_enabled = 1 AND totp_secret_enc IS NOT NULL AND email LIKE '%@demo.local' ORDER BY id").all() as { email: string; enc: string; last: number | null }[];
+  return new Map(rows.filter((u) => DEMO_ACCOUNT.test(u.email)).map((u) => {
+    const use = Math.max(step, (u.last ?? 0) + 1);
+    return [u.email, use > step + 1 ? null : totpAt(decryptText(ctx.key, u.enc), use * 30_000)];
+  }));
+}
+
+/** Removes an AeroStudies connection made when the beta could still have one: its keys, not the made-up courses. */
+function forgetAeroStudies({ db }: AppContext) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_connections'").get()) return;
+  const n = db.prepare("UPDATE lms_connections SET status = 'disconnected', client_enc = NULL, tokens_enc = NULL, state_hash = NULL, disconnected_at = ? WHERE status <> 'disconnected' OR client_enc IS NOT NULL OR tokens_enc IS NOT NULL").run(new Date().toISOString()).changes;
+  if (n) audit(db, { actorLabel: 'system', action: 'aerostudies.disconnected', detail: { why: 'The beta has no AeroStudies connection.' } });
 }
 
 /** Wipes every table and document and seeds the demo again. Everyone is signed out. */
@@ -106,7 +132,7 @@ async function seed(ctx: AppContext) {
   await addSampleReading(ctx.db, ctx.key);
   addSampleCalendar(ctx.db);
   await ctx.docs.flushPending(1000);
-  m365Admin(ctx);
+  twoStep(ctx);
   // The scheduler catches up on any daily job with no record of today's run, so a fresh or reset demo would send
   // today's reminders by itself seconds later, and "Send today's reminders now" (step 6 of the help) would find
   // nothing new. Mark today's reminders as done without running them: the button sends them, and tomorrow's run is
@@ -123,8 +149,8 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   const gateValue = crypto.createHmac('sha256', code).update('pilot-binder-beta-v1').digest('base64url');
   const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
   const codeHash = hash(code);
-  const BANNER = banner(!!ctx.cfg.beta!.m365, true);
-  const BANNER_NO_RESET = banner(!!ctx.cfg.beta!.m365, false);
+  const BANNER = banner(true);
+  const BANNER_NO_RESET = banner(false);
   const hasPass = (req: FastifyRequest) => {
     const v = req.cookies[gateName];
     return !!v && v.length === gateValue.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(gateValue));
@@ -136,8 +162,7 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
 
   app.addHook('onRequest', async (req, reply) => {
     const p = req.url.split('?')[0];
-    // AeroStudies' System Callbacks can't type the access code. All they can do is start a sync (aerostudies/routes.ts).
-    if (OPEN.includes(p) || (req.method === 'POST' && p === '/api/integrations/aerostudies/callback') || hasPass(req)) return;
+    if (OPEN.includes(p) || hasPass(req)) return;
     if (req.method === 'GET' && !p.startsWith('/api/')) return reply.redirect(`/beta/access?next=${encodeURIComponent(req.url)}`);
     // The header tells the apps to reload, which takes them to the access page (the cookie lapsed or the code changed).
     return reply.code(401).header('x-pb-beta-gate', '1').send({ error: 'This beta needs its access code. Open the beta link in your browser first.' });
@@ -176,7 +201,7 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   // Search engines: the access page is public, so ask them to stay out of the whole beta.
   app.get('/robots.txt', async (_req, reply) => reply.type('text/plain; charset=utf-8').header('x-robots-tag', 'noindex, nofollow').send('User-agent: *\nDisallow: /\n'));
 
-  app.get('/beta/help', async (_req, reply) => page(reply, 'Beta: demo sign-ins and things to try', HELP));
+  app.get('/beta/help', async (_req, reply) => page(reply, 'Beta: demo sign-ins and things to try', help(demoCodes(ctx)), 20));
 
   const adminOf = (req: FastifyRequest) => {
     const s = getSession(ctx.db, req.cookies[o.sessionCookie]);
@@ -188,9 +213,7 @@ export function registerBeta(app: FastifyInstance, ctx: AppContext, o: { secureC
   app.get('/beta/reset', async (req, reply) => {
     const a = adminOf(req);
     if (!a) return page(reply, 'Reset the demo data', `<p>Only the demo admin can reset the beta. <a href="/">Sign in</a> as <b>admin@demo.local</b>, then come back to this page (or use the link in the banner).</p>`);
-    return page(reply, 'Reset the demo data', `<p>This puts the beta back to the original demo data: every change, upload and sign-in made since is wiped, and everyone is signed out. It takes a few seconds.</p>${ctx.cfg.beta!.email ? `
-      <p><b>Everyone you onboarded or invited here is removed too</b>, with their sign-ins and uploads. Onboard them again afterwards if you still need them.</p>` : ''}${ctx.cfg.beta!.m365 ? `
-      <p>Microsoft 365 test settings: the Microsoft admin account (${ctx.cfg.beta!.m365.admin}) is kept. Files already in the SharePoint test folder are not deleted: empty that folder in SharePoint if you want it clean.</p>` : ''}
+    return page(reply, 'Reset the demo data', `<p>This puts the beta back to the original demo data: every change, upload and sign-in made since is wiped, and everyone is signed out. It takes a few seconds.</p>
       <form method="post" action="/beta/reset"><input type="hidden" name="t" value="${resetToken(req)}"><button class="btn danger" type="submit">Reset the demo data</button> <a class="btn" href="/">Cancel</a></form>`);
   });
   app.post('/beta/reset', strict, async (req, reply) => {
@@ -221,7 +244,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // On a phone the banner is one short line (the long sentence is on the help page), so it doesn't take two lines on
 // every screen. The CSP allows this <style> block by its hash (lib/inlineCss.ts), and no scripts.
-export const banner = (m365: boolean, resetLink = true) => `<style>${BETA_BANNER_CSS}</style><div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data.<span class="pb-beta-long"> Made-up pilots only; please don't enter real records.${m365 ? ' Connected to Microsoft 365 for testing (sign-in and a SharePoint test folder).' : ''}</span> <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a>${resetLink ? ' · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a>' : ''}</div>`;
+export const banner = (resetLink = true) => `<style>${BETA_BANNER_CSS}</style><div role="note" style="background:#b42318;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;text-align:center;position:relative;z-index:50">BETA – demo data.<span class="pb-beta-long"> Made-up pilots only; please don't enter real records.</span> <a href="/beta/help" style="color:#fff;text-decoration:underline">Demo sign-ins</a>${resetLink ? ' · <a href="/beta/reset" style="color:#fff;text-decoration:underline">Reset demo data</a>' : ''}</div>`;
 
 function accessForm(next: string, error: string) {
   return `<p>This is the <b>beta</b> of Missinippi Airways' PTR, with made-up demo data. Enter the access code you were given.</p>
@@ -235,11 +258,13 @@ function accessForm(next: string, error: string) {
     </form>`;
 }
 
-const HELP = `
-  <p>Every account below uses the password <b>${esc(DEMO_PASSWORD)}</b>. All pilots, dates and documents are made up. Two-step sign-in is off in the beta so you can switch roles quickly; in the real binder it is on for staff.</p>
-  <table><thead><tr><th>Sign in as</th><th>Role</th><th>What they see</th></tr></thead><tbody>
-  ${BETA_LOGINS.map((l) => `<tr><td><b>${esc(l.email)}</b></td><td>${esc(l.role)}</td><td>${esc(l.what)}</td></tr>`).join('')}
+const code = (c: string | null | undefined) => (c === undefined ? 'none: set one up when asked' : c === null ? 'wait a moment' : `${c.slice(0, 3)} ${c.slice(3)}`);
+const help = (codes: Map<string, string | null>) => `
+  <p>Every account below uses the password <b>${esc(DEMO_PASSWORD)}</b>. All pilots, dates and documents are made up. After the password PTR asks for a 6-digit code, as the real one does: use the one beside the account. This page shows a new code every 30 seconds (it reloads by itself), and each works once.</p>
+  <table><thead><tr><th>Sign in as</th><th>Code now</th><th>Role</th><th>What they see</th></tr></thead><tbody>
+  ${BETA_LOGINS.map((l) => `<tr><td><b>${esc(l.email)}</b></td><td data-code="${esc(l.email)}"><b>${code(codes.get(l.email))}</b></td><td>${esc(l.role)}</td><td>${esc(l.what)}</td></tr>`).join('')}
   </tbody></table>
+  <p>Codes for the other pilot and Flight Operations accounts: ${[...codes].filter(([e]) => !BETA_LOGINS.some((l) => l.email === e)).map(([e, c]) => `<span data-code="${esc(e)}">${esc(e.split('@')[0])} <b>${code(c)}</b></span>`).join(', ')}.</p>
   <h2>Things to try</h2>
   <ol>
     <li><b>Dashboard</b> (admin or chief): who is current, what expires in the next 30 days up to a year, and what is overdue.</li>
@@ -255,9 +280,9 @@ const HELP = `
   <p>Finished, or made a mess? The admin can <a href="/beta/reset">reset the demo data</a> at any time.</p>
   <p><a class="btn primary" href="/">Go to the beta</a></p>`;
 
-function page(reply: FastifyReply, title: string, body: string) {
+function page(reply: FastifyReply, title: string, body: string, reloadSeconds = 0) {
   return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow').send(`<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">${reloadSeconds ? `<meta http-equiv="refresh" content="${reloadSeconds}">` : ''}<title>${esc(title)}</title>
 <style>${BETA_PAGE_CSS}</style></head>
 <body><div class="beta">BETA – demo data</div><main><div class="card"><img src="/missinippi-logo.png" alt="Missinippi Airways"><h1>${esc(title)}</h1>${body}</div></main></body></html>`);
 }

@@ -19,6 +19,7 @@
     "verify-backup": "node dist/scripts/verify-backup.js",
     "offsite": "node dist/scripts/offsite.js",
     "export-binders": "node dist/scripts/export-binders.js",
+    "protect-key": "node dist/scripts/protect-key.js",
     "key-check": "node dist/scripts/key-check.js",
     "verify-audit": "node dist/scripts/verify-audit.js",
     "seed-demo": "node dist/scripts/seed-demo.js",
@@ -36,7 +37,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "argon2": "^0.45.3",
-    "better-sqlite3": "^13.2.0",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
     "exceljs": "^4.4.0",
     "fastify": "^5.12.10",
     "jsqr": "1.4.0",
@@ -50,7 +51,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",

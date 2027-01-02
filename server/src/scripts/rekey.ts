@@ -1,4 +1,5 @@
-// Replaces the master key: re-encrypts every encrypted database field and every encrypted file under the data folder.
+// Replaces the master key: re-encrypts the database, every encrypted field in it, every encrypted file under the data
+// folder, and the server's saved passwords (secrets.pbe).
 //   (stop the service first)
 //   npm run rekey -- --new-key-file "D:\PilotBinder\config\master-2027.key"
 // If the new key file does not exist it is created. Safe to run again after an interruption: each value is tried with
@@ -7,7 +8,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { loadConfig, masterKeyFromText } from '../config.js';
-import { openDb } from '../db/db.js';
+import { openDb, type DB } from '../db/db.js';
+import { changeKey, copyDb } from '../db/encrypt.js';
+import { isLockedText, unlockText } from '../security/keyLock.js';
+import { readSecrets, readSetupState, secretsFile, writeSecrets, writeSetupState } from '../setup/configfiles.js';
 import { encryptBuffer, decryptBuffer } from '../security/crypto.js';
 import { reindexAll } from '../lib/doctext.js';
 import { audit, useAuditKey } from '../security/audit.js';
@@ -29,7 +33,8 @@ if (!fs.existsSync(newFile)) {
   fs.writeFileSync(newFile, crypto.randomBytes(32).toString('base64') + '\n', { mode: 0o600, flag: 'wx' });
   console.log(`Created new key ${newFile}. Put a copy in the company password vault now.`);
 }
-const newKey = masterKeyFromText(fs.readFileSync(newFile, 'utf8')) ?? Buffer.alloc(0); // the bare key, or a downloaded copy
+const newText = fs.readFileSync(newFile, 'utf8');
+const newKey = isLockedText(newText) ? unlockText(newText) : masterKeyFromText(newText) ?? Buffer.alloc(0); // the bare key, or a downloaded copy
 if (newKey.length !== 32) { console.error('The new key must be 32 bytes, base64.'); process.exit(1); }
 if (newKey.equals(oldKey)) { console.error('The new key is the same as the current one.'); process.exit(1); }
 
@@ -39,11 +44,14 @@ function convert(blob: Buffer): Buffer | null {
   return encryptBuffer(newKey, decryptBuffer(oldKey, blob));
 }
 
-const db = useAuditKey(openDb(cfg.dataDir), cfg.masterKey);
-// A plain copy of the database first, so nothing is lost if the run is interrupted.
+// The database itself moves to the new key last. If a run was interrupted after that, it only opens with the new one.
+let db: DB, dbKey = oldKey;
+try { db = openDb(cfg.dataDir, oldKey); } catch (e) { try { db = openDb(cfg.dataDir, newKey); dbKey = newKey; } catch { throw e; } }
+useAuditKey(db, oldKey);
+// A copy of the database first, so nothing is lost if the run is interrupted.
 const copy = path.join(cfg.dataDir, `before-rekey-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-await db.backup(copy);
-console.log(`Saved a copy of the database (old key) to ${copy}. Delete it once the service runs well on the new key.`);
+await copyDb(db, dbKey, copy);
+console.log(`Saved a copy of the database (encrypted with the ${dbKey === oldKey ? 'old' : 'new'} key) to ${copy}. Delete it once the service runs well on the new key.`);
 
 let fields = 0, files = 0;
 const COLUMNS: [string, string, string][] = [['users', 'id', 'totp_secret_enc'], ['pilots', 'id', 'profile_enc'], ['profile_changes', 'id', 'new_value_enc'],
@@ -83,7 +91,15 @@ for (const sub of ['staging', 'mirror', 'files', 'backscan']) walk(path.join(cfg
 useAuditKey(db, newKey); // the audit key was re-encrypted with the rest
 audit(db, { actorLabel: 'system:rekey', action: 'security.master_key_changed', detail: { fields, files } });
 db.close();
-console.log(`Done: ${fields} database fields and ${files} files now use the new key.`);
+changeKey(path.join(cfg.dataDir, 'binder.db'), oldKey, newKey);
+const secrets = secretsFile();
+if (secrets && fs.existsSync(secrets)) writeSecrets(newKey, readSecrets(oldKey, secrets), secrets);
+// The copy someone confirmed in the vault is the old key's: ask again for the new one.
+const configDir = process.env.PB_CONFIG_DIR;
+const setup = configDir ? readSetupState(configDir) : null;
+if (setup?.keyBackedUpAt) { delete setup.keyBackedUpAt; writeSetupState(configDir!, setup); }
+console.log(`Done: the database, ${fields} database fields and ${files} files now use the new key.`);
 console.log('Next: point PB_MASTER_KEY_FILE at the new key, start the service, then run a backup and verify-backup.');
+console.log('On Windows: once a copy of the new key is in the vault, lock its file to this server with .\\pb.cmd protect-key --yes');
 console.log('Keep the OLD key with the older backups: they stay encrypted with it.');
 if (cfg.storage.kind === 'sharepoint' && cfg.storage.encryptFiles) console.log('Note: documents encrypted inside SharePoint keep the old key until they are next written. Keep the old key until a full reconcile has re-uploaded them, or leave PB_SHAREPOINT_ENCRYPT off.');

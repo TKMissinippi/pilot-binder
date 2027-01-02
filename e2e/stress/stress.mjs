@@ -138,6 +138,8 @@ class Client {
 }
 
 // Documents as the phone sends them: a camera scan (JPEG, 1 to 2.5 MB) or a multi-page PDF.
+/** The stress server's database, encrypted with its master key. */
+const openLive = async (o = {}) => (await import(pathToFileURL(path.join(dist, 'db/encrypt.js')).href)).openFile(path.join(dataDir, 'binder.db'), Buffer.from(env.PB_MASTER_KEY, 'base64'), o);
 const pdfLib = await import(pathToFileURL(createRequire(path.join(root, 'server', 'package.json')).resolve('pdf-lib')).href);
 async function makePdf() {
   const doc = await pdfLib.PDFDocument.create();
@@ -335,8 +337,7 @@ await phase('3. collisions: same item, same pilot, same moment', async () => {
 
 await phase(`4. steady: ${STEADY_S}s of ordinary use, with the nightly backup and reminders running`, async () => {
   // Re-arm the daily jobs: the server's next once-a-minute check runs the backup and the reminders mid-load.
-  const Database = createRequire(path.join(root, 'server', 'package.json'))('better-sqlite3');
-  const side = new Database(path.join(dataDir, 'binder.db'));
+  const side = await openLive();
   side.pragma('busy_timeout = 5000');
   const hour = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Winnipeg', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
   const s = JSON.parse(side.prepare("SELECT value FROM settings WHERE key = 'app'").get()?.value ?? '{}');
@@ -375,9 +376,8 @@ await phase(`4. steady: ${STEADY_S}s of ordinary use, with the nightly backup an
 });
 
 // Wait for the scheduled jobs if they are still going (backups take a moment).
-const Database = createRequire(path.join(root, 'server', 'package.json'))('better-sqlite3');
 for (let i = 0; i < 90; i++) {
-  const db = new Database(path.join(dataDir, 'binder.db'), { readonly: true });
+  const db = await openLive({ readonly: true });
   const marks = db.prepare("SELECT key FROM settings WHERE key IN ('job.nightly', 'job.reminders')").all().length;
   const backup = db.prepare("SELECT value FROM settings WHERE key = 'backup.last'").get();
   db.close();
@@ -401,7 +401,7 @@ const { makeStore } = await load('storage/index.js');
 const { loadConfig } = await load('config.js');
 Object.assign(process.env, env);
 const cfg = loadConfig();
-const db = new Database(path.join(dataDir, 'binder.db'));
+const db = await openLive();
 const checks = [];
 const check = (name, ok, detail = '') => checks.push({ name, ok: !!ok, detail: String(detail) });
 check('Database file is healthy (PRAGMA integrity_check)', db.pragma('integrity_check', { simple: true }) === 'ok', db.pragma('integrity_check', { simple: true }));

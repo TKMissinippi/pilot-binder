@@ -1,6 +1,6 @@
 // Nightly backups with a tested restore.
 //
-//   <backupDir>/snapshots/<stamp>/binder.db.pbe   the whole database, AES-256-GCM encrypted
+//   <backupDir>/snapshots/<stamp>/binder.db.pbe   the whole database (itself encrypted, db/encrypt.ts), AES-256-GCM encrypted
 //   <backupDir>/snapshots/<stamp>/manifest.json   what the snapshot holds, with an HMAC so it cannot be edited unnoticed
 //   <backupDir>/docs/<id>.pbe                      the server's encrypted copy of each document, shared by all
 //                                                  snapshots (documents never change, so each is copied once);
@@ -23,7 +23,7 @@ import { breathe } from './pace.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import Database from 'better-sqlite3';
+import { changeKey, copyDb, openCopy, openFile } from '../db/encrypt.js';
 import type { DB } from '../db/db.js';
 import { nowIso } from '../db/db.js';
 import { encryptBuffer, decryptBuffer, sha256 } from '../security/crypto.js';
@@ -65,20 +65,20 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
   while (fs.existsSync(path.join(snapsDir, stamp))) { await new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 5)); stamp = stampNow(); }
   const work = path.join(o.dataDir, 'tmp');
   fs.mkdirSync(work, { recursive: true });
-  const plainDb = path.join(work, `backup-${stamp}.db`);
+  const dbCopy = path.join(work, `backup-${stamp}.db`);
   try {
-    await db.backup(plainDb); // consistent online copy, even while the app is writing
+    await copyDb(db, o.key, dbCopy); // consistent online copy, even while the app is writing
     // Everything the manifest says about the data (documents, row counts, audit head) is read from that copy, not
     // the live database: people keep saving while the documents are copied, and a manifest that mixed the two
     // failed its own trial restore ("row counts"), found by the stress test.
-    const snap = new Database(plainDb, { readonly: true });
+    const snap = openFile(dbCopy, o.key, { readonly: true });
     let rows: any[]; let counts: Record<string, number>; let head: { id: number; hash: string; mac?: string } | undefined;
     try {
       rows = snap.prepare('SELECT id, state, store, storage_ref, mirrored, sha256 FROM documents ORDER BY id').all() as any[];
       counts = Object.fromEntries(['users', 'pilots', 'training_items', 'records', 'documents', 'audit_log'].map((t) => [t, (snap.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n]));
       head = auditHead(snap) ?? undefined;
     } finally { snap.close(); }
-    const enc = encryptBuffer(o.key, fs.readFileSync(plainDb));
+    const enc = encryptBuffer(o.key, fs.readFileSync(dbCopy));
     const tmpSnap = path.join(snapsDir, `.tmp-${stamp}`);
     fs.mkdirSync(tmpSnap, { recursive: true });
     writeAtomic(path.join(tmpSnap, 'binder.db.pbe'), enc);
@@ -151,7 +151,7 @@ export async function createBackup(db: DB, o: { dataDir: string; backupDir: stri
     const pruned = pruneBackups(o.backupDir, o.keepDays, o.keepMonths);
     return { stamp, docs: docs.length, newDocs: copied, bytes, pruned };
   } finally {
-    fs.rmSync(plainDb, { force: true });
+    fs.rmSync(dbCopy, { force: true });
   }
 }
 
@@ -247,8 +247,7 @@ function* verifySteps(o: VerifyOpts): Generator<void, VerifyReport> {
       } catch (e) { add('server settings', false, (e as Error).message); }
     }
     const dbPath = path.join(scratch, 'binder.db');
-    fs.writeFileSync(dbPath, decryptBuffer(o.key, enc), { mode: 0o600 });
-    const rdb = useAuditKey(new Database(dbPath, { readonly: true }), o.key);
+    const rdb = useAuditKey(openCopy(decryptBuffer(o.key, enc), dbPath, o.key), o.key);
     try {
       const ic = (rdb.pragma('integrity_check') as { integrity_check: string }[])[0]?.integrity_check;
       add('database integrity', ic === 'ok', `SQLite integrity check: ${ic}`);
@@ -306,6 +305,7 @@ export function restoreBackup(o: { backupDir: string; dataDir: string; key: Buff
   fs.mkdirSync(aside, { recursive: true });
   for (const f of ['binder.db', 'binder.db-wal', 'binder.db-shm']) if (fs.existsSync(path.join(o.dataDir, f))) fs.renameSync(path.join(o.dataDir, f), path.join(aside, f));
   fs.writeFileSync(path.join(o.dataDir, 'binder.db'), decryptBuffer(o.key, fs.readFileSync(path.join(o.backupDir, 'snapshots', o.stamp, m.dbFile))), { mode: 0o600 });
+  changeKey(path.join(o.dataDir, 'binder.db'), null, o.key); // from a backup made before the database was encrypted; otherwise it already is
   let docs = 0;
   for (const d of m.docs) {
     const dest = d.origin === 'files' ? path.join(o.dataDir, 'files', d.ref) : path.join(o.dataDir, d.origin, `${d.id}.pbe`);

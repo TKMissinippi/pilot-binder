@@ -2,6 +2,7 @@
 #   .\pb.cmd backup | verify-backup [--all] | restore --list | restore --stamp <stamp> --yes | verify-audit
 #   .\pb.cmd offsite [--list | --full | --pull <folder>]   (off-site backup copies, docs\DISASTER-RECOVERY.md)
 #   .\pb.cmd export-binders [--to <folder>] | key-check --key-file <stored copy>
+#   .\pb.cmd protect-key --yes | --save-copy <file>   locks config\master.key to this server | writes a copy for the vault
 #   .\pb.cmd check-storage [--write-test] | find-sharepoint --site <url> | create-admin --email <e> --name <n>
 #   .\pb.cmd import-master --file <xlsx> [--apply] | rekey --new-key-file <path>
 #   .\pb.cmd setup-code      a new one-time code while the setup wizard is open
@@ -81,7 +82,7 @@ if ($Command -eq 'update-source') {
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Root\app\deploy\windows\update.ps1" -Root $Root -CheckOnly
   exit $LASTEXITCODE
 }
-$allowed = 'backup', 'verify-backup', 'restore', 'verify-audit', 'check-storage', 'find-sharepoint', 'create-admin', 'import-master', 'rekey', 'setup', 'offsite', 'key-check', 'export-binders'
+$allowed = 'backup', 'verify-backup', 'restore', 'verify-audit', 'check-storage', 'find-sharepoint', 'create-admin', 'import-master', 'rekey', 'setup', 'offsite', 'key-check', 'protect-key', 'export-binders'
 if ($allowed -notcontains $Command) { throw "Unknown command '$Command'. One of: $($allowed -join ', '), setup-code, reconfigure, update, update-key, update-source, aerostudies-key" }
 if (-not (Test-Path "$Root\app\server\dist\scripts\$Command.js")) { throw "This version has no '$Command' command." }
 $env:PB_CONFIG_DIR = $config

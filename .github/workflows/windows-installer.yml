@@ -42,14 +42,14 @@ jobs:
           if ($v) { npm pkg set "version=$v" } else { $v = (Get-Content package.json -Raw | ConvertFrom-Json).version }
           "VERSION=$v" >> $env:GITHUB_ENV
           "version=$v" >> $env:GITHUB_OUTPUT
-      # better-sqlite3 ships a ready-made Windows binary (prebuilds/win32-x64.node), but npm still tries to compile it
+      # better-sqlite3-multiple-ciphers (SQLite with encryption) ships a ready-made Windows binary (prebuilds/win32-x64.node), but npm still tries to compile it
       # from source, and node-gyp does not recognise the runner's Visual Studio. Install without scripts, run the
       # install steps of the packages that need them, and check both native modules load.
       - name: npm ci
         run: |
           npm ci --ignore-scripts
           npm rebuild argon2 esbuild tesseract.js
-          node -e "new (require(require.resolve('better-sqlite3',{paths:['server']})))(':memory:').prepare('select 1').get(); require(require.resolve('argon2',{paths:['server']})); console.log('native modules load')"
+          node -e "new (require(require.resolve('better-sqlite3-multiple-ciphers',{paths:['server']})))(':memory:').prepare('select 1').get(); require(require.resolve('argon2',{paths:['server']})); console.log('native modules load')"
       - run: npm run build
       - name: Package the program with everything bundled (Node.js, service wrapper, libraries)
         run: |
@@ -133,6 +133,18 @@ jobs:
           icacls C:\PBOffsite /grant 'NT SERVICE\PilotBinder:(OI)(CI)M' | Out-Null
           node e2e/setup-wizard.mjs --url https://localhost:8443 --code (Get-Content D:\code.txt) --backups D:\PBBackups --offsite C:\PBOffsite --shots "$PWD\shots\1-setup"
           if ($LASTEXITCODE) { exit 1 }
+      - name: The master key file is locked to this server, and the database file is not readable
+        run: |
+          $k = Get-Content "$env:ROOT\config\master.key" -Raw
+          if ($k -notmatch '(?m)^windows-locked:') { throw 'master.key was not locked to this server when the vault copy was confirmed.' }
+          if ($k -match '(?m)^[A-Za-z0-9+/]{43}=\s*$') { throw 'master.key still holds the key itself.' }
+          & "$env:ROOT\app\deploy\windows\pb.cmd" protect-key --save-copy D:\vault-copy.txt
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:ROOT\app\deploy\windows\pb.cmd" key-check --key-file D:\vault-copy.txt
+          if ($LASTEXITCODE) { throw 'The copy for the vault does not match the key in use.' }
+          $s = [IO.File]::Open("$env:ROOT\data\binder.db", 'Open', 'Read', 'ReadWrite')
+          $b = New-Object byte[] 15; [void]$s.Read($b, 0, 15); $s.Close()
+          if ([Text.Encoding]::ASCII.GetString($b) -eq 'SQLite format 3') { throw 'binder.db is not encrypted.' }
       - name: A backup with the admin tool
         run: |
           # pb.cmd, as people run it: it starts pb.ps1 whatever the execution policy.

@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import Database from 'better-sqlite3';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { openDb } from '../src/db/db.js';
+import { openFile } from '../src/db/encrypt.js';
 import { MIGRATIONS } from '../src/db/schema.js';
 import { SECTIONS } from '../src/lib/sections.js';
 import { seedDefaults } from '../src/bootstrap.js';
@@ -15,6 +16,7 @@ import { verifyAuditChain, useAuditKey, audit } from '../src/security/audit.js';
 import { sha256 } from '../src/security/crypto.js';
 import { binderFor } from '../src/lib/binder.js';
 
+const key = crypto.randomBytes(32);
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -87,8 +89,7 @@ function firstVersionBinder(): { dir: string; snapshot: Record<string, unknown[]
 describe('database upgrades', () => {
   it('upgrade a first-version binder full of data through every migration, keeping everything', () => {
     const { dir, snapshot } = firstVersionBinder();
-    const key = crypto.randomBytes(32);
-    const db = useAuditKey(openDb(dir), key);
+    const db = useAuditKey(openDb(dir, key), key);
     expect((db.prepare('SELECT v FROM schema_version').get() as { v: number }).v).toBe(MIGRATIONS.length);
     expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
     expect(db.pragma('foreign_key_check')).toEqual([]);
@@ -123,7 +124,7 @@ describe('database upgrades', () => {
     expect(ppc.record?.expiresOn).toBe('2027-03-31');
     // Opening it again changes nothing more.
     db.close();
-    const again = openDb(dir);
+    const again = openDb(dir, key);
     expect((again.prepare('SELECT v FROM schema_version').get() as { v: number }).v).toBe(MIGRATIONS.length);
     again.close();
     // Usually 2-5 s, but a busy Windows runner once took 23 s and tripped the 20 s default.
@@ -133,14 +134,14 @@ describe('database upgrades', () => {
     const { dir, snapshot } = firstVersionBinder();
     MIGRATIONS.push('CREATE TABLE upgrade_probe (x INTEGER); INSERT INTO no_such_table VALUES (1);');
     try {
-      expect(() => openDb(dir)).toThrow(/no_such_table/);
+      expect(() => openDb(dir, key)).toThrow(/no_such_table/);
     } finally { MIGRATIONS.pop(); }
-    const db = new Database(path.join(dir, 'binder.db'));
+    const db = openFile(path.join(dir, 'binder.db'), key);
     expect((db.prepare('SELECT v FROM schema_version').get() as { v: number }).v).toBe(MIGRATIONS.length); // every good one applied
     expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'upgrade_probe'").get()).toBeUndefined();
     expect(db.prepare('SELECT COUNT(*) n FROM records').get()).toEqual({ n: snapshot.records.length });
     db.close();
-    expect(() => openDb(dir).close()).not.toThrow(); // and the fixed version upgrades it later
+    expect(() => openDb(dir, key).close()).not.toThrow(); // and the fixed version upgrades it later
     // Upgrades the same first-version binder as the test above, so it gets the same room on a slow Windows runner.
   }, 120_000);
 
@@ -170,7 +171,7 @@ describe('database upgrades', () => {
     ins("INSERT INTO reminder_rules (name, scope_type, scope_value, recipients, channels, message) VALUES ('Jets', 'tag', 'C550 Proline Captain', '[]', '[]', 'x')");
     db.close();
 
-    const up = openDb(dir);
+    const up = openDb(dir, key);
     expect(up.pragma('foreign_key_check')).toEqual([]);
     const names = (sql: string, ...a: unknown[]) => (up.prepare(sql).all(...a) as { name: string }[]).map((r) => r.name).sort();
     expect(names("SELECT name FROM tags WHERE name LIKE 'C550%'")).toEqual(['C550', 'C550 Captain', 'C550 F/O']);
