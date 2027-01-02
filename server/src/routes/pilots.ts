@@ -17,12 +17,12 @@ import { binderFor, bindersFor, overallStatus, loadCatalog, progressOf, type Bin
 import { previewSync, applySync, waitingItems, previewSwitch, normaliseTags, positionNames, switchText } from '../lib/assignment.js';
 import { getPilot, getProfile, setProfile, mask, folderName, pilotTagIds, setPilotTags, APPROVAL_FIELDS, MASKED_FIELDS, type Profile } from '../lib/pilots.js';
 import { getSettings } from '../lib/settings.js';
-import { loadTagGraph, pilotEffectiveTags, fleetsOf, positionsOf, directTagIds, tagSources, singlePilotTags } from '../lib/tags.js';
+import { loadTagGraph, effectiveTags, fleetsOf, positionsOf, directTagIds, directTagsByPilot, tagSources, singlePilotTags } from '../lib/tags.js';
 import { makeGate, within } from '../lib/pace.js';
 import { assertActivePilot, createRecord, previewExpiry, recalcMedicals } from '../lib/records.js';
-import { hatFor, type Actor } from '../security/permissions.js';
+import { hatFor, type Actor, type Checks } from '../security/permissions.js';
 import { loadText, searchDocuments, snippet } from '../lib/doctext.js';
-import { mayOpenDocument } from '../lib/formFlow.js';
+import { documentOpener, mayOpenDocument } from '../lib/formFlow.js';
 import { failedChecksFor } from '../lib/failedChecks.js';
 import { SECTION_ORDER } from '../lib/sections.js';
 import { makeApprovalNotices } from '../lib/approvalNotices.js';
@@ -43,37 +43,30 @@ export async function pilotRoutes(app: FastifyInstance) {
   const g = guard(ctx);
   const notices = makeApprovalNotices(ctx.db, ctx.policy, ctx.cfg.publicUrl);
 
-  /** Which pilots this person may see at all. */
-  function visiblePilotIds(a: Actor): Set<number> | null {
-    if (a.role === 'admin' || a.role === 'chief_pilot' || a.role === 'auditor') return null; // all
-    if (a.role === 'training_captain') {
-      const graph = loadTagGraph(db);
-      // Their fleets' pilots, and their own binder if they have one.
-      // (Not their own when pilots see only how current they are: they follow theirs in My Binder like any pilot.)
-      const ownToo = a.pilotId != null && !ctx.policy.currencyOnly(a, a.pilotId);
-      return new Set((db.prepare('SELECT id FROM pilots').all() as { id: number }[])
-        .filter((p) => (p.id === a.pilotId ? ownToo : [...fleetsOf(graph, pilotEffectiveTags(db, p.id, graph))].some((f) => a.fleets.includes(f)))).map((p) => p.id));
-    }
-    return new Set(a.pilotId ? [a.pilotId] : []);
+  /** Which of these pilots this person may see at all. `look`: the request's gathered checks. */
+  function visiblePilots<P extends { id: number }>(a: Actor, pilots: P[], look: Checks): P[] {
+    if (a.role === 'admin' || a.role === 'chief_pilot' || a.role === 'auditor') return pilots;
+    if (a.role !== 'training_captain') return pilots.filter((p) => p.id === a.pilotId);
+    // Their fleets' pilots, and their own binder if they have one.
+    // (Not their own when pilots see only how current they are: they follow theirs in My Binder like any pilot.)
+    return pilots.filter((p) => (p.id === a.pilotId ? !look.currencyOnly(a, p.id) : look.can(a, 'pilot.view', { pilotId: p.id })));
   }
   const pilotOr404 = (id: number) => { const p = getPilot(db, id); if (!p) throw new HttpError(404, 'No such pilot'); return p; };
 
-  /** Binder items as this person may see them. */
-  function binderView(a: Actor, pilotId: number, items: BinderItem[] = binderFor(db, pilotId), s = getSettings(db),
-    captainItems: ((itemId: number) => boolean) | null = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null) {
+  /** Binder items as this person may see them. `look`: the request's gathered checks; `mayOpen`: which documents they
+   *  may open (lib/formFlow.ts documentOpener). */
+  function binderView(a: Actor, pilotId: number, items: BinderItem[], look: Checks, mayOpen = documentOpener(db, look, a, items.map((i) => i.record?.documentId))) {
     // A training captain's own binder is shown to them as its pilot, like any pilot's own.
     const hat = hatFor(a, pilotId);
-    const captainSees = hat === 'training_captain' ? captainItems : null;
     const own = a.pilotId === pilotId && hat === 'pilot';
     // A training captain sees their fleet's pilots, and of those only their fleet's (and general) items, never
-    // personal ones: the same rule as record.view, worked out once per screen instead of once per item.
-    const captainCoversPilot = !captainSees || ctx.policy.can(a, 'pilot.view', { pilotId });
+    // personal ones: the same rule as record.view.
+    const captainSees = hat !== 'training_captain' ? null : look.can(a, 'pilot.view', { pilotId }) ? look.captainItems(a) : () => false;
     return items
-      .filter((i) => !(hat === 'training_captain' && i.personal))
-      .filter((i) => !captainSees || (captainCoversPilot && captainSees(i.itemId)))
+      .filter((i) => !captainSees || (!i.personal && captainSees(i.itemId)))
       .map((i) => ({
         ...i,
-        record: i.record && { ...i.record, documentId: (own && i.by !== 'pilot') || !mayOpenDocument(db, ctx.policy, a, i.record.documentId) ? null : i.record.documentId },
+        record: i.record && { ...i.record, documentId: (own && i.by !== 'pilot') || !mayOpen(i.record.documentId) ? null : i.record.documentId },
       }));
   }
 
@@ -81,27 +74,27 @@ export async function pilotRoutes(app: FastifyInstance) {
   app.get('/pilots', async (req) => {
     const a = g.allow(req, 'pilots.list');
     const q = z.object({ status: z.enum(['active', 'offboarded', 'all']).default('active') }).parse(req.query);
-    const vis = visiblePilotIds(a);
+    const look = ctx.policy.gather();
     const rows = db.prepare(`SELECT id, name, status, licence_type, onboarded_at, offboarded_at, user_id FROM pilots ${q.status === 'all' ? '' : 'WHERE status = ?'} ORDER BY name`).all(...(q.status === 'all' ? [] : [q.status])) as any[];
-    // Catalogue and settings once for the whole list, not once per pilot.
+    // The catalogue, tags, permissions and documents once for the whole list, not once per pilot.
     const cat = loadCatalog(db);
     const graph = cat.graph;
-    const settings = getSettings(db);
-    const tagQ = { all: (pid: number) => directTagIds(db, pid).map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })) };
-    const shown = rows.filter((p) => !vis || vis.has(p.id));
+    const direct = directTagsByPilot(db);
+    const shown = visiblePilots(a, rows, look);
     const binders = bindersFor(db, shown.map((p) => p.id), undefined, cat);
     const readingLate = overdueBlockers(db); // Required reading overdue on a document that counts against being current
-    const captainSees = a.role === 'training_captain' ? ctx.policy.captainItems(a) : null;
+    const mayOpen = documentOpener(db, look, a, [...binders.values()].flatMap((items) => items.map((i) => i.record?.documentId)));
     return shown.map((p) => {
-      const eff = pilotEffectiveTags(db, p.id, graph);
-      const items = binderView(a, p.id, binders.get(p.id)!, settings, captainSees);
+      const given = direct.get(p.id) ?? [];
+      const eff = effectiveTags(graph, given);
+      const items = binderView(a, p.id, binders.get(p.id)!, look, mayOpen);
       const active = items.filter((i) => i.assignment === 'active');
       const next = active.filter((i) => i.daysLeft != null && i.daysLeft > 0).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       // Can they fly: the same rule as Crew currency (BinderItem.blocks, or required reading overdue).
       const cantFly = [...active.filter((i) => i.blocks).map((i) => (i.status === 'pending' ? `${i.name}, waiting for approval` : i.name)), ...(readingLate.get(p.id) ?? []).map((r) => `Required reading: ${r.title}`)];
       const soon = active.filter((i) => i.essential && i.status === 'due30' && i.daysLeft != null).sort((x, y) => x.daysLeft! - y.daysLeft!)[0];
       return {
-        ...p, tags: tagQ.all(p.id), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: withReading(overallStatus(items), readingLate.get(p.id)),
+        ...p, tags: given.map((id) => graph.tags.get(id)!).map((t) => ({ id: t.id, name: t.name, color: t.color, kind: t.kind })), positions: positionsOf(graph, eff).map((t) => t.name).sort(), effectiveTags: [...eff].map((id) => graph.tags.get(id)!.name).sort(), status: p.status, overall: withReading(overallStatus(items), readingLate.get(p.id)),
         readingOverdue: (readingLate.get(p.id) ?? []).map((r) => r.title),
         // Sections with something to act on, for the library's section filter.
         attention: [...new Set(active.filter((i) => ['expired', 'missing', 'due30', 'pending'].includes(i.status) || i.pending > 0).map((i) => `${i.sectionNum} ${i.sectionName}`))],
@@ -212,42 +205,49 @@ export async function pilotRoutes(app: FastifyInstance) {
     // The binder itself is for staff. A pilot sees only how current they are, in My Binder (GET /my/binder).
     if (ctx.policy.currencyOnly(a, id)) throw new HttpError(403, 'Your binder is kept by the office. My Binder shows how current you are.');
     const p = pilotOr404(id);
+    const look = ctx.policy.gather();
+    const cat = loadCatalog(db);
     // Training booked on the calendar for an item (lib/crossLinks.ts), as far as this person sees the booking.
-    const bookings = ctx.policy.can(a, 'calendar.view') ? bookedTraining(db, undefined, [id]) : new Map<string, BookedFor>();
-    const items = binderView(a, id).map((i) => {
+    const bookings = look.can(a, 'calendar.view') ? bookedTraining(db, undefined, [id]) : new Map<string, BookedFor>();
+    const items = binderView(a, id, binderFor(db, id, undefined, cat), look).map((i) => {
       const b = bookings.get(bookedKey(id, i.itemId));
       return b && i.assignment === 'active' && seesBooking(a, b, id) ? { ...i, booked: { id: b.eventId, on: b.startsOn } } : i;
     });
     // Every tag the pilot holds and how: given directly, combined from given tags, or implied by a position.
-    const tags = tagSources(loadTagGraph(db), directTagIds(db, id));
+    const tags = tagSources(cat.graph, directTagIds(db, id));
     const sections = db.prepare(`SELECT id, num, name FROM sections s ORDER BY ${SECTION_ORDER()}`).all() as { id: number; num: string; name: string }[];
-    const seeDocs = ctx.policy.can(a, 'document.view', { pilotId: id });
-    const openable = (docId: number | null) => (seeDocs && docId != null && mayOpenDocument(db, ctx.policy, a, docId) ? docId : null);
+    const seeDocs = look.can(a, 'document.view', { pilotId: id });
     // Checks signed as not passed: filed, never a record, so the expiry does not change. Shown under their item.
-    const failed = failedChecksFor(db, id).filter((c) => c.itemId == null || ctx.policy.can(a, 'record.view', { pilotId: id, itemId: c.itemId }))
+    const checks = failedChecksFor(db, id);
+    // Documents filed without a record (letters, older paperwork, a failed check not tied to an item): listed under
+    // Other documents so nothing filed is out of sight.
+    const loose = seeDocs ? (db.prepare(`SELECT d.id, d.filename, d.created_at, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
+      WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.created_at DESC, d.id DESC`).all(id) as { id: number; filename: string; created_at: string; section: string | null }[]) : [];
+    const mayOpen = documentOpener(db, look, a, [...checks.map((c) => c.documentId), ...loose.map((d) => d.id)]);
+    const openable = (docId: number | null) => (seeDocs && docId != null && mayOpen(docId) ? docId : null);
+    const failed = checks.filter((c) => c.itemId == null || look.can(a, 'record.view', { pilotId: id, itemId: c.itemId }))
       .map((c) => ({ submissionId: c.submissionId, template: c.template, itemId: c.itemId, completedOn: c.completedOn, documentId: openable(c.documentId), signedBy: c.signedBy, signedAt: c.signedAt, voided: c.voided }));
     const onItem = new Set(failed.filter((c) => c.itemId != null && items.some((i) => i.itemId === c.itemId)).map((c) => c.documentId));
     const failedByDoc = new Map(failed.map((c) => [c.documentId, c]));
-    // Documents filed without a record (letters, older paperwork, a failed check not tied to an item): listed under
-    // Other documents so nothing filed is out of sight. A failed check that is under its item is not repeated.
-    const other = seeDocs ? (db.prepare(`SELECT d.id, d.filename, d.created_at, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
-      WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.created_at DESC, d.id DESC`).all(id) as { id: number; filename: string; created_at: string; section: string | null }[])
-      .filter((d) => !onItem.has(d.id) && mayOpenDocument(db, ctx.policy, a, d.id))
-      .map((d) => { const c = failedByDoc.get(d.id); return { id: d.id, filename: d.filename, filedAt: d.created_at, section: d.section, check: c ? { template: c.template, completedOn: c.completedOn, signedBy: c.signedBy, voided: !!c.voided } : null }; }) : [];
+    // A failed check that is under its item is not repeated here.
+    const other = loose
+      .filter((d) => !onItem.has(d.id) && mayOpen(d.id))
+      .map((d) => { const c = failedByDoc.get(d.id); return { id: d.id, filename: d.filename, filedAt: d.created_at, section: d.section, check: c ? { template: c.template, completedOn: c.completedOn, signedBy: c.signedBy, voided: !!c.voided } : null }; });
     const itemsOut = items.map((i) => ({ ...i, failedChecks: failed.filter((c) => c.itemId === i.itemId) }));
+    const late = overdueBlockers(db, [id]).get(id);
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, singlePilotPax: !!p.single_pilot_pax, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
-      tags, overall: withReading(overallStatus(items), overdueBlockers(db, [id]).get(id)), readingOverdue: (overdueBlockers(db, [id]).get(id) ?? []).map((r) => r.title), progress: progressOf(items), other,
+      tags, overall: withReading(overallStatus(items), late), readingOverdue: (late ?? []).map((r) => r.title), progress: progressOf(items), other,
       sections: sections.map((s) => { const own = itemsOut.filter((i) => i.sectionNum === s.num); return { ...s, items: own, progress: progressOf(own) }; }).filter((s) => s.items.length),
-      canMarkNa: p.status === 'active' && ctx.policy.can(a, 'record.markNa', { pilotId: id }),
+      canMarkNa: p.status === 'active' && look.can(a, 'record.markNa', { pilotId: id }),
       // What the binder's buttons offer this person; each is checked again when used.
       can: {
-        enter: ctx.policy.can(a, 'document.upload', { pilotId: id }), sign: ctx.policy.can(a, 'form.sign', { pilotId: id }), override: ctx.policy.can(a, 'record.override', { pilotId: id }),
-        offboard: ctx.policy.can(a, 'pilots.offboard', { pilotId: id }), profile: ctx.policy.can(a, 'pilot.viewProfile', { pilotId: id }), auditPack: ctx.policy.can(a, 'auditpack.export', { pilotId: id }),
+        enter: look.can(a, 'document.upload', { pilotId: id }), sign: look.can(a, 'form.sign', { pilotId: id }), override: look.can(a, 'record.override', { pilotId: id }),
+        offboard: look.can(a, 'pilots.offboard', { pilotId: id }), profile: look.can(a, 'pilot.viewProfile', { pilotId: id }), auditPack: look.can(a, 'auditpack.export', { pilotId: id }),
       },
       canSeeDocuments: seeDocs,
       // With auto-sync off, tag and training changes wait here until someone presses Sync in the binder.
-      syncPending: p.status === 'active' && ctx.policy.can(a, 'pilots.editTags', { pilotId: id }) ? previewSync(db, id) : [],
+      syncPending: p.status === 'active' && look.can(a, 'pilots.editTags', { pilotId: id }) ? previewSync(db, id) : [],
     };
   });
 
@@ -260,7 +260,8 @@ export async function pilotRoutes(app: FastifyInstance) {
     const rows = db.prepare(`SELECT r.id, r.completed_on, r.expires_on, r.explanation, r.status, r.version, r.replaces_id, r.document_id, r.note, r.override_reason, r.created_at, r.decided_at, r.decision_note,
       e.name AS entered_by, d.name AS decided_by FROM records r JOIN users e ON e.id = r.entered_by LEFT JOIN users d ON d.id = r.decided_by
       WHERE r.pilot_id = ? AND r.item_id = ? ORDER BY r.id`).all(id, itemId) as any[];
-    return rows.map((r) => ({ ...r, document_id: docs && mayOpenDocument(db, ctx.policy, a, r.document_id) ? r.document_id : null }));
+    const mayOpen = documentOpener(db, ctx.policy.gather(), a, rows.map((r) => r.document_id));
+    return rows.map((r) => ({ ...r, document_id: docs && mayOpen(r.document_id) ? r.document_id : null }));
   });
 
   // ---------- Not applicable to this pilot ----------
@@ -517,12 +518,14 @@ export async function pilotRoutes(app: FastifyInstance) {
       LEFT JOIN records r ON r.id = (SELECT id FROM records WHERE document_id = d.id ORDER BY id DESC LIMIT 1)
       LEFT JOIN training_items i ON i.id = r.item_id LEFT JOIN sections si ON si.id = i.section_id LEFT JOIN sections sd ON sd.id = d.section_id
       WHERE d.id = ? AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL)`);
+    const look = ctx.policy.gather();
+    const mayOpen = documentOpener(db, look, a, ids);
     const results: any[] = [];
     for (const id of ids) {
+      if (!mayOpen(id)) continue; // every record it is on, and for a completed check form only the people that form allows
       const r = one.get(id) as any;
-      if (!r || !ctx.policy.can(a, 'document.view', { pilotId: r.pilot_id, itemId: r.item_id ?? undefined })) continue;
+      if (!r || !look.can(a, 'document.view', { pilotId: r.pilot_id, itemId: r.item_id ?? undefined })) continue;
       if ((a.role === 'training_captain' || a.role === 'pilot') && r.item_id == null && r.uploaded_by !== a.id) continue; // same rule as opening it
-      if (!mayOpenDocument(db, ctx.policy, a, r.id)) continue; // a completed check form: only the people that form allows
       results.push(r);
       if (results.length >= 50) break;
     }
@@ -575,26 +578,32 @@ export async function pilotRoutes(app: FastifyInstance) {
     const a = g.allow(req, 'document.view', { pilotId: id });
     g.allow(req, 'pilot.view', { pilotId: id });
     const p = pilotOr404(id);
-    const items = binderView(a, id);
-    const graph = loadTagGraph(db);
+    const look = ctx.policy.gather();
+    const cat = loadCatalog(db);
+    const graph = cat.graph;
+    const items = binderView(a, id, binderFor(db, id, undefined, cat), look);
     const direct = directTagIds(db, id);
-    const eff = pilotEffectiveTags(db, id, graph);
+    const eff = effectiveTags(graph, direct);
     const docRows = db.prepare(`SELECT r.item_id, r.version, r.completed_on, r.expires_on, r.status, r.source, d.id, d.filename, d.mime, d.created_at, t.pages
       FROM records r JOIN documents d ON d.id = r.document_id LEFT JOIN document_text t ON t.document_id = d.id
       WHERE r.pilot_id = ? AND r.status IN ('approved','superseded') ORDER BY r.item_id, r.version DESC, r.id DESC`).all(id) as any[];
+    const looseRows = (db.prepare(`SELECT d.id, d.filename, d.mime, d.created_at, d.uploaded_by, t.pages, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
+      LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.id DESC`).all(id) as any[]);
+    const checks = failedChecksFor(db, id);
+    const mayOpen = documentOpener(db, look, a, [...docRows.map((r) => r.id), ...checks.map((c) => c.documentId), ...looseRows.map((d) => d.id)]);
     const byItem = new Map<number, any[]>();
     for (const r of docRows) {
       const list = byItem.get(r.item_id) ?? [];
-      if (!list.some((x) => x.id === r.id) && mayOpenDocument(db, ctx.policy, a, r.id)) list.push(r);
+      if (!list.some((x) => x.id === r.id) && mayOpen(r.id)) list.push(r);
       byItem.set(r.item_id, list);
     }
-    const docOk = (itemId: number) => ctx.policy.can(a, 'document.view', { pilotId: id, itemId });
+    const docOk = (itemId: number) => look.can(a, 'document.view', { pilotId: id, itemId });
     // Checks signed as not passed go behind the item's own documents, marked as such: filed, never a record.
     const failedDocs = new Map<number, any[]>();
     const failedIds = new Set<number>();
     const shownItems = new Set(items.map((i) => i.itemId));
-    for (const c of failedChecksFor(db, id)) {
-      if (c.itemId == null || c.documentId == null || !shownItems.has(c.itemId) || !mayOpenDocument(db, ctx.policy, a, c.documentId)) continue;
+    for (const c of checks) {
+      if (c.itemId == null || c.documentId == null || !shownItems.has(c.itemId) || !mayOpen(c.documentId)) continue;
       const d = db.prepare('SELECT d.id, d.filename, d.mime, t.pages FROM documents d LEFT JOIN document_text t ON t.document_id = d.id WHERE d.id = ?').get(c.documentId) as any;
       if (!d) continue;
       failedIds.add(d.id);
@@ -626,11 +635,11 @@ export async function pilotRoutes(app: FastifyInstance) {
     const out = sections.map((s) => ({ key: s.num, num: s.num, name: s.name, items: items.filter((i) => i.sectionNum === s.num && i.assignment === 'active').map(bookItem) })).filter((s) => s.items.length);
     const archived = items.filter((i) => i.assignment === 'archived').map(bookItem).filter((i) => i.documents.length);
     if (archived.length) out.push({ key: 'archive', num: '', name: 'Archive (no longer required)', items: archived });
-    // Documents filed to a section without a record (letters, older paperwork). A training captain sees only the
-    // ones they uploaded, the same rule as opening them.
-    const loose = (db.prepare(`SELECT d.id, d.filename, d.mime, d.created_at, d.uploaded_by, t.pages, s.num || ' ' || s.name AS section FROM documents d LEFT JOIN sections s ON s.id = d.section_id
-      LEFT JOIN document_text t ON t.document_id = d.id WHERE d.pilot_id = ? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.document_id = d.id) AND d.id NOT IN (SELECT sent_document_id FROM form_submissions WHERE sent_document_id IS NOT NULL) ORDER BY d.id DESC`).all(id) as any[])
-      .filter((d) => !failedIds.has(d.id) && ((a.role !== 'training_captain' && a.role !== 'pilot') || d.uploaded_by === a.id))
+    // Documents filed to a section without a record (letters, older paperwork), by the same rule as opening one: a
+    // training captain sees only the ones they uploaded, and a form filed without a record shows only to the people
+    // that form allows.
+    const loose = looseRows
+      .filter((d) => !failedIds.has(d.id) && mayOpen(d.id))
       .map((d) => ({ id: d.id, filename: d.filename, mime: d.mime, pages: d.pages ?? null, uploadedAt: d.created_at, section: d.section }));
     const docCount = out.reduce((n, s) => n + s.items.reduce((m, i) => m + i.documents.length, 0), 0) + loose.length;
     const active = items.filter((i) => i.assignment === 'active');
@@ -639,7 +648,7 @@ export async function pilotRoutes(app: FastifyInstance) {
     g.log(req, 'binder.flipped', 'pilot', id, { documents: docCount });
     return {
       id, name: p.name, status: p.status, licenceType: p.licence_type, onboardedAt: p.onboarded_at, offboardedAt: p.offboarded_at,
-      base: ctx.policy.can(a, 'pilot.viewProfile', { pilotId: id }) ? (getProfile(key, p).base ?? null) : null,
+      base: look.can(a, 'pilot.viewProfile', { pilotId: id }) ? (getProfile(key, p).base ?? null) : null,
       fleets: [...fleetsOf(graph, eff)].sort(),
       positions: positionsOf(graph, eff).map((t) => t.name).sort(),
       tags: tagSources(graph, direct).filter((t) => t.how === 'given').map((t) => ({ id: t.id, name: t.name, color: t.color })),
@@ -650,7 +659,7 @@ export async function pilotRoutes(app: FastifyInstance) {
   // ---------- The pilot's own screens ----------
   app.get('/my/binder', async (req) => {
     const a = g.allow(req, 'pilot.view', { pilotId: req.actor?.pilotId ?? -1 });
-    const all = binderView(a, a.pilotId!);
+    const all = binderView(a, a.pilotId!, binderFor(db, a.pilotId!), ctx.policy.gather());
     // Currency only (Admin settings): each item's status and dates, never a way to its document.
     const limited = ctx.policy.currencyOnly(a, a.pilotId);
     const docOf = (i: BinderItem) => (limited ? null : i.record?.documentId ?? null);
@@ -658,9 +667,10 @@ export async function pilotRoutes(app: FastifyInstance) {
     // Records for a position the pilot no longer holds (King Air papers after a move to the C550): read-only, kept.
     const kept = all.filter((i) => i.assignment === 'archived' && (i.record || i.pending));
     const courses = coursesFor(db, a.pilotId!); // AeroStudies courses the pilot can take from here
+    const late = overdueBlockers(db, [a.pilotId!]).get(a.pilotId!);
     return {
       kept: kept.map((i) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, since: i.archivedAt ?? null, documentId: docOf(i) })),
-      overall: withReading(overallStatus(items), overdueBlockers(db, [a.pilotId!]).get(a.pilotId!)), readingOverdue: (overdueBlockers(db, [a.pilotId!]).get(a.pilotId!) ?? []).map((r) => r.title), progress: progressOf(items),
+      overall: withReading(overallStatus(items), late), readingOverdue: (late ?? []).map((r) => r.title), progress: progressOf(items),
       // pos: the item's place in the company's binder layout (the list below is sorted by date instead).
       items: items.map((i, pos) => ({ itemId: i.itemId, name: i.name, section: `${i.sectionNum} ${i.sectionName}`, pos, rule: i.rule, months: i.months, status: i.status, expiresOn: i.record?.expiresOn ?? null, completedOn: i.record?.completedOn ?? null, daysLeft: i.daysLeft, pending: i.pending, why: i.why, documentId: docOf(i),
         by: i.by, naReason: i.na?.reason ?? null, description: i.description ?? null, newDueBy: i.newDueBy ?? null, course: courses.get(i.itemId) ?? null }))

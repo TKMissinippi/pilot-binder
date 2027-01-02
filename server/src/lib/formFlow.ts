@@ -6,7 +6,7 @@
 // counts as the record's approval when that person may approve records for the pilot and item.
 import { z } from 'zod';
 import type { DB } from '../db/db.js';
-import { hatFor, type Actor, type Policy } from '../security/permissions.js';
+import { hatFor, type Actor, type Checks, type Policy } from '../security/permissions.js';
 import { pilotEffectiveTags } from './tags.js';
 import type { FieldDef } from './forms.js';
 import { isOffice } from './formRules.js';
@@ -63,11 +63,11 @@ export function checkWorkflow(db: DB, wf: Workflow, fields: FieldDef[]): string[
 }
 
 /** Whether this person is one of the people a step (or the view list) names. */
-export function whoMatches(db: DB, a: Actor, who: Who): boolean {
+export function whoMatches(db: DB, a: Actor, who: Who, tagsOf = (pilotId: number) => pilotEffectiveTags(db, pilotId)): boolean {
   if (a.roles.some((r) => (who.roles as string[]).includes(r))) return true;
   if (who.users.includes(a.id)) return true;
   if (who.tags.length && a.pilotId != null) {
-    const held = pilotEffectiveTags(db, a.pilotId);
+    const held = tagsOf(a.pilotId);
     if (who.tags.some((t) => held.has(t))) return true;
   }
   return false;
@@ -111,9 +111,9 @@ export function whyNotSign(db: DB, policy: Policy, a: Actor, wf: Workflow, sub: 
 }
 
 /** Whether this person may see a completed form (and the PDF filed from it). Admins always can. */
-export function mayView(db: DB, a: Actor, wf: Workflow & { legacy?: true }): boolean {
+export function mayView(db: DB, a: Actor, wf: Workflow & { legacy?: true }, tagsOf?: (pilotId: number) => Set<number>): boolean {
   if (a.role === 'admin' || wf.legacy) return true;
-  return whoMatches(db, a, wf.view);
+  return whoMatches(db, a, wf.view, tagsOf);
 }
 
 /** The workflow of the form a document was filed from, if it was filed from a form. */
@@ -122,26 +122,71 @@ export function formOfDocument(db: DB, documentId: number) {
     WHERE s.document_id = ? OR s.sent_document_id = ?`).get(documentId, documentId) as { workflow: string | null } | undefined;
   return r ? workflowOf(r.workflow) : null;
 }
-/** Whether this person may open a document, as far as the form it came from is concerned (the binder's own rules apply too). */
-export function formAllowsDocument(db: DB, a: Actor, documentId: number | null | undefined): boolean {
-  if (documentId == null) return true;
-  const wf = formOfDocument(db, documentId);
-  return !wf || mayView(db, a, wf);
+
+/** What the check below looks up about a document. */
+interface DocumentFacts {
+  document(id: number): { pilot_id: number; uploaded_by: number | null } | undefined;
+  /** Every record it is attached to, oldest first. */
+  records(id: number): { pilot_id: number; item_id: number; entered_by: number; status: string }[];
+  workflow(id: number): (Workflow & { legacy?: true }) | null;
+  tagsOf(pilotId: number): Set<number>;
 }
+const liveDocument = (db: DB): DocumentFacts => ({
+  document: (id) => db.prepare('SELECT pilot_id, uploaded_by FROM documents WHERE id = ?').get(id) as ReturnType<DocumentFacts['document']>,
+  records: (id) => db.prepare('SELECT pilot_id, item_id, entered_by, status FROM records WHERE document_id = ? ORDER BY id').all(id) as ReturnType<DocumentFacts['records']>,
+  workflow: (id) => formOfDocument(db, id),
+  tagsOf: (pilotId) => pilotEffectiveTags(db, pilotId),
+});
+/** The same facts for many documents, in three reads. */
+function gatherDocuments(db: DB, ids: number[]): DocumentFacts {
+  const list = JSON.stringify(ids);
+  const IN = 'IN (SELECT value FROM json_each(?))';
+  const docs = new Map((db.prepare(`SELECT id, pilot_id, uploaded_by FROM documents WHERE id ${IN}`).all(list) as { id: number; pilot_id: number; uploaded_by: number | null }[]).map((d) => [d.id, d]));
+  const records = new Map<number, ReturnType<DocumentFacts['records']>>();
+  for (const r of db.prepare(`SELECT document_id, pilot_id, item_id, entered_by, status FROM records WHERE document_id ${IN} ORDER BY id`).all(list) as ({ document_id: number } & ReturnType<DocumentFacts['records']>[number])[])
+    (records.get(r.document_id) ?? records.set(r.document_id, []).get(r.document_id)!).push(r);
+  const forms = new Map<number, (string | null)[]>();
+  const from = (col: 'document_id' | 'sent_document_id') => db.prepare(`SELECT s.${col} AS id, v.workflow FROM form_submissions s JOIN form_template_versions v ON v.template_id = s.template_id AND v.version = s.template_version
+    WHERE s.${col} ${IN}`).all(list) as { id: number; workflow: string | null }[];
+  for (const r of [...from('document_id'), ...from('sent_document_id')]) forms.set(r.id, [...(forms.get(r.id) ?? []), r.workflow]);
+  const read = new Map<string | null, ReturnType<typeof workflowOf>>(); // many documents come from a few forms
+  const tags = new Map<number, Set<number>>();
+  return {
+    document: (id) => docs.get(id),
+    records: (id) => records.get(id) ?? [],
+    workflow: (id) => {
+      const w = forms.get(id);
+      if (!w) return null;
+      if (w.length > 1) return formOfDocument(db, id); // never expected; answered the same way as for one document
+      return read.get(w[0]) ?? read.set(w[0], workflowOf(w[0])).get(w[0])!;
+    },
+    tagsOf: (pilotId) => tags.get(pilotId) ?? tags.set(pilotId, pilotEffectiveTags(db, pilotId)).get(pilotId)!,
+  };
+}
+
 /** Whether this person may open (or search, or see text read from) a document: the one check every route uses.
  *  The binder's rules apply to every record the document is attached to, and a loose document (no record) is
  *  open to a training captain or pilot only if they uploaded it. Then the form it came from, if any, must allow
  *  it, except that someone who may approve the pending record it is attached to always sees what they approve. */
-export function mayOpenDocument(db: DB, policy: Policy, a: Actor, documentId: number | null | undefined): boolean {
+export function mayOpenDocument(db: DB, policy: Checks, a: Actor, documentId: number | null | undefined, facts = liveDocument(db)): boolean {
   if (documentId == null) return true;
-  const d = db.prepare('SELECT pilot_id, uploaded_by FROM documents WHERE id = ?').get(documentId) as { pilot_id: number; uploaded_by: number | null } | undefined;
+  const d = facts.document(documentId);
   if (!d) return false;
-  const itemIds = (db.prepare('SELECT DISTINCT item_id FROM records WHERE document_id = ?').all(documentId) as { item_id: number }[]).map((r) => r.item_id);
-  if (!policy.canSeeDocumentOf(a, d.pilot_id, itemIds)) return false;
-  if (!itemIds.length && (a.role === 'training_captain' || a.role === 'pilot') && d.uploaded_by !== a.id) return false;
-  if (formAllowsDocument(db, a, documentId)) return true;
-  const r = db.prepare("SELECT pilot_id, item_id, entered_by FROM records WHERE document_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").get(documentId) as { pilot_id: number; item_id: number; entered_by: number } | undefined;
+  const records = facts.records(documentId);
+  if (!policy.canSeeDocumentOf(a, d.pilot_id, [...new Set(records.map((r) => r.item_id))])) return false;
+  if (!records.length && (a.role === 'training_captain' || a.role === 'pilot') && d.uploaded_by !== a.id) return false;
+  const wf = facts.workflow(documentId);
+  if (!wf || mayView(db, a, wf, facts.tagsOf)) return true;
+  const r = records.filter((x) => x.status === 'pending').at(-1);
   return !!r && policy.can(a, 'record.approve', { pilotId: r.pilot_id, itemId: r.item_id, record: { entered_by: r.entered_by, pilot_id: r.pilot_id } });
+}
+/** mayOpenDocument for a screen with many documents: what it looks up about them is read together. `policy` is the
+ *  request's gathered checks (Policy.gather), and the same limit holds: for one request, never kept. */
+export function documentOpener(db: DB, policy: Checks, a: Actor, documentIds: Iterable<number | null | undefined>): (documentId: number | null | undefined) => boolean {
+  const ids = new Set([...documentIds].filter((id): id is number => id != null));
+  const facts = gatherDocuments(db, [...ids]);
+  // One that was not in the list is looked up by itself, never taken for a document that does not exist.
+  return (id) => mayOpenDocument(db, policy, a, id, id == null || ids.has(id) ? facts : undefined);
 }
 
 /** Who may invite the outside person for a step, or have them sign in person: an admin, or someone who signed an

@@ -85,6 +85,14 @@ export function directTagIds(db: DB, pilotId: number): number[] {
   return (db.prepare('SELECT tag_id FROM pilot_tags WHERE pilot_id = ?').all(pilotId) as { tag_id: number }[]).map((r) => r.tag_id);
 }
 
+/** The tags given to each pilot, for a screen that lists them all. */
+export function directTagsByPilot(db: DB): Map<number, number[]> {
+  const m = new Map<number, number[]>();
+  for (const r of db.prepare('SELECT pilot_id, tag_id FROM pilot_tags ORDER BY pilot_id, tag_id').all() as { pilot_id: number; tag_id: number }[])
+    (m.get(r.pilot_id) ?? m.set(r.pilot_id, []).get(r.pilot_id)!).push(r.tag_id);
+  return m;
+}
+
 export function pilotEffectiveTags(db: DB, pilotId: number, g = loadTagGraph(db)) {
   return effectiveTags(g, directTagIds(db, pilotId));
 }

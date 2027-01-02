@@ -38,6 +38,22 @@ export function suppliedByOf(db: DB, itemId: number): SuppliedBy | null {
   return defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.num });
 }
 
+/** The same for every item, in three reads. */
+export function suppliedByAll(db: DB): Map<number, SuppliedBy> {
+  const office = officeItems(db);
+  return new Map((db.prepare('SELECT i.id, i.supplied_by, i.personal, i.rule, s.num FROM training_items i JOIN sections s ON s.id = i.section_id').all() as { id: number; supplied_by: SuppliedBy | null; personal: number; rule: RuleKind; num: string }[])
+    .map((i) => [i.id, i.supplied_by || (office.has(i.id) ? 'office' : defaultSuppliedBy({ personal: i.personal, rule: i.rule, sectionNum: i.num }))]));
+}
+
+/** Items a check form or an AeroStudies course files. */
+function officeItems(db: DB): Set<number> {
+  const office = new Set((db.prepare("SELECT item_id FROM form_templates WHERE item_id IS NOT NULL AND status != 'retired'").all() as { item_id: number }[]).map((r) => r.item_id));
+  // The AeroStudies tables exist only once the integration's own migrations have run.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_course_items'").get())
+    for (const r of db.prepare('SELECT DISTINCT item_id FROM lms_course_items').all() as { item_id: number }[]) office.add(r.item_id);
+  return office;
+}
+
 /** Who gets an item into the binder when the training item doesn't say: personal documents (medical, licence,
  *  passport, anything with a printed expiry) and the outside safety courses of section 02 come from the pilot;
  *  checks, company courses and flight training are filed by the office or a training captain. */
@@ -99,11 +115,7 @@ export function loadCatalog(db: DB): BinderCatalog {
   const anyOf = pilotItemAny(graph);
   const anyTags = new Map([...groupBy(any, (r) => r.item_id)].map(([k, v]) => [k, anyOf(v.map((r) => r.tag_id))]));
   const allTagNames = new Map([...groupBy(all, (r) => r.item_id)].map(([k, v]) => [k, v.map((r) => r.name)]));
-  const office = new Set((db.prepare("SELECT item_id FROM form_templates WHERE item_id IS NOT NULL AND status != 'retired'").all() as { item_id: number }[]).map((r) => r.item_id));
-  // The AeroStudies tables exist only once the integration's own migrations have run.
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lms_course_items'").get())
-    for (const r of db.prepare('SELECT DISTINCT item_id FROM lms_course_items').all() as { item_id: number }[]) office.add(r.item_id);
-  return { graph, alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames, office };
+  return { graph, alts: groupBy(alts, (r) => r.item_id), anyTags, allTagNames, office: officeItems(db) };
 }
 
 // Three reads for any number of pilots: their items, their approved records and their pending counts. (It used to

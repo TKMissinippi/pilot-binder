@@ -4,6 +4,13 @@ Every bug found and fixed is listed with the round it was found in. "Smoke" mean
 
 ## Unreleased
 
+- **The Binders list opens faster, and who may open which document is tested for every kind of access (2 January).**
+  - **Fewer lookups:** with 56 people, the Binders list asked the database about 2,000 questions each time it opened. It now asks about 30, however many people there are, in a little over half the time. A training captain's flip-through view goes from about 850 to 54, and searching inside documents from about 1,200 to 130. Nothing looks different.
+  - **Permissions are as strict as before.** What a screen needs to know is read once for that one request and never kept for the next, so taking someone's access away still applies at once. About 30,000 permission questions, under four different Access levels setups, were answered by the old and the new code: every answer was the same.
+  - **Fixed: a form's name shown to someone who may not open it.** In the flip-through view, *Other documents* listed the file name of a check form that was not passed, or was filed without a record, even to people that form does not allow (such as a chief pilot or an auditor, when a form is set to training captains only). The document itself was always refused. It is no longer listed.
+  - **New tests** try all five ways to a document (open, search, flip-through, audit pack and history) as admin, chief pilot, training captain, auditor and pilot.
+  - **Scan with camera in Add record:** if PTR was updated while the form was open and the scanner can no longer load, only that spot says so. What was typed stays. A PDF that can't be shown for the same reason now says why, and tries again the next time.
+
 - **The whole database is encrypted, and the master key is locked to the server (IT security review, 30 December).**
   - **Database:** everything PTR stores, not only the personal details, is now unreadable without the master key. An existing system is converted by itself the first time this version starts (a few seconds; the original is replaced only after the encrypted copy is checked). Backups and trial restores work as before, and older backups still restore. A backup made from now on can't be restored by an older PTR version.
   - **Master key:** on Windows the key file is locked so it opens on that one server only. It is locked when someone confirms the copy in the password vault, so the vault copy is what rebuilds PTR elsewhere. Server health says if it is not locked. New command: `pb.cmd protect-key`.

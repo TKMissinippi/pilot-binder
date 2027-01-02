@@ -144,3 +144,27 @@ test('flip through: the open section\'s tab stays in view', async ({ browser }) 
   await expect(page.locator('.book-tab.on')).toBeInViewport({ ratio: 0.9 });
   await page.getByRole('button', { name: 'List', exact: true }).click();
 });
+
+test('a record half filled in stays when the scanner can\'t open because PTR was updated', async ({ browser }) => {
+  const { page, api } = await pageAs(browser, ADMIN);
+  const who = await onboard(api);
+  const binder = await api.get<any>(`/pilots/${who.id}`);
+  const sec = binder.sections.find((s: any) => s.items.some((i: any) => i.rule === 'recurrent'));
+  const item = sec.items.find((i: any) => i.rule === 'recurrent');
+  await page.goto(`/pilots/${who.id}`);
+  await page.evaluate(() => { (window as any).stillHere = true; });
+  await page.getByRole('navigation', { name: 'Binder sections' }).getByRole('button', { name: new RegExp(`^${sec.num}`) }).click();
+  await page.locator(`#item-${item.itemId}`).getByRole('button', { name: 'Add record' }).click();
+  const dlg = page.getByRole('dialog', { name: `Add record: ${item.name}` });
+  await dlg.getByLabel('Date completed').fill('2026-03-15');
+  await dlg.getByLabel('Note').fill('Half filled in');
+  // The new version is installed: the scanner's file from the version this page came from is gone.
+  await page.route(/\/assets\/ScanCapture-[^/]+\.js$/, (r) => r.fulfill({ status: 404, body: '' }));
+  await dlg.getByRole('button', { name: 'Scan with camera' }).click();
+  await expect(dlg.getByTestId('screen-stale')).toContainText('PTR may have been updated');
+  await expect(dlg.getByLabel('Note')).toHaveValue('Half filled in');
+  await expect(dlg.getByLabel('Date completed')).toHaveValue('2026-03-15');
+  expect(await page.evaluate(() => (window as any).stillHere)).toBe(true);
+  // It can still be saved, with a file or without one.
+  await expect(dlg.getByRole('button', { name: 'Save for approval' })).toBeEnabled();
+});
