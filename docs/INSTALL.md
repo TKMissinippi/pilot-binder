@@ -11,7 +11,7 @@ To try a test version on your own PC first, without a server, see [TEST-IN-SANDB
 | Item | Notes |
 |---|---|
 | Windows Server 2019 or later, 64-bit | 2 vCPU, 4 GB RAM, a 100 GB data disk (D:), patched. Joined to the domain or not. |
-| BitLocker on the system, data and backup disks | Personal data lives there. PTR encrypts its database, documents and backups itself; BitLocker covers the rest, and Windows' own key that opens the locked master key. |
+| BitLocker on the system, data and backup disks | Personal data lives there. PTR encrypts its database, documents and backups itself; BitLocker covers the rest, and Windows' own key that opens the locked master key. If the server is backed up as a whole image or is a virtual machine, encrypt those images and copies too: they hold both. |
 | A second disk, and a share on another machine, for backups | The setup tests both. |
 | Microsoft Entra ID P1 or P2 | For application proxy (outside access). |
 | A **Global Administrator** (or Privileged Role Administrator) for 10 minutes | To approve the app permissions in Microsoft 365. Microsoft does not let any software skip this. |
