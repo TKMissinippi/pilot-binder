@@ -36,6 +36,8 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
   const [done, setDone] = useState<{ signedAt: string; statement: string; next: NextDoc | null } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [again, setAgain] = useState(0); // pages fetched afresh this many times (see flush)
+  const pageUrl = (n: number) => `/api/reading/rev/${revisionId}/page/${n}${again ? `?again=${again}` : ''}`;
   const entered = useRef<{ page: number; at: number; acc: number } | null>(null);
   const hiddenRef = useRef(hidden);
 
@@ -60,7 +62,11 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     entered.current = { page: e.page, at: Date.now(), acc: 0 };
     if (secs <= 0) return;
     api.post<{ seen: number[] }>(`/reading/rev/${revisionId}/view`, { page: e.page, seconds: Math.min(secs, 3600) })
-      .then((r) => setSeen(r.seen), () => { /* counted next time */ });
+      .then((r) => setSeen(r.seen), (err: { status?: number }) => {
+        // The server was restarted and no longer knows it sent this page: fetched again, then counted. Anything else
+        // is counted next time.
+        if (err?.status === 409) { setLoaded(false); setAgain((n) => n + 1); }
+      });
   }, [api, revisionId, meta]);
 
   // Entering a page starts its clock; leaving it (another page, closing) sends the time.
@@ -69,7 +75,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
     entered.current = { page, at: Date.now(), acc: 0 };
     setLoaded(false); setImgError(false);
     // The next page is fetched ahead so turning is quick (fetching it counts nothing: only time on screen does).
-    if (page < meta.pages) { const im = new Image(); im.src = `/api/reading/rev/${revisionId}/page/${page + 1}`; }
+    if (page < meta.pages) { const im = new Image(); im.src = pageUrl(page + 1); }
     return () => flush();
   }, [page, meta, step, revisionId, flush]);
 
@@ -157,7 +163,7 @@ export function Reader({ api, revisionId, onClose, onSigned, onOpen }: {
       <div className="rd-stage" ref={stage}>
         {picking && <PagePicker pages={meta.pages} page={page} seen={seen} onPick={(n) => { go(n); setPicking(false); }} onClose={() => setPicking(false)} />}
         <div className={`rd-sheet rd-${turn}`} key={page}>
-          {!imgError && <img src={`/api/reading/rev/${revisionId}/page/${page}`} alt={`Page ${page} of ${meta.title}`} draggable={false}
+          {!imgError && <img src={pageUrl(page)} alt={`Page ${page} of ${meta.title}`} draggable={false}
             onLoad={() => setLoaded(true)} onError={() => setImgError(true)} className={loaded ? '' : 'rd-loading'} />}
           {!loaded && !imgError && <div className="rd-wait">Loading page {page}…</div>}
           {imgError && <div className="rd-wait">This page could not be shown. <button className="rd-link" onClick={() => { setImgError(false); setLoaded(false); }}>Try again</button></div>}

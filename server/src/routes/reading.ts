@@ -18,9 +18,9 @@ import { renderMemo } from '../lib/memo.js';
 import { brandFor } from '../lib/branding.js';
 import { departmentRows } from '../lib/departments.js';
 import {
-  AUDIENCE_ROLES, CATEGORIES, MAX_READING_BYTES, clearUnusedFiles, QUICK_SECONDS_PER_PAGE, PageCache, accessTo, currentRevision, inAudience, loadFile, myReading,
-  pageCount, parseAudience, people, progressOf, readingNotices, saveFile, stateOf, statementFor, sync,
-  type AssignmentRow, type DocRow, type RevRow,
+  AUDIENCE_ROLES, CATEGORIES, MAX_READING_BYTES, clearUnusedFiles, QUICK_SECONDS_PER_PAGE, PageCache, PagesSent, accessTo, currentRevision, currentRevisions, inAudience, loadFile, myReading,
+  pageCount, parseAudience, people, progressOf, progressWhere, readingNotices, saveFile, stateOf, statementFor, sync,
+  type AssignmentRow, type DocRow, type Read, type RevRow,
 } from '../lib/reading.js';
 
 const Audience = z.object({
@@ -61,6 +61,8 @@ export async function readingRoutes(app: FastifyInstance) {
   const { db, key } = app.ctx;
   const g = guard(app.ctx);
   const cache = new PageCache();
+  const drawing = new Map<string, Promise<Buffer>>(); // pages being drawn now, so two people opening one draw it once
+  const pagesSent = new PagesSent();
   const publicUrl = app.ctx.cfg.publicUrl;
 
   const docOr404 = (id: number) => {
@@ -86,14 +88,16 @@ export async function readingRoutes(app: FastifyInstance) {
     id: d.id, title: d.title, kind: d.kind, audience: parseAudience(d.audience), dueDays: d.due_days, remindBefore: JSON.parse(d.remind_before) as number[],
     remindEvery: d.remind_every, tellChief: !!d.tell_chief, notCurrent: !!d.not_current, status: d.status, category: d.category,
   });
-  const revView = (r: RevRow | undefined) => r ? { id: r.id, rev: r.rev, file: r.file_sha256, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, memo: r.memo ? JSON.parse(r.memo) as z.infer<typeof Memo> : null, filename: (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(r.file_sha256) as { filename: string } | undefined)?.filename ?? null } : null;
+  const filenameOf = (sha: string) => (db.prepare('SELECT filename FROM reading_files WHERE sha256 = ?').get(sha) as { filename: string } | undefined)?.filename ?? null;
+  const revView = (r: RevRow | undefined, filename: (sha: string) => string | null = filenameOf) => r ? { id: r.id, rev: r.rev, file: r.file_sha256, note: r.note, pages: r.pages, resign: !!r.resign, publishedAt: r.published_at, memo: r.memo ? JSON.parse(r.memo) as z.infer<typeof Memo> : null, filename: filename(r.file_sha256) } : null;
 
-  /** Brings assignments in step and tells the people newly asked. Run before anything is listed. */
-  function syncNow() {
+  /** Brings assignments in step and tells the people newly asked, together: nobody is asked without being told. Run
+   *  before anything is listed. */
+  const syncNow = () => db.transaction(() => {
     const newly = sync(db);
     if (newly.length) readingNotices(db, { newly, publicUrl });
     return newly;
-  }
+  }).immediate();
 
   // ---------------- the office ----------------
 
@@ -158,23 +162,38 @@ export async function readingRoutes(app: FastifyInstance) {
     const onDate = today();
     const docs = db.prepare("SELECT * FROM reading_docs ORDER BY CASE status WHEN 'draft' THEN 1 WHEN 'published' THEN 0 ELSE 2 END, updated_at DESC").all() as DocRow[];
     const all = people(db);
+    const current = currentRevisions(db);
+    // draftOf for every document: the newest unpublished revision, if newer than the published one.
+    const drafts = new Map<number, RevRow>();
+    for (const r of db.prepare('SELECT * FROM reading_revisions WHERE published_at IS NULL ORDER BY id').all() as RevRow[]) if (r.id > (current.get(r.doc_id)?.id ?? 0)) drafts.set(r.doc_id, r);
+    const files = new Map((db.prepare('SELECT sha256, filename FROM reading_files').all() as { sha256: string; filename: string }[]).map((f) => [f.sha256, f.filename]));
+    const filename = (sha: string) => files.get(sha) ?? null;
+    const asked = new Map<number, Pick<AssignmentRow, 'doc_id' | 'user_id' | 'revision_id' | 'due_on' | 'signed_at'>[]>();
+    for (const x of db.prepare('SELECT doc_id, user_id, revision_id, due_on, signed_at FROM reading_assignments WHERE withdrawn_at IS NULL OR signed_at IS NOT NULL ORDER BY id').all() as Pick<AssignmentRow, 'doc_id' | 'user_id' | 'revision_id' | 'due_on' | 'signed_at'>[])
+      (asked.get(x.doc_id) ?? asked.set(x.doc_id, []).get(x.doc_id)!).push(x);
+    const read = progressWhere(db, 'signed_at IS NULL AND withdrawn_at IS NULL');
+    // Who opened the published revision of each manual. Looked up by person, which is how the log is indexed.
+    const openedBy = new Map<number, number[]>();
+    for (const v of db.prepare(`SELECT DISTINCT v.revision_id, v.user_id FROM users u CROSS JOIN reading_views v ON v.user_id = u.id AND v.revision_id IN
+      (SELECT MAX(r.id) FROM reading_revisions r JOIN reading_docs d ON d.id = r.doc_id WHERE d.kind = 'reference' AND r.published_at IS NOT NULL GROUP BY r.doc_id)`).all() as { revision_id: number; user_id: number }[])
+      (openedBy.get(v.revision_id) ?? openedBy.set(v.revision_id, []).get(v.revision_id)!).push(v.user_id);
     const list = docs.map((d) => {
-      const cur = currentRevision(db, d.id);
-      const draft = draftOf(d.id);
-      const as = db.prepare('SELECT * FROM reading_assignments WHERE doc_id = ? AND (withdrawn_at IS NULL OR signed_at IS NOT NULL)').all(d.id) as AssignmentRow[];
+      const cur = current.get(d.id);
+      const as = asked.get(d.id) ?? [];
       const open = as.filter((x) => !x.signed_at);
       const signedUsers = new Set(as.filter((x) => x.signed_at).map((x) => x.user_id));
       const outstanding = new Set(open.map((x) => x.user_id));
       for (const u of outstanding) signedUsers.delete(u);
-      const reading = open.filter((x) => progressOf(db, x.user_id, x.revision_id).seen.length > 0 && x.due_on >= onDate).length;
+      const reading = open.filter((x) => read(x.user_id, x.revision_id).pages > 0 && x.due_on >= onDate).length;
       const overdue = open.filter((x) => x.due_on < onDate).length;
       const nextDue = open.map((x) => x.due_on).sort()[0] ?? null;
       // Of the people it is for: the office or an auditor looking at it is not one of them.
-      const audience = d.kind === 'reference' ? new Set(all.filter((p) => inAudience(p, parseAudience(d.audience))).map((p) => p.id)) : null;
-      const opened = audience && cur ? (db.prepare('SELECT DISTINCT user_id FROM reading_views WHERE revision_id = ?').all(cur.id) as { user_id: number }[]).filter((v) => audience.has(v.user_id)).length : null;
+      const aud = parseAudience(d.audience);
+      const audience = d.kind === 'reference' ? new Set(all.filter((p) => inAudience(p, aud)).map((p) => p.id)) : null;
+      const opened = audience && cur ? (openedBy.get(cur.id) ?? []).filter((u) => audience.has(u)).length : null;
       const audienceCount = audience?.size ?? null;
       return {
-        ...settingsView(d), current: revView(cur), draft: revView(draft), publishedAt: cur?.published_at ?? null,
+        ...settingsView(d), current: revView(cur, filename), draft: revView(drafts.get(d.id), filename), publishedAt: cur?.published_at ?? null,
         signed: signedUsers.size, total: signedUsers.size + outstanding.size, reading, overdue, nextDue, opened, audienceCount,
       };
     });
@@ -183,7 +202,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const late = (db.prepare(`SELECT a.user_id, a.doc_id, a.revision_id, a.due_on, a.reminded_at, u.name, d.title, d.not_current, r.rev, r.pages FROM reading_assignments a
       JOIN reading_docs d ON d.id = a.doc_id JOIN reading_revisions r ON r.id = a.revision_id JOIN users u ON u.id = a.user_id
       WHERE a.signed_at IS NULL AND a.withdrawn_at IS NULL AND d.status = 'published' AND a.due_on < ? ORDER BY a.due_on, u.name`).all(onDate) as { user_id: number; doc_id: number; revision_id: number; due_on: string; reminded_at: string | null; name: string; title: string; not_current: number; rev: string; pages: number }[])
-      .map((x) => ({ userId: x.user_id, name: x.name, docId: x.doc_id, title: x.title, rev: x.rev, pages: x.pages, dueOn: x.due_on, daysLate: daysBetween(x.due_on, onDate), pagesSeen: progressOf(db, x.user_id, x.revision_id).seen.length, notCurrent: !!x.not_current, remindedAt: x.reminded_at }));
+      .map((x) => ({ userId: x.user_id, name: x.name, docId: x.doc_id, title: x.title, rev: x.rev, pages: x.pages, dueOn: x.due_on, daysLate: daysBetween(x.due_on, onDate), pagesSeen: read(x.user_id, x.revision_id).pages, notCurrent: !!x.not_current, remindedAt: x.reminded_at }));
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     return {
       docs: list, late,
@@ -210,7 +229,8 @@ export async function readingRoutes(app: FastifyInstance) {
   });
 
   /** Publishes a document's draft revision: from now on it is the one people read (and, with resign, sign). */
-  function publish(req: FastifyRequest, docId: number, revId: number) {
+  const publish = (req: FastifyRequest, docId: number, revId: number) => db.transaction(() => publishNow(req, docId, revId)).immediate();
+  function publishNow(req: FastifyRequest, docId: number, revId: number) {
     const a = requireActor(req);
     const d = docOr404(docId);
     const r = revOr404(revId);
@@ -287,15 +307,17 @@ export async function readingRoutes(app: FastifyInstance) {
     const ins = db.prepare(`INSERT OR IGNORE INTO notifications (user_id, recipient, channel, subject, body, dedupe_key, created_at, status, link) VALUES (?,?,?,?,?,?,?,?,?)`);
     const base = publicUrl?.replace(/\/$/, '');
     const onDate = today();
-    for (const o of open) {
-      const late = o.due_on < onDate;
-      const subject = late ? `Overdue: ${d.title}` : `Reminder: ${d.title}`;
-      const body = `Please read and sign ${d.title} (${o.rev}). ${late ? `It was due ${fmt(o.due_on)}.` : `It is due ${fmt(o.due_on)}.`}\nOpen it from Required reading in the app.`;
-      ins.run(o.user_id, o.email, 'app', subject, body, `notice|app|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'delivered', '/my-reading');
-      ins.run(o.user_id, o.email, 'email', subject, base ? `${body}\n\nOpen it: ${base}/my-reading` : body, `notice|email|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'queued', '/my-reading');
-      db.prepare('UPDATE reading_assignments SET reminded_at = ? WHERE id = ?').run(at, o.id);
-    }
-    g.log(req, 'reading.reminded', 'reading_doc', id, { title: d.title, people: open.length, ...(only === undefined ? {} : { userId: only }) });
+    db.transaction(() => {
+      for (const o of open) {
+        const late = o.due_on < onDate;
+        const subject = late ? `Overdue: ${d.title}` : `Reminder: ${d.title}`;
+        const body = `Please read and sign ${d.title} (${o.rev}). ${late ? `It was due ${fmt(o.due_on)}.` : `It is due ${fmt(o.due_on)}.`}\nOpen it from Required reading in the app.`;
+        ins.run(o.user_id, o.email, 'app', subject, body, `notice|app|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'delivered', '/my-reading');
+        ins.run(o.user_id, o.email, 'email', subject, base ? `${body}\n\nOpen it: ${base}/my-reading` : body, `notice|email|reading:nudge:${o.id}:${at}|${o.user_id}`, at, 'queued', '/my-reading');
+        db.prepare('UPDATE reading_assignments SET reminded_at = ? WHERE id = ?').run(at, o.id);
+      }
+      g.log(req, 'reading.reminded', 'reading_doc', id, { title: d.title, people: open.length, ...(only === undefined ? {} : { userId: only }) });
+    }).immediate();
     return { reminded: open.length };
   });
 
@@ -303,12 +325,11 @@ export async function readingRoutes(app: FastifyInstance) {
   const dayOf = (at: string) => today(new Date(at));
 
   /** One person's line on a document's trail. */
-  function personRow(a: AssignmentRow, rev: RevRow, name: string, onDate: string) {
-    const p = progressOf(db, a.user_id, a.revision_id);
-    const state = stateOf(a, p.seen.length > 0, onDate);
+  function personRow(a: AssignmentRow, rev: RevRow, name: string, onDate: string, p: Read) {
+    const state = stateOf(a, p.pages > 0, onDate);
     const signedOn = a.signed_at ? dayOf(a.signed_at) : null;
     return {
-      userId: a.user_id, name, assignedAt: a.assigned_at, dueOn: a.due_on, firstOpened: p.firstOpened, pagesSeen: p.seen.length, pages: rev.pages,
+      userId: a.user_id, name, assignedAt: a.assigned_at, dueOn: a.due_on, firstOpened: p.firstOpened, pagesSeen: p.pages, pages: rev.pages,
       seconds: p.seconds, signedAt: a.signed_at, rev: rev.rev, state, remindedAt: a.reminded_at,
       quick: !!a.signed_at && p.seconds < rev.pages * QUICK_SECONDS_PER_PAGE,
       daysLate: !a.signed_at && a.due_on < onDate ? daysBetween(a.due_on, onDate) : signedOn && signedOn > a.due_on ? daysBetween(a.due_on, signedOn) : 0,
@@ -317,7 +338,7 @@ export async function readingRoutes(app: FastifyInstance) {
 
   /** Everyone who opened a revision, with how much of it they read. */
   const readersOf = (revId: number, names: Map<number, string>) => (db.prepare(`SELECT v.user_id, COUNT(DISTINCT v.page) AS pages, SUM(v.seconds) AS seconds, MIN(v.at) AS first, MAX(v.at) AS last
-    FROM reading_views v WHERE v.revision_id = ? GROUP BY v.user_id`).all(revId) as { user_id: number; pages: number; seconds: number; first: string; last: string }[])
+    FROM users u CROSS JOIN reading_views v ON v.user_id = u.id AND v.revision_id = ? GROUP BY v.user_id`).all(revId) as { user_id: number; pages: number; seconds: number; first: string; last: string }[])
     .map((v) => ({ userId: v.user_id, name: names.get(v.user_id) ?? '?', pagesSeen: v.pages, seconds: v.seconds, firstOpened: v.first, lastAt: v.last }));
 
   app.get('/reading/:id', async (req) => {
@@ -337,7 +358,8 @@ export async function readingRoutes(app: FastifyInstance) {
       const cur = byUser.get(a.user_id);
       if (!cur || (!a.signed_at && cur.signed_at)) byUser.set(a.user_id, a);
     }
-    const rows = [...byUser.values()].map((a) => personRow(a, revById.get(a.revision_id)!, names.get(a.user_id) ?? '?', onDate)).sort((x, y) => x.name.localeCompare(y.name));
+    const read = progressWhere(db, 'doc_id = ?', id);
+    const rows = [...byUser.values()].map((a) => personRow(a, revById.get(a.revision_id)!, names.get(a.user_id) ?? '?', onDate, read(a.user_id, a.revision_id))).sort((x, y) => x.name.localeCompare(y.name));
     const cur = currentRevision(db, id);
     const views = d.kind === 'reference' && cur ? readersOf(cur.id, names) : [];
     return {
@@ -375,7 +397,7 @@ export async function readingRoutes(app: FastifyInstance) {
     const signed = [...as].reverse().find((a) => a.signed_at);
     return {
       doc: { id: d.id, title: d.title }, person: { id: user.id, name: user.name },
-      summary: last ? personRow(last, revs.get(last.revision_id)!, user.name, today()) : null,
+      summary: last ? personRow(last, revs.get(last.revision_id)!, user.name, today(), progressWhere(db, 'id = ?', last.id)(userId, last.revision_id)) : null,
       signature: signed ? { at: signed.signed_at, statement: signed.statement, sha256: signed.signature_sha256, rev: revs.get(signed.revision_id)!.rev, png: signatureOf(signed.id) } : null,
       events,
     };
@@ -411,7 +433,8 @@ export async function readingRoutes(app: FastifyInstance) {
       revs.map((r) => [r.rev, r.published_at ? fmt(dayOf(r.published_at)) : '—', String(r.pages), r.resign ? 'Yes' : 'No', r.note ?? '']));
     const signatures = as.filter((x) => x.signed_at).length;
     if (d.kind === 'sign' || signatures) w.bar('People', `${signatures} signature${signatures === 1 ? '' : 's'}`);
-    const rows = as.filter((x) => x.signed_at || !x.withdrawn_at).map((x) => personRow(x, revById.get(x.revision_id)!, names.get(x.user_id) ?? '?', onDate))
+    const read = progressWhere(db, 'doc_id = ?', id);
+    const rows = as.filter((x) => x.signed_at || !x.withdrawn_at).map((x) => personRow(x, revById.get(x.revision_id)!, names.get(x.user_id) ?? '?', onDate, read(x.user_id, x.revision_id)))
       .sort((p, q) => p.name.localeCompare(q.name) || (p.signedAt ?? '').localeCompare(q.signedAt ?? ''));
     const STATE: Record<string, string> = { signed: 'Signed', reading: 'Reading', not_opened: 'Not opened', overdue: 'Overdue', withdrawn: 'No longer asked' };
     const mins = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
@@ -442,10 +465,12 @@ export async function readingRoutes(app: FastifyInstance) {
     const mine = myReading(db, p.user_id);
     const blockers = db.prepare(`SELECT d.title FROM reading_assignments a JOIN reading_docs d ON d.id = a.doc_id WHERE a.user_id = ? AND a.signed_at IS NULL AND a.withdrawn_at IS NULL
       AND a.due_on < ? AND d.status = 'published' AND d.not_current = 1`).all(p.user_id, today()) as { title: string }[];
+    const read = progressWhere(db, 'user_id = ? AND signed_at IS NOT NULL', p.user_id);
+    const dueOf = new Map((db.prepare('SELECT revision_id, due_on FROM reading_assignments WHERE user_id = ? AND signed_at IS NOT NULL ORDER BY id DESC').all(p.user_id) as { revision_id: number; due_on: string }[]).map((a) => [a.revision_id, a.due_on]));
     const signed = mine.signed.map((s) => {
-      const a = db.prepare('SELECT a.due_on, a.signed_at FROM reading_assignments a WHERE a.user_id = ? AND a.revision_id = ? AND a.signed_at IS NOT NULL').get(p.user_id, s.revisionId) as { due_on: string; signed_at: string };
-      const pr = progressOf(db, p.user_id!, s.revisionId);
-      return { ...s, seconds: pr.seconds, pagesSeen: pr.seen.length, dueOn: a.due_on, daysLate: Math.max(0, daysBetween(a.due_on, dayOf(a.signed_at))) };
+      const pr = read(p.user_id!, s.revisionId);
+      const dueOn = dueOf.get(s.revisionId)!;
+      return { ...s, seconds: pr.seconds, pagesSeen: pr.pages, dueOn, daysLate: Math.max(0, daysBetween(dueOn, dayOf(s.signedAt))) };
     });
     return { userId: p.user_id, toSign: mine.toSign, signed, library: mine.library, notCurrent: blockers.map((b) => b.title) };
   });
@@ -488,10 +513,17 @@ export async function readingRoutes(app: FastifyInstance) {
     const k = `${r.file_sha256}:${n}`;
     let png = cache.get(k);
     if (!png) {
-      const pdf = loadFile(db, key, r.file_sha256);
-      png = Buffer.from((await offthread('readingPage', pdf, n)).png);
+      let job = drawing.get(k);
+      if (!job) {
+        job = (async () => Buffer.from((await offthread('readingPage', loadFile(db, key, r.file_sha256), n)).png))().finally(() => drawing.delete(k));
+        drawing.set(k, job);
+      }
+      png = await job;
       cache.set(k, png);
+      // Drawing takes a moment: it is not sent if it was taken away from them meanwhile.
+      if (!accessTo(db, a.id, revId, mayManage(req))) throw new HttpError(404, 'No such document.');
     }
+    pagesSent.sent(a.id, revId, n);
     // Not to be kept by the browser or anything in between: the page is drawn again when it is next opened.
     return reply.header('content-type', 'image/png').header('cache-control', 'no-store, private').header('x-robots-tag', 'noindex').send(png);
   });
@@ -504,7 +536,9 @@ export async function readingRoutes(app: FastifyInstance) {
     if (!accessTo(db, a.id, revId, mayManage(req))) throw new HttpError(404, 'No such document.');
     const r = revOr404(revId);
     if (b.page > r.pages) throw new HttpError(400, 'No such page.');
-    db.prepare('INSERT INTO reading_views (revision_id, user_id, page, at, seconds, device) VALUES (?,?,?,?,?,?)').run(revId, a.id, b.page, nowIso(), b.seconds, deviceOf(req.headers['user-agent']));
+    const seconds = pagesSent.seconds(a.id, revId, b.page, b.seconds);
+    if (seconds === null) throw new HttpError(409, 'Open this page again, so the time on it can be counted.'); // the reader fetches it again by itself
+    db.prepare('INSERT INTO reading_views (revision_id, user_id, page, at, seconds, device) VALUES (?,?,?,?,?,?)').run(revId, a.id, b.page, nowIso(), seconds, deviceOf(req.headers['user-agent']));
     const p = progressOf(db, a.id, revId);
     return { seen: p.seen };
   });
@@ -523,14 +557,17 @@ export async function readingRoutes(app: FastifyInstance) {
     const statement = statementFor(a.name, d.title, r.rev);
     const at = nowIso();
     const asg = db.prepare('SELECT id, due_on FROM reading_assignments WHERE user_id = ? AND revision_id = ? AND signed_at IS NULL AND withdrawn_at IS NULL').get(a.id, revId) as { id: number; due_on: string };
-    db.prepare('UPDATE reading_assignments SET signed_at = ?, statement = ?, signature_enc = ?, signature_sha256 = ?, signed_ip = ?, signed_device = ? WHERE id = ?')
-      .run(at, statement, encryptBuffer(key, png).toString('base64'), sha256(png), req.ip, deviceOf(req.headers['user-agent']), asg.id);
-    // The "to read" notices are done with once it is signed.
-    db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND channel = 'app' AND read_at IS NULL AND (dedupe_key LIKE ? OR dedupe_key LIKE ? OR dedupe_key LIKE ?)")
-      .run(at, a.id, `notice|app|reading:new:${asg.id}:%`, `notice|app|reading:remind:${asg.id}:%`, `notice|app|reading:nudge:${asg.id}:%`);
-    db.prepare("UPDATE notifications SET status = 'not_needed' WHERE user_id = ? AND channel = 'email' AND status = 'queued' AND (dedupe_key LIKE ? OR dedupe_key LIKE ?)")
-      .run(a.id, `notice|email|reading:remind:${asg.id}:%`, `notice|email|reading:nudge:${asg.id}:%`);
-    g.log(req, 'reading.signed', 'reading_doc', d.id, { title: d.title, rev: r.rev, pages: r.pages, seconds: p.seconds, statement, late: asg.due_on < today(), signature: sha256(png).slice(0, 16) });
+    // The signature and its line in the audit log are saved together, or neither is.
+    db.transaction(() => {
+      db.prepare('UPDATE reading_assignments SET signed_at = ?, statement = ?, signature_enc = ?, signature_sha256 = ?, signed_ip = ?, signed_device = ? WHERE id = ?')
+        .run(at, statement, encryptBuffer(key, png).toString('base64'), sha256(png), req.ip, deviceOf(req.headers['user-agent']), asg.id);
+      // The "to read" notices are done with once it is signed.
+      db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND channel = 'app' AND read_at IS NULL AND (dedupe_key LIKE ? OR dedupe_key LIKE ? OR dedupe_key LIKE ?)")
+        .run(at, a.id, `notice|app|reading:new:${asg.id}:%`, `notice|app|reading:remind:${asg.id}:%`, `notice|app|reading:nudge:${asg.id}:%`);
+      db.prepare("UPDATE notifications SET status = 'not_needed' WHERE user_id = ? AND channel = 'email' AND status = 'queued' AND (dedupe_key LIKE ? OR dedupe_key LIKE ?)")
+        .run(a.id, `notice|email|reading:remind:${asg.id}:%`, `notice|email|reading:nudge:${asg.id}:%`);
+      g.log(req, 'reading.signed', 'reading_doc', d.id, { title: d.title, rev: r.rev, pages: r.pages, seconds: p.seconds, statement, late: asg.due_on < today(), signature: sha256(png).slice(0, 16) });
+    }).immediate();
     const next = myReading(db, a.id).toSign[0] ?? null;
     return { signedAt: at, statement, next };
   });
@@ -544,8 +581,7 @@ export async function readingRoutes(app: FastifyInstance) {
         const mark = (db.prepare("SELECT value FROM settings WHERE key = 'job.readingReminders'").get() as { value: string } | undefined)?.value;
         const day = today();
         const hour = Number(new Intl.DateTimeFormat('en-CA', { timeZone: app.ctx.cfg.timezone, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
-        const newly = sync(db);
-        if (newly.length) readingNotices(db, { newly, publicUrl });
+        syncNow();
         clearUnusedFiles(db);
         if (mark === day || hour < 7) return;
         db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('job.readingReminders', ?)").run(day);

@@ -21,6 +21,27 @@ test('a one-page memo can be read and signed', async ({ browser }) => {
   expect(errors).toEqual([]);
 });
 
+test('a memo left open while PTR restarts is fetched again by itself and can still be signed', async ({ browser }) => {
+  const { page, api } = await pageAs(browser, ADMIN);
+  const title = uniq('Restart memo');
+  const memo = await api.post('/reading/memo', { title, rev: 'Rev 1', to: 'Everyone', from: 'E2E', body: 'One page.' });
+  const doc = await api.post('/reading', {
+    title, kind: 'sign', category: 'Memo', audience: { kind: 'roles', roles: ['admin'], tags: [] },
+    dueDays: 14, remindBefore: [], remindEvery: null, tellChief: false, notCurrent: false, revision: { file: memo.file, rev: 'Rev 1', note: null }, publish: true,
+  });
+  // A restarted server has forgotten which pages it sent, and answers so until the page is fetched again.
+  let refused = 0;
+  let fetched = 0;
+  page.on('request', (r) => { if (/\/reading\/rev\/\d+\/page\/1/.test(r.url())) fetched++; });
+  await page.route('**/api/reading/rev/*/view', (r) => (fetched < 2 ? (refused++, r.fulfill({ status: 409, json: { error: 'Open this page again, so the time on it can be counted.' } })) : r.continue()));
+  await page.goto('/my-reading');
+  await page.getByRole('button', { name: new RegExp(title) }).click();
+  await expect(page.getByText('1 of 1 page seen')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /I have read and understood/ })).toBeEnabled();
+  expect(refused).toBe(1);
+  await api.post(`/reading/${doc.id}/archive`, { archived: true });
+});
+
 test('a memo is written and sent in two steps, and only the late person is reminded', async ({ browser }) => {
   const { page, api, errors } = await pageAs(browser, ADMIN);
   const title = uniq('Winter parking');
